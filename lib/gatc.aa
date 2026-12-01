@@ -156,7 +156,7 @@
 :__GXT_KWAIT
   __TERM_SYNC C
   __IDLE F N __GXT_KL *
-  WAIT __GXT_KL B
+  __IDLEWAIT C __GXT_KL B
 
 :__GXT_WRITE                   # raw bytes from cells addr .. addr+n-1
   !
@@ -186,7 +186,7 @@
   __TICKS F U L N __GXT_SEND *
   __TERM_SYNC C
   __IDLE F N __GXT_SL *
-  WAIT __GXT_SL B
+  __IDLEWAIT C __GXT_SL B
 :__GXT_SEND
   ! K 1 K 0 K 0 K 0 K 0 __GXT_RES B
 

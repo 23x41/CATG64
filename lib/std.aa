@@ -260,7 +260,13 @@
   D K -1 E __GC_R J
   !
   __IDLE F __GETC J
-  WAIT __GETC B
+  __IDLEWAIT C __GETC B
+
+:__IDLEWAIT                    # (--)  nothing to do: run the idle hook (network), then hlt
+  __IDLEHOOK F D __IW_H *
+  ! WAIT R
+:__IW_H
+  C WAIT R
 :__GC_R
   R
 
@@ -469,7 +475,8 @@
 :__NOECHO .quad 0              # 1 = READLINE does not echo (tests)
 :__OUTHOOK .quad 0             # (c --) screen output instead of the VGA text code
 :__TICKS  .quad 0              # timer ticks, counted by whoever runs the timer
-:__HZ     .quad 100            # ... at this rate
+:__HZ     .quad 100
+:__IDLEHOOK .quad 0            # (--) run while waiting for a key, or 0 (lib/net.aa answers the network)            # ... at this rate
 :__EP_BASE .quad 0
 :__EP_T0   .quad 0
 :__RTC_B   .quad 0

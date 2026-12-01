@@ -1,0 +1,1331 @@
+# =====================================================================
+# lib/gatcnet.aa -- network tools on lib/net.aa: the netkit bridge (GATC
+# control cells 4112..4120) and the commands behind it.  The output is the
+# same as GATCnux.py's NetKit.  TLS is not available: plain TCP only.
+#
+#   __NET_BRIDGE (--)              at boot: give netkit the network if there is a card
+#   __GX_NET (cmd --)              netkit stored a command in cell 4112
+#   __NK_RESOLVE (name -- st r1 r2)          __NK_DIG (name type server -- ...)
+#   __NK_PING (host count ms -- ...)          __NK_WHOIS (query server -- ...)
+#   __NK_CONNECT (host port s tls -- ...)     __NK_SENDB (buf n -- ...)
+#   __NK_RECV (idle-ms total-ms -- ...)       __NK_LISTEN (port s bind -- ...)
+#   __NK_HTTP (url -- ...)  __NK_PORT (host port s -- ...)  __NK_RDNS (ip server -- ...)
+# Every command returns (status r1 r2), like the host's NetKit.command.
+# =====================================================================
+.const __GXN_SB     0x2800000       # buffer in high memory (keeps the kernel image small)
+.const __NKH_REQ    0x2808000       # buffer in high memory (keeps the kernel image small)
+.const __NKW_OUT 0x2700000             # whois: the reply that is shown (1 MB)
+
+# ---------------------------------------------------------------------
+# the bridge
+# ---------------------------------------------------------------------
+:__NET_BRIDGE
+  __NET_PROBE C N __NBR_R *
+  __GX_NET __GX_NET_CMD T  K 20037 __GX_NET_MAGIC T
+  __GXN_END __GX_END_HOOK T
+  __NET_IDLE __IDLEHOOK T
+:__NBR_R
+  R
+
+:__GXN_END                     # a program ended: drop its connection
+  __TQ_ST F N __GXNE_R *
+  __TCP_CLOSE C
+:__GXNE_R
+  K 0 __TQ_RXN T R
+
+:__GXN_SET                     # (status r1 r2 --)
+  K 4119 __GATC_SET C K 4118 __GATC_SET C K 4117 __GATC_SET B
+:__GXN_ARG                     # (i -- argument i)
+  K 4112 A __GATC_CELL C F R
+:__GXN_STR                     # (cell buf -- buf)  a string in GATC memory, cleaned like cs()
+  D __GXS_B T __GXS_W T
+  D K 0 L U K 260000 G O __GXS_E0 *
+  K 0
+:__GXS_L                       # ( cell i )
+  D K 255 L N __GXS_E1 *
+  U U A __GATC_CELL C F
+  D N __GXS_E2 *
+  K 255 P D K 32 L U K 127 E O __GXS_SKIP *
+  __GXS_W F STORE8 __GXS_W F K 1 A __GXS_W T
+  K 1 A __GXS_L B
+:__GXS_SKIP
+  ! K 1 A __GXS_L B
+:__GXS_E2
+  !
+:__GXS_E1
+  !
+:__GXS_E0
+  ! K 0 __GXS_W F STORE8
+  __GXS_B F __NK_STRIP C __GXS_B F R
+
+:__GX_NET                      # (cmd --)
+  __GXN_C T
+  K 0 K 0 K 0 __GXN_SET C
+  __NET_UP C N __GXN_DOWN *
+  K 1 __GXN_ARG C __GXN_A1 T  K 2 __GXN_ARG C __GXN_A2 T
+  K 3 __GXN_ARG C __GXN_A3 T  K 4 __GXN_ARG C __GXN_A4 T
+  __GXN_C F
+  D K 1 E __GXN_1 *   D K 2 E __GXN_2 *   D K 3 E __GXN_3 *   D K 4 E __GXN_4 *
+  D K 5 E __GXN_5 *   D K 6 E __GXN_6 *   D K 7 E __GXN_7 *   D K 8 E __GXN_8 *
+  D K 9 E __GXN_9 *   D K 10 E __GXN_10 * D K 11 E __GXN_11 * D K 12 E __GXN_12 *
+  "net: unknown command " __PUTN C CR R
+:__GXN_DOWN
+  "network: not available" CR R
+:__GXN_S1  __GXN_A1 F __GXN_B1 __GXN_STR B
+:__GXN_S2  __GXN_A2 F __GXN_B2 __GXN_STR B
+:__GXN_S3  __GXN_A3 F __GXN_B3 __GXN_STR B
+:__GXN_1   ! __GXN_S1 C __NK_RESOLVE C __GXN_SET B
+:__GXN_2   ! __GXN_S1 C __GXN_S2 C __GXN_S3 C __NK_DIG C __GXN_SET B
+:__GXN_3   ! __GXN_S1 C __GXN_S2 C __NK_WHOIS C __GXN_SET B
+:__GXN_4   ! __GXN_S1 C __GXN_A2 F __GXN_A3 F __NK_PING C __GXN_SET B
+:__GXN_5   ! __GXN_S1 C __GXN_A2 F __GXN_A3 F __GXN_A4 F __NK_CONNECT C __GXN_SET B
+:__GXN_6                       # send: n cells of the program's memory
+  ! __GXN_A2 F K 0 L __GXN_A2 F K 4096 G O __GXN_6BAD *
+  __GXN_A1 F K 0 L __GXN_A1 F __GXN_A2 F A K 260000 G O __GXN_6BAD *
+  __GXN_A1 F K 0
+:__GXN_6L                      # ( a i )
+  D __GXN_A2 F L N __GXN_6E *
+  U U A __GATC_CELL C F U __GXN_SB A STORE8 K 1 A __GXN_6L B
+:__GXN_6E
+  ! ! __GXN_SB __GXN_A2 F __NK_SENDB C __GXN_SET B
+:__GXN_6BAD
+  "error: bad send buffer" CR K 0 K 0 K 0 __GXN_SET B
+:__GXN_7   ! __GXN_A1 F __GXN_A2 F __NK_RECV C __GXN_SET B
+:__GXN_8   ! __TCP_CLOSE C K 0 __TQ_RXN T K 1 K 0 K 0 __GXN_SET B
+:__GXN_9   ! __GXN_A1 F __GXN_A2 F __GXN_S3 C __NK_LISTEN C __GXN_SET B
+:__GXN_10  ! __GXN_S1 C __NK_HTTP C __GXN_SET B
+:__GXN_11  ! __GXN_S1 C __GXN_A2 F __GXN_A3 F __NK_PORT C __GXN_SET B
+:__GXN_12  ! __GXN_S1 C __GXN_S2 C __NK_RDNS C __GXN_SET B
+
+# ---------------------------------------------------------------------
+# small helpers
+# ---------------------------------------------------------------------
+:__NK_STRIP                    # (s --)  no spaces at the start or the end
+:__NST_L
+  D FETCH8 K 32 E N __NST_T *
+  D D K 1 A Z U __STRLEN C K 1 A MOVE __NST_L B
+:__NST_T
+  D __STRLEN C
+:__NST_TL
+  D N __NST_E *
+  U U A K 1 S FETCH8 K 32 E N __NST_E *
+  K 1 S U U A K 0 Z STORE8 __NST_TL B
+:__NST_E
+  ! ! R
+
+:__NK_HOSTCH                   # (c -- flag)  . : % -
+  D K '.' E U K ':' E O U K '%' E O Z K '-' E O R
+:__NK_OKHOST                   # (s -- flag)  1..253 letters, digits and _ . : % -
+  D __STRLEN C D K 1 L Z K 253 G O __NKO_NO *
+:__NKO_L
+  D FETCH8 D N __NKO_YES *
+  D __AS_ISWC C Z __NK_HOSTCH C O N __NKO_NO *
+  K 1 A __NKO_L B
+:__NKO_YES
+  ! ! K 1 R
+:__NKO_NO
+  ! K 0 R
+:__NK_BADHOST                  # (-- 0 0 0)
+  "error: that is not a valid host name" CR K 0 K 0 K 0 R
+:__NK_BADPORT                  # (port -- flag)
+  D K 1 L Z K 65535 G O R
+
+:__NK_UNBR                     # (s -- s)  [host] -> host, in place
+  D FETCH8 K '[' E N __NKU_R *
+  D D K 1 A Z U __STRLEN C K 1 A MOVE
+  D D __STRLEN C A K 1 S
+  D FETCH8 K ']' E N __NKU_E *
+  K 0 Z STORE8 R
+:__NKU_E
+  !
+:__NKU_R
+  R
+
+:__AS_STRCHR                   # (s c -- address of c in s | 0)
+  __ASC_C T
+:__ASC_L
+  D FETCH8 D N __ASC_NO *
+  __ASC_C F E __ASC_Y *
+  K 1 A __ASC_L B
+:__ASC_Y
+  R
+:__ASC_NO
+  ! ! K 0 R
+
+:__NK_FIND                     # (s t -- address of t in s | 0)
+  __NKF_T T
+:__NKF_L
+  D FETCH8 N __NKF_NO *
+  D __NKF_T F __NK_PREFIX C __NKF_Y *
+  K 1 A __NKF_L B
+:__NKF_Y
+  R
+:__NKF_NO
+  ! K 0 R
+:__NK_PREFIX                   # (s t -- flag)  s starts with t
+  D FETCH8 N __NKPX_Y *
+  U FETCH8 U FETCH8 E N __NKPX_N *
+  K 1 A Z K 1 A Z __NK_PREFIX B
+:__NKPX_Y
+  ! ! K 1 R
+:__NKPX_N
+  ! ! K 0 R
+:__NK_LC                       # (c -- c)  lower case
+  D K 'A' S K 26 ULT N __NKLC_R *
+  K 32 A
+:__NKLC_R
+  R
+:__NK_IPREFIX                  # (s t -- flag)  the same, ignoring case
+  D FETCH8 N __NKPX_Y *
+  U FETCH8 __NK_LC C U FETCH8 __NK_LC C E N __NKPX_N *
+  K 1 A Z K 1 A Z __NK_IPREFIX B
+:__NK_LOWER                    # (s --)  in place
+  D FETCH8 D N __NKLW_E *
+  __NK_LC C U STORE8 K 1 A __NK_LOWER B
+:__NKLW_E
+  ! ! R
+:__NK_UPPER                    # (s --)  in place
+  D FETCH8 D N __NKLW_E *
+  __AS_UPPER C U STORE8 K 1 A __NK_UPPER B
+:__NK_ENDS                     # (s t -- flag)  s ends with t
+  U __STRLEN C U __STRLEN C S D K 0 L __NKEN_NO *
+  @ A Z __STREQ B
+:__NKEN_NO
+  ! ! ! K 0 R
+:__NK_ITOA                     # (n dst --)  decimal, 0-terminated
+  __NKI_D T
+  D K 9 G N __NKI_1 *
+  D K 10 V __NKI_D F __NK_ITOA C
+  __NKI_D F __STRLEN C __NKI_D F A __NKI_D T
+:__NKI_1
+  K 10 % K '0' A __NKI_D F STORE8 K 0 __NKI_D F K 1 A STORE8 R
+
+:__NK_MS0                      # (us --)  milliseconds, %.0f
+  K 500 A K 1000 V __PUTN B
+:__NK_MS2                      # (us --)  %.2f
+  K 5 A K 10 V D K 100 V __PUTN C K '.' __PUTC C K 100 %
+  D K 10 L N __NKM_2 * K '0' __PUTC C
+:__NKM_2
+  __PUTN B
+:__NK_MS3                      # (us --)  %.3f
+  D K 1000 V __PUTN C K '.' __PUTC C K 1000 %
+  D K 100 L N __NKM_3 * K '0' __PUTC C
+  D K 10 L N __NKM_3 * K '0' __PUTC C
+:__NKM_3
+  __PUTN B
+
+:__NK_SQRT                     # (n -- floor of its square root)
+  D K 2 L __NKQ_R *
+  D __NKQ_N T
+  D K 1 A K 1 >
+:__NKQ_L                       # ( x y )  y = (x + n/x) / 2 while it shrinks
+  U U Z L N __NKQ_E *
+  Z ! D D __NKQ_N F Z V A K 1 > __NKQ_L B
+:__NKQ_E
+  !
+:__NKQ_R
+  R
+
+:__NK_PRIV                     # (ip -- flag)  not a public address
+  D K 24 > D K 10 E U K 127 E O Z N O
+  U K 20 > K 0xAC1 E O
+  U K 16 > K 0xC0A8 E O
+  U K 16 > K 0xA9FE E O
+  U K 22 > K 0x191 E O
+  Z ! R
+
+:__NK_SHOW                     # (buf n --)  remote text: no control characters, no CR; ends with a newline
+  D N __NKSH_E *
+  __NKSH_N T __NKSH_B T
+  __NKSH_B F __NKSH_N F A K 1 S FETCH8 __NKSH_LAST T
+  K 0
+:__NKSH_L                      # ( i )
+  D __NKSH_N F L N __NKSH_D *
+  D __NKSH_B F A FETCH8
+  D K 13 E __NKSH_SKIP *
+  D K 10 E __NKSH_PUT *
+  D K 9 E __NKSH_PUT *
+  D K 32 L U K 127 E O N __NKSH_PUT *
+  ! K '.'
+:__NKSH_PUT
+  __PUTC C K 1 A __NKSH_L B
+:__NKSH_SKIP
+  ! K 1 A __NKSH_L B
+:__NKSH_D
+  ! __NKSH_LAST F K 10 E __NKSH_R *
+  CR
+:__NKSH_R
+  R
+:__NKSH_E
+  ! ! R
+
+# ---------------------------------------------------------------------
+# resolve
+# ---------------------------------------------------------------------
+:__NK_RESOLVE                  # (name -- status count 0)
+  __NK_UNBR C D __NK_OKHOST C N __NKRS_BADH *
+  D __NKRS_N T
+  K 0 __NKRS_K T
+  D __N_A2IP C N __NKRS_DNS0 *
+  Z ! __NKRS_HEAD C "  " __N_PIP C "  (IPv4)" CR __NKRS_K F K 1 A __NKRS_K T __NKRS_DONE B
+:__NKRS_DNS0
+  ! K 1 __N_DNSBUILD C D N __NKRS_NO0 *
+  __N_DNS F K 53 __N_DNSQ C K 1 E N __NKRS_NO *
+  K 1 __NKRS_A __N_EACH C
+  __NKRS_N F K 28 __N_DNSBUILD C D N __NKRS_DONE0 *
+  __N_DNS F K 53 __N_DNSQ C K 1 E N __NKRS_DONE *
+  K 28 __NKRS_6 __N_EACH C
+  __NKRS_DONE B
+:__NKRS_DONE0
+  !
+:__NKRS_DONE
+  __NKRS_K F N __NKRS_NO *
+  K 1 __NKRS_K F K 0 R
+:__NKRS_NO0
+  !
+:__NKRS_NO
+  __NKRS_N F __PUTS C ": cannot resolve (Name or service not known)" CR K 0 K 0 K 0 R
+:__NKRS_BADH
+  ! __NK_BADHOST B
+:__NKRS_HEAD                   # "name:" before the first address
+  __NKRS_K F __NKRH_R *
+  __NKRS_N F __PUTS C ":" CR
+:__NKRH_R
+  R
+:__NKRS_A                      # (off len --)
+  K 4 E N __NKRA_R0 *
+  __NKRS_HEAD C "  " __N_DMSG A __NB32 C __N_PIP C "  (IPv4)" CR
+  __NKRS_K F K 1 A __NKRS_K T R
+:__NKRA_R0
+  ! R
+:__NKRS_6
+  K 16 E N __NKRA_R0 *
+  __NKRS_HEAD C "  " __N_DMSG A __N_PIP6 C "  (IPv6)" CR
+  __NKRS_K F K 1 A __NKRS_K T R
+
+:__N_EACH                      # (type routine --)  routine (off len --) for each answer of that type
+  __NEA_R T __NEA_T T
+  __N_DMSG K 6 A __NB16 C __NEA_N T
+  __N_DMSG K 4 A __NB16 C __NEA_Q T
+  K 12
+:__NEA_QL
+  __NEA_Q F N __NEA_A *
+  __N_DNAME C K 4 A __NEA_Q F K 1 S __NEA_Q T __NEA_QL B
+:__NEA_A
+  __NEA_N F N __NEA_E *
+  __NEA_N F K 1 S __NEA_N T
+  __N_DNAME C
+  D K 10 A __N_DLEN F G __NEA_E *
+  D __N_DMSG A __NB16 C __NEA_T F E N __NEA_NX *
+  D K 10 A U K 8 A __N_DMSG A __NB16 C
+  __NEA_R F C
+:__NEA_NX
+  D K 8 A __N_DMSG A __NB16 C A K 10 A __NEA_A B
+:__NEA_E
+  ! R
+
+:__N_PIP6                      # (addr --)  16 bytes, :: for the longest run of zero groups
+  __N6_A T
+  K -1 __N6_BS T K 0 __N6_BL T K 0 __N6_CL T
+  K 0
+:__N6_L
+  D K 8 L N __N6_P *
+  D K 1 < __N6_A F A __NB16 C N __N6_Z *
+  K 0 __N6_CL T K 1 A __N6_L B
+:__N6_Z
+  __N6_CL F __N6_Z2 *
+  D __N6_CS T
+:__N6_Z2
+  __N6_CL F K 1 A D __N6_CL T __N6_BL F G N __N6_Z3 *
+  __N6_CL F __N6_BL T __N6_CS F __N6_BS T
+:__N6_Z3
+  K 1 A __N6_L B
+:__N6_P
+  ! __N6_BL F K 2 L N __N6_HAS *
+  K -1 __N6_BS T
+:__N6_HAS
+  K 0 __N6_COL T
+  K 0
+:__N6_PL
+  D K 8 L N __N6_E *
+  D __N6_BS F E __N6_GAP *
+  __N6_COL F N __N6_NC *
+  K ':' __PUTC C
+:__N6_NC
+  D K 1 < __N6_A F A __NB16 C __N_HEXW C
+  K 1 __N6_COL T K 1 A __N6_PL B
+:__N6_GAP
+  &"::" __PUTS C K 0 __N6_COL T __N6_BL F A __N6_PL B
+:__N6_E
+  ! R
+:__N_HEXW                      # (n --)  lower-case hex, no leading zeros
+  D K 15 G N __NHW_1 *
+  D K 4 > __N_HEXW C K 15 P
+:__NHW_1
+  __MON_DIGIT B
+
+# ---------------------------------------------------------------------
+# dig
+# ---------------------------------------------------------------------
+:__NK_QTYPE                    # (NAME -- value | 0)
+  __NKQ_TAB
+:__NKQT_L
+  D FETCH8 N __NKQT_NO *
+  U U __STREQ C __NKQT_Y *
+  K 16 A __NKQT_L B
+:__NKQT_Y
+  Z ! K 8 A F R
+:__NKQT_NO
+  ! ! K 0 R
+:__NK_QNAME                    # (value --)  A, MX, ... or TYPE123
+  __NKQ_TAB
+:__NKQN_L
+  D FETCH8 N __NKQN_NO *
+  U U K 8 A F E __NKQN_Y *
+  K 16 A __NKQN_L B
+:__NKQN_Y
+  __PUTS C ! R
+:__NKQN_NO
+  ! "TYPE" __PUTN B
+:__NK_CLASS                    # (class --)
+  D K 1 E N __NKCL_N *
+  ! "IN" R
+:__NKCL_N
+  "CLASS" __PUTN B
+
+:__NK_RDNS                     # (ip server -- status rcode 0)
+  U __NK_UNBR C __N_A2IP C Z ! N __NKRD_BAD *
+  &"PTR" Z __NK_DIG B
+:__NKRD_BAD
+  ! "error: '" __PUTS C "' is not an IPv4 address (use dig for names)" CR K 0 K 0 K 0 R
+
+:__NK_DIG                      # (name qtype server -- status rcode 0)
+  __NKD_SV T __NKD_QT T __NKD_N T
+  __NKD_QT F FETCH8 K '@' E N __NKD_1 *
+  __NKD_SV F FETCH8 __NKD_1 *
+  __NKD_QT F __NKD_SV T &"" __NKD_QT T
+:__NKD_1
+  __NKD_QT F FETCH8 __NKD_2 *
+  &"A" __NKD_QT T
+:__NKD_2
+  __NKD_QT F __NKD_QTB __FX_SCPY C __NKD_QTB __NK_UPPER C
+  __NKD_QTB __NK_QTYPE C D __NKD_QV T N __NKD_BADT *
+  __NKD_N F FETCH8 N __NKD_NONAME *
+  __NKD_N F K 32 __AS_STRCHR C __NKD_NONAME *
+  __NKD_N F __NKD_QNM __FX_SCPY C
+  __NKD_QV F K 12 E N __NKD_3 *            # PTR for an IPv4 address: d.c.b.a.in-addr.arpa.
+  __NKD_N F __NK_UNBR C __N_A2IP C N __NKD_3A *
+  __NKD_REV C __NKD_3 B
+:__NKD_3A
+  !
+:__NKD_3
+  __NKD_SV F FETCH8 N __NKD_DEF *          # the server: @host, host#port, host:port
+  __NKD_SV F D FETCH8 K '@' E N __NKD_S0 *
+  K 1 A
+:__NKD_S0
+  __NKD_SB __FX_SCPY C K 53 __NKD_PORT T
+  __NKD_SB K '#' __AS_STRCHR C D __NKD_SP *
+  ! __NKD_SB K ':' __AS_STRCHR C D N __NKD_SP0 *
+:__NKD_SP                      # ( p )  at the separator
+  K 0 U STORE8 K 1 A __ATOI C D __NK_BADPORT C __NKD_BADP *
+  __NKD_PORT T __NKD_SV0 B
+:__NKD_SP0
+  !
+:__NKD_SV0
+  __NKD_SB __NK_UNBR C __N_RESOLVE C N __NKD_BADS *
+  __NKD_SIP T __NKD_SEND B
+:__NKD_DEF
+  __N_DNS F __NKD_SIP T K 53 __NKD_PORT T
+:__NKD_SEND
+  __NKD_QNM __NKD_QV F __N_DNSBUILD C D N __NKD_BADN *
+  __NET_US C __NKD_T0 T
+  __NKD_SIP F __NKD_PORT F __N_DNSQ C D K 1 E N __NKD_FAIL *
+  ! __NET_US C __NKD_T0 F S __NKD_T0 T
+  K 0 __N_DBAD T
+  __NKD_PRINT C
+  __N_DBAD F __NKD_MAL *
+  K 1 __N_DMSG K 3 A FETCH8 K 15 P K 0 R
+:__NKD_MAL
+  ";; error: malformed DNS reply (" __N_DLEN F __PUTN C " bytes)" CR K 0 K 0 K 0 R
+:__NKD_FAIL
+  K -2 E __NKD_NR *
+  ";; connection error: no reply from " __NKD_SIP F __N_PIP C " (timed out)" CR K 0 K 0 K 0 R
+:__NKD_NR
+  ";; connection error: no route to " __NKD_SIP F __N_PIP C CR K 0 K 0 K 0 R
+:__NKD_BADN
+  ! "error: bad name (labels of 1-63 characters, 253 in all)" CR K 0 K 0 K 0 R
+:__NKD_BADS
+  ! "error: cannot resolve the server " __NKD_SB __PUTS C CR K 0 K 0 K 0 R
+:__NKD_BADP
+  ! "error: bad server port" CR K 0 K 0 K 0 R
+:__NKD_BADT
+  "error: unknown record type '" __NKD_QTB __PUTS C "' (try A NS CNAME SOA PTR MX TXT AAAA SRV NAPTR DS DNSKEY TLSA CAA ANY)" CR
+  K 0 K 0 K 0 R
+:__NKD_NONAME
+  "error: a name is required" CR K 0 K 0 K 0 R
+
+:__NKD_REV                     # (ip --)  __NKD_QNM = its in-addr.arpa. name
+  __NKD_QNM __NKD_RW T
+  D K 255 P __NKD_RN C
+  D K 8 > K 255 P __NKD_RN C
+  D K 16 > K 255 P __NKD_RN C
+  K 24 > K 255 P __NKD_RN C
+  &"in-addr.arpa." __NKD_RW F __FX_SCPY C R
+:__NKD_RN                      # (n --)  "n."
+  D K 99 G N __NKRN_2 *
+  D K 100 V K '0' A __NKD_RC C
+:__NKRN_2
+  D K 9 G N __NKRN_1 *
+  D K 10 V K 10 % K '0' A __NKD_RC C
+:__NKRN_1
+  K 10 % K '0' A __NKD_RC C K '.' __NKD_RC B
+:__NKD_RC
+  __NKD_RW F STORE8 __NKD_RW F K 1 A __NKD_RW T R
+
+:__NKD_PRINT                   # the reply in __N_DMSG, like dig
+  "; <<>> GATC dig <<>> " __NKD_QNM __PUTS C " " __NKD_QTB __PUTS C
+  __NKD_SV F FETCH8 N __NKDP_1 *
+  " @" __NKD_SV F D FETCH8 K '@' E N __NKDP_0 *
+  K 1 A
+:__NKDP_0
+  __PUTS C
+:__NKDP_1
+  CR ";; ->>HEADER<<- opcode: QUERY, status: "
+  __N_DMSG K 3 A FETCH8 K 15 P D K 11 L N __NKDP_RC *
+  K 3 < __NKRC_TAB A F __PUTS C __NKDP_2 B
+:__NKDP_RC
+  "RCODE" __PUTN C
+:__NKDP_2
+  ", id: " __N_DMSG __NB16 C __PUTN C CR
+  ";; flags:" __N_DMSG K 2 A __NB16 C __NKDP_FL T
+  K 0x8000 &" qr" __NKD_FLAG C  K 0x0400 &" aa" __NKD_FLAG C  K 0x0200 &" tc" __NKD_FLAG C
+  K 0x0100 &" rd" __NKD_FLAG C  K 0x0080 &" ra" __NKD_FLAG C  K 0x0020 &" ad" __NKD_FLAG C
+  K 0x0010 &" cd" __NKD_FLAG C
+  "; QUERY: " __N_DMSG K 4 A __NB16 C __PUTN C
+  ", ANSWER: " __N_DMSG K 6 A __NB16 C __PUTN C
+  ", AUTHORITY: " __N_DMSG K 8 A __NB16 C __PUTN C
+  ", ADDITIONAL: " __N_DMSG K 10 A __NB16 C __PUTN C CR
+  CR ";; QUESTION SECTION:" CR
+  __N_DMSG K 4 A __NB16 C K 12
+:__NKDP_Q                      # ( count off )
+  U N __NKDP_QE *
+  __N_DNAME C ";" __N_NB __PUTS C "\t\t"
+  D K 2 A __N_DMSG A __NB16 C __NK_CLASS C "\t"
+  D __N_DMSG A __NB16 C __NK_QNAME C CR
+  K 4 A Z K 1 S Z __NKDP_Q B
+:__NKDP_QE
+  Z !
+  __N_DMSG K 6 A __NB16 C &"ANSWER" __NKD_SECTION C
+  __N_DMSG K 8 A __NB16 C &"AUTHORITY" __NKD_SECTION C
+  __N_DMSG K 10 A __NB16 C &"ADDITIONAL" __NKD_SECTION C
+  !
+  CR ";; Query time: " __NKD_T0 F K 1000 V __PUTN C " msec" CR
+  ";; SERVER: " __NKD_SIP F __N_PIP C "#" __NKD_PORT F __PUTN C " (UDP)" CR
+  ";; MSG SIZE  rcvd: " __N_DLEN F __PUTN C CR R
+:__NKD_FLAG                    # (bit text --)
+  Z __NKDP_FL F P N __NKDF_N *
+  __PUTS B
+:__NKDF_N
+  ! R
+
+:__NKD_SECTION                 # (off count title -- off)  its records, without OPT
+  __NKDS_T T __NKDS_N T
+  D __NKDS_O T
+  K 0 __NKDS_K T __NKDS_N F
+:__NKDS_C                      # ( off n )  count what will be shown
+  D N __NKDS_C0 *
+  Z __N_DNAME C D K 10 A __N_DLEN F G __NKDS_BAD *
+  D __N_DMSG A __NB16 C K 41 E __NKDS_OPT *
+  __NKDS_K F K 1 A __NKDS_K T
+:__NKDS_OPT
+  D K 8 A __N_DMSG A __NB16 C A K 10 A Z K 1 S __NKDS_C B
+:__NKDS_C0
+  ! ! __NKDS_K F N __NKDS_SKIP *
+  CR ";; " __NKDS_T F __PUTS C " SECTION:" CR
+  __NKDS_O F __NKDS_N F
+:__NKDS_P                      # ( off n )
+  D N __NKDS_E *
+  Z __N_DNAME C D __NKDS_X T
+  D K 10 A __N_DLEN F G __NKDS_BAD *
+  __N_DMSG A __NB16 C D K 41 E __NKDS_NX0 *
+  __N_NB __PUTS C "\t\t"
+  __NKDS_X F K 4 A __N_DMSG A __NB32 C __PUTU C "\t"
+  __NKDS_X F K 2 A __N_DMSG A __NB16 C __NK_CLASS C "\t"
+  D __NK_QNAME C "\t"
+  __NKDS_X F K 10 A __NKDS_X F K 8 A __N_DMSG A __NB16 C __NK_RDATA C CR
+  __NKDS_NX B
+:__NKDS_NX0
+  !
+:__NKDS_NX                     # ( n )
+  __NKDS_X F D K 8 A __N_DMSG A __NB16 C A K 10 A Z K 1 S __NKDS_P B
+:__NKDS_E
+  ! R
+:__NKDS_SKIP                   # nothing to show: just move past them
+  __NKDS_O F __NKDS_N F
+:__NKDS_SK
+  D N __NKDS_E *
+  Z __N_DNAME C D K 10 A __N_DLEN F G __NKDS_BAD *
+  D K 8 A __N_DMSG A __NB16 C A K 10 A Z K 1 S __NKDS_SK B
+:__NKDS_BAD
+  ! ! K 1 __N_DBAD T __N_DLEN F R
+
+:__NK_ESC                      # (byte --)  printable as it is, else \DDD (and \" \\)
+  D K 32 L __NKE_E *
+  D K 126 G __NKE_E *
+  D K 34 E __NKE_E *
+  D K 92 E __NKE_E *
+  __PUTC B
+:__NKE_E
+  K 92 __PUTC C
+  D K 100 V K '0' A __PUTC C D K 10 V K 10 % K '0' A __PUTC C K 10 % K '0' A __PUTC B
+
+:__NK_RDATA                    # (type off len --)
+  __NKR_L T __NKR_O T
+  D K 1 E __NKR_A *
+  D K 28 E __NKR_AAAA *
+  D K 2 E __NKR_NAME *
+  D K 5 E __NKR_NAME *
+  D K 12 E __NKR_NAME *
+  D K 15 E __NKR_MX *
+  D K 16 E __NKR_TXT *
+  D K 6 E __NKR_SOA *
+  D K 33 E __NKR_SRV *
+  D K 257 E __NKR_CAA *
+:__NKR_RAW
+  ! "\\# " __NKR_L F __PUTN C " "
+  K 0
+:__NKRR_L
+  D __NKR_L F L N __NKRR_E *
+  D __NKR_O F A __N_DMSG A FETCH8 __MON_HEX2 C K 1 A __NKRR_L B
+:__NKRR_E
+  ! R
+:__NKR_A
+  __NKR_L F K 4 E N __NKR_RAW *
+  ! __NKR_O F __N_DMSG A __NB32 C __N_PIP B
+:__NKR_AAAA
+  __NKR_L F K 16 E N __NKR_RAW *
+  ! __NKR_O F __N_DMSG A __N_PIP6 B
+:__NKR_NAME
+  ! __NKR_O F __N_DNAME C ! __N_NB __PUTS B
+:__NKR_MX
+  __NKR_L F K 3 L __NKR_RAW *
+  ! __NKR_O F __N_DMSG A __NB16 C __PUTN C " "
+  __NKR_O F K 2 A __N_DNAME C ! __N_NB __PUTS B
+:__NKR_TXT
+  ! K 0
+:__NKRT_L                      # ( i )  "..." "..."
+  D __NKR_L F L N __NKRT_E *
+  D N __NKRT_1 *
+  K 32 __PUTC C
+:__NKRT_1
+  K 34 __PUTC C
+  D __NKR_O F A __N_DMSG A FETCH8 __NKRT_N T K 1 A
+  K 0
+:__NKRT_C                      # ( i j )
+  D __NKRT_N F L N __NKRT_CE *
+  U U A __NKR_L F L N __NKRT_CE *
+  U U A __NKR_O F A __N_DMSG A FETCH8 __NK_ESC C K 1 A __NKRT_C B
+:__NKRT_CE
+  A K 34 __PUTC C __NKRT_L B
+:__NKRT_E
+  ! R
+:__NKR_SOA
+  ! __NKR_O F __N_DNAME C __N_NB __PUTS C " "
+  __N_DNAME C __N_NB __PUTS C
+  K 5
+:__NKRO_L                      # ( off n )
+  D N __NKRO_E *
+  K 32 __PUTC C U __N_DMSG A __NB32 C __PUTU C Z K 4 A Z K 1 S __NKRO_L B
+:__NKRO_E
+  ! ! R
+:__NKR_SRV
+  __NKR_L F K 7 L __NKR_RAW *
+  ! __NKR_O F __N_DMSG A __NB16 C __PUTN C " "
+  __NKR_O F K 2 A __N_DMSG A __NB16 C __PUTN C " "
+  __NKR_O F K 4 A __N_DMSG A __NB16 C __PUTN C " "
+  __NKR_O F K 6 A __N_DNAME C ! __N_NB __PUTS B
+:__NKR_CAA
+  __NKR_L F K 2 L __NKR_RAW *
+  ! __NKR_O F __N_DMSG A FETCH8 __PUTN C " "
+  __NKR_O F K 1 A __N_DMSG A FETCH8 __NKRC_TL T
+  K 0
+:__NKRC_T
+  D __NKRC_TL F L N __NKRC_V *
+  D __NKR_O F K 2 A A __N_DMSG A FETCH8 __NK_ESC C K 1 A __NKRC_T B
+:__NKRC_V
+  ! " \"" K 2 __NKRC_TL F A
+:__NKRC_VL
+  D __NKR_L F L N __NKRC_E *
+  D __NKR_O F A __N_DMSG A FETCH8 __NK_ESC C K 1 A __NKRC_VL B
+:__NKRC_E
+  ! "\"" R
+
+# ---------------------------------------------------------------------
+# ping
+# ---------------------------------------------------------------------
+:__NK_PING                     # (host count ms -- status received sent)
+  __NKP_TMO T __NKP_CNT T
+  __NK_UNBR C D __NK_OKHOST C N __NKP_BADH *
+  D __NKP_H T
+  __NKP_CNT F D K 1 L N __NKP_C1 *
+  ! K 4
+:__NKP_C1
+  K 1 __MAX C K 100 __MIN C __NKP_CNT T
+  __NKP_TMO F D K 1 L N __NKP_T1 *
+  ! K 2000
+:__NKP_T1
+  K 200 __MAX C K 10000 __MIN C __NKP_TMO T
+  __N_RESOLVE C N __NKP_NORES *
+  __NKP_IP T
+  "PING " __NKP_H F __PUTS C " (" __NKP_IP F __N_PIP C "): 56 data bytes" CR
+  K 0 __NKP_SENT T K 0 __NKP_GOT T K 1 __NKP_SEQ T
+:__NKP_L
+  __NKP_SEQ F __NKP_CNT F G __NKP_SUM *
+  __TICKS F __NKP_T0 T
+  __NKP_IP F __NKP_SEQ F __N_PINGSEND C N __NKP_NOROUTE *
+  __NKP_SENT F K 1 A __NKP_SENT T
+  __TICKS F __NKP_TMO F K 10 V A __NKP_END T
+:__NKP_W
+  __NET_POLL C
+  __N_PGOT F __NKP_YES *
+  __N_CANCEL C __NKP_CAN *
+  __TICKS F __NKP_END F L __NKP_W *
+  "Request timeout for icmp_seq " __NKP_SEQ F __PUTN C CR __NKP_NEXT B
+:__NKP_YES
+  __N_PRECV F __N_PSENT F S
+  D __NKP_GOT F K 3 < __NKP_RTT A T
+  __NKP_GOT F K 1 A __NKP_GOT T
+  __N_PLEN F __PUTN C " bytes from " __N_PFROM F __N_PIP C ": icmp_seq=" __NKP_SEQ F __PUTN C
+  " ttl=" __N_PTTL F __PUTN C " time=" __NK_MS2 C " ms" CR
+:__NKP_NEXT
+  __NKP_SEQ F __NKP_CNT F L N __NKP_INC *
+  __NKP_T0 F K 100 A __NKP_END T
+:__NKP_PAUSE                   # the rest of the second
+  __NET_POLL C
+  __N_CANCEL C __NKP_CAN *
+  __TICKS F __NKP_END F L __NKP_PAUSE *
+:__NKP_INC
+  __NKP_SEQ F K 1 A __NKP_SEQ T __NKP_L B
+:__NKP_CAN
+  CR "^C interrupted" CR
+:__NKP_SUM
+  CR "--- " __NKP_H F __PUTS C " ping statistics ---" CR
+  __NKP_SENT F __PUTN C " packets transmitted, " __NKP_GOT F __PUTN C " received, "
+  __NKP_SENT F N __NKP_L100 *
+  __NKP_SENT F __NKP_GOT F S K 200 M __NKP_SENT F A __NKP_SENT F K 2 M V __PUTN C __NKP_LOSS B
+:__NKP_L100
+  "100"
+:__NKP_LOSS
+  "% packet loss" CR
+  __NKP_GOT F N __NKP_RET *
+  K 0 __NKP_SUMV T K 0x7FFFFFFFFFFFFFFF __NKP_MIN T K 0 __NKP_MAX T
+  K 0
+:__NKP_SL
+  D __NKP_GOT F L N __NKP_SE *
+  D K 3 < __NKP_RTT A F
+  D __NKP_SUMV F A __NKP_SUMV T
+  D __NKP_MIN F __MIN C __NKP_MIN T
+  __NKP_MAX F __MAX C __NKP_MAX T
+  K 1 A __NKP_SL B
+:__NKP_SE
+  ! __NKP_SUMV F __NKP_GOT F V __NKP_AVG T
+  K 0 __NKP_VAR T K 0
+:__NKP_VL
+  D __NKP_GOT F L N __NKP_VE *
+  D K 3 < __NKP_RTT A F __NKP_AVG F S D M __NKP_VAR F A __NKP_VAR T
+  K 1 A __NKP_VL B
+:__NKP_VE
+  ! "rtt min/avg/max/mdev = " __NKP_MIN F __NK_MS3 C "/" __NKP_AVG F __NK_MS3 C "/"
+  __NKP_MAX F __NK_MS3 C "/" __NKP_VAR F __NKP_GOT F V __NK_SQRT C __NK_MS3 C " ms" CR
+:__NKP_RET
+  __NKP_GOT F K 0 G __NKP_GOT F __NKP_SENT F R
+:__NKP_NOROUTE
+  "ping: no route to " __NKP_IP F __N_PIP C CR __NKP_SUM B
+:__NKP_NORES
+  ! "ping: " __NKP_H F __PUTS C ": cannot resolve (Name or service not known)" CR K 0 K 0 K 0 R
+:__NKP_BADH
+  ! __NK_BADHOST B
+
+# ---------------------------------------------------------------------
+# TCP tools
+# ---------------------------------------------------------------------
+:__NK_OPEN                     # (host port seconds -- 1 ok | 0 failed (__NKO_WHY) | -1 cannot resolve)
+  __NKO_S T __NKO_P T D __NKO_H T
+  __N_RESOLVE C N __NKOP_NORES *
+  D __NKO_IP T
+  __NET_US C __NKO_T0 T
+  __NKO_P F __NKO_S F K 1000 M __TCP_CONNECT C
+  __NET_US C __NKO_T0 F S __NKO_MS T
+  D K 1 E __NKOP_OK *
+  D K -1 E __NKOP_REF *
+  D K -2 E __NKOP_NR *
+  D K -3 E __NKOP_CAN *
+  ! &"timed out" __NKO_WHY T K 0 R
+:__NKOP_OK
+  ! K 1 R
+:__NKOP_REF
+  ! &"connection refused" __NKO_WHY T K 0 R
+:__NKOP_NR
+  ! &"no route to host" __NKO_WHY T K 0 R
+:__NKOP_CAN
+  ! &"interrupted" __NKO_WHY T K 0 R
+:__NKOP_NORES
+  ! &"cannot resolve" __NKO_WHY T K -1 R
+
+:__NK_CONNECT                  # (host port seconds tls -- status ms 0)
+  __NKC_TLS T __NKC_S T __NKC_P T
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  __NK_UNBR C D __NK_OKHOST C N __NKP_BADH *
+  D __NKC_H T
+  __NKC_P F __NK_BADPORT C __NKC_BADP *
+  __NKC_TLS F __NKC_NOTLS *
+  __NKC_S F D K 1 L N __NKC_S1 *
+  ! K 5
+:__NKC_S1
+  K 1 __MAX C K 60 __MIN C __NKC_S T
+  __NKC_P F __NKC_S F __NK_OPEN C D K 1 E __NKC_OK *
+  "connect to " __NKC_H F __PUTS C " port " __NKC_P F __PUTN C " failed: "
+  K -1 E N __NKC_W *
+  "cannot resolve " __NKC_H F __PUTS C " (Name or service not known)" CR K 0 K 0 K 0 R
+:__NKC_W
+  __NKO_WHY F __PUTS C CR K 0 K 0 K 0 R
+:__NKC_OK
+  ! "connected to " __NKC_H F __PUTS C " (" __NKO_IP F __N_PIP C ") port " __NKC_P F __PUTN C
+  " in " __NKO_MS F __NK_MS0 C " ms" CR
+  K 1 __NKO_MS F K 1000 V K 0 R
+:__NKC_BADP
+  ! "error: port must be 1-65535" CR K 0 K 0 K 0 R
+:__NKC_NOTLS
+  ! "connect to " __NKC_H F __PUTS C " port " __NKC_P F __PUTN C
+  " failed: TLS is not available in CATG64 OS (plain TCP only)" CR K 0 K 0 K 0 R
+
+:__NK_SENDB                    # (buf n -- status n 0)
+  __TCP_OPEN C N __NKS_NC *
+  D { __TCP_SEND C N __NKS_FAIL *
+  K 1 } K 0 R
+:__NKS_FAIL
+  } ! "send failed: connection lost" CR __TCP_CLOSE C K 0 K 0 K 0 R
+:__NKS_NC
+  ! ! "error: not connected" CR K 0 K 0 K 0 R
+
+:__NK_RECV                     # (idle-ms total-ms -- status bytes closed)
+  __TQ_ST F __TQ_RXN F O N __NKRV_NC *
+  Z D K 1 L N __NKRV_I *
+  ! K 1500
+:__NKRV_I
+  K 50 __MAX C K 60000 __MIN C D __NKRV_IDLE T Z
+  D K 1 L N __NKRV_T *
+  ! K 5000
+:__NKRV_T
+  __NKRV_IDLE F __MAX C K 300000 __MIN C
+  Z ! __NKRV_IDLE F Z __TCP_WAITRX C
+  __TQ_RXN F __NKRV_N T
+  __TQ_RX __TQ_RXN F __NK_SHOW C
+  K 0 __TQ_RXN T
+  __TQ_FIN F __TQ_RST F O __TQ_ST F N O D __NKRV_CL T N __NKRV_KEEP *
+  __TCP_CLOSE C
+:__NKRV_KEEP
+  __NKRV_N F K 0 G __NKRV_N F __NKRV_CL F R
+:__NKRV_NC
+  ! ! "error: not connected" CR K 0 K 0 K 1 R
+
+:__NK_LISTEN                   # (port seconds bind -- status 0 0)
+  D FETCH8 __NKL_B *
+  ! &"127.0.0.1"
+:__NKL_B
+  __NKL_BIND T __NKL_S T __NKL_P T
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  __NKL_BIND F __NK_OKHOST C N __NKL_BADB *
+  __NKL_P F __NK_BADPORT C __NKL_BADP *
+  __NKL_S F D K 1 L N __NKL_S1 *
+  ! K 60
+:__NKL_S1
+  K 1 __MAX C K 3600 __MIN C __NKL_S T
+  "listening on " __NKL_BIND F __PUTS C " port " __NKL_P F __PUTN C
+  " (waits " __NKL_S F __PUTN C " s, Ctrl-C cancels)" CR
+  "(this machine is " __N_IP F __N_PIP C "; with VirtualBox NAT, forward a host port to it)" CR
+  __NKL_P F __NKL_S F K 1000 M __TCP_LISTEN C
+  D K 1 E __NKL_OK *
+  K -3 E __NKL_CAN *
+  "no connection received (timed out)" CR K 0 K 0 K 0 R
+:__NKL_CAN
+  "^C interrupted" CR K 0 K 0 K 0 R
+:__NKL_OK
+  ! "connection from " __TQ_RIP F __N_PIP C " port " __TQ_RPORT F __PUTN C CR K 1 K 0 K 0 R
+:__NKL_BADB
+  "error: bad bind address" CR K 0 K 0 K 0 R
+:__NKL_BADP
+  "error: port must be 1-65535" CR K 0 K 0 K 0 R
+
+:__NK_PORT                     # (host port seconds -- status ms 0)
+  __NKT_S T __NKT_P T
+  __NK_UNBR C D __NK_OKHOST C N __NKP_BADH *
+  D __NKT_H T
+  __NKT_P F __NK_BADPORT C __NKT_BADP *
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  __NKT_S F D K 1 L N __NKT_S1 *
+  ! K 3
+:__NKT_S1
+  K 1 __MAX C K 30 __MIN C __NKT_S T
+  __NKT_P F __NKT_S F __NK_OPEN C
+  D K 1 E __NKT_OPEN *
+  D K -1 E __NKT_NORES *
+  ! __NKT_H F __PUTS C " " __NKT_P F __PUTN C "/tcp: "
+  __NKO_WHY F &"connection refused" __STREQ C __NKT_CLOSED *
+  __NKO_WHY F &"timed out" __STREQ C __NKT_TO *
+  __NKO_WHY F __PUTS C CR K 0 K 0 K 0 R
+:__NKT_CLOSED
+  "closed (connection refused)" CR K 0 K 0 K 0 R
+:__NKT_TO
+  "no response (timed out - filtered or host down)" CR K 0 K 0 K 0 R
+:__NKT_NORES
+  ! __NKT_H F __PUTS C ": cannot resolve (Name or service not known)" CR K 0 K 0 K 0 R
+:__NKT_OPEN
+  ! __TCP_CLOSE C K 0 __TQ_RXN T
+  __NKT_H F __PUTS C " " __NKT_P F __PUTN C "/tcp: open (" __NKO_IP F __N_PIP C ", "
+  __NKO_MS F __NK_MS0 C " ms)" CR K 1 __NKO_MS F K 1000 V K 0 R
+:__NKT_BADP
+  ! __NKT_H F __PUTS C " " __NKT_P F __PUTN C "/tcp: bad port number" CR K 0 K 0 K 0 R
+
+# http -------------------------------------------------------------------
+:__NKH_QS                      # (s --)  append to the request at __NKH_Q
+  D __STRLEN C D { __NKH_Q F Z MOVE } __NKH_Q F A __NKH_Q T R
+
+:__NKH_HDREND                  # (-- flag)  "\r\n\r\n" received?  __NKH_HL = the head's length
+  K 0
+:__NKHE_L
+  D K 3 A __TQ_RXN F L N __NKHE_NO *
+  D __TQ_RX A FETCH32 K 0x0A0D0A0D E __NKHE_Y *
+  K 1 A __NKHE_L B
+:__NKHE_Y
+  __NKH_HL T K 1 R
+:__NKHE_NO
+  ! K 0 R
+
+:__NK_HTTP                     # (url -- status code 0)  HEAD, like curl -I
+  D &"://" __NK_FIND C D N __NKH_NOS *
+  ! __NKH_U __FX_SCPY C __NKH_GO B
+:__NKH_NOS
+  ! &"http://" __NKH_U __FX_SCPY C __NKH_U K 7 A __FX_SCPY C
+:__NKH_GO
+  __NKH_U &"://" __NK_FIND C D K 0 Z STORE8 K 3 A __NKH_HOST T
+  __NKH_U __NK_LOWER C
+  K 0 __NKH_TLS T
+  __NKH_U &"https" __STREQ C N __NKH_1 *
+  K 1 __NKH_TLS T __NKH_2 B
+:__NKH_1
+  __NKH_U &"http" __STREQ C N __NKH_BADU *
+:__NKH_2
+  __NKH_HOST F K '/' __AS_STRCHR C D N __NKH_NOPATH *
+  D __NKH_PATH __FX_SCPY C K 0 Z STORE8 __NKH_3 B
+:__NKH_NOPATH
+  ! &"/" __NKH_PATH __FX_SCPY C
+:__NKH_3
+  K 80 __NKH_TLS F N __NKH_4 *
+  ! K 443
+:__NKH_4
+  __NKH_PORT T
+  __NKH_HOST F K ':' __AS_STRCHR C D N __NKH_5 *
+  K 0 U STORE8 K 1 A __ATOI C D __NK_BADPORT C __NKH_BADU0 *
+  __NKH_PORT T __NKH_HP B
+:__NKH_5
+  !
+:__NKH_HP                      # "host" or "host:port" for the Host header
+  __NKH_HOST F __NK_OKHOST C N __NKH_BADU *
+  __NKH_HOST F __NKH_HH __FX_SCPY C
+  __NKH_PORT F K 80 __NKH_TLS F N __NKH_6 *
+  ! K 443
+:__NKH_6
+  E __NKH_7 *
+  &":" __NKH_HH __STRLEN C __NKH_HH A __FX_SCPY C
+  __NKH_PORT F __NKH_HH __STRLEN C __NKH_HH A __NK_ITOA C
+:__NKH_7
+  "HEAD " __NKH_U __PUTS C "://" __NKH_HH __PUTS C __NKH_PATH __PUTS C CR
+  __NKH_TLS F __NKH_NOTLS *
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  __NKH_HOST F __NKH_PORT F K 8 __NK_OPEN C D K 1 E __NKH_CON *
+  "failed: " K -1 E N __NKH_W *
+  "cannot resolve " __NKH_HOST F __PUTS C " (Name or service not known)" CR K 0 K 0 K 0 R
+:__NKH_W
+  __NKO_WHY F __PUTS C CR K 0 K 0 K 0 R
+:__NKH_CON
+  ! "connected to " __NKO_IP F __N_PIP C " port " __NKH_PORT F __PUTN C " in "
+  __NKO_MS F __NK_MS0 C " ms" CR
+  __NKH_REQ __NKH_Q T
+  &"HEAD " __NKH_QS C __NKH_PATH __NKH_QS C &" HTTP/1.1\r\nHost: " __NKH_QS C __NKH_HH __NKH_QS C
+  &"\r\nUser-Agent: GATC-netkit/1.0\r\nAccept: */*\r\nConnection: close\r\n\r\n" __NKH_QS C
+  __NKO_T0 F __NKH_T0 T K 0 __NKH_FIRST T
+  __NKH_REQ __NKH_Q F __NKH_REQ S __TCP_SEND C N __NKH_LOST *
+  __TICKS F K 800 A __NKH_END T
+:__NKH_RW                      # until the blank line after the headers, the end, or 8 s
+  __NET_POLL C
+  __NKH_FIRST F __TQ_RXN F N O __NKH_RW1 *
+  __NET_US C __NKH_T0 F S __NKH_FIRST T
+:__NKH_RW1
+  __NKH_HDREND C __NKH_DONE *
+  __TQ_FIN F __TQ_RST F O __NKH_DONE *
+  __N_CANCEL C __NKH_DONE *
+  __TICKS F __NKH_END F L __NKH_RW *
+:__NKH_DONE
+  __TCP_CLOSE C
+  __NKH_HDREND C N __NKH_ALL *
+  __NKH_HL F __NKH_HDN B
+:__NKH_ALL
+  __TQ_RXN F
+:__NKH_HDN                     # ( length of the head )
+  D N __NKH_NONE *
+  CR __TQ_RX Z __NK_SHOW C
+  __NKH_FIRST F N __NKH_8 *
+  CR "time to first byte: " __NKH_FIRST F __NK_MS0 C " ms" CR
+:__NKH_8
+  K 0 __TQ_RXN T
+  K 1 __TQ_RX K 9 A __ATOI C K 0 R
+:__NKH_NONE
+  ! "no response" CR K 0 __TQ_RXN T K 0 K 0 K 0 R
+:__NKH_LOST
+  __TCP_CLOSE C "failed: connection lost" CR K 0 K 0 K 0 R
+:__NKH_NOTLS
+  "failed: TLS is not available in CATG64 OS (plain TCP only)" CR K 0 K 0 K 0 R
+:__NKH_BADU0
+  !
+:__NKH_BADU
+  "error: use http://host/path or https://host/path" CR K 0 K 0 K 0 R
+
+# whois ------------------------------------------------------------------
+:__NK_WHOIS                    # (query server -- status lines 0)
+  __NKW_SV T __NKW_Q T
+  __NKW_Q F FETCH8 N __NKW_BADQ *
+  __NKW_Q F K 32 __AS_STRCHR C __NKW_BADQ *
+  K 0 __NKW_OUTN T K 0 __NKW_NP T
+  __NKW_SV F FETCH8 N __NKW_IANA *
+  __NKW_SV F __NKW_HOP C N __NKW_FAIL *
+  __NKW_SHOW B
+:__NKW_IANA
+  &"whois.iana.org" __NKW_HOP C N __NKW_FAIL *
+  &"refer" __NKW_REFER C D __NKW_R0 *
+  ! &"whois" __NKW_REFER C
+:__NKW_R0
+  N __NKW_SHOW *
+  K 0 __NKW_HOPN T
+:__NKW_NEXT                    # follow the referral in __NKW_NX
+  __NKW_NX __NKW_INPATH C __NKW_SHOW *
+  __NKW_NX __N_RESOLVE C N __NKW_PRIV0 *
+  __NK_PRIV C __NKW_PRIV *
+  __NKW_NX __NKW_HOP C N __NKW_FAIL *
+  __NKW_HOPN F __NKW_SHOW *
+  K 1 __NKW_HOPN T
+  &"Registrar WHOIS Server" __NKW_REFER C N __NKW_SHOW *
+  __NKW_NEXT B
+:__NKW_PRIV0
+  !
+:__NKW_PRIV
+  "# refusing to follow a referral to a non-public host (" __NKW_NX __PUTS C ")" CR
+:__NKW_SHOW
+  "# whois: " K 0
+:__NKWS_P                      # the path
+  D __NKW_NP F L N __NKWS_PE *
+  D N __NKWS_P1 *
+  " -> "
+:__NKWS_P1
+  D K 6 < __NKW_PATH A __PUTS C K 1 A __NKWS_P B
+:__NKWS_PE
+  ! CR
+  __NKW_OUTN F N __NKW_EMPTY *
+  K 0 __NKW_LINES T __NKW_OUT
+:__NKWS_L                      # ( p )  a line at a time, 300 at most
+  D __NKW_OUT __NKW_OUTN F A L N __NKWS_E *
+  D K 10 __NK_MEMCHR C
+  __NKW_LINES F K 300 L N __NKWS_SKIP *
+  U U U S __NK_SHOWLN C
+:__NKWS_SKIP
+  __NKW_LINES F K 1 A __NKW_LINES T
+  Z ! K 1 A __NKWS_L B
+:__NKWS_E
+  ! __NKW_LINES F K 300 G N __NKWS_OK *
+  "# ... " __NKW_LINES F K 300 S __PUTN C " more lines not shown" CR
+:__NKWS_OK
+  K 1 __NKW_LINES F K 0 R
+:__NKW_EMPTY
+  "# (empty reply)" CR K 0 K 0 K 0 R
+:__NKW_FAIL
+  "whois: " __NKW_NP F K 1 S K 0 __MAX C K 6 < __NKW_PATH A __PUTS C ": " __NKO_WHY F __PUTS C CR
+  K 0 K 0 K 0 R
+:__NKW_BADQ
+  "error: give one domain, IP address or AS number" CR K 0 K 0 K 0 R
+
+:__NK_MEMCHR                   # (p c -- address of c, or the end of the reply)
+  __NKMC_C T
+:__NKMC_L
+  D __NKW_OUT __NKW_OUTN F A L N __NKMC_E *
+  D FETCH8 __NKMC_C F E __NKMC_E *
+  K 1 A __NKMC_L B
+:__NKMC_E
+  R
+:__NK_SHOWLN                   # (p n --)  one line, cleaned
+  D N __NKSL_E *
+  __NK_SHOW B
+:__NKSL_E
+  ! ! CR R
+
+:__NKW_INPATH                  # (host -- flag)  asked already?
+  K 0
+:__NKWI_L
+  D __NKW_NP F L N __NKWI_NO *
+  U U K 6 < __NKW_PATH A __STREQ C __NKWI_Y *
+  K 1 A __NKWI_L B
+:__NKWI_Y
+  ! ! K 1 R
+:__NKWI_NO
+  ! ! K 0 R
+
+:__NKW_HOP                     # (server -- ok)  ask it; a non-empty reply replaces __NKW_OUT
+  D __NKW_NP F K 6 < __NKW_PATH A __FX_SCPY C
+  __NKW_NP F K 1 A K 4 __MIN C __NKW_NP T
+  __NKW_HS __FX_SCPY C K 43 __NKW_HPORT T
+  __NKW_HS K ':' __AS_STRCHR C D N __NKWH_1 *
+  K 0 U STORE8 K 1 A __ATOI C __NKW_HPORT T __NKWH_2 B
+:__NKWH_1
+  !
+:__NKWH_2
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  __NKW_HS __NKW_HPORT F K 10 __NK_OPEN C K 1 E N __NKWH_NO *
+  __NKW_REQ __NKH_Q T
+  __NKW_HS __NKW_HSL __FX_SCPY C __NKW_HSL __NK_LOWER C
+  __NKW_HSL &"verisign-grs.com" __NK_ENDS C N __NKWH_3 *
+  &"domain " __NKH_QS C
+:__NKWH_3
+  __NKW_HSL &"whois.arin.net" __STREQ C N __NKWH_4 *
+  __NKW_Q F __N_A2IP C Z ! N __NKWH_4 *
+  &"n + " __NKH_QS C
+:__NKWH_4
+  __NKW_Q F __NKH_QS C &"\r\n" __NKH_QS C
+  __NKW_REQ __NKH_Q F __NKW_REQ S __TCP_SEND C N __NKWH_LOST *
+  K 10000 K 20000 __TCP_WAITRX C
+  __TCP_CLOSE C
+  __TQ_RXN F N __NKWH_EMPTY *
+  __TQ_RX __NKW_OUT __TQ_RXN F MOVE __TQ_RXN F __NKW_OUTN T
+:__NKWH_EMPTY
+  K 0 __TQ_RXN T K 1 R
+:__NKWH_LOST
+  &"connection lost" __NKO_WHY T
+:__NKWH_NO
+  K 0 R
+
+:__NKW_REFER                   # (key -- found)  "key: host" in the reply -> __NKW_NX
+  __NKWR_K T __NKW_OUT
+:__NKWR_LINE                   # ( p )  the start of a line
+  D __NKW_OUT __NKW_OUTN F A L N __NKWR_NO *
+:__NKWR_SP
+  D FETCH8 D K 32 E Z K 9 E O N __NKWR_KEY *
+  K 1 A __NKWR_SP B
+:__NKWR_KEY
+  D __NKWR_K F __NK_IPREFIX C N __NKWR_NX *
+  __NKWR_K F __STRLEN C A
+:__NKWR_SP2
+  D FETCH8 D K 32 E Z K 9 E O N __NKWR_COL *
+  K 1 A __NKWR_SP2 B
+:__NKWR_COL
+  D FETCH8 K ':' E N __NKWR_NX *
+  K 1 A
+:__NKWR_SP3
+  D FETCH8 D K 32 E Z K 9 E O N __NKWR_VAL *
+  K 1 A __NKWR_SP3 B
+:__NKWR_NX                     # ( p )  on to the next line
+  K 10 __NK_MEMCHR C K 1 A __NKWR_LINE B
+:__NKWR_VAL                    # ( p )  up to white space, lower case
+  __NKW_NX __NKWR_W T
+:__NKWR_VL
+  D FETCH8 D K 32 G N __NKWR_VE *
+  __NKWR_W F __NKW_NX S K 250 G __NKWR_VE *
+  __NK_LC C __NKWR_W F STORE8 __NKWR_W F K 1 A __NKWR_W T K 1 A __NKWR_VL B
+:__NKWR_VE
+  ! ! K 0 __NKWR_W F STORE8
+  __NKW_NX &"://" __NK_FIND C D N __NKWR_V1 *       # no scheme, no path
+  K 3 A __NKW_TMP __FX_SCPY C __NKW_TMP __NKW_NX __FX_SCPY C __NKWR_V2 B
+:__NKWR_V1
+  !
+:__NKWR_V2
+  __NKW_NX K '/' __AS_STRCHR C D N __NKWR_V3 *
+  K 0 Z STORE8 __NKWR_V4 B
+:__NKWR_V3
+  !
+:__NKWR_V4                     # no dots at the end
+  __NKW_NX __STRLEN C D N __NKWR_NO *
+  D K 1 S __NKW_NX A FETCH8 K '.' E N __NKWR_V5 *
+  K 1 S K 0 Z __NKW_NX A STORE8 __NKWR_V4 B
+:__NKWR_V5                     # ( length )  3..253 of a-z 0-9 . -
+  D K 3 L Z K 253 G O __NKWR_NO0 *
+  __NKW_NX
+:__NKWR_VC
+  D FETCH8 D N __NKWR_YES *
+  D K 'a' S K 26 ULT U K '0' S K 10 ULT O U K '.' E O Z K '-' E O N __NKWR_NO *
+  K 1 A __NKWR_VC B
+:__NKWR_YES
+  ! ! K 1 R
+:__NKWR_NO0
+  K 0
+:__NKWR_NO
+  ! K 0 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:__NKQ_TAB                     # record types: name[8], value
+.byte 65 0 0 0 0 0 0 0
+.quad 1
+.byte 78 83 0 0 0 0 0 0
+.quad 2
+.byte 67 78 65 77 69 0 0 0
+.quad 5
+.byte 83 79 65 0 0 0 0 0
+.quad 6
+.byte 80 84 82 0 0 0 0 0
+.quad 12
+.byte 77 88 0 0 0 0 0 0
+.quad 15
+.byte 84 88 84 0 0 0 0 0
+.quad 16
+.byte 65 65 65 65 0 0 0 0
+.quad 28
+.byte 83 82 86 0 0 0 0 0
+.quad 33
+.byte 78 65 80 84 82 0 0 0
+.quad 35
+.byte 68 83 0 0 0 0 0 0
+.quad 43
+.byte 68 78 83 75 69 89 0 0
+.quad 48
+.byte 84 76 83 65 0 0 0 0
+.quad 52
+.byte 67 65 65 0 0 0 0 0
+.quad 257
+.byte 65 78 89 0 0 0 0 0
+.quad 255
+.quad 0 0
+:__NKR0 .string "NOERROR"
+:__NKR1 .string "FORMERR"
+:__NKR2 .string "SERVFAIL"
+:__NKR3 .string "NXDOMAIN"
+:__NKR4 .string "NOTIMP"
+:__NKR5 .string "REFUSED"
+:__NKR6 .string "YXDOMAIN"
+:__NKR7 .string "YXRRSET"
+:__NKR8 .string "NXRRSET"
+:__NKR9 .string "NOTAUTH"
+:__NKR10 .string "NOTZONE"
+.align 8
+:__NKRC_TAB
+.quad __NKR0 __NKR1 __NKR2 __NKR3 __NKR4 __NKR5 __NKR6 __NKR7 __NKR8 __NKR9 __NKR10
+:__GXN_C     .quad 0
+:__GXN_A1    .quad 0
+:__GXN_A2    .quad 0
+:__GXN_A3    .quad 0
+:__GXN_A4    .quad 0
+:__GXS_B     .quad 0
+:__GXS_W     .quad 0
+:__ASC_C     .quad 0
+:__NKF_T     .quad 0
+:__NKI_D     .quad 0
+:__NKQ_N     .quad 0
+:__NKSH_N    .quad 0
+:__NKSH_B    .quad 0
+:__NKSH_LAST .quad 0
+:__NKRS_N    .quad 0
+:__NKRS_K    .quad 0
+:__NEA_R     .quad 0
+:__NEA_T     .quad 0
+:__NEA_N     .quad 0
+:__NEA_Q     .quad 0
+:__N6_A      .quad 0
+:__N6_BS     .quad 0
+:__N6_BL     .quad 0
+:__N6_CS     .quad 0
+:__N6_CL     .quad 0
+:__N6_COL    .quad 0
+:__NKD_SV    .quad 0
+:__NKD_QT    .quad 0
+:__NKD_N     .quad 0
+:__NKD_QV    .quad 0
+:__NKD_PORT  .quad 0
+:__NKD_SIP   .quad 0
+:__NKD_T0    .quad 0
+:__NKD_RW    .quad 0
+:__NKDP_FL   .quad 0
+:__NKDS_T    .quad 0
+:__NKDS_N    .quad 0
+:__NKDS_O    .quad 0
+:__NKDS_K    .quad 0
+:__NKDS_X    .quad 0
+:__NKR_L     .quad 0
+:__NKR_O     .quad 0
+:__NKRT_N    .quad 0
+:__NKRC_TL   .quad 0
+:__NKP_TMO   .quad 0
+:__NKP_CNT   .quad 0
+:__NKP_H     .quad 0
+:__NKP_IP    .quad 0
+:__NKP_SENT  .quad 0
+:__NKP_GOT   .quad 0
+:__NKP_SEQ   .quad 0
+:__NKP_T0    .quad 0
+:__NKP_END   .quad 0
+:__NKP_SUMV  .quad 0
+:__NKP_MIN   .quad 0
+:__NKP_MAX   .quad 0
+:__NKP_AVG   .quad 0
+:__NKP_VAR   .quad 0
+:__NKO_S     .quad 0
+:__NKO_P     .quad 0
+:__NKO_H     .quad 0
+:__NKO_IP    .quad 0
+:__NKO_T0    .quad 0
+:__NKO_MS    .quad 0
+:__NKO_WHY   .quad 0
+:__NKC_TLS   .quad 0
+:__NKC_S     .quad 0
+:__NKC_P     .quad 0
+:__NKC_H     .quad 0
+:__NKRV_IDLE .quad 0
+:__NKRV_N    .quad 0
+:__NKRV_CL   .quad 0
+:__NKL_BIND  .quad 0
+:__NKL_S     .quad 0
+:__NKL_P     .quad 0
+:__NKT_S     .quad 0
+:__NKT_P     .quad 0
+:__NKT_H     .quad 0
+:__NKH_Q     .quad 0
+:__NKH_HL    .quad 0
+:__NKH_HOST  .quad 0
+:__NKH_TLS   .quad 0
+:__NKH_PORT  .quad 0
+:__NKH_T0    .quad 0
+:__NKH_FIRST .quad 0
+:__NKH_END   .quad 0
+:__NKW_SV    .quad 0
+:__NKW_Q     .quad 0
+:__NKW_OUTN  .quad 0
+:__NKW_NP    .quad 0
+:__NKW_HOPN  .quad 0
+:__NKW_LINES .quad 0
+:__NKW_HPORT .quad 0
+:__NKMC_C    .quad 0
+:__NKWR_K    .quad 0
+:__NKWR_W    .quad 0
+:__NKP_RTT   .zero 800
+:__GXN_B1    .zero 264
+:__GXN_B2    .zero 264
+:__GXN_B3    .zero 264
+:__NKD_QTB   .zero 264
+:__NKD_QNM   .zero 300
+:__NKD_SB    .zero 264
+:__NKH_U     .zero 300
+:__NKH_PATH  .zero 300
+:__NKH_HH    .zero 300
+:__NKW_PATH  .zero 320
+:__NKW_HS    .zero 264
+:__NKW_HSL   .zero 264
+:__NKW_NX    .zero 264
+:__NKW_TMP   .zero 264
+:__NKW_REQ   .zero 600

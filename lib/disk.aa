@@ -250,6 +250,7 @@
 # program loader
 # ---------------------------------------------------------------------
 :__EXEC                        # (name -- status)
+  D __EX_NAME T
   __APP_ON F N __EX_GO *
   ! K -6 R
 :__EX_GO
@@ -269,8 +270,11 @@
   __FS_E K 48 A F APP_LIMIT APP_BASE S G __EX_BIG *
   APP_BASE __FS_LOAD C N __EX_IO *
   __APP_RUN C R
-:__EX_NP
-  ! K -2 R
+:__EX_NP                        # not a program: the hook may build it (lib/asm.aa)
+  __EXHOOK F D N __EX_NP0 *
+  C R
+:__EX_NP0
+  ! ! K -2 R
 :__EX_BIG
   ! K -4 R
 :__EX_IO
@@ -288,6 +292,11 @@
   D __APP_FAULT Z __SETVEC C
   K 1 A D K 32 L __XR_V *
   !
+  __APP_HOOK F D __XR_HK *          # the debugger (lib/mon.aa) takes over here
+  ! __XR_HKE B
+:__XR_HK
+  C
+:__XR_HKE
   __EXIT APP_RSTACK_TOP K 8 S T                  # fresh stacks: start at APP_BASE,
   APP_BASE APP_RSTACK_TOP K 16 S T               # a top-level R lands in __EXIT
   APP_RSTACK_TOP K 16 S __APP_CTX T
@@ -345,6 +354,9 @@
 :__BF_NAME     .quad 0
 :__ARGS        .quad __NOARGS
 :__APP_ON      .quad 0
+:__EX_NAME     .quad 0
+:__APP_HOOK    .quad 0             # (--) called just before a program starts, or 0
+:__EXHOOK      .quad 0             # (id -- status) for files that are not programs, or 0
 :__APP_BAD     .quad 0
 :__APP_VEC     .quad 0
 :__APP_RIP     .quad 0

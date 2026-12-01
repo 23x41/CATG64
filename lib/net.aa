@@ -1,0 +1,1213 @@
+# =====================================================================
+# lib/net.aa -- CATG64 networking: Intel e1000 driver + IPv4 stack
+#
+# Card: Intel 82540EM / 82545EM / 82543GC ("e1000"; VirtualBox's Intel
+# PRO/1000 MT Desktop).  Polled: its interrupt stays masked.
+# Stack: Ethernet, ARP, IPv4, ICMP echo, UDP, DHCP client, DNS, and TCP
+# (one connection at a time: a client, or one accepted connection).
+#
+#   __NET_PROBE (-- ok)          is there a card?  (no set-up yet)
+#   __NET_UP    (-- ok)          set the card up and ask DHCP (once)
+#   __NET_POLL  (--)             handle every frame that has arrived
+#   __NET_US    (-- us)          microseconds (TSC, calibrated against the timer)
+#   __N_PIP     (ip --)          print 1.2.3.4;  __N_A2IP (text -- ip ok)
+#   __N_RESOLVE (name -- ip ok)  a dotted address, or DNS A
+#   __N_DNSQ    (len server port -- ok)   UDP query in __N_DQ -> __N_DMSG/__N_DLEN
+#   __N_PINGSEND (ip seq --)     echo request; a reply sets __N_PGOT ...
+#   __TCP_CONNECT (ip port ms -- 1 ok | 0 timed out | -1 refused | -2 no route)
+#   __TCP_LISTEN (port ms -- ok)  __TCP_SEND (buf n -- ok)  __TCP_CLOSE (--)
+#   received TCP bytes collect at __TQ_RX (__TQ_RXN of them); __TQ_FIN = peer closed
+#
+# IP addresses are numbers with the first byte highest (10.0.2.15 = 0x0A00020F).
+# Rule: what the receive path sends (ARP/echo replies, ACKs) is built in
+# its own buffer __N_FB2 and sent at once; the receive path never polls.
+# =====================================================================
+.const __N_DMSG     0x2802000       # buffer in high memory (keeps the kernel image small)
+.const __N_UBUF     0x2803000       # buffer in high memory (keeps the kernel image small)
+.const __N_FB       0x2804000       # buffer in high memory (keeps the kernel image small)
+.const __N_FB2      0x2805000       # buffer in high memory (keeps the kernel image small)
+.const __N_NB       0x2806000       # buffer in high memory (keeps the kernel image small)
+.const __N_BASE   0x2400000
+.const __N_RXD    0x2400000          # 32 receive descriptors
+.const __N_TXD    0x2401000          # 8 transmit descriptors
+.const __N_RXB    0x2410000          # 32 x 2 KB receive buffers
+.const __N_TXB    0x2430000          # 8 x 2 KB transmit buffers
+.const __TQ_RX     0x2500000          # received TCP bytes (1 MB)
+.const __TQ_RXMAX  0x100000
+.const __TQ_TX     0x2600000          # bytes sent and not yet acknowledged (64 KB)
+
+# ---------------------------------------------------------------------
+# helpers: big-endian fields, checksums, time
+# ---------------------------------------------------------------------
+:__NB16  D FETCH8 K 8 < Z K 1 A FETCH8 O R             # (addr -- v)
+:__NB32  D __NB16 C K 16 < Z K 2 A __NB16 C O R        # (addr -- v)
+:__NP16  U K 8 > U STORE8 K 1 A STORE8 R               # (v addr --)
+:__NP32  U K 16 > U __NP16 C K 2 A __NP16 C R          # (v addr --)
+
+:__N_SUM                       # (sum addr len -- sum)  16-bit big-endian words
+  D K 2 L __NSM_T *
+  { D __NB16 C @ A Z K 2 A } K 2 S __N_SUM B
+:__NSM_T
+  N __NSM_E *
+  FETCH8 K 8 < A R
+:__NSM_E
+  ! R
+:__N_FOLD                      # (sum -- checksum)
+  D K 16 > N __NFO_E *
+  D K 0xFFFF P Z K 16 > A __N_FOLD B
+:__NFO_E
+  \ K 0xFFFF P R
+:__N_CSUM                      # (addr len -- checksum)
+  K 0 @ @ __N_SUM C __N_FOLD B
+
+:__NET_US                      # (-- microseconds)
+  K 0x10 RDMSR __N_TSC0 F S K 1000 M __N_TSCMS F V R
+:__N_NOW                       # (-- ticks)  100 per second
+  __TICKS F R
+:__N_CALIB                     # TSC ticks per millisecond, measured over 100 ms of timer
+  __TICKS F
+:__NCB_W1
+  __TICKS F U E __NCB_W1 *
+  ! K 0x10 RDMSR __N_TSC0 T __TICKS F K 10 A
+:__NCB_W2
+  __TICKS F U L __NCB_W2 *
+  ! K 0x10 RDMSR __N_TSC0 F S K 100 V K 1 __MAX C __N_TSCMS T
+  K 0x10 RDMSR __N_TSC0 T R
+
+:__N_CANCEL                    # (-- flag)  Ctrl-C or Esc pressed?
+  __POLLC C D K 3 E Z K 27 E O R
+
+:__N_PIP                       # (ip --)  dotted
+  D K 24 > K 255 P __PUTN C K '.' __PUTC C
+  D K 16 > K 255 P __PUTN C K '.' __PUTC C
+  D K 8 > K 255 P __PUTN C K '.' __PUTC C
+  K 255 P __PUTN B
+
+:__N_A2IP                      # (text -- ip ok)  exactly four numbers 0..255 with dots
+  K 0 __NA_V T K 0 __NA_K T
+:__NA_PART                     # ( p )
+  D FETCH8 K '0' S K 10 ULT N __NA_BAD *
+  K 0
+:__NA_D                        # ( p n )
+  U FETCH8 K '0' S D K 10 ULT N __NA_DE *
+  Z K 10 M A Z K 1 A Z
+  D K 255 G __NA_BAD0 *
+  __NA_D B
+:__NA_DE                       # ( p n c' )
+  !
+  __NA_V F K 8 < O __NA_V T
+  __NA_K F K 1 A D __NA_K T K 4 E __NA_LAST *
+  D FETCH8 K '.' E N __NA_BAD *
+  K 1 A __NA_PART B
+:__NA_LAST
+  FETCH8 __NA_BAD *
+  __NA_V F K 1 R
+:__NA_BAD0
+  !
+:__NA_BAD
+  ! K 0 K 0 R
+
+# ---------------------------------------------------------------------
+# PCI and the card
+# ---------------------------------------------------------------------
+:__N_PCI                       # (bdf offset -- value)  bdf = bus<<8 | dev<<3 | fn
+  K 0xFC P Z K 8 < O K 0x80000000 O K 0xCF8 OUTL K 0xCFC INL R
+:__N_PCIW                      # (value bdf offset --)
+  K 0xFC P Z K 8 < O K 0x80000000 O K 0xCF8 OUTL K 0xCFC OUTL R
+
+:__NET_PROBE                   # (-- ok)  an e1000 on PCI bus 0..3, function 0
+  __N_BDF F K 0 L N __NPR_HAVE *
+  K 0
+:__NPR_L                       # ( bdf )
+  D K 0x400 L N __NPR_NO *
+  D K 0 __N_PCI C
+  D K 0xFFFF P K 0x8086 E N __NPR_NX0 *
+  K 16 > __NPR_ID T
+  __NPR_ID F K 0x100E E __NPR_ID F K 0x100F E O __NPR_ID F K 0x1004 E O __NPR_YES *
+  K 8 A __NPR_L B
+:__NPR_NX0
+  ! K 8 A __NPR_L B
+:__NPR_YES
+  D __N_BDF T
+  K 0 __N_PCI C K 16 > __N_DEVID T
+:__NPR_HAVE
+  K 1 R
+:__NPR_NO
+  ! K -2 __N_BDF T K 0 R
+
+:__N_RD   __N_MMIO F A FETCH32 R                       # (reg -- value)
+:__N_WR   __N_MMIO F A STORE32 R                       # (value reg --)
+
+:__N_WAITT                     # (ticks --)  let the timer run a while
+  __TICKS F A
+:__NWT_L
+  D __TICKS F G __NWT_L *
+  ! R
+
+:__N_INIT                      # (-- ok)  reset the card, rings, receive + transmit on
+  __NET_PROBE C N __NI_NO *
+  __N_BDF F K 4 __N_PCI C K 7 O __N_BDF F K 4 __N_PCIW C    # I/O, memory, bus master
+  __N_BDF F K 0x10 __N_PCI C K 0xFFFFFFF0 P D __N_MMIO T N __NI_NO *
+  K 0xFFFFFFFF K 0xD8 __N_WR C                 # IMC: every interrupt masked
+  K 0 __N_RD C K 0x4000000 O K 0 __N_WR C      # CTRL.RST
+  K 2 __N_WAITT C
+  K 0xFFFFFFFF K 0xD8 __N_WR C
+  K 0 __N_RD C K 0x60 O                         # SLU + ASDE
+  K 0x80000088 \ P K 0 __N_WR C                 # not LRST, ILOS, PHY_RST
+  K 0x5400 __N_RD C __N_MAC STORE32             # MAC from RAL/RAH
+  K 0x5404 __N_RD C __N_MAC K 4 A STORE16
+  __N_MAC FETCH32 __N_MAC K 4 A FETCH16 O N __NI_EEPROM *
+  __NI_RA B
+:__NI_EEPROM                   # RAL empty: read the MAC from the EEPROM
+  K 0
+:__NIE_L
+  D K 3 L N __NIE_E *
+  D K 8 < K 1 O K 0x14 __N_WR C
+  K 100000
+:__NIE_W
+  K 0x14 __N_RD C K 0x10 P __NIE_GOT *
+  K 1 S D __NIE_W *
+:__NIE_GOT
+  ! K 0x14 __N_RD C K 16 >
+  U K 1 < __N_MAC A STORE16
+  K 1 A __NIE_L B
+:__NIE_E
+  !
+:__NI_RA
+  __N_MAC FETCH32 K 0x5400 __N_WR C
+  __N_MAC K 4 A FETCH16 K 0x80000000 O K 0x5404 __N_WR C
+  K 0
+:__NI_MTA                      # multicast table: empty
+  D K 128 L N __NI_RX *
+  K 0 U K 0x5200 A __N_WR C K 4 A __NI_MTA B
+:__NI_RX
+  ! __N_RXD K 512 K 0 FILL
+  K 0
+:__NIR_L
+  D K 32 L N __NIR_E *
+  D K 11 < __N_RXB A  U K 4 < __N_RXD A T
+  K 1 A __NIR_L B
+:__NIR_E
+  ! __N_RXD K 0x2800 __N_WR C  K 0 K 0x2804 __N_WR C  K 512 K 0x2808 __N_WR C
+  K 0 K 0x2810 __N_WR C  K 31 K 0x2818 __N_WR C  K 0 __N_RXI T
+  K 0x04008002 K 0x100 __N_WR C                 # RCTL: EN, BAM, SECRC, 2 KB buffers
+  __N_TXD K 128 K 0 FILL
+  __N_TXD K 0x3800 __N_WR C  K 0 K 0x3804 __N_WR C  K 128 K 0x3808 __N_WR C
+  K 0 K 0x3810 __N_WR C  K 0 K 0x3818 __N_WR C  K 0 __N_TXI T
+  K 0x0040010A K 0x400 __N_WR C                 # TCTL: EN, PSP, CT 16, COLD 64
+  K 0x0060200A K 0x410 __N_WR C                 # TIPG
+  K 0
+:__NI_LINK                     # link up within 7 s?  (VirtualBox waits 5 s after a reset)
+  K 8 __N_RD C K 2 P __NI_UP *
+  D K 700 L N __NI_UP *
+  K 1 __N_WAITT C K 1 A __NI_LINK B
+:__NI_UP
+  ! K 1 __N_CARD T K 1 R
+:__NI_NO
+  K 0 R
+
+:__N_SEND                      # (buf len --)  one frame
+  __N_CARD F N __NS_OFF *
+  __NS_L T __NS_B T
+  __NS_L F K 60 L N __NS_LEN *
+  __NS_B F __NS_L F A K 60 __NS_L F S K 0 FILL K 60 __NS_L T     # pad to the minimum frame
+:__NS_LEN
+  __N_TXI F K 4 < __N_TXD A __NS_D T
+  __N_TXI F K 11 < __N_TXB A __NS_P T
+  __NS_B F __NS_P F __NS_L F MOVE
+  __NS_P F __NS_D F T
+  __NS_L F __NS_D F K 8 A STORE16
+  K 0 __NS_D F K 10 A STORE8
+  K 0x0B __NS_D F K 11 A STORE8               # EOP, IFCS, RS
+  K 0 __NS_D F K 12 A STORE8
+  __N_TXI F K 1 A K 7 P D __N_TXI T K 0x3818 __N_WR C
+  K 2000000
+:__NS_W                        # until the card says it is sent
+  __NS_D F K 12 A FETCH8 K 1 P __NS_DONE *
+  K 1 S D __NS_W *
+:__NS_DONE
+  ! R
+:__NS_OFF
+  ! ! R
+
+:__NET_IDLE                    # the kernel is idle: answer pings and ARP, take in TCP data
+  __N_STATE F K 1 E N __NID_R *
+  __NET_POLL C
+:__NID_R
+  R
+
+:__NET_POLL                    # every frame that has arrived
+  __N_CARD F N __NPO_R *
+  K 32
+:__NPO_L
+  D N __NPO_E *
+  __N_RXI F K 4 < __N_RXD A __NPO_D T
+  __NPO_D F K 12 A FETCH8 K 1 P N __NPO_E *
+  __NPO_D F K 12 A FETCH8 K 2 P N __NPO_SKIP *
+  __NPO_D F K 13 A FETCH8 __NPO_SKIP *
+  __N_RXI F K 11 < __N_RXB A __NPO_D F K 8 A FETCH16 __N_FRAME C
+:__NPO_SKIP
+  K 0 __NPO_D F K 12 A STORE8
+  __N_RXI F K 0x2818 __N_WR C
+  __N_RXI F K 1 A K 31 P __N_RXI T
+  K 1 S __NPO_L B
+:__NPO_E
+  !
+:__NPO_R
+  R
+
+# ---------------------------------------------------------------------
+# Ethernet, ARP
+# ---------------------------------------------------------------------
+:__N_FRAME                     # (buf len --)  one received frame
+  __NF_L T __NF_B T
+  __NF_L F K 14 L __NF_R *
+  __NF_B F K 12 A __NB16 C
+  D K 0x0806 E __NF_ARP *
+  K 0x0800 E N __NF_R *
+  __N_IPIN B
+:__NF_ARP
+  ! __N_ARPIN B
+:__NF_R
+  R
+
+:__N_ETH                       # (fb dstmac type --)  the 14-byte Ethernet header
+  __NE_T T __NE_M T __NE_F T
+  __NE_M F __NE_F F K 6 MOVE
+  __N_MAC __NE_F F K 6 A K 6 MOVE
+  __NE_T F __NE_F F K 12 A __NP16 B
+
+:__N_ARPFIND                   # (ip -- mac | 0)
+  K 0
+:__NAF_L
+  D K 16 L N __NAF_NO *
+  U U K 4 < __N_ARPT A F E __NAF_Y *
+  K 1 A __NAF_L B
+:__NAF_Y
+  Z ! K 4 < __N_ARPT A K 8 A R
+:__NAF_NO
+  ! ! K 0 R
+
+:__N_ARPSET                    # (ip mac --)  remember who has an address
+  __NAS_M T D __NAS_I T
+  __N_ARPFIND C D N __NAS_NEW *
+  __NAS_M F Z K 6 MOVE R
+:__NAS_NEW
+  ! __N_ARPN F K 1 A K 15 P D __N_ARPN T K 4 < __N_ARPT A
+  __NAS_I F U T
+  __NAS_M F Z K 8 A K 6 MOVE R
+
+:__N_ARPBODY                   # (fb oper tha tip --)  ARP packet after the header
+  __NAB_TIP T __NAB_THA T __NAB_OP T K 14 A __NAB_Q T
+  K 1 __NAB_Q F __NP16 C  K 0x0800 __NAB_Q F K 2 A __NP16 C
+  K 6 __NAB_Q F K 4 A STORE8  K 4 __NAB_Q F K 5 A STORE8
+  __NAB_OP F __NAB_Q F K 6 A __NP16 C
+  __N_MAC __NAB_Q F K 8 A K 6 MOVE
+  __N_IP F __NAB_Q F K 14 A __NP32 C
+  __NAB_THA F __NAB_Q F K 18 A K 6 MOVE
+  __NAB_TIP F __NAB_Q F K 24 A __NP32 B
+
+:__N_ARPIN                     # receive path: learn the sender, answer requests for us
+  __NF_L F K 42 L __NAI_R *
+  __NF_B F K 14 A __NAI_P T
+  __NAI_P F K 6 A __NB16 C __NAI_OP T
+  __NAI_P F K 14 A __NB32 C __NAI_SIP T
+  __NAI_P F K 24 A __NB32 C __NAI_TIP T
+  __NAI_SIP F N __NAI_R *
+  __NAI_SIP F __NAI_P F K 8 A __N_ARPSET C
+  __NAI_OP F K 1 E N __NAI_R *
+  __N_IP F N __NAI_R *
+  __NAI_TIP F __N_IP F E N __NAI_R *
+  __N_FB2 __NAI_P F K 8 A K 0x0806 __N_ETH C
+  __N_FB2 K 2 __NAI_P F K 8 A __NAI_SIP F __N_ARPBODY C
+  __N_FB2 K 42 __N_SEND C
+:__NAI_R
+  R
+
+:__N_ARP                       # (ip -- mac | 0)  ask up to 3 times, 0.5 s each
+  D N __NAP_Z *
+  D K 0xFFFFFFFF E __NAP_BC *
+  D __N_ARPFIND C D __NAP_HAVE0 *
+  ! __NAP_IP T K 0 __NAP_TRY T
+:__NAP_L
+  __NAP_TRY F K 3 L N __NAP_NO *
+  __NAP_TRY F K 1 A __NAP_TRY T
+  __N_FBA __N_BCAST K 0x0806 __N_ETH C          # its own buffer: __N_FB holds the packet
+  __N_FBA K 1 __N_ZERO6 __NAP_IP F __N_ARPBODY C  # that is waiting for this answer
+  __N_FBA K 42 __N_SEND C
+  __TICKS F K 50 A __NAP_END T
+:__NAP_W
+  __NET_POLL C
+  __NAP_IP F __N_ARPFIND C D __NAP_HAVE *
+  ! __TICKS F __NAP_END F L __NAP_W *
+  __NAP_L B
+:__NAP_HAVE0
+  Z !
+:__NAP_HAVE
+  R
+:__NAP_BC
+  ! __N_BCAST R
+:__NAP_Z
+  R
+:__NAP_NO
+  K 0 R
+
+:__N_HOP                       # (ip -- the address to send to on this network)
+  D K 0xFFFFFFFF E __NH_R *
+  D __N_IP F X __N_MASK F P N __NH_R *
+  ! __N_GW F
+:__NH_R
+  R
+
+# ---------------------------------------------------------------------
+# IPv4: a frame buffer holds Ethernet (14) + IP (20) + the payload at +34
+# ---------------------------------------------------------------------
+:__N_IPFRAME                   # (fb dstip mac proto len --)  header, checksum, send
+  __NIF_LEN T __NIF_PR T __NIF_M T __NIF_DST T __NIF_FB T
+  __NIF_FB F __NIF_M F K 0x0800 __N_ETH C
+  __NIF_FB F K 14 A __NIF_H T
+  __NIF_H F K 20 K 0 FILL
+  K 0x45 __NIF_H F STORE8
+  __NIF_LEN F K 20 A __NIF_H F K 2 A __NP16 C
+  __N_IPID F K 1 A K 0xFFFF P D __N_IPID T __NIF_H F K 4 A __NP16 C
+  K 0x4000 __NIF_H F K 6 A __NP16 C
+  K 64 __NIF_H F K 8 A STORE8
+  __NIF_PR F __NIF_H F K 9 A STORE8
+  __N_IP F __NIF_H F K 12 A __NP32 C
+  __NIF_DST F __NIF_H F K 16 A __NP32 C
+  __NIF_H F K 20 __N_CSUM C __NIF_H F K 10 A __NP16 C
+  __NIF_FB F __NIF_LEN F K 34 A __N_SEND B
+
+:__N_IPOUT                     # (dstip proto len -- ok)  from __N_FB, finding the next hop
+  __NIO_LEN T __NIO_PR T D __NIO_DST T
+  __N_HOP C __N_ARP C D N __NIO_NR *
+  __NIO_M T
+  __N_FB __NIO_DST F __NIO_M F __NIO_PR F __NIO_LEN F __N_IPFRAME C K 1 R
+:__NIO_NR
+  ! K 0 R
+
+:__N_IPIN                      # receive path: an IPv4 frame
+  __NF_L F K 34 L __NII_R *
+  __NF_B F K 14 A __NII_H T
+  __NII_H F FETCH8 D K 4 > K 4 E N __NII_R0 *
+  K 15 P K 2 < __NII_HL T
+  __NII_H F K 2 A __NB16 C __NII_TL T
+  __NII_TL F __NII_HL F L __NII_R *
+  __NII_TL F K 14 A __NF_L F G __NII_R *
+  __NII_H F K 6 A __NB16 C K 0x3FFF P __NII_R *     # fragments: no
+  __NII_H F K 16 A __NB32 C __NII_DST T
+  __NII_H F K 12 A __NB32 C __NII_SRC T
+  __N_IP F N __NII_OK *
+  __NII_DST F __N_IP F E __NII_OK *
+  __NII_DST F K 0xFFFFFFFF E __NII_OK *
+  R
+:__NII_OK
+  __NII_H F __NII_HL F A __NII_P T
+  __NII_TL F __NII_HL F S __NII_PL T
+  __NII_H F K 8 A FETCH8 __NII_TTL T
+  __NII_H F K 9 A FETCH8
+  D K 1 E __NII_ICMP *
+  D K 6 E __NII_TCP *
+  D K 17 E __NII_UDP *
+  ! R
+:__NII_ICMP
+  ! __N_ICMPIN B
+:__NII_TCP
+  ! __TQ_IN B
+:__NII_UDP
+  ! __N_UDPIN B
+:__NII_R0
+  !
+:__NII_R
+  R
+
+# ---------------------------------------------------------------------
+# ICMP echo
+# ---------------------------------------------------------------------
+:__N_ICMPIN
+  __NII_PL F K 8 L __NIC_R *
+  __NII_P F FETCH8 D K 8 E __NIC_ECHO *
+  N N __NIC_R *                          # type 0: an echo reply
+  __NII_P F K 4 A __NB16 C __N_PID F E N __NIC_R *
+  __NII_P F K 6 A __NB16 C __N_PSEQ F E N __NIC_R *
+  __N_PGOT F __NIC_R *
+  __NET_US C __N_PRECV T
+  __NII_TTL F __N_PTTL T  __NII_PL F __N_PLEN T  __NII_SRC F __N_PFROM T
+  K 1 __N_PGOT T R
+:__NIC_ECHO                    # someone pings us: answer from the receive path's buffer
+  ! __NII_PL F K 1472 G __NIC_R *
+  __N_IP F N __NIC_R *
+  __NII_P F __N_FB2 K 34 A __NII_PL F MOVE
+  K 0 __N_FB2 K 34 A STORE8
+  K 0 __N_FB2 K 36 A __NP16 C
+  __N_FB2 K 34 A __NII_PL F __N_CSUM C __N_FB2 K 36 A __NP16 C
+  __N_FB2 __NII_SRC F __NF_B F K 6 A K 1 __NII_PL F __N_IPFRAME C
+:__NIC_R
+  R
+
+:__N_PINGSEND                  # (ip seq -- ok)  56 data bytes, like ping
+  __N_PSEQ T __NPS_IP T
+  __N_FB K 34 A __NPS_Q T
+  K 8 __NPS_Q F STORE8 K 0 __NPS_Q F K 1 A STORE8 K 0 __NPS_Q F K 2 A __NP16 C
+  __N_PID F __NPS_Q F K 4 A __NP16 C
+  __N_PSEQ F __NPS_Q F K 6 A __NP16 C
+  __NET_US C __NPS_Q F K 8 A T
+  K 0
+:__NPS_L
+  D K 48 L N __NPS_E *
+  D D __NPS_Q F K 16 A A STORE8 K 1 A __NPS_L B
+:__NPS_E
+  ! __NPS_Q F K 64 __N_CSUM C __NPS_Q F K 2 A __NP16 C
+  K 0 __N_PGOT T __NET_US C __N_PSENT T
+  __NPS_IP F K 1 K 64 __N_IPOUT B
+
+# ---------------------------------------------------------------------
+# UDP: one port is listened to at a time (__N_UPORT); its datagram -> __N_UBUF
+# ---------------------------------------------------------------------
+:__N_UDPIN
+  __NII_PL F K 8 L __NUI_R *
+  __N_UPORT F N __NUI_R *
+  __NII_P F K 2 A __NB16 C __N_UPORT F E N __NUI_R *
+  __N_UGOT F __NUI_R *
+  __NII_P F K 4 A __NB16 C K 8 S D K 0 L __NUI_R0 *
+  D __NII_PL F K 8 S G __NUI_R0 *
+  K 4096 __MIN C __N_ULEN T
+  __NII_P F K 8 A __N_UBUF __N_ULEN F MOVE
+  __NII_SRC F __N_USRC T  __NII_P F __NB16 C __N_USPORT T
+  K 1 __N_UGOT T R
+:__NUI_R0
+  !
+:__NUI_R
+  R
+
+:__N_UDPOUT                    # (dstip sport dport len -- ok)  payload at __N_FB + 42
+  __NUO_LEN T __NUO_DP T __NUO_SP T __NUO_DST T
+  __N_FB K 34 A __NUO_H T
+  __NUO_SP F __NUO_H F __NP16 C
+  __NUO_DP F __NUO_H F K 2 A __NP16 C
+  __NUO_LEN F K 8 A __NUO_H F K 4 A __NP16 C
+  K 0 __NUO_H F K 6 A __NP16 C              # no checksum (allowed in IPv4)
+  __NUO_DST F K 17 __NUO_LEN F K 8 A __N_IPOUT B
+
+# ---------------------------------------------------------------------
+# DHCP
+# ---------------------------------------------------------------------
+:__N_DHPUT1                    # (byte --)
+  __NDM_Q F STORE8 __NDM_Q F K 1 A __NDM_Q T R
+:__N_DHPUT4                    # (v --)
+  __NDM_Q F __NP32 C __NDM_Q F K 4 A __NDM_Q T R
+
+:__N_DHMSG                     # (type --)  DISCOVER (1) or REQUEST (3) at __N_FB + 42
+  __NDM_T T
+  __N_FB K 42 A __NDM_P T
+  __NDM_P F K 300 K 0 FILL
+  K 1 __NDM_P F STORE8  K 1 __NDM_P F K 1 A STORE8  K 6 __NDM_P F K 2 A STORE8
+  __N_XID F __NDM_P F K 4 A STORE32
+  K 0x8000 __NDM_P F K 10 A __NP16 C
+  __N_MAC __NDM_P F K 28 A K 6 MOVE
+  K 0x63825363 __NDM_P F K 236 A __NP32 C
+  __NDM_P F K 240 A __NDM_Q T
+  K 53 __N_DHPUT1 C K 1 __N_DHPUT1 C __NDM_T F __N_DHPUT1 C
+  __NDM_T F K 3 E N __NDM_NOREQ *
+  K 50 __N_DHPUT1 C K 4 __N_DHPUT1 C __N_OFFER F __N_DHPUT4 C
+  __N_DHSRV F N __NDM_NOREQ *
+  K 54 __N_DHPUT1 C K 4 __N_DHPUT1 C __N_DHSRV F __N_DHPUT4 C
+:__NDM_NOREQ
+  K 55 __N_DHPUT1 C K 4 __N_DHPUT1 C
+  K 1 __N_DHPUT1 C K 3 __N_DHPUT1 C K 6 __N_DHPUT1 C K 15 __N_DHPUT1 C
+  K 255 __N_DHPUT1 B
+
+:__N_DHOPT                     # (code -- address of its value | 0)  in the DHCP reply
+  __NDO_C T K 240
+:__NDO_L
+  D __N_ULEN F L N __NDO_NO *
+  D __N_UBUF A FETCH8
+  D K 255 E __NDO_NO0 *
+  D N __NDO_PAD *
+  __NDO_C F E __NDO_HIT *
+  D K 1 A __N_UBUF A FETCH8 K 2 A A __NDO_L B
+:__NDO_PAD
+  ! K 1 A __NDO_L B
+:__NDO_HIT
+  K 2 A __N_UBUF A R
+:__NDO_NO0
+  !
+:__NDO_NO
+  ! K 0 R
+
+:__N_DHWAIT                    # (type -- ok)  a DHCP reply of that type for us, within 3 s
+  __NDW_T T __TICKS F K 300 A __NDW_END T
+:__NDW_L
+  K 0 __N_UGOT T
+:__NDW_P
+  __NET_POLL C
+  __N_UGOT F __NDW_GOT *
+  __TICKS F __NDW_END F L __NDW_P *
+  K 0 R
+:__NDW_GOT
+  __N_ULEN F K 241 L __NDW_L *
+  __N_UBUF FETCH8 K 2 E N __NDW_L *
+  __N_UBUF K 4 A FETCH32 __N_XID F K 0xFFFFFFFF P E N __NDW_L *
+  K 53 __N_DHOPT C D N __NDW_L0 *
+  FETCH8 __NDW_T F E N __NDW_L *
+  K 1 R
+:__NDW_L0
+  ! __NDW_L B
+
+:__N_DHCP                      # (-- ok)  DISCOVER, OFFER, REQUEST, ACK
+  K 0 __N_IP T K 0 __N_DHSRV T
+  K 0x10 RDMSR K 0xFFFFFFFF P __N_XID T
+  K 68 __N_UPORT T
+  K 0 __NDH_TRY T
+:__NDH_L
+  __NDH_TRY F K 3 L N __NDH_FAIL *
+  __NDH_TRY F K 1 A __NDH_TRY T
+  K 1 __N_DHMSG C
+  K 0 __N_UGOT T K 0xFFFFFFFF K 68 K 67 K 300 __N_UDPOUT C !
+  K 2 __N_DHWAIT C N __NDH_L *
+  __N_UBUF K 16 A __NB32 C __N_OFFER T
+  K 54 __N_DHOPT C D N __NDH_NOSRV *
+  __NB32 C __N_DHSRV T __NDH_REQ B
+:__NDH_NOSRV
+  ! K 0 __N_DHSRV T
+:__NDH_REQ
+  K 3 __N_DHMSG C
+  K 0 __N_UGOT T K 0xFFFFFFFF K 68 K 67 K 300 __N_UDPOUT C !
+  K 5 __N_DHWAIT C N __NDH_L *
+  __N_UBUF K 16 A __NB32 C __N_IP T
+  K 1 __N_DHOPT C D N __NDH_NM *
+  __NB32 C __N_MASK T __NDH_G B
+:__NDH_NM
+  ! K 0xFFFFFF00 __N_MASK T
+:__NDH_G
+  K 3 __N_DHOPT C D N __NDH_NG *
+  __NB32 C __N_GW T __NDH_D B
+:__NDH_NG
+  ! K 0 __N_GW T
+:__NDH_D
+  K 6 __N_DHOPT C D N __NDH_ND *
+  __NB32 C __N_DNS T __NDH_OK B
+:__NDH_ND
+  ! __N_GW F __N_DNS T
+:__NDH_OK
+  K 0 __N_UPORT T K 1 __N_DHCPOK T K 1 R
+:__NDH_FAIL
+  K 0 __N_UPORT T K 0 R
+
+# ---------------------------------------------------------------------
+# bringing it up
+# ---------------------------------------------------------------------
+:__NET_UP                      # (-- ok)  once; later calls say how that went
+  __N_STATE F D __NU_R *
+  !
+  "network: " __N_CALIB C
+  K 0x10 RDMSR K 0xFFFF P K 1 O __N_PID T
+  __N_INIT C N __NU_FAIL *
+  "e1000 " __N_MACP C
+  K 8 __N_RD C K 2 P __NU_LINK *
+  "  (no link: is the cable connected?)"
+:__NU_LINK
+  ", DHCP ... " __N_DHCP C __NU_DH *
+  K 0x0A00020F __N_IP T K 0xFFFFFF00 __N_MASK T K 0x0A000202 __N_GW T K 0x0A000203 __N_DNS T
+  "no answer: VirtualBox NAT defaults"
+:__NU_DH
+  CR __NET_SHOW C CR
+  K 1 __N_STATE T K 1 R
+:__NU_FAIL
+  "no Intel e1000 card (VirtualBox: --nic1 nat --nictype1 82540EM)" CR
+  K -1 __N_STATE T K 0 R
+:__NU_R
+  K 0 G R
+
+:__N_MACP                      # (--)  the MAC address
+  K 0
+:__NMP_L
+  D K 6 L N __NMP_E *
+  D N __NMP_NC * K ':' __PUTC C
+:__NMP_NC
+  D __N_MAC A FETCH8 __MON_HEX2 C K 1 A __NMP_L B
+:__NMP_E
+  ! R
+
+:__NET_SHOW                    # the configuration, one line
+  "ip " __N_IP F __N_PIP C
+  "/" __N_MASK F __N_BITS C __PUTN C
+  "  gateway " __N_GW F __N_PIP C
+  "  dns " __N_DNS F __N_PIP C
+  __N_DHCPOK F N __NSH_R * "  (DHCP)"
+:__NSH_R
+  R
+:__N_BITS                      # (mask -- prefix length)
+  K 0 Z
+:__NBI_L
+  D N __NBI_E *
+  D K 1 P @ A Z K 1 > __NBI_L B
+:__NBI_E
+  ! R
+
+# ---------------------------------------------------------------------
+# DNS
+# ---------------------------------------------------------------------
+:__N_DNSBUILD                  # (name qtype -- length | 0)  query (with EDNS0) in __N_DQ
+  __NDB_T T __NDB_N T
+  K 0x10 RDMSR K 0xFFFF P K 1 O __N_DID T
+  __N_DID F __N_DQ __NP16 C
+  K 0x0100 __N_DQ K 2 A __NP16 C
+  K 1 __N_DQ K 4 A __NP16 C  K 0 __N_DQ K 6 A __NP16 C
+  K 0 __N_DQ K 8 A __NP16 C  K 1 __N_DQ K 10 A __NP16 C
+  __N_DQ K 12 A __NDB_Q T
+  __NDB_N F &"." __STREQ C __NDB_ROOT *
+  __NDB_N F
+:__NDB_LAB                     # ( p )  a label starts
+  D FETCH8 N __NDB_END *
+  __NDB_Q F __NDB_LEN T K 0 __NDB_LL T __NDB_Q F K 1 A __NDB_Q T
+:__NDB_C
+  D FETCH8 D N Z K '.' E O __NDB_LE *
+  D FETCH8 __NDB_Q F STORE8 __NDB_Q F K 1 A __NDB_Q T
+  __NDB_LL F K 1 A __NDB_LL T
+  K 1 A __NDB_C B
+:__NDB_LE
+  __NDB_LL F D N __NDB_BAD0 *
+  D K 63 G __NDB_BAD0 *
+  __NDB_LEN F STORE8
+  D FETCH8 N __NDB_END *
+  K 1 A __NDB_LAB B
+:__NDB_ROOT
+  __NDB_N F K 1 A
+:__NDB_END
+  ! K 0 __NDB_Q F STORE8 __NDB_Q F K 1 A __NDB_Q T
+  __NDB_Q F __N_DQ S K 268 G __NDB_BAD *
+  __NDB_T F __NDB_Q F __NP16 C  K 1 __NDB_Q F K 2 A __NP16 C
+  __NDB_Q F K 4 A __NDB_Q T
+  K 0 __NDB_Q F STORE8 K 41 __NDB_Q F K 1 A __NP16 C K 1232 __NDB_Q F K 3 A __NP16 C
+  K 0 __NDB_Q F K 5 A __NP32 C K 0 __NDB_Q F K 9 A __NP16 C
+  __NDB_Q F K 11 A __N_DQ S R
+:__NDB_BAD0
+  ! !
+:__NDB_BAD
+  K 0 R
+
+:__N_DNSQ                      # (len server port -- 1 | 0 timed out | -2 no route)
+  __NDQ_P T __NDQ_S T __NDQ_LN T
+  K 0 __NDQ_TRY T
+:__NDQ_L
+  __NDQ_TRY F K 2 L N __NDQ_FAIL *
+  __NDQ_TRY F K 1 A __NDQ_TRY T
+  K 0x10 RDMSR K 16383 P K 49152 A __N_UPORT T
+  __N_DQ __N_FB K 42 A __NDQ_LN F MOVE
+  K 0 __N_UGOT T
+  __NDQ_S F __N_UPORT F __NDQ_P F __NDQ_LN F __N_UDPOUT C N __NDQ_NR *
+  __TICKS F K 300 A __NDQ_END T
+:__NDQ_W
+  __NET_POLL C
+  __N_UGOT F __NDQ_GOT *
+  __TICKS F __NDQ_END F L __NDQ_W *
+  __NDQ_L B
+:__NDQ_GOT
+  __N_ULEN F K 12 L __NDQ_AGAIN *
+  __N_UBUF __NB16 C __N_DID F E N __NDQ_AGAIN *
+  __N_USRC F __NDQ_S F E N __NDQ_AGAIN *
+  __N_UBUF __N_DMSG __N_ULEN F MOVE __N_ULEN F __N_DLEN T
+  K 0 __N_UPORT T K 1 R
+:__NDQ_AGAIN
+  K 0 __N_UGOT T __NDQ_W B
+:__NDQ_NR
+  K 0 __N_UPORT T K -2 R
+:__NDQ_FAIL
+  K 0 __N_UPORT T K 0 R
+
+:__N_NBPUT                     # (byte --)  one more character of the name text
+  __NDN_W F __N_NB S K 1200 G __NBP_NO *
+  __NDN_W F STORE8 __NDN_W F K 1 A __NDN_W T R
+:__NBP_NO
+  ! R
+:__N_NBCH                      # (byte --)  a label byte, escaped like dig
+  D K '.' E __NBC_DOT *
+  D K 32 L __NBC_ESC *
+  D K 126 G __NBC_ESC *
+  D K 34 E __NBC_ESC *
+  D K 92 E __NBC_ESC *
+  __N_NBPUT B
+:__NBC_DOT
+  ! K 92 __N_NBPUT C K '.' __N_NBPUT B
+:__NBC_ESC
+  K 92 __N_NBPUT C
+  D K 100 V K '0' A __N_NBPUT C
+  D K 10 V K 10 % K '0' A __N_NBPUT C
+  K 10 % K '0' A __N_NBPUT B
+
+:__N_DNAME                     # (off -- next)  the name at off in __N_DMSG -> __N_NB "a.b."
+  K 0 __NDN_END T K 0 __NDN_HOPS T
+  __N_NB __NDN_W T
+:__NDN_L
+  D __N_DLEN F L N __NDN_BAD *
+  D __N_DMSG A FETCH8 __NDN_N T
+  __NDN_N F N __NDN_ZERO *
+  __NDN_N F K 0xC0 P K 0xC0 E __NDN_PTR *
+  __NDN_N F K 0xC0 P __NDN_BAD *
+  K 1 A
+  D __NDN_N F A __N_DLEN F G __NDN_BAD *
+  K 0 __NDN_I T
+:__NDN_C
+  __NDN_I F __NDN_N F L N __NDN_LE *
+  D __NDN_I F A __N_DMSG A FETCH8 __N_NBCH C
+  __NDN_I F K 1 A __NDN_I T __NDN_C B
+:__NDN_LE
+  __NDN_N F A K '.' __N_NBPUT C
+  __NDN_L B
+:__NDN_ZERO
+  K 1 A
+  __NDN_W F __N_NB E N __NDN_ZE *
+  K '.' __N_NBPUT C
+:__NDN_ZE
+  K 0 __NDN_W F STORE8
+  __NDN_END F D N __NDN_ZR *
+  Z ! R
+:__NDN_ZR
+  ! R
+:__NDN_PTR
+  D K 1 A __N_DLEN F L N __NDN_BAD *
+  __NDN_END F __NDN_P2 *
+  D K 2 A __NDN_END T
+:__NDN_P2
+  __NDN_HOPS F K 1 A D __NDN_HOPS T K 64 G __NDN_BAD *
+  __N_DMSG A __NB16 C K 0x3FFF P
+  __NDN_L B
+:__NDN_BAD
+  ! K 1 __N_DBAD T K 0 __NDN_W F STORE8 __N_DLEN F R
+
+:__N_RRS                       # (off count -- off)  skip count records (for resolve)
+  D N __NRR_E *
+  Z __N_DNAME C K 10 A D K 2 S __N_DMSG A __NB16 C A Z K 1 S __N_RRS B
+:__NRR_E
+  ! R
+
+:__N_RESOLVE                   # (name -- ip ok)  dotted, or the first A record
+  D __N_A2IP C __NRS_IP *
+  ! K 1 __N_DNSBUILD C D N __NRS_BAD *
+  __N_DNS F K 53 __N_DNSQ C K 1 E N __NRS_NO0 *
+  K 0 __N_DBAD T
+  __N_DMSG K 3 A FETCH8 K 15 P __NRS_NO0 *
+  __N_DMSG K 6 A __NB16 C __NRS_AN T
+  K 12 __N_DNAME C K 4 A             # the question
+:__NRS_L                       # ( off )
+  __NRS_AN F N __NRS_NO *
+  __NRS_AN F K 1 S __NRS_AN T
+  __N_DNAME C
+  D K 10 A __N_DLEN F G __NRS_NO *
+  D __N_DMSG A __NB16 C K 1 E N __NRS_NX *
+  D K 8 A __N_DMSG A __NB16 C K 4 E N __NRS_NX *
+  K 10 A __N_DMSG A __NB32 C K 1 R
+:__NRS_NX
+  D K 8 A __N_DMSG A __NB16 C A K 10 A __NRS_L B
+:__NRS_IP                      # ( text ip )
+  Z ! K 1 R
+:__NRS_BAD
+  K 0 R
+:__NRS_NO0
+  K 0
+:__NRS_NO
+  ! K 0 K 0 R
+
+# ---------------------------------------------------------------------
+# TCP: one connection.  States: 0 closed 1 SYN sent 2 established
+# 3 FIN wait 1  4 FIN wait 2  5 close wait  6 last ACK  7 listen  8 SYN received
+# ---------------------------------------------------------------------
+:__TQ_SLT  S K 0xFFFFFFFF P K 0x80000000 ULT N R        # (a b -- a < b)   sequence numbers
+:__TQ_SLE  Z S K 0xFFFFFFFF P K 0x80000000 ULT R        # (a b -- a <= b)
+:__TQ_ISN  K 0x10 RDMSR K 0xFFFFFFFF P R
+:__TQ_WIN  __TQ_RXMAX __TQ_RXN F S K 65535 __MIN C R
+:__TQ_ADD  A K 0xFFFFFFFF P R                           # (seq n -- seq + n)
+
+:__TQ_SEG                       # (fb flags seq len --)  data already at fb + 54
+  __TQS_LEN T __TQS_SEQ T __TQS_FL T __TQS_FB T
+  __TQS_FB F K 34 A __TQS_H T
+  __TQ_LPORT F __TQS_H F __NP16 C
+  __TQ_RPORT F __TQS_H F K 2 A __NP16 C
+  __TQS_SEQ F __TQS_H F K 4 A __NP32 C
+  __TQ_RCV F __TQS_H F K 8 A __NP32 C
+  K 0x50 __TQS_H F K 12 A STORE8
+  __TQS_FL F __TQS_H F K 13 A STORE8
+  __TQ_WIN C __TQS_H F K 14 A __NP16 C
+  K 0 __TQS_H F K 16 A __NP16 C  K 0 __TQS_H F K 18 A __NP16 C
+  K 20 __TQS_HL T
+  __TQS_FL F K 2 P N __TQS_NOSYN *
+  K 0x60 __TQS_H F K 12 A STORE8                # SYN: MSS 1460
+  K 0x020405B4 __TQS_H F K 20 A __NP32 C
+  K 24 __TQS_HL T
+:__TQS_NOSYN
+  __TQS_HL F __TQS_LEN F A __TQS_TL T
+  K 0
+  __N_IP F K 16 > A __N_IP F K 0xFFFF P A
+  __TQ_RIP F K 16 > A __TQ_RIP F K 0xFFFF P A
+  K 6 A __TQS_TL F A
+  __TQS_H F __TQS_TL F __N_SUM C __N_FOLD C __TQS_H F K 16 A __NP16 C
+  __TQS_FB F __TQ_RIP F __TQ_RMAC K 6 __TQS_TL F __N_IPFRAME B
+
+:__TQ_ACKNOW                    # receive path: ACK what we have
+  __N_FB2 K 0x10 __TQ_NXT F K 0 __TQ_SEG B
+
+:__TQ_IN                        # receive path: a TCP segment
+  __NII_PL F K 20 L __TQI_R *
+  __NII_P F __NB16 C __TQI_SP T
+  __NII_P F K 2 A __NB16 C __TQI_DP T
+  __NII_P F K 4 A __NB32 C __TQI_SEQ T
+  __NII_P F K 8 A __NB32 C __TQI_ACK T
+  __NII_P F K 12 A FETCH8 K 4 > K 2 < __TQI_HL T
+  __NII_P F K 13 A FETCH8 __TQI_FL T
+  __NII_P F K 14 A __NB16 C __TQI_WIN T
+  __TQI_HL F K 20 L __TQI_R *
+  __TQI_HL F __NII_PL F G __TQI_R *
+  __NII_PL F __TQI_HL F S __TQI_DL T
+  __NII_P F __TQI_HL F A __TQI_D T
+  __TQ_ST F K 7 E __TQI_LISTEN *
+  __TQ_ST F N __TQI_R *
+  __TQI_DP F __TQ_LPORT F E N __TQI_R *
+  __TQI_SP F __TQ_RPORT F E N __TQI_R *
+  __NII_SRC F __TQ_RIP F E N __TQI_R *
+  __TQI_FL F K 4 P __TQI_RST *
+  __TQ_ST F K 1 E __TQI_SYNSENT *
+  __TQ_ST F K 8 E __TQI_SYNRCVD *
+  __TQI_FL F K 2 P __TQI_R *
+  __TQI_EST B
+:__TQI_RST
+  K 0 __TQ_ST T K 1 __TQ_RST T R
+:__TQI_LISTEN
+  __TQI_DP F __TQ_LPORT F E N __TQI_R *
+  __TQI_FL F K 0x12 P K 2 E N __TQI_R *
+  __NII_SRC F __TQ_RIP T  __TQI_SP F __TQ_RPORT T
+  __NF_B F K 6 A __TQ_RMAC K 6 MOVE
+  __TQI_SEQ F K 1 __TQ_ADD C __TQ_RCV T
+  __TQ_ISN C D __TQ_UNA T K 1 __TQ_ADD C __TQ_NXT T
+  K 8 __TQ_ST T
+  __N_FB2 K 0x12 __TQ_UNA F K 0 __TQ_SEG B
+:__TQI_SYNSENT
+  __TQI_FL F K 0x12 P K 0x12 E N __TQI_R *
+  __TQI_ACK F __TQ_NXT F E N __TQI_R *
+  __TQI_SEQ F K 1 __TQ_ADD C __TQ_RCV T
+  __TQI_ACK F __TQ_UNA T  __TQI_WIN F __TQ_PWIN T
+  K 2 __TQ_ST T
+  __TQ_ACKNOW B
+:__TQI_SYNRCVD
+  __TQI_FL F K 0x10 P N __TQI_R *
+  __TQI_ACK F __TQ_NXT F E N __TQI_R *
+  __TQI_ACK F __TQ_UNA T K 2 __TQ_ST T
+:__TQI_EST
+  __TQI_FL F K 0x10 P N __TQI_DATA *
+  __TQ_UNA F __TQI_ACK F __TQ_SLT C N __TQI_ACKD *
+  __TQI_ACK F __TQ_NXT F __TQ_SLE C N __TQI_ACKD *
+  __TQI_ACK F __TQ_UNA T
+:__TQI_ACKD
+  __TQI_WIN F __TQ_PWIN T
+  __TQ_UNA F __TQ_NXT F E N __TQI_DATA *
+  __TQ_ST F K 3 E N __TQI_LA *
+  K 4 __TQ_ST T __TQI_DATA B
+:__TQI_LA
+  __TQ_ST F K 6 E N __TQI_DATA *
+  K 0 __TQ_ST T R
+:__TQI_DATA
+  __TQI_DL F N __TQI_FIN *
+  __TQI_SEQ F __TQ_RCV F E N __TQI_DUP *
+  __TQ_RXMAX __TQ_RXN F S __TQI_DL F __MIN C __TQI_N T
+  __TQI_D F __TQ_RX __TQ_RXN F A __TQI_N F MOVE
+  __TQ_RXN F __TQI_N F A __TQ_RXN T
+  __TQ_RCV F __TQI_N F __TQ_ADD C __TQ_RCV T
+  __TQI_N F __TQI_DL F E N __TQ_ACKNOW *
+:__TQI_FIN
+  __TQI_FL F K 1 P N __TQI_NOFIN *
+  __TQI_SEQ F __TQI_DL F __TQ_ADD C __TQ_RCV F E N __TQ_ACKNOW *
+  __TQ_RCV F K 1 __TQ_ADD C __TQ_RCV T K 1 __TQ_FIN T
+  __TQ_ST F K 2 E N __TQI_F2 *
+  K 5 __TQ_ST T __TQ_ACKNOW B
+:__TQI_F2
+  __TQ_ST F K 3 E __TQ_ST F K 4 E O N __TQ_ACKNOW *
+  K 0 __TQ_ST T __TQ_ACKNOW B
+:__TQI_NOFIN
+  __TQI_DL F __TQ_ACKNOW *
+  R
+:__TQI_DUP
+  __TQ_ACKNOW B
+:__TQI_R
+  R
+
+:__TCP_CONNECT                 # (ip port ms -- 1 ok | 0 timed out | -1 refused | -2 no route | -3 cancelled)
+  K 10 V K 1 __MAX C __TQC_TK T __TQ_RPORT T D __TQ_RIP T
+  __N_HOP C __N_ARP C D N __TQC_NR *
+  __TQ_RMAC K 6 MOVE
+  K 0x10 RDMSR K 16383 P K 49152 A __TQ_LPORT T
+  __TQ_ISN C D __TQ_UNA T K 1 __TQ_ADD C __TQ_NXT T
+  K 0 __TQ_RCV T K 0 __TQ_RXN T K 0 __TQ_FIN T K 0 __TQ_RST T
+  K 1 __TQ_ST T
+  __TICKS F __TQC_TK F A __TQC_END T
+:__TQC_SYN
+  __N_FB K 2 __TQ_UNA F K 0 __TQ_SEG C
+  __TICKS F K 100 A __TQC_RE T
+:__TQC_W
+  __NET_POLL C
+  __TQ_ST F K 2 E __TQC_OK *
+  __TQ_RST F __TQC_REF *
+  __N_CANCEL C __TQC_CAN *
+  __TICKS F __TQC_END F L N __TQC_TO *
+  __TICKS F __TQC_RE F L __TQC_W *
+  __TQC_SYN B
+:__TQC_OK
+  K 1 R
+:__TQC_REF
+  K 0 __TQ_ST T K -1 R
+:__TQC_TO
+  K 0 __TQ_ST T K 0 R
+:__TQC_NR
+  ! K 0 __TQ_ST T K -2 R
+:__TQC_CAN
+  K 0 __TQ_ST T K -3 R
+
+:__TCP_OPEN                    # (-- flag)  can still send
+  __TQ_ST F K 2 E __TQ_ST F K 5 E O R
+
+:__TCP_SEND                    # (buf n -- ok)  up to 64 KB; waits until it is acknowledged
+  __TCP_OPEN C N __TQD_NO0 *
+  D K 65536 G __TQD_NO0 *
+  D __TQD_N T __TQ_TX Z MOVE
+  __TQ_NXT F __TQD_BASE T
+  __TQD_BASE F __TQD_N F __TQ_ADD C __TQ_NXT T
+  K 0 __TQD_TRY T
+:__TQD_ALL                     # everything from the first unacknowledged byte
+  __TQ_UNA F __TQD_BASE F S K 0xFFFFFFFF P __TQD_OFF T
+:__TQD_L
+  __TQD_OFF F __TQD_N F L N __TQD_W0 *
+  __TQD_N F __TQD_OFF F S K 1460 __MIN C __TQD_LEN T
+  __TQ_TX __TQD_OFF F A __N_FB K 54 A __TQD_LEN F MOVE
+  __N_FB K 0x18 __TQD_BASE F __TQD_OFF F __TQ_ADD C __TQD_LEN F __TQ_SEG C
+  __TQD_OFF F __TQD_LEN F A __TQD_OFF T __TQD_L B
+:__TQD_W0
+  __TICKS F K 100 A __TQD_RE T
+:__TQD_W
+  __NET_POLL C
+  __TQ_UNA F __TQ_NXT F E __TQD_OK *
+  __TCP_OPEN C N __TQD_NO *
+  __N_CANCEL C __TQD_NO *
+  __TICKS F __TQD_RE F L __TQD_W *
+  __TQD_TRY F K 1 A D __TQD_TRY T K 6 L N __TQD_NO *
+  __TQD_ALL B
+:__TQD_OK
+  K 1 R
+:__TQD_NO
+  K 0 R
+:__TQD_NO0
+  ! ! K 0 R
+
+:__TCP_CLOSE                   # FIN, and wait a little for the other side
+  __TQ_ST F K 2 E __TQX_FIN *
+  __TQ_ST F K 5 E __TQX_LAST *
+  K 0 __TQ_ST T R
+:__TQX_FIN
+  K 3 __TQ_ST T __TQX_GO B
+:__TQX_LAST
+  K 6 __TQ_ST T
+:__TQX_GO
+  __N_FB K 0x11 __TQ_NXT F K 0 __TQ_SEG C
+  __TQ_NXT F K 1 __TQ_ADD C __TQ_NXT T
+  __TICKS F K 200 A __TQX_END T
+:__TQX_W
+  __NET_POLL C
+  __TQ_ST F N __TQX_E *
+  __TQ_ST F K 4 E __TQX_E *
+  __TICKS F __TQX_END F L __TQX_W *
+:__TQX_E
+  K 0 __TQ_ST T R
+
+:__TCP_LISTEN                  # (port ms -- 1 connected | 0 timed out | -3 cancelled)
+  K 10 V __TICKS F A __TQL_END T __TQ_LPORT T
+  K 0 __TQ_RXN T K 0 __TQ_FIN T K 0 __TQ_RST T K 0 __TQ_RCV T
+  K 7 __TQ_ST T
+:__TQL_W
+  __NET_POLL C
+  __TQ_ST F K 2 E __TQL_OK *
+  __N_CANCEL C __TQL_CAN *
+  __TICKS F __TQL_END F L __TQL_W *
+  K 0 __TQ_ST T K 0 R
+:__TQL_OK
+  K 1 R
+:__TQL_CAN
+  K 0 __TQ_ST T K -3 R
+
+:__TCP_WAITRX                  # (idle-ms total-ms --)  collect until quiet, done, or full
+  K 10 V __TICKS F A __TQW_END T K 10 V K 1 __MAX C __TQW_IDLE T
+  __TICKS F __TQW_IDLE F A __TQW_QUIET T __TQ_RXN F __TQW_N T
+:__TQW_L
+  __NET_POLL C
+  __TQ_RXN F __TQW_N F E __TQW_SAME *
+  __TQ_RXN F __TQW_N T __TICKS F __TQW_IDLE F A __TQW_QUIET T
+:__TQW_SAME
+  __TQ_FIN F __TQ_RST F O __TQW_E *
+  __TQ_ST F N __TQW_E *
+  __TQ_RXN F __TQ_RXMAX K 2048 S G __TQW_E *
+  __N_CANCEL C __TQW_E *
+  __TICKS F __TQW_END F L N __TQW_E *
+  __TICKS F __TQW_QUIET F L __TQW_L *
+:__TQW_E
+  R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:__N_BDF     .quad -1
+:__NPR_ID    .quad 0
+:__N_DEVID   .quad 0
+:__N_MMIO    .quad 0
+:__N_CARD    .quad 0
+:__N_STATE   .quad 0
+:__N_RXI     .quad 0
+:__N_TXI     .quad 0
+:__N_IP      .quad 0
+:__N_MASK    .quad 0
+:__N_GW      .quad 0
+:__N_DNS     .quad 0
+:__N_DHCPOK  .quad 0
+:__N_DHSRV   .quad 0
+:__N_OFFER   .quad 0
+:__N_XID     .quad 0
+:__N_IPID    .quad 0
+:__N_TSC0    .quad 0
+:__N_TSCMS   .quad 1
+:__N_PID     .quad 1
+:__N_PSEQ    .quad 0
+:__N_PGOT    .quad 0
+:__N_PSENT   .quad 0
+:__N_PRECV   .quad 0
+:__N_PTTL    .quad 0
+:__N_PLEN    .quad 0
+:__N_PFROM   .quad 0
+:__N_UPORT   .quad 0
+:__N_UGOT    .quad 0
+:__N_ULEN    .quad 0
+:__N_USRC    .quad 0
+:__N_USPORT  .quad 0
+:__N_DID     .quad 0
+:__N_DLEN    .quad 0
+:__N_DBAD    .quad 0
+:__N_ARPN    .quad 0
+:__NA_V      .quad 0
+:__NA_K      .quad 0
+:__NS_L      .quad 0
+:__NS_B      .quad 0
+:__NS_D      .quad 0
+:__NS_P      .quad 0
+:__NPO_D     .quad 0
+:__NF_B      .quad 0
+:__NF_L      .quad 0
+:__NE_T      .quad 0
+:__NE_M      .quad 0
+:__NE_F      .quad 0
+:__NAS_M     .quad 0
+:__NAS_I     .quad 0
+:__NAB_TIP   .quad 0
+:__NAB_THA   .quad 0
+:__NAB_OP    .quad 0
+:__NAB_Q     .quad 0
+:__NAI_P     .quad 0
+:__NAI_OP    .quad 0
+:__NAI_SIP   .quad 0
+:__NAI_TIP   .quad 0
+:__NAP_IP    .quad 0
+:__NAP_TRY   .quad 0
+:__NAP_END   .quad 0
+:__NIF_LEN   .quad 0
+:__NIF_PR    .quad 0
+:__NIF_M     .quad 0
+:__NIF_DST   .quad 0
+:__NIF_FB    .quad 0
+:__NIF_H     .quad 0
+:__NIO_LEN   .quad 0
+:__NIO_PR    .quad 0
+:__NIO_DST   .quad 0
+:__NIO_M     .quad 0
+:__NII_H     .quad 0
+:__NII_HL    .quad 0
+:__NII_TL    .quad 0
+:__NII_DST   .quad 0
+:__NII_SRC   .quad 0
+:__NII_P     .quad 0
+:__NII_PL    .quad 0
+:__NII_TTL   .quad 0
+:__NPS_IP    .quad 0
+:__NPS_Q     .quad 0
+:__NUO_LEN   .quad 0
+:__NUO_DP    .quad 0
+:__NUO_SP    .quad 0
+:__NUO_DST   .quad 0
+:__NUO_H     .quad 0
+:__NDM_T     .quad 0
+:__NDM_P     .quad 0
+:__NDM_Q     .quad 0
+:__NDO_C     .quad 0
+:__NDW_T     .quad 0
+:__NDW_END   .quad 0
+:__NDH_TRY   .quad 0
+:__NDB_T     .quad 0
+:__NDB_N     .quad 0
+:__NDB_Q     .quad 0
+:__NDB_LEN   .quad 0
+:__NDB_LL    .quad 0
+:__NDQ_P     .quad 0
+:__NDQ_S     .quad 0
+:__NDQ_LN    .quad 0
+:__NDQ_TRY   .quad 0
+:__NDQ_END   .quad 0
+:__NDN_END   .quad 0
+:__NDN_HOPS  .quad 0
+:__NDN_W     .quad 0
+:__NDN_N     .quad 0
+:__NDN_I     .quad 0
+:__NRS_AN    .quad 0
+:__TQ_ST      .quad 0
+:__TQ_RIP     .quad 0
+:__TQ_RPORT   .quad 0
+:__TQ_LPORT   .quad 0
+:__TQ_UNA     .quad 0
+:__TQ_NXT     .quad 0
+:__TQ_RCV     .quad 0
+:__TQ_RXN     .quad 0
+:__TQ_FIN     .quad 0
+:__TQ_RST     .quad 0
+:__TQ_PWIN    .quad 0
+:__TQS_LEN    .quad 0
+:__TQS_SEQ    .quad 0
+:__TQS_FL     .quad 0
+:__TQS_FB     .quad 0
+:__TQS_H      .quad 0
+:__TQS_HL     .quad 0
+:__TQS_TL     .quad 0
+:__TQI_SP     .quad 0
+:__TQI_DP     .quad 0
+:__TQI_SEQ    .quad 0
+:__TQI_ACK    .quad 0
+:__TQI_HL     .quad 0
+:__TQI_FL     .quad 0
+:__TQI_WIN    .quad 0
+:__TQI_DL     .quad 0
+:__TQI_D      .quad 0
+:__TQI_N      .quad 0
+:__TQC_TK     .quad 0
+:__TQC_END    .quad 0
+:__TQC_RE     .quad 0
+:__TQD_N     .quad 0
+:__TQD_BASE  .quad 0
+:__TQD_TRY   .quad 0
+:__TQD_OFF   .quad 0
+:__TQD_LEN   .quad 0
+:__TQD_RE    .quad 0
+:__TQX_END   .quad 0
+:__TQL_END    .quad 0
+:__TQW_END    .quad 0
+:__TQW_IDLE   .quad 0
+:__TQW_QUIET  .quad 0
+:__TQW_N      .quad 0
+:__TQ_RMAC    .zero 8
+:__N_MAC     .zero 8
+:__N_BCAST   .byte 255 255 255 255 255 255 0 0
+:__N_ZERO6   .zero 8
+:__N_ARPT    .zero 256
+:__N_FBA     .zero 64
+:__N_DQ      .zero 512

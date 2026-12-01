@@ -1,0 +1,838 @@
+# =====================================================================
+# lib/mon.aa -- the monitor: a debugger inside the kernel
+#
+#   __MON_DEBUGON / __MON_DEBUGOFF  around running a program (EXEC):
+#                                  it stops before its first opcode
+#   __MON_SHELL (--)               the monitor on its own (memory, code)
+#
+# It works at the level of CATG64 opcodes.  A breakpoint is an INT3 byte
+# over the first byte of an opcode's machine code.  A step works out where
+# the opcode at RIP goes next (JMP/JZ/JNZ/CALL/RET read their target from
+# the program's stacks) and puts a temporary breakpoint there; calls into
+# the kernel are stepped over.  Exceptions inside the program stop in the
+# monitor too.  Programs built in the OS (lib/asm.aa) come with their
+# labels: `b LOOP`, and listings show them.
+#
+# The monitor runs inside the exception handler, on the program's stacks,
+# with interrupts on so the keyboard works.  Numbers are hex (0x optional);
+# #123 is decimal; . is the current RIP; a name is a label.
+# =====================================================================
+
+:__MON_DEBUGON                 # the next program run starts in the monitor
+  __MON_BP K 256 K 0 FILL  K 0 __MON_TMP T  K 0 __MON_IN T
+  K 0 __MON_CONT T K 0 __MON_STEPS T K 0 __MON_BUSY T
+  K 0 __AS_FRESH T
+  __MON_HOOK __APP_HOOK T R
+:__MON_DEBUGOFF
+  K 0 __APP_HOOK T
+  __MON_REMOVE C K 0 __MON_BUSY T K 0 __MON_FR T R
+
+:__MON_HOOK                    # inside __APP_RUN: exceptions come here, stop at the entry
+  K 0
+:__MH_L
+  D __MON_TRAP Z __SETVEC C
+  K 1 A D K 32 L __MH_L *
+  !
+  APP_BASE __MON_TMP T K 1 __MON_ENTRY T
+  K 0 __MON_SKIP T __MON_INSERT B
+
+:__MON_SHELL                   # the monitor without a program
+  HANDLERS __MON_SAVEH K 256 MOVE
+  K 0
+:__MS_L
+  D __MON_TRAP Z __SETVEC C
+  K 1 A D K 32 L __MS_L *
+  !
+  K 0 __MON_FR T K 1 __MON_BUSY T
+  "monitor - h for help, q to leave" CR
+  __MON_PROMPT C
+  __MON_SAVEH HANDLERS K 256 MOVE
+  K 0 __MON_BUSY T STI R
+
+# ---------------------------------------------------------------------
+# breakpoints: 16 slots of (address, original byte); one temporary
+# ---------------------------------------------------------------------
+:__MON_INSERT                  # INT3 over each breakpoint, except one at __MON_SKIP
+  __MON_IN F __MI_R *
+  K 0
+:__MI_L
+  D K 16 L N __MI_T *
+  D K 4 < __MON_BP A D F
+  D N __MI_FREE *
+  D __MON_SKIP F E __MI_FREE *
+  D FETCH8 @ K 8 A STORE8
+  K 0xCC Z STORE8
+  K 1 A __MI_L B
+:__MI_FREE
+  ! ! K 1 A __MI_L B
+:__MI_T
+  !
+  __MON_TMP F D N __MI_TN *
+  D FETCH8 __MON_TMPB T K 0xCC Z STORE8 K 1 __MON_IN T R
+:__MI_TN
+  ! K 1 __MON_IN T
+:__MI_R
+  R
+
+:__MON_REMOVE                  # put the original bytes back (temporary first)
+  __MON_IN F N __MR_R *
+  __MON_TMP F D N __MR_T0 *
+  __MON_TMPB F Z STORE8 __MR_RE B
+:__MR_T0
+  !
+:__MR_RE
+  K 15
+:__MR_L
+  D K 0 L __MR_E *
+  D K 4 < __MON_BP A D F
+  D N __MR_FREE *
+  D __MON_SKIP F E __MR_FREE *
+  Z K 8 A FETCH8 Z STORE8
+  K 1 S __MR_L B
+:__MR_FREE
+  ! ! K 1 S __MR_L B
+:__MR_E
+  ! K 0 __MON_IN T
+:__MR_R
+  R
+
+:__MON_ISBP                    # (addr -- slot+1 | 0)
+  K 0
+:__MIB_L
+  D K 16 L N __MIB_NO *
+  U U K 4 < __MON_BP A F E __MIB_Y *
+  K 1 A __MIB_L B
+:__MIB_Y
+  Z ! K 1 A R
+:__MIB_NO
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# the trap: INT3 (ours, or the program's own) and every exception
+# ---------------------------------------------------------------------
+:__MON_TRAP                    # (frame vector --)
+  __MON_BUSY F __MON_NESTED *
+  __MON_VEC T __MON_FR T
+  K 1 __MON_BUSY T
+  __MON_REMOVE C
+  __MON_VEC F K 3 E N __MT_EXC *
+  __MON_RIP C K 1 S __MON_AT T
+  __MON_AT F __MON_ISBP C __MT_ISB T
+  __MON_AT F __MON_TMP F E __MT_IST T
+  __MT_ISB F __MT_IST F O N __MT_INT3 *
+  __MON_AT F __MON_FR F FRAME_RIP A T        # back onto the opcode
+  K 0 __MON_TMP T
+  __MT_ISB F N __MT_TMP *
+  K 0 __MON_CONT T K 0 __MON_STEPS T
+  K 0x0E __SETCOLOR C "\nbreakpoint " __MT_ISB F __PUTN C K 7 __SETCOLOR C
+  __MT_STOP B
+:__MT_TMP
+  __MON_ENTRY F N __MTT_1 *
+  K 0 __MON_ENTRY T
+  K 0x0E __SETCOLOR C "\nstopped at the program's first opcode - h for help" K 7 __SETCOLOR C
+:__MTT_1
+  __MON_CONT F __MT_CONT *
+  __MON_STEPS F K 1 G N __MT_STOP *
+  __MON_STEPS F K 1 S __MON_STEPS T          # more steps: show this one, go on
+  K 10 __PUTC C __MON_RIP C K 1 __MON_LIST C
+  __MON_OVER F __MON_STEPGO C ! __MON_GO B
+:__MT_CONT                     # past the breakpoint we continued from: all armed again
+  K 0 __MON_CONT T __MON_GO B
+:__MT_INT3
+  K 0 __MON_CONT T K 0 __MON_STEPS T K 0 __MON_TMP T
+  K 0x0E __SETCOLOR C "\nINT 3 in the program" K 7 __SETCOLOR C __MT_STOP B
+:__MT_EXC
+  K 0 __MON_CONT T K 0 __MON_STEPS T K 0 __MON_TMP T
+  K 0x0C __SETCOLOR C "\nexception " __MON_VEC F D __PUTN C " " __MON_EXCNAME C __PUTS C
+  " error " __MON_FR F FRAME_ERR A F __PUTN C
+  __MON_VEC F K 14 E N __MTE_1 *
+  " address " K 2 GETREG __MON_HEX C
+:__MTE_1
+  K 7 __SETCOLOR C
+  "\n(continuing runs into it again: q ends the program)"
+:__MT_STOP
+  K 10 __PUTC C __MON_RIP C __MON_OPSTART C K 1 __MON_LIST C
+  __MON_SHOWSTK C
+  __MON_PROMPT C
+:__MON_GO                      # resume the program
+  __MON_RIP C __MON_SKIP T __MON_INSERT C
+  CLI K 0 __MON_BUSY T R
+
+:__MON_NESTED                  # (frame vector --)  a fault in the monitor: back to its prompt
+  ! __MON_RECOVER U FRAME_RIP A T
+  __MON_PRSP F U FRAME_RSP A T
+  __MON_PRBX F U FRAME_RBX A T
+  ! R
+:__MON_RECOVER
+  K 0x0C __SETCOLOR C "that address can't be read" K 7 __SETCOLOR C
+  __MON_PLOOP B
+
+:__MON_EXCNAME                 # (vector -- string)
+  D K 20 G __MEN_X *
+  K 3 < __MON_EXCTAB A F R
+:__MEN_X
+  ! &"" R
+
+# ---------------------------------------------------------------------
+# the command loop
+# ---------------------------------------------------------------------
+:__MON_PROMPT                  # read commands until one resumes the program
+  STI
+:__MON_PLOOP
+  K 16 GETREG __MON_PRSP T K 17 GETREG __MON_PRBX T
+  K 0x0E __SETCOLOR C "\nmon> " K 7 __SETCOLOR C
+  __MON_LINE K 78 __READLINE C !
+  __MON_SPLIT C
+  __MON_W0 F FETCH8 __MP_HAVE *
+  __MON_LAST F __MON_PLOOP J                 # Enter again: repeat a step
+  __MON_LAST F C __MON_PLOOP J R
+:__MP_HAVE
+  K 0 __MON_LAST T
+  __MON_CMDS
+:__MP_FIND                     # ( entry )
+  D F D N __MP_UNK *
+  __MON_W0 F __STREQ C __MP_RUN *
+  K 16 A __MP_FIND B
+:__MP_RUN
+  K 8 A F C __MON_PLOOP J R
+:__MP_UNK
+  ! ! "unknown command " __MON_W0 F __PUTS C " (h for help)" __MON_PLOOP B
+
+:__MON_SPLIT                   # __MON_LINE -> __MON_W0 W1 W2 (0-terminated words)
+  __MON_LINE __MON_WORD C __MON_W0 T
+  __MON_WORD C __MON_W1 T
+  __MON_WORD C __MON_W2 T ! R
+:__MON_WORD                    # (p -- next word)  skips spaces, ends the word
+:__MW_SP
+  D FETCH8 K 32 E N __MW_GO *
+  K 1 A __MW_SP B
+:__MW_GO
+  D
+:__MW_L
+  D FETCH8 D N __MW_END *
+  K 32 E __MW_CUT *
+  K 1 A __MW_L B
+:__MW_CUT
+  K 0 U STORE8 K 1 A Z R       # ( word next ) -> ( next word )... see __MON_SPLIT
+:__MW_END
+  ! Z R
+
+:__MON_NEEDP                   # (-- flag)  1 if a program is stopped; else says so
+  __MON_FR F D __MNP_Y *
+  ! "no program: start one with  debug NAME" K 0 R
+:__MNP_Y
+  ! K 1 R
+
+:__MON_ARG                     # (word -- value ok)  hex, #decimal, . , or a label
+  D FETCH8 N __MA_NO *
+  D &"." __STREQ C __MA_RIP *
+  D FETCH8 K '#' E __MA_DEC *
+  D __MON_LABELV C D __MA_LBL *
+  ! D FETCH8 K '0' E N __MA_HEX *
+  D K 1 A FETCH8 K 0xDF P K 'X' E N __MA_HEX *
+  K 2 A
+:__MA_HEX                      # ( p )
+  D FETCH8 N __MA_NO *
+  K 0 Z
+:__MAH_L                       # ( v p )
+  D FETCH8 D N __MAH_E *
+  __AS_UPPER C __AS_DIGV C D K 16 L N __MAH_BAD *
+  @ K 4 < O Z K 1 A __MAH_L B
+:__MAH_E
+  ! ! K 1 R
+:__MAH_BAD
+  ! ! ! K 0 K 0 R
+:__MA_DEC
+  K 1 A __ATOI C K 1 R
+:__MA_RIP
+  ! __MON_FR F N __MA_NO0 *
+  __MON_RIP C K 1 R
+:__MA_LBL                      # ( p value 1 )
+  ! Z ! K 1 R
+:__MA_NO0
+  K 0 K 0 R
+:__MA_NO
+  ! K 0 K 0 R
+
+:__MON_ARG1                    # (word default -- value)  the default if the word is empty
+  Z D FETCH8 __MA1_GO *
+  ! R
+:__MA1_GO
+  Z ! __MON_ARG C N __MA1_BAD * R
+:__MA1_BAD
+  ! "(bad number or unknown label) " K 0 R
+:__MON_CNT                     # (word default -- n)  a decimal count, or the default
+  Z D FETCH8 __MCN_GO *
+  ! R
+:__MCN_GO
+  Z ! __ATOI B
+
+# ---------------------------------------------------------------------
+# labels (only for the program the OS assembled last)
+# ---------------------------------------------------------------------
+:__MON_LABELV                  # (word -- value 1 | 0)
+  __AS_FRESH F N __ML_NO *
+  __MON_UP __FX_SCPY C
+  __MON_UP
+:__MLV_U                       # upper case
+  D FETCH8 D N __MLV_E *
+  __AS_UPPER C U STORE8 K 1 A __MLV_U B
+:__MLV_E
+  ! ! __MON_UP __AS_HASH C D K 56 A FETCH8 K 5 E N __MLV_NO *
+  K 48 A F K 1 R
+:__MLV_NO
+  ! K 0 R
+:__ML_NO
+  ! K 0 R
+
+:__MON_LABEL                   # (addr -- name | 0)
+  __AS_FRESH F N __MLB_NO *
+  __MLB_A T __AS_HASHT
+:__MLB_L
+  D __AS_HASHT K 0x80000 A L N __MLB_NO0 *
+  D K 56 A FETCH8 K 5 E N __MLB_NX *
+  D K 48 A F __MLB_A F E __MLB_Y *
+:__MLB_NX
+  K 64 A __MLB_L B
+:__MLB_Y
+  R
+:__MLB_NO0
+  ! K 0 R
+:__MLB_NO
+  ! K 0 R
+
+# ---------------------------------------------------------------------
+# reading the program
+# ---------------------------------------------------------------------
+:__MON_RIP  __MON_FR F FRAME_RIP A F R
+:__MON_RBX  __MON_FR F FRAME_RBX A F R
+:__MON_TOS  __MON_RBX C F R
+:__MON_NOS  __MON_RBX C K 8 A F R
+
+:__MON_DECODE                  # (addr -- opcode size)  0 1 if it is not an opcode
+  __MD_A T K 0 __MD_BEST T K 0 __MD_BSZ T
+  K 1
+:__MD_L
+  D K 65 L N __MD_E *
+  D __MON_MATCH C N __MD_NX *
+  D K 4 < __OPT A K 10 A FETCH8 D __MD_BSZ F G N __MD_NX0 *
+  __MD_BSZ T D __MD_BEST T
+  K 1 A __MD_L B
+:__MD_NX0
+  !
+:__MD_NX
+  K 1 A __MD_L B
+:__MD_E
+  ! __MD_BEST F __MD_BSZ F K 1 __MAX C R
+
+:__MON_MATCH                   # (op -- flag)  the bytes at __MD_A are op's template
+  D __MM_OP T K 4 < __OPT A D K 10 A FETCH8 __MM_N T K 8 A FETCH16 __OPBLOB A __MM_T T
+  K 0
+:__MM_L
+  D __MM_N F L N __MM_Y *
+  D __MM_WILD C __MM_NX *
+  D __MD_A F A FETCH8 U __MM_T F A FETCH8 E N __MM_NO *
+:__MM_NX
+  K 1 A __MM_L B
+:__MM_Y
+  ! K 1 R
+:__MM_NO
+  ! K 0 R
+:__MM_WILD                     # (i -- flag)  the immediate of LIT / INT
+  __MM_OP F __OP_INT E __MMW_INT *
+  __MM_OP F __OP_LIT E N __MMW_NO *
+  K 2 S K 8 ULT R
+:__MMW_INT
+  K 1 E R
+:__MMW_NO
+  ! K 0 R
+
+:__MON_OPSTART                 # (addr -- start)  the opcode an address is inside (a fault's RIP)
+  D __MON_DECODE C ! __MOS_R *
+  D __MOS_A T K 1 S
+:__MOS_L                       # ( a )
+  __MOS_A F U S K 97 G __MOS_NO *
+  D __MON_DECODE C             # ( a op size )
+  Z N __MOS_NX *
+  U A __MOS_A F G __MOS_R *    # a + size > addr: it covers addr
+  K 1 S __MOS_L B
+:__MOS_NX
+  ! K 1 S __MOS_L B
+:__MOS_NO
+  ! __MOS_A F
+:__MOS_R
+  R
+
+:__MON_NEXT                    # (over -- address | 0)  where the opcode at RIP goes next
+  __MN_OVER T
+  __MON_RIP C __MON_DECODE C __MON_RIP C A __MN_FALL T
+  D __OP_JMP E __MN_JMP *
+  D __OP_JZ E __MN_JZ *
+  D __OP_JNZ E __MN_JNZ *
+  D __OP_CALL E __MN_CALL *
+  D __OP_RET E __MN_RET *
+  D __OP_HALT E __MN_NONE *
+  D N __MN_NONE *
+  ! __MN_FALL F R
+:__MN_JMP
+  ! __MON_TOS C R
+:__MN_JZ
+  ! __MON_NOS C __MN_FALLR * __MON_TOS C R
+:__MN_JNZ
+  ! __MON_NOS C N __MN_FALLR * __MON_TOS C R
+:__MN_FALLR
+  __MN_FALL F R
+:__MN_CALL                     # into the program: step in (s) or over (n); the kernel: over
+  ! __MON_TOS C D APP_BASE ULT __MN_CF *
+  __MN_OVER F __MN_CF *
+  R
+:__MN_CF
+  ! __MN_FALL F R
+:__MN_RET
+  ! __MON_FR F FRAME_RSP A F F R
+:__MN_NONE
+  ! K 0 R
+
+:__MON_STEPGO                  # (over -- 1)  temporary breakpoint at the next opcode
+  __MON_NEXT C D APP_BASE ULT __MSG_OUT *
+  __MON_TMP T K 1 R
+:__MSG_OUT
+  ! "(the program leaves its code here: running on)" K 0 __MON_STEPS T K 0 __MON_CONT T K 1 R
+
+# ---------------------------------------------------------------------
+# printing
+# ---------------------------------------------------------------------
+:__MON_HEX                     # (n --)  hex, no leading zeros, 0x first
+  &"0x" __PUTS C
+  D K 0 E __MH0 *
+  K 60
+:__MHX_Z                       # ( n shift )  skip leading zeros
+  U U > K 15 P __MHX_D *
+  K 4 S __MHX_Z B
+:__MHX_D
+:__MHX_L
+  D K 0 L __MHX_E *
+  U U > K 15 P __MON_DIGIT C K 4 S __MHX_L B
+:__MHX_E
+  ! ! R
+:__MH0
+  ! K '0' __PUTC C R
+:__MON_DIGIT                   # (0..15 --)
+  D K 10 L __MDG_N *
+  K 87 A __PUTC C R
+:__MDG_N
+  K '0' A __PUTC C R
+:__MON_HEX8                    # (n --)  8 hex digits (16 above 4 GB)
+  K 28
+  U K 32 > N __MH8_L *
+  ! K 60
+:__MH8_L
+  D K 0 L __MH8_E *
+  U U > K 15 P __MON_DIGIT C K 4 S __MH8_L B
+:__MH8_E
+  ! ! R
+:__MON_HEX2                    # (byte --)
+  D K 4 > K 15 P __MON_DIGIT C K 15 P __MON_DIGIT B
+
+:__MON_SPACES                  # (n --)
+  D K 1 L __MSP_E *
+  K 32 __PUTC C K 1 S __MON_SPACES B
+:__MSP_E
+  ! R
+
+:__MON_VALUE                   # (v --)  decimal, and hex + label when it looks like an address
+  D __PUTN C
+  D K 9 G N __MV_E *
+  K 32 __PUTC C D __MON_HEX C
+  D APP_BASE ULT __MV_E *
+  D __MON_LABEL C D N __MV_E0 *
+  " <" __PUTS C ">" ! R
+:__MV_E0
+  !
+:__MV_E
+  ! R
+
+:__MON_LIST                    # (addr n --)  disassemble n opcodes
+  Z
+:__MLI_L                       # ( n addr )
+  U K 1 L __MLI_E *
+  D __MON_LABEL C D N __MLI_NOL *
+  __PUTS C ":" K 10 __PUTC C __MLI_L2 B
+:__MLI_NOL
+  !
+:__MLI_L2
+  __MON_FR F N __MLI_NM *
+  D __MON_RIP C __MON_OPSTART C E N __MLI_NM *
+  "=> " __MLI_ADDR B
+:__MLI_NM
+  "   "
+:__MLI_ADDR
+  D __MON_HEX8 C "  "
+  D __MON_DECODE C             # ( n addr op size )
+  U N __MLI_DATA *
+  Z D K 4 < __OPT A D __PUTS C __STRLEN C K 8 Z S __MON_SPACES C   # ( n addr size op )
+  D __OP_LIT E __MLI_LIT *
+  D __OP_INT E __MLI_INT *
+  !
+:__MLI_NX                      # ( n addr size )
+  K 10 __PUTC C A Z K 1 S Z __MLI_L B
+:__MLI_LIT
+  ! U K 2 A F
+  D API_TABLE __API_COUNT K 3 < A ULT N __MLI_V *
+  D API_TABLE ULT __MLI_V *
+  D __MON_VALUE C " <" API_TABLE S K 3 > K 24 M __API_NAMES A __PUTS C ">" __MLI_NX B
+:__MLI_V
+  __MON_VALUE C __MLI_NX B
+:__MLI_INT
+  ! U K 1 A FETCH8 __PUTN C __MLI_NX B
+:__MLI_DATA                    # ( n addr 0 1 )
+  Z ! ".byte " U FETCH8 __PUTN C __MLI_NX B
+:__MLI_E
+  ! ! R
+
+:__MON_SHOWSTK                 # the top of the program's data stack, one line
+  __MON_FR F N __MSS_R *
+  "   stack: " __MON_DEPTH C D __PUTN C " item" D K 1 E __MSS_1 * "s"
+:__MSS_1
+  D K 1 L __MSS_E *
+  K 6 __MIN C "  (top last):" __MON_RBX C Z
+:__MSS_L                       # ( p n )  printed bottom-most first
+  D N __MSS_E0 *
+  K 1 S U U K 3 < A F K 32 __PUTC C __PUTN C __MSS_L B
+:__MSS_E0
+  ! !
+:__MSS_R
+  R
+:__MSS_E
+  ! R
+
+:__MON_DEPTH                   # (-- n)  items on the program's data stack
+  APP_DSTACK_TOP __MON_RBX C S K 3 SAR R
+
+# ---------------------------------------------------------------------
+# commands: each returns 1 to resume the program, 0 to stay
+# ---------------------------------------------------------------------
+:__MC_HELP
+  "s [n]        step n opcodes (into calls)      n [n]   step over calls\n"
+  "c            continue                         f       run until this routine returns\n"
+  "b [addr]     set a breakpoint / list them     bc N|all  clear breakpoints\n"
+  "u [addr] [n] disassemble (default: here)      r       registers\n"
+  "st           the program's data stack         bt      return stack (who called)\n"
+  "d addr [n]   dump memory                      w addr v / wb addr v   write 8 / 1 bytes\n"
+  "x name       a label's address                q       end the program (or leave)\n"
+  "numbers are hex (0x optional), #123 decimal, . = here; names are labels\n"
+  "Enter repeats a step" K 0 R
+
+:__MC_STEP   K 0 __MC_ST B
+:__MC_NEXT   K 1
+:__MC_ST                       # (over --)
+  __MON_NEEDP C N __MCS_NO *
+  D __MON_OVER T
+  N __MCS_S * __MC_NEXT __MON_LAST T __MCS_N B
+:__MCS_S
+  __MC_STEP __MON_LAST T
+:__MCS_N
+  __MON_W1 F K 1 __MON_CNT C K 1 __MAX C __MON_STEPS T
+  K 0 __MON_CONT T
+  __MON_OVER F __MON_STEPGO B
+:__MCS_NO
+  ! K 0 R
+
+:__MC_CONT
+  __MON_NEEDP C N __MCC_NO *
+  __MON_RIP C __MON_ISBP C N __MCC_GO *
+  K 1 __MON_CONT T K 0 __MON_STEPS T K 0 __MON_STEPGO B
+:__MCC_GO
+  K 1 R
+:__MCC_NO
+  K 0 R
+
+:__MC_FIN
+  __MON_NEEDP C N __MCC_NO *
+  __MON_FR F FRAME_RSP A F F D APP_BASE ULT __MCF_NO *
+  __MON_TMP T K 0 __MON_CONT T K 0 __MON_STEPS T K 1 R
+:__MCF_NO
+  ! "no return address into the program on top of the return stack" K 0 R
+
+:__MC_QUIT                     # end the program the way an exception does, but quietly
+  __MON_FR F N __MCQ_LEAVE *
+  K 0 __MON_TMP T
+  __EXIT __MON_FR F FRAME_RIP A T
+  APP_RSTACK_TOP K 64 S __MON_FR F FRAME_RSP A T
+  APP_DSTACK_TOP __MON_FR F FRAME_RBX A T
+  __MON_BP K 256 K 0 FILL
+  "program ended in the monitor" K 1 R
+:__MCQ_LEAVE
+  K 1 R
+
+:__MC_BREAK
+  __MON_W1 F FETCH8 __MCB_SET *
+  K 0                          # list them
+:__MCB_L
+  D K 16 L N __MCB_E *
+  D K 4 < __MON_BP A F D N __MCB_NX *
+  U K 1 A __PUTN C ": " __MON_HEX8 C K 10 __PUTC C K 1 A __MCB_L B
+:__MCB_NX
+  ! K 1 A __MCB_L B
+:__MCB_E
+  ! K 0 R
+:__MCB_SET
+  __MON_W1 F __MON_ARG C N __MCB_BAD *
+  D APP_BASE ULT __MCB_KERN *
+  D __MON_ISBP C __MCB_HAVE *
+  K 0
+:__MCBS_L                      # ( addr i )
+  D K 16 L N __MCB_FULL *
+  D K 4 < __MON_BP A F N __MCBS_PUT *
+  K 1 A __MCBS_L B
+:__MCBS_PUT
+  Z U K 4 < __MON_BP A T
+  "breakpoint " K 1 A __PUTN C K 0 R
+:__MCB_HAVE
+  ! "already a breakpoint there" K 0 R
+:__MCB_KERN
+  ! "breakpoints go in the program (0x400000 and up)" K 0 R
+:__MCB_FULL
+  ! ! "16 breakpoints at most" K 0 R
+:__MCB_BAD
+  ! "bad address or unknown label" K 0 R
+
+:__MC_BCLEAR
+  __MON_W1 F &"all" __STREQ C __MCBC_ALL *
+  __MON_W1 F __ATOI C D K 1 L U K 16 G O __MCBC_BAD *
+  K 1 S K 4 < __MON_BP A K 16 K 0 FILL "cleared" K 0 R
+:__MCBC_ALL
+  __MON_BP K 256 K 0 FILL "all cleared" K 0 R
+:__MCBC_BAD
+  ! "bc N (1-16) or bc all" K 0 R
+
+:__MC_LIST
+  __MON_FR F D N __MCL_0 * ! __MON_RIP C
+:__MCL_0                       # ( default address )
+  __MON_W1 F Z __MON_ARG1 C
+  __MON_W2 F K 16 __MON_CNT C
+  D K 0 G N __MCL_NO *
+  __MON_LIST C K 0 R
+:__MCL_NO
+  ! ! K 0 R
+
+:__MC_REGS
+  __MON_NEEDP C N __MCR_NO *
+  "rip " __MON_RIP C __MON_HEX8 C
+  "   rsp " __MON_FR F FRAME_RSP A F __MON_HEX8 C
+  "   dsp " __MON_RBX C __MON_HEX8 C
+  "   flags " __MON_FR F FRAME_RFLAGS A F __MON_HEX8 C
+  "\nrax " __MON_FR F F __MON_HEX C
+  "  rcx " __MON_FR F FRAME_RCX A F __MON_HEX C
+  "  rdx " __MON_FR F FRAME_RDX A F __MON_HEX C
+  "\nrsi " __MON_FR F FRAME_RSI A F __MON_HEX C
+  "  rdi " __MON_FR F FRAME_RDI A F __MON_HEX C
+  "  cr2 " K 2 GETREG __MON_HEX C
+  "\ndata stack " __MON_DEPTH C __PUTN C " items, return stack "
+  APP_RSTACK_TOP __MON_FR F FRAME_RSP A F S K 3 SAR __PUTN C " items"
+:__MCR_NO
+  K 0 R
+
+:__MC_STACK
+  __MON_NEEDP C N __MCR_NO *
+  __MON_DEPTH C D K 1 L __MCST_EMPTY *
+  D K 64 __MIN C "top first:" K 0
+:__MCST_L                      # ( depth n i )
+  D U L N __MCST_E *
+  K 10 __PUTC C D K 3 __PUTPAD C ": "
+  D K 3 < __MON_RBX C A F __MON_VALUE C
+  K 1 A __MCST_L B
+:__MCST_E
+  ! ! D K 64 G N __MCST_R *
+  "\n... " K 64 S __PUTN C " more" K 0 R
+:__MCST_R
+  ! K 0 R
+:__MCST_EMPTY
+  ! "the data stack is empty" K 0 R
+:__PUTPAD                      # (n width --)  right-aligned
+  U __AS_NDIG C S __MON_SPACES C __PUTN B
+:__AS_NDIG                     # (n -- digits)
+  K 1 Z
+:__ND_L
+  D K 9 G N __ND_E *
+  K 10 V Z K 1 A Z __ND_L B
+:__ND_E
+  ! R
+
+:__MC_BT                       # return addresses that follow a CALL in the program
+  __MON_NEEDP C N __MCR_NO *
+  __MON_FR F FRAME_RSP A F K 0
+:__MBT_L                       # ( p count )
+  U APP_RSTACK_TOP L N __MBT_E *
+  U F D APP_BASE K 9 A ULT __MBT_NX0 *
+  D K 9 S __MON_DECODE C ! __OP_CALL E N __MBT_NX0 *
+  "called from " K 9 S D __MON_HEX8 C
+  __MON_LABEL0 C K 10 __PUTC C
+  K 1 A
+  Z K 8 A Z __MBT_L B
+:__MBT_NX0
+  ! Z K 8 A Z __MBT_L B
+:__MBT_E
+  Z ! __MBT_R *
+  "no calls inside the program on the return stack"
+:__MBT_R
+  K 0 R
+:__MON_LABEL0                  # (addr --)  " in LABEL" for the nearest label at or before addr
+  __AS_FRESH F N __ML0_NO *
+  K 0 __ML0_BEST T K 0 __ML0_BV T
+  __MLB_A T __AS_HASHT
+:__ML0_L
+  D __AS_HASHT K 0x80000 A L N __ML0_E *
+  D K 56 A FETCH8 K 5 E N __ML0_NX *
+  D K 48 A F D __MLB_A F G __ML0_NX0 *
+  D __ML0_BV F ULT __ML0_NX0 *
+  __ML0_BV T D __ML0_BEST T
+  K 64 A __ML0_L B
+:__ML0_NX0
+  !
+:__ML0_NX
+  K 64 A __ML0_L B
+:__ML0_E
+  ! __ML0_BEST F D N __ML0_R *
+  " in " __PUTS B
+:__ML0_R
+  ! R
+:__ML0_NO
+  ! R
+
+:__MC_DUMP
+  __MON_W1 F FETCH8 N __MCD_USE *
+  __MON_W1 F __MON_ARG C N __MCB_BAD *
+  __MON_W2 F K 128 __MON_CNT C
+  Z
+:__MCD_L                       # ( n addr )
+  U K 1 L __MCD_E *
+  D __MON_HEX8 C "  "
+  K 0
+:__MCD_B                       # ( n addr j )
+  D K 16 L N __MCD_A *
+  U U A FETCH8 __MON_HEX2 C K 32 __PUTC C
+  D K 7 E N __MCD_B1 * K 32 __PUTC C
+:__MCD_B1
+  K 1 A __MCD_B B
+:__MCD_A
+  ! " " K 0
+:__MCD_C
+  D K 16 L N __MCD_NL *
+  U U A FETCH8 D K 32 L U K 126 G O N __MCD_PR * ! K '.'
+:__MCD_PR
+  __PUTC C K 1 A __MCD_C B
+:__MCD_NL
+  ! K 10 __PUTC C K 16 A Z K 16 S Z __MCD_L B
+:__MCD_E
+  ! ! K 0 R
+:__MCD_USE
+  "d addr [n]" K 0 R
+
+:__MC_W   K 8 __MCW B
+:__MC_WB  K 1
+:__MCW                         # (size --)
+  __MON_W1 F __MON_ARG C N __MCW_BAD *
+  __MON_W2 F __MON_ARG C N __MCW_BAD0 *
+  Z @ K 1 E __MCW_1 *
+  T "written" K 0 R
+:__MCW_1
+  STORE8 "written" K 0 R
+:__MCW_BAD0
+  !
+:__MCW_BAD
+  ! ! "w addr value  /  wb addr byte" K 0 R
+
+:__MC_X
+  __MON_W1 F __MON_LABELV C N __MCX_NO *
+  D __MON_HEX C "  " __PUTN C K 0 R
+:__MCX_NO
+  "no such label (labels exist for programs built in the OS)" K 0 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:__MON_CMDS
+.quad __MS_H __MC_HELP  __MS_HELP __MC_HELP  __MS_S __MC_STEP  __MS_N __MC_NEXT
+.quad __MS_C __MC_CONT  __MS_F __MC_FIN  __MS_Q __MC_QUIT  __MS_B __MC_BREAK
+.quad __MS_BC __MC_BCLEAR  __MS_U __MC_LIST  __MS_R __MC_REGS  __MS_ST __MC_STACK
+.quad __MS_BT __MC_BT  __MS_D __MC_DUMP  __MS_W __MC_W  __MS_WB __MC_WB  __MS_X __MC_X
+.quad 0 0
+:__MS_H    .string "h"
+:__MS_HELP .string "help"
+:__MS_S    .string "s"
+:__MS_N    .string "n"
+:__MS_C    .string "c"
+:__MS_F    .string "f"
+:__MS_Q    .string "q"
+:__MS_B    .string "b"
+:__MS_BC   .string "bc"
+:__MS_U    .string "u"
+:__MS_R    .string "r"
+:__MS_ST   .string "st"
+:__MS_BT   .string "bt"
+:__MS_D    .string "d"
+:__MS_W    .string "w"
+:__MS_WB   .string "wb"
+:__MS_X    .string "x"
+:__ME0  .string "divide error"
+:__ME1  .string "debug"
+:__ME2  .string "NMI"
+:__ME3  .string "breakpoint"
+:__ME4  .string "overflow"
+:__ME5  .string "bound range"
+:__ME6  .string "invalid opcode"
+:__ME7  .string "no FPU"
+:__ME8  .string "double fault"
+:__ME9  .string "coprocessor"
+:__ME10 .string "invalid TSS"
+:__ME11 .string "segment not present"
+:__ME12 .string "stack fault"
+:__ME13 .string "general protection"
+:__ME14 .string "page fault"
+:__ME15 .string ""
+:__ME16 .string "x87 error"
+:__ME17 .string "alignment check"
+:__ME18 .string "machine check"
+:__ME19 .string "SIMD error"
+:__ME20 .string "virtualization"
+.align 8
+:__MON_EXCTAB
+.quad __ME0 __ME1 __ME2 __ME3 __ME4 __ME5 __ME6 __ME7 __ME8 __ME9 __ME10
+.quad __ME11 __ME12 __ME13 __ME14 __ME15 __ME16 __ME17 __ME18 __ME19 __ME20
+:__MON_FR    .quad 0
+:__MON_VEC   .quad 0
+:__MON_BUSY  .quad 0
+:__MON_IN    .quad 0
+:__MON_SKIP  .quad 0
+:__MON_TMP   .quad 0
+:__MON_TMPB  .quad 0
+:__MON_CONT  .quad 0
+:__MON_STEPS .quad 0
+:__MON_OVER  .quad 0
+:__MON_LAST  .quad 0
+:__MON_AT    .quad 0
+:__MT_ISB    .quad 0
+:__MT_IST    .quad 0
+:__MON_PRSP  .quad 0
+:__MON_PRBX  .quad 0
+:__MON_W0    .quad 0
+:__MON_W1    .quad 0
+:__MON_W2    .quad 0
+:__MD_A      .quad 0
+:__MD_BEST   .quad 0
+:__MD_BSZ    .quad 0
+:__MM_OP     .quad 0
+:__MM_N      .quad 0
+:__MM_T      .quad 0
+:__MN_OVER   .quad 0
+:__MN_FALL   .quad 0
+:__MLB_A     .quad 0
+:__MOS_A     .quad 0
+:__ML0_BEST  .quad 0
+:__ML0_BV    .quad 0
+:__MON_BP    .zero 256
+:__MON_SAVEH .zero 256
+:__MON_UP    .zero 96
+:__MON_ENTRY .quad 0
+:__MON_LINE  .zero 80

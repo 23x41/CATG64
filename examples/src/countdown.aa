@@ -1,0 +1,20 @@
+# countdown.aa -- a small program to try the OS's own tools on
+#
+#   countdown.aa 5        assemble it in the OS and run it (5 = start)
+#   asm countdown.aa cd   build it into the program file cd
+#   debug countdown.aa 3  run it in the monitor:  b square  c  s  st  bt  q
+#
+  ARGV ATOI D K 1 L N HAVE *
+  ! K 5
+:HAVE
+  COUNT T
+:AGAIN
+  COUNT F PUTN " squared is "
+  SQUARE C PUTN CR
+  COUNT F K 1 S D COUNT T AGAIN *
+  "liftoff" CR R
+
+:SQUARE                       # (-- count*count)
+  COUNT F D M R
+
+:COUNT .quad 0

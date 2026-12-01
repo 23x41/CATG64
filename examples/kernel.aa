@@ -41,6 +41,8 @@
   "CATG64 OS - 64 codons, 64 opcodes, x86-64 long mode\n"
   K 0x07 SETCOLOR
   "type help for commands\n"
+  __AS_EXECFILE __EXHOOK T        # .aa and DNA files run too: built in the OS (lib/asm.aa)
+  __NET_BRIDGE C                  # an e1000 card: netkit gets the network (lib/gatcnet.aa)
   DISKINIT !
   __FS_OK F BOOT_NOFS J
   "disk: CATG64FS, " __FS_FREE C K 20 > PUTN " MB free - type ls\n"
@@ -98,6 +100,12 @@
   "ls [folder]   files on the disk;  cd [folder]  pwd\n"
   "programs      the programs built into the kernel\n"
   "NAME ARGS     run a program from the disk (or: run NAME ARGS)\n"
+  "X.aa ARGS     assemble CATG64 source and run it;  X.fa  run DNA\n"
+  "asm X.aa [N]  build source or DNA into the program file N\n"
+  "debug NAME    run a program in the monitor (breakpoints, steps)\n"
+  "mon           the monitor on its own: memory, disassembly\n"
+  "net           the network: bring it up / show it\n"
+  "ping HOST [N] host NAME   dig NAME [TYPE] [@SERVER]   (or run netkit)\n"
   "cat NAME      show a text file\n"
   "sector N      dump disk sector N\n"
   "reboot halt   restart or stop the machine\n"
@@ -292,7 +300,10 @@
   D K 2 E LS_DIR *
   D K 3 E LS_LINK *
   ! __FS_E K 41 A FETCH8 LS_PROG *
+  __FS_E __AS_KINDOF C D K 1 E LS_SRC * K 2 E LS_DNA *
   "file     " LS_SZ B
+:LS_SRC   ! "source   " LS_SZ B
+:LS_DNA   "DNA      " LS_SZ B
 :LS_PROG  "program  " LS_SZ B
 :LS_DIR   ! "folder" CR R
 :LS_LINK  ! "link" CR R
@@ -335,8 +346,11 @@
   D K -2 E RP_NP *
   D K -4 E RP_BIG *
   D K -5 E RP_CRASH *
+  D K -7 E RP_BUILD *              # the assembler already said what is wrong
   ! "disk read error" R
 :RP_OK
+  ! R
+:RP_BUILD
   ! R
 :RP_NF
   ! "no such file (try ls)" R
@@ -350,6 +364,93 @@
   __APP_VEC F K 14 E RP_END J " address " __APP_CR2 F PUTHEX
 :RP_END
   R
+
+:CMD_ASM                          # asm FILE [NAME]
+  ARGS F FETCH8 ASM_GO *
+  "usage: asm FILE.aa [NAME]   (also FILE.fa: DNA)  builds the program file NAME" R
+:ASM_GO
+  ARGS F D ASM_IN T SPLIT C ARGS F ASM_OUT T
+  __FS_READY C N ASM_NF *
+  ASM_IN F FSFIND D ASM_HAVE *
+  !
+:ASM_NF
+  "no such file: " ASM_IN F PUTS R
+:ASM_HAVE
+  ASM_IN F __AS_BUILD C
+  D K 2 E ASM_NOTSRC *
+  ASM_ERR *
+  ASM_OUT F FETCH8 ASM_NAMED *
+  ASM_IN F ASM_NAME __FX_SCPY C     # NAME = FILE without its extension
+  ASM_NAME STRLEN
+:ASM_DOT
+  D N ASM_DEF *
+  K 1 S D ASM_NAME A FETCH8 K '.' E N ASM_DOT *
+  D N ASM_DEF *
+  K 0 Z ASM_NAME A STORE8 ASM_NAME ASM_OUT T ASM_NAMED B
+:ASM_DEF
+  ! "give the program a name: asm FILE NAME" R
+:ASM_NAMED
+  ASM_OUT F APP_BASE __AS_SIZE F K 1 __FS_SAVE C D ASM_WERR *
+  ! "wrote " ASM_OUT F PUTS ": " __AS_SIZE F PUTN " bytes - type " ASM_OUT F PUTS " to run it" R
+:ASM_WERR
+  "cannot write " ASM_OUT F PUTS ": error " PUTN R
+:ASM_NOTSRC
+  ! "not CATG64 source (.aa) or DNA (.fa .fasta .fna .dna ...)" R
+:ASM_ERR
+  R
+
+:CMD_DEBUG                        # debug NAME ARGS
+  ARGS F FETCH8 DBG_GO *
+  "usage: debug NAME ARGS   (a program, X.aa or X.fa)" R
+:DBG_GO
+  ARGS F D SPLIT C ARGS F __ARGS T
+  __MON_DEBUGON C RUNPROG C __MON_DEBUGOFF C R
+:CMD_MON
+  __MON_SHELL C R
+
+:CMD_NET
+  __N_STATE F NET_SHOW *
+  __NET_UP C ! R
+:NET_SHOW
+  __N_STATE F K 0 L NET_NONE *
+  "e1000 " __N_MACP C ", link " K 8 __N_RD C K 2 P NET_UP *
+  "down" NET_L B
+:NET_UP
+  "up"
+:NET_L
+  CR __NET_SHOW C R
+:NET_NONE
+  "no network card (VirtualBox: Intel PRO/1000 MT Desktop on NAT)" R
+
+:NET_ARGS                         # ARGS -> NET_W1 NET_W2 NET_W3 (words)
+  ARGS F D SPLIT C NET_W1 T
+  ARGS F D SPLIT C NET_W2 T
+  ARGS F D SPLIT C NET_W3 T R
+:NET_NEED                         # (-- ok)
+  __NET_UP C D NET_NEED_R *
+  "network: not available"
+:NET_NEED_R
+  R
+:CMD_PING
+  NET_ARGS C NET_W1 F FETCH8 PING_GO *
+  "usage: ping HOST [COUNT]" R
+:PING_GO
+  NET_NEED C N PING_R *
+  NET_W1 F NET_W2 F ATOI K 0 __NK_PING C ! ! !
+:PING_R
+  R
+:CMD_HOST
+  NET_ARGS C NET_W1 F FETCH8 HOST_GO *
+  "usage: host NAME" R
+:HOST_GO
+  NET_NEED C N PING_R *
+  NET_W1 F __NK_RESOLVE C ! ! ! R
+:CMD_DIG
+  NET_ARGS C NET_W1 F FETCH8 DIG_GO *
+  "usage: dig NAME [TYPE] [@SERVER]" R
+:DIG_GO
+  NET_NEED C N PING_R *
+  NET_W1 F NET_W2 F NET_W3 F __NK_DIG C ! ! ! R
 
 :CMD_CAT
   __FS_READY C N CAT_NF0 *
@@ -418,7 +519,8 @@
 .quad S_CODON CMD_CODON S_CODONS CMD_CODONS S_COLOR CMD_COLOR S_REBOOT CMD_REBOOT
 .quad S_HALT CMD_HALT   S_CRASH CMD_CRASH   S_DISK CMD_DISK   S_LS CMD_LS
 .quad S_RUN CMD_RUN     S_CAT CMD_CAT       S_SECTOR CMD_SECTOR S_PROGRAMS CMD_PROGRAMS
-.quad S_CD CMD_CD       S_PWD CMD_PWD
+.quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG
+.quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
 .quad 0 0
 :S_HELP   .string "help"
 :S_CLEAR  .string "clear"
@@ -442,6 +544,13 @@
 :S_PROGRAMS .string "programs"
 :S_CD     .string "cd"
 :S_PWD    .string "pwd"
+:S_ASM    .string "asm"
+:S_DEBUG  .string "debug"
+:S_MON    .string "mon"
+:S_NET    .string "net"
+:S_PING   .string "ping"
+:S_HOST   .string "host"
+:S_DIG    .string "dig"
 :S_PM     .string "primary master (0x1F0)"
 :S_PS     .string "primary slave (0x1F0)"
 :S_SM     .string "secondary master (0x170)"
@@ -452,6 +561,12 @@
 :LSBUF    .zero 4096
 :MEMSUM   .quad 0
 :ARGS     .quad 0
+:ASM_IN   .quad 0
+:ASM_OUT  .quad 0
+:ASM_NAME .zero 48
+:NET_W1   .quad 0
+:NET_W2   .quad 0
+:NET_W3   .quad 0
 :CTX_K    .zero 16
 :CTX_T    .zero 16
 :NULLIDT  .zero 16

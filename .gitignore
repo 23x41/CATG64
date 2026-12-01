@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+
+# Built images (rebuild with: python3 CATG64.py build / disk)
+*.img
+*.vdi
+vm/
+
+# Test build outputs
+tests/harness
+*.o

@@ -1,0 +1,75 @@
+# tests/asmtest.aa -- the OS's own assembler (lib/asm.aa) against CATG64.py
+#
+#   python3 CATG64.py disk --src examples/apps/*.aa gatc/*.aa examples/orbit.aa -o t.img
+#   python3 CATG64.py run tests/asmtest.aa --disk t.img
+#
+# For every X.aa in the top folder it builds X.aa inside the OS and checks
+# that the machine code is byte for byte the program X that the host made.
+
+  DISKINIT ! __FS_READY C N NOFS *
+  K 0 PASS T K 0 FAIL T
+  &"/" WALK C
+  CR "asmtest: " PASS F PUTN " same, " FAIL F PUTN " different" CR
+  FAIL F N ALLOK *
+  "FAIL" CR H
+:ALLOK
+  "PASS" CR H
+:NOFS
+  "no disk" CR H
+
+:WALK                          # (folder --)  every .aa in it
+  D DIRNAME __FX_SCPY C
+  K 1 __FS_RESOLVE C ! __FX_RID F
+  IDS K 512 __FS_LIST C        # ( n )
+  K 0
+:WK_L                          # ( n i )
+  U U Z L WK_E J
+  D K 3 < IDS A F __FS_GETE C
+  DIRNAME PATH __FX_SCPY C
+  PATH STRLEN K 1 S PATH A FETCH8 K '/' E WK_SL *
+  &"/" PATH STRLEN PATH A __FX_SCPY C
+:WK_SL
+  __FS_E PATH STRLEN PATH A __FX_SCPY C
+  __FS_E K 40 A FETCH8 K 2 E WK_NX *
+  PATH &".aa" __AS_ISEXT C N WK_NX *
+  CHECK1 C
+:WK_NX
+  K 1 A WK_L B
+:WK_E
+  ! ! R
+
+:CHECK1                           # PATH is X.aa: compare with X
+  PATH FSFIND D N CHK_NF *
+  PATH __AS_BUILD C CHK_BAD *
+  PATH PROG __FX_SCPY C
+  K 0 PROG STRLEN K 3 S PROG A STORE8
+  PROG FSFIND D N CHK_NP *
+  D __FS_GETE C __FS_E K 48 A F D __AS_SIZE F E N CHK_SIZE *
+  ! FREE_MEM FSLOAD !
+  APP_BASE FREE_MEM __AS_SIZE F __AS_MEMEQ C N CHK_DIFF *
+  "  same  " PATH PUTS "  " __AS_SIZE F PUTN " bytes" CR
+  PASS F K 1 A PASS T R
+:CHK_NF
+  ! R
+:CHK_NP
+  ! "  no program for " PATH PUTS CR R
+:CHK_BAD
+  "  build failed: " PATH PUTS CR FAIL F K 1 A FAIL T R
+:CHK_SIZE
+  "  size  " PATH PUTS ": os " __AS_SIZE F PUTN " host " PUTN CR ! FAIL F K 1 A FAIL T R
+:CHK_DIFF
+  "  DIFF  " PATH PUTS "  first difference at +"
+  K 0
+:OD_L
+  D APP_BASE A FETCH8 U FREE_MEM A FETCH8 E N OD_E *
+  K 1 A OD_L B
+:OD_E
+  D PUTHEX " os " D APP_BASE A FETCH8 PUTN " host " FREE_MEM A FETCH8 PUTN CR
+  FAIL F K 1 A FAIL T R
+
+:PASS    .quad 0
+:FAIL    .quad 0
+:DIRNAME .zero 256
+:PATH    .zero 256
+:PROG    .zero 256
+:IDS     .zero 4096

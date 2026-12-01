@@ -1,0 +1,200 @@
+# =====================================================================
+# net.aa  --  CATG64 networking: Intel e1000 driver + IPv4 stack
+#
+# Card: Intel 82540EM / 82545EM / 82543GC ("e1000", VirtualBox's Intel
+# PRO/1000 MT Desktop), polled - its interrupt stays masked.
+# Stack: Ethernet, ARP, IPv4, ICMP (echo), UDP, DHCP client, DNS client,
+# TCP (one connection: client or a single accepted one).
+#
+#   __NET_UP (-- ok)               find the card, DHCP (falls back to 10.0.2.15)
+#   __NET_POLL (--)                handle every frame that has arrived
+#   __NET_US (-- microseconds)     since the network came up (TSC, calibrated)
+#   __NET_A2IP (text -- ip | -1)   "1.2.3.4" -> number;  __NET_IP2A (ip --) print it
+#   __NET_ADDR (name -- n)         IPv4 addresses of a name -> __NET_ADDRS (DNS A)
+#   __NET_DNSQ (query len server port -- reply length | 0)   UDP, reply in __N_DNSBUF
+#   __NET_PING (ip id seq --)      echo request; replies set __N_PGOT __N_PSEQ __N_PTTL __N_PLEN
+#   __TCP_CONNECT (ip port ms -- 1 ok | 0 timed out | -1 refused | -2 no route)
+#   __TCP_SEND (buf n -- ok)       __TCP_CLOSE (--)   __TCP_LISTEN (port ms -- ok)
+#   received bytes collect in TCP_RX (__TCP_RXN of them), __TCP_FIN = peer closed
+# IP addresses are numbers with the first byte highest (10.0.2.15 = 0x0A00020F).
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# helpers: big-endian fields, checksums, time
+# ---------------------------------------------------------------------
+:__NB16  D FETCH8 K 8 < Z K 1 A FETCH8 O R             # (addr -- v)
+:__NB32  D __NB16 C K 16 < Z K 2 A __NB16 C O R        # (addr -- v)
+:__NP16  U K 8 > U STORE8 K 1 A STORE8 R               # (v addr --)
+:__NP32  U K 16 > U __NP16 C K 2 A __NP16 C R          # (v addr --)
+
+:__NCS_ACC                     # (sum addr len -- sum)  16-bit words, big-endian
+:__NCA_L
+  D K 2 L __NCA_TAIL *
+  U __NB16 C K 3 PICK A  @ @ !  Z K 2 A Z K 2 S
+  __NCA_RE B
+:__NCA_RE                      # ( sum addr len ) -> keep going
+  @ @ __NCA_L B
+:__NCA_TAIL
+  N __NCA_E *
+  FETCH8 K 8 < A R
+:__NCA_E
+  ! R
+:__NCS_FOLD                    # (sum -- checksum)
+  D K 16 > N __NCF_E *
+  D K 0xFFFF P Z K 16 > A __NCS_FOLD B
+:__NCF_E
+  \ K 0xFFFF P R
+:__NCSUM                       # (addr len -- checksum)
+  K 0 @ @ __NCS_ACC C __NCS_FOLD B
+
+:__NET_US                      # (-- microseconds since calibration)
+  K 0x10 RDMSR __N_TSC0 F S K 1000 M __N_TSCMS F V R
+:__NET_MS  __NET_US C K 1000 V R
+
+:__N_CALIBRATE                 # TSC ticks per millisecond, measured against the timer
+  __TICKS F K 1 A
+:__NCAL_W1                     # wait for the start of a tick
+  __TICKS F U L __NCAL_W1 *
+  ! K 0x10 RDMSR __N_TSC0 T __TICKS F K 5 A
+:__NCAL_W2
+  __TICKS F U L __NCAL_W2 *
+  ! K 0x10 RDMSR __N_TSC0 F S  K 5000 __HZ F V V K 1 __MAX C __N_TSCMS T R
+
+# ---------------------------------------------------------------------
+# PCI and the e1000 card
+# ---------------------------------------------------------------------
+:__N_PCI                       # (bdf offset -- value)  bdf = bus<<8 | dev<<3 | fn
+  K 0xFC P Z K 8 < O K 0x80000000 O K 0xCF8 OUTL K 0xCFC INL R
+:__N_PCIW                      # (value bdf offset --)
+  K 0xFC P Z K 8 < O K 0x80000000 O K 0xCF8 OUTL K 0xCFC OUTL R
+
+:__N_FINDCARD                  # (-- ok)  bus 0, any device: Intel 100E / 100F / 1004
+  K 0
+:__NFC_L
+  D K 256 L __NFC_NO J
+  D K 0 __N_PCI C
+  D K 0xFFFF P K 0x8086 E N __NFC_NEXT0 *
+  K 16 > D K 0x100E E U K 0x100F E O Z K 0x1004 E O __NFC_YES *
+  __NFC_NEXT B
+:__NFC_NEXT0
+  !
+:__NFC_NEXT
+  K 8 A __NFC_L B              # next device (function 0)
+:__NFC_YES
+  D __N_BDF T
+  K 0x10 __N_PCI C K 0xFFFFFFF0 P __N_MMIO T
+  __N_BDF F K 4 __N_PCI C K 7 O __N_BDF F K 4 __N_PCIW C    # memory + bus master
+  K 1 R
+:__NFC_NO
+  ! K 0 R
+
+:__N_RD  __N_MMIO F A FETCH32 R            # (reg -- value)
+:__N_WR  __N_MMIO F A STORE32 R            # (value reg --)
+
+:__N_CARDUP                    # (-- ok)  reset, MAC, rings, receive + send on
+  __N_FINDCARD C N __NCU_NO *
+  K 0 __N_RD C K 0x4000000 O K 0 __N_WR C      # CTRL.RST
+  K 100000
+:__NCU_RST
+  D N __NCU_RSTE *
+  K 0 __N_RD C K 0x4000000 P N __NCU_RSTE *
+  K 1 S __NCU_RST B
+:__NCU_RSTE
+  !
+  K 0xFFFFFFFF K 0xD8 __N_WR C                 # IMC: no interrupts
+  K 0 __N_RD C K 0x60 O K 0xFFFFFFF7 P K 0 __N_WR C   # SLU, ASDE; no LRST
+  K 0 :__NCU_MTA D K 128 L __NCU_MTAE J K 0 U K 2 < K 0x5200 A __N_WR C K 1 A __NCU_MTA B
+:__NCU_MTAE
+  !
+  K 0x5400 __N_RD C __N_MAC STORE32  K 0x5404 __N_RD C __N_MAC K 4 A STORE16
+  __N_MAC F K 0xFFFFFFFFFFFF P N __NCU_EEPROM *  __NCU_RINGS B
+:__NCU_EEPROM                  # no address in RAL: read the EEPROM
+  K 0 __N_EEPROM C __N_MAC STORE16  K 1 __N_EEPROM C __N_MAC K 2 A STORE16
+  K 2 __N_EEPROM C __N_MAC K 4 A STORE16
+  __N_MAC FETCH32 K 0x5400 __N_WR C  __N_MAC K 4 A FETCH16 K 0x80000000 O K 0x5404 __N_WR C
+:__NCU_RINGS
+  N_RXD K 512 K 0 FILL  N_TXD K 128 K 0 FILL
+  K 0
+:__NCU_RXB                     # 32 receive descriptors, 2 KB buffers
+  D K 32 L __NCU_RXE J
+  D K 11 < N_RXBUF A  U K 4 < N_RXD A T
+  K 1 A __NCU_RXB B
+:__NCU_RXE
+  ! N_RXD K 0x2800 __N_WR C  K 0 K 0x2804 __N_WR C  K 512 K 0x2808 __N_WR C
+  K 0 K 0x2810 __N_WR C  K 31 K 0x2818 __N_WR C  K 0 __N_RXI T
+  N_TXD K 0x3800 __N_WR C  K 0 K 0x3804 __N_WR C  K 128 K 0x3808 __N_WR C
+  K 0 K 0x3810 __N_WR C  K 0 K 0x3818 __N_WR C  K 0 __N_TXI T
+  K 0x0060200A K 0x410 __N_WR C                # TIPG
+  K 0x0004010A K 0x400 __N_WR C                # TCTL: EN PSP CT=0x10 COLD=0x40
+  K 0x04008002 K 0x100 __N_WR C                # RCTL: EN BAM SECRC, 2 KB buffers
+  K 1 R
+:__NCU_NO
+  K 0 R
+:__N_EEPROM                    # (word -- value)
+  K 8 < K 1 O K 0x14 __N_WR C
+  K 100000
+:__NEE_L
+  D N __NEE_E *
+  K 0x14 __N_RD C K 0x10 P __NEE_E *
+  K 1 S __NEE_L B
+:__NEE_E
+  ! K 0x14 __N_RD C K 16 > R
+
+:__N_TX                        # (frame length --)  send N_TXF
+  D K 60 __MAX C __N_TXLEN T                   # pad short frames
+  N_TXF __N_TXI F K 11 < N_TXBUF A __N_TXLEN F MOVE
+  __N_TXI F K 4 < N_TXD A  __N_TXI F K 11 < N_TXBUF A U T
+  __N_TXLEN F U K 8 A STORE16
+  K 0x0B U K 11 A STORE8                       # EOP IFCS RS
+  K 0 Z K 12 A STORE8
+  __N_TXI F K 1 A K 7 P D __N_TXI T K 0x3818 __N_WR C
+  K 200000
+:__NTX_W                       # until the card has taken it
+  D N __NTX_E *
+  __N_TXI F K 7 A K 7 P K 4 < N_TXD A K 12 A FETCH8 K 1 P __NTX_E *
+  K 1 S __NTX_W B
+:__NTX_E
+  ! ! R
+
+# ---------------------------------------------------------------------
+# receiving
+# ---------------------------------------------------------------------
+:__NET_POLL                    # handle every frame that has arrived
+  __N_CARD F N __NPO_E *
+:__NPO_L
+  __N_RXI F K 4 < N_RXD A D K 12 A FETCH8 K 1 P N __NPO_E0 *
+  D K 8 A FETCH16 __N_RXLEN T
+  F __N_RXF T
+  __N_FRAME C
+  __N_RXI F K 4 < N_RXD A K 12 A K 0 Z STORE8
+  __N_RXI F K 0x2818 __N_WR C
+  __N_RXI F K 1 A K 31 P __N_RXI T __NPO_L B
+:__NPO_E0
+  !
+:__NPO_E
+  R
+
+:__N_FRAME                     # __N_RXF / __N_RXLEN: one Ethernet frame
+  __N_RXLEN F K 14 L __NFR_E *
+  __N_RXF F K 12 A __NB16 C
+  D K 0x0806 E __NFR_ARP *
+  K 0x0800 E N __NFR_E *
+  __N_IPIN B
+:__NFR_ARP
+  ! __N_ARPIN B
+:__NFR_E
+  R
+
+:__N_ARPIN                     # requests for us get a reply; every sender is remembered
+  __N_RXF F K 14 A __N_P T
+  __N_RXLEN F K 42 L __NAI_E *
+  __N_P F K 14 A __NB32 C  __N_P F K 8 A  __N_ARPADD C            # sender ip, sender mac
+  __N_P F K 6 A __NB16 C K 1 E N __NAI_E *
+  __N_P F K 24 A __NB32 C __N_IP F E N __NAI_E *
+  __N_P F K 8 A __N_P F K 14 A __NB32 C K 2 __N_ARPSEND C           # reply to its mac / ip
+:__NAI_E
+  R
+
+:__N_ARPSEND                   # (target-mac target-ip op --)
+  __NAS_OP T __NAS_IP T __NAS_MAC T
+  N_TXF __NAS_MAC F 6 __NCPY6 ...

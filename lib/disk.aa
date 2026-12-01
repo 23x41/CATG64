@@ -1,0 +1,366 @@
+# =====================================================================
+# disk.aa  --  CATG64 disk driver, file system and program loader
+#
+# Pulled in automatically when a program uses DISKINIT, ATAREAD,
+# ATAWRITE, FSFIND, FSLOAD, EXEC (any __NAME defined here).
+#
+# ATA (IDE) disks, PIO, LBA28, polled - the drive interrupt is switched
+# off, so nothing here needs IRQ14.  All four legacy positions are
+# probed: primary master/slave (0x1F0), secondary master/slave (0x170).
+#
+#   __DISK_INIT (-- ok)            find the disks; prefers the first one that
+#                                  holds a CATG64 file system
+#   __ATA_READ  (lba n buf -- ok)  read n 512-byte sectors
+#   __ATA_WRITE (lba n buf -- ok)  write n sectors, then flush the cache
+#   (files and folders: lib/fs.aa)
+#   __EXEC      (name -- status)   a built-in program, or a program file (path)
+#                                  on the disk: load it to APP_BASE and run it
+#        0 ok   -1 no such file   -2 not a program   -3 disk error
+#       -4 too big   -5 crashed (__APP_VEC __APP_RIP __APP_ERR __APP_CR2)
+#       -6 a program is already running
+#
+# The disk's file system (CATG64FS version 2, writable, with folders) is
+# lib/fs.aa.  A program file has kind 1 in its folder entry.
+#
+# Programs are built with `CATG64.py disk` in program mode: linked at
+# APP_BASE, and every kernel routine they use (PUTS, GETC, ...) is
+# called through the table the kernel writes at API_TABLE.  A program
+# runs on its own stacks; it ends with R at the top level or with H.
+# An exception inside it ends the program instead of the machine.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# ATA driver
+# ---------------------------------------------------------------------
+:__ATA_STATUS                  # (-- status)  0x80 BSY 0x40 DRDY 0x20 DF 0x08 DRQ 0x01 ERR
+  __ATA_IO F K 7 A INB R
+
+:__ATA_DELAY                   # ~400 ns: four reads of the alternate status
+  __ATA_CTL F INB !  __ATA_CTL F INB !
+  __ATA_CTL F INB !  __ATA_CTL F INB ! R
+
+:__ATA_NOTBUSY                 # (-- ok)  wait for BSY = 0
+  K 0x100000
+:__ANB_L
+  D N __ANB_NO *
+  __ATA_STATUS C K 0x80 P N __ANB_OK *
+  K 1 S __ANB_L B
+:__ANB_OK
+  ! K 1 R
+:__ANB_NO
+  ! K 0 R
+
+:__ATA_DRQ                     # (-- ok)  wait until the drive is ready to move data
+  K 0x100000
+:__ADQ_L
+  D N __ADQ_NO *
+  __ATA_STATUS C
+  D K 0x80 P __ADQ_NB J
+  ! K 1 S __ADQ_L B
+:__ADQ_NB                      # ( n status )  not busy
+  D K 0x21 P __ADQ_ERR *       # ERR or DF
+  K 0x08 P __ADQ_OK *
+  K 1 S __ADQ_L B
+:__ADQ_ERR
+  !
+:__ADQ_NO
+  ! K 0 R
+:__ADQ_OK
+  ! K 1 R
+
+:__ATA_SETUP                   # (lba count -- ok)  select the drive, load LBA28 + count
+  __ASU_CNT T  __ASU_LBA T
+  __ATA_NOTBUSY C N __ASU_NO *
+  __ASU_LBA F K 24 > K 0x0F P  __ATA_DEV F O  K 0xE0 O  __ATA_IO F K 6 A OUTB
+  __ATA_DELAY C
+  __ATA_NOTBUSY C N __ASU_NO *
+  __ASU_CNT F             __ATA_IO F K 2 A OUTB
+  __ASU_LBA F             __ATA_IO F K 3 A OUTB
+  __ASU_LBA F K 8 >       __ATA_IO F K 4 A OUTB
+  __ASU_LBA F K 16 >      __ATA_IO F K 5 A OUTB
+  K 1 R
+:__ASU_NO
+  K 0 R
+
+:__ATA_CMD                     # (lba cmd -- ok)  one-sector command, then wait for DRQ
+  __ACM_C T
+  D K 0x10000000 ULT N __ACM_NO0 *
+  K 1 __ATA_SETUP C N __ACM_NO *
+  __ACM_C F __ATA_IO F K 7 A OUTB
+  __ATA_DELAY C
+  __ATA_DRQ C R
+:__ACM_NO0
+  !
+:__ACM_NO
+  K 0 R
+
+:__ATA_RD1                     # (lba buf -- ok)  read one sector
+  __ARD_BUF T
+  K 0x20 __ATA_CMD C N __ARD_NO *
+  K 256
+:__ARD_L
+  __ATA_IO F INW __ARD_BUF F STORE16
+  __ARD_BUF F K 2 A __ARD_BUF T
+  K 1 S D __ARD_L *
+  !
+  K 1 R
+:__ARD_NO
+  K 0 R
+
+:__ATA_WR1                     # (lba buf -- ok)  write one sector
+  __ARD_BUF T
+  K 0x30 __ATA_CMD C N __ARD_NO *
+  K 256
+:__AWR_L
+  __ARD_BUF F FETCH16 __ATA_IO F OUTW
+  __ARD_BUF F K 2 A __ARD_BUF T
+  K 1 S D __AWR_L *
+  !
+  __ATA_DELAY C
+  __ATA_NOTBUSY C N __ARD_NO *
+  __ATA_STATUS C K 0x21 P N R
+
+:__ATA_FLUSH                   # (-- ok)  write the drive's cache to the medium
+  K 0xE7 __ATA_IO F K 7 A OUTB
+  __ATA_DELAY C
+  __ATA_NOTBUSY C N __AFL_NO *
+  __ATA_STATUS C K 0x21 P N R
+:__AFL_NO
+  K 0 R
+
+:__ATA_READY                   # (-- ok)  probe the disks once, on first use
+  __ATA_TRIED F __ARY_T *
+  __DISK_INIT C !
+:__ARY_T
+  __ATA_OK F R
+
+:__ATA_READ                    # (lba count buf -- ok)
+  __ARM_BUF T  __ARM_CNT T  __ARM_LBA T
+  __ARM_CNT F K 0x10000000 ULT N __ARM_NO *
+  __ATA_READY C N __ARM_NO *
+:__ARM_L
+  __ARM_CNT F N __ARM_YES *
+  __ARM_LBA F __ARM_BUF F __ATA_RD1 C N __ARM_NO *
+  __ARM_NEXT C __ARM_L B
+:__ARM_YES
+  K 1 R
+:__ARM_NO
+  K 0 R
+:__ARM_NEXT
+  __ARM_LBA F K 1 A __ARM_LBA T
+  __ARM_BUF F K 512 A __ARM_BUF T
+  __ARM_CNT F K 1 S __ARM_CNT T R
+
+:__ATA_WRITE                   # (lba count buf -- ok)
+  __ARM_BUF T  __ARM_CNT T  __ARM_LBA T
+  __ARM_CNT F K 0x10000000 ULT N __ARM_NO *
+  __ATA_READY C N __ARM_NO *
+:__AWM_L
+  __ARM_CNT F N __AWM_END *
+  __ARM_LBA F __ARM_BUF F __ATA_WR1 C N __ARM_NO *
+  __ARM_NEXT C __AWM_L B
+:__AWM_END
+  __ATA_FLUSH C R
+
+:__ATA_PICK                    # (unit --)  0 primary master, 1 primary slave,
+  D K 2 L __APK_P *            #            2 secondary master, 3 secondary slave
+  K 0x170 __ATA_IO T  K 0x376 __ATA_CTL T  __APK_D B
+:__APK_P
+  K 0x1F0 __ATA_IO T  K 0x3F6 __ATA_CTL T
+:__APK_D
+  K 1 P K 4 < __ATA_DEV T R
+
+:__ATA_IDENT                   # (-- ok)  IDENTIFY DEVICE on the picked unit -> __ATA_ID
+  __ATA_DEV F K 0xA0 O  __ATA_IO F K 6 A OUTB
+  __ATA_DELAY C
+  __ATA_STATUS C K 0xFF E __AID_NO *           # floating bus: no controller here
+  K 0x02 __ATA_CTL F OUTB                      # nIEN: the drive raises no interrupts
+  K 0 __ATA_IO F K 2 A OUTB  K 0 __ATA_IO F K 3 A OUTB
+  K 0 __ATA_IO F K 4 A OUTB  K 0 __ATA_IO F K 5 A OUTB
+  K 0xEC __ATA_IO F K 7 A OUTB
+  __ATA_DELAY C
+  __ATA_STATUS C N __AID_NO *                  # 0: no drive
+  __ATA_NOTBUSY C N __AID_NO *
+  __ATA_IO F K 4 A INB  __ATA_IO F K 5 A INB  O __AID_NO *   # ATAPI / SATA: not ours
+  __ATA_DRQ C N __AID_NO *
+  __ATA_ID __ARD_BUF T
+  K 256
+:__AID_L
+  __ATA_IO F INW __ARD_BUF F STORE16
+  __ARD_BUF F K 2 A __ARD_BUF T
+  K 1 S D __AID_L *
+  !
+  __ATA_ID K 98 A FETCH16 K 0x200 P N __AID_NO *   # word 49 bit 9: LBA
+  __ATA_ID K 120 A FETCH32 K 0x0FFFFFFF P __ATA_SECTORS T
+  K 1 R
+:__AID_NO
+  K 0 R
+
+:__DISK_INIT                   # (-- ok)
+  K 1 __ATA_TRIED T
+  K 0 __ATA_OK T  K 0 __FS_OK T  K -1 __ATA_FIRST T  K -1 __ATA_UNIT T
+  K 0
+:__DI_L                        # ( unit )
+  D K 4 L __DI_TRY *
+  !
+  __ATA_FIRST F D K 0 L __DI_NONE *            # no file system: use the first disk
+  D __ATA_UNIT T  __ATA_PICK C  __ATA_IDENT C D __ATA_OK T R
+:__DI_NONE
+  ! K 0 R
+:__DI_TRY
+  D __ATA_PICK C
+  __ATA_IDENT C __DI_NEXT J
+  __ATA_FIRST F K 0 L N __DI_HAVE *
+  D __ATA_FIRST T
+:__DI_HAVE
+  K 1 __ATA_OK T
+  __FS_MOUNT C __DI_FOUND *
+  K 0 __ATA_OK T
+:__DI_NEXT
+  K 1 A __DI_L B
+:__DI_FOUND
+  __ATA_UNIT T K 1 R
+
+# ---------------------------------------------------------------------
+# built-in programs (the bundle the boot loader put at BUNDLE_BASE)
+# ---------------------------------------------------------------------
+:__BN_FIND                     # (name -- entry | 0)  a built-in program (the boot loader's bundle)
+  __BF_NAME T
+  BUNDLE_BASE F __BN_MAGIC F E N __BF_NO *
+  K 0
+:__BF_L                        # ( i )
+  D BUNDLE_BASE K 8 A FETCH32 L __BF_NO0 J
+  D __BN_ENTRY C D __BF_NAME F __STREQ C __BF_YES *
+  ! K 1 A __BF_L B
+:__BF_YES
+  Z ! R
+:__BF_NO0
+  !
+:__BF_NO
+  K 0 R
+:__BN_COUNT                    # (-- n)  built-in programs
+  BUNDLE_BASE F __BN_MAGIC F E N __BC_NO *
+  BUNDLE_BASE K 8 A FETCH32 R
+:__BC_NO
+  K 0 R
+:__BN_ENTRY                    # (i -- entry)  name[32], +32 offset, +36 size
+  K 64 M BUNDLE_BASE A K 64 A R
+
+# ---------------------------------------------------------------------
+# program loader
+# ---------------------------------------------------------------------
+:__EXEC                        # (name -- status)
+  __APP_ON F N __EX_GO *
+  ! K -6 R
+:__EX_GO
+  D __BN_FIND C D __EX_BN *       # built into the kernel image?
+  ! __FS_READY C N __EX_NOFS *
+  __FS_FIND C D __EX_F *
+:__EX_NOFS
+  ! K -1 R
+:__EX_BN                       # ( name entry )
+  Z !
+  D K 32 A FETCH32 BUNDLE_BASE A  Z K 36 A FETCH32    # ( src size )
+  APP_BASE Z MOVE
+  __APP_RUN C R
+:__EX_F                        # ( id )  a file: CATG64FS kind 1 = program
+  D __FS_GETE C
+  __FS_E K 40 A FETCH8 K 1 E  __FS_E K 41 A FETCH8 K 1 E P N __EX_NP *
+  __FS_E K 48 A F APP_LIMIT APP_BASE S G __EX_BIG *
+  APP_BASE __FS_LOAD C N __EX_IO *
+  __APP_RUN C R
+:__EX_NP
+  ! K -2 R
+:__EX_BIG
+  ! K -4 R
+:__EX_IO
+  K -3 R
+
+:__APP_RUN                     # (-- status)  run the program loaded at APP_BASE
+  __API_TAB API_TABLE __API_END __API_TAB S MOVE   # publish the kernel routines
+  K 18 GETREG __XR_FLAGS T                       # save what a program may change
+  HANDLERS __XR_HANDLERS K 2048 MOVE
+  K 0x21 INB __XR_PIC1 T  K 0xA1 INB __XR_PIC2 T
+  __KBHOOK F __XR_KB T  __IDLE F __XR_IDLE T  __ATTR F __XR_ATTR T
+  __DSTOP F __XR_DSTOP T
+  K 0
+:__XR_V                        # exceptions 0..31 end the program, not the machine
+  D __APP_FAULT Z __SETVEC C
+  K 1 A D K 32 L __XR_V *
+  !
+  __EXIT APP_RSTACK_TOP K 8 S T                  # fresh stacks: start at APP_BASE,
+  APP_BASE APP_RSTACK_TOP K 16 S T               # a top-level R lands in __EXIT
+  APP_RSTACK_TOP K 16 S __APP_CTX T
+  APP_DSTACK_TOP __APP_CTX K 8 A T
+  APP_DSTACK_TOP __DSTOP T
+  K 0 __APP_BAD T  K 1 __APP_ON T
+  __APP_GO C                                     # ... and back here when it ends
+  K 0 __APP_ON T
+  CLI
+  __XR_HANDLERS HANDLERS K 2048 MOVE
+  __XR_PIC1 F K 0x21 OUTB  __XR_PIC2 F K 0xA1 OUTB
+  __XR_KB F __KBHOOK T  __XR_IDLE F __IDLE T  __XR_ATTR F __ATTR T
+  __XR_DSTOP F __DSTOP T
+  __XR_FLAGS F K 18 SETREG                       # interrupts on again if they were
+  __APP_BAD F N __XR_OK *
+  K -5 R
+:__XR_OK
+  K 0 R
+
+:__APP_GO
+  __KCTX __APP_CTX CTXSW R
+:__EXIT                        # end the running program (H in a program comes here)
+  __APP_CTX __KCTX CTXSW R
+
+:__APP_FAULT                   # (frame vector --)  an exception inside a program
+  __APP_VEC T
+  D FRAME_RIP A F __APP_RIP T
+  D FRAME_ERR A F __APP_ERR T
+  K 2 GETREG __APP_CR2 T
+  K 1 __APP_BAD T
+  __EXIT U FRAME_RIP A T                         # resume in __EXIT
+  APP_RSTACK_TOP K 64 S U FRAME_RSP A T          # on clean program stacks
+  APP_DSTACK_TOP U FRAME_RBX A T
+  ! R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:__ATA_TRIED   .quad 0
+:__ATA_OK      .quad 0
+:__ATA_UNIT    .quad -1
+:__ATA_FIRST   .quad -1
+:__ATA_IO      .quad 0x1F0
+:__ATA_CTL     .quad 0x3F6
+:__ATA_DEV     .quad 0
+:__ATA_SECTORS .quad 0
+:__ASU_CNT     .quad 0
+:__ASU_LBA     .quad 0
+:__ACM_C       .quad 0
+:__ARD_BUF     .quad 0
+:__ARM_BUF     .quad 0
+:__ARM_CNT     .quad 0
+:__ARM_LBA     .quad 0
+:__BF_NAME     .quad 0
+:__ARGS        .quad __NOARGS
+:__APP_ON      .quad 0
+:__APP_BAD     .quad 0
+:__APP_VEC     .quad 0
+:__APP_RIP     .quad 0
+:__APP_ERR     .quad 0
+:__APP_CR2     .quad 0
+:__XR_FLAGS    .quad 0
+:__XR_PIC1     .quad 0
+:__XR_PIC2     .quad 0
+:__XR_KB       .quad 0
+:__XR_IDLE     .quad 0
+:__XR_ATTR     .quad 0
+:__XR_DSTOP    .quad 0
+:__KCTX        .zero 16
+:__APP_CTX     .zero 16
+:__BN_MAGIC    .byte "CATG64BN"
+:__NOARGS      .byte 0
+.align 8
+:__ATA_ID      .zero 512
+:__XR_HANDLERS .zero 2048

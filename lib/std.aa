@@ -1,0 +1,491 @@
+# =====================================================================
+# std.aa  --  CATG64 standard library
+#
+# Pulled in automatically when a program uses PUTC, PUTS, PUTN, "text",
+# GETC, ... (any __NAME).  Everything here is plain CATG64 code.
+#
+# Console output goes to the VGA text screen (80x25 at 0xB8000) and,
+# if one is present, the first serial port (COM1, 115200 8N1).
+# Input comes from the PS/2 keyboard (polled, or through __KBHOOK) and
+# from COM1.
+#
+#   __PUTC (c --)          __PUTS (addr --)       __PUTN (n --)
+#   __PUTU (u --)          __PUTHEX (n --)        __CLS (--)
+#   __SETCOLOR (attr --)   __GETC (-- c)          __POLLC (-- c | -1)
+#   __READLINE (buf max -- len)                   __READNUM (-- n)
+#   __ATOI (addr -- n)     __STREQ (a b -- flag)  __STRLEN (addr -- n)
+#   __SCAN (scancode -- c | 0)   set-1 scancode -> ASCII, tracks shift
+#   __MAX __MIN (a b -- x) __ABS __SIGN (a -- x)  __DEPTH (-- n)
+#   __RAND (n -- 0..n-1)
+#   __SETVEC (handler vector --)   install an interrupt handler
+#   __IRQON __IRQOFF (irq --)      unmask / mask a PIC line
+#   __EOI (irq --)                 end of interrupt
+#   __PITHZ (hz --)                program the timer (IRQ0)
+#
+# Variables a program may set:
+#   __KBHOOK  address of a (-- c | -1) routine used instead of polling the
+#             keyboard (for an IRQ-driven keyboard driver); 0 = poll
+#   __IDLE    1 = GETC runs WAIT (hlt) while nothing is typed.  Only set
+#             this when a timer interrupt is running, or WAIT never wakes.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# init (runs on first use)
+# ---------------------------------------------------------------------
+:__INIT
+  K 1 __INITED T
+  __SER_INIT C
+  __CLS C
+  R
+
+:__SER_INIT
+  K 0x5A K 0x3FF OUTB
+  K 0x3FF INB K 0x5A E
+  K 0x3FD INB K 0xFF E N  P
+  D __SERIAL T
+  __SI_ON * R
+:__SI_ON
+  K 0x00 K 0x3F9 OUTB          # no UART interrupts
+  K 0x80 K 0x3FB OUTB          # DLAB on
+  K 0x01 K 0x3F8 OUTB          # divisor 1 = 115200 baud
+  K 0x00 K 0x3F9 OUTB
+  K 0x03 K 0x3FB OUTB          # 8N1, DLAB off
+  K 0xC7 K 0x3FA OUTB          # FIFO on, cleared
+  K 0x03 K 0x3FC OUTB          # DTR + RTS
+  R
+
+# ---------------------------------------------------------------------
+# output
+# ---------------------------------------------------------------------
+:__PUTC                        # (c --)
+  __INITED F __PC_GO *
+  __INIT C
+:__PC_GO
+  D __SER_PUTC C
+  __OUTHOOK F D __PC_VGA J       # a terminal driver takes over the screen
+  C R
+:__PC_VGA
+  ! __VGA_PUTC C
+  R
+
+:__SER_PUTC                    # (c --)  "\n" goes out as "\r\n"
+  __SERIAL F __SP_ON *
+  ! R
+:__SP_ON
+  D K 10 E __SP_NOCR J
+  K 13 __SER_TX C
+:__SP_NOCR
+  __SER_TX C
+  R
+
+:__SER_TX                      # (c --)  waits for the transmitter, with a timeout
+  K 0x10000
+:__ST_W
+  D N __ST_GO *
+  K 0x3FD INB K 0x20 P __ST_GO *
+  K 1 S __ST_W B
+:__ST_GO
+  !
+  K 0x3F8 OUTB
+  R
+
+:__VGA_PUTC                    # (c --)
+  D K 10 E __VP_NOTNL J
+  ! K 0 __CX T  __CY F K 1 A __CY T  __VP_FIX B
+:__VP_NOTNL
+  D K 13 E __VP_NOTCR J
+  ! K 0 __CX T  __VP_FIX B
+:__VP_NOTCR
+  D K 8 E __VP_NOTBS J
+  !  __CX F N __VP_FIX *
+  __CX F K 1 S __CX T
+  K 32 __VGA_CELL C  __VP_FIX B
+:__VP_NOTBS
+  __VGA_CELL C
+  __CX F K 1 A D __CX T
+  K 80 L __VP_FIX *
+  K 0 __CX T  __CY F K 1 A __CY T
+:__VP_FIX
+  __CY F K 25 L __VP_CUR *
+  __VGA_SCROLL C
+  K 24 __CY T
+:__VP_CUR
+  __VGA_CURSOR C
+  R
+
+:__VGA_CELL                    # (c --)  character + colour at the cursor
+  K 0xFF P  __ATTR F K 8 < O
+  __CY F K 80 M __CX F A K 2 M K 0xB8000 A
+  STORE16 R
+
+:__VGA_SCROLL
+  K 0xB80A0 K 0xB8000 K 3840 MOVE
+  K 0xB8F00 __VGA_BLANK C
+  R
+
+:__VGA_BLANK                   # (addr --)  80 blank cells
+  K 80
+:__VB_L
+  D N __VB_END *
+  Z
+  D __ATTR F K 8 < K 32 O Z STORE16
+  K 2 A Z K 1 S
+  __VB_L B
+:__VB_END
+  ! ! R
+
+:__VGA_CURSOR
+  __CY F K 80 M __CX F A
+  K 0x0F K 0x3D4 OUTB
+  D K 0xFF P K 0x3D5 OUTB
+  K 0x0E K 0x3D4 OUTB
+  K 8 > K 0xFF P K 0x3D5 OUTB
+  R
+
+:__CLS
+  __OUTHOOK F N __CL_VGA *
+  &"\e[2J\e[H" __PUTS B          # ANSI, for the terminal and the serial line
+:__CL_VGA
+  K 0xB8000
+:__CL_L
+  D K 0xB8FA0 L __CL_GO *
+  ! K 0 __CX T K 0 __CY T __VGA_CURSOR C R
+:__CL_GO
+  D __VGA_BLANK C K 160 A __CL_L B
+
+:__SETCOLOR                    # (attr --)  e.g. 0x1F = white on blue
+  K 0xFF P D __ATTR T
+  __OUTHOOK F __SC_ANSI *
+  ! R
+:__SC_ANSI                     # VGA colours -> "ESC[38;5;f;48;5;bm"
+  &"\e[38;5;" __PUTS C
+  D K 15 P __VGA2ANSI A FETCH8 __PUTU C
+  &";48;5;" __PUTS C
+  K 4 > __VGA2ANSI A FETCH8 __PUTU C
+  K 109 __PUTC B
+
+:__PUTS                        # (addr --)  zero-terminated string
+  D FETCH8 D N __PS_END *
+  __PUTC C K 1 A __PUTS B
+:__PS_END
+  ! ! R
+
+:__PUTU                        # (u --)  unsigned decimal
+  K 10 UDIVMOD
+  D __PU_Z J
+  D __PUTU C
+:__PU_Z
+  ! K 48 A __PUTC C R
+
+:__PUTN                        # (n --)  signed decimal
+  D K 0 L __PN_POS J
+  K 45 __PUTC C ~
+:__PN_POS
+  __PUTU C R
+
+:__PUTHEX                      # (n --)  16 hex digits
+  K 60
+:__PH_L
+  U U > K 15 P
+  D K 10 L __PH_LET J
+  K 48 A __PH_OUT B
+:__PH_LET
+  K 55 A
+:__PH_OUT
+  __PUTC C
+  D N __PH_END *
+  K 4 S __PH_L B
+:__PH_END
+  ! ! R
+
+# ---------------------------------------------------------------------
+# input
+# ---------------------------------------------------------------------
+:__SCAN                        # (scancode -- c | 0)
+  D K 0x2A E U K 0x36 E O __SC_NSD J
+  ! K 1 __SHIFT T K 0 R
+:__SC_NSD
+  D K 0xAA E U K 0xB6 E O __SC_NSU J
+  ! K 0 __SHIFT T K 0 R
+:__SC_NSU
+  D K 0x3A L __SC_NONE J
+  __SHIFT F __SC_SH *
+  __KEYMAP A FETCH8 R
+:__SC_SH
+  __KEYMAP_S A FETCH8 R
+:__SC_NONE
+  ! K 0 R
+
+:__POLLC                       # (-- c | -1)  never waits
+  __INITED F __PO_GO *
+  __INIT C
+:__PO_GO
+  __KBHOOK F D __PO_POLL J
+  C
+  D K -1 E __PO_HR J
+  ! __PO_SERX B
+:__PO_HR
+  R
+:__PO_POLL
+  !
+  K 0x64 INB D K 1 P __PO_SER J
+  K 0x20 P __PO_AUX *
+  K 0x60 INB __SCAN C
+  D __PO_NONE J
+  R
+:__PO_NONE
+  ! __PO_SERX B
+:__PO_AUX
+  K 0x60 INB ! __PO_SERX B
+:__PO_SER
+  !
+:__PO_SERX
+  __SERIAL F __PO_S1 *
+  K -1 R
+:__PO_S1
+  K 0x3FD INB K 1 P __PO_S2 *
+  K -1 R
+:__PO_S2
+  K 0x3F8 INB
+  D K 13 E __PO_S3 J
+  ! K 10
+:__PO_S3
+  D K 127 E __PO_S4 J
+  ! K 8
+:__PO_S4
+  R
+
+:__GETC                        # (-- c)  waits for a key
+  __POLLC C
+  D K -1 E __GC_R J
+  !
+  __IDLE F __GETC J
+  WAIT __GETC B
+:__GC_R
+  R
+
+:__READLINE                    # (buf max -- len)  echoes, Backspace works
+  K 1 S __RL_MAX T  __RL_BUF T  K 0 __RL_LEN T
+:__RL_L
+  __GETC C
+  D K 10 E __RL_NE J
+  ! __NOECHO F __RL_NL *
+  K 10 __PUTC C
+:__RL_NL
+  K 0 __RL_BUF F __RL_LEN F A STORE8
+  __RL_LEN F R
+:__RL_NE
+  D K 8 E __RL_NB J
+  ! __RL_LEN F N __RL_L *
+  __RL_LEN F K 1 S __RL_LEN T
+  __NOECHO F __RL_L *
+  K 8 __PUTC C K 32 __PUTC C K 8 __PUTC C
+  __RL_L B
+:__RL_NB
+  D K 32 L __RL_DROP *
+  __RL_LEN F __RL_MAX F L __RL_ADD *
+:__RL_DROP
+  ! __RL_L B
+:__RL_ADD
+  __NOECHO F __RL_QUIET *
+  D __PUTC C
+:__RL_QUIET
+  __RL_BUF F __RL_LEN F A STORE8
+  __RL_LEN F K 1 A __RL_LEN T
+  __RL_L B
+
+:__READNUM                     # (-- n)
+  __NUMBUF K 32 __READLINE C !
+  __NUMBUF __ATOI C R
+
+:__ATOI                        # (addr -- n)  spaces, optional -, digits
+  K 0 __AT_NEG T
+:__AT_SP
+  D FETCH8 K 32 E __AT_SG J
+  K 1 A __AT_SP B
+:__AT_SG
+  D FETCH8 K 45 E __AT_D0 J
+  K 1 A K 1 __AT_NEG T
+:__AT_D0
+  K 0 Z
+:__AT_D
+  D FETCH8 K 48 S
+  D K 10 ULT __AT_END J
+  @ K 10 M A
+  Z K 1 A __AT_D B
+:__AT_END
+  ! !
+  __AT_NEG F __AT_RET J
+  ~
+:__AT_RET
+  R
+
+:__STREQ                       # (a b -- flag)
+  U FETCH8 U FETCH8
+  U E __SE_NO J
+  __SE_YES J
+  K 1 A Z K 1 A Z __STREQ B
+:__SE_NO
+  ! ! ! K 0 R
+:__SE_YES
+  ! ! K 1 R
+
+:__STRLEN                      # (addr -- n)
+  D
+:__SL_L
+  D FETCH8 __SL_END J
+  K 1 A __SL_L B
+:__SL_END
+  Z S R
+
+# ---------------------------------------------------------------------
+# numbers
+# ---------------------------------------------------------------------
+:__MAX
+  U U L __MX_A J
+  Z
+:__MX_A
+  ! R
+:__MIN
+  U U G __MN_A J
+  Z
+:__MN_A
+  ! R
+:__ABS
+  D K 0 L __AB_R J
+  ~
+:__AB_R
+  R
+:__SIGN
+  D K 0 G Z K 0 L S R
+:__DEPTH                       # (-- n)  items on the data stack
+  K 17 GETREG __DSTOP F Z S K 3 SAR R
+:__RAND                        # (n -- 0..n-1)  xorshift64, seeded from the TSC
+  __RSEED F __RA_GO *
+  K 0x10 RDMSR K 1 O __RSEED T
+:__RA_GO
+  __RSEED F
+  D K 13 < X
+  D K 7 > X
+  D K 17 < X
+  D __RSEED T
+  Z D K 1 L __RA_Z *
+  UDIVMOD ! R
+:__RA_Z
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# interrupts.  A handler is ( frame vector -- ) and ends with R.
+# Hardware IRQ n arrives on vector 32+n; the handler must EOI.
+# ---------------------------------------------------------------------
+:__SETVEC                      # (handler vector --)
+  K 8 M HANDLERS A T R
+
+:__IRQON                       # (irq --)
+  D K 8 L __IO_M *
+  K 8 S K 1 Z < INV K 0xA1 INB P K 0xA1 OUTB
+  K 2 __IRQON B                # and the cascade line on the master
+:__IO_M
+  K 1 Z < INV K 0x21 INB P K 0x21 OUTB R
+
+:__IRQOFF                      # (irq --)
+  D K 8 L __IF_M *
+  K 8 S K 1 Z < K 0xA1 INB O K 0xA1 OUTB R
+:__IF_M
+  K 1 Z < K 0x21 INB O K 0x21 OUTB R
+
+:__EOI                         # (irq --)
+  K 8 L __EO_M *
+  K 0x20 K 0xA0 OUTB
+:__EO_M
+  K 0x20 K 0x20 OUTB R
+
+:__EPOCH                       # (-- seconds since 1970, UTC)  CMOS clock at the first call + ticks
+  __EP_BASE F __EP_HAVE *
+  __RTC_READ C __EP_BASE T  __TICKS F __EP_T0 T
+:__EP_HAVE
+  __EP_BASE F  __TICKS F __EP_T0 F S __HZ F V  A R
+
+:__RTC_READ                    # (-- epoch)  read the CMOS real-time clock (assumes UTC)
+  K 100000
+:__RTC_W                       # wait while an update is in progress
+  D N __RTC_GO *
+  K 0x0A __CMOS C K 0x80 P N __RTC_GO *
+  K 1 S __RTC_W B
+:__RTC_GO
+  !
+  K 0x0B __CMOS C __RTC_B T
+  K 0x09 __RTC_V C K 2000 A          # year
+  K 0x08 __RTC_V C                   # month
+  K 0x07 __RTC_V C                   # day
+  __DAYS C K 86400 M
+  K 0x04 __CMOS C D K 0x7F P __RTC_BCD C
+  __RTC_B F K 2 P __RTC_24 *         # 12-hour clock: bit 7 = pm
+  K 12 % Z K 0x80 P N N K 12 M A __RTC_HH B
+:__RTC_24
+  Z !
+:__RTC_HH
+  K 3600 M A
+  K 0x02 __RTC_V C K 60 M A
+  K 0x00 __RTC_V C A R
+:__CMOS                        # (reg -- value)
+  K 0x70 OUTB K 0x71 INB R
+:__RTC_V                       # (reg -- value)  binary
+  __CMOS C
+:__RTC_BCD                     # (v -- v)  BCD -> binary unless the clock says binary
+  __RTC_B F K 4 P __RTC_BIN *
+  D K 4 > K 10 M Z K 15 P A
+:__RTC_BIN
+  R
+:__DAYS                        # (year month day -- days since 1970-01-01)  civil calendar
+  __DY_D T __DY_M T
+  __DY_M F K 3 L S                   # y -= (m <= 2)
+  D K 400 V __DY_ERA T               # (y >= 0 here)
+  __DY_ERA F K 400 M S               # yoe = y - era*400
+  __DY_M F K 9 A K 12 % K 153 M K 2 A K 5 V __DY_D F A K 1 S   # doy (mp = (m+9)%12)
+  Z D K 365 M U K 4 V A Z K 100 V S       # ( doy yoe*365+yoe/4-yoe/100 )
+  A                                  # doe
+  __DY_ERA F K 146097 M A K 719468 S R
+
+:__PITHZ                       # (hz --)
+  K 1193182 Z V
+  K 0x36 K 0x43 OUTB
+  D K 0xFF P K 0x40 OUTB
+  K 8 > K 0xFF P K 0x40 OUTB
+  R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:__INITED .quad 0
+:__SERIAL .quad 0
+:__CX     .quad 0
+:__CY     .quad 0
+:__ATTR   .quad 0x07
+:__SHIFT  .quad 0
+:__KBHOOK .quad 0
+:__IDLE   .quad 0
+:__NOECHO .quad 0              # 1 = READLINE does not echo (tests)
+:__OUTHOOK .quad 0             # (c --) screen output instead of the VGA text code
+:__TICKS  .quad 0              # timer ticks, counted by whoever runs the timer
+:__HZ     .quad 100            # ... at this rate
+:__EP_BASE .quad 0
+:__EP_T0   .quad 0
+:__RTC_B   .quad 0
+:__DY_D    .quad 0
+:__DY_M    .quad 0
+:__DY_ERA  .quad 0
+:__VGA2ANSI .byte 0 4 2 6 1 5 3 7 8 12 10 14 9 13 11 15
+:__DSTOP  .quad DSTACK_TOP     # top of the current data stack (for DEPTH)
+:__RSEED  .quad 0
+:__RL_BUF .quad 0
+:__RL_MAX .quad 0
+:__RL_LEN .quad 0
+:__AT_NEG .quad 0
+:__NUMBUF .zero 32
+# PS/2 scancode set 1 -> ASCII, codes 0x00..0x39
+:__KEYMAP
+.byte 0 27 "1234567890-=" 8 9 "qwertyuiop[]" 10 0 "asdfghjkl;'`" 0 "\\" "zxcvbnm,./" 0 '*' 0 ' '
+:__KEYMAP_S
+.byte 0 27 "!@#$%^&*()_+" 8 9 "QWERTYUIOP{}" 10 0 "ASDFGHJKL:\"~" 0 "|" "ZXCVBNM<>?" 0 '*' 0 ' '

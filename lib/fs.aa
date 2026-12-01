@@ -1,0 +1,659 @@
+# =====================================================================
+# fs.aa  --  CATG64FS version 2: a writable file system with folders
+#
+# On disk (see make_disk in CATG64.py):
+#   sector 0   superblock "CATG64FS", version 2, sizes, root cluster
+#   FAT        u32 per 4 KB cluster: 0 free, 1 end of chain, else next
+#   folders    chains of 64-byte entries:
+#                +0 name (39 characters + 0, first byte 0 = free slot)
+#                +40 type (1 file, 2 folder, 3 symlink)  +41 kind (1 program)
+#                +42 mode  +44 first cluster (0 = empty)  +48 size  +56 mtime
+#
+# An entry is known by its id: its byte position on the disk.  The root
+# folder has no entry; its id is 1.  Paths are byte strings; relative
+# ones start at the current folder.  Errors are Linux errno numbers.
+#
+#   __FS_MOUNT (-- ok)           __FS_READY (-- ok)  mounted, probing the disks first
+#   __FS_RESOLVE (path follow -- errno)   sets __FX_RID (0 = the last part is
+#                missing), __FX_RPAR (its folder), __FX_NAME, and __FX_PN (the
+#                absolute path, symlinks before the last part resolved)
+#   __FS_FIND (path -- id | 0)   __FS_GETE (id --) entry -> __FS_E   __FS_PUTE (id --)
+#   __FS_READ (id pos buf n -- count)     __FS_WRITE (id pos buf n -- count | -errno)
+#   __FS_TRUNC (id size -- errno)         __FS_LOAD (id buf -- ok)  whole file
+#   __FS_MKNOD (type kind mode -- id | -errno)   in __FX_RPAR, named __FX_NAME
+#   __FS_REMOVE (id --)          __FS_EMPTY (id -- flag)  a folder with nothing in it
+#   __FS_LIST (dir-id buf max -- n)  ids of the entries of a folder
+#   __FS_CHDIR (path -- errno)   __FS_CWD (-- addr)   __FS_SYNC (-- ok)
+#   __FS_FREE (-- bytes)  __FS_TOTAL (-- bytes)
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# mounting
+# ---------------------------------------------------------------------
+:__FS_READY                    # (-- ok)
+  __ATA_READY C N __FR_NO *
+  __FS_OK F R
+:__FR_NO
+  K 0 R
+
+:__FS_MOUNT                    # (-- ok)  superblock + FAT of the picked disk
+  K 0 __FS_OK T  K -1 __FX_SCLBA T  K 0 __FX_SCDIRTY T
+  K 0 K 1 __FX_SB __ATA_READ C N __FM_NO *
+  __FX_SB F __FS_MAGIC F E N __FM_NO *
+  __FX_SB K 8 A FETCH32 K 2 E N __FM_NO *
+  __FX_SB K 12 A FETCH32 __FX_NSEC T
+  __FX_SB K 20 A FETCH32 __FX_FATSTART T
+  __FX_SB K 24 A FETCH32 __FX_FATSEC T
+  __FX_SB K 28 A FETCH32 __FX_DATA T
+  __FX_SB K 32 A FETCH32 __FX_CLUSTERS T
+  __FX_SB K 36 A FETCH32 __FX_ROOT T
+  __FX_FATSEC F K 8192 G __FM_NO *               # 4 MB of FAT at most (1M clusters)
+  __FX_FATSEC F K 7 < __FX_CLUSTERS F L __FM_NO *          # 128 entries per FAT sector
+  __FX_FATSTART F __FX_FATSEC F FX_FAT __ATA_READ C N __FM_NO *
+  FX_FATDIRTY __FX_FATSEC F K 0 FILL  K 0 __FX_FATD T
+  K 3 __FX_HINT T
+  __FS_CWD K 47 Z STORE8  K 0 __FS_CWD K 1 A STORE8    # cwd = "/"
+  K 1 __FS_OK T K 1 R
+:__FM_NO
+  K 0 R
+
+# ---------------------------------------------------------------------
+# one-sector cache (all reads and writes of the disk go through it)
+# ---------------------------------------------------------------------
+:__FX_SCLOAD                   # (lba -- ok)
+  D __FX_SCLBA F E __FXL_HIT *
+  __FX_SCFLUSH C N __FXL_NO *
+  D K 1 __FX_SCBUF __ATA_READ C N __FXL_NO *
+  __FX_SCLBA T K 1 R
+:__FXL_HIT
+  ! K 1 R
+:__FXL_NO
+  ! K -1 __FX_SCLBA T K 0 R
+
+:__FX_SCSET                    # (lba -- ok)  the caller fills all 512 bytes: no read
+  D __FX_SCLBA F E __FXSS_HIT *
+  __FX_SCFLUSH C N __FXSS_NO *
+  __FX_SCLBA T K 1 R
+:__FXSS_HIT
+  ! K 1 R
+:__FXSS_NO
+  ! K 0 R
+
+:__FX_SCFLUSH                  # (-- ok)
+  __FX_SCDIRTY F N __FXF_OK *
+  __FX_SCLBA F K 1 __FX_SCBUF __ATA_WRITE C N __FXF_NO *
+  K 0 __FX_SCDIRTY T
+:__FXF_OK
+  K 1 R
+:__FXF_NO
+  K 0 R
+
+:__FX_DIRTY  K 1 __FX_SCDIRTY T R
+
+:__FS_SYNC                     # (-- ok)  everything cached goes to the disk
+  __FX_SCFLUSH C __FX_FATFLUSH C P R
+
+# ---------------------------------------------------------------------
+# FAT (kept in memory, written back by sector)
+# ---------------------------------------------------------------------
+:__FX_FAT                      # (cluster -- next)
+  K 2 < FX_FAT A FETCH32 R
+:__FX_SETFAT                   # (value cluster --)
+  D K 7 > FX_FATDIRTY A K 1 Z STORE8
+  K 2 < FX_FAT A STORE32
+  K 1 __FX_FATD T R
+:__FX_FATFLUSH                 # (-- ok)
+  __FX_FATD F N __FXFF_OK *
+  K 0
+:__FXFF_L                      # ( i )
+  D __FX_FATSEC F L __FXFF_END J
+  D FX_FATDIRTY A FETCH8 N __FXFF_NEXT *
+  D __FX_FATSTART F A K 1  K 2 PICK K 9 < FX_FAT A  __ATA_WRITE C N __FXFF_NO *
+  K 0 U FX_FATDIRTY A STORE8
+:__FXFF_NEXT
+  K 1 A __FXFF_L B
+:__FXFF_END
+  ! K 0 __FX_FATD T
+:__FXFF_OK
+  K 1 R
+:__FXFF_NO
+  ! K 0 R
+
+:__FX_CLBA                     # (cluster -- first sector)
+  K 2 S K 3 < __FX_DATA F A R
+
+:__FX_ALLOC                    # (-- cluster | 0)  marked end-of-chain, contents not cleared
+  __FX_CLUSTERS F __FXA_N T
+  __FX_HINT F
+:__FXA_L                       # ( c )
+  __FXA_N F N __FXA_FULL *
+  D __FX_CLUSTERS F L N __FXA_WRAP *
+  D __FX_FAT C N __FXA_GOT *
+  K 1 A __FXA_N F K 1 S __FXA_N T __FXA_L B
+:__FXA_WRAP
+  ! K 3 __FXA_L B
+:__FXA_GOT
+  K 1 U __FX_SETFAT C  D K 1 A __FX_HINT T R
+:__FXA_FULL
+  ! K 0 R
+
+:__FX_FREECHAIN                # (cluster --)
+  __FX_CLUSTERS F __FXC_N T
+:__FXC_L
+  D K 2 L __FXC_E *
+  D __FX_CLUSTERS F L N __FXC_E *
+  __FXC_N F N __FXC_E *  __FXC_N F K 1 S __FXC_N T
+  D __FX_FAT C  K 0 @ __FX_SETFAT C
+  __FXC_L B
+:__FXC_E
+  ! R
+
+:__FX_ZEROCL                   # (cluster -- ok)
+  __FX_CLBA C K 0
+:__FXZ_L                       # ( lba i )
+  D K 8 L __FXZ_END J
+  U U A __FX_SCSET C N __FXZ_NO *
+  __FX_SCBUF K 512 K 0 FILL __FX_DIRTY C
+  K 1 A __FXZ_L B
+:__FXZ_END
+  ! ! K 1 R
+:__FXZ_NO
+  ! ! K 0 R
+
+:__FS_FREE                     # (-- bytes)
+  K 0 K 3
+:__FXFR_L                      # ( n c )
+  D __FX_CLUSTERS F L __FXFR_E J
+  D __FX_FAT C N  @ A Z  K 1 A __FXFR_L B
+:__FXFR_E
+  ! K 12 < R
+:__FS_TOTAL                    # (-- bytes)
+  __FX_CLUSTERS F K 3 S K 12 < R
+
+# ---------------------------------------------------------------------
+# entries
+# ---------------------------------------------------------------------
+:__FX_EPTR                     # (id -- addr in the sector cache | 0)
+  D K 9 > __FX_SCLOAD C N __FXE_NO *
+  K 511 P __FX_SCBUF A R
+:__FXE_NO
+  ! K 0 R
+
+:__FS_GETE                     # (id --)  -> __FS_E
+  D K 1 E __FXG_ROOT *
+  __FX_EPTR C D N __FXG_IO *
+  __FS_E K 64 MOVE R
+:__FXG_IO
+  ! __FS_E K 64 K 0 FILL R
+:__FXG_ROOT
+  ! __FS_E K 64 K 0 FILL
+  K 2 __FS_E K 40 A STORE8  K 0x1ED __FS_E K 42 A STORE16
+  __FX_ROOT F __FS_E K 44 A STORE32  K 4096 __FS_E K 48 A T R
+
+:__FS_PUTE                     # (id --)  __FS_E -> disk (the root has no entry)
+  D K 1 E __FXP_ROOT *
+  __FX_EPTR C D N __FXP_ROOT *
+  __FS_E Z K 64 MOVE __FX_DIRTY C R
+:__FXP_ROOT
+  ! R
+
+:__FX_FIRST                    # (-- first cluster of __FS_E)
+  __FS_E K 44 A FETCH32 R
+
+# folder slots, in order: __FX_DIT (first --), then __FX_DNEXT (-- id | 0 at the end)
+:__FX_DIT
+  __FXD_C T K 0 __FXD_S T R
+:__FX_DNEXT
+  __FXD_C F K 2 L __FXD_END *
+  __FXD_C F __FX_CLBA C K 9 <  __FXD_S F K 6 < A
+  __FXD_S F K 1 A D K 64 L __FXD_SAME *
+  ! K 0 __FXD_S T  __FXD_C F __FX_FAT C __FXD_C T R
+:__FXD_SAME
+  __FXD_S T R
+:__FXD_END
+  K 0 R
+
+:__FX_DFIND                    # (first name -- id | 0)
+  __FXDF_NAME T __FX_DIT C
+:__FXDF_L
+  __FX_DNEXT C D N __FXDF_NO *
+  D __FX_EPTR C D N __FXDF_IO *               # ( id ptr )
+  D FETCH8 N __FXDF_SKIP *
+  __FXDF_NAME F __STREQ C __FXDF_YES *
+  ! __FXDF_L B
+:__FXDF_SKIP
+  ! ! __FXDF_L B
+:__FXDF_IO
+  ! ! K 0
+:__FXDF_NO
+:__FXDF_YES
+  R
+
+:__FX_DSLOT                    # (first -- id | 0)  a free slot, growing the folder if needed
+  __FX_DIT C
+:__FXDS_L
+  __FXD_C F D K 2 L __FXDS_X *
+  __FXD_LAST T
+  __FX_DNEXT C
+  D __FX_EPTR C D N __FXDS_IO *               # ( id ptr )
+  FETCH8 N __FXDS_GOT *
+  ! __FXDS_L B
+:__FXDS_GOT
+  R
+:__FXDS_IO
+  ! ! K 0 R
+:__FXDS_X                      # ( c ) end of the chain: one more cluster
+  ! __FX_ALLOC C D N __FXDS_FULL *
+  D __FX_ZEROCL C N __FXDS_IO0 *
+  D __FXD_LAST F __FX_SETFAT C
+  __FX_CLBA C K 9 < R
+:__FXDS_FULL
+  R
+:__FXDS_IO0
+  ! K 0 R
+
+:__FS_EMPTY                    # (folder id -- flag)
+  __FS_GETE C __FX_FIRST C __FX_DIT C
+:__FXEM_L
+  __FX_DNEXT C D N __FXEM_YES *
+  __FX_EPTR C D N __FXEM_YES0 *
+  FETCH8 N __FXEM_L *
+  K 0 R
+:__FXEM_YES0
+  !
+:__FXEM_YES
+  ! K 1 R
+
+:__FS_LIST                     # (folder-id buf max -- n)  ids of its entries
+  __FXLI_MAX T __FXLI_BUF T
+  __FS_GETE C __FX_FIRST C __FX_DIT C
+  K 0
+:__FXLI_L                      # ( n )
+  D __FXLI_MAX F L __FXLI_E J
+  __FX_DNEXT C D N __FXLI_E0 *
+  D __FX_EPTR C D N __FXLI_E1 *
+  FETCH8 N __FXLI_SKIP *
+  U K 3 < __FXLI_BUF F A T  K 1 A __FXLI_L B
+:__FXLI_SKIP
+  ! __FXLI_L B
+:__FXLI_E1
+  !
+:__FXLI_E0
+  !
+:__FXLI_E
+  R
+
+:__FS_REMOVE                   # (id --)  free its clusters and its slot
+  D __FS_GETE C __FX_FIRST C __FX_FREECHAIN C
+  __FX_EPTR C D N __FXRM_E *
+  K 64 K 0 FILL __FX_DIRTY C R
+:__FXRM_E
+  ! R
+
+:__FS_MKNOD                    # (type kind mode -- id | -errno)  __FX_NAME in __FX_RPAR
+  __FXMK_MODE T __FXMK_KIND T __FXMK_TYPE T
+  __FX_NAME __STRLEN C D N __FXMK_INVAL *
+  K 39 G __FXMK_LONG *
+  __FX_RPAR F __FS_GETE C __FX_FIRST C __FX_DSLOT C D N __FXMK_FULL *
+  __FXMK_ID T
+  __FS_E K 64 K 0 FILL
+  __FX_NAME __FS_E __FX_SCPY C
+  __FXMK_TYPE F __FS_E K 40 A STORE8
+  __FXMK_KIND F __FS_E K 41 A STORE8
+  __FXMK_MODE F __FS_E K 42 A STORE16
+  __EPOCH C __FS_E K 56 A T
+  __FXMK_TYPE F K 2 E N __FXMK_PUT *
+  __FX_ALLOC C D N __FXMK_FULL *               # a folder starts with one empty cluster
+  D __FX_ZEROCL C !
+  __FS_E K 44 A STORE32  K 4096 __FS_E K 48 A T
+:__FXMK_PUT
+  __FXMK_ID F __FS_PUTE C __FXMK_ID F R
+:__FXMK_INVAL
+  ! K -22 R
+:__FXMK_LONG
+  K -36 R
+:__FXMK_FULL
+  ! K -28 R
+
+# ---------------------------------------------------------------------
+# file contents
+# ---------------------------------------------------------------------
+:__FX_WALK                     # (first k -- cluster | 0)  the k-th cluster of a chain
+  U K 2 L __FXW_NO *
+  D N __FXW_E *
+  Z __FX_FAT C Z K 1 S __FX_WALK B
+:__FXW_E
+  ! R
+:__FXW_NO
+  ! ! K 0 R
+
+:__FX_WALKX                    # (first k -- cluster | 0)  the same, adding clusters when the chain ends
+  D N __FXWX_E *
+  U __FX_FAT C D K 2 L N __FXWX_HAVE *
+  ! __FX_ALLOC C D N __FXWX_FULL *
+  D K 3 PICK __FX_SETFAT C
+:__FXWX_HAVE                   # ( c k next )
+  @ ! Z K 1 S __FX_WALKX B
+:__FXWX_E
+  ! R
+:__FXWX_FULL
+  ! ! ! K 0 R
+
+:__FX_SPAN                     # (-- lba)  the piece of this sector: __FXIO_OFF, __FXIO_SPAN
+  __FXIO_POS F __FXIO_DONE F A D K 511 P __FXIO_OFF T
+  K 4095 P K 9 > __FXIO_C F __FX_CLBA C A
+  K 512 __FXIO_OFF F S  __FXIO_N F __FXIO_DONE F S  __MIN C __FXIO_SPAN T R
+
+:__FS_READ                     # (id pos buf n -- count)
+  __FXIO_N T __FXIO_BUF T __FXIO_POS T
+  __FS_GETE C
+  __FS_E K 48 A F __FXIO_POS F S
+  D K 0 G N __FXRD_ZERO *
+  __FXIO_N F __MIN C __FXIO_N T
+  __FX_FIRST C __FXIO_POS F K 12 > __FX_WALK C __FXIO_C T
+  K 0 __FXIO_DONE T
+:__FXRD_L
+  __FXIO_DONE F __FXIO_N F L N __FXRD_END *
+  __FXIO_C F K 2 L __FXRD_END *
+  __FX_SPAN C __FX_SCLOAD C N __FXRD_END *
+  __FX_SCBUF __FXIO_OFF F A  __FXIO_BUF F __FXIO_DONE F A  __FXIO_SPAN F MOVE
+  __FXIO_DONE F __FXIO_SPAN F A __FXIO_DONE T
+  __FXIO_POS F __FXIO_DONE F A K 4095 P __FXRD_L *
+  __FXIO_C F __FX_FAT C __FXIO_C T __FXRD_L B
+:__FXRD_END
+  __FXIO_DONE F R
+:__FXRD_ZERO
+  ! K 0 R
+
+:__FX_WRITE0                   # (id pos buf n -- count | -errno)  pos <= size
+  __FXIO_N T __FXIO_BUF T __FXIO_POS T __FXIO_ID T
+  __FXIO_N F N __FXW0_NONE *
+  __FXIO_ID F __FS_GETE C
+  __FX_FIRST C D __FXW0_HAVE *
+  ! __FX_ALLOC C D N __FXW0_FULL0 *
+  D __FS_E K 44 A STORE32
+:__FXW0_HAVE
+  __FXIO_POS F K 12 > __FX_WALKX C D N __FXW0_FULL0 *
+  __FXIO_C T  K 0 __FXIO_DONE T
+:__FXW0_L
+  __FX_SPAN C
+  __FXIO_SPAN F K 512 E __FXW0_WHOLE *
+  __FX_SCLOAD C N __FXW0_IO * __FXW0_COPY B
+:__FXW0_WHOLE
+  __FX_SCSET C N __FXW0_IO *
+:__FXW0_COPY
+  __FXIO_BUF F __FXIO_DONE F A  __FX_SCBUF __FXIO_OFF F A  __FXIO_SPAN F MOVE  __FX_DIRTY C
+  __FXIO_DONE F __FXIO_SPAN F A __FXIO_DONE T
+  __FXIO_DONE F __FXIO_N F L N __FXW0_END *
+  __FXIO_POS F __FXIO_DONE F A K 4095 P __FXW0_L *
+  __FXIO_C F __FX_FAT C D K 2 L N __FXW0_NEXT *
+  ! __FX_ALLOC C D N __FXW0_FULL *
+  D __FXIO_C F __FX_SETFAT C
+:__FXW0_NEXT
+  __FXIO_C T __FXW0_L B
+:__FXW0_FULL                   # the disk filled up: keep what was written
+  ! __FXIO_DONE F __FXIO_N T
+  __FXIO_N F N __FXW0_FULL1 *
+:__FXW0_END
+  __FXIO_POS F __FXIO_N F A D __FS_E K 48 A F G N __FXW0_NOGROW *
+  D __FS_E K 48 A T
+:__FXW0_NOGROW
+  ! __EPOCH C __FS_E K 56 A T
+  __FXIO_ID F __FS_PUTE C
+  __FXIO_N F R
+:__FXW0_NONE
+  K 0 R
+:__FXW0_IO
+  __FXIO_ID F __FS_PUTE C K -5 R
+:__FXW0_FULL0
+  ! __FXIO_ID F __FS_PUTE C
+:__FXW0_FULL1
+  K -28 R
+
+:__FS_WRITE                    # (id pos buf n -- count | -errno)  a gap after the end is zeros
+  __FXWR_N T __FXWR_BUF T __FXWR_POS T __FXWR_ID T
+:__FXWR_GAP
+  __FXWR_ID F __FS_GETE C
+  __FS_E K 48 A F __FXWR_POS F L N __FXWR_GO *
+  __FXWR_ID F  __FS_E K 48 A F  __FX_ZEROS  __FXWR_POS F __FS_E K 48 A F S K 4096 __MIN C  __FX_WRITE0 C
+  D K 0 G N __FXWR_ERR *
+  ! __FXWR_GAP B
+:__FXWR_GO
+  __FXWR_ID F __FXWR_POS F __FXWR_BUF F __FXWR_N F __FX_WRITE0 B
+:__FXWR_ERR
+  D N N __FXWR_R *
+  ! K -28
+:__FXWR_R
+  R
+
+:__FS_TRUNC                    # (id size -- errno)
+  __FXT_SIZE T __FXT_ID T
+  __FXT_ID F __FS_GETE C
+  __FS_E K 48 A F __FXT_SIZE F L N __FXT_SHRINK *
+  __FXT_ID F __FXT_SIZE F __FX_ZEROS K 0 __FS_WRITE C       # zeros up to the new size
+  D K 0 L __FXT_ERR *
+  ! K 0 R
+:__FXT_ERR
+  ~ R
+:__FXT_SHRINK
+  __FS_E K 48 A F __FXT_SIZE F E __FXT_SAME *
+  __FXT_SIZE F K 4095 A K 12 > D __FXT_KEEP T
+  N __FXT_ALL *
+  __FX_FIRST C __FXT_KEEP F K 1 S __FX_WALK C D N __FXT_OK0 *
+  D __FX_FAT C __FX_FREECHAIN C  K 1 Z __FX_SETFAT C  __FXT_SET B
+:__FXT_OK0
+  ! __FXT_SET B
+:__FXT_ALL
+  __FX_FIRST C __FX_FREECHAIN C  K 0 __FS_E K 44 A STORE32
+:__FXT_SET
+  __FXT_SIZE F __FS_E K 48 A T  __EPOCH C __FS_E K 56 A T  __FXT_ID F __FS_PUTE C
+:__FXT_SAME
+  K 0 R
+
+:__FS_LOAD                     # (id buf -- ok)  the whole file
+  __FXLD_BUF T
+  D __FS_GETE C __FS_E K 48 A F __FXLD_SIZE T
+  K 0 __FXLD_BUF F __FXLD_SIZE F __FS_READ C __FXLD_SIZE F E R
+
+# ---------------------------------------------------------------------
+# paths
+# ---------------------------------------------------------------------
+:__FX_SCPY                     # (src dst --)  copy a string with its 0
+  U FETCH8 U STORE8
+  U FETCH8 N __FXSC_E *
+  K 1 A Z K 1 A Z __FX_SCPY B
+:__FXSC_E
+  ! ! R
+
+:__FX_JOIN                     # (path -- ok)  absolute -> __FX_PA
+  __FXJ_P T
+  __FXJ_P F __STRLEN C K 1900 G __FXJ_LONG *
+  __FXJ_P F FETCH8 K 47 E __FXJ_ABS *
+  __FS_CWD __FX_PA __FX_SCPY C
+  __FX_PA __STRLEN C __FX_PA A  K 47 U STORE8 K 1 A  __FXJ_P F Z __FX_SCPY C
+  K 1 R
+:__FXJ_ABS
+  __FXJ_P F __FX_PA __FX_SCPY C K 1 R
+:__FXJ_LONG
+  K 0 R
+
+:__FX_NORM                     # __FX_PA -> __FX_PN: "/a/b", no . or .. or //, root = "/"
+  __FX_PA __FXN_P T  __FX_PN __FXN_O T
+:__FXN_L
+  __FXN_P F FETCH8 K 47 E N __FXN_COMP *
+  __FXN_P F K 1 A __FXN_P T __FXN_L B
+:__FXN_COMP
+  __FXN_P F FETCH8 N __FXN_DONE *
+  __FXN_P F __FXN_S T
+:__FXN_SC
+  __FXN_P F FETCH8 D N Z K 47 E O __FXN_GOT *
+  __FXN_P F K 1 A __FXN_P T __FXN_SC B
+:__FXN_GOT
+  __FXN_P F __FXN_S F S __FXN_LEN T
+  __FXN_LEN F K 1 E  __FXN_S F FETCH8 K 46 E P __FXN_L *
+  __FXN_LEN F K 2 E  __FXN_S F FETCH8 K 46 E P  __FXN_S F K 1 A FETCH8 K 46 E P __FXN_UP *
+  K 47 __FXN_O F STORE8
+  __FXN_S F __FXN_O F K 1 A __FXN_LEN F MOVE
+  __FXN_O F __FXN_LEN F A K 1 A __FXN_O T
+  __FXN_L B
+:__FXN_UP
+  __FXN_O F __FX_PN E __FXN_L *
+  __FXN_O F K 1 S __FXN_O T
+  __FXN_O F FETCH8 K 47 E N __FXN_UP *
+  __FXN_L B
+:__FXN_DONE
+  __FXN_O F __FX_PN E N __FXN_END *
+  K 47 __FXN_O F STORE8 __FXN_O F K 1 A __FXN_O T
+:__FXN_END
+  K 0 __FXN_O F STORE8 R
+
+:__FS_RESOLVE                  # (path follow -- errno)
+  __FXR_FOLLOW T
+  __FX_JOIN C N __FXR_LONG *
+  K 0 __FXR_DEPTH T
+:__FXR_RESTART
+  __FX_NORM C
+  K 1 __FX_RID T  K 1 __FX_RPAR T  K 0 __FX_NAME STORE8
+  __FX_PN K 1 A __FXR_P T
+:__FXR_L
+  __FXR_P F FETCH8 N __FXR_OK *
+  __FX_RID F __FS_GETE C  __FS_E K 40 A FETCH8 K 2 E N __FXR_NOTDIR *
+  __FX_RID F __FX_RPAR T
+  __FXR_P F K 1 S __FXR_CS T
+  K 0 __FXR_LEN T
+:__FXR_CP                      # the next part -> __FX_NAME
+  __FXR_P F FETCH8 D N Z K 47 E O __FXR_CPE *
+  __FXR_LEN F K 39 L N __FXR_SKIPC *
+  __FXR_P F FETCH8 __FX_NAME __FXR_LEN F A STORE8
+:__FXR_SKIPC
+  __FXR_LEN F K 1 A __FXR_LEN T  __FXR_P F K 1 A __FXR_P T __FXR_CP B
+:__FXR_CPE
+  K 0 __FX_NAME __FXR_LEN F K 39 __MIN C A STORE8
+  __FXR_P F FETCH8 N __FXR_NOSL *
+  __FXR_P F K 1 A __FXR_P T
+:__FXR_NOSL
+  __FXR_LEN F K 39 G __FXR_MISSING *
+  __FX_FIRST C __FX_NAME __FX_DFIND C D __FX_RID T  N __FXR_MISSING *
+  __FX_RID F __FS_GETE C
+  __FS_E K 40 A FETCH8 K 3 E N __FXR_L *
+  __FXR_P F FETCH8 __FXR_LINK *
+  __FXR_FOLLOW F __FXR_LINK *
+  __FXR_L B
+:__FXR_MISSING
+  K 0 __FX_RID T
+  __FXR_P F FETCH8 __FXR_NOENT *
+  K 0 R
+:__FXR_OK      K 0 R
+:__FXR_NOENT   K 2 R
+:__FXR_NOTDIR  K 20 R
+:__FXR_LONG    K 36 R
+:__FXR_LOOP    K 40 R
+:__FXR_LINK                    # replace the link by its target and start again
+  __FXR_DEPTH F K 1 A D __FXR_DEPTH T K 8 G __FXR_LOOP *
+  __FS_E K 48 A F K 1000 __MIN C __FXR_TLEN T
+  __FX_RID F K 0 __FXR_TGT __FXR_TLEN F __FS_READ C !
+  K 0 __FXR_TGT __FXR_TLEN F A STORE8
+  __FXR_P F __FXR_REST __FX_SCPY C
+  __FXR_TGT FETCH8 K 47 E __FXR_TABS *
+  __FXR_CS F __FX_PN S __FXR_PL T              # relative: the folder the link is in
+  __FX_PN __FX_PA __FXR_PL F MOVE
+  K 47 __FX_PA __FXR_PL F A STORE8
+  __FXR_TGT __FX_PA __FXR_PL F A K 1 A __FX_SCPY C
+  __FXR_APPREST B
+:__FXR_TABS
+  __FXR_TGT __FX_PA __FX_SCPY C
+:__FXR_APPREST
+  __FX_PA __STRLEN C __FX_PA A  K 47 U STORE8 K 1 A  __FXR_REST Z __FX_SCPY C
+  __FXR_RESTART B
+
+:__FS_FIND                     # (path -- id | 0)
+  __FS_READY C N __FXFD_NO0 *
+  K 1 __FS_RESOLVE C __FXFD_NO *
+  __FX_RID F R
+:__FXFD_NO0
+  !
+:__FXFD_NO
+  K 0 R
+
+:__FS_CHDIR                    # (path -- errno)
+  K 1 __FS_RESOLVE C D __FXCD_R *
+  ! __FX_RID F N __FXCD_NOENT *
+  __FX_RID F __FS_GETE C __FS_E K 40 A FETCH8 K 2 E N __FXCD_NOTDIR *
+  __FX_PN __STRLEN C K 1000 G __FXCD_LONG *
+  __FX_PN __FS_CWD __FX_SCPY C K 0 R
+:__FXCD_NOENT   K 2 R
+:__FXCD_NOTDIR  K 20 R
+:__FXCD_LONG    K 36 R
+:__FXCD_R       R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.const FX_FAT      0x2000000   # FAT in memory (up to 4 MB = 1M clusters)
+.const FX_FATDIRTY 0x2400000   # a byte per FAT sector: needs writing back
+.align 8
+:__FS_OK       .quad 0
+:__FX_NSEC     .quad 0
+:__FX_FATSTART .quad 0
+:__FX_FATSEC   .quad 0
+:__FX_DATA     .quad 0
+:__FX_CLUSTERS .quad 0
+:__FX_ROOT     .quad 2
+:__FX_FATD     .quad 0
+:__FX_HINT     .quad 3
+:__FX_SCLBA    .quad -1
+:__FX_SCDIRTY  .quad 0
+:__FXA_N       .quad 0
+:__FXC_N       .quad 0
+:__FXD_C       .quad 0
+:__FXD_S       .quad 0
+:__FXD_LAST    .quad 0
+:__FXDF_NAME   .quad 0
+:__FXLI_MAX    .quad 0
+:__FXLI_BUF    .quad 0
+:__FXMK_MODE   .quad 0
+:__FXMK_KIND   .quad 0
+:__FXMK_TYPE   .quad 0
+:__FXMK_ID     .quad 0
+:__FXIO_ID     .quad 0
+:__FXIO_POS    .quad 0
+:__FXIO_BUF    .quad 0
+:__FXIO_N      .quad 0
+:__FXIO_C      .quad 0
+:__FXIO_DONE   .quad 0
+:__FXIO_OFF    .quad 0
+:__FXIO_SPAN   .quad 0
+:__FXWR_ID     .quad 0
+:__FXWR_POS    .quad 0
+:__FXWR_BUF    .quad 0
+:__FXWR_N      .quad 0
+:__FXT_SIZE    .quad 0
+:__FXT_ID      .quad 0
+:__FXT_KEEP    .quad 0
+:__FXLD_BUF    .quad 0
+:__FXLD_SIZE   .quad 0
+:__FXJ_P       .quad 0
+:__FXN_P       .quad 0
+:__FXN_O       .quad 0
+:__FXN_S       .quad 0
+:__FXN_LEN     .quad 0
+:__FXR_FOLLOW  .quad 0
+:__FXR_DEPTH   .quad 0
+:__FXR_P       .quad 0
+:__FXR_CS      .quad 0
+:__FXR_LEN     .quad 0
+:__FXR_TLEN    .quad 0
+:__FXR_PL      .quad 0
+:__FX_RID      .quad 0
+:__FX_RPAR     .quad 0
+:__FS_MAGIC    .byte "CATG64FS"
+:__FX_NAME     .zero 48
+:__FS_E        .zero 64
+:__FX_SB       .zero 512
+:__FX_SCBUF    .zero 512
+:__FX_ZEROS    .zero 4096
+:__FS_CWD      .zero 1024
+:__FX_PA       .zero 4096
+:__FX_PN       .zero 4096
+:__FXR_REST    .zero 4096
+:__FXR_TGT     .zero 1024

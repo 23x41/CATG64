@@ -1,0 +1,494 @@
+# =====================================================================
+# gatchex.aa  --  the GATC hex editor bridge (--file) for hexeditor.aa
+#
+# The program's arguments name the file (like --file FILE): it is read
+# from the disk into memory at HEX_BUF.  GATC addresses 65536+n are its
+# bytes.  Control cells: 4096 command, 4097 A1, 4098 A2, 4106 A3,
+# 4099 size, 4100 dirty, 4101 magic 51966, 4102 status, 4103-4105 R1-R3,
+# 4107 undo history lost.
+#   1 save  2 insert zeros(off,n)  3 delete(off,n)  4 find(start,len,pat)
+#   5 checksum(off,n)->sum8,xor8,crc32  6 undo  7 begin undo group
+#   8 fill(off,n,v)  9 copy(src,n,dst)  10 xor(off,n,key)  11 set size
+#   12 yank(off,n,append)->clip size  13 put(off)->len,newlines
+#   14 file name(dest,max)->len  15 count byte(start,end,b)  16 rfind(before,b)
+# Undo is a stack of records at HEX_UNDO:  kind (0 = group start,
+# 1 replaced bytes, 2 inserted, 3 deleted), offset, data length, old
+# size, the data, then the record's own length.
+# =====================================================================
+
+:__GXH_A1  K 4097 __GATC_CELL C F R
+:__GXH_A2  K 4098 __GATC_CELL C F R
+:__GXH_A3  K 4106 __GATC_CELL C F R
+:__GXH_ST  K 4102 __GATC_SET C R                # (status --)
+:__GXH_R1  K 4103 __GATC_SET C R
+:__GXH_R2  K 4104 __GATC_SET C R
+:__GXH_R3  K 4105 __GATC_SET C R
+:__GXH_N   __GX_HEX_SIZE F R                    # (-- file size)
+:__GXH_SETN  __GX_HEX_SIZE T R
+:__GXH_DIRTY K 1 __GX_HEX_DIRTY T R
+
+# ---------------------------------------------------------------------
+# start: open the file named by the program's arguments
+# ---------------------------------------------------------------------
+:__GXH_RESET
+  K 0 __GXH_SETN C K 0 __GX_HEX_DIRTY T K 0 __GXH_UTOP T K 0 __GXH_SUSP T K 0 __GXH_CLIPN T
+  K 0 __GXH_PATH STORE8
+  __GXH_FETCH __GX_FILE_FETCH T  __GXH_STORE __GX_FILE_STORE T  __GXH_CMD __GX_HEX_CMD T
+  __GXH_LIMIT C
+  __ARGS F FETCH8 N __GXH_RS_E *
+  __FS_READY C N __GXH_RS_E *
+  __ARGS F K 1 __FS_RESOLVE C __GXH_RS_BAD *
+  __FX_PN __GXH_PATH __FX_SCPY C
+  __FX_RID F N __GXH_RS_NEW *
+  __FX_RID F __FS_GETE C  __FS_E K 40 A FETCH8 K 2 E __GXH_RS_DIR *
+  __FS_E K 48 A F __GXH_MAX F G __GXH_RS_BIG *
+  __FX_RID F HEX_BUF __FS_LOAD C N __GXH_RS_BAD *
+  __FS_E K 48 A F __GXH_SETN C
+  &"opened " PUTS __GXH_PATH PUTS &": " PUTS __GXH_N C PUTN &" bytes\n" PUTS R
+:__GXH_RS_NEW
+  &"new file " PUTS __GXH_PATH PUTS &" (empty)\n" PUTS R
+:__GXH_RS_DIR
+  &"error: that is a folder\n" PUTS K 0 __GXH_PATH STORE8 R
+:__GXH_RS_BIG
+  &"error: too big for memory\n" PUTS K 0 __GXH_PATH STORE8 R
+:__GXH_RS_BAD
+  &"error: cannot open that file\n" PUTS K 0 __GXH_PATH STORE8
+:__GXH_RS_E
+  R
+
+:__GXH_LIMIT                   # __GXH_MAX: free RAM above HEX_BUF (E820), 1 GiB at most
+  K 0 __GXH_TOP T K 0
+:__GXL_L                       # ( i )
+  D E820_COUNT FETCH32 L __GXL_E J
+  D K 24 M E820_MAP A          # ( i entry )
+  D K 16 A FETCH32 K 1 E N __GXL_N *
+  D F HEX_BUF ULT N __GXL_N *                    # usable and starting below HEX_BUF ...
+  D F U K 8 A F A HEX_BUF U ULT N __GXL_N0 *     # ... and reaching past it
+  __GXH_TOP F __MAX C __GXH_TOP T __GXL_N B
+:__GXL_N0
+  !
+:__GXL_N
+  ! K 1 A __GXL_L B
+:__GXL_E
+  ! __GXH_TOP F HEX_BUF S K 0 __MAX C K 0x40000000 __MIN C __GXH_MAX T R
+
+# ---------------------------------------------------------------------
+# file space: GATC addresses 65536 + n
+# ---------------------------------------------------------------------
+:__GXH_FETCH                   # (addr -- byte)
+  K 65536 S D __GXH_N C ULT N __GXHF_Z *
+  HEX_BUF A FETCH8 R
+:__GXHF_Z
+  ! K 0 R
+
+:__GXH_STORE                   # (value addr --)
+  K 65536 S __GXHS_I T  K 0xFF P __GXHS_V T
+  __GXHS_I F __GXH_N C L __GXHS_IN *
+  __GXHS_I F __GXH_MAX F L N __GXHS_E *          # past the end: grow with zeros
+  __GXH_N C __GXHS_I F __GXH_N C S K 1 A __GXH_PREP C !
+  __GXHS_V F HEX_BUF __GXHS_I F A STORE8 __GXH_DIRTY C R
+:__GXHS_IN
+  HEX_BUF __GXHS_I F A FETCH8 __GXHS_V F E __GXHS_E *
+  K 1 __GXHS_I F  HEX_BUF __GXHS_I F A  K 1 __GXH_N C __GXH_REC C
+  __GXHS_V F HEX_BUF __GXHS_I F A STORE8 __GXH_DIRTY C
+:__GXHS_E
+  R
+
+# ---------------------------------------------------------------------
+# undo records
+# ---------------------------------------------------------------------
+:__GXH_TOPREC                  # (-- record address | 0)
+  __GXH_UTOP F N __GXTR_0 *
+  HEX_UNDO __GXH_UTOP F A K 8 S F  HEX_UNDO __GXH_UTOP F A Z S R
+:__GXTR_0
+  K 0 R
+
+:__GXH_PUSH                    # (kind off data len oldlen -- ok)
+  __GXP_OLD T __GXP_LEN T __GXP_DATA T __GXP_OFF T __GXP_KIND T
+  __GXP_LEN F K 7 A K 7 \ P K 40 A __GXP_SIZE T
+  __GXH_UTOP F __GXP_SIZE F A HEX_UNDOMAX G __GXP_FULL *
+  HEX_UNDO __GXH_UTOP F A __GXP_R T
+  __GXP_KIND F __GXP_R F T  __GXP_OFF F __GXP_R F K 8 A T
+  __GXP_LEN F __GXP_R F K 16 A T  __GXP_OLD F __GXP_R F K 24 A T
+  __GXP_DATA F __GXP_R F K 32 A __GXP_LEN F MOVE
+  __GXP_SIZE F  __GXP_R F __GXP_SIZE F A K 8 S T
+  __GXH_UTOP F __GXP_SIZE F A __GXH_UTOP T
+  __GXP_R F __GXH_LAST T K 1 R
+:__GXP_FULL
+  __GXH_UDROP C K 0 R
+
+:__GXH_POP                     # (--)
+  __GXH_TOPREC C D N __GXPO_E *
+  HEX_UNDO S __GXH_UTOP T R
+:__GXPO_E
+  ! R
+
+:__GXH_UDROP                   # history too big: forget all of it
+  K 0 __GXH_UTOP T K 1 __GXH_SUSP T K 1 K 4107 __GATC_SET C R
+
+:__GXH_BEGIN                   # start an undo group (if the last one has something in it)
+  K 0 __GXH_SUSP T
+  __GXH_TOPREC C D N __GXB_PUSH *
+  F N __GXB_E *
+  K 0
+:__GXB_PUSH
+  ! K 0 K 0 K 0 K 0 K 0 __GXH_PUSH C !
+:__GXB_E
+  R
+
+:__GXH_REC                     # (kind off data len oldlen --)  record one change
+  __GXH_SUSP F __GXR_SKIP *
+  __GXH_UTOP F __GXR_HAVE *
+  K 0 K 0 K 0 K 0 K 0 __GXH_PUSH C !
+:__GXR_HAVE
+  __GXH_PUSH C ! R
+:__GXR_SKIP
+  ! ! ! ! ! R
+
+:__GXH_PREP                    # (off len -- record | 0)  remember file[off:off+len], then grow with zeros
+  __GXPR_LEN T __GXPR_OFF T  K 0 __GXPR_REC T
+  __GXPR_LEN F K 1 L __GXPR_E *
+  __GXPR_LEN F HEX_UNDOMAX K 1 > G N __GXPR_KEEP *
+  __GXH_UDROP C __GXPR_GROW B                   # too big to remember
+:__GXPR_KEEP
+  __GXH_UTOP F __GXPR_U0 T
+  K 1 __GXPR_OFF F  HEX_BUF __GXPR_OFF F A
+  __GXH_N C __GXPR_OFF F S K 0 __MAX C __GXPR_LEN F __MIN C
+  __GXH_N C __GXH_REC C
+  __GXH_UTOP F __GXPR_U0 F E __GXPR_GROW *
+  __GXH_LAST F __GXPR_REC T
+:__GXPR_GROW
+  __GXPR_OFF F __GXPR_LEN F A __GXH_N C G N __GXPR_D *
+  HEX_BUF __GXH_N C A  __GXPR_OFF F __GXPR_LEN F A __GXH_N C S  K 0 FILL
+  __GXPR_OFF F __GXPR_LEN F A __GXH_SETN C
+:__GXPR_D
+  __GXH_DIRTY C
+:__GXPR_E
+  __GXPR_REC F R
+
+:__GXH_COMMIT                  # (record off len --)  nothing changed: take the record back
+  __GXCM_LEN T __GXCM_OFF T
+  D N __GXCM_E *
+  D __GXH_TOPREC C E N __GXCM_E *
+  D K 24 A F __GXH_N C E N __GXCM_E *          # same size as before
+  D K 16 A F __GXCM_LEN F E N __GXCM_E *       # all the bytes existed before
+  D K 32 A  HEX_BUF __GXCM_OFF F A  __GXCM_LEN F __GXH_MEMEQ C N __GXCM_E *
+  ! __GXH_POP C R
+:__GXCM_E
+  ! R
+
+:__GXH_MEMEQ                   # (a b n -- flag)
+  __GXMQ_N T __GXMQ_B T __GXMQ_A T
+:__GXMQ_L
+  __GXMQ_N F N __GXMQ_Y *
+  __GXMQ_A F FETCH8 __GXMQ_B F FETCH8 E N __GXMQ_NO *
+  __GXMQ_A F K 1 A __GXMQ_A T __GXMQ_B F K 1 A __GXMQ_B T __GXMQ_N F K 1 S __GXMQ_N T __GXMQ_L B
+:__GXMQ_Y   K 1 R
+:__GXMQ_NO  K 0 R
+
+:__GXH_UNDO                    # (-- ok)  the last group, newest change first
+:__GXU_EMPTY                   # drop groups with nothing in them
+  __GXH_TOPREC C D N __GXU_NONE *
+  F __GXU_GO *
+  __GXH_POP C __GXU_EMPTY B
+:__GXU_NONE
+  ! K 0 R
+:__GXU_GO
+  K 0 __GXU_CNT T  __GXH_N C __GXU_N0 T          # the size before undoing (R2 uses it)
+:__GXU_L
+  __GXH_TOPREC C D N __GXU_DONE0 *
+  D F N __GXU_DONE0 *                           # the group's start
+  D K 8 A F __GXU_OFF T
+  D __GXH_APPLY C ! __GXH_POP C
+  __GXU_CNT F K 1 A __GXU_CNT T __GXU_L B
+:__GXU_DONE0
+  ! __GXH_POP C                                 # the group marker
+  __GXU_CNT F __GXH_R1 C
+  __GXU_N0 F __GXU_OFF F __MIN C __GXH_R2 C
+  __GXH_DIRTY C K 0 K 4107 __GATC_SET C K 1 R
+
+:__GXH_APPLY                   # (record -- record)  undo one change
+  D F K 1 E __GXA_R *
+  D F K 2 E __GXA_I *
+  D F K 3 E __GXA_D *
+  R
+:__GXA_R                       # replaced: put the old bytes back, old size
+  D K 32 A  U K 8 A F HEX_BUF A  K 2 PICK K 16 A F  MOVE
+  D K 8 A F U K 16 A F A __GXH_N C __MAX C __GXH_SETN C
+  D K 24 A F __GXH_N C __MIN C __GXH_SETN C R
+:__GXA_I                       # inserted: delete them again (count in the old-size field)
+  D K 8 A F U K 24 A F __GXH_CUT C R
+:__GXA_D                       # deleted: insert them again
+  D K 8 A F U K 16 A F __GXH_OPEN C
+  D K 32 A  U K 8 A F HEX_BUF A  K 2 PICK K 16 A F  MOVE R
+
+:__GXH_CUT                     # (off n --)  remove n bytes at off
+  __GXCT_N T __GXCT_O T
+  HEX_BUF __GXCT_O F __GXCT_N F A A  HEX_BUF __GXCT_O F A  __GXH_N C __GXCT_O F S __GXCT_N F S  MOVE
+  __GXH_N C __GXCT_N F S __GXH_SETN C R
+:__GXH_OPEN                    # (off n --)  make room for n bytes at off (zeros)
+  __GXCT_N T __GXCT_O T
+  HEX_BUF __GXCT_O F A  HEX_BUF __GXCT_O F __GXCT_N F A A  __GXH_N C __GXCT_O F S  MOVE
+  HEX_BUF __GXCT_O F A __GXCT_N F K 0 FILL
+  __GXH_N C __GXCT_N F A __GXH_SETN C R
+
+# ---------------------------------------------------------------------
+# the commands
+# ---------------------------------------------------------------------
+:__GXH_CMD                     # (cmd --)
+  K 0 __GXH_ST C
+  D K 1 L __GXHC_BAD *
+  D K 16 G __GXHC_BAD *
+  K 1 S K 3 < __GXH_TAB A F C R
+:__GXHC_BAD
+  ! R
+:__GXH_OK  K 1 __GXH_ST C R
+:__GXH_RET R
+
+:__GXH_C1                      # save
+  __GXH_PATH FETCH8 N __GXH_NOPATH *
+  __FS_READY C N __GXH_RET *
+  __GXH_PATH K 1 __FS_RESOLVE C __GXH_WERR0 *
+  __FX_RID F __GXH_SV_HAVE *
+  K 1 K 0 K 420 __FS_MKNOD C D K 0 L __GXH_WERR *
+  __FX_RID T
+:__GXH_SV_HAVE
+  __FX_RID F K 0 __FS_TRUNC C __GXH_WERR0 *
+  __FX_RID F K 0 HEX_BUF __GXH_N C __FS_WRITE C __GXH_N C E N __GXH_WERR0 *
+  __FS_SYNC C N __GXH_WERR0 *
+  K 0 __GX_HEX_DIRTY T __GXH_OK B
+:__GXH_NOPATH
+  &"error: nothing to save to - start it as: hexeditor FILE\n" PUTS R
+:__GXH_WERR
+  !
+:__GXH_WERR0
+  &"error: cannot write " PUTS __GXH_PATH PUTS CR R
+
+:__GXH_C2                      # insert zeros (off, n)
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_N C G __GXH_RET *
+  __GXH_A2 C K 0 L __GXH_RET *  __GXH_N C __GXH_A2 C A __GXH_MAX F G __GXH_RET *
+  __GXH_A2 C N __GXH_C2Z *
+  K 2 __GXH_A1 C K 0 K 0 __GXH_A2 C __GXH_REC C
+  __GXH_A1 C __GXH_A2 C __GXH_OPEN C __GXH_DIRTY C
+:__GXH_C2Z
+  __GXH_A2 C __GXH_R1 C __GXH_OK B
+
+:__GXH_C3                      # delete (off, n)
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_N C L N __GXH_RET *
+  __GXH_A2 C K 0 L __GXH_RET *
+  __GXH_A2 C __GXH_N C __GXH_A1 C S __MIN C __GXC3_N T
+  __GXC3_N F N __GXH_C3Z *
+  __GXC3_N F HEX_UNDOMAX K 1 > G N __GXH_C3R *
+  __GXH_UDROP C __GXH_C3CUT B
+:__GXH_C3R
+  K 3 __GXH_A1 C HEX_BUF __GXH_A1 C A __GXC3_N F K 0 __GXH_REC C
+:__GXH_C3CUT
+  __GXH_A1 C __GXC3_N F __GXH_CUT C __GXH_DIRTY C
+:__GXH_C3Z
+  __GXC3_N F __GXH_R1 C __GXH_OK B
+
+:__GXH_C4                      # find (start, len, pattern cells)
+  __GXH_A2 C K 1 L __GXH_RET *  __GXH_A2 C K 64 G __GXH_RET *
+  __GXH_A3 C K 0 L __GXH_RET *  __GXH_A3 C __GXH_A2 C A K 4096 G __GXH_RET *
+  __GXH_A1 C K 0 L __GXH_RET *
+  K 0
+:__GXC4_P                      # the pattern -> __GXH_PAT
+  D __GXH_A2 C L N __GXC4_S *
+  D __GXH_A3 C A __GATC_CELL C F K 0xFF P U __GXH_PAT A STORE8 K 1 A __GXC4_P B
+:__GXC4_S
+  ! __GXH_A1 C
+:__GXC4_L                      # ( i )
+  D __GXH_A2 C A __GXH_N C G __GXC4_NO *
+  D HEX_BUF A __GXH_PAT __GXH_A2 C __GXH_MEMEQ C __GXC4_YES *
+  K 1 A __GXC4_L B
+:__GXC4_YES
+  __GXH_R1 C __GXH_OK B
+:__GXC4_NO
+  ! R
+
+:__GXH_C5                      # checksum (off, n) -> sum8, xor8, crc32
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_N C G __GXH_RET *
+  __GXH_A2 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_A2 C A __GXH_N C G __GXH_RET *
+  __GXH_CRCTAB K 4 A FETCH32 __GXH_CRCINIT *
+  __GXH_MKCRC C
+:__GXH_CRCINIT
+  K 0 __GXC5_S T K 0 __GXC5_X T K 0xFFFFFFFF __GXC5_C T
+  HEX_BUF __GXH_A1 C A D __GXH_A2 C A Z
+:__GXC5_L                      # ( end p )
+  U U Z L N __GXC5_E *
+  D FETCH8 D __GXC5_S F A __GXC5_S T  D __GXC5_X F X __GXC5_X T
+  __GXC5_C F X K 0xFF P K 2 < __GXH_CRCTAB A FETCH32 __GXC5_C F K 8 > X __GXC5_C T
+  K 1 A __GXC5_L B
+:__GXC5_E
+  ! !
+  __GXC5_S F K 0xFF P __GXH_R1 C __GXC5_X F __GXH_R2 C __GXC5_C F K 0xFFFFFFFF X __GXH_R3 C __GXH_OK B
+:__GXH_MKCRC                   # the IEEE 802.3 table
+  K 0
+:__GXMK_L
+  D K 256 L __GXMK_E J
+  D K 8
+:__GXMK_B                      # ( n c k )
+  D N __GXMK_BE *
+  Z D K 1 P __GXMK_X *
+  K 1 > __GXMK_NX B
+:__GXMK_X
+  K 1 > K 0xEDB88320 X
+:__GXMK_NX
+  Z K 1 S __GXMK_B B
+:__GXMK_BE
+  ! U K 2 < __GXH_CRCTAB A STORE32 K 1 A __GXMK_L B
+:__GXMK_E
+  ! R
+
+:__GXH_C6                      # undo
+  __GXH_UNDO C __GXH_ST C R
+
+:__GXH_C7                      # begin an undo group
+  __GXH_BEGIN C __GXH_OK B
+
+:__GXH_C8                      # fill (off, n, value)
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_N C G __GXH_RET *
+  __GXH_A2 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_A2 C A __GXH_MAX F G __GXH_RET *
+  __GXH_A1 C __GXH_A2 C __GXH_PREP C
+  HEX_BUF __GXH_A1 C A __GXH_A2 C __GXH_A3 C K 0xFF P FILL
+  __GXH_A1 C __GXH_A2 C __GXH_COMMIT C
+  __GXH_A2 C __GXH_R1 C __GXH_OK B
+
+:__GXH_C9                      # copy (src, n, dst)
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A2 C K 0 L __GXH_RET *
+  __GXH_A1 C __GXH_A2 C A __GXH_N C G __GXH_RET *
+  __GXH_A3 C K 0 L __GXH_RET *  __GXH_A3 C __GXH_N C G __GXH_RET *
+  __GXH_A3 C __GXH_A2 C A __GXH_MAX F G __GXH_RET *
+  __GXH_A3 C __GXH_A2 C __GXH_PREP C
+  HEX_BUF __GXH_A1 C A  HEX_BUF __GXH_A3 C A  __GXH_A2 C MOVE
+  __GXH_A3 C __GXH_A2 C __GXH_COMMIT C
+  __GXH_A2 C __GXH_R1 C __GXH_OK B
+
+:__GXH_C10                     # xor (off, n, key)
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A2 C K 0 L __GXH_RET *
+  __GXH_A1 C __GXH_A2 C A __GXH_N C G __GXH_RET *
+  __GXH_A1 C __GXH_A2 C __GXH_PREP C
+  HEX_BUF __GXH_A1 C A D __GXH_A2 C A Z
+:__GXC10_L                     # ( end p )
+  U U Z L N __GXC10_E *
+  D FETCH8 __GXH_A3 C K 0xFF P X U STORE8 K 1 A __GXC10_L B
+:__GXC10_E
+  ! ! __GXH_A1 C __GXH_A2 C __GXH_COMMIT C
+  __GXH_A2 C __GXH_R1 C __GXH_OK B
+
+:__GXH_C11                     # set size
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_MAX F G __GXH_RET *
+  __GXH_A1 C __GXH_N C L __GXC11_CUT *
+  __GXH_N C __GXH_A1 C __GXH_N C S __GXH_PREP C ! __GXH_OK B
+:__GXC11_CUT
+  __GXH_N C __GXH_A1 C S HEX_UNDOMAX K 1 > G N __GXC11_R *
+  __GXH_UDROP C __GXC11_DO B
+:__GXC11_R
+  K 3 __GXH_A1 C HEX_BUF __GXH_A1 C A __GXH_N C __GXH_A1 C S K 0 __GXH_REC C
+:__GXC11_DO
+  __GXH_A1 C __GXH_SETN C __GXH_DIRTY C __GXH_OK B
+
+:__GXH_C12                     # yank (off, n, append) -> clip size
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_N C G __GXH_RET *
+  __GXH_A2 C K 0 L __GXH_RET *
+  __GXH_A3 C __GXC12_KEEP *
+  K 0 __GXH_CLIPN T
+:__GXC12_KEEP
+  __GXH_A2 C __GXH_N C __GXH_A1 C S __MIN C       # bytes that exist
+  HEX_CLIPMAX __GXH_CLIPN F S __MIN C __GXC12_N T
+  HEX_BUF __GXH_A1 C A  HEX_CLIP __GXH_CLIPN F A  __GXC12_N F MOVE
+  __GXH_CLIPN F __GXC12_N F A __GXH_CLIPN T
+  __GXH_CLIPN F __GXH_R1 C __GXH_OK B
+
+:__GXH_C13                     # put (off) -> length, newlines
+  __GXH_A1 C K 0 L __GXH_RET *  __GXH_A1 C __GXH_N C G __GXH_RET *
+  __GXH_N C __GXH_CLIPN F A __GXH_MAX F G __GXH_RET *
+  __GXH_CLIPN F N __GXC13_NL *
+  K 2 __GXH_A1 C K 0 K 0 __GXH_CLIPN F __GXH_REC C
+  __GXH_A1 C __GXH_CLIPN F __GXH_OPEN C
+  HEX_CLIP HEX_BUF __GXH_A1 C A __GXH_CLIPN F MOVE __GXH_DIRTY C
+:__GXC13_NL
+  K 0 K 0
+:__GXC13_L                     # ( count i )
+  D __GXH_CLIPN F L N __GXC13_E *
+  D HEX_CLIP A FETCH8 K 10 E @ A Z K 1 A __GXC13_L B
+:__GXC13_E
+  ! __GXH_R2 C __GXH_CLIPN F __GXH_R1 C __GXH_OK B
+
+:__GXH_C14                     # file name (dest, max) -> length
+  __GXH_PATH FETCH8 N __GXH_RET *
+  __GXH_A2 C K 1 L __GXH_RET *  __GXH_A1 C K 0 L __GXH_RET *
+  __GXH_A1 C __GXH_A2 C A K 4096 G __GXH_RET *
+  __GXH_PATH __GXH_A1 C __GXH_A2 C __GXF_PUT C __GXH_R1 C __GXH_OK B
+
+:__GXH_C15                     # count a byte in [start, end)
+  __GXH_A1 C K 0 __MAX C  __GXH_A2 C __GXH_N C __MIN C  K 0
+  @ @                          # ( 0 lo hi )
+  __GXC15_HI T __GXC15_LO T
+:__GXC15_L                     # ( count )
+  __GXC15_LO F __GXC15_HI F L N __GXC15_E *
+  HEX_BUF __GXC15_LO F A FETCH8 __GXH_A3 C K 0xFF P E A
+  __GXC15_LO F K 1 A __GXC15_LO T __GXC15_L B
+:__GXC15_E
+  __GXH_R1 C __GXH_OK B
+
+:__GXH_C16                     # rfind a byte before an offset
+  __GXH_A1 C __GXH_N C __MIN C K 0 __MAX C
+:__GXC16_L                     # ( i )
+  D N __GXC16_NO *
+  K 1 S D HEX_BUF A FETCH8 __GXH_A3 C K 0xFF P E N __GXC16_L *
+  __GXH_R1 C __GXH_OK B
+:__GXC16_NO
+  ! R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.const HEX_UNDO    0x2500000   # undo records
+.const HEX_UNDOMAX 0x0700000   # 7 MB of them
+.const HEX_CLIP    0x2C00000   # yank buffer
+.const HEX_CLIPMAX 0x0400000
+.const HEX_BUF     0x3000000   # the file, up to the end of RAM (1 GiB at most)
+.align 8
+:__GXH_TAB
+.quad __GXH_C1 __GXH_C2 __GXH_C3 __GXH_C4 __GXH_C5 __GXH_C6 __GXH_C7 __GXH_C8
+.quad __GXH_C9 __GXH_C10 __GXH_C11 __GXH_C12 __GXH_C13 __GXH_C14 __GXH_C15 __GXH_C16
+:__GXH_MAX    .quad 0
+:__GXH_TOP    .quad 0
+:__GXH_UTOP   .quad 0
+:__GXH_SUSP   .quad 0
+:__GXH_LAST   .quad 0
+:__GXH_CLIPN  .quad 0
+:__GXHS_I     .quad 0
+:__GXHS_V     .quad 0
+:__GXP_KIND   .quad 0
+:__GXP_OFF    .quad 0
+:__GXP_DATA   .quad 0
+:__GXP_LEN    .quad 0
+:__GXP_OLD    .quad 0
+:__GXP_SIZE   .quad 0
+:__GXP_R      .quad 0
+:__GXPR_LEN   .quad 0
+:__GXPR_OFF   .quad 0
+:__GXPR_REC   .quad 0
+:__GXPR_U0    .quad 0
+:__GXCM_LEN   .quad 0
+:__GXCM_OFF   .quad 0
+:__GXMQ_A     .quad 0
+:__GXMQ_B     .quad 0
+:__GXMQ_N     .quad 0
+:__GXU_CNT    .quad 0
+:__GXU_OFF    .quad 0
+:__GXU_N0     .quad 0
+:__GXCT_N     .quad 0
+:__GXCT_O     .quad 0
+:__GXC3_N     .quad 0
+:__GXC5_S     .quad 0
+:__GXC5_X     .quad 0
+:__GXC5_C     .quad 0
+:__GXC12_N    .quad 0
+:__GXC15_LO   .quad 0
+:__GXC15_HI   .quad 0
+:__GXH_PATH   .zero 1024
+:__GXH_PAT    .zero 64
+:__GXH_CRCTAB .zero 1024

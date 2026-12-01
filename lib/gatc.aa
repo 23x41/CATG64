@@ -1,0 +1,317 @@
+# =====================================================================
+# gatc.aa  --  kernel side of programs converted from GATC
+#
+# A converted program (see gatcport.py, lib/gatcrt.aa) keeps its memory
+# at GATC_CELLS, 8 bytes per cell.  This file is what the Python host
+# used to be: the console (PUTC PUTN GETC IN) and the control cells.
+#
+#   4096..4107  hex editor file space   (--file)   65536+ = file bytes
+#   4112..4120  networking               (--net)
+#   4128..4138  files and directories    (--fs)
+#   4144..4153  raw terminal             (--tty)
+#
+# Cells 4096..8191 are ordinary memory too (the bridges' argument and
+# result cells); the command and magic cells are special.
+#
+#   __GATC_RESET (--)        fresh cells and console; closes what a program left open
+#   __GATC_FETCH (addr -- v) __GATC_STORE (v addr --)   addresses >= 4096
+#   __GATC_PUTC (c --)  __GATC_PUTN (n --)  __GATC_GETC (-- c)  __GATC_IN (-- n)
+# =====================================================================
+
+:__GATC_CELL                   # (n -- addr)
+  K 3 < GATC_CELLS A R
+
+:__GATC_SET                    # (value n --)  write a cell
+  __GATC_CELL C T R
+
+:__GATC_RESET                  # a converted program starts
+  GATC_CELLS K 0x10000 K 0 FILL              # cells 0..8191 = 0
+  K 0 __GX_LPOS T  K 0 __GX_LLEN T
+  __GXT_RESET C                              # terminal: leave raw mode, mouse, alt screen
+  __GXF_RESET C                              # files: none open, remember the folder
+  __GXH_RESET C                              # hex editor: the file named by the arguments
+  __GX_RESET_HOOK F D __GXR_NONE J           # other bridges
+  C R
+:__GXR_NONE
+  ! R
+
+:__GATC_END                    # a program ended (the kernel calls this after every EXEC)
+  __GXT_RESET C
+  __GXF_END C
+  __GX_END_HOOK F D __GXR_NONE J
+  C R
+
+# ---------------------------------------------------------------------
+# control cells
+# ---------------------------------------------------------------------
+:__GATC_FETCH                  # (addr -- value)  4096 <= addr, or negative
+  D K 65536 L N __GXF_FILE *
+  D K 4096 L __GXF_ZERO *
+  D K 8192 L N __GXF_ZERO *
+  D K 4101 E __GXF_HMAGIC *
+  D K 4099 E __GXF_HSIZE *
+  D K 4100 E __GXF_HDIRTY *
+  D K 4120 E __GXF_NMAGIC *
+  D K 4138 E __GXF_FMAGIC *
+  D K 4153 E __GXF_TMAGIC *
+  __GATC_CELL C F R
+:__GXF_ZERO     ! K 0 R
+:__GXF_HMAGIC   ! K 51966 R
+:__GXF_HSIZE    ! __GX_HEX_SIZE F R
+:__GXF_HDIRTY   ! __GX_HEX_DIRTY F R
+:__GXF_NMAGIC   ! __GX_NET_MAGIC F R
+:__GXF_FMAGIC   ! __GX_FS_MAGIC F R
+:__GXF_TMAGIC   ! __GX_TTY_MAGIC F R
+:__GXF_FILE                    # byte of the hex editor's file
+  __GX_FILE_FETCH F D __GXF_NOFILE J
+  C R
+:__GXF_NOFILE
+  ! ! K 0 R
+
+:__GATC_STORE                  # (value addr --)
+  D K 65536 L N __GXS_FILE *
+  D K 4096 L __GXS_DROP *
+  D K 8192 L N __GXS_DROP *
+  D K 4096 E __GXS_HEX *
+  D K 4112 E __GXS_NET *
+  D K 4128 E __GXS_FS *
+  D K 4144 E __GXS_TTY *
+  __GATC_SET C R
+:__GXS_DROP     ! ! R
+:__GXS_HEX      ! __GX_HEX_CMD F __GX_RUN B
+:__GXS_NET      ! __GX_NET_CMD F __GX_RUN B
+:__GXS_FS       ! __GX_FS_CMD F __GX_RUN B
+:__GXS_TTY      ! __GX_TTY_CMD F __GX_RUN B
+:__GXS_FILE
+  __GX_FILE_STORE F D __GX_RUN *
+  ! ! ! R
+:__GX_RUN                      # (args... routine --)  routine 0: bridge missing
+  D N __GXR_OFF *
+  C R
+:__GXR_OFF                     # ( cmd 0 )
+  ! ! R
+
+# bridges plug in here (see the bridge files); 0 = not available
+:__GX_OFF_FS                   # (cmd --)  status 0, errno 1 (EPERM)
+  ! K 0 K 4133 __GATC_SET C  K 1 K 4134 __GATC_SET C R
+:__GX_OFF_TTY
+  ! K 0 K 4148 __GATC_SET C  K 1 K 4149 __GATC_SET C R
+:__GX_OFF_NET
+  ! K 0 K 4117 __GATC_SET C R
+:__GX_OFF_HEX
+  ! K 0 K 4102 __GATC_SET C R
+
+# ---------------------------------------------------------------------
+# terminal bridge (--tty): 4144 command 4145-4147 args 4148 status
+# 4149-4152 results.  1 raw(mode) 2 key(timeout ms) 3 write(addr,n)
+# 4 size 5 sleep(ms) 6 ticks.  Needs lib/term.aa running (__TERM_INIT).
+# ---------------------------------------------------------------------
+:__GXT_RES                     # (status r1 r2 r3 r4 --)
+  K 4152 __GATC_SET C K 4151 __GATC_SET C K 4150 __GATC_SET C
+  K 4149 __GATC_SET C K 4148 __GATC_SET C R
+:__GXT_ARG                     # (i -- argument i, 1..3)
+  K 4144 A __GATC_CELL C F R
+
+:__GX_TTY                      # (cmd --)
+  __T_ON F N __GXT_OFF *
+  D K 1 E __GXT_RAW *
+  D K 2 E __GXT_KEY *
+  D K 3 E __GXT_WRITE *
+  D K 4 E __GXT_SIZE *
+  D K 5 E __GXT_SLEEP *
+  D K 6 E __GXT_TICKS *
+  ! K 0 K 22 K 0 K 0 K 0 __GXT_RES B
+:__GXT_OFF
+  ! K 0 K 1 K 0 K 0 K 0 __GXT_RES B
+
+:__GXT_RAW
+  ! K 1 __GXT_ARG C __GXT_RAWMODE T  K 1 __GXT_TOUCHED T
+  K 1 K 0 K 0 K 0 K 0 __GXT_RES B
+
+:__GXT_KEY                     # wait for a key, mouse event or the timeout
+  !
+  __GXT_EOF F __GXT_KEOF *
+  K 1 __GXT_ARG C D K 0 G N __GXT_KFOREVER *
+  __HZ F M K 999 A K 1000 V K 1 __MAX C __TICKS F A __GXT_DEADLINE T __GXT_KL B
+:__GXT_KFOREVER
+  ! K -1 __GXT_DEADLINE T
+:__GXT_KL
+  __TERM_EVENT C D K -1 E __GXT_KNONE *
+  D K 0xFFFF P K 3 E __GXT_RAWMODE F K 1 E P __GXT_KCTRLC *
+  D K 0xFFFF P Z                               # ( code event )
+  D K 16 > K 0xFFFF P Z
+  D K 32 > K 0xFFFF P Z
+  K 48 > K 0xFFFF P                            # ( code col row button )
+  { { { K 1 Z } } } __GXT_RES B
+:__GXT_KCTRLC                  # Ctrl-C in raw mode 1: like the end of the input
+  !
+:__GXT_KEOF
+  K 1 __GXT_EOF T
+  K 0 K 1 K 0 K 0 K 0 __GXT_RES B
+:__GXT_KNONE
+  !
+  __GXT_DEADLINE F K 0 L __GXT_KWAIT *
+  __TICKS F __GXT_DEADLINE F L __GXT_KWAIT *
+  K 0 K 0 K 0 K 0 K 0 __GXT_RES B              # timed out
+:__GXT_KWAIT
+  __TERM_SYNC C
+  __IDLE F N __GXT_KL *
+  WAIT __GXT_KL B
+
+:__GXT_WRITE                   # raw bytes from cells addr .. addr+n-1
+  !
+  K 2 __GXT_ARG C D K 65537 ULT N __GXT_WBAD *
+  K 1 __GXT_ARG C D K 0 L __GXT_WBAD2 *
+  U A K 4096 G __GXT_WBAD *
+  K 1 __GXT_ARG C
+:__GXT_WL                      # ( n p )
+  U N __GXT_WEND *
+  D __GATC_CELL C F K 0xFF P __PUTC C
+  K 1 A Z K 1 S Z __GXT_WL B
+:__GXT_WEND
+  ! ! __TERM_SYNC C
+  K 1 K 2 __GXT_ARG C K 0 K 0 K 0 __GXT_RES B
+:__GXT_WBAD2                   # ( n a )
+  !
+:__GXT_WBAD                    # ( n )
+  ! K 0 K 14 K 0 K 0 K 0 __GXT_RES B
+
+:__GXT_SIZE
+  ! K 1 __TERM_COLS C __TERM_ROWS C K 0 K 0 __GXT_RES B
+
+:__GXT_SLEEP
+  ! K 1 __GXT_ARG C K 0 __MAX C K 10000 __MIN C
+  __HZ F M K 999 A K 1000 V __TICKS F A
+:__GXT_SL                      # ( until )
+  __TICKS F U L N __GXT_SEND *
+  __TERM_SYNC C
+  __IDLE F N __GXT_SL *
+  WAIT __GXT_SL B
+:__GXT_SEND
+  ! K 1 K 0 K 0 K 0 K 0 __GXT_RES B
+
+:__GXT_TICKS
+  ! K 1 __TICKS F __GXT_T0 F S K 1000 M __HZ F V K 0 K 0 K 0 __GXT_RES B
+
+:__GXT_RESET                   # end of a program: put the terminal back
+  __T_ON F N __GXT_RS_OFF *
+  K 18516 __GX_TTY_MAGIC T
+  __GXT_TOUCHED F N __GXT_RS2 *
+  &"\e[0m\e[?1002l\e[?1006l\e[?25h\e[?1049l" __PUTS C __TERM_SYNC C
+:__GXT_RS2
+  K 0 __GXT_TOUCHED T  K 0 __GXT_RAWMODE T  K 0 __GXT_EOF T  __TICKS F __GXT_T0 T R
+:__GXT_RS_OFF
+  K 1 __GX_TTY_MAGIC T R
+
+# ---------------------------------------------------------------------
+# console
+# ---------------------------------------------------------------------
+:__GATC_PUTC                   # (c --)  a character, the way Python prints chr(c & 255)
+  K 0xFF P
+  __GX_OUT_HOOK F D __GXP_CON J              # stdout redirected to a file?
+  C R
+:__GXP_CON
+  ! __GATC_PUTCON C R
+:__GATC_PUTCON                 # (c --)  0..255 to the console as UTF-8
+  D K 128 L __GXP_ASCII *
+  D K 6 > K 0xC0 O __PUTC C
+  K 0x3F P K 0x80 O
+:__GXP_ASCII
+  __PUTC C R
+
+:__GATC_PUTN                   # (n --)  decimal, like str(n)
+  D K 0 L __GXN_POS J
+  K 45 __GATC_PUTC C ~
+:__GXN_POS
+  __GXN_U C R
+:__GXN_U
+  K 10 UDIVMOD
+  D __GXN_Z J
+  D __GXN_U C
+:__GXN_Z
+  ! K 48 A __GATC_PUTC C R
+
+:__GATC_GETC                   # (-- c)  line-buffered like a terminal: a line, then its characters
+  __GX_LPOS F __GX_LLEN F L __GXG_HAVE *
+  __GX_LINE K 250 __READLINE C               # echoes, Backspace works
+  D __GX_LINE A K 10 Z STORE8                # the Enter at the end
+  K 1 A __GX_LLEN T  K 0 __GX_LPOS T
+:__GXG_HAVE
+  __GX_LINE __GX_LPOS F A FETCH8
+  __GX_LPOS F K 1 A __GX_LPOS T R
+
+:__GATC_IN                     # (-- n)  a line as an integer: int(line.strip()), 0 if it isn't one
+  K 0 __GX_INLEN T
+:__GXI_RD
+  __GATC_GETC C
+  D K 10 E __GXI_END *
+  __GX_INLEN F K 120 L __GXI_PUT *
+  ! __GXI_RD B
+:__GXI_PUT
+  __GX_INBUF __GX_INLEN F A STORE8
+  __GX_INLEN F K 1 A __GX_INLEN T __GXI_RD B
+:__GXI_END
+  ! K 0 __GX_INBUF __GX_INLEN F A STORE8
+  __GX_INBUF
+:__GXI_SP                      # leading white space
+  D FETCH8 D K 32 E Z K 9 E O N __GXI_SG *
+  K 1 A __GXI_SP B
+:__GXI_SG                      # ( p ) optional sign
+  K 0 __GX_INNEG T
+  D FETCH8 K 45 E N __GXI_PLUS *
+  K 1 __GX_INNEG T K 1 A __GXI_D0 B
+:__GXI_PLUS
+  D FETCH8 K 43 E N __GXI_D0 *
+  K 1 A
+:__GXI_D0                      # ( p ) at least one digit
+  D FETCH8 K 48 S K 10 ULT N __GXI_BAD *
+  K 0 Z
+:__GXI_D                       # ( n p )
+  D FETCH8 K 48 S D K 10 ULT N __GXI_DE *
+  @ K 10 M A Z K 1 A __GXI_D B
+:__GXI_DE                      # ( n p c-48 )  only white space may follow
+  !
+:__GXI_TS
+  D FETCH8 D N __GXI_OK *
+  D K 32 E Z K 9 E O N __GXI_BAD2 *
+  K 1 A __GXI_TS B
+:__GXI_OK                      # ( n p 0 )
+  ! !
+  __GX_INNEG F N __GXI_R *
+  ~
+:__GXI_R
+  R
+:__GXI_BAD2                    # ( n p )
+  ! ! K 0 R
+:__GXI_BAD
+  ! K 0 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:__GX_LPOS        .quad 0
+:__GX_LLEN        .quad 0
+:__GX_INLEN       .quad 0
+:__GX_INNEG       .quad 0
+:__GX_OUT_HOOK    .quad 0      # (c --) when stdout goes to a file
+:__GX_RESET_HOOK  .quad 0
+:__GX_END_HOOK    .quad 0
+:__GX_FILE_FETCH  .quad 0      # (addr -- byte)  hex editor file space
+:__GX_FILE_STORE  .quad 0      # (value addr --)
+:__GX_HEX_SIZE    .quad 0
+:__GX_HEX_DIRTY   .quad 0
+:__GX_HEX_CMD     .quad __GX_OFF_HEX
+:__GX_NET_CMD     .quad __GX_OFF_NET
+:__GX_FS_CMD      .quad __GX_FS
+:__GX_TTY_CMD     .quad __GX_TTY
+:__GX_NET_MAGIC   .quad 1      # 1 = "supported but switched off"
+:__GX_FS_MAGIC    .quad 1
+:__GX_TTY_MAGIC   .quad 1
+:__GXT_RAWMODE    .quad 0
+:__GXT_TOUCHED    .quad 0
+:__GXT_EOF        .quad 0
+:__GXT_DEADLINE   .quad 0
+:__GXT_T0         .quad 0
+:__GX_LINE        .zero 256
+:__GX_INBUF       .zero 128

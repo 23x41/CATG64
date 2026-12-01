@@ -1,0 +1,90 @@
+# =====================================================================
+# gatcrt.aa  --  runtime for programs converted from GATC (`CATG64.py port`)
+#
+# Included at the end of every converted program (disk or built-in
+# program mode).  GATC memory: cell n is the 8 bytes at GATC_CELLS + 8n.
+# Cells 0..4095 are plain memory; addresses above that are the GATC VM's
+# control cells and file space, which the kernel's bridges implement
+# (__GATC_FETCH / __GATC_STORE in lib/gatc.aa).
+# =====================================================================
+
+:GFETCH                        # (addr -- value)  GATC FETCH
+  D K 4096 ULT N GF_X *
+  K 3 < GATC_CELLS A F R
+:GF_X
+  __GATC_FETCH C R
+
+:GSTORE                        # (value addr --)  GATC STORE
+  D K 4096 ULT N GT_X *
+  K 3 < GATC_CELLS A T R
+:GT_X
+  __GATC_STORE C R
+
+:GPSTO                         # (addr --)  cell += 1 (cells only, like the VM)
+  D K 4096 ULT N GPS_X *
+  K 3 < GATC_CELLS A D F K 1 A Z T R
+:GPS_X
+  ! R
+
+:GMADD                         # (n addr --)  cell += n
+  D K 4096 ULT N GMA_X *
+  K 3 < GATC_CELLS A D F @ A Z T R
+:GMA_X
+  ! ! R
+
+:GDIV                          # (a b -- floor(a/b))  b = 0 -> 0, like Python //
+  D GDV_NZ *
+  ! ! K 0 R
+:GDV_NZ
+  U U V                        # ( a b q )  q truncated
+  @ @                          # ( q a b )
+  D { %                        # ( q r )  R: b
+  D N GDV_EX *
+  } X K 0 L S R                # signs of r and b differ: one less
+:GDV_EX
+  ! } ! R
+
+:GMOD                          # (a b -- a mod b)  sign of b, like Python %
+  D GMD_NZ *
+  ! ! K 0 R
+:GMD_NZ
+  D { %                        # ( r )  R: b
+  D N GMD_KEEP *
+  D } D { X K 0 L N GMD_KEEP *
+  } A R
+:GMD_KEEP
+  } ! R
+
+:GPUTC   __GATC_PUTC C R       # (c --)
+:GPUTN   __GATC_PUTN C R       # (n --)
+:GGETC   __GATC_GETC C R       # (-- c)
+:GIN     __GATC_IN C R         # (-- n)
+:GPUTS                         # (addr --)  a string of PUTCs
+  D FETCH8 D N GPS_END *
+  GPUTC C K 1 A GPUTS B
+:GPS_END
+  ! ! R
+
+:GRET                          # GATC RET: with nothing on the GATC return stack the
+  K 16 GETREG K 8 A GRSP0 F E GRT_CONT *   # VM ignores it and carries on
+  } ! R
+:GRT_CONT
+  R
+
+.align 8
+:GRSP0 .quad 0
+
+:GXLATE                        # (GATC instruction number -- native address)
+  G__SEGS                      # ( i seg )  segments: start end table, ..., -1
+:GXL_L
+  D F K -1 E GXL_BAD *
+  U U F L GXL_NEXT *           # i < start
+  U U K 8 A F L N GXL_NEXT *   # i >= end
+  D K 16 A F Z F               # ( i table start )
+  @ Z S K 3 < A F R
+:GXL_NEXT
+  K 24 A GXL_L B
+:GXL_BAD
+  ! ! GBADJUMP R
+:GBADJUMP                      # a jump the GATC program computed, to nowhere we know
+  &"\n[GATC: jump to an address outside the program's jump tables]\n" GPUTS C H

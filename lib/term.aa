@@ -1,0 +1,1071 @@
+# =====================================================================
+# term.aa  --  CATG64 terminal: screen, keyboard and mouse
+#
+# __TERM_INIT (--) takes over the console:
+#   * screen: the VBE framebuffer the boot loader set up (`.video W H`),
+#     8x16 font (lib/font.bin), or VGA text mode 80x25 when there is none
+#   * an xterm-style escape parser: cursor moves, erase, SGR with the
+#     16 / 256 / 24-bit colours, alternate screen (?1049), autowrap (?7),
+#     cursor on/off (?25), mouse reporting (?1000 ?1002 ?1003 ?1006);
+#     UTF-8 text
+#   * IRQ1 keyboard: scancode set 1 with shift, ctrl, caps lock, the
+#     arrows / Home / End / PgUp / PgDn / Delete
+#   * IRQ12 PS/2 mouse (wheel if the mouse has one)
+#   * COM1 input, decoded the same way (escape sequences, SGR mouse)
+#
+# Keys are numbers: characters, Enter 10, Tab 9, Backspace 8, Esc 27,
+# Ctrl+letter 1..26, 1001 up 1002 down 1003 right 1004 left 1005 Home
+# 1006 End 1007 PgUp 1008 PgDn 1009 Delete; mouse 2000 press/drag,
+# 2001 release, 2002 wheel up, 2003 wheel down (column, row, button:
+# 0 left 1 middle 2 right, +32 while dragging).
+#
+#   __TERM_EVENT (-- event | -1)   code | col<<16 | row<<32 | button<<48
+#   __TERM_GETCH (-- c | -1)       __KBHOOK: characters only
+#   __TERM_PUTC (byte --)          __OUTHOOK
+#   __TERM_SYNC (--)               draw the cursor and mouse pointer
+#   __TERM_COLS __TERM_ROWS        size in characters
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# init
+# ---------------------------------------------------------------------
+:__TERM_INIT
+  __T_ON F __TI_DONE *
+  VIDEO_INFO K 16 A F D __T_FB T __TI_TEXT J
+  VIDEO_INFO FETCH32 __T_W T
+  VIDEO_INFO K 4 A FETCH32 __T_H T
+  VIDEO_INFO K 8 A FETCH32 __T_PITCH T
+  __T_W F K 3 > K 160 __MIN C __T_COLS T
+  __T_H F K 4 > K 64 __MIN C __T_ROWS T
+  __TI_COMMON B
+:__TI_TEXT
+  K 80 __T_COLS T  K 25 __T_ROWS T
+  K 640 __T_W T  K 400 __T_H T
+  K 0x3DA INB !                                # attribute controller: no blinking,
+  K 0x30 K 0x3C0 OUTB                          # so 16 background colours
+  K 0x3C1 INB K 0xF7 P K 0x3C0 OUTB
+  K 0x20 K 0x3C0 OUTB
+:__TI_COMMON
+  __T_PALETTE C
+  TERM_MAIN __T_BUF T
+  K 7 __T_FG T  K 0 __T_BG T  K 1 __T_WRAP T  K 1 __T_CURON T
+  K -1 __T_DX T  K -1 __T_MDX T
+  __T_W F K 1 > __T_MX T  __T_H F K 1 > __T_MY T
+  __T_CLEARALL C
+  K 0 __T_EVH T  K 0 __T_EVT T
+  __TERM_PUTC __OUTHOOK T
+  __TERM_GETCH __KBHOOK T
+  __T_KBD_ISR K 33 __SETVEC C
+  __T_MOUSE_ISR K 44 __SETVEC C
+  K 0x60 INB !
+  __T_MOUSE_INIT C
+  K 1 __IRQON C
+  __T_MOUSE F N __TI_NOMOUSE *
+  K 12 __IRQON C
+:__TI_NOMOUSE
+  K 1 __T_ON T
+  __TERM_SYNC C
+:__TI_DONE
+  R
+
+:__TERM_COLS __T_COLS F R
+:__TERM_ROWS __T_ROWS F R
+
+:__T_PALETTE                   # xterm 256 colours -> __T_PAL (0x00RRGGBB), __T_PAL16 (VGA)
+  __T_BASE16 __T_PAL K 64 MOVE
+  K 16
+:__TP_CUBE                     # 16..231: 6x6x6
+  D K 232 L __TP_GRAY J
+  D K 16 S
+  D K 36 V __T_LEVEL C K 16 <
+  U K 6 V K 6 % __T_LEVEL C K 8 < O
+  Z K 6 % __T_LEVEL C O
+  U K 2 < __T_PAL A STORE32
+  K 1 A __TP_CUBE B
+:__TP_GRAY                     # 232..255: grey ramp
+  D K 256 L __TP_NEAR J
+  D K 232 S K 10 M K 8 A
+  D K 16 < U K 8 < O O
+  U K 2 < __T_PAL A STORE32
+  K 1 A __TP_GRAY B
+:__TP_NEAR                     # text mode: nearest of the 16 VGA colours
+  ! K 0
+:__TP_N_L
+  D K 256 L __TP_END J
+  D K 2 < __T_PAL A FETCH32 __T_NEAREST16 C
+  U __T_PAL16 A STORE8
+  K 1 A __TP_N_L B
+:__TP_END
+  ! R
+:__T_LEVEL                     # (0..5 -- 0 95 135 175 215 255)
+  D __TL_Z J
+  K 40 M K 55 A
+:__TL_Z
+  R
+
+:__T_NEAREST16                 # (rgb -- vga colour 0..15)
+  __TN_RGB T  K 0x7FFFFFFF __TN_BEST T  K 0 __TN_IX T
+  K 0
+:__TN_L
+  D K 16 L __TN_END J
+  D K 2 < __T_VGARGB A FETCH32 __TN_RGB F __T_DIST C   # ( i d )
+  D __TN_BEST F L __TN_BETTER *
+  ! K 1 A __TN_L B
+:__TN_BETTER
+  __TN_BEST T D __TN_IX T K 1 A __TN_L B
+:__TN_END
+  ! __TN_IX F R
+
+:__T_DIST                      # (rgb rgb -- squared distance)
+  __TD_B T __TD_A T K 0
+  K 0  __T_DCH C  K 8 __T_DCH C  K 16 __T_DCH C
+  R
+:__T_DCH                       # ( sum shift -- sum' )
+  D __TD_A F Z > K 255 P
+  Z __TD_B F Z > K 255 P
+  S D M A R
+
+:__T_NEARRGB                   # (rgb -- palette index 0..255)
+  __TN_RGB T  K 0x7FFFFFFF __TN_BEST T  K 0 __TN_IX T
+  K 0
+:__TNR_L
+  D K 256 L __TNR_END J
+  D K 2 < __T_PAL A FETCH32 __TN_RGB F __T_DIST C
+  D __TN_BEST F L __TNR_BETTER *
+  ! K 1 A __TNR_L B
+:__TNR_BETTER
+  __TN_BEST T D __TN_IX T K 1 A __TNR_L B
+:__TNR_END
+  ! __TN_IX F R
+
+# ---------------------------------------------------------------------
+# cells: 8 bytes, code point | fg << 32 | bg << 40
+# ---------------------------------------------------------------------
+:__T_CELL                      # (x y -- addr)
+  __T_COLS F M A K 3 < __T_BUF F A R
+
+:__T_BLANK                     # (-- cell)  a space in the current background
+  __T_BG F K 40 <  K 7 K 32 < O  K 32 O R
+
+:__T_DRAW                      # (x y --)  put one cell on the screen
+  U U __T_CELL C F __TDR_CELL T
+  __TDR_Y T __TDR_X T
+  __TDR_CELL F K 32 > K 0xFF P __TDR_FG T
+  __TDR_CELL F K 40 > K 0xFF P __TDR_BG T
+  __T_CURON F N __TDR_NOCUR *                  # the text cursor and the mouse
+  __T_FB F N __TDR_NOCUR *                     # pointer show as reversed colours
+  __TDR_X F __T_DX F E  __TDR_Y F __T_DY F E P N __TDR_NOCUR *
+  __T_CURSWAP C
+:__TDR_NOCUR
+  K 0 __TDR_MINV T
+  __T_MSHOWN F N __TDR_NOM *
+  __TDR_X F __T_MDX F E  __TDR_Y F __T_MDY F E P __TDR_MINV T
+:__TDR_NOM
+  __TDR_CELL F K 0xFFFFFFFF P __TDR_CP T
+  __T_FB F __T_DRAWFB *
+  # text mode: character byte + attribute
+  __TDR_CP F D K 0x2600 ULT N __TDT_Q *
+  __T_FONT K 12 A K 0x4C00 A A FETCH8
+  D __TDT_GO *
+  ! __TDR_CP F N __TDT_SP *       # code point 0 = blank, others we can't show = ?
+  K 63 __TDT_GO B
+:__TDT_SP
+  K 32 __TDT_GO B
+:__TDT_Q
+  ! K 63
+:__TDT_GO
+  __TDR_FG F __T_PAL16 A FETCH8  __TDR_BG F __T_PAL16 A FETCH8 K 4 < O K 8 < O
+  __TDR_Y F K 80 M __TDR_X F A K 1 < K 0xB8000 A STORE16 R
+
+:__T_CURSWAP                   # swap the colours being drawn
+  __TDR_FG F __TDR_BG F __TDR_FG T __TDR_BG T R
+
+:__T_DRAWFB                    # framebuffer: 8x16 glyph
+  __TDR_CP F D K 0x2600 ULT N __TDF_Q *
+  K 1 < __T_FONT K 12 A A FETCH16
+  D K 0xFFFF E N __TDF_G *
+  ! K 0
+:__TDF_Q
+  ! K 63 K 1 < __T_FONT K 12 A A FETCH16
+:__TDF_G
+  K 4 < __T_FONT K 29196 A A __TDR_GL T        # glyph bitmap
+  __TDR_FG F K 2 < __T_PAL A FETCH32 __TDR_FGC T
+  __TDR_BG F K 2 < __T_PAL A FETCH32 __TDR_BGC T
+  __TDR_MINV F N __TDF_NOMINV *                # mouse pointer: inverted RGB, visible on any colour
+  __TDR_FGC F K 0xFFFFFF X __TDR_FGC T  __TDR_BGC F K 0xFFFFFF X __TDR_BGC T
+:__TDF_NOMINV
+  __TDR_BGC F __TDR_FGC F X __TDR_XC T
+  __TDR_Y F K 4 < __T_PITCH F M __TDR_X F K 5 < A __T_FB F A __TDR_P T
+  K 0
+:__TDF_ROW                     # ( row )
+  D K 16 L __TDF_END J
+  D __TDR_GL F A FETCH8 __TDR_BITS T
+  K 7 __T_PX C  K 6 __T_PX C  K 5 __T_PX C  K 4 __T_PX C
+  K 3 __T_PX C  K 2 __T_PX C  K 1 __T_PX C  K 0 __T_PX C
+  __TDR_P F __T_PITCH F A __TDR_P T
+  K 1 A __TDF_ROW B
+:__TDF_END
+  ! R
+:__T_PX                        # (bit --)  pixel 7-bit of this glyph row
+  D __TDR_BITS F Z > K 1 P ~ __TDR_XC F P __TDR_BGC F X
+  Z K 7 Z S K 2 < __TDR_P F A STORE32 R
+
+:__T_REDRAW                    # (--) every cell
+  K 0
+:__TRD_Y
+  D __T_ROWS F L __TRD_END J
+  K 0
+:__TRD_X
+  D __T_COLS F L __TRD_NX J
+  U U Z __T_DRAW C
+  K 1 A __TRD_X B
+:__TRD_NX
+  ! K 1 A __TRD_Y B
+:__TRD_END
+  ! R
+
+:__T_FILLROWS                  # (y0 y1 --)  rows y0..y1-1 = blank cells (buffer + screen)
+  __TFR_Y1 T __TFR_Y0 T
+  K 0 __TFR_Y0 F __T_CELL C  __TFR_Y1 F __TFR_Y0 F S __T_COLS F M  __T_BLANK C __T_FILLCELLS C
+  __T_FB F __TFR_FB *
+  __TFR_Y0 F
+:__TFR_TXT                     # text mode: draw them
+  D __TFR_Y1 F L __TFR_TE J
+  K 0
+:__TFR_TX
+  D __T_COLS F L __TFR_TNX J
+  U U Z __T_DRAW C K 1 A __TFR_TX B
+:__TFR_TNX
+  ! K 1 A __TFR_TXT B
+:__TFR_TE
+  ! R
+:__TFR_FB                      # framebuffer: one pixel line, then copies of it
+  __TFR_Y1 F __TFR_Y0 F S N __TFR_DONE *
+  __T_BG F K 2 < __T_PAL A FETCH32 __TFR_C T
+  __TFR_Y0 F K 4 < __T_PITCH F M __T_FB F A __TFR_P T
+  K 0
+:__TFR_PL
+  D __T_COLS F K 3 < L __TFR_PLE J
+  __TFR_C F U K 2 < __TFR_P F A STORE32
+  K 1 A __TFR_PL B
+:__TFR_PLE
+  !
+  K 1
+:__TFR_CP
+  D __TFR_Y1 F __TFR_Y0 F S K 4 < L __TFR_DONE0 J
+  __TFR_P F  U __T_PITCH F M __TFR_P F A  __T_COLS F K 5 < MOVE
+  K 1 A __TFR_CP B
+:__TFR_DONE0
+  !
+:__TFR_DONE
+  R
+
+:__T_FILLCELLS                 # (addr n cell --)
+  __TFC_V T
+:__TFC_L
+  D N __TFC_E *
+  Z __TFC_V F U T K 8 A Z K 1 S __TFC_L B
+:__TFC_E
+  ! ! R
+
+:__T_CLEARALL                  # whole screen blank, cursor home
+  K 0 __T_ROWS F __T_FILLROWS C
+  K 0 __T_CX T K 0 __T_CY T K 0 __T_PEND T R
+
+:__T_SCROLL                    # up one line
+  __T_HIDE C
+  K 0 K 1 __T_CELL C  K 0 K 0 __T_CELL C  __T_ROWS F K 1 S __T_COLS F M K 3 < MOVE
+  __T_FB F N __TSC_TXT *
+  __T_FB F __T_PITCH F K 4 < A  __T_FB F  __T_ROWS F K 1 S K 4 < __T_PITCH F M MOVE
+  __T_ROWS F K 1 S __T_ROWS F __T_FILLROWS C R
+:__TSC_TXT
+  K 0xB80A0 K 0xB8000 __T_ROWS F K 1 S K 160 M MOVE
+  __T_ROWS F K 1 S __T_ROWS F __T_FILLROWS C R
+
+# ---------------------------------------------------------------------
+# cursor and mouse pointer
+# ---------------------------------------------------------------------
+:__T_HIDE                      # take both off the screen (before moving pixels)
+  __T_DX F K 0 L __TH_M *
+  __T_DX F __T_DY F K -1 __T_DX T __T_DRAW C
+:__TH_M
+  __T_MSHOWN F N __TH_E *
+  K 0 __T_MSHOWN T __T_MDX F __T_MDY F __T_DRAW C
+:__TH_E
+  R
+
+:__TERM_SYNC                   # put the cursor and pointer where they belong
+  __T_ON F N __TSY_E *
+  __T_FB F N __TSY_TEXT *
+  __T_CURON F N __TSY_NOCUR *
+  __T_DX F __T_CX F E  __T_DY F __T_CY F E  P __TSY_M *
+  __T_DX F K 0 L __TSY_NEW *
+  __T_DX F __T_DY F K -1 __T_DX T __T_DRAW C
+:__TSY_NEW
+  __T_CX F __T_DX T  __T_CY F __T_DY T
+  __T_CX F __T_CY F __T_DRAW C
+  __TSY_M B
+:__TSY_NOCUR
+  __T_DX F K 0 L __TSY_M *
+  __T_DX F __T_DY F K -1 __T_DX T __T_DRAW C
+:__TSY_M                       # mouse pointer (framebuffer only)
+  __T_MSEEN F N __TSY_E *
+  __T_MX F K 3 > __T_MY F K 4 >                 # ( col row )
+  __T_MSHOWN F N __TSY_MNEW *
+  U __T_MDX F E U __T_MDY F E P __TSY_MSAME *
+  K 0 __T_MSHOWN T __T_MDX F __T_MDY F __T_DRAW C
+:__TSY_MNEW
+  __T_MDY T __T_MDX T K 1 __T_MSHOWN T
+  __T_MDX F __T_MDY F __T_DRAW C R
+:__TSY_MSAME
+  ! ! R
+:__TSY_TEXT                    # VGA hardware cursor
+  __T_CURON F __TSY_TON *
+  K 0x0A K 0x3D4 OUTB K 0x20 K 0x3D5 OUTB R
+:__TSY_TON
+  K 0x0A K 0x3D4 OUTB K 0x0E K 0x3D5 OUTB
+  __T_CY F K 80 M __T_CX F A
+  K 0x0F K 0x3D4 OUTB D K 0xFF P K 0x3D5 OUTB
+  K 0x0E K 0x3D4 OUTB K 8 > K 0xFF P K 0x3D5 OUTB
+:__TSY_E
+  R
+
+# ---------------------------------------------------------------------
+# output: UTF-8 + escape sequences
+# ---------------------------------------------------------------------
+:__TERM_PUTC                   # (byte --)
+  K 0xFF P
+  __T_ST F D __TP_S0 J
+  D K 1 E __TP_ESC *
+  ! __T_CSIBYTE B
+:__TP_S0
+  !
+  __T_UL F __TP_UCONT *                        # inside a UTF-8 sequence
+  D K 0x80 L __T_CHAR *
+  D K 0xC0 L __TP_BAD *
+  D K 0xE0 L __TP_U2 *
+  D K 0xF0 L __TP_U3 *
+  K 7 P K 3 __T_UL T __T_UCP T R
+:__TP_U2
+  K 31 P K 1 __T_UL T __T_UCP T R
+:__TP_U3
+  K 15 P K 2 __T_UL T __T_UCP T R
+:__TP_BAD
+  ! K 0xFFFD __T_PUTCP B
+:__TP_UCONT
+  D K 0xC0 P K 0x80 E __TP_UOK *
+  K 0 __T_UL T  K 0xFFFD __T_PUTCP C __TERM_PUTC B   # broken sequence
+:__TP_UOK
+  K 63 P __T_UCP F K 6 < O __T_UCP T
+  __T_UL F K 1 S D __T_UL T __TP_UDONE J R
+:__TP_UDONE
+  __T_UCP F __T_PUTCP B
+:__TP_ESC                      # ( byte 1 )
+  !
+  K 0 __T_ST T
+  D K 91 E __TP_CSI *
+  D K 99 E __TP_RIS *
+  D K 55 E __TP_SAVE *
+  D K 56 E __TP_REST *
+  ! R
+:__TP_CSI
+  ! K 2 __T_ST T  K 0 __T_NP T  K 0 __T_PRIV T  K 0 __T_PARS T  K 0 __T_DIG T R
+:__TP_RIS
+  ! __T_RESET C R
+:__TP_SAVE
+  ! __T_SAVECUR C R
+:__TP_REST
+  ! __T_RESTCUR C R
+
+:__T_CHAR                      # (byte --)  ASCII or a control character
+  D K 32 L N __T_PUTCP *
+  D K 27 E __TC_ESC *
+  D K 10 E __TC_LF *
+  D K 13 E __TC_CR *
+  D K 8 E __TC_BS *
+  D K 9 E __TC_TAB *
+  ! R
+:__TC_ESC   ! K 1 __T_ST T R
+:__TC_LF    ! K 0 __T_CX T K 0 __T_PEND T __T_LF B     # newline, like a tty with onlcr
+:__TC_CR    ! K 0 __T_CX T K 0 __T_PEND T R
+:__TC_BS    ! K 0 __T_PEND T __T_CX F N __TC_R * __T_CX F K 1 S __T_CX T
+:__TC_R     R
+:__TC_TAB
+  ! __T_CX F K 8 A K 7 \ P __T_COLS F K 1 S __MIN C __T_CX T R
+
+:__T_LF                        # cursor down, scrolling at the bottom
+  __T_CY F K 1 A D __T_ROWS F L __TLF_OK *
+  ! __T_SCROLL C R
+:__TLF_OK
+  __T_CY T R
+
+:__T_PUTCP                     # (code point --)  print it at the cursor
+  __T_PEND F N __TPC_GO *
+  K 0 __T_PEND T K 0 __T_CX T __T_LF C
+:__TPC_GO
+  __T_FG F __T_BOLD F N __TPC_NB *
+  D K 8 L N __TPC_NB *
+  K 8 A
+:__TPC_NB                      # ( cp fg )
+  __T_BG F
+  __T_REV F N __TPC_NR *
+  Z
+:__TPC_NR                      # ( cp fg bg )
+  K 40 < Z K 32 < O O
+  __T_CX F __T_CY F __T_CELL C T
+  __T_CX F __T_CY F __T_DRAW C
+  __T_CX F K 1 A D __T_COLS F L __TPC_OK *
+  ! __T_WRAP F N __TPC_R *
+  K 1 __T_PEND T R
+:__TPC_OK
+  __T_CX T
+:__TPC_R
+  R
+
+:__T_CSIBYTE                   # (byte --)  inside ESC [ ...
+  D K 48 S K 10 ULT N __TCB_ND *
+  K 48 S __T_PCUR C D F K 10 M @ A Z T  K 1 __T_DIG T R
+:__TCB_ND
+  D K 59 E N __TCB_NS *
+  ! __T_PNEXT C R
+:__TCB_NS
+  D K 63 E N __TCB_NQ *
+  ! K 1 __T_PRIV T R
+:__TCB_NQ
+  D K 64 L __TCB_IGN *                         # other intermediate bytes: ignore
+  K 0 __T_ST T
+  __T_DIG F N __TCB_FIN *
+  __T_PNEXT C
+:__TCB_FIN
+  __T_PRIV F __T_PRIVATE *
+  D K 72 E U K 102 E O __CSI_CUP *             # H f
+  D K 109 E __CSI_SGR *                        # m
+  D K 74 E __CSI_ED *                          # J
+  D K 75 E __CSI_EL *                          # K
+  D K 65 E __CSI_UP *                          # A
+  D K 66 E __CSI_DOWN *                        # B
+  D K 67 E __CSI_RIGHT *                       # C
+  D K 68 E __CSI_LEFT *                        # D
+  D K 71 E __CSI_COL *                         # G
+  D K 100 E __CSI_ROW *                        # d
+  D K 115 E __CSI_S *                          # s
+  D K 117 E __CSI_U *                          # u
+:__TCB_IGN
+  ! R
+:__T_PCUR                      # (-- addr of the current parameter)
+  __T_NP F K 15 __MIN C K 3 < __T_PARS A R
+:__T_PNEXT                     # finish a parameter
+  K 0 __T_DIG T
+  __T_NP F K 1 A D __T_NP T K 15 __MIN C K 3 < __T_PARS A K 0 Z T R
+:__T_P                         # (i default -- parameter i, or default if 0/missing)
+  Z D __T_NP F L N __TPP_DEF *
+  K 3 < __T_PARS A F D __TPP_DEF0 J
+  Z ! R
+:__TPP_DEF0
+  ! R
+:__TPP_DEF
+  ! R
+
+:__CSI_CUP
+  ! K 0 K 1 __T_P C K 1 S __T_ROWS F K 1 S __MIN C __T_CY T
+  K 1 K 1 __T_P C K 1 S __T_COLS F K 1 S __MIN C __T_CX T
+  K 0 __T_PEND T R
+:__CSI_UP
+  ! __T_CY F K 0 K 1 __T_P C S K 0 __MAX C __T_CY T K 0 __T_PEND T R
+:__CSI_DOWN
+  ! __T_CY F K 0 K 1 __T_P C A __T_ROWS F K 1 S __MIN C __T_CY T K 0 __T_PEND T R
+:__CSI_RIGHT
+  ! __T_CX F K 0 K 1 __T_P C A __T_COLS F K 1 S __MIN C __T_CX T K 0 __T_PEND T R
+:__CSI_LEFT
+  ! __T_CX F K 0 K 1 __T_P C S K 0 __MAX C __T_CX T K 0 __T_PEND T R
+:__CSI_COL
+  ! K 0 K 1 __T_P C K 1 S K 0 __MAX C __T_COLS F K 1 S __MIN C __T_CX T K 0 __T_PEND T R
+:__CSI_ROW
+  ! K 0 K 1 __T_P C K 1 S K 0 __MAX C __T_ROWS F K 1 S __MIN C __T_CY T K 0 __T_PEND T R
+:__CSI_S
+  ! __T_SAVECUR B
+:__CSI_U
+  ! __T_RESTCUR B
+
+:__CSI_ED                      # erase in display
+  ! __T_HIDE C
+  K 0 K 0 __T_P C
+  D K 2 L __TED_PART *
+  ! __T_CLEARKEEP B
+:__TED_PART
+  D __TED_1 *
+  !                            # 0: cursor to the end
+  __T_CX F __T_COLS F __T_ELPART C
+  __T_CY F K 1 A __T_ROWS F __T_FILLROWS C R
+:__TED_1                       # 1: start to the cursor
+  !
+  K 0 __T_CY F __T_FILLROWS C
+  K 0 __T_CX F K 1 A __T_ELPART B
+:__T_CLEARKEEP                 # whole screen, the cursor stays
+  K 0 __T_ROWS F __T_FILLROWS C R
+
+:__CSI_EL                      # erase in line
+  ! __T_HIDE C
+  K 0 K 0 __T_P C
+  D N __TEL_0 *
+  D K 1 E __TEL_1 *
+  ! K 0 __T_COLS F __T_ELPART B
+:__TEL_0
+  ! __T_CX F __T_COLS F __T_ELPART B
+:__TEL_1
+  ! K 0 __T_CX F K 1 A __T_COLS F __MIN C __T_ELPART B
+:__T_ELPART                    # (x0 x1 --)  blank cells x0..x1-1 of the cursor's row
+  __TEP_X1 T __TEP_X T
+:__TEP_L
+  __TEP_X F __TEP_X1 F L __TEP_GO *
+  R
+:__TEP_GO
+  __T_BLANK C __TEP_X F __T_CY F __T_CELL C T
+  __TEP_X F __T_CY F __T_DRAW C
+  __TEP_X F K 1 A __TEP_X T __TEP_L B
+
+:__T_SAVECUR   __T_CX F __T_SX T __T_CY F __T_SY T R
+:__T_RESTCUR   __T_SX F __T_CX T __T_SY F __T_CY T K 0 __T_PEND T R
+
+:__T_RESET                     # ESC c
+  K 7 __T_FG T K 0 __T_BG T K 0 __T_BOLD T K 0 __T_REV T
+  K 1 __T_WRAP T K 1 __T_CURON T K 0 __T_MTRACK T
+  __T_HIDE C __T_CLEARALL C R
+
+:__CSI_SGR                     # colours and attributes
+  !
+  __T_NP F __TSG_HAVE *
+  K 1 __T_NP T K 0 __T_PARS T          # ESC[m = ESC[0m
+:__TSG_HAVE
+  K 0
+:__TSG_L                       # ( i )
+  D __T_NP F L __TSG_GO *
+  ! R
+:__TSG_GO
+  D K 3 < __T_PARS A F         # ( i p )
+  D N __TSG_0 *
+  D K 1 E __TSG_1 *
+  D K 22 E __TSG_22 *
+  D K 7 E __TSG_7 *
+  D K 27 E __TSG_27 *
+  D K 39 E __TSG_39 *
+  D K 49 E __TSG_49 *
+  D K 38 E __TSG_EXT *
+  D K 48 E __TSG_EXT *
+  D K 30 S K 8 ULT __TSG_FG *
+  D K 40 S K 8 ULT __TSG_BG *
+  D K 90 S K 8 ULT __TSG_FGB *
+  D K 100 S K 8 ULT __TSG_BGB *
+:__TSG_NEXT
+  ! K 1 A __TSG_L B
+:__TSG_0   K 7 __T_FG T K 0 __T_BG T K 0 __T_BOLD T K 0 __T_REV T __TSG_NEXT B
+:__TSG_1   K 1 __T_BOLD T __TSG_NEXT B
+:__TSG_22  K 0 __T_BOLD T __TSG_NEXT B
+:__TSG_7   K 1 __T_REV T __TSG_NEXT B
+:__TSG_27  K 0 __T_REV T __TSG_NEXT B
+:__TSG_39  K 7 __T_FG T __TSG_NEXT B
+:__TSG_49  K 0 __T_BG T __TSG_NEXT B
+:__TSG_FG  D K 30 S __T_FG T __TSG_NEXT B
+:__TSG_BG  D K 40 S __T_BG T __TSG_NEXT B
+:__TSG_FGB D K 82 S __T_FG T __TSG_NEXT B
+:__TSG_BGB D K 92 S __T_BG T __TSG_NEXT B
+:__TSG_EXT                     # ( i p )  38;5;n  38;2;r;g;b  (48 = background)
+  __TSG_WHICH T
+  D K 1 A K 3 < __T_PARS A F   # ( i mode )
+  D K 5 E __TSG_X5 *
+  K 2 E __TSG_X2 *
+  K 1 A __TSG_L B
+:__TSG_X5
+  ! D K 2 A K 3 < __T_PARS A F K 0xFF P __TSG_SET C
+  K 3 A __TSG_L B
+:__TSG_X2
+  D K 2 A K 3 < __T_PARS A F K 0xFF P K 16 <
+  U K 3 A K 3 < __T_PARS A F K 0xFF P K 8 < O
+  U K 4 A K 3 < __T_PARS A F K 0xFF P O
+  __T_NEARRGB C __TSG_SET C
+  K 5 A __TSG_L B
+:__TSG_SET                     # (colour --)
+  __TSG_WHICH F K 38 E __TSG_SFG *
+  __T_BG T R
+:__TSG_SFG
+  __T_FG T R
+
+:__T_PRIVATE                   # ( final )  ESC [ ? n h / l
+  D K 104 E __TPR_SET *
+  D K 108 E __TPR_SET *
+  ! R
+:__TPR_SET
+  K 104 E __TPR_V T            # 1 = h
+  K 0
+:__TPR_L
+  D __T_NP F L __TPR_GO *
+  ! R
+:__TPR_GO
+  D K 3 < __T_PARS A F
+  D K 25 E __TPR_25 *
+  D K 7 E __TPR_7 *
+  D K 1049 E __TPR_ALT *
+  D K 1047 E __TPR_ALT *
+  D K 47 E __TPR_ALT *
+  D K 1000 E __TPR_MOUSE *
+  D K 1002 E __TPR_MOUSE *
+  D K 1003 E __TPR_MOUSE *
+:__TPR_NEXT
+  ! K 1 A __TPR_L B
+:__TPR_25    __TPR_V F __T_CURON T __TPR_NEXT B
+:__TPR_7     __TPR_V F __T_WRAP T __TPR_NEXT B
+:__TPR_MOUSE __TPR_V F __T_MTRACK T __TPR_NEXT B
+:__TPR_ALT
+  __TPR_V F __T_ALT F E __TPR_NEXT *          # already there
+  __TPR_V F __T_ALT T
+  __T_HIDE C
+  __TPR_V F N __TPR_MAIN *
+  __T_SAVECUR C  TERM_ALT __T_BUF T  __T_CLEARALL C __TPR_NEXT B
+:__TPR_MAIN
+  TERM_MAIN __T_BUF T  __T_RESTCUR C  __T_REDRAW C __TPR_NEXT B
+
+# ---------------------------------------------------------------------
+# input: events
+# ---------------------------------------------------------------------
+:__T_PUSH                      # (event --)  into the ring (interrupts are off in handlers)
+  __T_EVH F K 1 A K 255 P D __T_EVT F E __TPU_FULL *
+  Z __T_EVH F K 3 < TERM_EVQ A T  __T_EVH T R
+:__TPU_FULL
+  ! ! R
+
+:__T_PUSHI                     # (event --)  from normal code: with interrupts off
+  K 18 GETREG Z CLI __T_PUSH C K 18 SETREG R
+
+:__TERM_EVENT                  # (-- event | -1)
+  __T_EVH F __T_EVT F E N __TE_HAVE *
+  __T_SERIAL C D K -1 E __TE_NONE *
+  R
+:__TE_NONE
+  R
+:__TE_HAVE
+  __T_EVT F K 3 < TERM_EVQ A F
+  __T_EVT F K 1 A K 255 P __T_EVT T R
+
+:__TERM_GETCH                  # (-- c | -1)  for READLINE: characters only
+  __TERM_SYNC C
+:__TG_L
+  __TERM_EVENT C
+  D K -1 E __TG_R *
+  K 0xFFFF P D K 256 L __TG_R *
+  ! __TG_L B
+:__TG_R
+  R
+
+# ---------------------------------------------------------------------
+# keyboard (IRQ1)
+# ---------------------------------------------------------------------
+:__T_KBD_ISR                   # (frame vector --)
+  ! !
+  K 0x64 INB K 0x21 P K 1 E N __TKI_E *        # a keyboard byte (not the mouse's)
+  K 0x60 INB __T_SCAN C
+:__TKI_E
+  K 1 __EOI C R
+
+:__T_SCAN                      # (scancode --)
+  D K 0xE0 E __TS_E0 *
+  __T_E0 F __TS_EXT *
+  D K 0x80 P __TS_REL *
+  D K 0x2A E U K 0x36 E O __TS_SHIFT *
+  D K 0x1D E __TS_CTRL *
+  D K 0x3A E __TS_CAPS *
+  D K 0x47 S K 13 ULT __TS_PAD *               # keypad without num lock: the moving keys
+  D K 0x3A L N __TS_DROP *
+  __T_SHIFT F __TS_SH *
+  __KEYMAP A FETCH8 __TS_GOT B
+:__TS_SH
+  __KEYMAP_S A FETCH8
+:__TS_GOT                      # ( c )
+  D N __TS_DROP *
+  __T_CAPS F N __TS_NOCAPS *
+  D K 0x20 O K 97 S K 26 ULT N __TS_NOCAPS *   # a letter: flip its case
+  K 0x20 X
+:__TS_NOCAPS
+  __T_CTRL F N __T_PUSH *
+  D K 64 S K 64 ULT N __T_PUSH *
+  K 31 P __T_PUSH B
+:__TS_DROP
+  ! R
+:__TS_E0
+  ! K 1 __T_E0 T R
+:__TS_SHIFT  ! K 1 __T_SHIFT T R
+:__TS_CTRL   ! K 1 __T_CTRL T R
+:__TS_CAPS   ! __T_CAPS F N __T_CAPS T R
+:__TS_REL
+  K 0x7F P
+  D K 0x2A E U K 0x36 E O __TS_SHUP *
+  D K 0x1D E __TS_CTUP *
+  ! R
+:__TS_SHUP   ! K 0 __T_SHIFT T R
+:__TS_CTUP   ! K 0 __T_CTRL T R
+:__TS_EXT                      # byte after E0
+  K 0 __T_E0 T
+  D K 0x80 P __TS_EREL *
+  D K 0x1D E __TS_CTRL *
+  D K 0x1C E __TS_KENTER *
+  D K 0x35 E __TS_KSLASH *
+:__TS_PAD                      # 0x47..0x53: the table
+  D K 0x47 S D K 13 ULT N __TS_DROP2 *
+  K 1 < __T_PADTAB A FETCH16 Z ! D N __TS_DROP *
+  __T_PUSH B
+:__TS_DROP2
+  ! ! R
+:__TS_EREL
+  K 0x7F P K 0x1D E N __TS_E_R *
+  K 0 __T_CTRL T
+:__TS_E_R
+  R
+:__TS_KENTER ! K 10 __T_PUSH B
+:__TS_KSLASH ! K 47 __T_PUSH B
+
+# ---------------------------------------------------------------------
+# PS/2 mouse (IRQ12)
+# ---------------------------------------------------------------------
+:__T_KWAIT                     # (-- ok)  controller input buffer empty
+  K 0x20000
+:__TKW_L
+  D N __TKW_NO *
+  K 0x64 INB K 2 P N __TKW_OK *
+  K 1 S __TKW_L B
+:__TKW_OK
+  ! K 1 R
+:__TKW_NO
+  ! K 0 R
+:__T_KREAD                     # (-- byte | -1)  wait for the output buffer
+  K 0x20000
+:__TKR_L
+  D N __TKR_NO *
+  K 0x64 INB K 1 P __TKR_OK *
+  K 1 S __TKR_L B
+:__TKR_OK
+  ! K 0x60 INB R
+:__TKR_NO
+  ! K -1 R
+:__T_KCMD                      # (cmd --)  to the controller
+  __T_KWAIT C ! K 0x64 OUTB R
+:__T_KDATA                     # (byte --)  to port 0x60
+  __T_KWAIT C ! K 0x60 OUTB R
+:__T_MCMD                      # (byte -- ack?)  to the mouse
+  K 0xD4 __T_KCMD C __T_KDATA C
+  __T_KREAD C K 0xFA E R
+
+:__T_MOUSE_INIT                # interrupts are off
+  K 0 __T_MOUSE T
+  K 0xA8 __T_KCMD C                            # aux port on
+  K 0x20 __T_KCMD C __T_KREAD C                # controller config
+  D K 0 L __TMI_NO *
+  K 2 O K 0xDF P __TMI_CFG T
+  K 0x60 __T_KCMD C __TMI_CFG F __T_KDATA C    # aux interrupt, aux clock on
+  K 0xF6 __T_MCMD C N __TMI_NO0 *              # defaults
+  K 0xF3 __T_MCMD C ! K 200 __T_MCMD C !       # IntelliMouse: rates 200 100 80
+  K 0xF3 __T_MCMD C ! K 100 __T_MCMD C !
+  K 0xF3 __T_MCMD C ! K 80 __T_MCMD C !
+  K 0xF2 __T_MCMD C ! __T_KREAD C              # id 3 = has a wheel
+  K 3 E K 3 A __T_MPLEN T
+  K 0xF4 __T_MCMD C N __TMI_NO0 *              # report movement
+  K 1 __T_MOUSE T K 0 __T_MN T R
+:__TMI_NO
+  !
+:__TMI_NO0
+  R
+
+:__T_MOUSE_ISR                 # (frame vector --)
+  ! !
+  K 0x64 INB K 0x21 P K 0x21 E N __TMS_E *
+  K 0x60 INB __T_MBYTE C
+:__TMS_E
+  K 12 __EOI C R
+
+:__T_MBYTE                     # (byte --)
+  __T_MN F N N  U K 8 P O N __TMB_DROP *       # first byte has bit 3 set
+  __T_MN F __T_MPKT A STORE8
+  __T_MN F K 1 A D __T_MN T __T_MPLEN F L __TMB_R *
+  K 0 __T_MN T __T_MPACKET B
+:__TMB_DROP
+  !
+:__TMB_R
+  R
+
+:__T_MPACKET
+  __T_MPKT FETCH8 __TMP_B0 T
+  __TMP_B0 F K 0xC0 P __TMP_BTN *              # overflow: ignore the movement
+  __T_MPKT K 1 A FETCH8  __TMP_B0 F K 4 < K 0x100 P S          # dx
+  __T_MX F A K 0 __MAX C __T_W F K 1 S __MIN C __T_MX T
+  __T_MPKT K 2 A FETCH8  __TMP_B0 F K 3 < K 0x100 P S          # dy (up = +)
+  __T_MY F Z S K 0 __MAX C __T_H F K 1 S __MIN C __T_MY T
+  K 1 __T_MSEEN T
+:__TMP_BTN
+  __T_MX F K 3 > K 1 A __TMP_COL T
+  __T_MY F K 4 > K 1 A __TMP_ROW T
+  __TMP_B0 F K 7 P __TMP_NOW T
+  __T_MTRACK F N __TMP_END *
+  K 0 __T_MBTN C  K 1 __T_MBTN C  K 2 __T_MBTN C
+  __TMP_NOW F N __TMP_WHEEL *                  # dragging: a press event with +32
+  __TMP_COL F __T_MLCOL F E  __TMP_ROW F __T_MLROW F E  P __TMP_WHEEL *
+  __TMP_NOW F K 1 P __TMP_D0 *
+  __TMP_NOW F K 4 P __TMP_D1 *
+  K 2 __TMP_DRAG B
+:__TMP_D0 K 0 __TMP_DRAG B
+:__TMP_D1 K 1
+:__TMP_DRAG
+  K 32 O K 2000 __T_MEVENT C
+:__TMP_WHEEL
+  __T_MPLEN F K 4 E N __TMP_END *
+  __T_MPKT K 3 A FETCH8 K 15 P D N __TMP_WE *
+  K 8 L K 2002 A K 0 Z __T_MEVENT C            # 1..7 down (2003), 8..15 up (2002)
+  __TMP_END B
+:__TMP_WE
+  !
+:__TMP_END
+  __TMP_COL F __T_MLCOL T  __TMP_ROW F __T_MLROW T
+  __TMP_NOW F __T_MOLD T R
+
+:__T_MBTN                      # (n --)  button 0 left 1 middle 2 right changed?
+  D __T_MBIT A FETCH8          # ( n bit )
+  D __TMP_NOW F P N N Z __T_MOLD F P N N  # ( n now old )
+  U U E __TMB_SAME *
+  ! N N K 2001 Z S           # pressed -> 2000, released -> 2001
+  __T_MEVENT B
+:__TMB_SAME
+  ! ! ! R
+
+:__T_MEVENT                    # (button code --)
+  __TMP_COL F K 16 < O  __TMP_ROW F K 32 < O  Z K 48 < O __T_PUSH B
+
+# ---------------------------------------------------------------------
+# COM1 input, decoded like a terminal's (escape sequences, UTF-8)
+# ---------------------------------------------------------------------
+:__T_SERIAL                    # (-- event | -1)
+  __SERIAL F N __TSE_NONE *
+  __T_SBYTE0 C D K 0 L __TSE_R *
+  D K 27 E __TSE_ESC *
+  D K 13 E U K 10 E O __TSE_NL *
+  D K 127 E U K 8 E O __TSE_BS *
+  D K 0xC0 L __TSE_R *
+  D K 0xE0 L __TSE_U2 *
+  D K 0xF0 L __TSE_U3 *
+  K 7 P K 3 __T_UTF8 B
+:__TSE_U2  K 31 P K 1 __T_UTF8 B
+:__TSE_U3  K 15 P K 2 __T_UTF8 B
+:__TSE_NL  ! K 10 R
+:__TSE_BS  ! K 8 R
+:__TSE_NONE
+  K -1
+:__TSE_R
+  R
+:__TSE_ESC                     # ( 27 )
+  __T_SBYTE C D K 91 E U K 79 E O __TSE_SEQ *
+  D K 0 L __TSE_R0 *
+  __T_SBACK T R                # not a sequence: keep that byte for next time
+:__TSE_R0
+  ! R
+:__TSE_SEQ                     # ( 27 '[' )  collect up to the final byte
+  ! ! K 0 __TSE_N T
+:__TSE_SL
+  __T_SBYTE C D K 0 L __TSE_SEND0 *
+  __TSE_N F K 30 L N __TSE_SEND0 *
+  D __TSE_BUF __TSE_N F A STORE8  __TSE_N F K 1 A __TSE_N T
+  D K 0x40 L __TSE_MORE *
+  K 0x7F L N __TSE_SEND *
+  __TSE_BUF FETCH8 K 60 E N __TSE_SEND *      # "<": SGR mouse ends with M or m
+  __TSE_BUF __TSE_N F A K 1 S FETCH8 D K 77 E Z K 109 E O __TSE_SEND *
+  __TSE_SL B
+:__TSE_MORE
+  ! __TSE_SL B
+:__TSE_SEND0
+  !
+:__TSE_SEND
+  K 0 __TSE_BUF __TSE_N F A STORE8
+  __TSE_N F N __TSE_ESCKEY *
+  __TSE_BUF FETCH8 K 60 E __TSE_MOUSE *
+  __TSE_BUF __TSE_N F A K 1 S FETCH8           # final byte
+  D K 65 E __TSE_K1 *  D K 66 E __TSE_K2 *  D K 67 E __TSE_K3 *  D K 68 E __TSE_K4 *
+  D K 72 E __TSE_K5 *  D K 70 E __TSE_K6 *
+  K 126 E N __TSE_ZERO *
+  __TSE_BUF __ATOI C
+  D K 1 E U K 7 E O __TSE_K5X *
+  D K 4 E U K 8 E O __TSE_K6X *
+  D K 5 E __TSE_K7X *  D K 6 E __TSE_K8X *  D K 3 E __TSE_K9X *
+  ! K 0 R
+:__TSE_ESCKEY K 27 R
+:__TSE_ZERO K 0 R
+:__TSE_K1 ! K 1001 R
+:__TSE_K2 ! K 1002 R
+:__TSE_K3 ! K 1003 R
+:__TSE_K4 ! K 1004 R
+:__TSE_K5 ! K 1005 R
+:__TSE_K6 ! K 1006 R
+:__TSE_K5X ! K 1005 R
+:__TSE_K6X ! K 1006 R
+:__TSE_K7X ! K 1007 R
+:__TSE_K8X ! K 1008 R
+:__TSE_K9X ! K 1009 R
+:__TSE_MOUSE                   # ESC [ < b ; col ; row M|m
+  __TSE_BUF K 1 A __ATOI C __TSE_MB T
+  __TSE_BUF K 1 A __T_SKIPSEMI C D __ATOI C __TSE_COL T
+  __T_SKIPSEMI C __ATOI C __TSE_ROW T
+  __TSE_MB F K 64 P __TSE_MWHEEL *
+  __TSE_BUF __TSE_N F A K 1 S FETCH8 K 109 E K 2000 A    # m = release
+  __TSE_MB F K 3 P  __TSE_MB F K 32 P O  Z
+  __T_MEV2 B
+:__TSE_MWHEEL
+  K 2002 __TSE_MB F K 1 P A  K 0 Z
+:__T_MEV2                      # (button code -- event)
+  __TSE_COL F K 16 < O  __TSE_ROW F K 32 < O  Z K 48 < O R
+:__T_SKIPSEMI                  # (addr -- addr after the next ;)
+  D FETCH8 D N __TSS_E *
+  K 59 E __TSS_F *
+  K 1 A __T_SKIPSEMI B
+:__TSS_F
+  K 1 A R
+:__TSS_E
+  ! R
+
+:__T_UTF8                      # (bits more -- code point)  read the continuation bytes
+  __TU_N T
+:__TU_L
+  __TU_N F N __TU_E *
+  __T_SBYTE C D K 0 L __TU_BAD *
+  K 63 P Z K 6 < O
+  __TU_N F K 1 S __TU_N T __TU_L B
+:__TU_BAD
+  ! ! K 0xFFFD R
+:__TU_E
+  R
+
+:__T_SBYTE0                    # (-- byte | -1)  a serial byte if one is there
+  __T_SBACK F D K 0 L __TSB0_PORT *
+  K -1 __T_SBACK T R
+:__TSB0_PORT
+  ! K 0x3FD INB K 1 P N __TSB_NONE0 *
+  K 0x3F8 INB R
+:__TSB_NONE0
+  K -1 R
+
+:__T_SBYTE                     # (-- byte | -1)  next serial byte, waiting a little for it
+  __T_SBACK F D K 0 L __TSB_PORT *
+  K -1 __T_SBACK T R
+:__TSB_PORT
+  ! K 2000
+:__TSB_L
+  D N __TSB_NONE *
+  K 0x3FD INB K 1 P __TSB_GOT *
+  K 1 S __TSB_L B
+:__TSB_GOT
+  ! K 0x3F8 INB R
+:__TSB_NONE
+  ! K -1 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.const TERM_MAIN 0xE20000      # cells of the main screen (160 x 64 x 8 bytes at most)
+.const TERM_ALT  0xE40000      # ... and of the alternate screen
+.const TERM_EVQ  0xE60000      # 256 input events
+.align 8
+:__T_ON      .quad 0
+:__T_FB      .quad 0
+:__T_W       .quad 0
+:__T_H       .quad 0
+:__T_PITCH   .quad 0
+:__T_COLS    .quad 80
+:__T_ROWS    .quad 25
+:__T_BUF     .quad 0
+:__T_CX      .quad 0
+:__T_CY      .quad 0
+:__T_SX      .quad 0
+:__T_SY      .quad 0
+:__T_DX      .quad -1          # where the cursor is drawn (-1 = nowhere)
+:__T_DY      .quad 0
+:__T_FG      .quad 7
+:__T_BG      .quad 0
+:__T_BOLD    .quad 0
+:__T_REV     .quad 0
+:__T_WRAP    .quad 1
+:__T_PEND    .quad 0
+:__T_CURON   .quad 1
+:__T_ALT     .quad 0
+:__T_ST      .quad 0
+:__T_UL      .quad 0
+:__T_UCP     .quad 0
+:__T_NP      .quad 0
+:__T_PRIV    .quad 0
+:__T_DIG     .quad 0
+:__T_PARS    .zero 128
+:__TPR_V     .quad 0
+:__TSG_WHICH .quad 0
+:__TDR_CELL  .quad 0
+:__TDR_X     .quad 0
+:__TDR_Y     .quad 0
+:__TDR_FG    .quad 0
+:__TDR_BG    .quad 0
+:__TDR_CP    .quad 0
+:__TDR_GL    .quad 0
+:__TDR_FGC   .quad 0
+:__TDR_BGC   .quad 0
+:__TDR_XC    .quad 0
+:__TDR_P     .quad 0
+:__TDR_BITS  .quad 0
+:__TDR_MINV  .quad 0
+:__TFR_Y0    .quad 0
+:__TFR_Y1    .quad 0
+:__TFR_C     .quad 0
+:__TFR_P     .quad 0
+:__TFC_V     .quad 0
+:__TEP_X     .quad 0
+:__TEP_X1    .quad 0
+:__TN_RGB    .quad 0
+:__TN_BEST   .quad 0
+:__TN_IX     .quad 0
+:__TD_A      .quad 0
+:__TD_B      .quad 0
+:__T_EVH     .quad 0
+:__T_EVT     .quad 0
+:__T_E0      .quad 0
+:__T_SHIFT   .quad 0
+:__T_CTRL    .quad 0
+:__T_CAPS    .quad 0
+:__T_MOUSE   .quad 0
+:__T_MPLEN   .quad 3
+:__T_MN      .quad 0
+:__T_MX      .quad 0
+:__T_MY      .quad 0
+:__T_MSEEN   .quad 0
+:__T_MSHOWN  .quad 0
+:__T_MDX     .quad -1
+:__T_MDY     .quad 0
+:__T_MTRACK  .quad 0
+:__T_MOLD    .quad 0
+:__T_MLCOL   .quad 0
+:__T_MLROW   .quad 0
+:__TMI_CFG   .quad 0
+:__TMP_B0    .quad 0
+:__TMP_COL   .quad 0
+:__TMP_ROW   .quad 0
+:__TMP_NOW   .quad 0
+:__T_SBACK   .quad -1
+:__TSE_N     .quad 0
+:__TSE_MB    .quad 0
+:__TSE_COL   .quad 0
+:__TSE_ROW   .quad 0
+:__TU_N      .quad 0
+:__T_MPKT    .zero 8
+:__T_MBIT    .byte 1 4 2       # left middle right -> PS/2 button bits
+:__TSE_BUF   .zero 32
+.align 2
+:__T_PADTAB                    # scancodes 0x47..0x53 (keypad / no E0) -> keys
+.word 1005 1001 1007 45 1004 0 1003 43 1006 1002 1008 0 1009
+.align 4
+:__T_BASE16                    # 0x00RRGGBB, the 16 ANSI colours
+.dword 0x000000 0xAA0000 0x00AA00 0xAA5500 0x0000AA 0xAA00AA 0x00AAAA 0xAAAAAA
+.dword 0x555555 0xFF5555 0x55FF55 0xFFFF55 0x5555FF 0xFF55FF 0x55FFFF 0xFFFFFF
+:__T_VGARGB                    # VGA text colours in VGA order
+.dword 0x000000 0x0000AA 0x00AA00 0x00AAAA 0xAA0000 0xAA00AA 0xAA5500 0xAAAAAA
+.dword 0x555555 0x5555FF 0x55FF55 0x55FFFF 0xFF5555 0xFF55FF 0xFFFF55 0xFFFFFF
+:__T_PAL     .zero 1024
+:__T_PAL16   .zero 256
+:__T_FONT    .incbin "font.bin"

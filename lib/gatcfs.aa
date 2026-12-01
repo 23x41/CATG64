@@ -1,0 +1,720 @@
+# =====================================================================
+# gatcfs.aa  --  the GATC file bridge (--fs) on CATG64FS (lib/fs.aa)
+#
+# Control cells 4128 command, 4129-4132 arguments, 4133 status (1 ok,
+# 0 failed), 4134-4137 results (on failure 4134 = errno), 4138 magic.
+# Strings are cell addresses (one byte per cell, 0-terminated).
+#   1 stat(path,follow)->size,type,mode,mtime   2 opendir(path)->h,count
+#   3 dirent(h,i,dest,max)->len,type,mode,size  4 closedir(h)
+#   5 mkdir(path,parents) 6 rmdir 7 unlink 8 rename(src,dst)
+#   9 open(path,mode 0 read 1 write 2 append 3 create)->fd
+#   10 read(fd,addr,n) 11 write(fd,addr,n) (fd 1 stdout, 2 stderr)
+#   12 close 13 seek(fd,off,whence,negative) 14 chdir 15 getcwd(dest,max)
+#   16 utime 17 chmod(path,mode) 18 time 19 strerror(n,dest,max)
+#   20 redirect stdout(path|0,append) 21 isatty 22 realpath(path,dest,max)
+#   23 getenv(name,dest,max) 24 samefile(a,b)->same,inside 25 errmode(on)
+#   26 statvfs(path)->total,free,avail 27 link(target,link,hard)
+#   28 readlink(path,dest,max)
+# =====================================================================
+
+:__GX_FS                       # (cmd --)
+  __FS_READY C N __GXFS_OFF *
+  D K 1 L __GXFS_BAD *
+  D K 28 G __GXFS_BAD *
+  __GXF_CLR C
+  K 1 S K 3 < __GXF_TAB A F C
+  __FS_SYNC C ! R
+:__GXFS_BAD
+  ! K 22 __GXF_ERR B
+:__GXFS_OFF
+  ! K 0 K 4133 __GATC_SET C K 1 K 4134 __GATC_SET C R
+
+:__GXF_CLR                     # results = 0
+  K 0 K 4133 __GATC_SET C K 0 K 4134 __GATC_SET C K 0 K 4135 __GATC_SET C
+  K 0 K 4136 __GATC_SET C K 0 K 4137 __GATC_SET C R
+:__GXF_ERR                     # (errno --)
+  K 4134 __GATC_SET C K 0 K 4133 __GATC_SET C R
+:__GXF_OK                      # (--)  status 1, no results
+  K 1 K 4133 __GATC_SET C R
+:__GXF_R1    K 4134 __GATC_SET C __GXF_OK B           # (r1 --)
+:__GXF_R2    K 4135 __GATC_SET C __GXF_R1 B           # (r1 r2 --)
+:__GXF_R3    K 4136 __GATC_SET C __GXF_R2 B
+:__GXF_R4    K 4137 __GATC_SET C __GXF_R3 B
+:__GXF_A                       # (i -- argument i, 1..4)
+  K 4128 A __GATC_CELL C F R
+
+:__GXF_CS                      # (cell -- ok)  a string from the cells -> __GXF_S1; ~ = home
+  D K 4096 ULT N __GXFC_BAD *
+  __GXF_S1 __GXFC_D T
+:__GXFC_L                      # ( cell )
+  D K 4096 ULT N __GXFC_END *
+  __GXFC_D F __GXF_S1 S K 4000 L N __GXFC_END *
+  D __GATC_CELL C F K 0xFF P D __GXFC_D F STORE8 N __GXFC_Z *
+  K 1 A __GXFC_D F K 1 A __GXFC_D T __GXFC_L B
+:__GXFC_END
+  K 0 __GXFC_D F STORE8
+:__GXFC_Z
+  !
+  __GXF_S1 FETCH8 K 126 E N __GXFC_OK *          # "~" or "~/..." : home is /
+  __GXF_S1 K 1 A FETCH8 D N Z K 47 E O N __GXFC_OK *
+  K 47 __GXF_S1 STORE8
+:__GXFC_OK
+  K 1 R
+:__GXFC_BAD
+  ! K 0 R
+:__GXF_PATH                    # (i -- ok)  argument i as a path in __GXF_S1, errors set
+  __GXF_A C __GXF_CS C N __GXFP_FAULT *
+  __GXF_S1 FETCH8 N __GXFP_NOENT *
+  K 1 R
+:__GXFP_FAULT  K 14 __GXF_ERR C K 0 R
+:__GXFP_NOENT  K 2 __GXF_ERR C K 0 R
+
+:__GXF_PUT                     # (src dest max -- len)  bytes + 0 into the cells, cut to fit
+  __GXFU_MAX T __GXFU_D T __GXFU_S T
+  __GXFU_MAX F K 1 L __GXFU_NONE *
+  __GXFU_D F K 4096 ULT N __GXFU_NONE *
+  __GXFU_MAX F K 4096 __GXFU_D F S __MIN C __GXFU_MAX T
+  K 0
+:__GXFU_L                      # ( n )
+  D __GXFU_MAX F K 1 S L N __GXFU_E *
+  __GXFU_S F U A FETCH8 D N __GXFU_E0 *
+  U __GXFU_D F A __GATC_SET C K 1 A __GXFU_L B
+:__GXFU_E0
+  !
+:__GXFU_E
+  K 0 U __GXFU_D F A __GATC_SET C R
+:__GXFU_NONE
+  K 0 R
+
+:__GXF_LOOK                    # (follow -- ok)  resolve __GXF_S1; errors set; ok with __FX_RID
+  __GXF_S1 Z __FS_RESOLVE C D N __GXFL_OK *
+  __GXF_ERR C K 0 R
+:__GXFL_OK
+  ! K 1 R
+:__GXF_EXISTING                # (follow -- ok)  ... and it must exist
+  __GXF_LOOK C N __GXFX_NO *
+  __FX_RID F __GXFX_YES *
+  K 2 __GXF_ERR C
+:__GXFX_NO
+  K 0 R
+:__GXFX_YES
+  K 1 R
+:__GXF_TYPE                    # (-- type of __FS_E)
+  __FS_E K 40 A FETCH8 R
+
+# ---------------------------------------------------------------------
+# handles: ids 3, 4, 5 ... (never reused while a program runs), 64 open
+#   slot: +0 id  +8 kind (1 file, 2 folder, 3 deleted file)  +16 entry
+#   +24 position  +32 mode  +40 count (folders)  +48 snapshot address
+# ---------------------------------------------------------------------
+:__GXF_SLOT                    # (id -- slot | 0)
+  K 0
+:__GXFS_L
+  D K 64 L __GXFS_NO J
+  D K 6 < __GXF_HAND A F K 2 PICK E __GXFS_YES *
+  K 1 A __GXFS_L B
+:__GXFS_YES
+  Z ! K 6 < __GXF_HAND A
+  D K 8 A F N __GXFS_FREE *
+  R
+:__GXFS_FREE
+  ! K 0 R
+:__GXFS_NO
+  ! ! K 0 R
+:__GXF_NEWSLOT                 # (kind entry -- id | 0)  slot index in __GXF_SIX
+  K 0
+:__GXFN_L
+  D K 64 L __GXFN_FULL J
+  D K 6 < __GXF_HAND A K 8 A F N __GXFN_GOT *
+  K 1 A __GXFN_L B
+:__GXFN_GOT                    # ( kind entry i )
+  D __GXF_SIX T K 6 < __GXF_HAND A
+  D K 64 K 0 FILL
+  Z U K 16 A T  Z U K 8 A T                  # entry, kind
+  __GXF_NEXT F D K 1 A __GXF_NEXT T Z T      # id
+  __GXF_SIX F K 6 < __GXF_HAND A F R
+:__GXFN_FULL
+  ! ! ! K 0 R
+:__GXF_HKIND                   # (id kind -- slot | 0)  an open handle of this kind, else EBADF set
+  Z __GXF_SLOT C D N __GXFH_BAD *
+  D K 8 A F K 2 PICK E N __GXFH_BAD *
+  Z ! R
+:__GXFH_BAD
+  ! ! K 9 __GXF_ERR C K 0 R
+
+:__GXF_CLOSEALL                # every handle and the redirect
+  __GXF_FLUSHRED C K 0 __GXF_REDIR T
+  __GXF_HAND K 4096 K 0 FILL
+  K 3 __GXF_NEXT T K 0 __GXF_ERRMODE T R
+
+:__GXF_FORGET                  # (entry --)  open handles of a removed entry go stale
+  K 0
+:__GXFG_L
+  D K 64 L __GXFG_E J
+  D K 6 < __GXF_HAND A K 16 A F K 2 PICK E N __GXFG_N *
+  D K 6 < __GXF_HAND A K 8 A F K 1 E N __GXFG_N *
+  K 3 U K 6 < __GXF_HAND A K 8 A T
+:__GXFG_N
+  K 1 A __GXFG_L B
+:__GXFG_E
+  ! ! R
+:__GXF_MOVED                   # (old new --)  open handles follow a renamed entry
+  K 0
+:__GXFM_L                      # ( old new i )
+  D K 64 L __GXFM_E J
+  D K 6 < __GXF_HAND A K 16 A F K 3 PICK E N __GXFM_N *
+  U U K 6 < __GXF_HAND A K 16 A T
+:__GXFM_N
+  K 1 A __GXFM_L B
+:__GXFM_E
+  ! ! ! R
+
+# ---------------------------------------------------------------------
+# the commands
+# ---------------------------------------------------------------------
+:__GXF_C1                      # stat
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 2 __GXF_A C N N __GXF_EXISTING C N __GXF_RET *
+  __FX_RID F __FS_GETE C
+  __FS_E K 48 A F  __GXF_TYPE C  __FS_E K 42 A FETCH16 K 0xFFF P  __FS_E K 56 A F  __GXF_R4 B
+:__GXF_RET
+  R
+
+:__GXF_C2                      # opendir
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 1 __GXF_EXISTING C N __GXF_RET *
+  __FX_RID F __FS_GETE C __GXF_TYPE C K 2 E N __GXF_NOTDIR *
+  K 2 __FX_RID F __GXF_NEWSLOT C D N __GXF_EMFILE *     # ( id )
+  __GXF_SIX F K 13 < GXF_SNAP A __GXF_SNAPA T
+  __FX_RID F __GXF_SNAPA F K 1024 __FS_LIST C __GXF_SNAPN T
+  __GXF_SORT C
+  __GXF_SIX F K 6 < __GXF_HAND A
+  __GXF_SNAPN F U K 40 A T  __GXF_SNAPA F Z K 48 A T
+  __GXF_SNAPN F __GXF_R2 B
+:__GXF_NOTDIR   K 20 __GXF_ERR B
+:__GXF_EMFILE   ! K 24 __GXF_ERR B
+:__GXF_EBADF    K 9 __GXF_ERR B
+:__GXF_EINVAL   K 22 __GXF_ERR B
+
+:__GXF_C3                      # dirent(h, i, dest, max)
+  K 1 __GXF_A C K 2 __GXF_HKIND C D N __GXF_RET0 *
+  K 2 __GXF_A C U K 40 A F ULT N __GXF_EINVAL0 *
+  K 2 __GXF_A C K 3 < Z K 48 A F A F        # entry id
+  D __FS_GETE C
+  __FS_E FETCH8 N __GXF_GONE *
+  ! __FS_E  K 3 __GXF_A C  K 4 __GXF_A C  __GXF_PUT C
+  __GXF_TYPE C  __FS_E K 42 A FETCH16 K 0xFFF P  __FS_E K 48 A F __GXF_R4 B
+:__GXF_GONE                    # removed since opendir
+  ! &"" K 3 __GXF_A C K 4 __GXF_A C __GXF_PUT C K 4 K 0 K 0 __GXF_R4 B
+:__GXF_RET0
+  ! R
+:__GXF_EINVAL0
+  ! K 22 __GXF_ERR B
+
+:__GXF_C4                      # closedir (always fine, like dict.pop)
+  K 1 __GXF_A C __GXF_SLOT C D N __GXF_C4N *
+  D K 8 A F K 2 E N __GXF_C4N *
+  K 0 Z K 8 A T __GXF_OK B
+:__GXF_C4N
+  ! __GXF_OK B
+
+:__GXF_C5                      # mkdir(path, parents)
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 2 __GXF_A C __GXF_MKP *
+  K 0 __GXF_LOOK C N __GXF_RET *
+  __FX_RID F __GXF_EEXIST *
+  K 2 K 0 K 493 __FS_MKNOD C D K 0 L __GXF_NEG *
+  ! __GXF_OK B
+:__GXF_EEXIST   K 17 __GXF_ERR B
+:__GXF_NEG      ~ __GXF_ERR B
+:__GXF_MKP                     # every missing folder on the way
+  __GXF_S1 __FX_JOIN C N __GXF_ELONG *
+  __FX_NORM C __FX_PN __GXF_S2 __FX_SCPY C
+  __GXF_S2 K 1 A __GXF_MKQ T
+:__GXF_MKL                     # cut the path at the next / (or its end) and make that much
+  __GXF_MKQ F FETCH8 D N Z K 47 E O __GXF_MKCUT *
+  __GXF_MKQ F K 1 A __GXF_MKQ T __GXF_MKL B
+:__GXF_MKCUT
+  __GXF_MKQ F FETCH8 __GXF_MKC T  K 0 __GXF_MKQ F STORE8
+  __GXF_S2 K 1 __FS_RESOLVE C D __GXF_MKERR *
+  ! __FX_RID F N __GXF_MKNEW *
+  __FX_RID F __FS_GETE C __GXF_TYPE C K 2 E N __GXF_MKNOTDIR *
+  __GXF_MKNEXT B
+:__GXF_MKNEW
+  K 2 K 0 K 493 __FS_MKNOD C D K 0 L __GXF_NEG *
+  !
+:__GXF_MKNEXT
+  __GXF_MKC F __GXF_MKQ F STORE8
+  __GXF_MKC F N __GXF_MKDONE *
+  __GXF_MKQ F K 1 A __GXF_MKQ T __GXF_MKL B
+:__GXF_MKDONE
+  __GXF_OK B
+:__GXF_MKERR    __GXF_ERR B
+:__GXF_MKNOTDIR
+  __GXF_MKC F N __GXF_EEXIST *  K 20 __GXF_ERR B
+:__GXF_ELONG    K 36 __GXF_ERR B
+
+:__GXF_C6                      # rmdir
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 0 __GXF_EXISTING C N __GXF_RET *
+  __FX_RID F K 1 E __GXF_EBUSY *
+  __FX_RID F __FS_GETE C __GXF_TYPE C K 2 E N __GXF_NOTDIR *
+  __FX_RID F __FS_EMPTY C N __GXF_ENOTEMPTY *
+  __FX_RID F __FS_REMOVE C __GXF_OK B
+:__GXF_EBUSY      K 16 __GXF_ERR B
+:__GXF_ENOTEMPTY  K 39 __GXF_ERR B
+
+:__GXF_C7                      # unlink
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 0 __GXF_EXISTING C N __GXF_RET *
+  __FX_RID F __FS_GETE C __GXF_TYPE C K 2 E __GXF_EISDIR *
+  __FX_RID F __GXF_FORGET C __FX_RID F __FS_REMOVE C __GXF_OK B
+:__GXF_EISDIR     K 21 __GXF_ERR B
+
+:__GXF_C8                      # rename(src, dst)
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 0 __GXF_EXISTING C N __GXF_RET *
+  __FX_RID F K 1 E __GXF_EBUSY *
+  __FX_RID F __GXF_SID T  __FX_PN __GXF_S3 __FX_SCPY C
+  __FX_RID F __FS_GETE C __FS_E __GXF_SE K 64 MOVE
+  K 2 __GXF_PATH C N __GXF_RET *
+  K 0 __GXF_LOOK C N __GXF_RET *
+  __FX_RID F __GXF_SID F E __GXF_OK *          # the same entry
+  __FX_NAME __STRLEN C K 39 G __GXF_ELONG *
+  __GXF_SE K 40 A FETCH8 K 2 E N __GXF_RNCHK *  # a folder may not move into itself
+  __GXF_S3 __FX_PN __GXF_PREFIX C __GXF_EINVAL *
+:__GXF_RNCHK
+  __FX_RID F N __GXF_RNMOVE *                  # replacing something
+  __FX_RID F __FS_GETE C
+  __GXF_SE K 40 A FETCH8 K 2 E __GXF_RNDIR *
+  __GXF_TYPE C K 2 E __GXF_EISDIR *
+  __GXF_RNDROP B
+:__GXF_RNDIR
+  __GXF_TYPE C K 2 E N __GXF_NOTDIR *
+  __FX_RID F __FS_EMPTY C N __GXF_ENOTEMPTY *
+:__GXF_RNDROP
+  __FX_RID F __GXF_FORGET C __FX_RID F __FS_REMOVE C
+:__GXF_RNMOVE                  # new slot in the target folder, then free the old one
+  __FX_RPAR F __FS_GETE C __FX_FIRST C __FX_DSLOT C D N __GXF_ENOSPC0 *
+  __GXF_NID T
+  __GXF_SE __FS_E K 64 MOVE
+  __FS_E K 40 K 0 FILL  __FX_NAME __FS_E __FX_SCPY C
+  __GXF_NID F __FS_PUTE C
+  __GXF_SID F __FX_EPTR C D N __GXF_RNE *
+  K 64 K 0 FILL __FX_DIRTY C
+  __GXF_SID F __GXF_NID F __GXF_MOVED C __GXF_OK B
+:__GXF_RNE
+  ! __GXF_OK B
+:__GXF_ENOSPC0  ! K 28 __GXF_ERR B
+:__GXF_PREFIX                  # (a b -- flag)  b is inside folder a ("a/...")
+  __GXPX_B T __GXPX_A T
+  __GXPX_A F K 1 A FETCH8 N __GXPX_ROOT *      # a = "/": everything but "/" is inside
+  __GXPX_A F __STRLEN C __GXPX_N T
+  __GXPX_B F __STRLEN C __GXPX_N F G N __GXPX_NO *
+  __GXPX_B F __GXPX_N F A FETCH8 K 47 E N __GXPX_NO *
+  K 0
+:__GXPX_L
+  D __GXPX_N F L N __GXPX_YES *
+  D __GXPX_A F A FETCH8 U __GXPX_B F A FETCH8 E N __GXPX_NO0 *
+  K 1 A __GXPX_L B
+:__GXPX_YES  ! K 1 R
+:__GXPX_NO0  !
+:__GXPX_NO   K 0 R
+:__GXPX_ROOT K 1 R                # everything starts with "/"
+
+:__GXF_C9                      # open(path, mode)
+  K 2 __GXF_A C K 4 ULT N __GXF_EINVAL *
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 1 __GXF_LOOK C N __GXF_RET *
+  K 2 __GXF_A C N __GXF_OREAD *
+  __FX_RID F __GXF_OHAVE *
+  K 1 K 0 K 420 __FS_MKNOD C D K 0 L __GXF_NEG *
+  __FX_RID T
+:__GXF_OHAVE
+  __FX_RID F __FS_GETE C __GXF_TYPE C K 2 E __GXF_EISDIR *
+  K 2 __GXF_A C K 1 E N __GXF_OPEN *
+  __FX_RID F K 0 __FS_TRUNC C D __GXF_ERR0 *
+  ! __GXF_OPEN B
+:__GXF_OREAD
+  __FX_RID F N __GXF_ENOENT *
+:__GXF_OPEN
+  K 1 __FX_RID F __GXF_NEWSLOT C D N __GXF_EMFILE *
+  K 2 __GXF_A C __GXF_SIX F K 6 < __GXF_HAND A K 32 A T
+  __GXF_R1 B
+:__GXF_ENOENT   K 2 __GXF_ERR B
+:__GXF_ERR0     __GXF_ERR B
+
+:__GXF_IOARGS                  # (-- ok)  addr = arg 2, n = arg 3 inside the cells
+  K 3 __GXF_A C K 4097 ULT N __GXF_IOBAD *
+  K 2 __GXF_A C K 4096 ULT N __GXF_IOBAD *
+  K 2 __GXF_A C K 3 __GXF_A C A K 4096 G __GXF_IOBAD *
+  K 1 R
+:__GXF_IOBAD
+  K 14 __GXF_ERR C K 0 R
+
+:__GXF_C10                     # read(fd, addr, n)
+  __GXF_IOARGS C N __GXF_RET *
+  K 1 __GXF_A C K 1 __GXF_HKIND C D N __GXF_RET0 *
+  D K 32 A F __GXF_EBADF0 *                    # opened for writing
+  D K 16 A F __FS_GETE C __GXF_TYPE C K 2 E __GXF_EISDIR0 *
+  D K 16 A F U K 24 A F __GXF_S2 K 3 __GXF_A C __FS_READ C   # ( slot count )
+  U K 24 A D F K 2 PICK A Z T
+  K 0
+:__GXF_RDL                     # ( slot count i )
+  D K 2 PICK L N __GXF_RDE *
+  D __GXF_S2 A FETCH8  U K 2 __GXF_A C A __GATC_SET C
+  K 1 A __GXF_RDL B
+:__GXF_RDE
+  ! Z ! __GXF_R1 B
+:__GXF_EBADF0   ! K 9 __GXF_ERR B
+:__GXF_EISDIR0  ! K 21 __GXF_ERR B
+
+:__GXF_C11                     # write(fd, addr, n)
+  __GXF_IOARGS C N __GXF_RET *
+  K 0
+:__GXF_WCP                     # cells -> __GXF_S2
+  D K 3 __GXF_A C L N __GXF_WCE *
+  D K 2 __GXF_A C A __GATC_CELL C F U __GXF_S2 A STORE8
+  K 1 A __GXF_WCP B
+:__GXF_WCE
+  !
+  K 1 __GXF_A C K 1 E __GXF_WOUT *
+  K 1 __GXF_A C K 2 E __GXF_WERR *
+  K 1 __GXF_A C K 1 __GXF_HKIND C D N __GXF_RET0 *
+  D K 32 A F N __GXF_EBADF0 *
+  D K 32 A F K 2 E N __GXF_WPOS *              # append: at the end
+  D K 16 A F __FS_GETE C __FS_E K 48 A F U K 24 A T
+:__GXF_WPOS
+  D K 16 A F U K 24 A F __GXF_S2 K 3 __GXF_A C __FS_WRITE C    # ( slot count )
+  D K 0 L __GXF_WNEG *
+  U K 24 A D F K 2 PICK A Z T
+  Z ! __GXF_R1 B
+:__GXF_WNEG
+  Z ! ~ __GXF_ERR B
+:__GXF_WOUT                    # stdout: the redirect file unless errmode
+  __GXF_ERRMODE F __GXF_WERR *
+  __GXF_REDIR F N __GXF_WERR *
+  K 0
+:__GXF_WOL
+  D K 3 __GXF_A C L N __GXF_WOE *
+  D __GXF_S2 A FETCH8 __GXF_REDPUT C K 1 A __GXF_WOL B
+:__GXF_WOE
+  ! K 3 __GXF_A C __GXF_R1 B
+:__GXF_WERR                    # stderr (and stdout on the screen): raw bytes
+  K 0
+:__GXF_WEL
+  D K 3 __GXF_A C L N __GXF_WOE *
+  D __GXF_S2 A FETCH8 __PUTC C K 1 A __GXF_WEL B
+
+:__GXF_C12                     # close
+  K 1 __GXF_A C __GXF_SLOT C D N __GXF_RET0 *
+  D K 8 A F K 2 E __GXF_EBADF0 *
+  K 0 Z K 8 A T __GXF_OK B
+
+:__GXF_C13                     # seek(fd, off, whence, negative)
+  K 1 __GXF_A C __GXF_SLOT C D N __GXF_RET0 *
+  D K 8 A F K 2 E __GXF_EBADF0 *
+  K 2 __GXF_A C  K 4 __GXF_A C N __GXF_SKPOS *  ~
+:__GXF_SKPOS                   # ( slot off )
+  K 3 __GXF_A C D N __GXF_SK0 *
+  D K 1 E __GXF_SK1 *
+  K 2 E N __GXF_SKBAD *
+  U K 16 A F __FS_GETE C __FS_E K 48 A F A __GXF_SKSET B
+:__GXF_SK1
+  ! U K 24 A F A __GXF_SKSET B
+:__GXF_SK0
+  !
+:__GXF_SKSET                   # ( slot pos )
+  D K 0 L __GXF_SKBAD *
+  D @ K 24 A T __GXF_R1 B
+:__GXF_SKBAD
+  ! ! K 22 __GXF_ERR B
+
+:__GXF_C14                     # chdir
+  K 1 __GXF_PATH C N __GXF_RET *
+  __GXF_S1 __FS_CHDIR C D __GXF_ERR0 *
+  ! __GXF_OK B
+
+:__GXF_C15                     # getcwd(dest, max)
+  __FS_CWD K 1 __GXF_A C K 2 __GXF_A C __GXF_PUT C __GXF_R1 B
+
+:__GXF_C16                     # utime
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 1 __GXF_EXISTING C N __GXF_RET *
+  __FX_RID F __FS_GETE C __EPOCH C __FS_E K 56 A T __FX_RID F __FS_PUTE C __GXF_OK B
+
+:__GXF_C17                     # chmod(path, mode)
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 1 __GXF_EXISTING C N __GXF_RET *
+  __FX_RID F __FS_GETE C K 2 __GXF_A C K 0xFFF P __FS_E K 42 A STORE16 __FX_RID F __FS_PUTE C __GXF_OK B
+
+:__GXF_C18                     # time -> epoch, utc offset
+  __EPOCH C K 0 __GXF_R2 B
+
+:__GXF_C19                     # strerror(errno, dest, max)
+  K 1 __GXF_A C __GXF_STRERR C K 2 __GXF_A C K 3 __GXF_A C __GXF_PUT C __GXF_R1 B
+
+:__GXF_C20                     # redirect stdout (path | 0, append)
+  __GXF_FLUSHRED C K 0 __GXF_REDIR T
+  K 1 __GXF_A C N __GXF_OK *
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 1 __GXF_LOOK C N __GXF_RET *
+  __FX_RID F __GXF_RHAVE *
+  K 1 K 0 K 420 __FS_MKNOD C D K 0 L __GXF_NEG *
+  __FX_RID T
+:__GXF_RHAVE
+  __FX_RID F __FS_GETE C __GXF_TYPE C K 2 E __GXF_EISDIR *
+  K 2 __GXF_A C __GXF_RAPP *
+  __FX_RID F K 0 __FS_TRUNC C D __GXF_ERR0 *
+  !
+:__GXF_RAPP
+  __FX_RID F __GXF_REDIR T K 0 __GXF_REDN T __GXF_OK B
+
+:__GXF_C21                     # isatty -> stdout tty, stdin tty, columns
+  __GXF_NOTTY F __GXF_C21P *
+  __GXF_REDIR F N  K 1  __T_ON F N __GXF_C21C *
+  __TERM_COLS C K 20 __MAX C K 400 __MIN C __GXF_R3 B
+:__GXF_C21C
+  K 80 __GXF_R3 B
+:__GXF_C21P                    # tests: behave like a pipe
+  K 0 K 0 K 80 __GXF_R3 B
+
+:__GXF_C22                     # realpath(path, dest, max)
+  K 1 __GXF_PATH C N __GXF_RET *
+  __GXF_S1 K 1 __FS_RESOLVE C !
+  __FX_PN K 2 __GXF_A C K 3 __GXF_A C __GXF_PUT C __GXF_R1 B
+
+:__GXF_C23                     # getenv(name, dest, max)
+  K 1 __GXF_A C __GXF_CS C N __GXF_EFAULT *
+  __GXF_ENV
+:__GXF_ENVL                    # ( entry )  "NAME" 0 "value" 0 ... 0
+  D FETCH8 N __GXF_ENVNO *
+  D __GXF_S1 __STREQ C __GXF_ENVYES *
+  D __STRLEN C A K 1 A D __STRLEN C A K 1 A __GXF_ENVL B
+:__GXF_ENVYES
+  D __STRLEN C A K 1 A K 2 __GXF_A C K 3 __GXF_A C __GXF_PUT C __GXF_R1 B
+:__GXF_ENVNO
+  ! K 2 __GXF_ERR B
+
+:__GXF_C24                     # samefile(a, b) -> same, b inside a
+  K 1 __GXF_PATH C N __GXF_RET *
+  __GXF_S1 K 1 __FS_RESOLVE C ! __FX_RID F __GXF_SID T  __FX_PN __GXF_S3 __FX_SCPY C
+  K 2 __GXF_PATH C N __GXF_RET *
+  __GXF_S1 K 1 __FS_RESOLVE C !
+  __FX_RID F __GXF_SID F E  __GXF_SID F N N P
+  __GXF_S3 __FX_PN __GXF_PREFIX C  __GXF_R2 B
+
+:__GXF_C25                     # errmode(on)
+  K 1 __GXF_A C N N __GXF_ERRMODE T __GXF_OK B
+
+:__GXF_C26                     # statvfs(path) -> total, free, available
+  __FS_TOTAL C __FS_FREE C D __GXF_R3 B
+
+:__GXF_C27                     # link(target, linkpath, hard)
+  K 3 __GXF_A C __GXF_EPERM *                  # hard links: not on CATG64FS
+  K 1 __GXF_A C __GXF_CS C N __GXF_EFAULT *
+  __GXF_S1 __GXF_S3 __FX_SCPY C                # the target text, as given
+  K 2 __GXF_PATH C N __GXF_RET *
+  K 0 __GXF_LOOK C N __GXF_RET *
+  __FX_RID F __GXF_EEXIST *
+  K 3 K 0 K 511 __FS_MKNOD C D K 0 L __GXF_NEG *
+  K 0 __GXF_S3 D __STRLEN C __FS_WRITE C ! __GXF_OK B
+:__GXF_EPERM    K 1 __GXF_ERR B
+:__GXF_EFAULT   K 14 __GXF_ERR B
+
+:__GXF_C28                     # readlink(path, dest, max)
+  K 1 __GXF_PATH C N __GXF_RET *
+  K 0 __GXF_EXISTING C N __GXF_RET *
+  __FX_RID F __FS_GETE C __GXF_TYPE C K 3 E N __GXF_EINVAL *
+  __FX_RID F K 0 __GXF_S3 __FS_E K 48 A F K 1000 __MIN C D { __FS_READ C !
+  K 0 __GXF_S3 } A STORE8
+  __GXF_S3 K 2 __GXF_A C K 3 __GXF_A C __GXF_PUT C __GXF_R1 B
+
+# ---------------------------------------------------------------------
+# folder listings in GATCnux order: key (name without leading dots,
+# lower case), then the name
+# ---------------------------------------------------------------------
+:__GXF_SORT                    # __GXF_SNAPA[0..SNAPN): ids -> sorted
+  K 0
+:__GXFO_NAMES                  # names into GXF_NAMES (48 bytes each)
+  D __GXF_SNAPN F L __GXFO_SORT J
+  D K 3 < __GXF_SNAPA F A F __FS_GETE C
+  __FS_E U K 48 M GXF_NAMES A K 40 MOVE
+  K 0 U K 48 M GXF_NAMES A K 40 A STORE8
+  K 1 A __GXFO_NAMES B
+:__GXFO_SORT                   # insertion sort of the index i -> (id, name i)
+  ! K 0
+:__GXFO_IX
+  D __GXF_SNAPN F L __GXFO_INS J
+  D D K 3 < GXF_ORDER A T K 1 A __GXFO_IX B
+:__GXFO_INS
+  ! K 1
+:__GXFO_I                      # ( i )
+  D __GXF_SNAPN F L __GXFO_OUT J
+  D K 3 < GXF_ORDER A F __GXFO_KEY T
+  D
+:__GXFO_J                      # ( i j )  shift bigger ones up
+  D N __GXFO_PUT *
+  D K 1 S K 3 < GXF_ORDER A F __GXFO_KEY F __GXF_CMP C K 0 G N __GXFO_PUT *
+  D K 1 S K 3 < GXF_ORDER A F  U K 3 < GXF_ORDER A T
+  K 1 S __GXFO_J B
+:__GXFO_PUT
+  __GXFO_KEY F Z K 3 < GXF_ORDER A T
+  K 1 A __GXFO_I B
+:__GXFO_OUT                    # ids in the new order
+  ! K 0
+:__GXFO_C
+  D __GXF_SNAPN F L __GXFO_C2 J
+  D K 3 < GXF_ORDER A F K 3 < __GXF_SNAPA F A F  U K 3 < GXF_IDS A T
+  K 1 A __GXFO_C B
+:__GXFO_C2
+  ! GXF_IDS __GXF_SNAPA F __GXF_SNAPN F K 3 < MOVE R
+
+:__GXF_CMP                     # (index index -- <0 0 >0)  the GATCnux sort key
+  K 48 M GXF_NAMES A __GXFK_B T  K 48 M GXF_NAMES A __GXFK_A T
+  __GXFK_A F __GXF_NODOTS C __GXFK_P T  __GXFK_B F __GXF_NODOTS C __GXFK_Q T
+:__GXFK_L
+  __GXFK_P F FETCH8 __GXF_LOWER C  __GXFK_Q F FETCH8 __GXF_LOWER C  S D __GXFK_R *
+  ! __GXFK_P F FETCH8 N __GXFK_RAW *
+  __GXFK_P F K 1 A __GXFK_P T __GXFK_Q F K 1 A __GXFK_Q T __GXFK_L B
+:__GXFK_RAW                    # same key: the names themselves
+  __GXFK_A F __GXFK_P T __GXFK_B F __GXFK_Q T
+:__GXFK_RL
+  __GXFK_P F FETCH8 __GXFK_Q F FETCH8 S D __GXFK_R *
+  ! __GXFK_P F FETCH8 N __GXFK_ZERO *
+  __GXFK_P F K 1 A __GXFK_P T __GXFK_Q F K 1 A __GXFK_Q T __GXFK_RL B
+:__GXFK_ZERO
+  K 0
+:__GXFK_R
+  R
+:__GXF_NODOTS                  # (addr -- addr past leading dots)
+  D FETCH8 K 46 E N __GXND_R *
+  K 1 A __GXF_NODOTS B
+:__GXND_R
+  R
+:__GXF_LOWER                   # (c -- c)
+  D K 65 S K 26 ULT N __GXLW_R *
+  K 32 A
+:__GXLW_R
+  R
+
+# ---------------------------------------------------------------------
+# stdout redirected into a file (buffered)
+# ---------------------------------------------------------------------
+:__GXF_OUT                     # (c --)  __GX_OUT_HOOK: the GATC PUTC/PUTN path
+  __GXF_ERRMODE F __GXF_OUTC *
+  __GXF_REDIR F N __GXF_OUTC *
+  __GXF_REDPUT B
+:__GXF_OUTC
+  __GATC_PUTCON B
+:__GXF_REDPUT                  # (byte --)
+  __GXF_REDBUF __GXF_REDN F A STORE8
+  __GXF_REDN F K 1 A D __GXF_REDN T K 4096 L __GXF_RP_R *
+  __GXF_FLUSHRED C
+:__GXF_RP_R
+  R
+:__GXF_FLUSHRED                # append the buffer to the redirect file
+  __GXF_REDIR F N __GXF_FR_E *
+  __GXF_REDN F N __GXF_FR_E *
+  __GXF_REDIR F D __FS_GETE C __FS_E K 48 A F __GXF_REDBUF __GXF_REDN F __FS_WRITE C !
+  __FS_SYNC C !
+:__GXF_FR_E
+  K 0 __GXF_REDN T R
+
+# start and end of a program (its folder changes stay inside it, like a process)
+:__GXF_RESET
+  __GXF_CLOSEALL C
+  __FS_READY C N N K 18002 M K 1 A __GX_FS_MAGIC T     # 18003 when there is a disk
+  __GXF_OUT __GX_OUT_HOOK T
+  __FS_OK F N __GXFR_E *
+  __FS_CWD __GXF_CWD0 __FX_SCPY C K 1 __GXF_SAVED T
+:__GXFR_E
+  R
+:__GXF_END
+  __GXF_CLOSEALL C
+  __GXF_SAVED F N __GXFE_E *
+  __GXF_CWD0 __FS_CWD __FX_SCPY C K 0 __GXF_SAVED T
+:__GXFE_E
+  R
+
+# ---------------------------------------------------------------------
+# strerror (Linux texts)
+# ---------------------------------------------------------------------
+:__GXF_STRERR                  # (errno -- addr)
+  __GXF_ERRTAB
+:__GXF_SEL                     # ( errno entry )  n "text" 0 ... 0 0
+  D FETCH8 N __GXF_SEUNK *
+  U U FETCH8 E __GXF_SEYES *
+  K 1 A D __STRLEN C A K 1 A __GXF_SEL B
+:__GXF_SEYES
+  Z ! K 1 A R
+:__GXF_SEUNK                   # "Unknown error N"
+  ! &"Unknown error " __GXF_S3 __FX_SCPY C
+  __GXF_S3 __STRLEN C __GXF_S3 A __GXF_UTOA C __GXF_S3 R
+:__GXF_UTOA                    # (n dest --)  decimal
+  __GXUT_D T K 0 Z
+:__GXUT_L                      # ( count n )  digits on the return stack
+  K 10 UDIVMOD Z K 48 A { Z K 1 A Z D __GXUT_L *
+  !
+:__GXUT_O
+  D N __GXUT_E *
+  } __GXUT_D F STORE8 __GXUT_D F K 1 A __GXUT_D T K 1 S __GXUT_O B
+:__GXUT_E
+  ! K 0 __GXUT_D F STORE8 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.const GXF_SNAP  0x2410000     # folder snapshots: 1024 ids per handle slot
+.const GXF_NAMES 0x2490000     # names while sorting (1024 x 48)
+.const GXF_ORDER 0x24A0000
+.const GXF_IDS   0x24A2000
+.align 8
+:__GXF_TAB
+.quad __GXF_C1 __GXF_C2 __GXF_C3 __GXF_C4 __GXF_C5 __GXF_C6 __GXF_C7 __GXF_C8
+.quad __GXF_C9 __GXF_C10 __GXF_C11 __GXF_C12 __GXF_C13 __GXF_C14 __GXF_C15 __GXF_C16
+.quad __GXF_C17 __GXF_C18 __GXF_C19 __GXF_C20 __GXF_C21 __GXF_C22 __GXF_C23 __GXF_C24
+.quad __GXF_C25 __GXF_C26 __GXF_C27 __GXF_C28
+:__GXF_NEXT    .quad 3
+:__GXF_SIX     .quad 0
+:__GXF_SNAPA   .quad 0
+:__GXF_SNAPN   .quad 0
+:__GXF_ERRMODE .quad 0
+:__GXF_REDIR   .quad 0
+:__GXF_REDN    .quad 0
+:__GXF_SID     .quad 0
+:__GXF_NID     .quad 0
+:__GXF_MKQ     .quad 0
+:__GXF_MKC     .quad 0
+:__GXFC_D      .quad 0
+:__GXFU_MAX    .quad 0
+:__GXFU_D      .quad 0
+:__GXFU_S      .quad 0
+:__GXPX_A      .quad 0
+:__GXPX_B      .quad 0
+:__GXPX_N      .quad 0
+:__GXFO_KEY    .quad 0
+:__GXFK_A      .quad 0
+:__GXFK_B      .quad 0
+:__GXFK_P      .quad 0
+:__GXFK_Q      .quad 0
+:__GXUT_D      .quad 0
+:__GXF_SAVED   .quad 0
+:__GXF_NOTTY   .quad 0         # 1 = isatty says no (tests)
+:__GXF_SE      .zero 64
+:__GXF_CWD0    .zero 1024
+:__GXF_HAND    .zero 4096      # 64 handle slots of 64 bytes
+:__GXF_S1      .zero 4096
+:__GXF_S2      .zero 4096
+:__GXF_S3      .zero 4096
+:__GXF_REDBUF  .zero 4096
+:__GXF_ENV
+.byte "HOME" 0 "/" 0 "USER" 0 "catg" 0 "LOGNAME" 0 "catg" 0 "SHELL" 0 "/bin/sak" 0
+.byte "TERM" 0 "xterm-256color" 0 "PATH" 0 "/bin" 0 "LANG" 0 "C.UTF-8" 0 0
+:__GXF_ERRTAB
+.byte 1 "Operation not permitted" 0 2 "No such file or directory" 0 5 "Input/output error" 0
+.byte 9 "Bad file descriptor" 0 13 "Permission denied" 0 14 "Bad address" 0
+.byte 16 "Device or resource busy" 0 17 "File exists" 0 18 "Invalid cross-device link" 0
+.byte 20 "Not a directory" 0 21 "Is a directory" 0 22 "Invalid argument" 0
+.byte 24 "Too many open files" 0 28 "No space left on device" 0 36 "File name too long" 0
+.byte 39 "Directory not empty" 0 40 "Too many levels of symbolic links" 0 0

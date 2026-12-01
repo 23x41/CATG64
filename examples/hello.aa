@@ -1,0 +1,14 @@
+# hello.aa -- smallest useful CATG64 program
+#   python3 CATG64.py run   examples/hello.aa
+#   python3 CATG64.py build examples/hello.aa -o hello.img
+#   python3 CATG64.py vbox  hello.img
+"Hello from CATG64 - 64 codons, 64 opcodes, x86-64 long mode!\n"
+"6 * 7 = "  K 6 K 7 M PUTN CR
+"-100 / 7 = " K -100 K 7 V PUTN "  remainder " K -100 K 7 % PUTN CR
+"0xCAFE in hex: " K 0xCAFE PUTHEX CR
+"CPU vendor: " K 0 K 0 CPUID          # ( eax ebx ecx edx )
+  VENDOR K 4 A STORE32 VENDOR K 8 A STORE32 VENDOR STORE32 !
+  VENDOR PUTS CR
+"stack depth now: " DEPTH PUTN CR
+H
+:VENDOR .zero 16

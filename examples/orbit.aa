@@ -1,0 +1,12 @@
+# orbit.aa -- ../orbit.aa (Collatz orbit) ported from GATC64 to CATG64
+#
+# Porting rule: GATC64 memory was 4096 numbered cells; CATG64 memory is real
+# byte-addressed RAM.  Replace cell numbers with named variables:
+#     old:  K 0 K 0 T   ...  K 0 F          (cell 0)
+#     new:  K 0 STEPS T ...  STEPS F        (:STEPS .quad 0)
+# Everything else (strings, W Y I, labels, K LABEL B / * / J) is unchanged.
+"HolyGATC orbit" K 10 W "n? " I K 0 STEPS T
+:LOOP D K 1 E K DONE * D Y K 32 W STEPS F + STEPS T D K 2 % K ODD * K 2 V K LOOP B
+:ODD K 3 M + K LOOP B
+:DONE Y K 10 W "steps=" STEPS F Y K 10 W H
+:STEPS .quad 0

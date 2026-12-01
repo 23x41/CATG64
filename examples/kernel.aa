@@ -1,0 +1,530 @@
+# =====================================================================
+# kernel.aa  --  CATG64 bare-bones OS
+#
+#   python3 CATG64.py build examples/kernel.aa -o os.img
+#   python3 CATG64.py vbox os.img                    (opens a VirtualBox window)
+#   python3 CATG64.py run examples/kernel.aa --timer 5000   (emulated, serial console)
+#
+# With a disk of programs:
+#   python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/orbit.aa -o apps.img
+#   python3 CATG64.py vbox os.img --disk apps.img
+#   python3 CATG64.py run examples/kernel.aa --timer 5000 --disk apps.img
+#
+# What it does
+#   * 100 Hz timer on IRQ0 (uptime), idle with hlt between interrupts
+#   * IRQ1 keyboard driver -> 64-byte ring buffer -> std console input
+#   * a shell: help clear echo uptime mem cpu regs tasks codon codons
+#              color disk ls run cat sector reboot halt crash
+#   * `tasks` runs a second task and switches to it and back with CTXSW
+#   * ATA disk driver (lib/disk.aa): ls, cat, sector, and programs loaded
+#     from the disk and run on their own stacks (type a program's name)
+#   * exceptions with no handler are reported by the runtime
+# =====================================================================
+
+# programs built into the kernel image (converted from GATC with `CATG64.py port`)
+.builtin "../gatc/shell.aa"
+.builtin "../gatc/dnakit.aa"
+.builtin "../gatc/life.aa"
+.builtin "../gatc/paint.aa"
+.builtin "../gatc/hexeditor.aa"
+.builtin "../gatc/netkit.aa"
+
+.video 1024 768                   # graphics console: 128 x 48 characters
+
+  __TERM_INIT C                   # screen, keyboard (IRQ1) and mouse (IRQ12): lib/term.aa
+  TIMER_ISR K 32 SETVEC           # IRQ0
+  K 100 PITHZ
+  K 0 IRQON
+  K 1 __IDLE T                    # GETC may hlt: the timer always wakes us
+  STI
+  K 0x0B SETCOLOR
+  "CATG64 OS - 64 codons, 64 opcodes, x86-64 long mode\n"
+  K 0x07 SETCOLOR
+  "type help for commands\n"
+  DISKINIT !
+  __FS_OK F BOOT_NOFS J
+  "disk: CATG64FS, " __FS_FREE C K 20 > PUTN " MB free - type ls\n"
+:BOOT_NOFS
+
+# ---------------------------------------------------------------------
+# shell
+# ---------------------------------------------------------------------
+:SHELL
+  K 0x0A SETCOLOR "\ncatg> " K 0x07 SETCOLOR
+  LINE K 78 READLINE !
+  LINE SPLIT C
+  LINE FETCH8 SHELL J             # empty line
+  CMDTAB
+:SH_FIND                          # ( entry )
+  D F D SH_UNK J
+  LINE STREQ SH_NEXT J
+  K 8 A F C
+  SHELL B
+:SH_NEXT
+  K 16 A SH_FIND B
+:SH_UNK
+  ! !
+  LINE __BN_FIND C SH_PROG *      # a built-in program of that name: run it
+  LINE FSFIND SH_PROG *           # a file of that name: run it
+  "unknown command: " LINE PUTS "  (try help)" SHELL B
+:SH_PROG
+  ARGS F __ARGS T  LINE RUNPROG C SHELL B
+
+:SPLIT                            # ( addr -- )  first word | ARGS
+  D FETCH8 D SP_END J
+  K 32 E SP_SPACE *
+  K 1 A SPLIT B
+:SP_SPACE
+  K 0 U STORE8 K 1 A ARGS T R
+:SP_END
+  ! ARGS T R
+
+# ---------------------------------------------------------------------
+# commands
+# ---------------------------------------------------------------------
+:CMD_HELP
+  "help          this list\n"
+  "clear         clear the screen\n"
+  "echo TEXT     print TEXT\n"
+  "uptime        time since boot\n"
+  "mem           BIOS (E820) memory map\n"
+  "cpu           CPU vendor and model\n"
+  "regs          control registers, stacks, EFER, TSC\n"
+  "tasks         run a second task, switching with CTXSW\n"
+  "codon XYZ     which opcode a codon is (codon ATG)\n"
+  "codons        the whole 64-codon table\n"
+  "color N       text colour (decimal, e.g. 30 = yellow on blue)\n"
+  "disk          the ATA disks and the file system\n"
+  "ls [folder]   files on the disk;  cd [folder]  pwd\n"
+  "programs      the programs built into the kernel\n"
+  "NAME ARGS     run a program from the disk (or: run NAME ARGS)\n"
+  "cat NAME      show a text file\n"
+  "sector N      dump disk sector N\n"
+  "reboot halt   restart or stop the machine\n"
+  "crash         touch unmapped memory (exception report)" R
+
+:CMD_CLEAR  CLS R
+:CMD_ECHO   ARGS F PUTS R
+
+:CMD_UPTIME
+  "up " __TICKS F K 100 V PUTN "." __TICKS F K 100 % D K 10 L UP_2 J "0"
+:UP_2
+  PUTN " s  (" __TICKS F PUTN " ticks at 100 Hz)" R
+
+:CMD_MEM
+  "base             length           type\n"
+  K 0 MEMSUM T
+  K 0
+:CM_L
+  D E820_COUNT FETCH32 L CM_END J
+  D K 24 M E820_MAP A                       # ( i entry )
+  D F PUTHEX " " D K 8 A F PUTHEX " " D K 16 A FETCH32 PUTN
+  D K 16 A FETCH32 K 1 E CM_SKIP J
+  "  usable" D K 8 A F MEMSUM F A MEMSUM T
+:CM_SKIP
+  CR ! K 1 A CM_L B
+:CM_END
+  ! "usable RAM: " MEMSUM F K 20 > PUTN " MB" R
+
+:CMD_CPU
+  K 0 K 0 CPUID
+  CPUBUF K 4 A STORE32  CPUBUF K 8 A STORE32  CPUBUF STORE32  !
+  "vendor: " CPUBUF PUTS
+  K 0x80000000 K 0 CPUID ! ! !
+  K 0x80000004 ULT CPU_END *
+  K 0x80000002 BRANDBUF        BRAND C
+  K 0x80000003 BRANDBUF K 16 A BRAND C
+  K 0x80000004 BRANDBUF K 32 A BRAND C
+  "\nmodel:  " BRANDBUF
+:CPU_SP
+  D FETCH8 K 32 E CPU_GO J K 1 A CPU_SP B
+:CPU_GO
+  PUTS
+:CPU_END
+  R
+:BRAND                                      # ( leaf dst -- )  16 bytes of brand string
+  { K 0 CPUID
+  } D { K 12 A STORE32
+  } D { K 8 A STORE32
+  } D { K 4 A STORE32
+  } STORE32 R
+
+:CMD_REGS
+  "cr0    " K 0 GETREG PUTHEX   "   cr3   " K 3 GETREG PUTHEX CR
+  "cr4    " K 4 GETREG PUTHEX   "   flags " K 18 GETREG PUTHEX CR
+  "rsp    " K 16 GETREG PUTHEX  "   dsp   " K 17 GETREG PUTHEX CR
+  "efer   " K 0xC0000080 RDMSR PUTHEX "   tsc   " K 0x10 RDMSR PUTHEX R
+
+# two tasks, cooperative: each CTXSW saves one RSP/RBX pair, loads the other
+:CMD_TASKS
+  TASK_ENTRY TT_RS K 8 S T        # the task "returns" into TASK_ENTRY
+  TT_RS K 8 S CTX_T T
+  TT_DS CTX_T K 8 A T
+  K 0
+:CT_L
+  "kernel " D PUTN " -> " TO_TASK C
+  K 1 A D K 4 L CT_L *
+  ! "back in the kernel, stacks intact: depth " DEPTH PUTN R
+:TO_TASK   CTX_K CTX_T CTXSW R
+:TO_KERNEL CTX_T CTX_K CTXSW R
+:TASK_ENTRY
+  K 1000                          # lives on the task's own data stack
+:TE_L
+  "task " D PUTN CR
+  K 1 A TO_KERNEL C TE_L B
+
+:CMD_CODON                        # codon ATG
+  ARGS F STRLEN K 3 E CD_GO *
+  "usage: codon XYZ   (A C G T or U)" R
+:CD_GO
+  K 0
+  ARGS F          FETCH8 BASEV C D K 0 L CD_BAD * Z K 4 M A
+  ARGS F K 1 A    FETCH8 BASEV C D K 0 L CD_BAD * Z K 4 M A
+  ARGS F K 2 A    FETCH8 BASEV C D K 0 L CD_BAD * Z K 4 M A
+  D PCODON C " = " K 8 M CODONTAB A PUTS R
+:CD_BAD
+  ! ! "not a codon: " ARGS F PUTS R
+
+:BASEV                            # ( char -- 0..3 | -1 )
+  K 0xDF P
+  D K 'A' E BV_1 J ! K 0 R
+:BV_1 D K 'C' E BV_2 J ! K 1 R
+:BV_2 D K 'G' E BV_3 J ! K 2 R
+:BV_3 D K 'T' E BV_4 J ! K 3 R
+:BV_4 D K 'U' E BV_5 J ! K 3 R
+:BV_5 ! K -1 R
+
+:PCODON                           # ( value -- )  print as three bases
+  D K 4 > K 3 P BASES A FETCH8 PUTC
+  D K 2 > K 3 P BASES A FETCH8 PUTC
+  K 3 P BASES A FETCH8 PUTC R
+
+:CMD_CODONS
+  K 0
+:CC_L
+  D PCODON C " "
+  D K 8 M CODONTAB A D PUTS STRLEN K 10 Z S PAD C
+  D K 3 P K 3 E CC_NL J CR
+:CC_NL
+  K 1 A D K 64 L CC_L *
+  ! "start ATG = START, stops TAA = HALT, TAG = RET, TGA = WAIT" R
+
+:PAD                              # ( n -- )  n spaces
+  D K 1 L PAD_E *
+  K 32 PUTC K 1 S PAD B
+:PAD_E
+  ! R
+
+:CMD_COLOR
+  ARGS F ATOI SETCOLOR "colour set" R
+
+:CMD_REBOOT
+  "rebooting..." CR
+  K 0xFE K 0x64 OUTB              # keyboard controller reset line
+  NULLIDT LIDT INT 3              # if that failed: triple fault
+  H
+
+:CMD_HALT
+  "system halted - you can power off the VM" CR H
+
+:CMD_CRASH
+  "reading unmapped address 0x123456789000 ..." CR
+  K 0x123456789000 F R
+
+# ---------------------------------------------------------------------
+# disk commands (driver, file system and loader: lib/disk.aa)
+# ---------------------------------------------------------------------
+:CMD_DISK
+  DISKINIT DK_FOUND *
+  "no ATA disk found.  Attach one:  CATG64.py vbox os.img --disk apps.img" R
+:DK_FOUND
+  "drive:   " __ATA_UNIT F K 8 M UNITNAMES A F PUTS
+  "\nmodel:   " K 0
+:DK_M                             # IDENTIFY words 27-46, two characters per word, swapped
+  D K 40 L DK_ME J
+  D K 1 X K 54 A __ATA_ID A FETCH8 PUTC
+  K 1 A DK_M B
+:DK_ME
+  ! "\nsize:    " __ATA_SECTORS F PUTN " sectors, " __ATA_SECTORS F K 11 > PUTN " MB"
+  "\nfiles:   " __FS_OK F DK_NOFS J
+  "CATG64FS v2, " __FS_FREE C K 10 > PUTN " KB free of " __FS_TOTAL C K 10 > PUTN " KB" R
+:DK_NOFS
+  "no CATG64 file system on it" R
+
+:CMD_PROGRAMS
+  K 0
+:PG_L
+  D __BN_COUNT C L PG_END J
+  D __BN_ENTRY C D PUTS STRLEN K 16 Z S PAD C
+  D __BN_ENTRY C K 36 A FETCH32 PUTN " bytes" CR
+  K 1 A PG_L B
+:PG_END
+  ! "type a name to run it" R
+
+:CMD_LS                           # ls [folder]
+  __FS_READY C LS_GO *
+  "no disk with a CATG64 file system (see: disk)" R
+:LS_GO
+  ARGS F FETCH8 LS_ARG *
+  &"." ARGS T
+:LS_ARG
+  ARGS F K 1 __FS_RESOLVE C D LS_ERR *
+  ! __FX_RID F D N LS_NOENT *
+  D __FS_GETE C __FS_E K 40 A FETCH8 K 2 E N LS_ONE *
+  LSBUF K 512 __FS_LIST C        # ( n )
+  K 0
+:LS_L                             # ( n i )
+  U U Z L LS_END J
+  D K 3 < LSBUF A F LS_SHOW C
+  K 1 A LS_L B
+:LS_END
+  ! PUTN " entries" R
+:LS_ONE                           # a file: just that one
+  LS_SHOW C R
+:LS_NOENT
+  ! "no such file or folder" R
+:LS_ERR
+  "error " PUTN R
+:LS_SHOW                          # ( id -- )
+  __FS_GETE C
+  __FS_E PUTS __FS_E STRLEN K 24 Z S PAD C
+  __FS_E K 40 A FETCH8
+  D K 2 E LS_DIR *
+  D K 3 E LS_LINK *
+  ! __FS_E K 41 A FETCH8 LS_PROG *
+  "file     " LS_SZ B
+:LS_PROG  "program  " LS_SZ B
+:LS_DIR   ! "folder" CR R
+:LS_LINK  ! "link" CR R
+:LS_SZ
+  __FS_E K 48 A F PUTN " bytes" CR R
+
+:CMD_CD                           # cd [folder]
+  __FS_READY C CHCD_GO *
+  "no disk with a CATG64 file system" R
+:CHCD_GO
+  ARGS F FETCH8 CHCD_ARG *
+  &"/" ARGS T
+:CHCD_ARG
+  ARGS F __FS_CHDIR C D N CHCD_OK *
+  D K 2 E CHCD_NOENT *
+  ! "not a folder" R
+:CHCD_NOENT
+  ! "no such folder" R
+:CHCD_OK
+  ! R
+:CMD_PWD
+  __FS_READY C N PWD_NO *
+  __FS_CWD PUTS R
+:PWD_NO
+  "/" R
+
+:CMD_RUN
+  ARGS F FETCH8 RUN_GO *
+  "usage: run NAME ARGS" R
+:RUN_GO
+  ARGS F D SPLIT C ARGS F __ARGS T
+  RUNPROG C R
+
+:RUNPROG                          # ( name -- )
+  EXEC
+  __GATC_END C                    # close what a converted GATC program left open
+  K 100 PITHZ                     # a program may have changed the timer
+  D N RP_OK *
+  D K -1 E RP_NF *
+  D K -2 E RP_NP *
+  D K -4 E RP_BIG *
+  D K -5 E RP_CRASH *
+  ! "disk read error" R
+:RP_OK
+  ! R
+:RP_NF
+  ! "no such file (try ls)" R
+:RP_NP
+  ! "not a program (try cat)" R
+:RP_BIG
+  ! "program too big" R
+:RP_CRASH
+  ! CR "program stopped by exception " __APP_VEC F PUTN
+  " at " __APP_RIP F PUTHEX
+  __APP_VEC F K 14 E RP_END J " address " __APP_CR2 F PUTHEX
+:RP_END
+  R
+
+:CMD_CAT
+  __FS_READY C N CAT_NF0 *
+  ARGS F FSFIND D CAT_GO *
+  !
+:CAT_NF0
+  "no such file (try ls)" R
+:CAT_GO                           # ( id )
+  D __FS_GETE C __FS_E K 40 A FETCH8 K 1 E CAT_FILE *
+  ! "not a file" R
+:CAT_FILE
+  __FS_E K 48 A F K 0x100000 G CAT_BIG *
+  D FREE_MEM FSLOAD CAT_OK *
+  ! "disk read error" R
+:CAT_BIG
+  ! "file too big (1 MB at most)" R
+:CAT_OK
+  ! __FS_E K 48 A F FREE_MEM A K 0 Z STORE8
+  FREE_MEM PUTS R
+
+:CMD_SECTOR
+  ARGS F FETCH8 SEC_GO *
+  "usage: sector N   (512 bytes at LBA N)" R
+:SEC_GO
+  ARGS F ATOI K 1 FREE_MEM ATAREAD SEC_OK *
+  "read failed (no disk, or N past the end)" R
+:SEC_OK
+  K 0
+:SEC_L                            # ( off )
+  D K 512 L SEC_END J
+  D K 8 > HEXD C D HEX2 C " "
+  K 0
+:SEC_B                            # ( off j )
+  D K 32 L SEC_NL J
+  U U A FREE_MEM A FETCH8 HEX2 C
+  D K 3 P K 3 E SEC_NS J " "
+:SEC_NS
+  K 1 A SEC_B B
+:SEC_NL
+  ! CR K 32 A SEC_L B
+:SEC_END
+  ! R
+
+:HEX2                             # ( byte -- )  two hex digits
+  D K 4 > HEXD C HEXD C R
+:HEXD                             # ( n -- )  low four bits as a hex digit
+  K 15 P D K 10 L HD_N *
+  K 55 A PUTC R
+:HD_N
+  K 48 A PUTC R
+
+# ---------------------------------------------------------------------
+# interrupt handlers  ( frame vector -- )
+# ---------------------------------------------------------------------
+:TIMER_ISR
+  ! !
+  __TICKS F K 1 A __TICKS T
+  K 0 EOI R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:CMDTAB
+.quad S_HELP CMD_HELP   S_CLEAR CMD_CLEAR   S_ECHO CMD_ECHO   S_UPTIME CMD_UPTIME
+.quad S_MEM CMD_MEM     S_CPU CMD_CPU       S_REGS CMD_REGS   S_TASKS CMD_TASKS
+.quad S_CODON CMD_CODON S_CODONS CMD_CODONS S_COLOR CMD_COLOR S_REBOOT CMD_REBOOT
+.quad S_HALT CMD_HALT   S_CRASH CMD_CRASH   S_DISK CMD_DISK   S_LS CMD_LS
+.quad S_RUN CMD_RUN     S_CAT CMD_CAT       S_SECTOR CMD_SECTOR S_PROGRAMS CMD_PROGRAMS
+.quad S_CD CMD_CD       S_PWD CMD_PWD
+.quad 0 0
+:S_HELP   .string "help"
+:S_CLEAR  .string "clear"
+:S_ECHO   .string "echo"
+:S_UPTIME .string "uptime"
+:S_MEM    .string "mem"
+:S_CPU    .string "cpu"
+:S_REGS   .string "regs"
+:S_TASKS  .string "tasks"
+:S_CODON  .string "codon"
+:S_CODONS .string "codons"
+:S_COLOR  .string "color"
+:S_REBOOT .string "reboot"
+:S_HALT   .string "halt"
+:S_CRASH  .string "crash"
+:S_DISK   .string "disk"
+:S_LS     .string "ls"
+:S_RUN    .string "run"
+:S_CAT    .string "cat"
+:S_SECTOR .string "sector"
+:S_PROGRAMS .string "programs"
+:S_CD     .string "cd"
+:S_PWD    .string "pwd"
+:S_PM     .string "primary master (0x1F0)"
+:S_PS     .string "primary slave (0x1F0)"
+:S_SM     .string "secondary master (0x170)"
+:S_SS     .string "secondary slave (0x170)"
+:BASES    .byte "ACGT"
+.align 8
+:UNITNAMES .quad S_PM S_PS S_SM S_SS
+:LSBUF    .zero 4096
+:MEMSUM   .quad 0
+:ARGS     .quad 0
+:CTX_K    .zero 16
+:CTX_T    .zero 16
+:NULLIDT  .zero 16
+:LINE     .zero 80
+:CPUBUF   .zero 16
+:BRANDBUF .zero 52
+:TT_RSTK  .zero 4096
+:TT_RS
+:TT_DSTK  .zero 4096
+:TT_DS
+# codon value (16*b1 + 4*b2 + b3, A=0 C=1 G=2 T=3) -> opcode name, 8 bytes each
+:CODONTAB
+.byte "LIT" 0 0 0 0 0   #  0 AAA
+.byte "EQ" 0 0 0 0 0 0   #  1 AAC
+.byte "ADD" 0 0 0 0 0   #  2 AAG
+.byte "NOT" 0 0 0 0 0   #  3 AAT
+.byte "INT" 0 0 0 0 0   #  4 ACA
+.byte "STI" 0 0 0 0 0   #  5 ACC
+.byte "LIDT" 0 0 0 0   #  6 ACG
+.byte "CLI" 0 0 0 0 0   #  7 ACT
+.byte "OUTL" 0 0 0 0   #  8 AGA
+.byte "DIV" 0 0 0 0 0   #  9 AGC
+.byte "PICK" 0 0 0 0   # 10 AGG
+.byte "DUP" 0 0 0 0 0   # 11 AGT
+.byte "MUL" 0 0 0 0 0   # 12 ATA
+.byte "SAR" 0 0 0 0 0   # 13 ATC
+.byte "START" 0 0 0   # 14 ATG
+.byte "ULT" 0 0 0 0 0   # 15 ATT
+.byte "GETREG" 0 0   # 16 CAA
+.byte "SHR" 0 0 0 0 0   # 17 CAC
+.byte "SETREG" 0 0   # 18 CAG
+.byte "SHL" 0 0 0 0 0   # 19 CAT
+.byte "DROP" 0 0 0 0   # 20 CCA
+.byte "NEG" 0 0 0 0 0   # 21 CCC
+.byte "RDMSR" 0 0 0   # 22 CCG
+.byte "MOD" 0 0 0 0 0   # 23 CCT
+.byte "ROT" 0 0 0 0 0   # 24 CGA
+.byte "JNZ" 0 0 0 0 0   # 25 CGC
+.byte "LGDT" 0 0 0 0   # 26 CGG
+.byte "LTR" 0 0 0 0 0   # 27 CGT
+.byte "XOR" 0 0 0 0 0   # 28 CTA
+.byte "OVER" 0 0 0 0   # 29 CTC
+.byte "SWAP" 0 0 0 0   # 30 CTG
+.byte "STORE" 0 0 0   # 31 CTT
+.byte "FETCH16" 0   # 32 GAA
+.byte "STORE8" 0 0   # 33 GAC
+.byte "STORE16" 0   # 34 GAG
+.byte "FETCH8" 0 0   # 35 GAT
+.byte "STORE32" 0   # 36 GCA
+.byte "FETCH32" 0   # 37 GCC
+.byte "MOVE" 0 0 0 0   # 38 GCG
+.byte "INV" 0 0 0 0 0   # 39 GCT
+.byte "INW" 0 0 0 0 0   # 40 GGA
+.byte "OUTB" 0 0 0 0   # 41 GGC
+.byte "OUTW" 0 0 0 0   # 42 GGG
+.byte "INB" 0 0 0 0 0   # 43 GGT
+.byte "TOR" 0 0 0 0 0   # 44 GTA
+.byte "INL" 0 0 0 0 0   # 45 GTC
+.byte "RFROM" 0 0 0   # 46 GTG
+.byte "FILL" 0 0 0 0   # 47 GTT
+.byte "HALT" 0 0 0 0   # 48 TAA
+.byte "CTXSW" 0 0 0   # 49 TAC
+.byte "RET" 0 0 0 0 0   # 50 TAG
+.byte "UDIVMOD" 0   # 51 TAT
+.byte "JZ" 0 0 0 0 0 0   # 52 TCA
+.byte "CPUID" 0 0 0   # 53 TCC
+.byte "WRMSR" 0 0 0   # 54 TCG
+.byte "SUB" 0 0 0 0 0   # 55 TCT
+.byte "WAIT" 0 0 0 0   # 56 TGA
+.byte "OR" 0 0 0 0 0 0   # 57 TGC
+.byte "AND" 0 0 0 0 0   # 58 TGG
+.byte "CALL" 0 0 0 0   # 59 TGT
+.byte "JMP" 0 0 0 0 0   # 60 TTA
+.byte "LT" 0 0 0 0 0 0   # 61 TTC
+.byte "GT" 0 0 0 0 0 0   # 62 TTG
+.byte "FETCH" 0 0 0   # 63 TTT

@@ -1,0 +1,649 @@
+# =====================================================================
+# netkit.aa -- converted from GATC by `CATG64.py port` (do not edit; re-run port)
+#
+# Each line is one line of the GATC source, which follows as a comment.
+# Cells live at GATC_CELLS; lib/gatcrt.aa supplies GFETCH GSTORE GDIV GMOD ...,
+# the kernel (lib/gatc.aa) the console and the --fs/--tty/--net/--file bridges.
+# =====================================================================
+  K 16 GETREG GRSP0 T               # return stack with no GATC calls on it
+  __GATC_RESET C                    # fresh cells, console, files
+  K G_MAIN B                                                   # 20: MAIN B
+:G_PUTLB
+  K 0xE02400 F K 255 L N K G_PLCUT *                           # 27: 1152 F 255 / PLCUT *
+  K 0xE02400 F K 0 A GSTORE C                                  # 28: 1152 F 0 A T
+  K 0xE02400 D F K 1 A Z T GRET C                              # 29: 1152 PSTO R
+:G_PLCUT
+  ! K 1 K 0xE02408 T GRET C                                    # 31: ! 1 1153 T R
+:G_UTF8
+  D K 2048 L K G_U8TWO *                                       # 34: D 2048 L U8TWO *
+  D K 65536 L K G_U8THREE *                                    # 35: D 65536 L U8THREE *
+  D K 18 K 31 P SAR K 240 O K G_PUTLB C                        # 36: D 18 > 240 O PUTLB C
+  D K 12 K 31 P SAR K 63 P K 128 O K G_PUTLB C                 # 37: D 12 > 63 P 128 O PUTLB C
+  D K 6 K 31 P SAR K 63 P K 128 O K G_PUTLB C                  # 38: D 6 > 63 P 128 O PUTLB C
+  K 63 P K 128 O K G_PUTLB C GRET C                            # 39: 63 P 128 O PUTLB C R
+:G_U8THREE
+  D K 12 K 31 P SAR K 224 O K G_PUTLB C                        # 41: D 12 > 224 O PUTLB C
+  D K 6 K 31 P SAR K 63 P K 128 O K G_PUTLB C                  # 42: D 6 > 63 P 128 O PUTLB C
+  K 63 P K 128 O K G_PUTLB C GRET C                            # 43: 63 P 128 O PUTLB C R
+:G_U8TWO
+  D K 6 K 31 P SAR K 192 O K G_PUTLB C                         # 45: D 6 > 192 O PUTLB C
+  K 63 P K 128 O K G_PUTLB C GRET C                            # 46: 63 P 128 O PUTLB C R
+:G_READLINE
+  K 0 K 0xE02400 T                                             # 49: 0 1152 T
+  K 0 K 0xE02408 T                                             # 50: 0 1153 T
+:G_RLLOOP
+  GGETC C                                                      # 52: ?
+  D K 0 L K G_RLEOF *                                          # 53: D 0 L RLEOF *            # EOF (getc returns a negative number)
+  D K 10 E K G_RLEOL *                                         # 54: D 10 E RLEOL *
+  D K 13 E K G_RLDROP *                                        # 55: D 13 E RLDROP *
+  D K 0 E K G_RLDROP *                                         # 56: D 0 E RLDROP *
+  D K 128 L K G_RLPUT *                                        # 57: D 128 L RLPUT *
+  K G_UTF8 C                                                   # 58: UTF8 C
+  K G_RLLOOP B                                                 # 59: RLLOOP B
+:G_RLPUT
+  K G_PUTLB C                                                  # 61: PUTLB C
+  K G_RLLOOP B                                                 # 62: RLLOOP B
+:G_RLDROP
+  ! K G_RLLOOP B                                               # 64: ! RLLOOP B
+:G_RLEOL
+  ! K G_RLFIN B                                                # 66: ! RLFIN B
+:G_RLEOF
+  !                                                            # 68: !
+  K 0xE02400 F K G_RLFIN *                                     # 69: 1152 F RLFIN *            # last line without a newline: use it, EO...
+  K 1 GRET C                                                   # 70: 1 R
+:G_RLFIN
+  K 0 K 0xE02400 F K 0 A GSTORE C                              # 72: 0 1152 F 0 A T
+  K 0 K 0xE02410 T                                             # 73: 0 1154 T
+  K 0xE02408 F K G_RLWARN *                                    # 74: 1153 F RLWARN *
+  K 0 GRET C                                                   # 75: 0 R
+:G_RLWARN
+  &"(line truncated to 255 bytes)" GPUTS C K 10 GPUTC C        # 77: "(line truncated to 255 bytes)" CR
+  K 0 GRET C                                                   # 78: 0 R
+:G_ASKLINE
+  K G_READLINE C K G_ASKEOF *                                  # 81: READLINE C ASKEOF *
+  GRET C                                                       # 82: R
+:G_ASKEOF
+  K 10 GPUTC C H                                               # 84: CR H
+:G_PEEKC
+  K 0xE02410 F K 0 A GFETCH C GRET C                           # 87: 1154 F 0 A F R
+:G_SKIPWS
+  K G_PEEKC C K 32 E K G_SWADV *                               # 90: PEEKC C 32 E SWADV *
+  K G_PEEKC C K 9 E K G_SWADV *                                # 91: PEEKC C 9 E SWADV *
+  GRET C                                                       # 92: R
+:G_SWADV
+  K 0xE02410 D F K 1 A Z T                                     # 94: 1154 PSTO
+  K G_SKIPWS B                                                 # 95: SKIPWS B
+:G_HAVEARG
+  K G_SKIPWS C                                                 # 98: SKIPWS C
+  K G_PEEKC C K 32 G GRET C                                    # 99: PEEKC C 32 G R
+:G_GETTOK
+  K 0xE02418 T                                                 # 103: 1155 T
+  K 0 K 0xE02420 T                                             # 104: 0 1156 T
+  K 0 K 0xE02428 T                                             # 105: 0 1157 T
+  K G_SKIPWS C                                                 # 106: SKIPWS C
+:G_GTLOOP
+  K G_PEEKC C K 33 L K G_GTEND *                               # 108: PEEKC C 33 L GTEND *
+  K 0xE02420 F K 127 L N K G_GTCUT *                           # 109: 1156 F 127 / GTCUT *
+  K G_PEEKC C K 0xE02420 F K 0xE02418 F A GSTORE C             # 110: PEEKC C 1156 F 1155 F A T
+  K 0xE02420 D F K 1 A Z T                                     # 111: 1156 PSTO
+  K 0xE02410 D F K 1 A Z T                                     # 112: 1154 PSTO
+  K G_GTLOOP B                                                 # 113: GTLOOP B
+:G_GTCUT
+  K 1 K 0xE02428 T                                             # 115: 1 1157 T
+  K 0xE02410 D F K 1 A Z T                                     # 116: 1154 PSTO
+  K G_GTLOOP B                                                 # 117: GTLOOP B
+:G_GTEND
+  K 0 K 0xE02420 F K 0xE02418 F A GSTORE C                     # 119: 0 1156 F 1155 F A T
+  K 0xE02420 F GRET C                                          # 120: 1156 F R
+:G_DECARG
+  K 0xE02430 T                                                 # 125: 1158 T
+  K 0 K 0xE02438 T                                             # 126: 0 1159 T
+  K 0 K 0xE02440 T                                             # 127: 0 1160 T
+  K 0 K 0xE02448 T                                             # 128: 0 1161 T
+  K G_SKIPWS C                                                 # 129: SKIPWS C
+  K G_PEEKC C K 33 L K G_DAEMPTY *                             # 130: PEEKC C 33 L DAEMPTY *
+:G_DALOOP
+  K G_PEEKC C                                                  # 132: PEEKC C
+  D K 48 L K G_DAEND *                                         # 133: D 48 L DAEND *
+  D K 57 G K G_DAEND *                                         # 134: D 57 G DAEND *
+  K 48 S                                                       # 135: 48 S
+  K 0xE02448 F K 10 M A K 0xE02448 T                           # 136: 1161 F 10 M A 1161 T
+  K 0xE02440 D F K 1 A Z T                                     # 137: 1160 PSTO
+  K 0xE02448 F K 99999999 G K G_DABIG *                        # 138: 1161 F 99999999 G DABIG *
+  K 0xE02410 D F K 1 A Z T                                     # 139: 1154 PSTO
+  K G_DALOOP B                                                 # 140: DALOOP B
+:G_DAEND
+  !                                                            # 142: !
+  K 0xE02440 F K G_DABAD J                                     # 143: 1160 F DABAD J
+  K G_PEEKC C D K 33 L K G_DAOK *                              # 144: PEEKC C D 33 L DAOK *
+  D K 45 E K G_DAOK *                                          # 145: D 45 E DAOK *
+  !                                                            # 146: !
+:G_DABAD
+  K 1 K 0xE02438 T                                             # 148: 1 1159 T
+  K 0xE02430 F GRET C                                          # 149: 1158 F R
+:G_DABIG
+  K 1 K 0xE02438 T                                             # 151: 1 1159 T
+  K 0xE02430 F GRET C                                          # 152: 1158 F R
+:G_DAOK
+  !                                                            # 154: !
+  K 0xE02448 F GRET C                                          # 155: 1161 F R
+:G_DAEMPTY
+  K 0xE02430 F GRET C                                          # 157: 1158 F R
+:G_LOWER
+  D K 65 L K G_LWRX *                                          # 160: D 65 L LWRX *
+  D K 90 G K G_LWRX *                                          # 161: D 90 G LWRX *
+  K 32 O                                                       # 162: 32 O
+:G_LWRX
+  GRET C                                                       # 164: R
+:G_LOWERW
+  K 0 K 0xE02450 T                                             # 167: 0 1162 T
+:G_LWLOOP
+  K 0xE02450 F K 1450 A GFETCH C D K G_LWDONE J                # 169: 1162 F 1450 A F D LWDONE J
+  K G_LOWER C K 0xE02450 F K 1450 A GSTORE C                   # 170: LOWER C 1162 F 1450 A T
+  K 0xE02450 D F K 1 A Z T                                     # 171: 1162 PSTO
+  K G_LWLOOP B                                                 # 172: LWLOOP B
+:G_LWDONE
+  ! GRET C                                                     # 174: ! R
+:G_MATCH
+  K 0xE02458 T                                                 # 177: 1163 T
+  K 0 K 0xE02460 T                                             # 178: 0 1164 T
+:G_MLOOP
+  K 0xE02460 F K 1450 A GFETCH C D K G_MEND J                  # 180: 1164 F 1450 A F D MEND J
+  K 0xE02460 F K 0xE02458 F A GFETCH C E K G_MNEXT *           # 181: 1164 F 1163 F A F E MNEXT *
+  K 0 GRET C                                                   # 182: 0 R
+:G_MNEXT
+  K 0xE02460 D F K 1 A Z T                                     # 184: 1164 PSTO
+  K G_MLOOP B                                                  # 185: MLOOP B
+:G_MEND
+  ! K 1 GRET C                                                 # 187: ! 1 R
+:G_CLRSTK
+  DEPTH K G_CLRMORE *                                          # 190: , CLRMORE *
+  GRET C                                                       # 191: R
+:G_CLRMORE
+  ! K G_CLRSTK B                                               # 193: ! CLRSTK B
+:G_BADNUM
+  &"error: that is not a valid number" GPUTS C K 10 GPUTC C    # 200: "error: that is not a valid number" CR
+  K G_LOOP B                                                   # 201: LOOP B
+:G_TOOLONG
+  &"error: argument too long (127 characters max)" GPUTS C K 10 GPUTC C # 203: "error: argument too long (127 characters max)" CR
+  K G_LOOP B                                                   # 204: LOOP B
+:G_TPING
+  K G_HAVEARG C K G_ZA1 *                                      # 212: HAVEARG C ZA1 *
+  &"host: " GPUTS C K G_ASKLINE C                              # 213: "host: " ASKLINE C
+:G_ZA1
+  K 256 K G_GETTOK C                                           # 215: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 216: 1157 F TOOLONG *
+  K G_LOOP J                                                   # 217: LOOP J
+  K 0xE02468 F K G_ZM2 *                                       # 218: 1165 F ZM2 *
+  &"count [4]: " GPUTS C K G_ASKLINE C                         # 219: "count [4]: " ASKLINE C
+:G_ZM2
+  K 4 K G_DECARG C                                             # 221: 4 DECARG C
+  K 0xE02438 F K G_BADNUM *                                    # 222: 1159 F BADNUM *
+  K 0xE02470 T                                                 # 223: 1166 T
+  K 0xE02468 F K G_ZM3 *                                       # 224: 1165 F ZM3 *
+  &"timeout in ms [2000]: " GPUTS C K G_ASKLINE C              # 225: "timeout in ms [2000]: " ASKLINE C
+:G_ZM3
+  K 2000 K G_DECARG C                                          # 227: 2000 DECARG C
+  K 0xE02438 F K G_BADNUM *                                    # 228: 1159 F BADNUM *
+  K 0xE02478 T                                                 # 229: 1167 T
+  K 256 K 4113 GSTORE C                                        # 230: 256 4113 T
+  K 0xE02470 F K 4114 GSTORE C                                 # 231: 1166 F 4114 T
+  K 0xE02478 F K 4115 GSTORE C                                 # 232: 1167 F 4115 T
+  K 4 K 4112 GSTORE C K 4117 GFETCH C !                        # 233: 4 4112 T 4117 F !
+  K G_LOOP B                                                   # 234: LOOP B
+:G_TDIG
+  K G_HAVEARG C K G_ZA4 *                                      # 238: HAVEARG C ZA4 *
+  &"name: " GPUTS C K G_ASKLINE C                              # 239: "name: " ASKLINE C
+:G_ZA4
+  K 256 K G_GETTOK C                                           # 241: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 242: 1157 F TOOLONG *
+  K G_LOOP J                                                   # 243: LOOP J
+  K 0xE02468 F K G_ZO5 *                                       # 244: 1165 F ZO5 *
+  &"type [A] (A AAAA MX NS TXT SOA CNAME PTR SRV CAA DS DNSKEY ANY ...): " GPUTS C K G_ASKLINE C # 245: "type [A] (A AAAA MX NS TXT SOA CNAME PTR SRV CAA DS DNSKEY ANY ......
+:G_ZO5
+  K 384 K G_GETTOK C                                           # 247: 384 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 248: 1157 F TOOLONG *
+  !                                                            # 249: !
+  K 0xE02468 F K G_ZO6 *                                       # 250: 1165 F ZO6 *
+  &"server [system resolver] (e.g. @1.1.1.1 or @8.8.8.8#53): " GPUTS C K G_ASKLINE C # 251: "server [system resolver] (e.g. @1.1.1.1 or @8.8.8.8#53): " ASKLINE C
+:G_ZO6
+  K 512 K G_GETTOK C                                           # 253: 512 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 254: 1157 F TOOLONG *
+  !                                                            # 255: !
+  K 256 K 4113 GSTORE C                                        # 256: 256 4113 T
+  K 384 K 4114 GSTORE C                                        # 257: 384 4114 T
+  K 512 K 4115 GSTORE C                                        # 258: 512 4115 T
+  K 2 K 4112 GSTORE C K 4117 GFETCH C !                        # 259: 2 4112 T 4117 F !
+  K G_LOOP B                                                   # 260: LOOP B
+:G_TWHOIS
+  K G_HAVEARG C K G_ZA7 *                                      # 264: HAVEARG C ZA7 *
+  &"domain or IP: " GPUTS C K G_ASKLINE C                      # 265: "domain or IP: " ASKLINE C
+:G_ZA7
+  K 256 K G_GETTOK C                                           # 267: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 268: 1157 F TOOLONG *
+  K G_LOOP J                                                   # 269: LOOP J
+  K 0xE02468 F K G_ZO8 *                                       # 270: 1165 F ZO8 *
+  &"whois server [automatic]: " GPUTS C K G_ASKLINE C          # 271: "whois server [automatic]: " ASKLINE C
+:G_ZO8
+  K 384 K G_GETTOK C                                           # 273: 384 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 274: 1157 F TOOLONG *
+  !                                                            # 275: !
+  K 256 K 4113 GSTORE C                                        # 276: 256 4113 T
+  K 384 K 4114 GSTORE C                                        # 277: 384 4114 T
+  K 3 K 4112 GSTORE C K 4117 GFETCH C !                        # 278: 3 4112 T 4117 F !
+  K G_LOOP B                                                   # 279: LOOP B
+:G_TRESOLVE
+  K G_HAVEARG C K G_ZA9 *                                      # 283: HAVEARG C ZA9 *
+  &"host: " GPUTS C K G_ASKLINE C                              # 284: "host: " ASKLINE C
+:G_ZA9
+  K 256 K G_GETTOK C                                           # 286: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 287: 1157 F TOOLONG *
+  K G_LOOP J                                                   # 288: LOOP J
+  K 256 K 4113 GSTORE C                                        # 289: 256 4113 T
+  K 1 K 4112 GSTORE C K 4117 GFETCH C !                        # 290: 1 4112 T 4117 F !
+  K G_LOOP B                                                   # 291: LOOP B
+:G_TREV
+  K G_HAVEARG C K G_ZA10 *                                     # 295: HAVEARG C ZA10 *
+  &"IP address: " GPUTS C K G_ASKLINE C                        # 296: "IP address: " ASKLINE C
+:G_ZA10
+  K 256 K G_GETTOK C                                           # 298: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 299: 1157 F TOOLONG *
+  K G_LOOP J                                                   # 300: LOOP J
+  K 0xE02468 F K G_ZO11 *                                      # 301: 1165 F ZO11 *
+  &"server [system resolver]: " GPUTS C K G_ASKLINE C          # 302: "server [system resolver]: " ASKLINE C
+:G_ZO11
+  K 384 K G_GETTOK C                                           # 304: 384 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 305: 1157 F TOOLONG *
+  !                                                            # 306: !
+  K 256 K 4113 GSTORE C                                        # 307: 256 4113 T
+  K 384 K 4114 GSTORE C                                        # 308: 384 4114 T
+  K 12 K 4112 GSTORE C K 4117 GFETCH C !                       # 309: 12 4112 T 4117 F !
+  K G_LOOP B                                                   # 310: LOOP B
+:G_THTTP
+  K G_HAVEARG C K G_ZA12 *                                     # 314: HAVEARG C ZA12 *
+  &"url (http://... or https://...): " GPUTS C K G_ASKLINE C   # 315: "url (http://... or https://...): " ASKLINE C
+:G_ZA12
+  K 256 K G_GETTOK C                                           # 317: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 318: 1157 F TOOLONG *
+  K G_LOOP J                                                   # 319: LOOP J
+  K 256 K 4113 GSTORE C                                        # 320: 256 4113 T
+  K 10 K 4112 GSTORE C K 4117 GFETCH C !                       # 321: 10 4112 T 4117 F !
+  K G_LOOP B                                                   # 322: LOOP B
+:G_TTCP
+  K G_HAVEARG C K G_ZA13 *                                     # 326: HAVEARG C ZA13 *
+  &"host: " GPUTS C K G_ASKLINE C                              # 327: "host: " ASKLINE C
+:G_ZA13
+  K 256 K G_GETTOK C                                           # 329: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 330: 1157 F TOOLONG *
+  K G_LOOP J                                                   # 331: LOOP J
+  K G_HAVEARG C K G_TPGO *                                     # 332: HAVEARG C TPGO *
+  &"port(s), e.g. 22 80 443 or 8000-8005: " GPUTS C K G_ASKLINE C # 333: "port(s), e.g. 22 80 443 or 8000-8005: " ASKLINE C
+:G_TPGO
+  K 0 K 0xE02480 T                                             # 335: 0 1168 T
+:G_TPLOOP
+  K G_HAVEARG C K G_TPPARSE *                                  # 337: HAVEARG C TPPARSE *
+  K 0xE02480 F K G_TPRUN *                                     # 338: 1168 F TPRUN *
+  K G_LOOP B                                                   # 339: LOOP B                   # no ports given: cancel
+:G_TPPARSE
+  K 0 K G_DECARG C K 0xE02488 T                                # 341: 0 DECARG C 1169 T
+  K 0xE02438 F K G_BADNUM *                                    # 342: 1159 F BADNUM *
+  K 0xE02488 F K 0xE02490 T                                    # 343: 1169 F 1170 T
+  K G_PEEKC C K 45 E N K G_TPSPAN *                            # 344: PEEKC C 45 = TPSPAN *
+  K 0xE02410 D F K 1 A Z T                                     # 345: 1154 PSTO
+  K 0 K G_DECARG C K 0xE02490 T                                # 346: 0 DECARG C 1170 T
+  K 0xE02438 F K G_BADNUM *                                    # 347: 1159 F BADNUM *
+  K 0xE02490 F K 0xE02488 F L K G_TPBADR *                     # 348: 1170 F 1169 F L TPBADR *
+:G_TPSPAN
+  K 0xE02488 F K 0xE02498 T                                    # 350: 1169 F 1171 T
+:G_TPADD
+  K 0xE02480 F K 16 L N K G_TPMANY *                           # 352: 1168 F 16 / TPMANY *
+  K 0xE02498 F K 0xE02480 F K 1580 A GSTORE C                  # 353: 1171 F 1168 F 1580 A T
+  K 0xE02480 D F K 1 A Z T                                     # 354: 1168 PSTO
+  K 0xE02498 F K 0xE02490 F L N K G_TPNEXT *                   # 355: 1171 F 1170 F / TPNEXT *
+  K 0xE02498 D F K 1 A Z T                                     # 356: 1171 PSTO
+  K G_TPADD B                                                  # 357: TPADD B
+:G_TPNEXT
+  K G_TPLOOP B                                                 # 359: TPLOOP B
+:G_TPBADR
+  &"error: bad port range" GPUTS C K 10 GPUTC C                # 361: "error: bad port range" CR
+  K G_LOOP B                                                   # 362: LOOP B
+:G_TPMANY
+  &"error: at most 16 ports at a time" GPUTS C K 10 GPUTC C    # 364: "error: at most 16 ports at a time" CR
+  K G_LOOP B                                                   # 365: LOOP B
+:G_TPRUN
+  K 0 K 0xE024A0 T                                             # 367: 0 1172 T
+:G_TPRL
+  K 0xE024A0 F K 0xE02480 F L N K G_TPEND *                    # 369: 1172 F 1168 F / TPEND *
+  K 256 K 4113 GSTORE C                                        # 370: 256 4113 T
+  K 0xE024A0 F K 1580 A GFETCH C K 4114 GSTORE C               # 371: 1172 F 1580 A F 4114 T
+  K 3 K 4115 GSTORE C                                          # 372: 3 4115 T
+  K 11 K 4112 GSTORE C K 4117 GFETCH C !                       # 373: 11 4112 T 4117 F !
+  K 0xE024A0 D F K 1 A Z T                                     # 374: 1172 PSTO
+  K G_TPRL B                                                   # 375: TPRL B
+:G_TPEND
+  K G_LOOP B                                                   # 377: LOOP B
+:G_TNC
+  K G_HAVEARG C K G_ZA14 *                                     # 381: HAVEARG C ZA14 *
+  &"host: " GPUTS C K G_ASKLINE C                              # 382: "host: " ASKLINE C
+:G_ZA14
+  K 256 K G_GETTOK C                                           # 384: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 385: 1157 F TOOLONG *
+  K G_LOOP J                                                   # 386: LOOP J
+  K G_HAVEARG C K G_ZN15 *                                     # 387: HAVEARG C ZN15 *
+  &"port: " GPUTS C K G_ASKLINE C                              # 388: "port: " ASKLINE C
+:G_ZN15
+  K 0 K G_DECARG C                                             # 390: 0 DECARG C
+  K 0xE02438 F K G_BADNUM *                                    # 391: 1159 F BADNUM *
+  D K G_ZV15 *                                                 # 392: D ZV15 *
+  K G_LOOP B                                                   # 393: LOOP B
+:G_ZV15
+  K 0xE024A8 T                                                 # 395: 1173 T
+  K 0xE02468 F K G_ZO16 *                                      # 396: 1165 F ZO16 *
+  &"tls? (type tls, or Enter for plain TCP): " GPUTS C K G_ASKLINE C # 397: "tls? (type tls, or Enter for plain TCP): " ASKLINE C
+:G_ZO16
+  K 1450 K G_GETTOK C                                          # 399: 1450 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 400: 1157 F TOOLONG *
+  !                                                            # 401: !
+  K G_LOWERW C                                                 # 402: LOWERW C
+  K 0 K 0xE024B0 T                                             # 403: 0 1174 T
+  K 0xE02D50 F K G_TNCGO J                                     # 404: 1450 F TNCGO J         # empty word -> plain
+  K 1372 K G_MATCH C K G_TNCTLS *                              # 405: 1372 MATCH C TNCTLS *
+  K 1384 K G_MATCH C K G_TNCTLS *                              # 406: 1384 MATCH C TNCTLS *
+  &"error: the only option is tls" GPUTS C K 10 GPUTC C        # 407: "error: the only option is tls" CR
+  K G_LOOP B                                                   # 408: LOOP B
+:G_TNCTLS
+  K 1 K 0xE024B0 T                                             # 410: 1 1174 T
+:G_TNCGO
+  K 256 K 4113 GSTORE C                                        # 412: 256 4113 T
+  K 0xE024A8 F K 4114 GSTORE C                                 # 413: 1173 F 4114 T
+  K 8 K 4115 GSTORE C                                          # 414: 8 4115 T
+  K 0xE024B0 F K 4116 GSTORE C                                 # 415: 1174 F 4116 T
+  K 5 K 4112 GSTORE C K 4117 GFETCH C K G_SESS *               # 416: 5 4112 T 4117 F SESS *
+  K G_LOOP B                                                   # 417: LOOP B
+:G_TLISTEN
+  K G_HAVEARG C K G_ZN17 *                                     # 421: HAVEARG C ZN17 *
+  &"port to listen on: " GPUTS C K G_ASKLINE C                 # 422: "port to listen on: " ASKLINE C
+:G_ZN17
+  K 0 K G_DECARG C                                             # 424: 0 DECARG C
+  K 0xE02438 F K G_BADNUM *                                    # 425: 1159 F BADNUM *
+  D K G_ZV17 *                                                 # 426: D ZV17 *
+  K G_LOOP B                                                   # 427: LOOP B
+:G_ZV17
+  K 0xE024A8 T                                                 # 429: 1173 T
+  K 0xE02468 F K G_ZO18 *                                      # 430: 1165 F ZO18 *
+  &"bind address [127.0.0.1] (0.0.0.0 = all interfaces): " GPUTS C K G_ASKLINE C # 431: "bind address [127.0.0.1] (0.0.0.0 = all interfaces): " ASKLINE C
+:G_ZO18
+  K 256 K G_GETTOK C                                           # 433: 256 GETTOK C
+  K 0xE02428 F K G_TOOLONG *                                   # 434: 1157 F TOOLONG *
+  !                                                            # 435: !
+  K 0xE02468 F K G_ZM19 *                                      # 436: 1165 F ZM19 *
+  &"seconds to wait for a connection [60]: " GPUTS C K G_ASKLINE C # 437: "seconds to wait for a connection [60]: " ASKLINE C
+:G_ZM19
+  K 60 K G_DECARG C                                            # 439: 60 DECARG C
+  K 0xE02438 F K G_BADNUM *                                    # 440: 1159 F BADNUM *
+  K 0xE024B8 T                                                 # 441: 1175 T
+  K 0xE024A8 F K 4113 GSTORE C                                 # 442: 1173 F 4113 T
+  K 0xE024B8 F K 4114 GSTORE C                                 # 443: 1175 F 4114 T
+  K 256 K 4115 GSTORE C                                        # 444: 256 4115 T
+  K 9 K 4112 GSTORE C K 4117 GFETCH C K G_SESS *               # 445: 9 4112 T 4117 F SESS *
+  K G_LOOP B                                                   # 446: LOOP B
+:G_SESS
+  &"type a line + Enter to send it.  .r read more  .c toggle CRLF  .q close  .h help" GPUTS C K 10 GPUTC C # 453: "type a line + Enter to send it.  .r read more  .c toggle CRLF  .q ...
+  K 1 K 0xE024C0 T                                             # 454: 1 1176 T
+  &"line ends: CRLF" GPUTS C K 10 GPUTC C                      # 455: "line ends: CRLF" CR
+  K 1000 K 4113 GSTORE C                                       # 456: 1000 4113 T
+  K 3000 K 4114 GSTORE C                                       # 457: 3000 4114 T
+  K 7 K 4112 GSTORE C K 4117 GFETCH C !                        # 458: 7 4112 T 4117 F !
+  K 4119 GFETCH C K G_SCLOSED *                                # 459: 4119 F SCLOSED *
+:G_SLOOP
+  &"nc> " GPUTS C                                              # 461: "nc> "
+  K G_READLINE C K G_SEOF *                                    # 462: READLINE C SEOF *
+  K 0xE00000 F K 46 E N K G_SSEND *                            # 463: 0 F 46 = SSEND *            # not '.' : send the line
+  K 0 K 1 A GFETCH C K G_LOWER C K 0xE024C8 T                  # 464: 0 1 A F LOWER C 1177 T
+  K 0xE024C8 F K 97 L K G_SSEND *                              # 465: 1177 F 97 L SSEND *                # '.' not followed by a letter :...
+  K 0xE024C8 F K 122 G K G_SSEND *                             # 466: 1177 F 122 G SSEND *
+  K 1450 K G_GETTOK C !                                        # 467: 1450 GETTOK C !
+  K 0xE02428 F K G_SDUNK *                                     # 468: 1157 F SDUNK *
+  K G_LOWERW C                                                 # 469: LOWERW C
+  K 1396 K G_MATCH C K G_SDQUIT *                              # 470: 1396 MATCH C SDQUIT *
+  K 1408 K G_MATCH C K G_SDREAD *                              # 471: 1408 MATCH C SDREAD *
+  K 1420 K G_MATCH C K G_SDCRLF *                              # 472: 1420 MATCH C SDCRLF *
+  K 1432 K G_MATCH C K G_SDHELP *                              # 473: 1432 MATCH C SDHELP *
+:G_SDUNK
+  &"unknown . command - .h for help" GPUTS C K 10 GPUTC C      # 475: "unknown . command - .h for help" CR
+  K G_SLOOP B                                                  # 476: SLOOP B
+:G_SDQUIT
+  K 8 K 4112 GSTORE C K 4117 GFETCH C !                        # 478: 8 4112 T 4117 F !
+  &"connection closed" GPUTS C K 10 GPUTC C                    # 479: "connection closed" CR
+  K G_LOOP B                                                   # 480: LOOP B
+:G_SDREAD
+  K 2000 K 4113 GSTORE C                                       # 482: 2000 4113 T
+  K 10000 K 4114 GSTORE C                                      # 483: 10000 4114 T
+  K 7 K 4112 GSTORE C K 4117 GFETCH C !                        # 484: 7 4112 T 4117 F !
+  K 4119 GFETCH C K G_SCLOSED *                                # 485: 4119 F SCLOSED *
+  K 4118 GFETCH C K G_SLOOP *                                  # 486: 4118 F SLOOP *
+  &"(no data received)" GPUTS C K 10 GPUTC C                   # 487: "(no data received)" CR
+  K G_SLOOP B                                                  # 488: SLOOP B
+:G_SDCRLF
+  K 1 K 0xE024C0 F S K 0xE024C0 T                              # 490: 1 1176 F S 1176 T
+  &"line ends: " GPUTS C K 0xE024C0 F K G_SDCRON *             # 491: "line ends: " 1176 F SDCRON *
+  &"LF" GPUTS C K 10 GPUTC C                                   # 492: "LF" CR
+  K G_SLOOP B                                                  # 493: SLOOP B
+:G_SDCRON
+  &"CRLF" GPUTS C K 10 GPUTC C                                 # 495: "CRLF" CR
+  K G_SLOOP B                                                  # 496: SLOOP B
+:G_SDHELP
+  &"  any line   send it (a line starting with .letter needs a space in front)" GPUTS C K 10 GPUTC C # 498: "  any line   send it (a line starting with .letter needs a space i...
+  &"  .r         wait up to 10 s for more data" GPUTS C K 10 GPUTC C # 499: "  .r         wait up to 10 s for more data" CR
+  &"  .c         toggle CRLF / LF line ends" GPUTS C K 10 GPUTC C # 500: "  .c         toggle CRLF / LF line ends" CR
+  &"  .q         close the connection and go back to the menu" GPUTS C K 10 GPUTC C # 501: "  .q         close the connection and go back to the menu" CR
+  &"  Ctrl-D     close and exit" GPUTS C K 10 GPUTC C          # 502: "  Ctrl-D     close and exit" CR
+  K G_SLOOP B                                                  # 503: SLOOP B
+:G_SSEND
+  K 0 K 0xE024D0 T                                             # 506: 0 1178 T
+:G_SSCP
+  K 0xE024D0 F K 0xE02400 F L N K G_SSEND2 *                   # 508: 1178 F 1152 F / SSEND2 *
+  K 0xE024D0 F K 0 A GFETCH C K 0xE024D0 F K 640 A GSTORE C    # 509: 1178 F 0 A F 1178 F 640 A T
+  K 0xE024D0 D F K 1 A Z T                                     # 510: 1178 PSTO
+  K G_SSCP B                                                   # 511: SSCP B
+:G_SSEND2
+  K 0xE024C0 F K G_SSCR *                                      # 513: 1176 F SSCR *
+  K G_SSLF B                                                   # 514: SSLF B
+:G_SSCR
+  K 13 K 0xE024D0 F K 640 A GSTORE C                           # 516: 13 1178 F 640 A T
+  K 0xE024D0 D F K 1 A Z T                                     # 517: 1178 PSTO
+:G_SSLF
+  K 10 K 0xE024D0 F K 640 A GSTORE C                           # 519: 10 1178 F 640 A T
+  K 0xE024D0 D F K 1 A Z T                                     # 520: 1178 PSTO
+  K 640 K 4113 GSTORE C                                        # 521: 640 4113 T
+  K 0xE024D0 F K 4114 GSTORE C                                 # 522: 1178 F 4114 T
+  K 6 K 4112 GSTORE C K 4117 GFETCH C K G_SSOK *               # 523: 6 4112 T 4117 F SSOK *
+  K G_LOOP B                                                   # 524: LOOP B                   # the loader said why; the connection is gone
+:G_SSOK
+  K 700 K 4113 GSTORE C                                        # 526: 700 4113 T
+  K 4000 K 4114 GSTORE C                                       # 527: 4000 4114 T
+  K 7 K 4112 GSTORE C K 4117 GFETCH C !                        # 528: 7 4112 T 4117 F !
+  K 4119 GFETCH C K G_SCLOSED *                                # 529: 4119 F SCLOSED *
+  K G_SLOOP B                                                  # 530: SLOOP B
+:G_SCLOSED
+  &"connection closed by the remote host" GPUTS C K 10 GPUTC C # 533: "connection closed by the remote host" CR
+  K G_LOOP B                                                   # 534: LOOP B
+:G_SEOF
+  K 10 GPUTC C                                                 # 536: CR
+  K 8 K 4112 GSTORE C K 4117 GFETCH C !                        # 537: 8 4112 T 4117 F !
+  H                                                            # 538: H
+:G_CHELP
+  &"  1  ping     ping <host> [count] [timeout-ms]" GPUTS C K 10 GPUTC C # 545: "  1  ping     ping <host> [count] [timeout-ms]" CR
+  &"  2  dig      dig <name> [type] [@server[#port]]    e.g. dig example.com MX @1.1.1.1" GPUTS C K 10 GPUTC C # 546: "  2  dig      dig <name> [type] [@server[#port]]    e.g. dig examp...
+  &"  3  whois    whois <domain|ip> [server]" GPUTS C K 10 GPUTC C # 547: "  3  whois    whois <domain|ip> [server]" CR
+  &"  4  nc       nc <host> <port> [tls]                TCP/TLS client, line oriented" GPUTS C K 10 GPUTC C # 548: "  4  nc       nc <host> <port> [tls]                TCP/TLS client...
+  &"  5  listen   listen <port> [bind] [seconds]        wait for one connection (nc -l)" GPUTS C K 10 GPUTC C # 549: "  5  listen   listen <port> [bind] [seconds]        wait for one c...
+  &"  6  http     http <url>                            HEAD request + TLS certificate" GPUTS C K 10 GPUTC C # 550: "  6  http     http <url>                            HEAD request +...
+  &"  7  tcp      tcp <host> <port|lo-hi> ...           open/closed check, 16 ports max" GPUTS C K 10 GPUTC C # 551: "  7  tcp      tcp <host> <port|lo-hi> ...           open/closed ch...
+  &"  8  resolve  resolve <host>                        A/AAAA addresses" GPUTS C K 10 GPUTC C # 552: "  8  resolve  resolve <host>                        A/AAAA address...
+  &"  9  rev      rev <ip> [@server]                    reverse (PTR) lookup" GPUTS C K 10 GPUTC C # 553: "  9  rev      rev <ip> [@server]                    reverse (PTR) ...
+  &"  ?  help     q = quit" GPUTS C K 10 GPUTC C               # 554: "  ?  help     q = quit" CR
+  &"pick a number or a name (abbreviations work: p, d, w, n, l, h, t, r).  With no" GPUTS C K 10 GPUTC C # 555: "pick a number or a name (abbreviations work: p, d, w, n, l, h, t, ...
+  &"arguments the tool asks for each one; an empty answer cancels." GPUTS C K 10 GPUTC C # 556: "arguments the tool asks for each one; an empty answer cancels." CR
+  K G_LOOP B                                                   # 557: LOOP B
+:G_MAIN
+  K 112 K 0xE02600 T                                           # 564: 112 1216 T
+  K 105 K 0xE02608 T                                           # 565: 105 1217 T
+  K 110 K 0xE02610 T                                           # 566: 110 1218 T
+  K 103 K 0xE02618 T                                           # 567: 103 1219 T
+  K 0 K 0xE02620 T                                             # 568: 0 1220 T
+  K 100 K 0xE02660 T                                           # 569: 100 1228 T
+  K 105 K 0xE02668 T                                           # 570: 105 1229 T
+  K 103 K 0xE02670 T                                           # 571: 103 1230 T
+  K 0 K 0xE02678 T                                             # 572: 0 1231 T
+  K 119 K 0xE026C0 T                                           # 573: 119 1240 T
+  K 104 K 0xE026C8 T                                           # 574: 104 1241 T
+  K 111 K 0xE026D0 T                                           # 575: 111 1242 T
+  K 105 K 0xE026D8 T                                           # 576: 105 1243 T
+  K 115 K 0xE026E0 T                                           # 577: 115 1244 T
+  K 0 K 0xE026E8 T                                             # 578: 0 1245 T
+  K 110 K 0xE02720 T                                           # 579: 110 1252 T
+  K 99 K 0xE02728 T                                            # 580: 99 1253 T
+  K 0 K 0xE02730 T                                             # 581: 0 1254 T
+  K 108 K 0xE02780 T                                           # 582: 108 1264 T
+  K 105 K 0xE02788 T                                           # 583: 105 1265 T
+  K 115 K 0xE02790 T                                           # 584: 115 1266 T
+  K 116 K 0xE02798 T                                           # 585: 116 1267 T
+  K 101 K 0xE027A0 T                                           # 586: 101 1268 T
+  K 110 K 0xE027A8 T                                           # 587: 110 1269 T
+  K 0 K 0xE027B0 T                                             # 588: 0 1270 T
+  K 104 K 0xE027E0 T                                           # 589: 104 1276 T
+  K 101 K 0xE027E8 T                                           # 590: 101 1277 T
+  K 108 K 0xE027F0 T                                           # 591: 108 1278 T
+  K 112 K 0xE027F8 T                                           # 592: 112 1279 T
+  K 0 K 0xE02800 T                                             # 593: 0 1280 T
+  K 104 K 0xE02840 T                                           # 594: 104 1288 T
+  K 116 K 0xE02848 T                                           # 595: 116 1289 T
+  K 116 K 0xE02850 T                                           # 596: 116 1290 T
+  K 112 K 0xE02858 T                                           # 597: 112 1291 T
+  K 0 K 0xE02860 T                                             # 598: 0 1292 T
+  K 116 K 0xE028A0 T                                           # 599: 116 1300 T
+  K 99 K 0xE028A8 T                                            # 600: 99 1301 T
+  K 112 K 0xE028B0 T                                           # 601: 112 1302 T
+  K 0 K 0xE028B8 T                                             # 602: 0 1303 T
+  K 114 K 0xE02900 T                                           # 603: 114 1312 T
+  K 101 K 0xE02908 T                                           # 604: 101 1313 T
+  K 115 K 0xE02910 T                                           # 605: 115 1314 T
+  K 111 K 0xE02918 T                                           # 606: 111 1315 T
+  K 108 K 0xE02920 T                                           # 607: 108 1316 T
+  K 118 K 0xE02928 T                                           # 608: 118 1317 T
+  K 101 K 0xE02930 T                                           # 609: 101 1318 T
+  K 0 K 0xE02938 T                                             # 610: 0 1319 T
+  K 114 K 0xE02960 T                                           # 611: 114 1324 T
+  K 101 K 0xE02968 T                                           # 612: 101 1325 T
+  K 118 K 0xE02970 T                                           # 613: 118 1326 T
+  K 0 K 0xE02978 T                                             # 614: 0 1327 T
+  K 109 K 0xE029C0 T                                           # 615: 109 1336 T
+  K 101 K 0xE029C8 T                                           # 616: 101 1337 T
+  K 110 K 0xE029D0 T                                           # 617: 110 1338 T
+  K 117 K 0xE029D8 T                                           # 618: 117 1339 T
+  K 0 K 0xE029E0 T                                             # 619: 0 1340 T
+  K 113 K 0xE02A20 T                                           # 620: 113 1348 T
+  K 117 K 0xE02A28 T                                           # 621: 117 1349 T
+  K 105 K 0xE02A30 T                                           # 622: 105 1350 T
+  K 116 K 0xE02A38 T                                           # 623: 116 1351 T
+  K 0 K 0xE02A40 T                                             # 624: 0 1352 T
+  K 101 K 0xE02A80 T                                           # 625: 101 1360 T
+  K 120 K 0xE02A88 T                                           # 626: 120 1361 T
+  K 105 K 0xE02A90 T                                           # 627: 105 1362 T
+  K 116 K 0xE02A98 T                                           # 628: 116 1363 T
+  K 0 K 0xE02AA0 T                                             # 629: 0 1364 T
+  K 116 K 0xE02AE0 T                                           # 630: 116 1372 T
+  K 108 K 0xE02AE8 T                                           # 631: 108 1373 T
+  K 115 K 0xE02AF0 T                                           # 632: 115 1374 T
+  K 0 K 0xE02AF8 T                                             # 633: 0 1375 T
+  K 115 K 0xE02B40 T                                           # 634: 115 1384 T
+  K 115 K 0xE02B48 T                                           # 635: 115 1385 T
+  K 108 K 0xE02B50 T                                           # 636: 108 1386 T
+  K 0 K 0xE02B58 T                                             # 637: 0 1387 T
+  K 46 K 0xE02BA0 T                                            # 638: 46 1396 T
+  K 113 K 0xE02BA8 T                                           # 639: 113 1397 T
+  K 117 K 0xE02BB0 T                                           # 640: 117 1398 T
+  K 105 K 0xE02BB8 T                                           # 641: 105 1399 T
+  K 116 K 0xE02BC0 T                                           # 642: 116 1400 T
+  K 0 K 0xE02BC8 T                                             # 643: 0 1401 T
+  K 46 K 0xE02C00 T                                            # 644: 46 1408 T
+  K 114 K 0xE02C08 T                                           # 645: 114 1409 T
+  K 101 K 0xE02C10 T                                           # 646: 101 1410 T
+  K 97 K 0xE02C18 T                                            # 647: 97 1411 T
+  K 100 K 0xE02C20 T                                           # 648: 100 1412 T
+  K 0 K 0xE02C28 T                                             # 649: 0 1413 T
+  K 46 K 0xE02C60 T                                            # 650: 46 1420 T
+  K 99 K 0xE02C68 T                                            # 651: 99 1421 T
+  K 114 K 0xE02C70 T                                           # 652: 114 1422 T
+  K 108 K 0xE02C78 T                                           # 653: 108 1423 T
+  K 102 K 0xE02C80 T                                           # 654: 102 1424 T
+  K 0 K 0xE02C88 T                                             # 655: 0 1425 T
+  K 46 K 0xE02CC0 T                                            # 656: 46 1432 T
+  K 104 K 0xE02CC8 T                                           # 657: 104 1433 T
+  K 101 K 0xE02CD0 T                                           # 658: 101 1434 T
+  K 108 K 0xE02CD8 T                                           # 659: 108 1435 T
+  K 112 K 0xE02CE0 T                                           # 660: 112 1436 T
+  K 0 K 0xE02CE8 T                                             # 661: 0 1437 T
+  K 4120 GFETCH C K 20037 E N K G_NONET *                      # 662: 4120 F 20037 = NONET *
+  &"GATC NETKIT - network swiss army knife" GPUTS C K 10 GPUTC C # 663: "GATC NETKIT - network swiss army knife" CR
+  K G_CHELP C                                                  # 664: CHELP C
+  K G_LOOP B                                                   # 665: LOOP B
+:G_NONET
+  &"network support is off: use the netkit GATCloader.py and add --net" GPUTS C K 10 GPUTC C # 668: "network support is off: use the netkit GATCloader.py and add --net...
+  H                                                            # 669: H
+:G_LOOP
+  K G_CLRSTK C                                                 # 672: CLRSTK C
+:G_PROMPT
+  &"netkit> " GPUTS C                                          # 674: "netkit> "
+  K G_READLINE C K G_QUITEOF *                                 # 675: READLINE C QUITEOF *
+  K G_SKIPWS C                                                 # 676: SKIPWS C
+  K G_PEEKC C K 32 G K G_DISP *                                # 677: PEEKC C 32 G DISP *
+  K G_PROMPT B                                                 # 678: PROMPT B
+:G_DISP
+  K 1450 K G_GETTOK C !                                        # 680: 1450 GETTOK C !
+  K 0xE02428 F K G_UNKNOWN *                                   # 681: 1157 F UNKNOWN *
+  K G_LOWERW C                                                 # 682: LOWERW C
+  K G_HAVEARG C K 0xE02468 T                                   # 683: HAVEARG C 1165 T
+  K 0xE02D50 F K 0xE024D8 T                                    # 684: 1450 F 1179 T
+  K 1450 K 1 A GFETCH C K 0xE024E0 T                           # 685: 1450 1 A F 1180 T
+  K 0xE024E0 F K G_NOTNUM *                                    # 686: 1180 F NOTNUM *
+  K 0xE024D8 F K 49 E K G_TPING *                              # 687: 1179 F 49 E TPING *
+  K 0xE024D8 F K 50 E K G_TDIG *                               # 688: 1179 F 50 E TDIG *
+  K 0xE024D8 F K 51 E K G_TWHOIS *                             # 689: 1179 F 51 E TWHOIS *
+  K 0xE024D8 F K 52 E K G_TNC *                                # 690: 1179 F 52 E TNC *
+  K 0xE024D8 F K 53 E K G_TLISTEN *                            # 691: 1179 F 53 E TLISTEN *
+  K 0xE024D8 F K 54 E K G_THTTP *                              # 692: 1179 F 54 E THTTP *
+  K 0xE024D8 F K 55 E K G_TTCP *                               # 693: 1179 F 55 E TTCP *
+  K 0xE024D8 F K 56 E K G_TRESOLVE *                           # 694: 1179 F 56 E TRESOLVE *
+  K 0xE024D8 F K 57 E K G_TREV *                               # 695: 1179 F 57 E TREV *
+  K 0xE024D8 F K 48 E K G_BYE *                                # 696: 1179 F 48 E BYE *
+  K 0xE024D8 F K 63 E K G_CHELP *                              # 697: 1179 F 63 E CHELP *
+:G_NOTNUM
+  K 1276 K G_MATCH C K G_CHELP *                               # 699: 1276 MATCH C CHELP *
+  K 1336 K G_MATCH C K G_CHELP *                               # 700: 1336 MATCH C CHELP *
+  K 1216 K G_MATCH C K G_TPING *                               # 701: 1216 MATCH C TPING *
+  K 1228 K G_MATCH C K G_TDIG *                                # 702: 1228 MATCH C TDIG *
+  K 1240 K G_MATCH C K G_TWHOIS *                              # 703: 1240 MATCH C TWHOIS *
+  K 1252 K G_MATCH C K G_TNC *                                 # 704: 1252 MATCH C TNC *
+  K 1264 K G_MATCH C K G_TLISTEN *                             # 705: 1264 MATCH C TLISTEN *
+  K 1288 K G_MATCH C K G_THTTP *                               # 706: 1288 MATCH C THTTP *
+  K 1300 K G_MATCH C K G_TTCP *                                # 707: 1300 MATCH C TTCP *
+  K 1312 K G_MATCH C K G_TRESOLVE *                            # 708: 1312 MATCH C TRESOLVE *
+  K 1324 K G_MATCH C K G_TREV *                                # 709: 1324 MATCH C TREV *
+  K 1348 K G_MATCH C K G_BYE *                                 # 710: 1348 MATCH C BYE *
+  K 1360 K G_MATCH C K G_BYE *                                 # 711: 1360 MATCH C BYE *
+:G_UNKNOWN
+  &"unknown tool - ? for the menu" GPUTS C K 10 GPUTC C        # 713: "unknown tool - ? for the menu" CR
+  K G_LOOP B                                                   # 714: LOOP B
+:G_BYE
+  &"bye" GPUTS C K 10 GPUTC C                                  # 717: "bye" CR
+  H                                                            # 718: H
+:G_QUITEOF
+  K 10 GPUTC C                                                 # 721: CR
+  H                                                            # 722: H
+  H                                 # end of the GATC program
+.align 8
+:G__SEGS
+.quad -1
+.include "gatcrt.aa"

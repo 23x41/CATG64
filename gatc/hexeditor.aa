@@ -1,0 +1,533 @@
+# =====================================================================
+# hexeditor.aa -- converted from GATC by `CATG64.py port` (do not edit; re-run port)
+#
+# Each line is one line of the GATC source, which follows as a comment.
+# Cells live at GATC_CELLS; lib/gatcrt.aa supplies GFETCH GSTORE GDIV GMOD ...,
+# the kernel (lib/gatc.aa) the console and the --fs/--tty/--net/--file bridges.
+# =====================================================================
+  K 16 GETREG GRSP0 T               # return stack with no GATC calls on it
+  __GATC_RESET C                    # fresh cells, console, files
+  K G_MAIN B                                                   # 17: MAIN B
+:G_NIB
+  K 15 P D K 9 G K 39 M A K 48 A GPUTC C GRET C                # 24: 15 P D 9 G 39 M A 48 A W R
+:G_HEX2
+  D K 4 K 31 P SAR K G_NIB C                                   # 27: D 4 > NIB C
+  K G_NIB C GRET C                                             # 28: NIB C R
+:G_HEX8
+  D K 24 K 31 P SAR K G_HEX2 C                                 # 31: D 24 > HEX2 C
+  D K 16 K 31 P SAR K G_HEX2 C                                 # 32: D 16 > HEX2 C
+  D K 8 K 31 P SAR K G_HEX2 C                                  # 33: D 8 > HEX2 C
+  K G_HEX2 C GRET C                                            # 34: HEX2 C R
+:G_BIN8
+  K 0xE00800 T                                                 # 37: 256 T
+  K 7 K 0xE00808 T                                             # 38: 7 257 T
+:G_BLOOP
+  K 0xE00800 F K 0xE00808 F K 31 P SAR K 1 P K 48 A GPUTC C    # 40: 256 F 257 F > 1 P 48 A W
+  K 0xE00808 F K 1 S K 0xE00808 T                              # 41: 257 F - 257 T
+  K 0xE00808 F K 0 L N K G_BLOOP *                             # 42: 257 F 0 / BLOOP *
+  GRET C                                                       # 43: R
+:G_PRINTC
+  D K 32 L K G_PDOT *                                          # 46: D 32 L PDOT *
+  D K 126 G K G_PDOT *                                         # 47: D 126 G PDOT *
+  GPUTC C GRET C                                               # 48: W R
+:G_PDOT
+  ! K 46 GPUTC C GRET C                                        # 50: ! 46 W R
+:G_READLINE
+  K 0 K 0xE00810 T                                             # 57: 0 258 T
+:G_RLLOOP
+  GGETC C                                                      # 59: ?
+  D K 0 L K G_RLEOF *                                          # 60: D 0 L RLEOF *            # EOF (getc returns a negative number)
+  D K 10 E K G_RLEOL *                                         # 61: D 10 E RLEOL *
+  D K 13 E K G_RLDROP *                                        # 62: D 13 E RLDROP *
+  K 0xE00810 F K 255 L N K G_RLDROP *                          # 63: 258 F 255 / RLDROP *
+  K 0xE00810 F K 0 A GSTORE C                                  # 64: 258 F 0 A T
+  K 0xE00810 D F K 1 A Z T                                     # 65: 258 PSTO
+  K G_RLLOOP B                                                 # 66: RLLOOP B
+:G_RLDROP
+  ! K G_RLLOOP B                                               # 68: ! RLLOOP B
+:G_RLEOL
+  ! K G_RLFIN B                                                # 70: ! RLFIN B
+:G_RLEOF
+  !                                                            # 72: !
+  K 0xE00810 F K G_RLFIN *                                     # 73: 258 F RLFIN *
+  K 1 GRET C                                                   # 74: 1 R
+:G_RLFIN
+  K 0 K 0xE00810 F K 0 A GSTORE C                              # 76: 0 258 F 0 A T
+  K 0 K 0xE00818 T                                             # 77: 0 259 T
+  K 0 GRET C                                                   # 78: 0 R
+:G_PEEKC
+  K 0xE00818 F K 0 A GFETCH C GRET C                           # 81: 259 F 0 A F R
+:G_SKIPWS
+  K G_PEEKC C K 32 E K G_SWADV *                               # 84: PEEKC C 32 E SWADV *
+  K G_PEEKC C K 9 E K G_SWADV *                                # 85: PEEKC C 9 E SWADV *
+  GRET C                                                       # 86: R
+:G_SWADV
+  K 0xE00818 D F K 1 A Z T                                     # 88: 259 PSTO
+  K G_SKIPWS B                                                 # 89: SKIPWS B
+:G_HEXVAL
+  D K 48 L N U K 57 G N P K G_HVDIG *                          # 92: D 48 / OVER 57 ^ P HVDIG *
+  D K 97 L N U K 102 G N P K G_HVLOW *                         # 93: D 97 / OVER 102 ^ P HVLOW *
+  D K 65 L N U K 70 G N P K G_HVUP *                           # 94: D 65 / OVER 70 ^ P HVUP *
+  ! K 0 K 1 S GRET C                                           # 95: ! 0 1 S R                # -1, computed at run time (no negative li...
+:G_HVDIG
+  K 48 S GRET C                                                # 97: 48 S R
+:G_HVLOW
+  K 87 S GRET C                                                # 99: 87 S R
+:G_HVUP
+  K 55 S GRET C                                                # 101: 55 S R
+:G_PARSENUM
+  K G_SKIPWS C                                                 # 106: SKIPWS C
+  K 0 K 0xE00820 T                                             # 107: 0 260 T
+  K 0 K 0xE00828 T                                             # 108: 0 261 T
+  K 0 K 0xE00830 T                                             # 109: 0 262 T
+  K 16 K 0xE00838 T                                            # 110: 16 263 T
+  K G_PEEKC C                                                  # 111: PEEKC C
+  D K 35 E K G_PNDEC *                                         # 112: D 35 E PNDEC *
+  D K 39 E K G_PNCHR *                                         # 113: D 39 E PNCHR *
+  !                                                            # 114: !
+:G_PNLOOP
+  K G_PEEKC C                                                  # 116: PEEKC C
+  D K 33 L K G_PNEND *                                         # 117: D 33 L PNEND *
+  K G_HEXVAL C                                                 # 118: HEXVAL C
+  D K 0 L K G_PNBAD *                                          # 119: D 0 L PNBAD *
+  D K 0xE00838 F L N K G_PNBAD *                               # 120: D 263 F / PNBAD *
+  K 0xE00820 F K 0xE00838 F M A K 0xE00820 T                   # 121: 260 F 263 F M A 260 T
+  K 1 K 0xE00828 T                                             # 122: 1 261 T
+  K 0xE00818 D F K 1 A Z T                                     # 123: 259 PSTO
+  K G_PNLOOP B                                                 # 124: PNLOOP B
+:G_PNBAD
+  ! K 0 K 0xE00828 T K 1 K 0xE00830 T                          # 126: ! 0 261 T 1 262 T
+  K G_PNDL B                                                   # 127: PNDL B
+:G_PNEND
+  ! GRET C                                                     # 129: ! R
+:G_PNDEC
+  ! K 0xE00818 D F K 1 A Z T K 10 K 0xE00838 T                 # 131: ! 259 PSTO 10 263 T
+  K G_PNLOOP B                                                 # 132: PNLOOP B
+:G_PNCHR
+  ! K 0xE00818 D F K 1 A Z T                                   # 134: ! 259 PSTO
+  K G_PEEKC C D K 33 L K G_PNCERR *                            # 135: PEEKC C D 33 L PNCERR *
+  K 0xE00820 T K 1 K 0xE00828 T K 0xE00818 D F K 1 A Z T       # 136: 260 T 1 261 T 259 PSTO
+:G_PNDL
+  K G_PEEKC C K 33 L K G_PNFIN *                               # 138: PEEKC C 33 L PNFIN *
+  K 0xE00818 D F K 1 A Z T                                     # 139: 259 PSTO
+  K G_PNDL B                                                   # 140: PNDL B
+:G_PNCERR
+  ! K 1 K 0xE00830 T                                           # 142: ! 1 262 T
+:G_PNFIN
+  GRET C                                                       # 144: R
+:G_CLRSTK
+  DEPTH K G_CLRMORE *                                          # 147: , CLRMORE *
+  GRET C                                                       # 148: R
+:G_CLRMORE
+  ! K G_CLRSTK B                                               # 150: ! CLRSTK B
+:G_DUMPR
+  K 0xE00840 F K G_DRGO *                                      # 157: 264 F DRGO *
+  GRET C                                                       # 158: R
+:G_DRGO
+  K 0xE00840 F K 16 MIN K 0xE00848 T                           # 160: 264 F 16 ; 265 T               # bytes on this line
+  K 0xE00850 F K G_HEX8 C                                      # 161: 266 F HEX8 C
+  &": " GPUTS C                                                # 162: 58 W 32 W                  # ": "
+  K 0 K 0xE00858 T                                             # 163: 0 267 T
+:G_DRHEX
+  K 0xE00858 F K 16 L K G_DRHB *                               # 165: 267 F 16 L DRHB *
+  K 32 GPUTC C                                                 # 166: 32 W                       # second space before the ascii column
+  K 0 K 0xE00858 T                                             # 167: 0 267 T
+  K G_DRASC B                                                  # 168: DRASC B
+:G_DRHB
+  K 0xE00858 F K 0xE00848 F L K G_DRHBY *                      # 170: 267 F 265 F L DRHBY *
+  &"  " GPUTS C                                                # 171: 32 W 32 W                  # pad a short last line
+  K G_DRHSEP B                                                 # 172: DRHSEP B
+:G_DRHBY
+  K 0xE00850 F K 0xE00858 F A K 65536 A GFETCH C K G_HEX2 C    # 174: 266 F 267 F A 65536 A F HEX2 C
+:G_DRHSEP
+  K 0xE00858 F K 1 P K G_DRHS1 *                               # 176: 267 F 1 P DRHS1 *            # space after every second byte
+  K G_DRHNX B                                                  # 177: DRHNX B
+:G_DRHS1
+  K 32 GPUTC C                                                 # 179: 32 W
+:G_DRHNX
+  K 0xE00858 D F K 1 A Z T                                     # 181: 267 PSTO
+  K G_DRHEX B                                                  # 182: DRHEX B
+:G_DRASC
+  K 0xE00858 F K 0xE00848 F L K G_DRAB *                       # 184: 267 F 265 F L DRAB *
+  K 10 GPUTC C                                                 # 185: CR
+  K 0xE00850 F K 0xE00848 F A K 0xE00850 T                     # 186: 266 F 265 F A 266 T
+  K 0xE00840 F K 0xE00848 F S K 0xE00840 T                     # 187: 264 F 265 F S 264 T
+  K G_DUMPR B                                                  # 188: DUMPR B
+:G_DRAB
+  K 0xE00850 F K 0xE00858 F A K 65536 A GFETCH C K G_PRINTC C  # 190: 266 F 267 F A 65536 A F PRINTC C
+  K 0xE00858 D F K 1 A Z T                                     # 191: 267 PSTO
+  K G_DRASC B                                                  # 192: DRASC B
+:G_SCAN
+  K 0 K 0xE00860 T                                             # 199: 0 268 T
+  K 0 K 0xE00868 T                                             # 200: 0 269 T
+:G_SCLOOP
+  K 0xE00868 F K 4097 GSTORE C                                 # 202: 269 F 4097 T
+  K 0xE00870 F K 4098 GSTORE C                                 # 203: 270 F 4098 T
+  K 352 K 4106 GSTORE C                                        # 204: 352 4106 T
+  K 4 K 4096 GSTORE C K 4102 GFETCH C K G_SCHIT *              # 205: 4 4096 T 4102 F SCHIT *
+  K G_SCDONE B                                                 # 206: SCDONE B
+:G_SCHIT
+  K 4103 GFETCH C K 0xE00878 T                                 # 208: 4103 F 271 T
+  K 0xE00878 F K G_HEX8 C K 10 GPUTC C                         # 209: 271 F HEX8 C CR
+  K 0xE00860 D F K 1 A Z T                                     # 210: 268 PSTO
+  K 0xE00860 F K 256 L N K G_SCCAP *                           # 211: 268 F 256 / SCCAP *
+  K 0xE00878 F K 1 A K 0xE00868 T                              # 212: 271 F 1 A 269 T
+  K G_SCLOOP B                                                 # 213: SCLOOP B
+:G_SCCAP
+  &"(stopped after 256 matches)" GPUTS C K 10 GPUTC C          # 215: "(stopped after 256 matches)" CR
+:G_SCDONE
+  K 0xE00860 F GPUTN C &" match(es)" GPUTS C K 10 GPUTC C      # 217: 268 F Y " match(es)" CR
+  GRET C                                                       # 218: R
+:G_ERRARG
+  &"error: bad or missing argument (h = help)" GPUTS C K 10 GPUTC C # 226: "error: bad or missing argument (h = help)" CR
+  K G_LOOP B                                                   # 227: LOOP B
+:G_ERRRNG
+  &"error: address out of range (the file has " GPUTS C K 4099 GFETCH C GPUTN C &" bytes; limit 1 GiB)" GPUTS C K 10 GPUTC C # 229: "error: address out of range (the file has " 4099 F Y " bytes; limi...
+  K G_LOOP B                                                   # 230: LOOP B
+:G_ERRHOST
+  &"error: refused - range outside the file, or over the 1 GiB limit" GPUTS C K 10 GPUTC C # 232: "error: refused - range outside the file, or over the 1 GiB limit" CR
+  K G_LOOP B                                                   # 233: LOOP B
+:G_CDUMP
+  K 0xE00880 F K 0xE00850 T                                    # 237: 272 F 266 T
+  K 256 K 0xE00840 T                                           # 238: 256 264 T
+  K G_PARSENUM C                                               # 239: PARSENUM C
+  K 0xE00830 F K G_ERRARG *                                    # 240: 262 F ERRARG *
+  K 0xE00828 F K G_CDADDR *                                    # 241: 261 F CDADDR *
+  K G_CDFIT B                                                  # 242: CDFIT B
+:G_CDADDR
+  K 0xE00820 F K 0xE00850 T                                    # 244: 260 F 266 T
+  K G_PARSENUM C                                               # 245: PARSENUM C
+  K 0xE00830 F K G_ERRARG *                                    # 246: 262 F ERRARG *
+  K 0xE00828 F K G_CDLEN *                                     # 247: 261 F CDLEN *
+  K G_CDFIT B                                                  # 248: CDFIT B
+:G_CDLEN
+  K 0xE00820 F K 0xE00840 T                                    # 250: 260 F 264 T
+:G_CDFIT
+  K 0xE00850 F K 4099 GFETCH C L N K G_CDEND *                 # 252: 266 F 4099 F / CDEND *         # start at or past the end: nothing ...
+  K 0xE00840 F K 4099 GFETCH C K 0xE00850 F S MIN K 0xE00840 T # 253: 264 F 4099 F 266 F S ; 264 T
+  K 0xE00850 F K 0xE00840 F A K 0xE00880 T                     # 254: 266 F 264 F A 272 T
+  K G_DUMPR C                                                  # 255: DUMPR C
+  K G_LOOP B                                                   # 256: LOOP B
+:G_CDEND
+  &"end of file (size 0x" GPUTS C K 4099 GFETCH C K G_HEX8 C K 41 GPUTC C K 10 GPUTC C # 258: "end of file (size 0x" 4099 F HEX8 C ")" CR
+  K G_LOOP B                                                   # 259: LOOP B
+:G_CPEEK
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C L N K G_ERRRNG * K 0xE00888 T # 263: PARSENUM C 261 F ERRARG J 260 F D 4099 F / ERRRNG * 273 T
+  K 0xE00888 F K 65536 A GFETCH C K 0xE00890 T                 # 264: 273 F 65536 A F 274 T
+  K 0xE00888 F K G_HEX8 C &": " GPUTS C                        # 265: 273 F HEX8 C ": "
+  K 0xE00890 F K G_HEX2 C                                      # 266: 274 F HEX2 C
+  &"  char '" GPUTS C                                          # 267: "  char '"
+  K 0xE00890 F K G_PRINTC C                                    # 268: 274 F PRINTC C
+  &"'  dec " GPUTS C                                           # 269: "'  dec "
+  K 0xE00890 F GPUTN C                                         # 270: 274 F Y
+  &"  bin " GPUTS C                                            # 271: "  bin "
+  K 0xE00890 F K G_BIN8 C                                      # 272: 274 F BIN8 C
+  K 0xE00888 F K 3 A K 4099 GFETCH C L K G_CPWIDE *            # 273: 273 F 3 A 4099 F L CPWIDE *
+  K 10 GPUTC C K G_LOOP B                                      # 274: CR LOOP B
+:G_CPWIDE
+  K 0xE00888 F K 65536 A GFETCH C K 0xE00888 F K 1 A K 65536 A GFETCH C K 8 K 31 P < O K 0xE00888 F K 2 A K 65536 A GFETCH C K 16 K 31 P < O K 0xE00888 F K 3 A K 65536 A GFETCH C K 24 K 31 P < O K 0xE00898 T # 276: 273 F 65536 A F 273 F 1 A 65536 A F 8 < O 273 F 2 A 65536 A F 16 < ...
+  &"  u16le " GPUTS C K 0xE00898 F K 65535 P GPUTN C &"  u32le " GPUTS C K 0xE00898 F GPUTN C K 10 GPUTC C # 277: "  u16le " 275 F 65535 P Y "  u32le " 275 F Y CR
+  K G_LOOP B                                                   # 278: LOOP B
+:G_CSET
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C G K G_ERRRNG * D K 1073741824 L N K G_ERRRNG * K 0xE008A0 T # 282: PARSENUM C 261 F ERRARG J 260 F D 4099 F G ERRRNG * D 1073741824 / ...
+  K 0 K 0xE008A8 T                                             # 283: 0 277 T
+:G_CSLOOP
+  K G_PARSENUM C                                               # 285: PARSENUM C
+  K 0xE00828 F K G_CSGOT *                                     # 286: 261 F CSGOT *
+  K 0xE00830 F K G_ERRARG *                                    # 287: 262 F ERRARG *
+  K 0xE008A8 F K G_CSOK *                                      # 288: 277 F CSOK *
+  K G_ERRARG B                                                 # 289: ERRARG B
+:G_CSGOT
+  K 0xE008A0 F K 1073741824 L N K G_ERRRNG *                   # 291: 276 F 1073741824 / ERRRNG *
+  K 0xE00820 F K 0xE008A0 F K 65536 A GSTORE C                 # 292: 260 F 276 F 65536 A T
+  K 0xE008A0 D F K 1 A Z T                                     # 293: 276 PSTO
+  K 0xE008A8 D F K 1 A Z T                                     # 294: 277 PSTO
+  K G_CSLOOP B                                                 # 295: CSLOOP B
+:G_CSOK
+  &"wrote " GPUTS C K 0xE008A8 F GPUTN C &" byte(s)" GPUTS C K 10 GPUTC C # 297: "wrote " 277 F Y " byte(s)" CR
+  K G_LOOP B                                                   # 298: LOOP B
+:G_CASCII
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C G K G_ERRRNG * D K 1073741824 L N K G_ERRRNG * K 0xE008B0 T # 302: PARSENUM C 261 F ERRARG J 260 F D 4099 F G ERRRNG * D 1073741824 / ...
+  K G_PEEKC C K 32 E K G_ASSKIP *                              # 303: PEEKC C 32 E ASSKIP *
+  K G_ASGO B                                                   # 304: ASGO B
+:G_ASSKIP
+  K 0xE00818 D F K 1 A Z T                                     # 306: 259 PSTO
+:G_ASGO
+  K 0 K 0xE008A8 T                                             # 308: 0 277 T
+:G_ASLOOP
+  K G_PEEKC C K 0xE008B8 T                                     # 310: PEEKC C 279 T
+  K 0xE008B8 F K G_ASMORE *                                    # 311: 279 F ASMORE *
+  K 0xE008A8 F K G_ASOK *                                      # 312: 277 F ASOK *
+  K G_ERRARG B                                                 # 313: ERRARG B
+:G_ASMORE
+  K 0xE00818 D F K 1 A Z T                                     # 315: 259 PSTO
+  K 0xE008B8 F K 92 E K G_ASESC *                              # 316: 279 F 92 E ASESC *
+:G_ASPUT
+  K 0xE008B0 F K 1073741824 L N K G_ERRRNG *                   # 318: 278 F 1073741824 / ERRRNG *
+  K 0xE008B8 F K 0xE008B0 F K 65536 A GSTORE C                 # 319: 279 F 278 F 65536 A T
+  K 0xE008B0 D F K 1 A Z T                                     # 320: 278 PSTO
+  K 0xE008A8 D F K 1 A Z T                                     # 321: 277 PSTO
+  K G_ASLOOP B                                                 # 322: ASLOOP B
+:G_ASESC
+  K G_PEEKC C K 0xE008C0 T                                     # 324: PEEKC C 280 T
+  K 0xE008C0 F K G_ASESC2 *                                    # 325: 280 F ASESC2 *
+  K G_ASPUT B                                                  # 326: ASPUT B
+:G_ASESC2
+  K 0xE00818 D F K 1 A Z T                                     # 328: 259 PSTO
+  K 0xE008C0 F K 0xE008B8 T                                    # 329: 280 F 279 T
+  K 0xE008C0 F K 110 E K G_ASN *                               # 330: 280 F 110 E ASN *
+  K 0xE008C0 F K 116 E K G_AST *                               # 331: 280 F 116 E AST *
+  K 0xE008C0 F K 114 E K G_ASR *                               # 332: 280 F 114 E ASR *
+  K 0xE008C0 F K 48 E K G_ASZ *                                # 333: 280 F 48 E ASZ *
+  K G_ASPUT B                                                  # 334: ASPUT B
+:G_ASN
+  K 10 K 0xE008B8 T K G_ASPUT B                                # 336: 10 279 T ASPUT B
+:G_AST
+  K 9 K 0xE008B8 T K G_ASPUT B                                 # 338: 9 279 T ASPUT B
+:G_ASR
+  K 13 K 0xE008B8 T K G_ASPUT B                                # 340: 13 279 T ASPUT B
+:G_ASZ
+  K 0 K 0xE008B8 T K G_ASPUT B                                 # 342: 0 279 T ASPUT B
+:G_ASOK
+  &"wrote " GPUTS C K 0xE008A8 F GPUTN C &" byte(s)" GPUTS C K 10 GPUTC C # 344: "wrote " 277 F Y " byte(s)" CR
+  K G_LOOP B                                                   # 345: LOOP B
+:G_CREV
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C G K G_ERRRNG * D K 1073741824 L N K G_ERRRNG * K 0xE008C8 T # 349: PARSENUM C 261 F ERRARG J 260 F D 4099 F G ERRRNG * D 1073741824 / ...
+  K 0 K 0xE008A8 T                                             # 350: 0 277 T
+:G_CRLOOP
+  K G_SKIPWS C                                                 # 352: SKIPWS C
+  K G_PEEKC C D K G_CRMORE *                                   # 353: PEEKC C D CRMORE *
+  ! K 0xE008A8 F K G_CROK *                                    # 354: ! 277 F CROK *
+  K G_ERRARG B                                                 # 355: ERRARG B
+:G_CRMORE
+  K G_HEXVAL C D K 0 L K G_ERRARG *                            # 357: HEXVAL C D 0 L ERRARG *
+  K 0xE008D0 T                                                 # 358: 282 T
+  K 0xE00818 D F K 1 A Z T                                     # 359: 259 PSTO
+  K G_PEEKC C K G_HEXVAL C D K 0 L K G_ERRARG *                # 360: PEEKC C HEXVAL C D 0 L ERRARG *
+  K 0xE008D8 T                                                 # 361: 283 T
+  K 0xE00818 D F K 1 A Z T                                     # 362: 259 PSTO
+  K 0xE008C8 F K 1073741824 L N K G_ERRRNG *                   # 363: 281 F 1073741824 / ERRRNG *
+  K 0xE008D0 F K 4 K 31 P < K 0xE008D8 F O K 0xE008C8 F K 65536 A GSTORE C # 364: 282 F 4 < 283 F O 281 F 65536 A T
+  K 0xE008C8 D F K 1 A Z T                                     # 365: 281 PSTO
+  K 0xE008A8 D F K 1 A Z T                                     # 366: 277 PSTO
+  K G_CRLOOP B                                                 # 367: CRLOOP B
+:G_CROK
+  &"wrote " GPUTS C K 0xE008A8 F GPUTN C &" byte(s)" GPUTS C K 10 GPUTC C # 369: "wrote " 277 F Y " byte(s)" CR
+  K G_LOOP B                                                   # 370: LOOP B
+:G_CFILL
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C G K G_ERRRNG * D K 1073741824 L N K G_ERRRNG * K 0xE008E0 T # 374: PARSENUM C 261 F ERRARG J 260 F D 4099 F G ERRRNG * D 1073741824 / ...
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F K 0xE008E8 T # 375: PARSENUM C 261 F ERRARG J 260 F 285 T
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F K 0xE008F0 T # 376: PARSENUM C 261 F ERRARG J 260 F 286 T
+  K 0xE008E0 F K 4097 GSTORE C K 0xE008E8 F K 4098 GSTORE C K 0xE008F0 F K 4106 GSTORE C # 377: 284 F 4097 T 285 F 4098 T 286 F 4106 T
+  K 8 K 4096 GSTORE C K 4102 GFETCH C K G_ERRHOST J            # 378: 8 4096 T 4102 F ERRHOST J
+  &"filled " GPUTS C K 4103 GFETCH C GPUTN C &" byte(s)" GPUTS C K 10 GPUTC C # 379: "filled " 4103 F Y " byte(s)" CR
+  K G_LOOP B                                                   # 380: LOOP B
+:G_CCOPY
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C L N K G_ERRRNG * K 0xE008F8 T # 384: PARSENUM C 261 F ERRARG J 260 F D 4099 F / ERRRNG * 287 T
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C G K G_ERRRNG * D K 1073741824 L N K G_ERRRNG * K 0xE00900 T # 385: PARSENUM C 261 F ERRARG J 260 F D 4099 F G ERRRNG * D 1073741824 / ...
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F K 0xE00908 T # 386: PARSENUM C 261 F ERRARG J 260 F 289 T
+  K 0xE008F8 F K 4097 GSTORE C K 0xE00908 F K 4098 GSTORE C K 0xE00900 F K 4106 GSTORE C # 387: 287 F 4097 T 289 F 4098 T 288 F 4106 T
+  K 9 K 4096 GSTORE C K 4102 GFETCH C K G_ERRHOST J            # 388: 9 4096 T 4102 F ERRHOST J
+  &"copied " GPUTS C K 4103 GFETCH C GPUTN C &" byte(s)" GPUTS C K 10 GPUTC C # 389: "copied " 4103 F Y " byte(s)" CR
+  K G_LOOP B                                                   # 390: LOOP B
+:G_CINS
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C G K G_ERRRNG * D K 1073741824 L N K G_ERRRNG * K 0xE00910 T # 394: PARSENUM C 261 F ERRARG J 260 F D 4099 F G ERRRNG * D 1073741824 / ...
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F K 0xE00918 T # 395: PARSENUM C 261 F ERRARG J 260 F 291 T
+  K 0xE00910 F K 4097 GSTORE C K 0xE00918 F K 4098 GSTORE C    # 396: 290 F 4097 T 291 F 4098 T
+  K 2 K 4096 GSTORE C K 4102 GFETCH C K G_ERRHOST J            # 397: 2 4096 T 4102 F ERRHOST J
+  &"inserted " GPUTS C K 4103 GFETCH C GPUTN C &" byte(s)" GPUTS C K 10 GPUTC C # 398: "inserted " 4103 F Y " byte(s)" CR
+  K G_LOOP B                                                   # 399: LOOP B
+:G_CDEL
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C L N K G_ERRRNG * K 0xE00910 T # 403: PARSENUM C 261 F ERRARG J 260 F D 4099 F / ERRRNG * 290 T
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F K 0xE00918 T # 404: PARSENUM C 261 F ERRARG J 260 F 291 T
+  K 0xE00910 F K 4097 GSTORE C K 0xE00918 F K 4098 GSTORE C    # 405: 290 F 4097 T 291 F 4098 T
+  K 3 K 4096 GSTORE C K 4102 GFETCH C K G_ERRHOST J            # 406: 3 4096 T 4102 F ERRHOST J
+  &"deleted " GPUTS C K 4103 GFETCH C GPUTN C &" byte(s)" GPUTS C K 10 GPUTC C # 407: "deleted " 4103 F Y " byte(s)" CR
+  K G_LOOP B                                                   # 408: LOOP B
+:G_COXOR
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F D K 4099 GFETCH C L N K G_ERRRNG * K 0xE00920 T # 412: PARSENUM C 261 F ERRARG J 260 F D 4099 F / ERRRNG * 292 T
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F K 0xE00928 T # 413: PARSENUM C 261 F ERRARG J 260 F 293 T
+  K G_PARSENUM C K 0xE00828 F K G_ERRARG J K 0xE00820 F K 0xE00930 T # 414: PARSENUM C 261 F ERRARG J 260 F 294 T
+  K 0xE00920 F K 4097 GSTORE C K 0xE00928 F K 4098 GSTORE C K 0xE00930 F K 4106 GSTORE C # 415: 292 F 4097 T 293 F 4098 T 294 F 4106 T
+  K 10 K 4096 GSTORE C K 4102 GFETCH C K G_ERRHOST J           # 416: 10 4096 T 4102 F ERRHOST J
+  &"xored " GPUTS C K 4103 GFETCH C GPUTN C &" byte(s)" GPUTS C K 10 GPUTC C # 417: "xored " 4103 F Y " byte(s)" CR
+  K G_LOOP B                                                   # 418: LOOP B
+:G_CFIND
+  K 0 K 0xE00870 T                                             # 422: 0 270 T
+:G_CFFLOOP
+  K G_PARSENUM C                                               # 424: PARSENUM C
+  K 0xE00828 F K G_CFFGOT *                                    # 425: 261 F CFFGOT *
+  K 0xE00830 F K G_ERRARG *                                    # 426: 262 F ERRARG *
+  K 0xE00870 F K G_CFFRUN *                                    # 427: 270 F CFFRUN *
+  K G_ERRARG B                                                 # 428: ERRARG B
+:G_CFFGOT
+  K 0xE00870 F K 64 L N K G_ERRARG *                           # 430: 270 F 64 / ERRARG *
+  K 0xE00820 F K 255 P K 0xE00870 F K 352 A GSTORE C           # 431: 260 F 255 P 270 F 352 A T
+  K 0xE00870 D F K 1 A Z T                                     # 432: 270 PSTO
+  K G_CFFLOOP B                                                # 433: CFFLOOP B
+:G_CFFRUN
+  K G_SCAN C                                                   # 435: SCAN C
+  K G_LOOP B                                                   # 436: LOOP B
+:G_CFINDT
+  K G_PEEKC C K 32 E K G_CFT0 *                                # 440: PEEKC C 32 E CFT0 *
+  K G_CFT1 B                                                   # 441: CFT1 B
+:G_CFT0
+  K 0xE00818 D F K 1 A Z T                                     # 443: 259 PSTO
+:G_CFT1
+  K 0 K 0xE00870 T                                             # 445: 0 270 T
+:G_CFTLOOP
+  K G_PEEKC C K 0xE008B8 T                                     # 447: PEEKC C 279 T
+  K 0xE008B8 F K G_CFTGOT *                                    # 448: 279 F CFTGOT *
+  K 0xE00870 F K G_CFFRUN *                                    # 449: 270 F CFFRUN *
+  K G_ERRARG B                                                 # 450: ERRARG B
+:G_CFTGOT
+  K 0xE00870 F K 64 L N K G_ERRARG *                           # 452: 270 F 64 / ERRARG *
+  K 0xE008B8 F K 0xE00870 F K 352 A GSTORE C                   # 453: 279 F 270 F 352 A T
+  K 0xE00870 D F K 1 A Z T                                     # 454: 270 PSTO
+  K 0xE00818 D F K 1 A Z T                                     # 455: 259 PSTO
+  K G_CFTLOOP B                                                # 456: CFTLOOP B
+:G_CSUM
+  K 0 K 0xE00938 T                                             # 460: 0 295 T
+  K 4099 GFETCH C K 0xE00940 T                                 # 461: 4099 F 296 T
+  K G_PARSENUM C                                               # 462: PARSENUM C
+  K 0xE00830 F K G_ERRARG *                                    # 463: 262 F ERRARG *
+  K 0xE00828 F K G_CK1 *                                       # 464: 261 F CK1 *
+  K G_CKGO B                                                   # 465: CKGO B
+:G_CK1
+  K 0xE00820 F K 0xE00938 T                                    # 467: 260 F 295 T
+  K 0xE00938 F K 4099 GFETCH C L N K G_ERRRNG *                # 468: 295 F 4099 F / ERRRNG *
+  K 4099 GFETCH C K 0xE00938 F S K 0xE00940 T                  # 469: 4099 F 295 F S 296 T
+  K G_PARSENUM C                                               # 470: PARSENUM C
+  K 0xE00830 F K G_ERRARG *                                    # 471: 262 F ERRARG *
+  K 0xE00828 F K G_CK2 *                                       # 472: 261 F CK2 *
+  K G_CKGO B                                                   # 473: CKGO B
+:G_CK2
+  K 0xE00820 F K 4099 GFETCH C K 0xE00938 F S MIN K 0xE00940 T # 475: 260 F 4099 F 295 F S ; 296 T
+:G_CKGO
+  K 0xE00938 F K 4097 GSTORE C K 0xE00940 F K 4098 GSTORE C    # 477: 295 F 4097 T 296 F 4098 T
+  K 5 K 4096 GSTORE C K 4102 GFETCH C K G_ERRHOST J            # 478: 5 4096 T 4102 F ERRHOST J
+  &"bytes: " GPUTS C K 0xE00940 F GPUTN C K 10 GPUTC C         # 479: "bytes: " 296 F Y CR
+  &"sum8:  0x" GPUTS C K 4103 GFETCH C K G_HEX2 C K 10 GPUTC C # 480: "sum8:  0x" 4103 F HEX2 C CR
+  &"xor8:  0x" GPUTS C K 4104 GFETCH C K G_HEX2 C K 10 GPUTC C # 481: "xor8:  0x" 4104 F HEX2 C CR
+  &"crc32: 0x" GPUTS C K 4105 GFETCH C K G_HEX8 C K 10 GPUTC C # 482: "crc32: 0x" 4105 F HEX8 C CR
+  K G_LOOP B                                                   # 483: LOOP B
+:G_CUNDO
+  K 6 K 4096 GSTORE C K 4102 GFETCH C K G_UNDOK *              # 487: 6 4096 T 4102 F UNDOK *
+  &"nothing to undo" GPUTS C K 4107 GFETCH C K G_ULOST *       # 488: "nothing to undo" 4107 F ULOST *
+  K 10 GPUTC C K G_LOOP B                                      # 489: CR LOOP B
+:G_ULOST
+  &" - history was dropped (a change was too large to keep)" GPUTS C K 10 GPUTC C K G_LOOP B # 491: " - history was dropped (a change was too large to keep)" CR LOOP B
+:G_UNDOK
+  &"undid " GPUTS C K 4103 GFETCH C GPUTN C &" change(s)" GPUTS C K 10 GPUTC C # 493: "undid " 4103 F Y " change(s)" CR
+  K G_LOOP B                                                   # 494: LOOP B
+:G_CZERO
+  K 0 K 4097 GSTORE C                                          # 498: 0 4097 T
+  K 11 K 4096 GSTORE C K 4102 GFETCH C K G_ERRHOST J           # 499: 11 4096 T 4102 F ERRHOST J
+  &"file emptied (w to save, u to undo)" GPUTS C K 10 GPUTC C  # 500: "file emptied (w to save, u to undo)" CR
+  K G_LOOP B                                                   # 501: LOOP B
+:G_CSIZE
+  K G_PARSENUM C                                               # 505: PARSENUM C
+  K 0xE00830 F K G_ERRARG *                                    # 506: 262 F ERRARG *
+  K 0xE00828 F K G_CSZSET *                                    # 507: 261 F CSZSET *
+  &"size = 0x" GPUTS C K 4099 GFETCH C K G_HEX8 C &" (" GPUTS C K 4099 GFETCH C GPUTN C &" bytes)" GPUTS C # 508: "size = 0x" 4099 F HEX8 C " (" 4099 F Y " bytes)"
+  K 4100 GFETCH C K G_CSZMOD *                                 # 509: 4100 F CSZMOD *
+  K 10 GPUTC C K G_LOOP B                                      # 510: CR LOOP B
+:G_CSZMOD
+  &"  [modified]" GPUTS C K 10 GPUTC C K G_LOOP B              # 512: "  [modified]" CR LOOP B
+:G_CSZSET
+  K 0xE00820 F K 4097 GSTORE C                                 # 514: 260 F 4097 T
+  K 11 K 4096 GSTORE C K 4102 GFETCH C K G_ERRHOST J           # 515: 11 4096 T 4102 F ERRHOST J
+  &"size is now " GPUTS C K 4099 GFETCH C GPUTN C &" bytes" GPUTS C K 10 GPUTC C # 516: "size is now " 4099 F Y " bytes" CR
+  K G_LOOP B                                                   # 517: LOOP B
+:G_CWRITE
+  K 1 K 4096 GSTORE C K 4102 GFETCH C K G_CWOK *               # 521: 1 4096 T 4102 F CWOK *
+  &"error: not saved" GPUTS C K 10 GPUTC C K G_LOOP B          # 522: "error: not saved" CR LOOP B
+:G_CWOK
+  &"saved " GPUTS C K 4099 GFETCH C GPUTN C &" bytes" GPUTS C K 10 GPUTC C # 524: "saved " 4099 F Y " bytes" CR
+  K G_LOOP B                                                   # 525: LOOP B
+:G_CHELP
+  &"commands - numbers are hex; #N = decimal; 'c = a character" GPUTS C K 10 GPUTC C # 528: "commands - numbers are hex; #N = decimal; 'c = a character" CR
+  &"  d [addr [len]]      xxd-style dump; bare d = next 256 bytes" GPUTS C K 10 GPUTC C # 529: "  d [addr [len]]      xxd-style dump; bare d = next 256 bytes" CR
+  &"  p addr              inspect a byte: hex/char/dec/bin/u16/u32" GPUTS C K 10 GPUTC C # 530: "  p addr              inspect a byte: hex/char/dec/bin/u16/u32" CR
+  &"  s addr b1 b2 ..     set bytes (addr = size appends)" GPUTS C K 10 GPUTC C # 531: "  s addr b1 b2 ..     set bytes (addr = size appends)" CR
+  &"  a addr text         write ASCII (escapes: \\n \\t \\r \\0 \\\\)" GPUTS C K 10 GPUTC C # 532: "  a addr text         write ASCII (escapes: \\n \\t \\r \\0 \\\\)" CR
+  &"  r addr 48656c6c6f   write packed hex pairs (like xxd -r)" GPUTS C K 10 GPUTC C # 533: "  r addr 48656c6c6f   write packed hex pairs (like xxd -r)" CR
+  &"  f addr len val      fill a range" GPUTS C K 10 GPUTC C   # 534: "  f addr len val      fill a range" CR
+  &"  c src dst len       copy (overlap safe)" GPUTS C K 10 GPUTC C # 535: "  c src dst len       copy (overlap safe)" CR
+  &"  i addr n            insert n zero bytes" GPUTS C K 10 GPUTC C # 536: "  i addr n            insert n zero bytes" CR
+  &"  x addr n            delete n bytes" GPUTS C K 10 GPUTC C # 537: "  x addr n            delete n bytes" CR
+  &"  o addr len key      xor a range with a key byte" GPUTS C K 10 GPUTC C # 538: "  o addr len key      xor a range with a key byte" CR
+  &"  / b1 b2 ..          find a byte sequence" GPUTS C K 10 GPUTC C # 539: "  / b1 b2 ..          find a byte sequence" CR
+  &"  ? text              find ASCII text" GPUTS C K 10 GPUTC C # 540: "  ? text              find ASCII text" CR
+  &"  k [addr [len]]      sum8, xor8 and crc32" GPUTS C K 10 GPUTC C # 541: "  k [addr [len]]      sum8, xor8 and crc32" CR
+  &"  n [size]            show / set the file size" GPUTS C K 10 GPUTC C # 542: "  n [size]            show / set the file size" CR
+  &"  u                   undo the last change" GPUTS C K 10 GPUTC C # 543: "  u                   undo the last change" CR
+  &"  z                   empty the file" GPUTS C K 10 GPUTC C # 544: "  z                   empty the file" CR
+  &"  w                   save    q  quit (q! = discard changes)" GPUTS C K 10 GPUTC C # 545: "  w                   save    q  quit (q! = discard changes)" CR
+  &"  h                   this help" GPUTS C K 10 GPUTC C      # 546: "  h                   this help" CR
+  &"tip: the d output is valid input for  xxd -r" GPUTS C K 10 GPUTC C # 547: "tip: the d output is valid input for  xxd -r" CR
+  K G_LOOP B                                                   # 548: LOOP B
+:G_CQUIT
+  K G_PEEKC C K 33 E K G_CQBYE *                               # 551: PEEKC C 33 E CQBYE *       # q!
+  K 4100 GFETCH C K G_CQWARN *                                 # 552: 4100 F CQWARN *
+:G_CQBYE
+  &"bye" GPUTS C K 10 GPUTC C                                  # 554: "bye" CR
+  H                                                            # 555: H
+:G_CQWARN
+  &"unsaved changes - w saves, q! quits without saving" GPUTS C K 10 GPUTC C # 557: "unsaved changes - w saves, q! quits without saving" CR
+  K G_LOOP B                                                   # 558: LOOP B
+:G_MAIN
+  K 4101 GFETCH C K 51966 E N K G_NOMAGIC *                    # 565: 4101 F 51966 = NOMAGIC *
+  &"TempleGATC xxd - hex editor   (h = help)" GPUTS C K 10 GPUTC C # 566: "TempleGATC xxd - hex editor   (h = help)" CR
+  &"size " GPUTS C K 4099 GFETCH C GPUTN C &" bytes (0x" GPUTS C K 4099 GFETCH C K G_HEX8 C &"), limit 1 GiB" GPUTS C K 10 GPUTC C # 567: "size " 4099 F Y " bytes (0x" 4099 F HEX8 C "), limit 1 GiB" CR
+  K 4099 GFETCH C K G_LOOP *                                   # 568: 4099 F LOOP *
+  &"empty file: use s / a / r to write bytes, w to save" GPUTS C K 10 GPUTC C # 569: "empty file: use s / a / r to write bytes, w to save" CR
+  K G_LOOP B                                                   # 570: LOOP B
+:G_NOMAGIC
+  &"this loader has no file support - apply loadGATC_file.patch" GPUTS C K 10 GPUTC C # 572: "this loader has no file support - apply loadGATC_file.patch" CR
+  H                                                            # 573: H
+:G_LOOP
+  K G_CLRSTK C                                                 # 576: CLRSTK C
+:G_PROMPT
+  &"xxd> " GPUTS C                                             # 578: "xxd> "
+  K G_READLINE C K G_QUITEOF *                                 # 579: READLINE C QUITEOF *
+  K 7 K 4096 GSTORE C                                          # 580: 7 4096 T                   # start a new undo group for this command
+  K G_SKIPWS C                                                 # 581: SKIPWS C
+  K G_PEEKC C D K G_DISP *                                     # 582: PEEKC C D DISP *
+  ! K G_PROMPT B                                               # 583: ! PROMPT B
+:G_DISP
+  K 32 O K 0xE00948 T                                          # 585: 32 O 297 T                  # fold to lower case ('/' and '?' are u...
+  K 0xE00818 D F K 1 A Z T                                     # 586: 259 PSTO
+  K 0xE00948 F K 100 E K G_CDUMP *                             # 587: 297 F 100 E CDUMP *         # d
+  K 0xE00948 F K 112 E K G_CPEEK *                             # 588: 297 F 112 E CPEEK *         # p
+  K 0xE00948 F K 115 E K G_CSET *                              # 589: 297 F 115 E CSET *          # s
+  K 0xE00948 F K 97 E K G_CASCII *                             # 590: 297 F 97 E CASCII *         # a
+  K 0xE00948 F K 114 E K G_CREV *                              # 591: 297 F 114 E CREV *          # r
+  K 0xE00948 F K 102 E K G_CFILL *                             # 592: 297 F 102 E CFILL *         # f
+  K 0xE00948 F K 99 E K G_CCOPY *                              # 593: 297 F 99 E CCOPY *          # c
+  K 0xE00948 F K 105 E K G_CINS *                              # 594: 297 F 105 E CINS *          # i
+  K 0xE00948 F K 120 E K G_CDEL *                              # 595: 297 F 120 E CDEL *          # x
+  K 0xE00948 F K 111 E K G_COXOR *                             # 596: 297 F 111 E COXOR *         # o
+  K 0xE00948 F K 47 E K G_CFIND *                              # 597: 297 F 47 E CFIND *          # /
+  K 0xE00948 F K 63 E K G_CFINDT *                             # 598: 297 F 63 E CFINDT *         # ?
+  K 0xE00948 F K 107 E K G_CSUM *                              # 599: 297 F 107 E CSUM *          # k
+  K 0xE00948 F K 117 E K G_CUNDO *                             # 600: 297 F 117 E CUNDO *         # u
+  K 0xE00948 F K 122 E K G_CZERO *                             # 601: 297 F 122 E CZERO *         # z
+  K 0xE00948 F K 110 E K G_CSIZE *                             # 602: 297 F 110 E CSIZE *         # n
+  K 0xE00948 F K 119 E K G_CWRITE *                            # 603: 297 F 119 E CWRITE *        # w
+  K 0xE00948 F K 104 E K G_CHELP *                             # 604: 297 F 104 E CHELP *         # h
+  K 0xE00948 F K 113 E K G_CQUIT *                             # 605: 297 F 113 E CQUIT *         # q
+  &"unknown command - h for help" GPUTS C K 10 GPUTC C         # 606: "unknown command - h for help" CR
+  K G_LOOP B                                                   # 607: LOOP B
+:G_QUITEOF
+  K 10 GPUTC C                                                 # 610: CR
+  K 4100 GFETCH C K G_QEWARN *                                 # 611: 4100 F QEWARN *
+  H                                                            # 612: H
+:G_QEWARN
+  &"(input ended with unsaved changes - they were not saved)" GPUTS C K 10 GPUTC C # 614: "(input ended with unsaved changes - they were not saved)" CR
+  H                                                            # 615: H
+  H                                 # end of the GATC program
+.align 8
+:G__SEGS
+.quad -1
+.include "gatcrt.aa"

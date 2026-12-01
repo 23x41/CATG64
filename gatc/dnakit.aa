@@ -1,0 +1,2534 @@
+# =====================================================================
+# dnakit.aa -- converted from GATC by `CATG64.py port` (do not edit; re-run port)
+#
+# Each line is one line of the GATC source, which follows as a comment.
+# Cells live at GATC_CELLS; lib/gatcrt.aa supplies GFETCH GSTORE GDIV GMOD ...,
+# the kernel (lib/gatc.aa) the console and the --fs/--tty/--net/--file bridges.
+# =====================================================================
+  K 16 GETREG GRSP0 T               # return stack with no GATC calls on it
+  __GATC_RESET C                    # fresh cells, console, files
+  K G_MAIN B                                                   # 44: MAIN B
+:G_SYS
+  K 4128 GSTORE C K 4133 GFETCH C GRET C                       # 51: 4128 T 4133 F R
+:G_ERRB
+  K 1 K 4129 GSTORE C K 25 K G_SYS C ! GRET C                  # 53: 1 4129 T 25 SYS C ! R
+:G_ERRE
+  K 0 K 4129 GSTORE C K 25 K G_SYS C ! GRET C                  # 55: 0 4129 T 25 SYS C ! R
+:G_STATP
+  K 4130 GSTORE C K 4129 GSTORE C K 1 K G_SYS C D K G_STPF J   # 57: 4130 T 4129 T 1 SYS C D STPF J
+  K 4134 GFETCH C K 0xE06560 T K 4135 GFETCH C K 0xE06568 T K 4136 GFETCH C K 0xE06570 T K 4137 GFETCH C K 0xE06578 T # 58: 4134 F 3244 T 4135 F 3245 T 4136 F 3246 T 4137 F 3247 T
+:G_STPF
+  GRET C                                                       # 60: R
+:G_FOPEN
+  K 4130 GSTORE C K 4129 GSTORE C K 9 K G_SYS C GRET C         # 62: 4130 T 4129 T 9 SYS C R
+:G_FCLOSE
+  K 4129 GSTORE C K 12 K G_SYS C ! GRET C                      # 64: 4129 T 12 SYS C ! R
+:G_BREAD
+  K 4129 GSTORE C K 1432 K 4130 GSTORE C K 512 K 4131 GSTORE C K 10 K G_SYS C K G_BRFAIL J # 66: 4129 T 1432 4130 T 512 4131 T 10 SYS C BRFAIL J
+  K 4134 GFETCH C GRET C                                       # 67: 4134 F R
+:G_BRFAIL
+  K 0 GRET C                                                   # 69: 0 R
+:G_FSEEK
+  K 4130 GSTORE C K 4129 GSTORE C K 0 K 4131 GSTORE C K 0 K 4132 GSTORE C K 13 K G_SYS C ! GRET C # 71: 4130 T 4129 T 0 4131 T 0 4132 T 13 SYS C ! R
+:G_SAMEF
+  K 4130 GSTORE C K 4129 GSTORE C K 24 K G_SYS C ! K 4134 GFETCH C GRET C # 73: 4130 T 4129 T 24 SYS C ! 4134 F R
+:G_TTYCHK
+  K 21 K G_SYS C ! K 4134 GFETCH C K 0xE06580 T K 4135 GFETCH C K 0xE06588 T K 4136 GFETCH C K 0xE06590 T GRET C # 75: 21 SYS C ! 4134 F 3248 T 4135 F 3249 T 4136 F 3250 T R
+:G_TIMEINIT
+  K 18 K G_SYS C ! K 4134 GFETCH C K 0xE06598 T K 4135 GFETCH C K 0xE065A0 T GRET C # 77: 18 SYS C ! 4134 F 3251 T 4135 F 3252 T R
+:G_STRLEN
+  D                                                            # 84: D
+:G_SLLP
+  D GFETCH C K G_SLEND J                                       # 86: D F SLEND J
+  K 1 A K G_SLLP B                                             # 87: + SLLP B
+:G_SLEND
+  Z S GRET C                                                   # 89: SWAP S R
+:G_STREQ
+  K 0xE065A8 T K 0xE065B0 T                                    # 92: 3253 T 3254 T
+:G_SQLP
+  K 0xE065A8 F GFETCH C K 0xE065B0 F GFETCH C E N K G_SQNO *   # 94: 3253 F F 3254 F F = SQNO *
+  K 0xE065A8 F GFETCH C K G_SQYES J                            # 95: 3253 F F SQYES J
+  K 0xE065A8 D F K 1 A Z T K 0xE065B0 D F K 1 A Z T K G_SQLP B # 96: 3253 PSTO 3254 PSTO SQLP B
+:G_SQNO
+  K 0 GRET C                                                   # 98: 0 R
+:G_SQYES
+  K 1 GRET C                                                   # 100: 1 R
+:G_STRNCPY
+  K 1 S K 0xE065B8 T K 0xE065C0 T K 0xE065C8 T K 0 K 0xE065D0 T # 103: - 3255 T 3256 T 3257 T 0 3258 T
+:G_SNLP
+  K 0xE065C8 F GFETCH C D K G_SNEND J                          # 105: 3257 F F D SNEND J
+  K 0xE065B8 F K G_SNFULL J                                    # 106: 3255 F SNFULL J
+  K 0xE065C0 F GSTORE C                                        # 107: 3256 F T
+  K 0xE065C8 D F K 1 A Z T K 0xE065C0 D F K 1 A Z T K 0xE065B8 F K 1 S K 0xE065B8 T # 108: 3257 PSTO 3256 PSTO 3255 F - 3255 T
+  K G_SNLP B                                                   # 109: SNLP B
+:G_SNFULL
+  K 1 K 0xE065D0 T                                             # 111: 1 3258 T
+:G_SNEND
+  ! K 0 K 0xE065C0 F GSTORE C GRET C                           # 113: ! 0 3256 F T R
+:G_APPENDS
+  K 0xE065D8 T K 0xE065E0 T K 0xE065E8 T                       # 116: 3259 T 3260 T 3261 T
+  K 0xE065E0 F K G_STRLEN C K 0xE065F0 T                       # 117: 3260 F STRLEN C 3262 T
+  K 0xE065E8 F K 0xE065E0 F K 0xE065F0 F A K 0xE065D8 F K 0xE065F0 F S K G_STRNCPY C # 118: 3261 F 3260 F 3262 F A 3259 F 3262 F S STRNCPY C
+  K 0xE065D0 F N GRET C                                        # 119: 3258 F N R
+:G_PATHJOIN
+  K 0xE065F8 T K 0xE06600 T                                    # 122: 3263 T 3264 T
+  K 0xE065F8 F K G_STRLEN C D K G_PJNOSL J                     # 123: 3263 F STRLEN C D PJNOSL J
+  K 1 S K 0xE065F8 F A GFETCH C K 47 E K G_PJCAT *             # 124: - 3263 F A F 47 E PJCAT *
+  K 3703 K 0xE065F8 F K 600 K G_APPENDS C K G_PJFAIL J         # 125: 3703 3263 F 600 APPENDS C PJFAIL J
+  K G_PJCAT B                                                  # 126: PJCAT B
+:G_PJNOSL
+  !                                                            # 128: !
+:G_PJCAT
+  K 0xE06600 F K 0xE065F8 F K 600 K G_APPENDS C GRET C         # 130: 3264 F 3263 F 600 APPENDS C R
+:G_PJFAIL
+  K 0 GRET C                                                   # 132: 0 R
+:G_ADDNAME
+  K 2252 Z K G_PATHJOIN C GRET C                               # 135: 2252 SWAP PATHJOIN C R
+:G_BASENAME
+  D K 0xE06608 T                                               # 138: D 3265 T
+:G_BNLP
+  D GFETCH C K G_BNEND J                                       # 140: D F BNEND J
+  D GFETCH C K 47 E K G_BNSL *                                 # 141: D F 47 E BNSL *
+  K 1 A K G_BNLP B                                             # 142: + BNLP B
+:G_BNSL
+  K 1 A D K 0xE06608 T K G_BNLP B                              # 144: + D 3265 T BNLP B
+:G_BNEND
+  ! K 0xE06608 F GRET C                                        # 146: ! 3265 F R
+:G_HASWILD
+:G_HWLP
+  D GFETCH C D K G_HWNO J                                      # 150: D F D HWNO J
+  D K 42 E Z K 63 E O K G_HWYES *                              # 151: D 42 E SWAP 63 E O HWYES *
+  K 1 A K G_HWLP B                                             # 152: + HWLP B
+:G_HWNO
+  ! ! K 0 GRET C                                               # 154: ] 0 R
+:G_HWYES
+  ! K 1 GRET C                                                 # 156: ! 1 R
+:G_STRIPSL
+  K 0xE06610 T                                                 # 159: 3266 T
+:G_SSLP
+  K 0xE06610 F K G_STRLEN C D K 2 L K G_SSDONE *               # 161: 3266 F STRLEN C D 2 L SSDONE *
+  K 1 S K 0xE06610 F A D GFETCH C K 47 E N K G_SSDONE *        # 162: - 3266 F A D F 47 = SSDONE *
+  K 0 Z GSTORE C K G_SSLP B                                    # 163: 0 SWAP T SSLP B
+:G_SSDONE
+  ! GRET C                                                     # 165: ! R
+:G_LOWER
+  D K 65 L K G_LWX *                                           # 168: D 65 L LWX *
+  D K 90 G K G_LWX *                                           # 169: D 90 G LWX *
+  K 32 O                                                       # 170: 32 O
+:G_LWX
+  GRET C                                                       # 172: R
+:G_LOWERBUF
+:G_LBLP
+  D GFETCH C K G_LBEND J                                       # 176: D F LBEND J
+  D GFETCH C K G_LOWER C U GSTORE C K 1 A K G_LBLP B           # 177: D F LOWER C OVER T + LBLP B
+:G_LBEND
+  ! GRET C                                                     # 179: ! R
+:G_PARSENUM
+  K 0xE06618 T K 0 K 0xE06620 T K 0 K 0xE06628 T               # 182: 3267 T 0 3268 T 0 3269 T
+:G_PNLP
+  K 0xE06618 F GFETCH C D K 48 L U K 57 G O K G_PNEND *        # 184: 3267 F F D 48 L OVER 57 G O PNEND *
+  K 48 S K 0xE06620 F K 10 M A K 0xE06620 T K 0xE06618 D F K 1 A Z T K 0xE06628 D F K 1 A Z T K G_PNLP B # 185: 48 S 3268 F 10 M A 3268 T 3267 PSTO 3269 PSTO PNLP B
+:G_PNEND
+  K 0xE06628 F N Z N N O K 0xE06630 T K 0xE06620 F GRET C      # 187: 3269 F N SWAP BOOL O 3270 T 3268 F R
+:G_WMATCH
+  K 0xE06638 T K 0xE06640 T                                    # 190: 3271 T 3272 T
+  K 0 K 0xE06648 T K 0 K 0xE06650 T K 0 K 0xE06658 T K 0 K 0xE06660 T # 191: 0 3273 T 0 3274 T 0 3275 T 0 3276 T
+:G_WMLP
+  K 0xE06650 F K 0xE06638 F A GFETCH C K G_WMTAIL J            # 193: 3274 F 3271 F A F WMTAIL J
+  K 0xE06648 F K 0xE06640 F A GFETCH C K 0xE06668 T            # 194: 3273 F 3272 F A F 3277 T
+  K 0xE06668 F K 63 E K G_WMADV *                              # 195: 3277 F 63 E WMADV *
+  K 0xE06668 F K 42 E K G_WMSTAR *                             # 196: 3277 F 42 E WMSTAR *
+  K 0xE06668 F K 0xE06650 F K 0xE06638 F A GFETCH C E K G_WMADV * # 197: 3277 F 3274 F 3271 F A F E WMADV *
+  K 0xE06658 F K G_WMNO J                                      # 198: 3275 F WMNO J
+  K 0xE06658 F K 0xE06648 T K 0xE06660 D F K 1 A Z T K 0xE06660 F K 0xE06650 T K G_WMLP B # 199: 3275 F 3273 T 3276 PSTO 3276 F 3274 T WMLP B
+:G_WMADV
+  K 0xE06648 D F K 1 A Z T K 0xE06650 D F K 1 A Z T K G_WMLP B # 201: 3273 PSTO 3274 PSTO WMLP B
+:G_WMSTAR
+  K 0xE06648 F K 1 A D K 0xE06658 T K 0xE06648 T K 0xE06650 F K 0xE06660 T K G_WMLP B # 203: 3273 F + D 3275 T 3273 T 3274 F 3276 T WMLP B
+:G_WMTAIL
+  K 0xE06648 F K 0xE06640 F A GFETCH C K 42 E N K G_WMEND *    # 205: 3273 F 3272 F A F 42 = WMEND *
+  K 0xE06648 D F K 1 A Z T K G_WMTAIL B                        # 206: 3273 PSTO WMTAIL B
+:G_WMEND
+  K 0xE06648 F K 0xE06640 F A GFETCH C N GRET C                # 208: 3273 F 3272 F A F N R
+:G_WMNO
+  K 0 GRET C                                                   # 210: 0 R
+:G_WRITEN
+  D K G_WNZ J                                                  # 217: D WNZ J
+  K 4131 GSTORE C K 4130 GSTORE C K 1 K 4129 GSTORE C K 11 K G_SYS C ! GRET C # 218: 4131 T 4130 T 1 4129 T 11 SYS C ! R
+:G_WNZ
+  ! ! GRET C                                                   # 220: ] R
+:G_PUTS
+  D K G_STRLEN C K G_WRITEN C GRET C                           # 222: D STRLEN C WRITEN C R
+:G_SPACES
+  D K 1 L K G_SPEND *                                          # 225: D 1 L SPEND *
+  K 32 GPUTC C K 1 S K G_SPACES B                              # 226: 32 W - SPACES B
+:G_SPEND
+  ! GRET C                                                     # 228: ! R
+:G_NUMW
+  K 1 Z                                                        # 231: 1 SWAP
+:G_NWLP
+  D K 10 L K G_NWEND *                                         # 233: D 10 L NWEND *
+  K 10 GDIV C Z K 1 A Z K G_NWLP B                             # 234: 10 V SWAP + SWAP NWLP B
+:G_NWEND
+  ! GRET C                                                     # 236: ! R
+:G_PADNUM
+  U K G_NUMW C S K G_SPACES C GPUTN C GRET C                   # 239: OVER NUMW C S SPACES C Y R
+:G_PAD2
+  D K 10 L K G_P2Z *                                           # 242: D 10 L P2Z *
+  GPUTN C GRET C                                               # 243: Y R
+:G_P2Z
+  K 48 GPUTC C GPUTN C GRET C                                  # 245: 48 W Y R
+:G_HEXN
+  K 0xE06670 T K 0xE06678 T                                    # 248: 3278 T 3279 T
+:G_HXLP
+  K 0xE06670 F K G_HXEND J                                     # 250: 3278 F HXEND J
+  K 0xE06670 F K 1 S D K 0xE06670 T K 4 M K 0xE06678 F Z K 31 P SAR K 15 P # 251: 3278 F - D 3278 T 4 M 3279 F SWAP > 15 P
+  D K 10 L K G_HXNUM *                                         # 252: D 10 L HXNUM *
+  K 87 A GPUTC C K G_HXLP B                                    # 253: 87 A W HXLP B
+:G_HXNUM
+  K 48 A GPUTC C K G_HXLP B                                    # 255: 48 A W HXLP B
+:G_HXEND
+  GRET C                                                       # 257: R
+:G_OCT4
+  D K 9 K 31 P SAR K 7 P GPUTN C D K 6 K 31 P SAR K 7 P GPUTN C D K 3 K 31 P SAR K 7 P GPUTN C K 7 P GPUTN C GRET C # 260: D 9 > 7 P Y D 6 > 7 P Y D 3 > 7 P Y 7 P Y R
+:G_HUMAN
+  K 0xE06680 T K 0xE06688 T                                    # 263: 3280 T 3281 T
+  K 0xE06688 F K 1024 L K G_HUPLAIN *                          # 264: 3281 F 1024 L HUPLAIN *
+  K 0 K 0xE06690 T K 1024 K 0xE06698 T                         # 265: 0 3282 T 1024 3283 T
+:G_HULP
+  K 0xE06688 F K 0xE06698 F K 1024 M L K G_HUGO *              # 267: 3281 F 3283 F 1024 M L HUGO *
+  K 0xE06690 F K 4 L N K G_HUGO *                              # 268: 3282 F 4 / HUGO *
+  K 0xE06698 F K 1024 M K 0xE06698 T K 0xE06690 D F K 1 A Z T K G_HULP B # 269: 3283 F 1024 M 3283 T 3282 PSTO HULP B
+:G_HUGO
+  K 0xE06688 F K 10 M K 0xE06698 F A K 1 S K 0xE06698 F GDIV C K 0xE066A0 T # 271: 3281 F 10 M 3283 F A - 3283 F V 3284 T
+  K 0xE066A0 F K 100 L K G_HUDEC *                             # 272: 3284 F 100 L HUDEC *
+  K 0xE06688 F K 0xE06698 F A K 1 S K 0xE06698 F GDIV C        # 273: 3281 F 3283 F A - 3283 F V
+  D K 1024 L K G_HUINT *                                       # 274: D 1024 L HUINT *
+  ! K 10 K 0xE066A0 T K 0xE06698 F K 1024 M K 0xE06698 T K 0xE06690 D F K 1 A Z T K G_HUDEC B # 275: ! 10 3284 T 3283 F 1024 M 3283 T 3282 PSTO HUDEC B
+:G_HUINT
+  D K G_NUMW C K 1 A K 0xE06680 F Z S K G_SPACES C GPUTN C K G_HUUNIT C GRET C # 277: D NUMW C + 3280 F SWAP S SPACES C Y HUUNIT C R
+:G_HUDEC
+  K 0xE066A0 F K 10 GDIV C K G_NUMW C K 3 A K 0xE06680 F Z S K G_SPACES C # 279: 3284 F 10 V NUMW C 3 A 3280 F SWAP S SPACES C
+  K 0xE066A0 F K 10 GDIV C GPUTN C K 46 GPUTC C K 0xE066A0 F K 10 GMOD C GPUTN C K G_HUUNIT C GRET C # 280: 3284 F 10 V Y 46 W 3284 F 10 MOD Y HUUNIT C R
+:G_HUPLAIN
+  K 0xE06688 F K 0xE06680 F K G_PADNUM C GRET C                # 282: 3281 F 3280 F PADNUM C R
+:G_HUUNIT
+  K 0xE06690 F                                                 # 284: 3282 F
+  D K G_HUK J                                                  # 285: D HUK J
+  D K 1 E K G_HUM *                                            # 286: D 1 E HUM *
+  D K 2 E K G_HUG *                                            # 287: D 2 E HUG *
+  D K 3 E K G_HUT *                                            # 288: D 3 E HUT *
+  ! K 80 GPUTC C GRET C                                        # 289: ! 80 W R
+:G_HUK
+  ! K 75 GPUTC C GRET C                                        # 291: ! 75 W R
+:G_HUM
+  ! K 77 GPUTC C GRET C                                        # 293: ! 77 W R
+:G_HUG
+  ! K 71 GPUTC C GRET C                                        # 295: ! 71 W R
+:G_HUT
+  ! K 84 GPUTC C GRET C                                        # 297: ! 84 W R
+:G_PERMS
+  K 0xE066A8 T K 8 K 0xE066B0 T                                # 300: 3285 T 8 3286 T
+:G_PMLP
+  K 0xE066A8 F K 0xE066B0 F K 31 P SAR K 1 P                   # 302: 3285 F 3286 F > 1 P
+  K 0xE066B0 F K 3 GMOD C                                      # 303: 3286 F 3 MOD
+  Z K G_PMDASH J                                               # 304: SWAP PMDASH J
+  D K 2 E K G_PMR *                                            # 305: D 2 E PMR *
+  D K 1 E K G_PMW *                                            # 306: D 1 E PMW *
+  ! K 120 GPUTC C K G_PMNX B                                   # 307: ! 120 W PMNX B
+:G_PMR
+  ! K 114 GPUTC C K G_PMNX B                                   # 309: ! 114 W PMNX B
+:G_PMW
+  ! K 119 GPUTC C K G_PMNX B                                   # 311: ! 119 W PMNX B
+:G_PMDASH
+  ! K 45 GPUTC C                                               # 313: ! 45 W
+:G_PMNX
+  K 0xE066B0 F K G_PMEND J                                     # 315: 3286 F PMEND J
+  K 0xE066B0 F K 1 S K 0xE066B0 T K G_PMLP B                   # 316: 3286 F - 3286 T PMLP B
+:G_PMEND
+  GRET C                                                       # 318: R
+:G_TYPECH
+  D K 2 E K G_TCD *                                            # 321: D 2 E TCD *
+  D K 3 E K G_TCL *                                            # 322: D 3 E TCL *
+  ! K 45 GPUTC C GRET C                                        # 323: ! 45 W R
+:G_TCD
+  ! K 100 GPUTC C GRET C                                       # 325: ! 100 W R
+:G_TCL
+  ! K 108 GPUTC C GRET C                                       # 327: ! 108 W R
+:G_DATEFMT
+  K 0xE065A0 F A                                               # 331: 3252 F A
+  D K 0 L K G_DFNEG *                                          # 332: D 0 L DFNEG *
+:G_DFGO
+  D K 86400 GDIV C K 0xE066B8 T K 86400 GMOD C K 0xE066C0 T    # 334: D 86400 V 3287 T 86400 MOD 3288 T
+  K 0xE066B8 F K 719468 A K 0xE066C8 T                         # 335: 3287 F 719468 A 3289 T
+  K 0xE066C8 F K 146097 GDIV C K 0xE066D0 T                    # 336: 3289 F 146097 V 3290 T
+  K 0xE066C8 F K 0xE066D0 F K 146097 M S K 0xE066D8 T          # 337: 3289 F 3290 F 146097 M S 3291 T
+  K 0xE066D8 F K 0xE066D8 F K 1460 GDIV C S K 0xE066D8 F K 36524 GDIV C A K 0xE066D8 F K 146096 GDIV C S K 365 GDIV C K 0xE066E0 T # 338: 3291 F 3291 F 1460 V S 3291 F 36524 V A 3291 F 146096 V S 365 V 3292 T
+  K 0xE066E0 F K 0xE066D0 F K 400 M A K 0xE066E8 T             # 339: 3292 F 3290 F 400 M A 3293 T
+  K 0xE066D8 F K 0xE066E0 F K 365 M K 0xE066E0 F K 4 GDIV C A K 0xE066E0 F K 100 GDIV C S S K 0xE066F0 T # 340: 3291 F 3292 F 365 M 3292 F 4 V A 3292 F 100 V S S 3294 T
+  K 0xE066F0 F K 5 M K 2 A K 153 GDIV C K 0xE066F8 T           # 341: 3294 F 5 M 2 A 153 V 3295 T
+  K 0xE066F0 F K 0xE066F8 F K 153 M K 2 A K 5 GDIV C S K 1 A K 0xE06700 T # 342: 3294 F 3295 F 153 M 2 A 5 V S + 3296 T
+  K 0xE066F8 F K 10 L K G_DFM1 *                               # 343: 3295 F 10 L DFM1 *
+  K 0xE066F8 F K 9 S K 0xE06708 T K G_DFM2 B                   # 344: 3295 F 9 S 3297 T DFM2 B
+:G_DFM1
+  K 0xE066F8 F K 3 A K 0xE06708 T                              # 346: 3295 F 3 A 3297 T
+:G_DFM2
+  K 0xE06708 F K 2 G N K 0xE066E8 F A K 0xE066E8 T             # 348: 3297 F 2 ^ 3293 F A 3293 T
+  K 0xE066E8 F GPUTN C K 45 GPUTC C K 0xE06708 F K G_PAD2 C K 45 GPUTC C K 0xE06700 F K G_PAD2 C # 349: 3293 F Y 45 W 3297 F PAD2 C 45 W 3296 F PAD2 C
+  K 32 GPUTC C K 0xE066C0 F K 3600 GDIV C K G_PAD2 C K 58 GPUTC C K 0xE066C0 F K 60 GDIV C K 60 GMOD C K G_PAD2 C # 350: 32 W 3288 F 3600 V PAD2 C 58 W 3288 F 60 V 60 MOD PAD2 C
+  K 0xE06710 F K G_DFRET J                                     # 351: 3298 F DFRET J
+  K 58 GPUTC C K 0xE066C0 F K 60 GMOD C K G_PAD2 C             # 352: 58 W 3288 F 60 MOD PAD2 C
+:G_DFRET
+  GRET C                                                       # 354: R
+:G_DFNEG
+  ! K 0 K G_DFGO B                                             # 356: ! 0 DFGO B
+:G_CRED
+  K 0xE06580 F K G_CX1 J &"\x1B[1;31m" GPUTS C                 # 360: 3248 F CX1 J 27 W "[1;31m"
+:G_CX1
+  GRET C                                                       # 362: R
+:G_CGRN
+  K 0xE06580 F K G_CX2 J &"\x1B[32m" GPUTS C                   # 364: 3248 F CX2 J 27 W "[32m"
+:G_CX2
+  GRET C                                                       # 366: R
+:G_CMAG
+  K 0xE06580 F K G_CX3 J &"\x1B[35m" GPUTS C                   # 368: 3248 F CX3 J 27 W "[35m"
+:G_CX3
+  GRET C                                                       # 370: R
+:G_CBLU
+  K 0xE06580 F K G_CX4 J &"\x1B[1;34m" GPUTS C                 # 372: 3248 F CX4 J 27 W "[1;34m"
+:G_CX4
+  GRET C                                                       # 374: R
+:G_CYEL
+  K 0xE06580 F K G_CX5 J &"\x1B[1;33m" GPUTS C                 # 376: 3248 F CX5 J 27 W "[1;33m"
+:G_CX5
+  GRET C                                                       # 378: R
+:G_CRST
+  K 0xE06580 F K G_CX6 J &"\x1B[0m" GPUTS C                    # 380: 3248 F CX6 J 27 W "[0m"
+:G_CX6
+  GRET C                                                       # 382: R
+:G_NAMECOL
+  K 0xE06580 F K G_NCPLAIN J                                   # 385: 3248 F NCPLAIN J
+  K 0xE06718 F K 2 E K G_NCDIR *                               # 386: 3299 F 2 E NCDIR *
+  K 0xE06718 F K 3 E K G_NCLNK *                               # 387: 3299 F 3 E NCLNK *
+  K 0xE06718 F K 1 E K 0xE06720 F K 73 P N N P K G_NCEXE *     # 388: 3299 F 1 E 3300 F 73 P BOOL P NCEXE *
+:G_NCPLAIN
+  K G_SAFEPUTS C GRET C                                        # 390: SAFEPUTS C R
+:G_NCDIR
+  &"\x1B[1;34m" GPUTS C K G_NCGO B                             # 392: 27 W "[1;34m" NCGO B
+:G_NCLNK
+  &"\x1B[1;36m" GPUTS C K G_NCGO B                             # 394: 27 W "[1;36m" NCGO B
+:G_NCEXE
+  &"\x1B[1;32m" GPUTS C                                        # 396: 27 W "[1;32m"
+:G_NCGO
+  K G_SAFEPUTS C &"\x1B[0m" GPUTS C GRET C                     # 398: SAFEPUTS C 27 W "[0m" R
+:G_SAFEPUTS
+  K 0xE06580 F K G_PUTS J                                      # 401: 3248 F PUTS J
+  D K 0xE06728 T                                               # 402: D 3301 T
+:G_SPSCAN
+  D GFETCH C D K G_SPLAST J                                    # 404: D F D SPLAST J
+  D K 32 L Z K 127 E O K G_SPCTL *                             # 405: D 32 L SWAP 127 E O SPCTL *
+  K 1 A K G_SPSCAN B                                           # 406: + SPSCAN B
+:G_SPLAST
+  ! K 0xE06728 F S K 0xE06728 F Z K G_WRITEN C GRET C          # 408: ! 3301 F S 3301 F SWAP WRITEN C R
+:G_SPCTL
+  D K 0xE06728 F S K 0xE06728 F Z K G_WRITEN C K 63 GPUTC C K 1 A D K 0xE06728 T K G_SPSCAN B # 410: D 3301 F S 3301 F SWAP WRITEN C 63 W + D 3301 T SPSCAN B
+:G_EPRE
+  K G_ERRB C K 0xE06730 F K G_PUTS C &": " GPUTS C GRET C      # 414: ERRB C 3302 F PUTS C ": " R
+:G_EEND
+  K 10 GPUTC C K G_ERRE C K 1 K 0xE06738 T GRET C              # 416: CR ERRE C 1 3303 T R
+:G_PERR
+  K 4129 GSTORE C K 2718 K 4130 GSTORE C K 64 K 4131 GSTORE C K 19 K G_SYS C ! K 2718 K G_PUTS C GRET C # 418: 4129 T 2718 4130 T 64 4131 T 19 SYS C ! 2718 PUTS C R
+:G_EFAIL
+  K 0xE06740 T K 0xE06748 T                                    # 420: 3304 T 3305 T
+  K G_EPRE C K 39 GPUTC C K 0xE06748 F K G_PUTS C &"': " GPUTS C K 0xE06740 F K G_PERR C K G_EEND C GRET C # 421: EPRE C "'" 3305 F PUTS C "': " 3304 F PERR C EEND C R
+:G_MISSING
+  K G_EPRE C &"missing operand (try: help)" GPUTS C K G_EEND C GRET C # 423: EPRE C "missing operand (try: help)" EEND C R
+:G_CLRSTK
+  DEPTH K G_CLRMORE *                                          # 426: , CLRMORE *
+  GRET C                                                       # 427: R
+:G_CLRMORE
+  ! K G_CLRSTK B                                               # 429: ! CLRSTK B
+:G_PUTLB
+  K 0xE06750 F K 255 L N K G_PLFULL *                          # 436: 3306 F 255 / PLFULL *
+  K 0xE06750 F K 0 A GSTORE C                                  # 437: 3306 F 0 A T
+  K 0xE06750 D F K 1 A Z T GRET C                              # 438: 3306 PSTO R
+:G_PLFULL
+  ! K 1 K 0xE06758 T GRET C                                    # 440: ! 1 3307 T R
+:G_UTF8
+  D K 2048 L K G_U8TWO *                                       # 443: D 2048 L U8TWO *
+  D K 65536 L K G_U8THREE *                                    # 444: D 65536 L U8THREE *
+  D K 18 K 31 P SAR K 240 O K G_PUTLB C                        # 445: D 18 > 240 O PUTLB C
+  D K 12 K 31 P SAR K 63 P K 128 O K G_PUTLB C                 # 446: D 12 > 63 P 128 O PUTLB C
+  D K 6 K 31 P SAR K 63 P K 128 O K G_PUTLB C                  # 447: D 6 > 63 P 128 O PUTLB C
+  K 63 P K 128 O K G_PUTLB C GRET C                            # 448: 63 P 128 O PUTLB C R
+:G_U8THREE
+  D K 12 K 31 P SAR K 224 O K G_PUTLB C                        # 450: D 12 > 224 O PUTLB C
+  D K 6 K 31 P SAR K 63 P K 128 O K G_PUTLB C                  # 451: D 6 > 63 P 128 O PUTLB C
+  K 63 P K 128 O K G_PUTLB C GRET C                            # 452: 63 P 128 O PUTLB C R
+:G_U8TWO
+  D K 6 K 31 P SAR K 192 O K G_PUTLB C                         # 454: D 6 > 192 O PUTLB C
+  K 63 P K 128 O K G_PUTLB C GRET C                            # 455: 63 P 128 O PUTLB C R
+:G_READLINE
+  K 0 K 0xE06750 T K 0 K 0xE06758 T                            # 458: 0 3306 T 0 3307 T
+:G_RLLP
+  GGETC C                                                      # 460: ?
+  D K 0 L K G_RLEOF *                                          # 461: D 0 L RLEOF *
+  D K 10 E K G_RLEOL *                                         # 462: D 10 E RLEOL *
+  D K 13 E K G_RLSKIP *                                        # 463: D 13 E RLSKIP *
+  D K G_RLSKIP J                                               # 464: D RLSKIP J
+  D K 128 L K G_RLASC *                                        # 465: D 128 L RLASC *
+  K G_UTF8 C K G_RLLP B                                        # 466: UTF8 C RLLP B
+:G_RLASC
+  K G_PUTLB C K G_RLLP B                                       # 468: PUTLB C RLLP B
+:G_RLSKIP
+  ! K G_RLLP B                                                 # 470: ! RLLP B
+:G_RLEOL
+  ! K G_RLFIN B                                                # 472: ! RLFIN B
+:G_RLEOF
+  !                                                            # 474: !
+  K 0xE06750 F K G_RLFIN *                                     # 475: 3306 F RLFIN *
+  K 0 K 0xE00000 T K 1 GRET C                                  # 476: 0 0 T 1 R
+:G_RLFIN
+  K 0 K 0xE06750 F K 0 A GSTORE C                              # 478: 0 3306 F 0 A T
+  K 0xE06758 F K G_RLWARN *                                    # 479: 3307 F RLWARN *
+  K 0 GRET C                                                   # 480: 0 R
+:G_RLWARN
+  K G_ERRB C &"sak: line cut to 255 bytes" GPUTS C K 10 GPUTC C K G_ERRE C K 0 GRET C # 482: ERRB C "sak: line cut to 255 bytes" CR ERRE C 0 R
+:G_LCH
+  K 0xE06760 F K 0 A GFETCH C GRET C                           # 485: 3308 F 0 A F R
+:G_TOKENIZE
+  K 0 K 0xE06760 T K 0 K 0xE06768 T K 0 K 0xE06770 T           # 488: 0 3308 T 0 3309 T 0 3310 T
+:G_TKNEXT
+  K G_LCH C                                                    # 490: LCH C
+  D K 32 E K G_TKWS *                                          # 491: D 32 E TKWS *
+  D K 9 E K G_TKWS *                                           # 492: D 9 E TKWS *
+  D K G_TKDONE J                                               # 493: D TKDONE J
+  !                                                            # 494: !
+  K 0xE06770 F K 31 L N K G_TKFIN *                            # 495: 3310 F 31 / TKFIN *
+  K 0xE06768 F K 256 A K 0xE06770 F K 544 A GSTORE C           # 496: 3309 F 256 A 3310 F 544 A T
+  K 0xE06770 D F K 1 A Z T K 0 K 0xE06778 T                    # 497: 3310 PSTO 0 3311 T
+:G_TKCH
+  K G_LCH C                                                    # 499: LCH C
+  D K G_TKEND J                                                # 500: D TKEND J
+  K 0xE06778 F K G_TKINQ *                                     # 501: 3311 F TKINQ *
+  D K 32 E K G_TKEND *                                         # 502: D 32 E TKEND *
+  D K 9 E K G_TKEND *                                          # 503: D 9 E TKEND *
+  D K 34 E K G_TKQOPEN *                                       # 504: D 34 E TKQOPEN *
+  D K 39 E K G_TKQOPEN *                                       # 505: D 39 E TKQOPEN *
+  D K 92 E K G_TKBSL *                                         # 506: D 92 E TKBSL *
+  D K 62 E K G_TKGT *                                          # 507: D 62 E TKGT *
+  K G_TKPUT C                                                  # 508: TKPUT C
+:G_TKADV
+  K 0xE06760 D F K 1 A Z T K G_TKCH B                          # 510: 3308 PSTO TKCH B
+:G_TKWS
+  ! K 0xE06760 D F K 1 A Z T K G_TKNEXT B                      # 512: ! 3308 PSTO TKNEXT B
+:G_TKDONE
+  ! K G_TKFIN B                                                # 514: ! TKFIN B
+:G_TKEND
+  ! K 0 K G_TKPUT C K G_TKNEXT B                               # 516: ! 0 TKPUT C TKNEXT B
+:G_TKQOPEN
+  K 0xE06778 T K 0xE06760 D F K 1 A Z T K G_TKCH B             # 518: 3311 T 3308 PSTO TKCH B
+:G_TKINQ
+  D K 0xE06778 F E K G_TKQCLOSE *                              # 520: D 3311 F E TKQCLOSE *
+  K G_TKPUT C K G_TKADV B                                      # 521: TKPUT C TKADV B
+:G_TKQCLOSE
+  ! K 0 K 0xE06778 T K G_TKADV B                               # 523: ! 0 3311 T TKADV B
+:G_TKBSL
+  ! K 0xE06760 D F K 1 A Z T K G_LCH C D K G_TKEND J           # 525: ! 3308 PSTO LCH C D TKEND J
+  K G_TKPUT C K G_TKADV B                                      # 526: TKPUT C TKADV B
+:G_TKGT
+  !                                                            # 528: !
+  K 0xE06770 F K 1 S K 544 A GFETCH C K 0xE06768 F K 256 A E K G_TKGTSAME * # 529: 3310 F - 544 A F 3309 F 256 A E TKGTSAME *
+  K 0 K G_TKPUT C                                              # 530: 0 TKPUT C
+  K 0xE06770 F K 31 L N K G_TKFIN *                            # 531: 3310 F 31 / TKFIN *
+  K 0xE06768 F K 256 A K 0xE06770 F K 544 A GSTORE C K 0xE06770 D F K 1 A Z T # 532: 3309 F 256 A 3310 F 544 A T 3310 PSTO
+:G_TKGTSAME
+  K 62 K G_TKPUT C K 0xE06760 D F K 1 A Z T                    # 534: 62 TKPUT C 3308 PSTO
+  K G_LCH C K 62 E N K G_TKGTEND *                             # 535: LCH C 62 = TKGTEND *
+  K 62 K G_TKPUT C K 0xE06760 D F K 1 A Z T                    # 536: 62 TKPUT C 3308 PSTO
+:G_TKGTEND
+  K 0 K G_TKPUT C K G_TKNEXT B                                 # 538: 0 TKPUT C TKNEXT B
+:G_TKPUT
+  K 0xE06768 F K 287 L N K G_TKPFULL *                         # 540: 3309 F 287 / TKPFULL *
+  K 0xE06768 F K 256 A GSTORE C K 0xE06768 D F K 1 A Z T GRET C # 541: 3309 F 256 A T 3309 PSTO R
+:G_TKPFULL
+  ! GRET C                                                     # 543: ! R
+:G_TKFIN
+  K 0 K 0xE06780 T K 0 K 0xE06788 T                            # 545: 0 3312 T 0 3313 T
+:G_RDLP
+  K 0xE06788 F K 0xE06770 F L N K G_RDDONE *                   # 547: 3313 F 3310 F / RDDONE *
+  K 0xE06788 F K 544 A GFETCH C                                # 548: 3313 F 544 A F
+  D GFETCH C K 62 E N K G_RDNX *                               # 549: D F 62 = RDNX *
+  K 1 A D GFETCH C K 62 E K G_RDAPP *                          # 550: + D F 62 E RDAPP *
+  K 1 K 0xE06780 T K G_RDTGT B                                 # 551: 1 3312 T RDTGT B
+:G_RDAPP
+  K 1 A K 2 K 0xE06780 T                                       # 553: + 2 3312 T
+:G_RDTGT
+  D GFETCH C K G_RDHAVE *                                      # 555: D F RDHAVE *
+  ! K 0xE06788 F K 1 A D K 0xE06770 F L K G_RDNOTGT J          # 556: ! 3313 F + D 3310 F L RDNOTGT J
+  K 544 A GFETCH C                                             # 557: 544 A F
+:G_RDHAVE
+  K 0xE06790 T                                                 # 559: 3314 T
+  K 0xE06788 F K 0xE06770 T                                    # 560: 3313 F 3310 T
+  K G_RDDONE B                                                 # 561: RDDONE B
+:G_RDNX
+  ! K 0xE06788 D F K 1 A Z T K G_RDLP B                        # 563: ! 3313 PSTO RDLP B
+:G_RDNOTGT
+  ! K G_ERRB C &"sak: missing file name after >" GPUTS C K 10 GPUTC C K G_ERRE C # 565: ! ERRB C "sak: missing file name after >" CR ERRE C
+  K 0 K 0xE06780 T K 0 K 0xE06770 T                            # 566: 0 3312 T 0 3310 T
+:G_RDDONE
+  GRET C                                                       # 568: R
+:G_OBFLUSH
+  GRET C                                                       # 572: R
+:G_AATAB
+:GI_2088
+  K 8                                                          # 580: 8 R                      # AAA K
+:GI_2089
+  GRET C                                                       # 580: 8 R                      # AAA K
+:GI_2090
+  K 11                                                         # 581: 11 R                      # AAC N
+:GI_2091
+  GRET C                                                       # 581: 11 R                      # AAC N
+:GI_2092
+  K 8                                                          # 582: 8 R                      # AAG K
+:GI_2093
+  GRET C                                                       # 582: 8 R                      # AAG K
+:GI_2094
+  K 11                                                         # 583: 11 R                      # AAT N
+:GI_2095
+  GRET C                                                       # 583: 11 R                      # AAT N
+:GI_2096
+  K 16                                                         # 584: 16 R                      # ACA T
+:GI_2097
+  GRET C                                                       # 584: 16 R                      # ACA T
+:GI_2098
+  K 16                                                         # 585: 16 R                      # ACC T
+:GI_2099
+  GRET C                                                       # 585: 16 R                      # ACC T
+:GI_2100
+  K 16                                                         # 586: 16 R                      # ACG T
+:GI_2101
+  GRET C                                                       # 586: 16 R                      # ACG T
+:GI_2102
+  K 16                                                         # 587: 16 R                      # ACT T
+:GI_2103
+  GRET C                                                       # 587: 16 R                      # ACT T
+:GI_2104
+  K 14                                                         # 588: 14 R                      # AGA R
+:GI_2105
+  GRET C                                                       # 588: 14 R                      # AGA R
+:GI_2106
+  K 15                                                         # 589: 15 R                      # AGC S
+:GI_2107
+  GRET C                                                       # 589: 15 R                      # AGC S
+:GI_2108
+  K 14                                                         # 590: 14 R                      # AGG R
+:GI_2109
+  GRET C                                                       # 590: 14 R                      # AGG R
+:GI_2110
+  K 15                                                         # 591: 15 R                      # AGT S
+:GI_2111
+  GRET C                                                       # 591: 15 R                      # AGT S
+:GI_2112
+  K 7                                                          # 592: 7 R                      # ATA I
+:GI_2113
+  GRET C                                                       # 592: 7 R                      # ATA I
+:GI_2114
+  K 7                                                          # 593: 7 R                      # ATC I
+:GI_2115
+  GRET C                                                       # 593: 7 R                      # ATC I
+:GI_2116
+  K 10                                                         # 594: 10 R                      # ATG M
+:GI_2117
+  GRET C                                                       # 594: 10 R                      # ATG M
+:GI_2118
+  K 7                                                          # 595: 7 R                      # ATT I
+:GI_2119
+  GRET C                                                       # 595: 7 R                      # ATT I
+:GI_2120
+  K 13                                                         # 596: 13 R                      # CAA Q
+:GI_2121
+  GRET C                                                       # 596: 13 R                      # CAA Q
+:GI_2122
+  K 6                                                          # 597: 6 R                      # CAC H
+:GI_2123
+  GRET C                                                       # 597: 6 R                      # CAC H
+:GI_2124
+  K 13                                                         # 598: 13 R                      # CAG Q
+:GI_2125
+  GRET C                                                       # 598: 13 R                      # CAG Q
+:GI_2126
+  K 6                                                          # 599: 6 R                      # CAT H
+:GI_2127
+  GRET C                                                       # 599: 6 R                      # CAT H
+:GI_2128
+  K 12                                                         # 600: 12 R                      # CCA P
+:GI_2129
+  GRET C                                                       # 600: 12 R                      # CCA P
+:GI_2130
+  K 12                                                         # 601: 12 R                      # CCC P
+:GI_2131
+  GRET C                                                       # 601: 12 R                      # CCC P
+:GI_2132
+  K 12                                                         # 602: 12 R                      # CCG P
+:GI_2133
+  GRET C                                                       # 602: 12 R                      # CCG P
+:GI_2134
+  K 12                                                         # 603: 12 R                      # CCT P
+:GI_2135
+  GRET C                                                       # 603: 12 R                      # CCT P
+:GI_2136
+  K 14                                                         # 604: 14 R                      # CGA R
+:GI_2137
+  GRET C                                                       # 604: 14 R                      # CGA R
+:GI_2138
+  K 14                                                         # 605: 14 R                      # CGC R
+:GI_2139
+  GRET C                                                       # 605: 14 R                      # CGC R
+:GI_2140
+  K 14                                                         # 606: 14 R                      # CGG R
+:GI_2141
+  GRET C                                                       # 606: 14 R                      # CGG R
+:GI_2142
+  K 14                                                         # 607: 14 R                      # CGT R
+:GI_2143
+  GRET C                                                       # 607: 14 R                      # CGT R
+:GI_2144
+  K 9                                                          # 608: 9 R                      # CTA L
+:GI_2145
+  GRET C                                                       # 608: 9 R                      # CTA L
+:GI_2146
+  K 9                                                          # 609: 9 R                      # CTC L
+:GI_2147
+  GRET C                                                       # 609: 9 R                      # CTC L
+:GI_2148
+  K 9                                                          # 610: 9 R                      # CTG L
+:GI_2149
+  GRET C                                                       # 610: 9 R                      # CTG L
+:GI_2150
+  K 9                                                          # 611: 9 R                      # CTT L
+:GI_2151
+  GRET C                                                       # 611: 9 R                      # CTT L
+:GI_2152
+  K 3                                                          # 612: 3 R                      # GAA E
+:GI_2153
+  GRET C                                                       # 612: 3 R                      # GAA E
+:GI_2154
+  K 2                                                          # 613: 2 R                      # GAC D
+:GI_2155
+  GRET C                                                       # 613: 2 R                      # GAC D
+:GI_2156
+  K 3                                                          # 614: 3 R                      # GAG E
+:GI_2157
+  GRET C                                                       # 614: 3 R                      # GAG E
+:GI_2158
+  K 2                                                          # 615: 2 R                      # GAT D
+:GI_2159
+  GRET C                                                       # 615: 2 R                      # GAT D
+:GI_2160
+  K 0                                                          # 616: 0 R                      # GCA A
+:GI_2161
+  GRET C                                                       # 616: 0 R                      # GCA A
+:GI_2162
+  K 0                                                          # 617: 0 R                      # GCC A
+:GI_2163
+  GRET C                                                       # 617: 0 R                      # GCC A
+:GI_2164
+  K 0                                                          # 618: 0 R                      # GCG A
+:GI_2165
+  GRET C                                                       # 618: 0 R                      # GCG A
+:GI_2166
+  K 0                                                          # 619: 0 R                      # GCT A
+:GI_2167
+  GRET C                                                       # 619: 0 R                      # GCT A
+:GI_2168
+  K 5                                                          # 620: 5 R                      # GGA G
+:GI_2169
+  GRET C                                                       # 620: 5 R                      # GGA G
+:GI_2170
+  K 5                                                          # 621: 5 R                      # GGC G
+:GI_2171
+  GRET C                                                       # 621: 5 R                      # GGC G
+:GI_2172
+  K 5                                                          # 622: 5 R                      # GGG G
+:GI_2173
+  GRET C                                                       # 622: 5 R                      # GGG G
+:GI_2174
+  K 5                                                          # 623: 5 R                      # GGT G
+:GI_2175
+  GRET C                                                       # 623: 5 R                      # GGT G
+:GI_2176
+  K 17                                                         # 624: 17 R                      # GTA V
+:GI_2177
+  GRET C                                                       # 624: 17 R                      # GTA V
+:GI_2178
+  K 17                                                         # 625: 17 R                      # GTC V
+:GI_2179
+  GRET C                                                       # 625: 17 R                      # GTC V
+:GI_2180
+  K 17                                                         # 626: 17 R                      # GTG V
+:GI_2181
+  GRET C                                                       # 626: 17 R                      # GTG V
+:GI_2182
+  K 17                                                         # 627: 17 R                      # GTT V
+:GI_2183
+  GRET C                                                       # 627: 17 R                      # GTT V
+:GI_2184
+  K 20                                                         # 628: 20 R                      # TAA *
+:GI_2185
+  GRET C                                                       # 628: 20 R                      # TAA *
+:GI_2186
+  K 19                                                         # 629: 19 R                      # TAC Y
+:GI_2187
+  GRET C                                                       # 629: 19 R                      # TAC Y
+:GI_2188
+  K 20                                                         # 630: 20 R                      # TAG *
+:GI_2189
+  GRET C                                                       # 630: 20 R                      # TAG *
+:GI_2190
+  K 19                                                         # 631: 19 R                      # TAT Y
+:GI_2191
+  GRET C                                                       # 631: 19 R                      # TAT Y
+:GI_2192
+  K 15                                                         # 632: 15 R                      # TCA S
+:GI_2193
+  GRET C                                                       # 632: 15 R                      # TCA S
+:GI_2194
+  K 15                                                         # 633: 15 R                      # TCC S
+:GI_2195
+  GRET C                                                       # 633: 15 R                      # TCC S
+:GI_2196
+  K 15                                                         # 634: 15 R                      # TCG S
+:GI_2197
+  GRET C                                                       # 634: 15 R                      # TCG S
+:GI_2198
+  K 15                                                         # 635: 15 R                      # TCT S
+:GI_2199
+  GRET C                                                       # 635: 15 R                      # TCT S
+:GI_2200
+  K 20                                                         # 636: 20 R                      # TGA *
+:GI_2201
+  GRET C                                                       # 636: 20 R                      # TGA *
+:GI_2202
+  K 1                                                          # 637: 1 R                      # TGC C
+:GI_2203
+  GRET C                                                       # 637: 1 R                      # TGC C
+:GI_2204
+  K 18                                                         # 638: 18 R                      # TGG W
+:GI_2205
+  GRET C                                                       # 638: 18 R                      # TGG W
+:GI_2206
+  K 1                                                          # 639: 1 R                      # TGT C
+:GI_2207
+  GRET C                                                       # 639: 1 R                      # TGT C
+:GI_2208
+  K 9                                                          # 640: 9 R                      # TTA L
+:GI_2209
+  GRET C                                                       # 640: 9 R                      # TTA L
+:GI_2210
+  K 4                                                          # 641: 4 R                      # TTC F
+:GI_2211
+  GRET C                                                       # 641: 4 R                      # TTC F
+:GI_2212
+  K 9                                                          # 642: 9 R                      # TTG L
+:GI_2213
+  GRET C                                                       # 642: 9 R                      # TTG L
+:GI_2214
+  K 4                                                          # 643: 4 R                      # TTT F
+:GI_2215
+  GRET C                                                       # 643: 4 R                      # TTT F
+:G_AANAME
+  K 2 M K 2221 A GXLATE C B                                    # 646: 2 M AANAMET A B
+:G_AANAMET
+:GI_2221
+  K G_AANAME0                                                  # 648: AANAME0 B
+:GI_2222
+  B                                                            # 648: AANAME0 B
+:GI_2223
+  K G_AANAME1                                                  # 649: AANAME1 B
+:GI_2224
+  B                                                            # 649: AANAME1 B
+:GI_2225
+  K G_AANAME2                                                  # 650: AANAME2 B
+:GI_2226
+  B                                                            # 650: AANAME2 B
+:GI_2227
+  K G_AANAME3                                                  # 651: AANAME3 B
+:GI_2228
+  B                                                            # 651: AANAME3 B
+:GI_2229
+  K G_AANAME4                                                  # 652: AANAME4 B
+:GI_2230
+  B                                                            # 652: AANAME4 B
+:GI_2231
+  K G_AANAME5                                                  # 653: AANAME5 B
+:GI_2232
+  B                                                            # 653: AANAME5 B
+:GI_2233
+  K G_AANAME6                                                  # 654: AANAME6 B
+:GI_2234
+  B                                                            # 654: AANAME6 B
+:GI_2235
+  K G_AANAME7                                                  # 655: AANAME7 B
+:GI_2236
+  B                                                            # 655: AANAME7 B
+:GI_2237
+  K G_AANAME8                                                  # 656: AANAME8 B
+:GI_2238
+  B                                                            # 656: AANAME8 B
+:GI_2239
+  K G_AANAME9                                                  # 657: AANAME9 B
+:GI_2240
+  B                                                            # 657: AANAME9 B
+:GI_2241
+  K G_AANAME10                                                 # 658: AANAME10 B
+:GI_2242
+  B                                                            # 658: AANAME10 B
+:GI_2243
+  K G_AANAME11                                                 # 659: AANAME11 B
+:GI_2244
+  B                                                            # 659: AANAME11 B
+:GI_2245
+  K G_AANAME12                                                 # 660: AANAME12 B
+:GI_2246
+  B                                                            # 660: AANAME12 B
+:GI_2247
+  K G_AANAME13                                                 # 661: AANAME13 B
+:GI_2248
+  B                                                            # 661: AANAME13 B
+:GI_2249
+  K G_AANAME14                                                 # 662: AANAME14 B
+:GI_2250
+  B                                                            # 662: AANAME14 B
+:GI_2251
+  K G_AANAME15                                                 # 663: AANAME15 B
+:GI_2252
+  B                                                            # 663: AANAME15 B
+:GI_2253
+  K G_AANAME16                                                 # 664: AANAME16 B
+:GI_2254
+  B                                                            # 664: AANAME16 B
+:GI_2255
+  K G_AANAME17                                                 # 665: AANAME17 B
+:GI_2256
+  B                                                            # 665: AANAME17 B
+:GI_2257
+  K G_AANAME18                                                 # 666: AANAME18 B
+:GI_2258
+  B                                                            # 666: AANAME18 B
+:GI_2259
+  K G_AANAME19                                                 # 667: AANAME19 B
+:GI_2260
+  B                                                            # 667: AANAME19 B
+:GI_2261
+  K G_AANAME20                                                 # 668: AANAME20 B
+:GI_2262
+  B                                                            # 668: AANAME20 B
+:G_AANAME0
+  K G_OBFLUSH C &"Alanine" GPUTS C GRET C                      # 670: OBFLUSH C "Alanine" R
+:G_AANAME1
+  K G_OBFLUSH C &"Cysteine" GPUTS C GRET C                     # 672: OBFLUSH C "Cysteine" R
+:G_AANAME2
+  K G_OBFLUSH C &"Aspartic acid" GPUTS C GRET C                # 674: OBFLUSH C "Aspartic acid" R
+:G_AANAME3
+  K G_OBFLUSH C &"Glutamic acid" GPUTS C GRET C                # 676: OBFLUSH C "Glutamic acid" R
+:G_AANAME4
+  K G_OBFLUSH C &"Phenylalanine" GPUTS C GRET C                # 678: OBFLUSH C "Phenylalanine" R
+:G_AANAME5
+  K G_OBFLUSH C &"Glycine" GPUTS C GRET C                      # 680: OBFLUSH C "Glycine" R
+:G_AANAME6
+  K G_OBFLUSH C &"Histidine" GPUTS C GRET C                    # 682: OBFLUSH C "Histidine" R
+:G_AANAME7
+  K G_OBFLUSH C &"Isoleucine" GPUTS C GRET C                   # 684: OBFLUSH C "Isoleucine" R
+:G_AANAME8
+  K G_OBFLUSH C &"Lysine" GPUTS C GRET C                       # 686: OBFLUSH C "Lysine" R
+:G_AANAME9
+  K G_OBFLUSH C &"Leucine" GPUTS C GRET C                      # 688: OBFLUSH C "Leucine" R
+:G_AANAME10
+  K G_OBFLUSH C &"Methionine" GPUTS C GRET C                   # 690: OBFLUSH C "Methionine" R
+:G_AANAME11
+  K G_OBFLUSH C &"Asparagine" GPUTS C GRET C                   # 692: OBFLUSH C "Asparagine" R
+:G_AANAME12
+  K G_OBFLUSH C &"Proline" GPUTS C GRET C                      # 694: OBFLUSH C "Proline" R
+:G_AANAME13
+  K G_OBFLUSH C &"Glutamine" GPUTS C GRET C                    # 696: OBFLUSH C "Glutamine" R
+:G_AANAME14
+  K G_OBFLUSH C &"Arginine" GPUTS C GRET C                     # 698: OBFLUSH C "Arginine" R
+:G_AANAME15
+  K G_OBFLUSH C &"Serine" GPUTS C GRET C                       # 700: OBFLUSH C "Serine" R
+:G_AANAME16
+  K G_OBFLUSH C &"Threonine" GPUTS C GRET C                    # 702: OBFLUSH C "Threonine" R
+:G_AANAME17
+  K G_OBFLUSH C &"Valine" GPUTS C GRET C                       # 704: OBFLUSH C "Valine" R
+:G_AANAME18
+  K G_OBFLUSH C &"Tryptophan" GPUTS C GRET C                   # 706: OBFLUSH C "Tryptophan" R
+:G_AANAME19
+  K G_OBFLUSH C &"Tyrosine" GPUTS C GRET C                     # 708: OBFLUSH C "Tyrosine" R
+:G_AANAME20
+  K G_OBFLUSH C &"stop codon" GPUTS C GRET C                   # 710: OBFLUSH C "stop codon" R
+:G_AA3
+  K 2 M K 2703 A GXLATE C B                                    # 713: 2 M AA3T A B
+:G_AA3T
+:GI_2703
+  K G_AA30                                                     # 715: AA30 B
+:GI_2704
+  B                                                            # 715: AA30 B
+:GI_2705
+  K G_AA31                                                     # 716: AA31 B
+:GI_2706
+  B                                                            # 716: AA31 B
+:GI_2707
+  K G_AA32                                                     # 717: AA32 B
+:GI_2708
+  B                                                            # 717: AA32 B
+:GI_2709
+  K G_AA33                                                     # 718: AA33 B
+:GI_2710
+  B                                                            # 718: AA33 B
+:GI_2711
+  K G_AA34                                                     # 719: AA34 B
+:GI_2712
+  B                                                            # 719: AA34 B
+:GI_2713
+  K G_AA35                                                     # 720: AA35 B
+:GI_2714
+  B                                                            # 720: AA35 B
+:GI_2715
+  K G_AA36                                                     # 721: AA36 B
+:GI_2716
+  B                                                            # 721: AA36 B
+:GI_2717
+  K G_AA37                                                     # 722: AA37 B
+:GI_2718
+  B                                                            # 722: AA37 B
+:GI_2719
+  K G_AA38                                                     # 723: AA38 B
+:GI_2720
+  B                                                            # 723: AA38 B
+:GI_2721
+  K G_AA39                                                     # 724: AA39 B
+:GI_2722
+  B                                                            # 724: AA39 B
+:GI_2723
+  K G_AA310                                                    # 725: AA310 B
+:GI_2724
+  B                                                            # 725: AA310 B
+:GI_2725
+  K G_AA311                                                    # 726: AA311 B
+:GI_2726
+  B                                                            # 726: AA311 B
+:GI_2727
+  K G_AA312                                                    # 727: AA312 B
+:GI_2728
+  B                                                            # 727: AA312 B
+:GI_2729
+  K G_AA313                                                    # 728: AA313 B
+:GI_2730
+  B                                                            # 728: AA313 B
+:GI_2731
+  K G_AA314                                                    # 729: AA314 B
+:GI_2732
+  B                                                            # 729: AA314 B
+:GI_2733
+  K G_AA315                                                    # 730: AA315 B
+:GI_2734
+  B                                                            # 730: AA315 B
+:GI_2735
+  K G_AA316                                                    # 731: AA316 B
+:GI_2736
+  B                                                            # 731: AA316 B
+:GI_2737
+  K G_AA317                                                    # 732: AA317 B
+:GI_2738
+  B                                                            # 732: AA317 B
+:GI_2739
+  K G_AA318                                                    # 733: AA318 B
+:GI_2740
+  B                                                            # 733: AA318 B
+:GI_2741
+  K G_AA319                                                    # 734: AA319 B
+:GI_2742
+  B                                                            # 734: AA319 B
+:GI_2743
+  K G_AA320                                                    # 735: AA320 B
+:GI_2744
+  B                                                            # 735: AA320 B
+:G_AA30
+  K G_OBFLUSH C &"Ala" GPUTS C GRET C                          # 737: OBFLUSH C "Ala" R
+:G_AA31
+  K G_OBFLUSH C &"Cys" GPUTS C GRET C                          # 739: OBFLUSH C "Cys" R
+:G_AA32
+  K G_OBFLUSH C &"Asp" GPUTS C GRET C                          # 741: OBFLUSH C "Asp" R
+:G_AA33
+  K G_OBFLUSH C &"Glu" GPUTS C GRET C                          # 743: OBFLUSH C "Glu" R
+:G_AA34
+  K G_OBFLUSH C &"Phe" GPUTS C GRET C                          # 745: OBFLUSH C "Phe" R
+:G_AA35
+  K G_OBFLUSH C &"Gly" GPUTS C GRET C                          # 747: OBFLUSH C "Gly" R
+:G_AA36
+  K G_OBFLUSH C &"His" GPUTS C GRET C                          # 749: OBFLUSH C "His" R
+:G_AA37
+  K G_OBFLUSH C &"Ile" GPUTS C GRET C                          # 751: OBFLUSH C "Ile" R
+:G_AA38
+  K G_OBFLUSH C &"Lys" GPUTS C GRET C                          # 753: OBFLUSH C "Lys" R
+:G_AA39
+  K G_OBFLUSH C &"Leu" GPUTS C GRET C                          # 755: OBFLUSH C "Leu" R
+:G_AA310
+  K G_OBFLUSH C &"Met" GPUTS C GRET C                          # 757: OBFLUSH C "Met" R
+:G_AA311
+  K G_OBFLUSH C &"Asn" GPUTS C GRET C                          # 759: OBFLUSH C "Asn" R
+:G_AA312
+  K G_OBFLUSH C &"Pro" GPUTS C GRET C                          # 761: OBFLUSH C "Pro" R
+:G_AA313
+  K G_OBFLUSH C &"Gln" GPUTS C GRET C                          # 763: OBFLUSH C "Gln" R
+:G_AA314
+  K G_OBFLUSH C &"Arg" GPUTS C GRET C                          # 765: OBFLUSH C "Arg" R
+:G_AA315
+  K G_OBFLUSH C &"Ser" GPUTS C GRET C                          # 767: OBFLUSH C "Ser" R
+:G_AA316
+  K G_OBFLUSH C &"Thr" GPUTS C GRET C                          # 769: OBFLUSH C "Thr" R
+:G_AA317
+  K G_OBFLUSH C &"Val" GPUTS C GRET C                          # 771: OBFLUSH C "Val" R
+:G_AA318
+  K G_OBFLUSH C &"Trp" GPUTS C GRET C                          # 773: OBFLUSH C "Trp" R
+:G_AA319
+  K G_OBFLUSH C &"Tyr" GPUTS C GRET C                          # 775: OBFLUSH C "Tyr" R
+:G_AA320
+  K G_OBFLUSH C &"Stop" GPUTS C GRET C                         # 777: OBFLUSH C "Stop" R
+:G_AACLS
+  K 2 M K 2941 A GXLATE C B                                    # 780: 2 M AACLST A B
+:G_AACLST
+:GI_2941
+  K G_AACLS0                                                   # 782: AACLS0 B
+:GI_2942
+  B                                                            # 782: AACLS0 B
+:GI_2943
+  K G_AACLS1                                                   # 783: AACLS1 B
+:GI_2944
+  B                                                            # 783: AACLS1 B
+:GI_2945
+  K G_AACLS2                                                   # 784: AACLS2 B
+:GI_2946
+  B                                                            # 784: AACLS2 B
+:GI_2947
+  K G_AACLS3                                                   # 785: AACLS3 B
+:GI_2948
+  B                                                            # 785: AACLS3 B
+:GI_2949
+  K G_AACLS4                                                   # 786: AACLS4 B
+:GI_2950
+  B                                                            # 786: AACLS4 B
+:GI_2951
+  K G_AACLS5                                                   # 787: AACLS5 B
+:GI_2952
+  B                                                            # 787: AACLS5 B
+:GI_2953
+  K G_AACLS6                                                   # 788: AACLS6 B
+:GI_2954
+  B                                                            # 788: AACLS6 B
+:GI_2955
+  K G_AACLS7                                                   # 789: AACLS7 B
+:GI_2956
+  B                                                            # 789: AACLS7 B
+:GI_2957
+  K G_AACLS8                                                   # 790: AACLS8 B
+:GI_2958
+  B                                                            # 790: AACLS8 B
+:GI_2959
+  K G_AACLS9                                                   # 791: AACLS9 B
+:GI_2960
+  B                                                            # 791: AACLS9 B
+:GI_2961
+  K G_AACLS10                                                  # 792: AACLS10 B
+:GI_2962
+  B                                                            # 792: AACLS10 B
+:GI_2963
+  K G_AACLS11                                                  # 793: AACLS11 B
+:GI_2964
+  B                                                            # 793: AACLS11 B
+:GI_2965
+  K G_AACLS12                                                  # 794: AACLS12 B
+:GI_2966
+  B                                                            # 794: AACLS12 B
+:GI_2967
+  K G_AACLS13                                                  # 795: AACLS13 B
+:GI_2968
+  B                                                            # 795: AACLS13 B
+:GI_2969
+  K G_AACLS14                                                  # 796: AACLS14 B
+:GI_2970
+  B                                                            # 796: AACLS14 B
+:GI_2971
+  K G_AACLS15                                                  # 797: AACLS15 B
+:GI_2972
+  B                                                            # 797: AACLS15 B
+:GI_2973
+  K G_AACLS16                                                  # 798: AACLS16 B
+:GI_2974
+  B                                                            # 798: AACLS16 B
+:GI_2975
+  K G_AACLS17                                                  # 799: AACLS17 B
+:GI_2976
+  B                                                            # 799: AACLS17 B
+:GI_2977
+  K G_AACLS18                                                  # 800: AACLS18 B
+:GI_2978
+  B                                                            # 800: AACLS18 B
+:GI_2979
+  K G_AACLS19                                                  # 801: AACLS19 B
+:GI_2980
+  B                                                            # 801: AACLS19 B
+:GI_2981
+  K G_AACLS20                                                  # 802: AACLS20 B
+:GI_2982
+  B                                                            # 802: AACLS20 B
+:G_AACLS0
+  K G_OBFLUSH C &"nonpolar" GPUTS C GRET C                     # 804: OBFLUSH C "nonpolar" R
+:G_AACLS1
+  K G_OBFLUSH C &"polar" GPUTS C GRET C                        # 806: OBFLUSH C "polar" R
+:G_AACLS2
+  K G_OBFLUSH C &"acidic" GPUTS C GRET C                       # 808: OBFLUSH C "acidic" R
+:G_AACLS3
+  K G_OBFLUSH C &"acidic" GPUTS C GRET C                       # 810: OBFLUSH C "acidic" R
+:G_AACLS4
+  K G_OBFLUSH C &"aromatic" GPUTS C GRET C                     # 812: OBFLUSH C "aromatic" R
+:G_AACLS5
+  K G_OBFLUSH C &"nonpolar" GPUTS C GRET C                     # 814: OBFLUSH C "nonpolar" R
+:G_AACLS6
+  K G_OBFLUSH C &"basic" GPUTS C GRET C                        # 816: OBFLUSH C "basic" R
+:G_AACLS7
+  K G_OBFLUSH C &"nonpolar" GPUTS C GRET C                     # 818: OBFLUSH C "nonpolar" R
+:G_AACLS8
+  K G_OBFLUSH C &"basic" GPUTS C GRET C                        # 820: OBFLUSH C "basic" R
+:G_AACLS9
+  K G_OBFLUSH C &"nonpolar" GPUTS C GRET C                     # 822: OBFLUSH C "nonpolar" R
+:G_AACLS10
+  K G_OBFLUSH C &"nonpolar" GPUTS C GRET C                     # 824: OBFLUSH C "nonpolar" R
+:G_AACLS11
+  K G_OBFLUSH C &"polar" GPUTS C GRET C                        # 826: OBFLUSH C "polar" R
+:G_AACLS12
+  K G_OBFLUSH C &"nonpolar" GPUTS C GRET C                     # 828: OBFLUSH C "nonpolar" R
+:G_AACLS13
+  K G_OBFLUSH C &"polar" GPUTS C GRET C                        # 830: OBFLUSH C "polar" R
+:G_AACLS14
+  K G_OBFLUSH C &"basic" GPUTS C GRET C                        # 832: OBFLUSH C "basic" R
+:G_AACLS15
+  K G_OBFLUSH C &"polar" GPUTS C GRET C                        # 834: OBFLUSH C "polar" R
+:G_AACLS16
+  K G_OBFLUSH C &"polar" GPUTS C GRET C                        # 836: OBFLUSH C "polar" R
+:G_AACLS17
+  K G_OBFLUSH C &"nonpolar" GPUTS C GRET C                     # 838: OBFLUSH C "nonpolar" R
+:G_AACLS18
+  K G_OBFLUSH C &"aromatic" GPUTS C GRET C                     # 840: OBFLUSH C "aromatic" R
+:G_AACLS19
+  K G_OBFLUSH C &"aromatic" GPUTS C GRET C                     # 842: OBFLUSH C "aromatic" R
+:G_AACLS20
+  K G_OBFLUSH C &"stop" GPUTS C GRET C                         # 844: OBFLUSH C "stop" R
+:G_AASIDE
+  K 2 M K 3323 A GXLATE C B                                    # 847: 2 M AASIDET A B
+:G_AASIDET
+:GI_3323
+  K G_AASIDE0                                                  # 849: AASIDE0 B
+:GI_3324
+  B                                                            # 849: AASIDE0 B
+:GI_3325
+  K G_AASIDE1                                                  # 850: AASIDE1 B
+:GI_3326
+  B                                                            # 850: AASIDE1 B
+:GI_3327
+  K G_AASIDE2                                                  # 851: AASIDE2 B
+:GI_3328
+  B                                                            # 851: AASIDE2 B
+:GI_3329
+  K G_AASIDE3                                                  # 852: AASIDE3 B
+:GI_3330
+  B                                                            # 852: AASIDE3 B
+:GI_3331
+  K G_AASIDE4                                                  # 853: AASIDE4 B
+:GI_3332
+  B                                                            # 853: AASIDE4 B
+:GI_3333
+  K G_AASIDE5                                                  # 854: AASIDE5 B
+:GI_3334
+  B                                                            # 854: AASIDE5 B
+:GI_3335
+  K G_AASIDE6                                                  # 855: AASIDE6 B
+:GI_3336
+  B                                                            # 855: AASIDE6 B
+:GI_3337
+  K G_AASIDE7                                                  # 856: AASIDE7 B
+:GI_3338
+  B                                                            # 856: AASIDE7 B
+:GI_3339
+  K G_AASIDE8                                                  # 857: AASIDE8 B
+:GI_3340
+  B                                                            # 857: AASIDE8 B
+:GI_3341
+  K G_AASIDE9                                                  # 858: AASIDE9 B
+:GI_3342
+  B                                                            # 858: AASIDE9 B
+:GI_3343
+  K G_AASIDE10                                                 # 859: AASIDE10 B
+:GI_3344
+  B                                                            # 859: AASIDE10 B
+:GI_3345
+  K G_AASIDE11                                                 # 860: AASIDE11 B
+:GI_3346
+  B                                                            # 860: AASIDE11 B
+:GI_3347
+  K G_AASIDE12                                                 # 861: AASIDE12 B
+:GI_3348
+  B                                                            # 861: AASIDE12 B
+:GI_3349
+  K G_AASIDE13                                                 # 862: AASIDE13 B
+:GI_3350
+  B                                                            # 862: AASIDE13 B
+:GI_3351
+  K G_AASIDE14                                                 # 863: AASIDE14 B
+:GI_3352
+  B                                                            # 863: AASIDE14 B
+:GI_3353
+  K G_AASIDE15                                                 # 864: AASIDE15 B
+:GI_3354
+  B                                                            # 864: AASIDE15 B
+:GI_3355
+  K G_AASIDE16                                                 # 865: AASIDE16 B
+:GI_3356
+  B                                                            # 865: AASIDE16 B
+:GI_3357
+  K G_AASIDE17                                                 # 866: AASIDE17 B
+:GI_3358
+  B                                                            # 866: AASIDE17 B
+:GI_3359
+  K G_AASIDE18                                                 # 867: AASIDE18 B
+:GI_3360
+  B                                                            # 867: AASIDE18 B
+:GI_3361
+  K G_AASIDE19                                                 # 868: AASIDE19 B
+:GI_3362
+  B                                                            # 868: AASIDE19 B
+:GI_3363
+  K G_AASIDE20                                                 # 869: AASIDE20 B
+:GI_3364
+  B                                                            # 869: AASIDE20 B
+:G_AASIDE0
+  K G_OBFLUSH C &"nonpolar, aliphatic: methyl group" GPUTS C GRET C # 871: OBFLUSH C "nonpolar, aliphatic: methyl group" R
+:G_AASIDE1
+  K G_OBFLUSH C &"polar, sulfur: thiol (-SH)" GPUTS C GRET C   # 873: OBFLUSH C "polar, sulfur: thiol (-SH)" R
+:G_AASIDE2
+  K G_OBFLUSH C &"acidic, negative: carboxyl" GPUTS C GRET C   # 875: OBFLUSH C "acidic, negative: carboxyl" R
+:G_AASIDE3
+  K G_OBFLUSH C &"acidic, negative: carboxyl" GPUTS C GRET C   # 877: OBFLUSH C "acidic, negative: carboxyl" R
+:G_AASIDE4
+  K G_OBFLUSH C &"nonpolar, aromatic: benzyl ring" GPUTS C GRET C # 879: OBFLUSH C "nonpolar, aromatic: benzyl ring" R
+:G_AASIDE5
+  K G_OBFLUSH C &"just one hydrogen atom" GPUTS C GRET C       # 881: OBFLUSH C "just one hydrogen atom" R
+:G_AASIDE6
+  K G_OBFLUSH C &"basic: imidazole ring (+ or 0)" GPUTS C GRET C # 883: OBFLUSH C "basic: imidazole ring (+ or 0)" R
+:G_AASIDE7
+  K G_OBFLUSH C &"nonpolar, branched chain" GPUTS C GRET C     # 885: OBFLUSH C "nonpolar, branched chain" R
+:G_AASIDE8
+  K G_OBFLUSH C &"basic, positive: amino group" GPUTS C GRET C # 887: OBFLUSH C "basic, positive: amino group" R
+:G_AASIDE9
+  K G_OBFLUSH C &"nonpolar, branched chain" GPUTS C GRET C     # 889: OBFLUSH C "nonpolar, branched chain" R
+:G_AASIDE10
+  K G_OBFLUSH C &"nonpolar, sulfur: thioether" GPUTS C GRET C  # 891: OBFLUSH C "nonpolar, sulfur: thioether" R
+:G_AASIDE11
+  K G_OBFLUSH C &"polar, uncharged: amide" GPUTS C GRET C      # 893: OBFLUSH C "polar, uncharged: amide" R
+:G_AASIDE12
+  K G_OBFLUSH C &"nonpolar ring bonded to backbone" GPUTS C GRET C # 895: OBFLUSH C "nonpolar ring bonded to backbone" R
+:G_AASIDE13
+  K G_OBFLUSH C &"polar, uncharged: amide" GPUTS C GRET C      # 897: OBFLUSH C "polar, uncharged: amide" R
+:G_AASIDE14
+  K G_OBFLUSH C &"basic, positive: guanidinium" GPUTS C GRET C # 899: OBFLUSH C "basic, positive: guanidinium" R
+:G_AASIDE15
+  K G_OBFLUSH C &"polar, uncharged: hydroxyl" GPUTS C GRET C   # 901: OBFLUSH C "polar, uncharged: hydroxyl" R
+:G_AASIDE16
+  K G_OBFLUSH C &"polar, uncharged: hydroxyl" GPUTS C GRET C   # 903: OBFLUSH C "polar, uncharged: hydroxyl" R
+:G_AASIDE17
+  K G_OBFLUSH C &"nonpolar, branched chain" GPUTS C GRET C     # 905: OBFLUSH C "nonpolar, branched chain" R
+:G_AASIDE18
+  K G_OBFLUSH C &"nonpolar, aromatic: indole ring" GPUTS C GRET C # 907: OBFLUSH C "nonpolar, aromatic: indole ring" R
+:G_AASIDE19
+  K G_OBFLUSH C &"polar, aromatic: phenol group" GPUTS C GRET C # 909: OBFLUSH C "polar, aromatic: phenol group" R
+:G_AASIDE20
+  K G_OBFLUSH C &"none: translation ends here" GPUTS C GRET C  # 911: OBFLUSH C "none: translation ends here" R
+:G_AAMASS
+  K 2 M K 4565 A GXLATE C B                                    # 914: 2 M AAMASST A B
+:G_AAMASST
+:GI_4565
+  K G_AAMASS0                                                  # 916: AAMASS0 B
+:GI_4566
+  B                                                            # 916: AAMASS0 B
+:GI_4567
+  K G_AAMASS1                                                  # 917: AAMASS1 B
+:GI_4568
+  B                                                            # 917: AAMASS1 B
+:GI_4569
+  K G_AAMASS2                                                  # 918: AAMASS2 B
+:GI_4570
+  B                                                            # 918: AAMASS2 B
+:GI_4571
+  K G_AAMASS3                                                  # 919: AAMASS3 B
+:GI_4572
+  B                                                            # 919: AAMASS3 B
+:GI_4573
+  K G_AAMASS4                                                  # 920: AAMASS4 B
+:GI_4574
+  B                                                            # 920: AAMASS4 B
+:GI_4575
+  K G_AAMASS5                                                  # 921: AAMASS5 B
+:GI_4576
+  B                                                            # 921: AAMASS5 B
+:GI_4577
+  K G_AAMASS6                                                  # 922: AAMASS6 B
+:GI_4578
+  B                                                            # 922: AAMASS6 B
+:GI_4579
+  K G_AAMASS7                                                  # 923: AAMASS7 B
+:GI_4580
+  B                                                            # 923: AAMASS7 B
+:GI_4581
+  K G_AAMASS8                                                  # 924: AAMASS8 B
+:GI_4582
+  B                                                            # 924: AAMASS8 B
+:GI_4583
+  K G_AAMASS9                                                  # 925: AAMASS9 B
+:GI_4584
+  B                                                            # 925: AAMASS9 B
+:GI_4585
+  K G_AAMASS10                                                 # 926: AAMASS10 B
+:GI_4586
+  B                                                            # 926: AAMASS10 B
+:GI_4587
+  K G_AAMASS11                                                 # 927: AAMASS11 B
+:GI_4588
+  B                                                            # 927: AAMASS11 B
+:GI_4589
+  K G_AAMASS12                                                 # 928: AAMASS12 B
+:GI_4590
+  B                                                            # 928: AAMASS12 B
+:GI_4591
+  K G_AAMASS13                                                 # 929: AAMASS13 B
+:GI_4592
+  B                                                            # 929: AAMASS13 B
+:GI_4593
+  K G_AAMASS14                                                 # 930: AAMASS14 B
+:GI_4594
+  B                                                            # 930: AAMASS14 B
+:GI_4595
+  K G_AAMASS15                                                 # 931: AAMASS15 B
+:GI_4596
+  B                                                            # 931: AAMASS15 B
+:GI_4597
+  K G_AAMASS16                                                 # 932: AAMASS16 B
+:GI_4598
+  B                                                            # 932: AAMASS16 B
+:GI_4599
+  K G_AAMASS17                                                 # 933: AAMASS17 B
+:GI_4600
+  B                                                            # 933: AAMASS17 B
+:GI_4601
+  K G_AAMASS18                                                 # 934: AAMASS18 B
+:GI_4602
+  B                                                            # 934: AAMASS18 B
+:GI_4603
+  K G_AAMASS19                                                 # 935: AAMASS19 B
+:GI_4604
+  B                                                            # 935: AAMASS19 B
+:GI_4605
+  K G_AAMASS20                                                 # 936: AAMASS20 B
+:GI_4606
+  B                                                            # 936: AAMASS20 B
+:G_AAMASS0
+  K G_OBFLUSH C &"89.09 g/mol (free amino acid)" GPUTS C GRET C # 938: OBFLUSH C "89.09 g/mol (free amino acid)" R
+:G_AAMASS1
+  K G_OBFLUSH C &"121.16 g/mol (free amino acid)" GPUTS C GRET C # 940: OBFLUSH C "121.16 g/mol (free amino acid)" R
+:G_AAMASS2
+  K G_OBFLUSH C &"133.10 g/mol (free amino acid)" GPUTS C GRET C # 942: OBFLUSH C "133.10 g/mol (free amino acid)" R
+:G_AAMASS3
+  K G_OBFLUSH C &"147.13 g/mol (free amino acid)" GPUTS C GRET C # 944: OBFLUSH C "147.13 g/mol (free amino acid)" R
+:G_AAMASS4
+  K G_OBFLUSH C &"165.19 g/mol (free amino acid)" GPUTS C GRET C # 946: OBFLUSH C "165.19 g/mol (free amino acid)" R
+:G_AAMASS5
+  K G_OBFLUSH C &"75.07 g/mol (free amino acid)" GPUTS C GRET C # 948: OBFLUSH C "75.07 g/mol (free amino acid)" R
+:G_AAMASS6
+  K G_OBFLUSH C &"155.16 g/mol (free amino acid)" GPUTS C GRET C # 950: OBFLUSH C "155.16 g/mol (free amino acid)" R
+:G_AAMASS7
+  K G_OBFLUSH C &"131.17 g/mol (free amino acid)" GPUTS C GRET C # 952: OBFLUSH C "131.17 g/mol (free amino acid)" R
+:G_AAMASS8
+  K G_OBFLUSH C &"146.19 g/mol (free amino acid)" GPUTS C GRET C # 954: OBFLUSH C "146.19 g/mol (free amino acid)" R
+:G_AAMASS9
+  K G_OBFLUSH C &"131.17 g/mol (free amino acid)" GPUTS C GRET C # 956: OBFLUSH C "131.17 g/mol (free amino acid)" R
+:G_AAMASS10
+  K G_OBFLUSH C &"149.21 g/mol (free amino acid)" GPUTS C GRET C # 958: OBFLUSH C "149.21 g/mol (free amino acid)" R
+:G_AAMASS11
+  K G_OBFLUSH C &"132.12 g/mol (free amino acid)" GPUTS C GRET C # 960: OBFLUSH C "132.12 g/mol (free amino acid)" R
+:G_AAMASS12
+  K G_OBFLUSH C &"115.13 g/mol (free amino acid)" GPUTS C GRET C # 962: OBFLUSH C "115.13 g/mol (free amino acid)" R
+:G_AAMASS13
+  K G_OBFLUSH C &"146.15 g/mol (free amino acid)" GPUTS C GRET C # 964: OBFLUSH C "146.15 g/mol (free amino acid)" R
+:G_AAMASS14
+  K G_OBFLUSH C &"174.20 g/mol (free amino acid)" GPUTS C GRET C # 966: OBFLUSH C "174.20 g/mol (free amino acid)" R
+:G_AAMASS15
+  K G_OBFLUSH C &"105.09 g/mol (free amino acid)" GPUTS C GRET C # 968: OBFLUSH C "105.09 g/mol (free amino acid)" R
+:G_AAMASS16
+  K G_OBFLUSH C &"119.12 g/mol (free amino acid)" GPUTS C GRET C # 970: OBFLUSH C "119.12 g/mol (free amino acid)" R
+:G_AAMASS17
+  K G_OBFLUSH C &"117.15 g/mol (free amino acid)" GPUTS C GRET C # 972: OBFLUSH C "117.15 g/mol (free amino acid)" R
+:G_AAMASS18
+  K G_OBFLUSH C &"204.23 g/mol (free amino acid)" GPUTS C GRET C # 974: OBFLUSH C "204.23 g/mol (free amino acid)" R
+:G_AAMASS19
+  K G_OBFLUSH C &"181.19 g/mol (free amino acid)" GPUTS C GRET C # 976: OBFLUSH C "181.19 g/mol (free amino acid)" R
+:G_AAMASS20
+  K G_OBFLUSH C K 45 GPUTC C GRET C                            # 978: OBFLUSH C "-" R
+:G_AAESS
+  K 2 M K 5873 A GXLATE C B                                    # 981: 2 M AAESST A B
+:G_AAESST
+:GI_5873
+  K G_AAESS0                                                   # 983: AAESS0 B
+:GI_5874
+  B                                                            # 983: AAESS0 B
+:GI_5875
+  K G_AAESS1                                                   # 984: AAESS1 B
+:GI_5876
+  B                                                            # 984: AAESS1 B
+:GI_5877
+  K G_AAESS2                                                   # 985: AAESS2 B
+:GI_5878
+  B                                                            # 985: AAESS2 B
+:GI_5879
+  K G_AAESS3                                                   # 986: AAESS3 B
+:GI_5880
+  B                                                            # 986: AAESS3 B
+:GI_5881
+  K G_AAESS4                                                   # 987: AAESS4 B
+:GI_5882
+  B                                                            # 987: AAESS4 B
+:GI_5883
+  K G_AAESS5                                                   # 988: AAESS5 B
+:GI_5884
+  B                                                            # 988: AAESS5 B
+:GI_5885
+  K G_AAESS6                                                   # 989: AAESS6 B
+:GI_5886
+  B                                                            # 989: AAESS6 B
+:GI_5887
+  K G_AAESS7                                                   # 990: AAESS7 B
+:GI_5888
+  B                                                            # 990: AAESS7 B
+:GI_5889
+  K G_AAESS8                                                   # 991: AAESS8 B
+:GI_5890
+  B                                                            # 991: AAESS8 B
+:GI_5891
+  K G_AAESS9                                                   # 992: AAESS9 B
+:GI_5892
+  B                                                            # 992: AAESS9 B
+:GI_5893
+  K G_AAESS10                                                  # 993: AAESS10 B
+:GI_5894
+  B                                                            # 993: AAESS10 B
+:GI_5895
+  K G_AAESS11                                                  # 994: AAESS11 B
+:GI_5896
+  B                                                            # 994: AAESS11 B
+:GI_5897
+  K G_AAESS12                                                  # 995: AAESS12 B
+:GI_5898
+  B                                                            # 995: AAESS12 B
+:GI_5899
+  K G_AAESS13                                                  # 996: AAESS13 B
+:GI_5900
+  B                                                            # 996: AAESS13 B
+:GI_5901
+  K G_AAESS14                                                  # 997: AAESS14 B
+:GI_5902
+  B                                                            # 997: AAESS14 B
+:GI_5903
+  K G_AAESS15                                                  # 998: AAESS15 B
+:GI_5904
+  B                                                            # 998: AAESS15 B
+:GI_5905
+  K G_AAESS16                                                  # 999: AAESS16 B
+:GI_5906
+  B                                                            # 999: AAESS16 B
+:GI_5907
+  K G_AAESS17                                                  # 1000: AAESS17 B
+:GI_5908
+  B                                                            # 1000: AAESS17 B
+:GI_5909
+  K G_AAESS18                                                  # 1001: AAESS18 B
+:GI_5910
+  B                                                            # 1001: AAESS18 B
+:GI_5911
+  K G_AAESS19                                                  # 1002: AAESS19 B
+:GI_5912
+  B                                                            # 1002: AAESS19 B
+:GI_5913
+  K G_AAESS20                                                  # 1003: AAESS20 B
+:GI_5914
+  B                                                            # 1003: AAESS20 B
+:G_AAESS0
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1005: OBFLUSH C "no - the body can make it" R
+:G_AAESS1
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1007: OBFLUSH C "no - the body can make it" R
+:G_AAESS2
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1009: OBFLUSH C "no - the body can make it" R
+:G_AAESS3
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1011: OBFLUSH C "no - the body can make it" R
+:G_AAESS4
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1013: OBFLUSH C "yes - it must come from food" R
+:G_AAESS5
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1015: OBFLUSH C "no - the body can make it" R
+:G_AAESS6
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1017: OBFLUSH C "yes - it must come from food" R
+:G_AAESS7
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1019: OBFLUSH C "yes - it must come from food" R
+:G_AAESS8
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1021: OBFLUSH C "yes - it must come from food" R
+:G_AAESS9
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1023: OBFLUSH C "yes - it must come from food" R
+:G_AAESS10
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1025: OBFLUSH C "yes - it must come from food" R
+:G_AAESS11
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1027: OBFLUSH C "no - the body can make it" R
+:G_AAESS12
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1029: OBFLUSH C "no - the body can make it" R
+:G_AAESS13
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1031: OBFLUSH C "no - the body can make it" R
+:G_AAESS14
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1033: OBFLUSH C "no - the body can make it" R
+:G_AAESS15
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1035: OBFLUSH C "no - the body can make it" R
+:G_AAESS16
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1037: OBFLUSH C "yes - it must come from food" R
+:G_AAESS17
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1039: OBFLUSH C "yes - it must come from food" R
+:G_AAESS18
+  K G_OBFLUSH C &"yes - it must come from food" GPUTS C GRET C # 1041: OBFLUSH C "yes - it must come from food" R
+:G_AAESS19
+  K G_OBFLUSH C &"no - the body can make it" GPUTS C GRET C    # 1043: OBFLUSH C "no - the body can make it" R
+:G_AAESS20
+  K G_OBFLUSH C K 45 GPUTC C GRET C                            # 1045: OBFLUSH C "-" R
+:G_AAOF
+  K 2 M K 2088 A GXLATE C C GRET C                             # 1048: 2 M AATAB A C R
+:G_LV
+  D K 2 L N K G_LVHI *                                         # 1054: D 2 / LVHI *
+  GRET C                                                       # 1055: R
+:G_LVHI
+  D A K 1 S GRET C                                             # 1057: D A - R
+:G_XTC
+  D K 4 K 31 P SAR K G_LV C K 36 M U K 2 K 31 P SAR K 3 P K G_LV C K 6 M A Z K 3 P K G_LV C A K 16 A GRET C # 1059: D 4 > LV C 36 M OVER 2 > 3 P LV C 6 M A SWAP 3 P LV C A 16 A R
+:G_FGX
+  K 0xE06580 F K G_FGNO J                                      # 1061: 3248 F FGNO J
+  &"\x1B[38;5;" GPUTS C GPUTN C K 109 GPUTC C GRET C           # 1062: 27 W "[38;5;" Y "m" R
+:G_FGNO
+  ! GRET C                                                     # 1064: ! R
+:G_BGX
+  K 0xE06580 F K G_FGNO J                                      # 1066: 3248 F FGNO J
+  &"\x1B[48;5;" GPUTS C GPUTN C K 109 GPUTC C GRET C           # 1067: 27 W "[48;5;" Y "m" R
+:G_RST
+  K 0xE06580 F K G_RSTNO J                                     # 1069: 3248 F RSTNO J
+  &"\x1B[0m" GPUTS C                                           # 1070: 27 W "[0m"
+:G_RSTNO
+  GRET C                                                       # 1072: R
+:G_BOLDON
+  K 0xE06580 F K G_RSTNO J                                     # 1074: 3248 F RSTNO J
+  &"\x1B[1m" GPUTS C GRET C                                    # 1075: 27 W "[1m" R
+:G_DIM
+  K 0xE06580 F K G_RSTNO J                                     # 1077: 3248 F RSTNO J
+  &"\x1B[38;5;245m" GPUTS C GRET C                             # 1078: 27 W "[38;5;245m" R
+:G_BASEFG
+  D K G_BFA J                                                  # 1080: D BFA J
+  D K 1 E K G_BFC *                                            # 1081: D 1 E BFC *
+  D K 2 E K G_BFG *                                            # 1082: D 2 E BFG *
+  D K 3 E K G_BFT *                                            # 1083: D 3 E BFT *
+  ! K 245 K G_FGX C GRET C                                     # 1084: ! 245 FGX C R
+:G_BFA
+  ! K 63 K G_FGX C GRET C                                      # 1086: ! 63 FGX C R
+:G_BFC
+  ! K 214 K G_FGX C GRET C                                     # 1088: ! 214 FGX C R
+:G_BFG
+  ! K 83 K G_FGX C GRET C                                      # 1090: ! 83 FGX C R
+:G_BFT
+  ! K 203 K G_FGX C GRET C                                     # 1092: ! 203 FGX C R
+:G_CODONOUT
+  D K 4 K 31 P SAR D K G_BASEFG C K 3676 A GFETCH C GPUTC C    # 1094: D 4 > D BASEFG C 3676 A F W
+  D K 2 K 31 P SAR K 3 P D K G_BASEFG C K 3676 A GFETCH C GPUTC C # 1095: D 2 > 3 P D BASEFG C 3676 A F W
+  K 3 P D K G_BASEFG C K 3676 A GFETCH C GPUTC C K G_RST C GRET C # 1096: 3 P D BASEFG C 3676 A F W RST C R
+:G_SWATCH
+  K 0xE06580 F K G_SWNO J                                      # 1098: 3248 F SWNO J
+  K G_XTC C K G_BGX C &"   " GPUTS C K G_RST C GRET C          # 1099: XTC C BGX C "   " RST C R
+:G_SWNO
+  ! &"[] " GPUTS C GRET C                                      # 1101: ! "[" "]" " " R
+:G_OPNAME
+  K 0 K 0xE06798 T K 3395 Z                                    # 1103: 0 3315 T 3395 SWAP
+:G_ONLP
+  D K G_ONGO J                                                 # 1105: D ONGO J
+  Z                                                            # 1106: SWAP
+:G_ONSKIP
+  D GFETCH C K 32 E N K G_ONNEXT1 *                            # 1108: D F 32 = ONNEXT1 *
+  K 1 A Z K 1 S K G_ONLP B                                     # 1109: + SWAP - ONLP B
+:G_ONNEXT1
+  K 1 A K G_ONSKIP B                                           # 1111: + ONSKIP B
+:G_ONGO
+  !                                                            # 1113: !
+:G_ONPR
+  D GFETCH C D K 32 E N U N N P K G_ONPC *                     # 1115: D F D 32 = OVER BOOL P ONPC *
+  ! ! GRET C                                                   # 1116: ] R
+:G_ONPC
+  GPUTC C K 0xE06798 D F K 1 A Z T K 1 A K G_ONPR B            # 1118: W 3315 PSTO + ONPR B
+:G_NC
+  D K 1000 L K G_NCS *                                         # 1123: D 1000 L NCS *
+  D K 1000 GDIV C K G_NC C                                     # 1124: D 1000 V NC C
+  K 44 GPUTC C K 1000 GMOD C                                   # 1125: 44 W 1000 MOD
+  D K 100 GDIV C GPUTN C D K 10 GDIV C K 10 GMOD C GPUTN C K 10 GMOD C GPUTN C GRET C # 1126: D 100 V Y D 10 V 10 MOD Y 10 MOD Y R
+:G_NCS
+  GPUTN C GRET C                                               # 1128: Y R
+:G_NCW
+  K G_NUMW C D K 1 S K 3 GDIV C A GRET C                       # 1130: NUMW C D - 3 V A R
+:G_PADNC
+  U K G_NCW C S K G_SPACES C K G_NC C GRET C                   # 1132: OVER NCW C S SPACES C NC C R
+:G_PCT1
+  D K G_PCZ J                                                  # 1134: D PCZ J
+  Z K 2000 M U GDIV C K 1 A K 2 GDIV C Z !                     # 1135: SWAP 2000 M OVER V + 2 V NIP
+  D K 10 GDIV C GPUTN C K 46 GPUTC C K 10 GMOD C GPUTN C K 37 GPUTC C GRET C # 1136: D 10 V Y 46 W 10 MOD Y 37 W R
+:G_PCZ
+  ! ! K 45 GPUTC C GRET C                                      # 1138: ] "-" R
+:G_TABLES
+  K 0 K 0xE067A0 T                                             # 1146: 0 3316 T
+:G_TBH
+  K 0xE067A0 F K 256 L N K G_TBH2 *                            # 1148: 3316 F 256 / TBH2 *
+  K 9 K 0xE067A0 F K 2782 A GSTORE C K 0xE067A0 D F K 1 A Z T K G_TBH B # 1149: 9 3316 F 2782 A T 3316 PSTO TBH B
+:G_TBH2
+  K 0 K 0xE067A0 T                                             # 1151: 0 3316 T
+:G_TBLP
+  K 0xE067A0 F K 128 L N K G_TBEND *                           # 1153: 3316 F 128 / TBEND *
+  K 9 K 0xE067A0 F K 2782 A GSTORE C                           # 1154: 9 3316 F 2782 A T
+  K 0 K 0xE067A0 F K 3038 A GSTORE C                           # 1155: 0 3316 F 3038 A T
+  K 0xE067A0 F K 32 O K 97 L K G_TBN *                         # 1156: 3316 F 32 O 97 L TBN *
+  K 0xE067A0 F K 32 O K 122 G K G_TBN *                        # 1157: 3316 F 32 O 122 G TBN *
+  K 4 K 0xE067A0 F K 2782 A GSTORE C K 0xE067A0 F K 0xE067A0 F K 3038 A GSTORE C # 1158: 4 3316 F 2782 A T 3316 F 3316 F 3038 A T
+:G_TBN
+  K 0xE067A0 D F K 1 A Z T K G_TBLP B                          # 1160: 3316 PSTO TBLP B
+:G_TBEND
+  K 4 K 45 K 2782 A GSTORE C K 45 K 45 K 3038 A GSTORE C K 4 K 42 K 2782 A GSTORE C K 5 K 62 K 2782 A GSTORE C K 7 K 0xE056F0 T # 1162: 4 45 2782 A T 45 45 3038 A T 4 42 2782 A T 5 62 2782 A T 7 2782 T
+  K 0 K 65 K 2782 A GSTORE C K 1 K 67 K 2782 A GSTORE C K 2 K 71 K 2782 A GSTORE C K 3 K 84 K 2782 A GSTORE C K 3 K 85 K 2782 A GSTORE C # 1163: 0 65 2782 A T 1 67 2782 A T 2 71 2782 A T 3 84 2782 A T 3 85 2782 A T
+  K 0 K 97 K 2782 A GSTORE C K 1 K 99 K 2782 A GSTORE C K 2 K 103 K 2782 A GSTORE C K 3 K 116 K 2782 A GSTORE C K 3 K 117 K 2782 A GSTORE C # 1164: 0 97 2782 A T 1 99 2782 A T 2 103 2782 A T 3 116 2782 A T 3 117 278...
+  K G_CTPAIRS C K 42 K 42 K 3038 A GSTORE C                    # 1165: CTPAIRS C 42 42 3038 A T
+  K 0 K 0xE067A0 T                                             # 1166: 0 3316 T
+:G_CCLP
+  K 0xE067A0 F K 64 L N K G_CCEND *                            # 1168: 3316 F 64 / CCEND *
+  K 0 K 0xE067A0 F K 3166 A GSTORE C K 0xE067A0 D F K 1 A Z T K G_CCLP B # 1169: 0 3316 F 3166 A T 3316 PSTO CCLP B
+:G_CCEND
+  K 1 K 14 K 3166 A GSTORE C                                   # 1171: 1 14 3166 A T             # ATG start
+  K 2 K 48 K 3166 A GSTORE C K 2 K 50 K 3166 A GSTORE C K 2 K 56 K 3166 A GSTORE C # 1172: 2 48 3166 A T 2 50 3166 A T 2 56 3166 A T     # TAA TAG TGA stop
+  K 3 K 19 K 3166 A GSTORE C                                   # 1173: 3 19 3166 A T             # CAT  = ATG on the other strand
+  K 4 K 60 K 3166 A GSTORE C K 4 K 28 K 3166 A GSTORE C K 4 K 52 K 3166 A GSTORE C # 1174: 4 60 3166 A T 4 28 3166 A T 4 52 3166 A T     # TTA CTA TCA = stops...
+  GRET C                                                       # 1175: R
+:G_CTPAIRS
+  K 65 K 84 K G_CTP C K 71 K 67 K G_CTP C K 82 K 89 K G_CTP C K 75 K 77 K G_CTP C K 66 K 86 K G_CTP C K 68 K 72 K G_CTP C # 1177: 65 84 CTP C 71 67 CTP C 82 89 CTP C 75 77 CTP C 66 86 CTP C 68 72 C...
+  K 65 K 85 K 3038 A GSTORE C K 97 K 117 K 3038 A GSTORE C GRET C # 1178: 65 85 3038 A T 97 117 3038 A T R
+:G_CTP
+  U U Z K 3038 A GSTORE C U U K 3038 A GSTORE C                # 1180: OVER OVER SWAP 3038 A T OVER OVER 3038 A T
+  K 32 O Z K 32 O U U Z K 3038 A GSTORE C K 3038 A GSTORE C GRET C # 1181: 32 O SWAP 32 O OVER OVER SWAP 3038 A T 3038 A T R
+:G_OPENIN
+  K 576 K 1 K G_STATP C K G_OIERR J                            # 1184: 576 1 STATP C OIERR J
+  K 0xE06568 F K 2 E K G_OIDIR *                               # 1185: 3245 F 2 E OIDIR *
+  K 0xE06560 F K 0xE067A8 T                                    # 1186: 3244 F 3317 T
+  K 576 K 0 K G_FOPEN C K G_OIERR J                            # 1187: 576 0 FOPEN C OIERR J
+  K 4134 GFETCH C K 0xE067B0 T K 0 K 0xE067B8 T K 0 K 0xE067C0 T K 0 K 0xE067C8 T K 1 GRET C # 1188: 4134 F 3318 T 0 3319 T 0 3320 T 0 3321 T 1 R
+:G_OIERR
+  K 576 K 4134 GFETCH C K G_EFAIL C K 0 GRET C                 # 1190: 576 4134 F EFAIL C 0 R
+:G_OIDIR
+  K G_EPRE C K 39 GPUTC C K 576 K G_PUTS C &"': Is a directory" GPUTS C K G_EEND C K 0 GRET C # 1192: EPRE C "'" 576 PUTS C "': Is a directory" EEND C 0 R
+:G_CLOSEIN
+  K 0xE067B0 F K G_FCLOSE C GRET C                             # 1194: 3318 F FCLOSE C R
+:G_ISEEK
+  D K 0xE067D0 T K 0xE067B0 F Z K G_FSEEK C K 1432 K 0xE067B8 T K 1432 K 0xE067C0 T K 0 K 0xE02CC0 T GRET C # 1196: D 3322 T 3318 F SWAP FSEEK C 1432 3319 T 1432 3320 T 0 1432 T R
+:G_REFILL
+  K 0xE067B0 F K 4129 GSTORE C K 1432 K 4130 GSTORE C K 512 K 4131 GSTORE C K 10 K G_SYS C K G_RFNO J # 1198: 3318 F 4129 T 1432 4130 T 512 4131 T 10 SYS C RFNO J
+  K 4134 GFETCH C D K G_RFNO0 J K 1432 A D K 0xE067C0 T K 0 Z GSTORE C K 1432 K 0xE067B8 T K 1 GRET C # 1199: 4134 F D RFNO0 J 1432 A D 3320 T 0 SWAP T 1432 3319 T 1 R
+:G_RFNO0
+  !                                                            # 1201: !
+:G_RFNO
+  K 0 GRET C                                                   # 1203: 0 R
+:G_NB
+  K 0xE067B8 F GFETCH C K 0xE067B8 D F K 1 A Z T K 2782 A GFETCH C # 1205: 3319 F F 3319 PSTO 2782 A F
+  D K 5 L K G_NBRET *                                          # 1206: D 5 L NBRET *
+  D K 7 E K G_NBZERO *                                         # 1207: D 7 E NBZERO *
+  K 5 E N K G_NB *                                             # 1208: 5 = NB *
+  K 0xE067C8 D F K 1 A Z T                                     # 1209: 3321 PSTO
+:G_NBHL
+  K 0xE067B8 F K 0xE067C0 F L K G_NBHL2 *                      # 1211: 3319 F 3320 F L NBHL2 *
+  K G_REFILL C K G_NBEOF J                                     # 1212: REFILL C NBEOF J
+:G_NBHL2
+  K 0xE067B8 F GFETCH C K 0xE067B8 D F K 1 A Z T K 10 E N K G_NBHL * # 1214: 3319 F F 3319 PSTO 10 = NBHL *
+  K G_NB B                                                     # 1215: NB B
+:G_NBRET
+  GRET C                                                       # 1217: R
+:G_NBZERO
+  ! K 0xE067B8 F K 1 S K 0xE067C0 F E N K G_NB *               # 1219: ! 3319 F - 3320 F = NB *
+  K G_REFILL C K G_NBEOF J                                     # 1220: REFILL C NBEOF J
+  K G_NB B                                                     # 1221: NB B
+:G_NBEOF
+  K 0 K 1 S GRET C                                             # 1223: 0 1 S R
+:G_RB
+  K 0xE067B8 F K 0xE067C0 F L K G_RBHAVE *                     # 1225: 3319 F 3320 F L RBHAVE *
+  K G_REFILL C K G_NBEOF J                                     # 1226: REFILL C NBEOF J
+:G_RBHAVE
+  K 0xE067B8 F GFETCH C K 0xE067B8 D F K 1 A Z T K 0xE067D0 D F K 1 A Z T GRET C # 1228: 3319 F F 3319 PSTO 3322 PSTO R
+:G_BSEEK
+  K 0xE067D8 T K 0 K 0xE067E0 T GRET C                         # 1232: 3323 T 0 3324 T R
+:G_BB
+  K 0xE067E0 F K G_BBFILL J                                    # 1234: 3324 F BBFILL J
+:G_BBHAVE
+  K 0xE067E0 F K 1 S D K 0xE067E0 T K 1432 A GFETCH C GRET C   # 1236: 3324 F - D 3324 T 1432 A F R
+:G_BBFILL
+  K 0xE067D8 F K 0xE067E8 F G N K G_NBEOF *                    # 1238: 3323 F 3325 F ^ NBEOF *
+  K 0xE067D8 F K 0xE067E8 F S K 512 MIN K 0xE067F0 T           # 1239: 3323 F 3325 F S 512 MIN 3326 T
+  K 0xE067D8 F K 0xE067F0 F S K 0xE067D8 T                     # 1240: 3323 F 3326 F S 3323 T
+  K 0xE067B0 F K 0xE067D8 F K G_FSEEK C                        # 1241: 3318 F 3323 F FSEEK C
+  K 0xE067B0 F K 4129 GSTORE C K 1432 K 4130 GSTORE C K 0xE067F0 F K 4131 GSTORE C K 10 K G_SYS C K G_NBEOF J # 1242: 3318 F 4129 T 1432 4130 T 3326 F 4131 T 10 SYS C NBEOF J
+  K 4134 GFETCH C D K G_BBZ J K 0xE067E0 T K G_BBHAVE B        # 1243: 4134 F D BBZ J 3324 T BBHAVE B
+:G_BBZ
+  ! K G_NBEOF B                                                # 1245: ! NBEOF B
+:G_PROBE
+  K 0 K G_ISEEK C                                              # 1250: 0 ISEEK C
+  K G_RB C K 62 E N K G_PBNOH *                                # 1251: RB C 62 = PBNOH *
+:G_PBHDR
+  K G_RB C D K 0 L K G_PBHEND *                                # 1253: RB C D 0 L PBHEND *
+  K 10 E N K G_PBHDR *                                         # 1254: 10 = PBHDR *
+  K G_PBHD2 B                                                  # 1255: PBHD2 B
+:G_PBHEND
+  !                                                            # 1257: !
+:G_PBHD2
+  K 0xE067D0 F K 0xE067F8 T K G_PBW B                          # 1259: 3322 F 3327 T PBW B
+:G_PBNOH
+  K 0 K 0xE067F8 T K 0 K G_ISEEK C                             # 1261: 0 3327 T 0 ISEEK C
+:G_PBW
+  K 0 K 0xE06800 T K 1 K 0xE06808 T                            # 1263: 0 3328 T 1 3329 T
+:G_PBWL
+  K G_RB C                                                     # 1265: RB C
+  D K 0 L K G_PBWEND *                                         # 1266: D 0 L PBWEND *
+  D K 10 E K G_PBWEND *                                        # 1267: D 10 E PBWEND *
+  D K 13 E K G_PBCR *                                          # 1268: D 13 E PBCR *
+  ! K 0xE06800 D F K 1 A Z T K G_PBWL B                        # 1269: ! 3328 PSTO PBWL B
+:G_PBCR
+  ! K 2 K 0xE06808 T K G_PBWD B                                # 1271: ! 2 3329 T PBWD B
+:G_PBWEND
+  !                                                            # 1273: !
+:G_PBWD
+  K 0xE06800 F K 1 MAX K 0xE06800 T                            # 1275: 3328 F 1 MAX 3328 T
+  K 0 K 0xE06810 T                                             # 1276: 0 3330 T
+  K 0xE067A8 F K 1 L K G_PBCOUNT *                             # 1277: 3317 F 1 L PBCOUNT *
+  K 0xE067A8 F K 1 S K G_ISEEK C K G_RB C K 10 E N K G_PBCOUNT * # 1278: 3317 F - ISEEK C RB C 10 = PBCOUNT *
+  K 0xE06808 F K 0xE06810 T                                    # 1279: 3329 F 3330 T
+:G_PBCOUNT
+  K 0xE067A8 F K 0xE067F8 F S K 0xE06810 F S K 0 MAX K 0xE06818 T # 1281: 3317 F 3327 F S 3330 F S 0 MAX 3331 T
+  K 0xE06818 F K 0xE06818 F K 0xE06800 F K 0xE06808 F A GDIV C K 0xE06808 F M S K 0xE06820 T GRET C # 1282: 3331 F 3331 F 3328 F 3329 F A V 3329 F M S 3332 T R
+:G_BOFF
+  D K 0xE06800 F GDIV C K 0xE06808 F M A K 0xE067F8 F A GRET C # 1284: D 3328 F V 3329 F M A 3327 F A R
+:G_HEADER
+  K 0 K 0xE04E60 T K 0 K G_ISEEK C                             # 1287: 0 2508 T 0 ISEEK C
+  K G_RB C K 62 E N K G_HDRET *                                # 1288: RB C 62 = HDRET *
+  K 0 K 0xE06828 T                                             # 1289: 0 3333 T
+:G_HDLP
+  K G_RB C D K 0 L K G_HDEND *                                 # 1291: RB C D 0 L HDEND *
+  D K 10 E K G_HDEND *                                         # 1292: D 10 E HDEND *
+  D K 13 E K G_HDEND *                                         # 1293: D 13 E HDEND *
+  K 0xE06828 F K 200 L N K G_HDSKIP *                          # 1294: 3333 F 200 / HDSKIP *
+  K 0xE06828 F K 2508 A GSTORE C K 0xE06828 D F K 1 A Z T K G_HDLP B # 1295: 3333 F 2508 A T 3333 PSTO HDLP B
+:G_HDSKIP
+  ! K G_HDLP B                                                 # 1297: ! HDLP B
+:G_HDEND
+  ! K 0 K 0xE06828 F K 2508 A GSTORE C                         # 1299: ! 0 3333 F 2508 A T
+:G_HDRET
+  GRET C                                                       # 1301: R
+:G_FILEARG
+  K 0xE06770 F K 2 L K G_FAUSE *                               # 1307: 3310 F 2 L FAUSE *
+  K 1 K 544 A GFETCH C K 576 K 600 K G_STRNCPY C               # 1308: 1 544 A F 576 600 STRNCPY C
+  K G_OPENIN C GRET C                                          # 1309: OPENIN C R
+:G_FAUSE
+  K G_EPRE C &"needs a file (try: help)" GPUTS C K G_EEND C K 0 GRET C # 1311: EPRE C "needs a file (try: help)" EEND C 0 R
+:G_NARG
+  Z D K 0xE06770 F L N K G_NADEF *                             # 1313: SWAP D 3310 F / NADEF *
+  Z ! K 544 A GFETCH C D GFETCH C K 45 E K G_NANEG *           # 1314: NIP 544 A F D F 45 E NANEG *
+  K G_PARSENUM C K 0xE06630 F K G_NABAD * GRET C               # 1315: PARSENUM C 3270 F NABAD * R
+:G_NADEF
+  ! GRET C                                                     # 1317: ! R
+:G_NANEG
+  ! K 0 GRET C                                                 # 1319: ! 0 R
+:G_NABAD
+  ! K G_EPRE C &"that is not a number" GPUTS C K G_EEND C K 0 GRET C # 1321: ! EPRE C "that is not a number" EEND C 0 R
+:G_STRANDARG
+  D K 0xE06770 F L N K G_SADEF *                               # 1323: D 3310 F / SADEF *
+  K 544 A GFETCH C GFETCH C K 45 E GRET C                      # 1324: 544 A F F 45 E R
+:G_SADEF
+  ! K 0 GRET C                                                 # 1326: ! 0 R
+:G_C_INFO
+  K G_FILEARG C K G_INRET J                                    # 1332: FILEARG C INRET J
+  K G_HEADER C K G_PROBE C                                     # 1333: HEADER C PROBE C
+  K 0 K G_ISEEK C K 0 K 0xE067C8 T                             # 1334: 0 ISEEK C 0 3321 T
+  K 0 K 0xE06538 T K 0 K 3239 K 1 A GSTORE C K 0 K 3239 K 2 A GSTORE C K 0 K 3239 K 3 A GSTORE C K 0 K 3239 K 4 A GSTORE C # 1335: 0 3239 T 0 3239 + T 0 3239 2 A T 0 3239 3 A T 0 3239 4 A T
+  K 0xE067A8 F K 2000000 G K G_INSLOW J                        # 1336: 3317 F 2000000 G INSLOW J
+  K G_DIM C &"(reading " GPUTS C K 0xE067A8 F K G_NC C &" bytes...)" GPUTS C K G_RST C K 10 GPUTC C # 1337: DIM C "(reading " 3317 F NC C " bytes...)" RST C CR
+:G_INSLOW
+:G_INLP
+  K G_NB C D K 0 L K G_INEND *                                 # 1340: NB C D 0 L INEND *
+  K 3239 A GPSTO C K G_INLP B                                  # 1341: 3239 A PSTO INLP B
+:G_INEND
+  ! K G_CLOSEIN C                                              # 1343: ! CLOSEIN C
+  K 0xE06538 F K 3239 K 1 A GFETCH C A K 3239 K 2 A GFETCH C A K 3239 K 3 A GFETCH C A K 0xE06830 T # 1344: 3239 F 3239 + F A 3239 2 A F A 3239 3 A F A 3334 T
+  K 0xE06830 F K 3239 K 4 A GFETCH C A K 0xE06838 T            # 1345: 3334 F 3239 4 A F A 3335 T
+  K G_BOLDON C K 576 K G_PUTS C K G_RST C K 10 GPUTC C         # 1346: BOLDON C 576 PUTS C RST C CR
+  K 0xE04E60 F K G_INNOH J                                     # 1347: 2508 F INNOH J
+  K G_DIM C &"  header    " GPUTS C K G_RST C K 2508 K G_PUTS C K 10 GPUTC C # 1348: DIM C "  header    " RST C 2508 PUTS C CR
+:G_INNOH
+  K G_DIM C &"  records   " GPUTS C K G_RST C K 0xE067C8 F K 1 MAX K G_NC C K 10 GPUTC C # 1350: DIM C "  records   " RST C 3321 F 1 MAX NC C CR
+  K G_DIM C &"  length    " GPUTS C K G_RST C K 0xE06838 F K G_NC C &" bases" GPUTS C K 10 GPUTC C # 1351: DIM C "  length    " RST C 3335 F NC C " bases" CR
+  &"  " GPUTS C K 0 K G_BASEFG C K 65 GPUTC C K G_RST C K G_DIM C &"         " GPUTS C K G_RST C K 0xE06538 F K 12 K G_PADNC C &"   " GPUTS C K 0xE06538 F K 0xE06830 F K G_PCT1 C K 10 GPUTC C # 1352: "  " 0 BASEFG C "A" RST C DIM C "         " RST C 3239 F 12 PADNC C...
+  &"  " GPUTS C K 1 K G_BASEFG C K 67 GPUTC C K G_RST C K G_DIM C &"         " GPUTS C K G_RST C K 3239 K 1 A GFETCH C K 12 K G_PADNC C &"   " GPUTS C K 3239 K 1 A GFETCH C K 0xE06830 F K G_PCT1 C K 10 GPUTC C # 1353: "  " 1 BASEFG C "C" RST C DIM C "         " RST C 3239 + F 12 PADNC...
+  &"  " GPUTS C K 2 K G_BASEFG C K 71 GPUTC C K G_RST C K G_DIM C &"         " GPUTS C K G_RST C K 3239 K 2 A GFETCH C K 12 K G_PADNC C &"   " GPUTS C K 3239 K 2 A GFETCH C K 0xE06830 F K G_PCT1 C K 10 GPUTC C # 1354: "  " 2 BASEFG C "G" RST C DIM C "         " RST C 3239 2 A F 12 PAD...
+  &"  " GPUTS C K 3 K G_BASEFG C K 84 GPUTC C K G_RST C K G_DIM C &"         " GPUTS C K G_RST C K 3239 K 3 A GFETCH C K 12 K G_PADNC C &"   " GPUTS C K 3239 K 3 A GFETCH C K 0xE06830 F K G_PCT1 C K 10 GPUTC C # 1355: "  " 3 BASEFG C "T" RST C DIM C "         " RST C 3239 3 A F 12 PAD...
+  &"  " GPUTS C K 4 K G_BASEFG C &"N/other" GPUTS C K G_RST C K G_DIM C &"   " GPUTS C K G_RST C K 3239 K 4 A GFETCH C K 12 K G_PADNC C K 10 GPUTC C # 1356: "  " 4 BASEFG C "N/other" RST C DIM C "   " RST C 3239 4 A F 12 PAD...
+  K G_DIM C &"  GC        " GPUTS C K G_RST C K G_BOLDON C K 3239 K 1 A GFETCH C K 3239 K 2 A GFETCH C A K 0xE06830 F K G_PCT1 C K G_RST C # 1357: DIM C "  GC        " RST C BOLDON C 3239 + F 3239 2 A F A 3334 F PC...
+  K G_DIM C &"   (of A+C+G+T)" GPUTS C K G_RST C K 10 GPUTC C  # 1358: DIM C "   (of A+C+G+T)" RST C CR
+  K G_DIM C &"  GC skew   " GPUTS C K G_RST C                  # 1359: DIM C "  GC skew   " RST C
+  K 3239 K 2 A GFETCH C K 3239 K 1 A GFETCH C S K 0xE06840 T K 3239 K 2 A GFETCH C K 3239 K 1 A GFETCH C A K 0xE06848 T # 1360: 3239 2 A F 3239 + F S 3336 T 3239 2 A F 3239 + F A 3337 T
+  K 0xE06848 F K G_INSK0 J                                     # 1361: 3337 F INSK0 J
+  K 0xE06840 F K 0 L K G_INSKN *                               # 1362: 3336 F 0 L INSKN *
+  K 43 GPUTC C K G_INSKP B                                     # 1363: 43 W INSKP B
+:G_INSKN
+  K 45 GPUTC C K 0xE06840 F ~ K 0xE06840 T                     # 1365: 45 W 3336 F ~ 3336 T
+:G_INSKP
+  K 0xE06840 F K 1000 M K 0xE06848 F GDIV C                    # 1367: 3336 F 1000 M 3337 F V
+  D K 1000 GDIV C GPUTN C K 46 GPUTC C K 1000 GMOD C D K 100 L K G_INSP1 * GPUTN C K G_INSKD B # 1368: D 1000 V Y 46 W 1000 MOD D 100 L INSP1 * Y INSKD B
+:G_INSP1
+  K 48 GPUTC C D K 10 L K G_INSP2 * GPUTN C K G_INSKD B        # 1370: 48 W D 10 L INSP2 * Y INSKD B
+:G_INSP2
+  K 48 GPUTC C GPUTN C                                         # 1372: 48 W Y
+:G_INSKD
+  K G_DIM C &"   (G-C)/(G+C)" GPUTS C K G_RST C K 10 GPUTC C   # 1374: DIM C "   (G-C)/(G+C)" RST C CR
+  K 0xE067C8 F K 1 G K G_INRET *                               # 1375: 3321 F 1 G INRET *
+  K G_DIM C &"  layout    " GPUTS C K G_RST C K 0xE06800 F K G_NC C &" bases per line" GPUTS C K 10 GPUTC C # 1376: DIM C "  layout    " RST C 3328 F NC C " bases per line" CR
+:G_INRET
+  GRET C                                                       # 1378: R
+:G_INSK0
+  K 45 GPUTC C K 10 GPUTC C GRET C                             # 1380: "-" CR R
+:G_C_VIEW
+  K G_FILEARG C K G_VWRET J                                    # 1386: FILEARG C VWRET J
+  K G_PROBE C                                                  # 1387: PROBE C
+  K 2 K 1 K G_NARG C K 1 MAX K 0xE06850 T                      # 1388: 2 1 NARG C 1 MAX 3338 T
+  K 3 K 600 K G_NARG C K 1 MAX K 0xE06858 T                    # 1389: 3 600 NARG C 1 MAX 3339 T
+  K 0xE06850 F K 0xE06820 F G K G_VWPAST *                     # 1390: 3338 F 3332 F G VWPAST *
+  K 0xE06850 F K 1 S K G_BOFF C K G_ISEEK C                    # 1391: 3338 F - BOFF C ISEEK C
+  K 0 K 0xE06860 T K 99 K 0xE06868 T                           # 1392: 0 3340 T 99 3341 T
+:G_VWLP
+  K 0xE06860 F K 0xE06858 F L N K G_VWEND *                    # 1394: 3340 F 3339 F / VWEND *
+  K G_NB C D K 0 L K G_VWEND0 *                                # 1395: NB C D 0 L VWEND0 *
+  K 0xE06860 F K 60 GMOD C K G_VWNOROW *                       # 1396: 3340 F 60 MOD VWNOROW *
+  K 0xE06860 F K G_VWFIRST J                                   # 1397: 3340 F VWFIRST J
+  K G_RST C K 10 GPUTC C K 99 K 0xE06868 T                     # 1398: RST C CR 99 3341 T
+:G_VWFIRST
+  K G_DIM C K 0xE06850 F K 0xE06860 F A K 11 K G_PADNC C &"  " GPUTS C K G_RST C K 99 K 0xE06868 T K G_VWCH B # 1400: DIM C 3338 F 3340 F A 11 PADNC C "  " RST C 99 3341 T VWCH B
+:G_VWNOROW
+  K 0xE06860 F K 10 GMOD C K G_VWCH *                          # 1402: 3340 F 10 MOD VWCH *
+  K 32 GPUTC C                                                 # 1403: 32 W
+:G_VWCH
+  D K 0xE06868 F E K G_VWSAME *                                # 1405: D 3341 F E VWSAME *
+  D K 0xE06868 T D K G_BASEFG C                                # 1406: D 3341 T D BASEFG C
+:G_VWSAME
+  ! K 0xE067B8 F K 1 S GFETCH C GPUTC C                        # 1408: ! 3319 F - F W
+  K 0xE06860 D F K 1 A Z T K G_VWLP B                          # 1409: 3340 PSTO VWLP B
+:G_VWEND0
+  !                                                            # 1411: !
+:G_VWEND
+  K G_RST C K 10 GPUTC C K G_CLOSEIN C                         # 1413: RST C CR CLOSEIN C
+  K G_DIM C &"bases " GPUTS C K 0xE06850 F K G_NC C K 45 GPUTC C K 0xE06850 F K 0xE06860 F A K 1 S K G_NC C &" of " GPUTS C K 0xE06820 F K G_NC C K G_RST C K 10 GPUTC C GRET C # 1414: DIM C "bases " 3338 F NC C "-" 3338 F 3340 F A - NC C " of " 3332 F...
+:G_VWPAST
+  K G_CLOSEIN C K G_EPRE C &"start is past the end (" GPUTS C K 0xE06820 F K G_NC C &" bases)" GPUTS C K G_EEND C # 1416: CLOSEIN C EPRE C "start is past the end (" 3332 F NC C " bases)" EE...
+:G_VWRET
+  GRET C                                                       # 1418: R
+:G_C_GC
+  K G_FILEARG C K G_GCRET J                                    # 1424: FILEARG C GCRET J
+  K G_PROBE C                                                  # 1425: PROBE C
+  K 2 K 0 K G_NARG C K 0xE06870 T                              # 1426: 2 0 NARG C 3342 T
+  K 0xE06870 F K G_GCHAVE *                                    # 1427: 3342 F GCHAVE *
+  K 0xE06820 F K 29 A K 30 GDIV C K 100 MAX K 0xE06870 T       # 1428: 3332 F 29 A 30 V 100 MAX 3342 T
+:G_GCHAVE
+  K 0xE06870 F K 10 MAX K 0xE06870 T                           # 1430: 3342 F 10 MAX 3342 T
+  K 0 K G_ISEEK C                                              # 1431: 0 ISEEK C
+  K G_BOLDON C K 576 K G_PUTS C K G_RST C K G_DIM C &"   window " GPUTS C K 0xE06870 F K G_NC C &" bases" GPUTS C K G_RST C K 10 GPUTC C # 1432: BOLDON C 576 PUTS C RST C DIM C "   window " 3342 F NC C " bases" R...
+  K 0 K 0xE06878 T K 0 K 0xE06880 T K 0 K 0xE06888 T K 0 K 0xE06890 T K 0 K 0xE06898 T K 0 K 0xE068A0 T K 1001 K 0xE068A8 T K 0 K 0xE068B0 T # 1433: 0 3343 T 0 3344 T 0 3345 T 0 3346 T 0 3347 T 0 3348 T 1001 3349 T 0...
+:G_GCLP
+  K G_NB C D K 0 L K G_GCEND *                                 # 1435: NB C D 0 L GCEND *
+  D K 1 E U K 2 E O K 0xE06888 D F @ A Z T                     # 1436: D 1 E OVER 2 E O 3345 MADD
+  D K 4 L K 0xE06890 D F @ A Z T                               # 1437: D 4 L 3346 MADD
+  ! K 0xE06880 D F K 1 A Z T K 0xE06878 D F K 1 A Z T          # 1438: ! 3344 PSTO 3343 PSTO
+  K 0xE06880 F K 0xE06870 F L K G_GCLP *                       # 1439: 3344 F 3342 F L GCLP *
+  K G_GCBAR C K G_GCLP B                                       # 1440: GCBAR C GCLP B
+:G_GCEND
+  ! K 0xE06880 F K G_GCDONE J                                  # 1442: ! 3344 F GCDONE J
+  K G_GCBAR C                                                  # 1443: GCBAR C
+:G_GCDONE
+  K G_CLOSEIN C                                                # 1445: CLOSEIN C
+  K G_DIM C &"  overall GC " GPUTS C K G_RST C K G_BOLDON C K 0xE06898 F K 0xE068A0 F K G_PCT1 C K G_RST C # 1446: DIM C "  overall GC " RST C BOLDON C 3347 F 3348 F PCT1 C RST C
+  K 0xE068B0 F K G_GCRET J                                     # 1447: 3350 F GCRET J
+  K G_DIM C &"   lowest window " GPUTS C K G_RST C K 0xE068A8 F K 10 GDIV C GPUTN C K 46 GPUTC C K 0xE068A8 F K 10 GMOD C GPUTN C K 37 GPUTC C # 1448: DIM C "   lowest window " RST C 3349 F 10 V Y 46 W 3349 F 10 MOD Y ...
+  K G_DIM C &"   highest " GPUTS C K G_RST C K 0xE068B0 F K 10 GDIV C GPUTN C K 46 GPUTC C K 0xE068B0 F K 10 GMOD C GPUTN C K 37 GPUTC C # 1449: DIM C "   highest " RST C 3350 F 10 V Y 46 W 3350 F 10 MOD Y 37 W
+:G_GCRET
+  K 10 GPUTC C GRET C                                          # 1451: CR R
+:G_GCBAR
+  K 24 K 0xE06878 F K 0xE06880 F S K 1 A K G_NCW C S K 0xE06878 F K G_NCW C S K G_SPACES C # 1453: 24 3343 F 3344 F S + NCW C S 3343 F NCW C S SPACES C
+  K 0xE06878 F K 0xE06880 F S K 1 A K G_NC C K G_DIM C K 45 GPUTC C K G_RST C K 0xE06878 F K G_NC C &"   " GPUTS C # 1454: 3343 F 3344 F S + NC C DIM C "-" RST C 3343 F NC C "   "
+  K 0xE06888 F K 0xE06898 D F @ A Z T K 0xE06890 F K 0xE068A0 D F @ A Z T # 1455: 3345 F 3347 MADD 3346 F 3348 MADD
+  K 0xE06890 F K G_GCBNONE J                                   # 1456: 3346 F GCBNONE J
+  K 0xE06888 F K 1000 M K 0xE06890 F GDIV C K 0xE068B8 T       # 1457: 3345 F 1000 M 3346 F V 3351 T
+  K 0xE068B8 F K 0xE068A8 F MIN K 0xE068A8 T K 0xE068B8 F K 0xE068B0 F MAX K 0xE068B0 T # 1458: 3351 F 3349 F MIN 3349 T 3351 F 3350 F MAX 3350 T
+  K 0xE068B8 F K 10 GDIV C K 3 K G_PADNUM C K 46 GPUTC C K 0xE068B8 F K 10 GMOD C GPUTN C &"%  " GPUTS C # 1459: 3351 F 10 V 3 PADNUM C 46 W 3351 F 10 MOD Y "%  "
+  K 0xE068B8 F K 350 L K G_GCB1 *                              # 1460: 3351 F 350 L GCB1 *
+  K 0xE068B8 F K 450 L K G_GCB2 *                              # 1461: 3351 F 450 L GCB2 *
+  K 0xE068B8 F K 550 L K G_GCB3 *                              # 1462: 3351 F 550 L GCB3 *
+  K 0xE068B8 F K 650 L K G_GCB4 *                              # 1463: 3351 F 650 L GCB4 *
+  K 203 K G_GCBGO B                                            # 1464: 203 GCBGO B
+:G_GCB1
+  K 39 K G_GCBGO B                                             # 1466: 39 GCBGO B
+:G_GCB2
+  K 83 K G_GCBGO B                                             # 1468: 83 GCBGO B
+:G_GCB3
+  K 227 K G_GCBGO B                                            # 1470: 227 GCBGO B
+:G_GCB4
+  K 214                                                        # 1472: 214
+:G_GCBGO
+  K G_FGX C K 3721 K 0xE068B8 F K 10 A K 20 GDIV C K 3 M K G_WRITEN C K G_RST C # 1474: FGX C 3721 3351 F 10 A 20 V 3 M WRITEN C RST C
+:G_GCBNEXT
+  K 10 GPUTC C K 0 K 0xE06880 T K 0 K 0xE06888 T K 0 K 0xE06890 T GRET C # 1476: CR 0 3344 T 0 3345 T 0 3346 T R
+:G_GCBNONE
+  &"   no A/C/G/T here" GPUTS C K G_GCBNEXT B                  # 1478: "   no A/C/G/T here" GCBNEXT B
+:G_OBC
+  K 0xE068C0 F GSTORE C K 0xE068C0 D F K 1 A Z T               # 1484: 3352 F T 3352 PSTO
+  K 0xE068C0 F K 1952 S K 280 L K G_OBCR *                     # 1485: 3352 F 1952 S 280 L OBCR *
+  K G_OBOUT C                                                  # 1486: OBOUT C
+:G_OBCR
+  GRET C                                                       # 1488: R
+:G_OBOUT
+  K 0xE068C0 F K 1952 S D K G_OBOZ J                           # 1490: 3352 F 1952 S D OBOZ J
+  K 0xE068C8 F K 4129 GSTORE C K 1952 K 4130 GSTORE C K 4131 GSTORE C K 11 K G_SYS C ! # 1491: 3353 F 4129 T 1952 4130 T 4131 T 11 SYS C !
+  K 1952 K 0xE068C0 T GRET C                                   # 1492: 1952 3352 T R
+:G_OBOZ
+  ! GRET C                                                     # 1494: ! R
+:G_OBS
+  D GFETCH C K G_OBSE J                                        # 1496: D F OBSE J
+  D GFETCH C K G_OBC C K 1 A K G_OBS B                         # 1497: D F OBC C + OBS B
+:G_OBSE
+  ! GRET C                                                     # 1499: ! R
+:G_C_REVCOMP
+  K G_FILEARG C K G_RCRET J                                    # 1502: FILEARG C RCRET J
+  K G_PROBE C K G_HEADER C                                     # 1503: PROBE C HEADER C
+  K 1 K 0xE068C8 T K 0 K 0xE068D0 T                            # 1504: 1 3353 T 0 3354 T
+  K 0xE06770 F K 3 L K G_RCSTD *                               # 1505: 3310 F 3 L RCSTD *
+  K 2 K 544 A GFETCH C K 1176 K 256 K G_STRNCPY C              # 1506: 2 544 A F 1176 256 STRNCPY C
+  K 576 K 1176 K G_SAMEF C K G_RCSAME *                        # 1507: 576 1176 SAMEF C RCSAME *
+  K 1176 K 1 K G_FOPEN C K G_RCOFAIL J                         # 1508: 1176 1 FOPEN C RCOFAIL J
+  K 4134 GFETCH C K 0xE068C8 T K 1 K 0xE068D0 T                # 1509: 4134 F 3353 T 1 3354 T
+:G_RCSTD
+  K 1952 K 0xE068C0 T                                          # 1511: 1952 3352 T
+  K 62 K G_OBC C                                               # 1512: 62 OBC C
+  K 0xE04E60 F K G_RCNOH J                                     # 1513: 2508 F RCNOH J
+  K 2508 K G_OBS C K G_RCHD2 B                                 # 1514: 2508 OBS C RCHD2 B
+:G_RCNOH
+  K 576 K G_OBS C                                              # 1516: 576 OBS C
+:G_RCHD2
+  K 3872 K G_OBS C K 10 K G_OBC C                              # 1518: 3872  OBS C 10 OBC C
+  K 0xE067A8 F K G_BSEEK C K 0xE067F8 F K 0xE067E8 T           # 1519: 3317 F BSEEK C 3327 F 3325 T
+  K 0 K 0xE068D8 T K 0 K 0xE068E0 T K 0 K 0xE068E8 T           # 1520: 0 3355 T 0 3356 T 0 3357 T
+:G_RCLP
+  K G_BB C D K 0 L K G_RCEND *                                 # 1522: BB C D 0 L RCEND *
+  D K 62 E K G_RCMULTI *                                       # 1523: D 62 E RCMULTI *
+  K 127 P K 3038 A GFETCH C D K G_RCSKIP J                     # 1524: 127 P 3038 A F D RCSKIP J
+  K G_OBC C K 0xE068E0 D F K 1 A Z T K 0xE068D8 D F K 1 A Z T  # 1525: OBC C 3356 PSTO 3355 PSTO
+  K 0xE068D8 F K 60 L K G_RCLP *                               # 1526: 3355 F 60 L RCLP *
+  K 10 K G_OBC C K 0 K 0xE068D8 T K G_RCLP B                   # 1527: 10 OBC C 0 3355 T RCLP B
+:G_RCSKIP
+  ! K G_RCLP B                                                 # 1529: ! RCLP B
+:G_RCMULTI
+  K 1 K 0xE068E8 T                                             # 1531: 1 3357 T
+:G_RCEND
+  !                                                            # 1533: !
+  K 0xE068D8 F K G_RCNOEOL J                                   # 1534: 3355 F RCNOEOL J
+  K 10 K G_OBC C                                               # 1535: 10 OBC C
+:G_RCNOEOL
+  K G_OBOUT C K G_CLOSEIN C                                    # 1537: OBOUT C CLOSEIN C
+  K 0xE068D0 F K G_RCMSG J                                     # 1538: 3354 F RCMSG J
+  K 0xE068C8 F K G_FCLOSE C                                    # 1539: 3353 F FCLOSE C
+  K G_DIM C &"wrote " GPUTS C K 0xE068E0 F K G_NC C &" bases to " GPUTS C K 1176 K G_PUTS C K G_RST C K 10 GPUTC C # 1540: DIM C "wrote " 3356 F NC C " bases to " 1176 PUTS C RST C CR
+:G_RCMSG
+  K 0xE068E8 F K G_RCRET J                                     # 1542: 3357 F RCRET J
+  K G_EPRE C &"this file has more than one record: revcomp reads single-record FASTA" GPUTS C K G_EEND C # 1543: EPRE C "this file has more than one record: revcomp reads single-re...
+:G_RCRET
+  GRET C                                                       # 1545: R
+:G_RCSAME
+  K G_CLOSEIN C K G_EPRE C &"the output must be a different file" GPUTS C K G_EEND C GRET C # 1547: CLOSEIN C EPRE C "the output must be a different file" EEND C R
+:G_RCOFAIL
+  K G_CLOSEIN C K 1176 K 4134 GFETCH C K G_EFAIL C GRET C      # 1549: CLOSEIN C 1176 4134 F EFAIL C R
+:G_C_ORF
+  K G_FILEARG C K G_ORRET J                                    # 1559: FILEARG C ORRET J
+  K 2 K 100 K G_NARG C K 1 MAX K 0xE068F0 T                    # 1560: 2 100 NARG C 1 MAX 3358 T
+  K 0 K G_ISEEK C                                              # 1561: 0 ISEEK C
+  K 0 K 0xE064F0 T K 0 K 3230 K 1 A GSTORE C K 0 K 3230 K 2 A GSTORE C K 0 K 0xE06508 T K 0 K 3233 K 1 A GSTORE C K 0 K 3233 K 2 A GSTORE C K 0 K 0xE06520 T K 0 K 3236 K 1 A GSTORE C K 0 K 3236 K 2 A GSTORE C # 1562: 0 3230 T 0 3230 + T 0 3230 2 A T 0 3233 T 0 3233 + T 0 3233 2 A T 0...
+  K 0 K 0xE068F8 T K 0 K 0xE06900 T K 1 K 0xE06908 T K 2 K 0xE06910 T K 0 K 0xE06918 T K 0 K 0xE06920 T K 0 K 0xE06928 T # 1563: 0 3359 T 0 3360 T 1 3361 T 2 3362 T 0 3363 T 0 3364 T 0 3365 T
+  K G_BOLDON C &"   #  strand frame       start         end   length" GPUTS C K G_RST C K 10 GPUTC C # 1564: BOLDON C "   #  strand frame       start         end   length" RST ...
+:G_ORLP
+  K G_NB C                                                     # 1566: NB C
+  D K 0 L K G_OREND *                                          # 1567: D 0 L OREND *
+  D K 4 L K G_ORBASE *                                         # 1568: D 4 L ORBASE *
+  ! K 0 K 3 K 0xE06910 T                                       # 1569: ! 0 3 3362 T
+:G_ORBASE
+  K 0xE06900 F K 4 M A K 63 P K 0xE06900 T                     # 1571: 3360 F 4 M A 63 P 3360 T
+  K 0xE06910 F K G_ORCHECK J                                   # 1572: 3362 F ORCHECK J
+  K 0xE06910 F K 1 S K 0xE06910 T K G_ORNEXT B                 # 1573: 3362 F - 3362 T ORNEXT B
+:G_ORCHECK
+  K 0xE06900 F K 3166 A GFETCH C D K G_ORCLS *                 # 1575: 3360 F 3166 A F D ORCLS *
+  !                                                            # 1576: !
+:G_ORNEXT
+  K 0xE068F8 D F K 1 A Z T K 0xE06908 F K 1 A D K 3 L K G_ORF3 * # 1578: 3359 PSTO 3361 F + D 3 L ORF3 *
+  ! K 0                                                        # 1579: ! 0
+:G_ORF3
+  K 0xE06908 T K G_ORLP B                                      # 1581: 3361 T ORLP B
+:G_ORCLS
+  D K 1 E K G_ORATG *                                          # 1583: D 1 E ORATG *
+  D K 2 E K G_ORSTOP *                                         # 1584: D 2 E ORSTOP *
+  D K 3 E K G_ORCAT *                                          # 1585: D 3 E ORCAT *
+  ! K 0xE06908 F K 3236 A GFETCH C K G_ORMREP *                # 1586: ! 3361 F 3236 A F ORMREP *
+  K 0xE068F8 F K 1 S K 0xE06908 F K 3233 A GSTORE C K 0 K 0xE06908 F K 3236 A GSTORE C K G_ORNEXT B # 1587: 3359 F - 3361 F 3233 A T 0 3361 F 3236 A T ORNEXT B
+:G_ORATG
+  ! K 0xE06908 F K 3230 A GFETCH C K G_ORNEXT *                # 1589: ! 3361 F 3230 A F ORNEXT *
+  K 0xE068F8 F K 1 S K 0xE06908 F K 3230 A GSTORE C K G_ORNEXT B # 1590: 3359 F - 3361 F 3230 A T ORNEXT B
+:G_ORSTOP
+  ! K 0xE06908 F K 3230 A GFETCH C D K G_ORNEXTD J             # 1592: ! 3361 F 3230 A F D ORNEXTD J
+  K 0xE068F8 F K 1 A K 0xE06930 T K 0xE06938 T                 # 1593: 3359 F + 3366 T 3367 T
+  K 0xE06930 F K 0xE06938 F S K 1 A K 3 GDIV C K 1 S K 0xE06940 T # 1594: 3366 F 3367 F S + 3 V - 3368 T
+  K 0 K 0xE06908 F K 3230 A GSTORE C                           # 1595: 0 3361 F 3230 A T
+  K 0xE06940 F K 0xE068F0 F L K G_ORNEXT *                     # 1596: 3368 F 3358 F L ORNEXT *
+  K 0xE06920 D F K 1 A Z T K 0xE06938 F K 0xE06930 F K 0 K G_ORPRINT C K G_ORNEXT B # 1597: 3364 PSTO 3367 F 3366 F 0 ORPRINT C ORNEXT B
+:G_ORNEXTD
+  ! K G_ORNEXT B                                               # 1599: ! ORNEXT B
+:G_ORCAT
+  ! K 0xE06908 F K 3233 A GFETCH C K G_ORNEXT J                # 1601: ! 3361 F 3233 A F ORNEXT J
+  K 0xE068F8 F K 1 S K 0xE06908 F K 3236 A GSTORE C K G_ORNEXT B # 1602: 3359 F - 3361 F 3236 A T ORNEXT B
+:G_ORMREP
+  K G_ORMOUT C                                                 # 1604: ORMOUT C
+:G_ORMSKIP
+  K 0xE068F8 F K 1 S K 0xE06908 F K 3233 A GSTORE C K 0 K 0xE06908 F K 3236 A GSTORE C K G_ORNEXT B # 1606: 3359 F - 3361 F 3233 A T 0 3361 F 3236 A T ORNEXT B
+:G_ORMOUT
+  K 0xE06908 F K 3236 A GFETCH C K 2 A K 0xE06938 T K 0xE06908 F K 3233 A GFETCH C K 0xE06930 T # 1608: 3361 F 3236 A F 2 A 3367 T 3361 F 3233 A F 3366 T
+  K 0xE06938 F K 0xE06930 F S K 1 A K 3 GDIV C K 1 S K 0xE06940 T # 1609: 3367 F 3366 F S + 3 V - 3368 T
+  K 0xE06940 F K 0xE068F0 F L K G_ORMORET *                    # 1610: 3368 F 3358 F L ORMORET *
+  K 0xE06928 D F K 1 A Z T K 0xE06938 F K 0xE06930 F K 1 K G_ORPRINT C # 1611: 3365 PSTO 3367 F 3366 F 1 ORPRINT C
+:G_ORMORET
+  GRET C                                                       # 1613: R
+:G_ORPRINT
+  K 0xE06948 T K 0xE06950 T K 0xE06958 T                       # 1615: 3369 T 3370 T 3371 T
+  K 0xE06918 D F K 1 A Z T K 0xE06918 F K 4 K G_PADNUM C       # 1616: 3363 PSTO 3363 F 4 PADNUM C
+  K 0xE06948 F K G_ORPM *                                      # 1617: 3369 F ORPM *
+  &"  " GPUTS C K 83 K G_FGX C &"   +" GPUTS C K G_RST C K G_ORPF B # 1618: "  " 83 FGX C "   +" RST C ORPF B
+:G_ORPM
+  &"  " GPUTS C K 203 K G_FGX C &"   -" GPUTS C K G_RST C      # 1620: "  " 203 FGX C "   -" RST C
+:G_ORPF
+  &"  " GPUTS C K 0xE06948 F K G_ORPFM *                       # 1622: "  " 3369 F ORPFM *
+  K 43 GPUTC C K 0xE06958 F K 1 S K 3 GMOD C K 1 A GPUTN C K G_ORPFN B # 1623: 43 W 3371 F - 3 MOD + Y ORPFN B
+:G_ORPFM
+  K 45 GPUTC C K 0xE06950 F K 1 S K 3 GMOD C K 1 A GPUTN C     # 1625: 45 W 3370 F - 3 MOD + Y
+:G_ORPFN
+  K 0xE06958 F K 14 K G_PADNC C K 0xE06950 F K 12 K G_PADNC C  # 1627: 3371 F 14 PADNC C 3370 F 12 PADNC C
+  K 0xE06940 F K 6 K G_PADNUM C &" aa" GPUTS C K 10 GPUTC C GRET C # 1628: 3368 F 6 PADNUM C " aa" CR R
+:G_OREND
+  ! K 0 K 0xE06908 T                                           # 1630: ! 0 3361 T
+:G_ORELP
+  K 0xE06908 F K 3 L N K G_OREDONE *                           # 1632: 3361 F 3 / OREDONE *
+  K 0xE06908 F K 3236 A GFETCH C K G_ORENX J                   # 1633: 3361 F 3236 A F ORENX J
+  K G_ORMOUT C                                                 # 1634: ORMOUT C
+:G_ORENX
+  K 0xE06908 D F K 1 A Z T K G_ORELP B                         # 1636: 3361 PSTO ORELP B
+:G_OREDONE
+  K G_CLOSEIN C                                                # 1638: CLOSEIN C
+  K G_DIM C K 0xE06918 F K G_NC C &" ORFs of at least " GPUTS C K 0xE068F0 F K G_NC C &" amino acids (" GPUTS C K 0xE06920 F K G_NC C &" on +, " GPUTS C K 0xE06928 F K G_NC C &" on -)" GPUTS C K G_RST C K 10 GPUTC C # 1639: DIM C 3363 F NC C " ORFs of at least " 3358 F NC C " amino acids ("...
+  K G_DIM C &"translate FILE START END shows a protein (add - for the - strand)" GPUTS C K G_RST C K 10 GPUTC C # 1640: DIM C "translate FILE START END shows a protein (add - for the - st...
+:G_ORRET
+  GRET C                                                       # 1642: R
+:G_C_TRANSLATE
+  K G_FILEARG C K G_TRRET J                                    # 1648: FILEARG C TRRET J
+  K G_PROBE C                                                  # 1649: PROBE C
+  K 0xE06770 F K 4 L K G_TRUSE *                               # 1650: 3310 F 4 L TRUSE *
+  K 2 K 0 K G_NARG C K 3 K 0 K G_NARG C                        # 1651: 2 0 NARG C 3 0 NARG C
+  U U MIN K 1 MAX K 0xE06960 T MAX K 0xE06820 F MIN K 0xE06968 T # 1652: OVER OVER MIN 1 MAX 3372 T MAX 3332 F MIN 3373 T
+  K 4 K G_STRANDARG C K 0xE06970 T                             # 1653: 4 STRANDARG C 3374 T
+  K 0xE06960 F K 0xE06968 F G K G_TRUSE *                      # 1654: 3372 F 3373 F G TRUSE *
+  K 0 K 0xE06978 T K 0 K 0xE06980 T K 0 K 0xE06988 T K 0 K 0xE06990 T # 1655: 0 3375 T 0 3376 T 0 3377 T 0 3378 T
+  K G_BOLDON C K 576 K G_PUTS C K G_RST C K G_DIM C &"  " GPUTS C K 0xE06960 F K G_NC C K 45 GPUTC C K 0xE06968 F K G_NC C # 1656: BOLDON C 576 PUTS C RST C DIM C "  " 3372 F NC C "-" 3373 F NC C
+  K 0xE06970 F K G_TRPLUSH J                                   # 1657: 3374 F TRPLUSH J
+  &"  - strand (reverse complement)" GPUTS C K G_TRHD B        # 1658: "  - strand (reverse complement)" TRHD B
+:G_TRPLUSH
+  &"  + strand" GPUTS C                                        # 1660: "  + strand"
+:G_TRHD
+  K G_RST C K 10 GPUTC C                                       # 1662: RST C CR
+  K 0xE06970 F K G_TRMINUS *                                   # 1663: 3374 F TRMINUS *
+  K 0xE06960 F K 1 S K G_BOFF C K G_ISEEK C                    # 1664: 3372 F - BOFF C ISEEK C
+  K 0xE06968 F K 0xE06960 F S K 1 A K 0xE06998 T               # 1665: 3373 F 3372 F S + 3379 T
+:G_TRPLP
+  K 0xE06998 F K G_TREND J                                     # 1667: 3379 F TREND J
+  K G_NB C D K 0 L K G_TRENDD *                                # 1668: NB C D 0 L TRENDD *
+  K G_TRBASE C K 0xE06998 F K 1 S K 0xE06998 T K G_TRPLP B     # 1669: TRBASE C 3379 F - 3379 T TRPLP B
+:G_TRMINUS
+  K 0xE06968 F K 1 S K G_BOFF C K 1 A K G_BSEEK C K 0xE067F8 F K 0xE067E8 T # 1671: 3373 F - BOFF C + BSEEK C 3327 F 3325 T
+  K 0xE06968 F K 0xE06960 F S K 1 A K 0xE06998 T               # 1672: 3373 F 3372 F S + 3379 T
+:G_TRMLP
+  K 0xE06998 F K G_TREND J                                     # 1674: 3379 F TREND J
+  K G_BB C D K 0 L K G_TRENDD *                                # 1675: BB C D 0 L TRENDD *
+  K 127 P K 2782 A GFETCH C D K 5 L K G_TRMB *                 # 1676: 127 P 2782 A F D 5 L TRMB *
+  ! K G_TRMLP B                                                # 1677: ! TRMLP B
+:G_TRMB
+  D K 4 L K G_TRMC *                                           # 1679: D 4 L TRMC *
+  K G_TRBASE C K 0xE06998 F K 1 S K 0xE06998 T K G_TRMLP B     # 1680: TRBASE C 3379 F - 3379 T TRMLP B
+:G_TRMC
+  K 3 Z S K G_TRBASE C K 0xE06998 F K 1 S K 0xE06998 T K G_TRMLP B # 1682: 3 SWAP S TRBASE C 3379 F - 3379 T TRMLP B
+:G_TRBASE
+  D K 4 E K G_TRN *                                            # 1684: D 4 E TRN *
+  K 0xE06980 F K 4 M A K 0xE06980 T K G_TRK B                  # 1685: 3376 F 4 M A 3376 T TRK B
+:G_TRN
+  ! K 1 K 0xE06988 T K 0xE06980 F K 4 M K 0xE06980 T           # 1687: ! 1 3377 T 3376 F 4 M 3376 T
+:G_TRK
+  K 0xE06978 D F K 1 A Z T K 0xE06978 F K 3 L K G_TRBR *       # 1689: 3375 PSTO 3375 F 3 L TRBR *
+  K 0xE06990 F K 60 GMOD C K G_TRNOROW *                       # 1690: 3378 F 60 MOD TRNOROW *
+  K 0xE06990 F K G_TRFIRST J                                   # 1691: 3378 F TRFIRST J
+  K 10 GPUTC C                                                 # 1692: CR
+:G_TRFIRST
+  K G_DIM C K 0xE06990 F K 1 A K 7 K G_PADNC C &"  " GPUTS C K G_RST C # 1694: DIM C 3378 F + 7 PADNC C "  " RST C
+:G_TRNOROW
+  K 0xE06988 F K G_TRX *                                       # 1696: 3377 F TRX *
+  K 0xE06980 F K G_AAOF C D K 20 E K G_TRSTOP *                # 1697: 3376 F AAOF C D 20 E TRSTOP *
+  K 3681 A GFETCH C GPUTC C K G_TRDONE B                       # 1698: 3681 A F W TRDONE B
+:G_TRSTOP
+  ! K 203 K G_FGX C K 42 GPUTC C K G_RST C K G_TRDONE B        # 1700: ! 203 FGX C 42 W RST C TRDONE B
+:G_TRX
+  K 88 GPUTC C                                                 # 1702: 88 W
+:G_TRDONE
+  K 0xE06990 D F K 1 A Z T K 0 K 0xE06978 T K 0 K 0xE06980 T K 0 K 0xE06988 T # 1704: 3378 PSTO 0 3375 T 0 3376 T 0 3377 T
+:G_TRBR
+  GRET C                                                       # 1706: R
+:G_TRENDD
+  !                                                            # 1708: !
+:G_TREND
+  K G_CLOSEIN C K 10 GPUTC C                                   # 1710: CLOSEIN C CR
+  K G_DIM C K 0xE06990 F K G_NC C &" amino acids  (* = stop, X = unknown base)" GPUTS C K G_RST C K 10 GPUTC C GRET C # 1711: DIM C 3378 F NC C " amino acids  (* = stop, X = unknown base)" RST ...
+:G_TRUSE
+  K G_CLOSEIN C K G_EPRE C &"usage: translate FILE START END [-]" GPUTS C K G_EEND C # 1713: CLOSEIN C EPRE C "usage: translate FILE START END [-]" EEND C
+:G_TRRET
+  GRET C                                                       # 1715: R
+:G_C_DIS
+  K G_FILEARG C K G_DSRET J                                    # 1721: FILEARG C DSRET J
+  K G_PROBE C                                                  # 1722: PROBE C
+  K 2 K 1 K G_NARG C K 1 MAX K 0xE069A0 T                      # 1723: 2 1 NARG C 1 MAX 3380 T
+  K 3 K 48 K G_NARG C K 1 MAX K 0xE069A8 T                     # 1724: 3 48 NARG C 1 MAX 3381 T
+  K 0xE069A0 F K 0xE06820 F G K G_VWPAST *                     # 1725: 3380 F 3332 F G VWPAST *
+  K 0xE069A0 F K 1 S K G_BOFF C K G_ISEEK C                    # 1726: 3380 F - BOFF C ISEEK C
+  K 0xE069A0 F K 0xE069B0 T K 0 K 0xE069B8 T K 0 K 0xE069C0 T  # 1727: 3380 F 3382 T 0 3383 T 0 3384 T
+  K G_BOLDON C &"      base  colour codon  instruction    amino acid" GPUTS C K G_RST C K 10 GPUTC C # 1728: BOLDON C "      base  colour codon  instruction    amino acid" RST ...
+:G_DSLP
+  K 0xE069B8 F K 0xE069A8 F L N K G_DSEND *                    # 1730: 3383 F 3381 F / DSEND *
+  K G_DSCODON C K G_DSENDX J K 0xE069C8 T                      # 1731: DSCODON C DSENDX J 3385 T
+  K 0xE069B0 F K 10 K G_PADNC C &"  " GPUTS C K 0xE069C8 F K G_SWATCH C &"  " GPUTS C K 0xE069C8 F K G_CODONOUT C &"  " GPUTS C # 1732: 3382 F 10 PADNC C "  " 3385 F SWATCH C "  " 3385 F CODONOUT C "  "
+  K 0xE069C0 F K G_DSIMM *                                     # 1733: 3384 F DSIMM *
+  K 0xE069C8 F K G_OPNAME C K 13 K 0xE06798 F S K G_SPACES C   # 1734: 3385 F OPNAME C 13 3315 F S SPACES C
+  K 0xE069C8 F K 0 E K G_DSLITON *                             # 1735: 3385 F 0 E DSLITON *
+  K G_DSAA B                                                   # 1736: DSAA B
+:G_DSLITON
+  K 1 K 0xE069C0 T K G_DSAA B                                  # 1738: 1 3384 T DSAA B
+:G_DSIMM
+  K 0 K 0xE069C0 T K G_DIM C &"= " GPUTS C K 0xE069C8 F GPUTN C K 0xE069C8 F K 10 L K G_DSIMM1 * # 1740: 0 3384 T DIM C "= " 3385 F Y 3385 F 10 L DSIMM1 *
+  &"         " GPUTS C K G_DSAA B                              # 1741: "         " DSAA B
+:G_DSIMM1
+  &"          " GPUTS C                                        # 1743: "          "
+:G_DSAA
+  K G_RST C K 0xE069C8 F K G_AAOF C D K 20 E K G_DSSTOP *      # 1745: RST C 3385 F AAOF C D 20 E DSSTOP *
+  D K G_AA3 C K 32 GPUTC C K 3681 A GFETCH C GPUTC C K G_DSNOTE B # 1746: D AA3 C " " 3681 A F W DSNOTE B
+:G_DSSTOP
+  ! K 203 K G_FGX C &"stop" GPUTS C K G_RST C                  # 1748: ! 203 FGX C "stop" RST C
+:G_DSNOTE
+  K 0xE069B0 F K 1 E K 0xE069C8 F K 14 E P K G_DSSTART *       # 1750: 3382 F 1 E 3385 F 14 E P DSSTART *
+  K 10 GPUTC C K 0xE069B0 F K 3 A K 0xE069B0 T K 0xE069B8 D F K 1 A Z T K G_DSLP B # 1751: CR 3382 F 3 A 3382 T 3383 PSTO DSLP B
+:G_DSSTART
+  K G_DIM C &"   start codon: skipped by the loader" GPUTS C K G_RST C K 10 GPUTC C # 1753: DIM C "   start codon: skipped by the loader" RST C CR
+  K 0xE069B0 F K 3 A K 0xE069B0 T K 0xE069B8 D F K 1 A Z T K G_DSLP B # 1754: 3382 F 3 A 3382 T 3383 PSTO DSLP B
+:G_DSCODON
+  K 0 K 3                                                      # 1756: 0 3
+:G_DSCLP
+  D K G_DSCOK J                                                # 1758: D DSCOK J
+  K G_NB C D K 0 L K G_DSCEOF *                                # 1759: NB C D 0 L DSCEOF *
+  D K 4 E K G_DSCN *                                           # 1760: D 4 E DSCN *
+  @ K 4 M A Z K 1 S K G_DSCLP B                                # 1761: ROT 4 M A SWAP - DSCLP B
+:G_DSCN
+  ! K 0 @ K 4 M A Z K 1 S K G_DSCLP B                          # 1763: ! 0 ROT 4 M A SWAP - DSCLP B
+:G_DSCOK
+  ! K 1 GRET C                                                 # 1765: ! 1 R
+:G_DSCEOF
+  ! ! ! K 0 K 0 GRET C                                         # 1767: ] ! 0 0 R
+:G_DSENDX
+  !                                                            # 1769: !
+:G_DSEND
+  K G_CLOSEIN C                                                # 1771: CLOSEIN C
+  K G_DIM C &"LIT reads the next codon as a number (0-63). Packed .dna files from 'compile --dna'" GPUTS C K G_RST C K 10 GPUTC C # 1772: DIM C "LIT reads the next codon as a number (0-63). Packed .dna fil...
+  K G_DIM C &"store bytes 4 bases each, so read those with GATCnux.py disasm instead." GPUTS C K G_RST C K 10 GPUTC C # 1773: DIM C "store bytes 4 bases each, so read those with GATCnux.py disa...
+:G_DSRET
+  GRET C                                                       # 1775: R
+:G_C_CODON
+  K 0xE06770 F K 2 L K G_CDUSE *                               # 1781: 3310 F 2 L CDUSE *
+  K 1 K 544 A GFETCH C K 0xE069D0 T K 0 K 0xE069D8 T K 0 K 0xE069E0 T # 1782: 1 544 A F 3386 T 0 3387 T 0 3388 T
+:G_CDLP
+  K 0xE069E0 F K 3 L N K G_CDGOT *                             # 1784: 3388 F 3 / CDGOT *
+  K 0xE069D0 F K 0xE069E0 F A GFETCH C D K G_CDUSE0 J          # 1785: 3386 F 3388 F A F D CDUSE0 J
+  K 127 P K 2782 A GFETCH C D K 4 L K G_CDB *                  # 1786: 127 P 2782 A F D 4 L CDB *
+  ! K G_CDUSE B                                                # 1787: ! CDUSE B
+:G_CDB
+  K 0xE069D8 F K 4 M A K 0xE069D8 T K 0xE069E0 D F K 1 A Z T K G_CDLP B # 1789: 3387 F 4 M A 3387 T 3388 PSTO CDLP B
+:G_CDUSE0
+  !                                                            # 1791: !
+:G_CDUSE
+  K G_EPRE C &"usage: codon ACG  (three of A C G T/U)" GPUTS C K G_EEND C GRET C # 1793: EPRE C "usage: codon ACG  (three of A C G T/U)" EEND C R
+:G_CDGOT
+  K 0xE069D0 F K 3 A GFETCH C K G_CDUSE *                      # 1795: 3386 F 3 A F CDUSE *
+  &"  " GPUTS C K 0xE069D8 F K G_SWATCH C &"  " GPUTS C K G_BOLDON C K 0xE069D8 F K G_CODONOUT C K G_RST C # 1796: "  " 3387 F SWATCH C "  " BOLDON C 3387 F CODONOUT C RST C
+  K G_DIM C &"   mRNA " GPUTS C K G_RST C                      # 1797: DIM C "   mRNA " RST C
+  K 0xE069D8 F K 4 K 31 P SAR K G_CDRNA C K 0xE069D8 F K 2 K 31 P SAR K 3 P K G_CDRNA C K 0xE069D8 F K 3 P K G_CDRNA C # 1798: 3387 F 4 > CDRNA C 3387 F 2 > 3 P CDRNA C 3387 F 3 P CDRNA C
+  K G_DIM C &"   colour " GPUTS C K G_RST C K 0xE069D8 F K 4 K 31 P SAR K 85 M GPUTN C K 44 GPUTC C K 0xE069D8 F K 2 K 31 P SAR K 3 P K 85 M GPUTN C K 44 GPUTC C K 0xE069D8 F K 3 P K 85 M GPUTN C K 10 GPUTC C # 1799: DIM C "   colour " RST C 3387 F 4 > 85 M Y "," 3387 F 2 > 3 P 85 M ...
+  K G_DIM C &"  VM instruction  " GPUTS C K G_RST C K G_BOLDON C K 0xE069D8 F K G_OPNAME C K G_RST C K 10 GPUTC C # 1800: DIM C "  VM instruction  " RST C BOLDON C 3387 F OPNAME C RST C CR
+  K G_DIM C &"  amino acid      " GPUTS C K G_RST C K G_BOLDON C K 0xE069D8 F K G_AAOF C D K G_AANAME C K G_RST C # 1801: DIM C "  amino acid      " RST C BOLDON C 3387 F AAOF C D AANAME C ...
+  D K 20 E K G_CDSTOP *                                        # 1802: D 20 E CDSTOP *
+  &"  (" GPUTS C D K G_AA3 C K 47 GPUTC C K 3681 A GFETCH C GPUTC C K 41 GPUTC C K 10 GPUTC C # 1803: "  (" D AA3 C "/" 3681 A F W ")" CR
+  K G_DIM C &"  side chain      " GPUTS C K G_RST C K 0xE069D8 F K G_AAOF C K G_AASIDE C K 10 GPUTC C # 1804: DIM C "  side chain      " RST C 3387 F AAOF C AASIDE C CR
+  K G_DIM C &"  mass            " GPUTS C K G_RST C K 0xE069D8 F K G_AAOF C K G_AAMASS C K 10 GPUTC C # 1805: DIM C "  mass            " RST C 3387 F AAOF C AAMASS C CR
+  K G_CDSYN B                                                  # 1806: CDSYN B
+:G_CDSTOP
+  ! K 10 GPUTC C                                               # 1808: ! CR
+:G_CDSYN
+  K G_DIM C &"  same meaning    " GPUTS C K G_RST C            # 1810: DIM C "  same meaning    " RST C
+  K 0 K 0xE069E0 T                                             # 1811: 0 3388 T
+:G_CDSLP
+  K 0xE069E0 F K 64 L N K G_CDSEND *                           # 1813: 3388 F 64 / CDSEND *
+  K 0xE069E0 F K G_AAOF C K 0xE069D8 F K G_AAOF C E N K G_CDSNX * # 1814: 3388 F AAOF C 3387 F AAOF C = CDSNX *
+  K 0xE069E0 F K G_CODONOUT C K 32 GPUTC C                     # 1815: 3388 F CODONOUT C " "
+:G_CDSNX
+  K 0xE069E0 D F K 1 A Z T K G_CDSLP B                         # 1817: 3388 PSTO CDSLP B
+:G_CDSEND
+  K 10 GPUTC C GRET C                                          # 1819: CR R
+:G_CDRNA
+  D K 3 E K G_CDU *                                            # 1821: D 3 E CDU *
+  K 3676 A GFETCH C GPUTC C GRET C                             # 1822: 3676 A F W R
+:G_CDU
+  ! K 85 GPUTC C GRET C                                        # 1824: ! 85 W R
+:G_C_LS
+  K 0xE06770 F K 2 L K G_LSDOT *                               # 1830: 3310 F 2 L LSDOT *
+  K 1 K 544 A GFETCH C K 576 K 600 K G_STRNCPY C K G_LSGO B    # 1831: 1 544 A F 576 600 STRNCPY C LSGO B
+:G_LSDOT
+  K 3705 K 576 K 600 K G_STRNCPY C                             # 1833: 3705 576 600 STRNCPY C
+:G_LSGO
+  K 576 K 4129 GSTORE C K 2 K G_SYS C K G_LSERR J              # 1835: 576 4129 T 2 SYS C LSERR J
+  K 4134 GFETCH C K 0xE069E8 T K 4135 GFETCH C K 0xE069F0 T K 0 K 0xE069F8 T # 1836: 4134 F 3389 T 4135 F 3390 T 0 3391 T
+:G_LSLP
+  K 0xE069F8 F K 0xE069F0 F L N K G_LSEND *                    # 1838: 3391 F 3390 F / LSEND *
+  K 0xE069E8 F K 4129 GSTORE C K 0xE069F8 F K 4130 GSTORE C K 2252 K 4131 GSTORE C K 256 K 4132 GSTORE C K 3 K G_SYS C ! # 1839: 3389 F 4129 T 3391 F 4130 T 2252 4131 T 256 4132 T 3 SYS C !
+  K 4135 GFETCH C K 0xE06A00 T K 4137 GFETCH C K 0xE06A08 T    # 1840: 4135 F 3392 T 4137 F 3393 T
+  K 0xE04660 F K 46 E K G_LSNX *                               # 1841: 2252 F 46 E LSNX *
+  K 0xE06A00 F K 2 E K G_LSDIR *                               # 1842: 3392 F 2 E LSDIR *
+  K 0xE06A08 F K 14 K G_PADNC C &"  " GPUTS C                  # 1843: 3393 F 14 PADNC C "  "
+  K 2252 K G_ISFASTA C K G_LSPLAIN J                           # 1844: 2252 ISFASTA C LSPLAIN J
+  K 83 K G_FGX C K 2252 K G_PUTS C K G_RST C K 10 GPUTC C K G_LSNX B # 1845: 83 FGX C 2252 PUTS C RST C CR LSNX B
+:G_LSPLAIN
+  K 2252 K G_PUTS C K 10 GPUTC C K G_LSNX B                    # 1847: 2252 PUTS C CR LSNX B
+:G_LSDIR
+  &"             -  " GPUTS C K 63 K G_FGX C K 2252 K G_PUTS C K 47 GPUTC C K G_RST C K 10 GPUTC C # 1849: "             -  " 63 FGX C 2252 PUTS C "/" RST C CR
+:G_LSNX
+  K 0xE069F8 D F K 1 A Z T K G_LSLP B                          # 1851: 3391 PSTO LSLP B
+:G_LSEND
+  K 0xE069E8 F K 4129 GSTORE C K 4 K G_SYS C ! GRET C          # 1853: 3389 F 4129 T 4 SYS C ! R
+:G_LSERR
+  K 576 K 4134 GFETCH C K G_EFAIL C GRET C                     # 1855: 576 4134 F EFAIL C R
+:G_ISFASTA
+  D K G_STRLEN C D K 3 L K G_ISFNO *                           # 1857: D STRLEN C D 3 L ISFNO *
+  A                                                            # 1858: A
+  D K 3 S K 3892 K G_STREQ C K G_ISFYES *                      # 1859: D 3 S  3892  STREQ C ISFYES *
+  D K 6 S K 3896 K G_STREQ C K G_ISFYES *                      # 1860: D 6 S  3896  STREQ C ISFYES *
+  D K 4 S K 3903 K G_STREQ C K G_ISFYES *                      # 1861: D 4 S  3903  STREQ C ISFYES *
+  D K 4 S K 3908 K G_STREQ C K G_ISFYES *                      # 1862: D 4 S  3908  STREQ C ISFYES *
+  D K 4 S K 3913 K G_STREQ C K G_ISFYES *                      # 1863: D 4 S  3913  STREQ C ISFYES *
+  D K 4 S K 3918 K G_STREQ C K G_ISFYES *                      # 1864: D 4 S  3918  STREQ C ISFYES *
+  ! K 0 GRET C                                                 # 1865: ! 0 R
+:G_ISFYES
+  ! K 1 GRET C                                                 # 1867: ! 1 R
+:G_ISFNO
+  ! ! K 0 GRET C                                               # 1869: ] 0 R
+:G_C_PWD
+  K 1176 K 4129 GSTORE C K 256 K 4130 GSTORE C K 15 K G_SYS C ! K 1176 K G_PUTS C K 10 GPUTC C GRET C # 1872: 1176 4129 T 256 4130 T 15 SYS C ! 1176 PUTS C CR R
+:G_C_CD
+  K 0xE06770 F K 2 L K G_CDHOME *                              # 1874: 3310 F 2 L CDHOME *
+  K 1 K 544 A GFETCH C K 576 K 600 K G_STRNCPY C K G_CDGO B    # 1875: 1 544 A F 576 600 STRNCPY C CDGO B
+:G_CDHOME
+  K 3707 K 4129 GSTORE C K 576 K 4130 GSTORE C K 600 K 4131 GSTORE C K 23 K G_SYS C K G_CDGO * # 1877: 3707 4129 T 576 4130 T 600 4131 T 23 SYS C CDGO *
+  K G_EPRE C &"HOME is not set" GPUTS C K G_EEND C GRET C      # 1878: EPRE C "HOME is not set" EEND C R
+:G_CDGO
+  K 576 K 4129 GSTORE C K 14 K G_SYS C K G_CDOK *              # 1880: 576 4129 T 14 SYS C CDOK *
+  K 576 K 4134 GFETCH C K G_EFAIL C                            # 1881: 576 4134 F EFAIL C
+:G_CDOK
+  GRET C                                                       # 1883: R
+:G_C_HELP
+  K G_BOLDON C K 214 K G_FGX C &"GATC DNA toolkit" GPUTS C K G_RST C K G_DIM C &" - every tool is GATC assembly" GPUTS C K G_RST C K 10 GPUTC C K 10 GPUTC C # 1889: BOLDON C 214 FGX C "GATC DNA toolkit" RST C DIM C " - every tool is...
+  &"  info FILE                    records, length, base counts, GC% and GC skew" GPUTS C K 10 GPUTC C # 1890: "  info FILE                    records, length, base counts, GC% a...
+  &"  view FILE [START] [LEN]      coloured bases, numbered rows of 60" GPUTS C K 10 GPUTC C # 1891: "  view FILE [START] [LEN]      coloured bases, numbered rows of 60...
+  &"  gc FILE [WINDOW]             GC% along the sequence as bars" GPUTS C K 10 GPUTC C # 1892: "  gc FILE [WINDOW]             GC% along the sequence as bars" CR
+  &"  revcomp FILE [OUT]           reverse complement as FASTA (IUPAC aware)" GPUTS C K 10 GPUTC C # 1893: "  revcomp FILE [OUT]           reverse complement as FASTA (IUPAC ...
+  &"  orf FILE [MINAA]             open reading frames ATG..stop, six frames (default 100 aa)" GPUTS C K 10 GPUTC C # 1894: "  orf FILE [MINAA]             open reading frames ATG..stop, six ...
+  &"  translate FILE START END [-] protein of a region; - = reverse strand" GPUTS C K 10 GPUTC C # 1895: "  translate FILE START END [-] protein of a region; - = reverse st...
+  &"  dis FILE [START] [COUNT]     codons as VM instructions, in paint's colours" GPUTS C K 10 GPUTC C # 1896: "  dis FILE [START] [COUNT]     codons as VM instructions, in paint...
+  &"  codon ACG                    one codon: colour, instruction, amino acid" GPUTS C K 10 GPUTC C # 1897: "  codon ACG                    one codon: colour, instruction, ami...
+  &"  ls [DIR]  cd [DIR]  pwd  clear  help  exit      redirect: > file  >> file" GPUTS C K 10 GPUTC C K 10 GPUTC C # 1898: "  ls [DIR]  cd [DIR]  pwd  clear  help  exit      redirect: > file...
+  K G_DIM C &"Positions are 1-based. view, translate and dis jump straight to a position, which" GPUTS C K G_RST C K 10 GPUTC C # 1899: DIM C "Positions are 1-based. view, translate and dis jump straight...
+  K G_DIM C &"assumes the usual FASTA layout (one header, equal line widths). ORF frames are" GPUTS C K G_RST C K 10 GPUTC C # 1900: DIM C "assumes the usual FASTA layout (one header, equal line width...
+  K G_DIM C &"counted from the start of the + strand for both strands." GPUTS C K G_RST C K 10 GPUTC C GRET C # 1901: DIM C "counted from the start of the + strand for both strands." RS...
+:G_C_CLEAR
+  &"\x1B[H\x1B[2J" GPUTS C GRET C                              # 1904: 27 W "[H" 27 W "[2J" R
+:G_C_EXIT
+  K 1 K 0xE06A10 T GRET C                                      # 1906: 1 3394 T R
+:G_MAIN
+  K 76 K 0xE06A18 T K 73 K 0xE06A20 T K 84 K 0xE06A28 T K 32 K 0xE06A30 T K 69 K 0xE06A38 T K 81 K 0xE06A40 T K 32 K 0xE06A48 T K 65 K 0xE06A50 T # 1910: 76 3395 T  73 3396 T  84 3397 T  32 3398 T  69 3399 T  81 3400 T  3...
+  K 68 K 0xE06A58 T K 68 K 0xE06A60 T K 32 K 0xE06A68 T K 78 K 0xE06A70 T K 79 K 0xE06A78 T K 84 K 0xE06A80 T K 32 K 0xE06A88 T K 65 K 0xE06A90 T # 1911: 68 3403 T  68 3404 T  32 3405 T  78 3406 T  79 3407 T  84 3408 T  3...
+  K 66 K 0xE06A98 T K 83 K 0xE06AA0 T K 32 K 0xE06AA8 T K 77 K 0xE06AB0 T K 73 K 0xE06AB8 T K 78 K 0xE06AC0 T K 32 K 0xE06AC8 T K 68 K 0xE06AD0 T # 1912: 66 3411 T  83 3412 T  32 3413 T  77 3414 T  73 3415 T  78 3416 T  3...
+  K 69 K 0xE06AD8 T K 80 K 0xE06AE0 T K 84 K 0xE06AE8 T K 72 K 0xE06AF0 T K 32 K 0xE06AF8 T K 77 K 0xE06B00 T K 65 K 0xE06B08 T K 88 K 0xE06B10 T # 1913: 69 3419 T  80 3420 T  84 3421 T  72 3422 T  32 3423 T  77 3424 T  6...
+  K 32 K 0xE06B18 T K 84 K 0xE06B20 T K 85 K 0xE06B28 T K 67 K 0xE06B30 T K 75 K 0xE06B38 T K 32 K 0xE06B40 T K 68 K 0xE06B48 T K 73 K 0xE06B50 T # 1914: 32 3427 T  84 3428 T  85 3429 T  67 3430 T  75 3431 T  32 3432 T  6...
+  K 86 K 0xE06B58 T K 32 K 0xE06B60 T K 80 K 0xE06B68 T K 73 K 0xE06B70 T K 67 K 0xE06B78 T K 75 K 0xE06B80 T K 32 K 0xE06B88 T K 68 K 0xE06B90 T # 1915: 86 3435 T  32 3436 T  80 3437 T  73 3438 T  67 3439 T  75 3440 T  3...
+  K 85 K 0xE06B98 T K 80 K 0xE06BA0 T K 32 K 0xE06BA8 T K 76 K 0xE06BB0 T K 69 K 0xE06BB8 T K 32 K 0xE06BC0 T K 71 K 0xE06BC8 T K 69 K 0xE06BD0 T # 1916: 85 3443 T  80 3444 T  32 3445 T  76 3446 T  69 3447 T  32 3448 T  7...
+  K 32 K 0xE06BD8 T K 77 K 0xE06BE0 T K 85 K 0xE06BE8 T K 76 K 0xE06BF0 T K 32 K 0xE06BF8 T K 78 K 0xE06C00 T K 69 K 0xE06C08 T K 32 K 0xE06C10 T # 1917: 32 3451 T  77 3452 T  85 3453 T  76 3454 T  32 3455 T  78 3456 T  6...
+  K 82 K 0xE06C18 T K 65 K 0xE06C20 T K 78 K 0xE06C28 T K 68 K 0xE06C30 T K 32 K 0xE06C38 T K 83 K 0xE06C40 T K 72 K 0xE06C48 T K 82 K 0xE06C50 T # 1918: 82 3459 T  65 3460 T  78 3461 T  68 3462 T  32 3463 T  83 3464 T  7...
+  K 32 K 0xE06C58 T K 73 K 0xE06C60 T K 78 K 0xE06C68 T K 67 K 0xE06C70 T K 32 K 0xE06C78 T K 83 K 0xE06C80 T K 72 K 0xE06C88 T K 76 K 0xE06C90 T # 1919: 32 3467 T  73 3468 T  78 3469 T  67 3470 T  32 3471 T  83 3472 T  7...
+  K 32 K 0xE06C98 T K 68 K 0xE06CA0 T K 82 K 0xE06CA8 T K 79 K 0xE06CB0 T K 80 K 0xE06CB8 T K 32 K 0xE06CC0 T K 78 K 0xE06CC8 T K 69 K 0xE06CD0 T # 1920: 32 3475 T  68 3476 T  82 3477 T  79 3478 T  80 3479 T  32 3480 T  7...
+  K 71 K 0xE06CD8 T K 32 K 0xE06CE0 T K 71 K 0xE06CE8 T K 69 K 0xE06CF0 T K 84 K 0xE06CF8 T K 67 K 0xE06D00 T K 32 K 0xE06D08 T K 77 K 0xE06D10 T # 1921: 71 3483 T  32 3484 T  71 3485 T  69 3486 T  84 3487 T  67 3488 T  3...
+  K 79 K 0xE06D18 T K 68 K 0xE06D20 T K 32 K 0xE06D28 T K 82 K 0xE06D30 T K 79 K 0xE06D38 T K 84 K 0xE06D40 T K 32 K 0xE06D48 T K 74 K 0xE06D50 T # 1922: 79 3491 T  68 3492 T  32 3493 T  82 3494 T  79 3495 T  84 3496 T  3...
+  K 78 K 0xE06D58 T K 90 K 0xE06D60 T K 32 K 0xE06D68 T K 78 K 0xE06D70 T K 73 K 0xE06D78 T K 80 K 0xE06D80 T K 32 K 0xE06D88 T K 68 K 0xE06D90 T # 1923: 78 3499 T  90 3500 T  32 3501 T  78 3502 T  73 3503 T  80 3504 T  3...
+  K 69 K 0xE06D98 T K 67 K 0xE06DA0 T K 32 K 0xE06DA8 T K 88 K 0xE06DB0 T K 79 K 0xE06DB8 T K 82 K 0xE06DC0 T K 32 K 0xE06DC8 T K 79 K 0xE06DD0 T # 1924: 69 3507 T  67 3508 T  32 3509 T  88 3510 T  79 3511 T  82 3512 T  3...
+  K 86 K 0xE06DD8 T K 69 K 0xE06DE0 T K 82 K 0xE06DE8 T K 32 K 0xE06DF0 T K 83 K 0xE06DF8 T K 87 K 0xE06E00 T K 65 K 0xE06E08 T K 80 K 0xE06E10 T # 1925: 86 3515 T  69 3516 T  82 3517 T  32 3518 T  83 3519 T  87 3520 T  6...
+  K 32 K 0xE06E18 T K 83 K 0xE06E20 T K 84 K 0xE06E28 T K 79 K 0xE06E30 T K 82 K 0xE06E38 T K 69 K 0xE06E40 T K 32 K 0xE06E48 T K 80 K 0xE06E50 T # 1926: 32 3523 T  83 3524 T  84 3525 T  79 3526 T  82 3527 T  69 3528 T  3...
+  K 83 K 0xE06E58 T K 84 K 0xE06E60 T K 79 K 0xE06E68 T K 32 K 0xE06E70 T K 66 K 0xE06E78 T K 79 K 0xE06E80 T K 79 K 0xE06E88 T K 76 K 0xE06E90 T # 1927: 83 3531 T  84 3532 T  79 3533 T  32 3534 T  66 3535 T  79 3536 T  7...
+  K 32 K 0xE06E98 T K 85 K 0xE06EA0 T K 78 K 0xE06EA8 T K 68 K 0xE06EB0 T K 69 K 0xE06EB8 T K 82 K 0xE06EC0 T K 32 K 0xE06EC8 T K 84 K 0xE06ED0 T # 1928: 32 3539 T  85 3540 T  78 3541 T  68 3542 T  69 3543 T  82 3544 T  3...
+  K 83 K 0xE06ED8 T K 87 K 0xE06EE0 T K 80 K 0xE06EE8 T K 32 K 0xE06EF0 T K 79 K 0xE06EF8 T K 78 K 0xE06F00 T K 69 K 0xE06F08 T K 32 K 0xE06F10 T # 1929: 83 3547 T  87 3548 T  80 3549 T  32 3550 T  79 3551 T  78 3552 T  6...
+  K 90 K 0xE06F18 T K 69 K 0xE06F20 T K 82 K 0xE06F28 T K 79 K 0xE06F30 T K 32 K 0xE06F38 T K 67 K 0xE06F40 T K 82 K 0xE06F48 T K 32 K 0xE06F50 T # 1930: 90 3555 T  69 3556 T  82 3557 T  79 3558 T  32 3559 T  67 3560 T  8...
+  K 73 K 0xE06F58 T K 78 K 0xE06F60 T K 86 K 0xE06F68 T K 32 K 0xE06F70 T K 83 K 0xE06F78 T K 73 K 0xE06F80 T K 71 K 0xE06F88 T K 78 K 0xE06F90 T # 1931: 73 3563 T  78 3564 T  86 3565 T  32 3566 T  83 3567 T  73 3568 T  7...
+  K 32 K 0xE06F98 T K 78 K 0xE06FA0 T K 82 K 0xE06FA8 T K 79 K 0xE06FB0 T K 76 K 0xE06FB8 T K 76 K 0xE06FC0 T K 32 K 0xE06FC8 T K 77 K 0xE06FD0 T # 1932: 32 3571 T  78 3572 T  82 3573 T  79 3574 T  76 3575 T  76 3576 T  3...
+  K 65 K 0xE06FD8 T K 68 K 0xE06FE0 T K 68 K 0xE06FE8 T K 32 K 0xE06FF0 T K 82 K 0xE06FF8 T K 68 K 0xE07000 T K 82 K 0xE07008 T K 79 K 0xE07010 T # 1933: 65 3579 T  68 3580 T  68 3581 T  32 3582 T  82 3583 T  68 3584 T  8...
+  K 80 K 0xE07018 T K 32 K 0xE07020 T K 84 K 0xE07028 T K 79 K 0xE07030 T K 82 K 0xE07038 T K 32 K 0xE07040 T K 68 K 0xE07048 T K 68 K 0xE07050 T # 1934: 80 3587 T  32 3588 T  84 3589 T  79 3590 T  82 3591 T  32 3592 T  6...
+  K 82 K 0xE07058 T K 79 K 0xE07060 T K 80 K 0xE07068 T K 32 K 0xE07070 T K 82 K 0xE07078 T K 70 K 0xE07080 T K 82 K 0xE07088 T K 79 K 0xE07090 T # 1935: 82 3595 T  79 3596 T  80 3597 T  32 3598 T  82 3599 T  70 3600 T  8...
+  K 77 K 0xE07098 T K 32 K 0xE070A0 T K 68 K 0xE070A8 T K 68 K 0xE070B0 T K 85 K 0xE070B8 T K 80 K 0xE070C0 T K 32 K 0xE070C8 T K 72 K 0xE070D0 T # 1936: 77 3603 T  32 3604 T  68 3605 T  68 3606 T  85 3607 T  80 3608 T  3...
+  K 65 K 0xE070D8 T K 76 K 0xE070E0 T K 84 K 0xE070E8 T K 32 K 0xE070F0 T K 81 K 0xE070F8 T K 85 K 0xE07100 T K 73 K 0xE07108 T K 84 K 0xE07110 T # 1937: 65 3611 T  76 3612 T  84 3613 T  32 3614 T  81 3615 T  85 3616 T  7...
+  K 32 K 0xE07118 T K 78 K 0xE07120 T K 79 K 0xE07128 T K 80 K 0xE07130 T K 32 K 0xE07138 T K 80 K 0xE07140 T K 85 K 0xE07148 T K 84 K 0xE07150 T # 1938: 32 3619 T  78 3620 T  79 3621 T  80 3622 T  32 3623 T  80 3624 T  8...
+  K 78 K 0xE07158 T K 32 K 0xE07160 T K 74 K 0xE07168 T K 90 K 0xE07170 T K 32 K 0xE07178 T K 73 K 0xE07180 T K 78 K 0xE07188 T K 32 K 0xE07190 T # 1939: 78 3627 T  32 3628 T  74 3629 T  90 3630 T  32 3631 T  73 3632 T  7...
+  K 80 K 0xE07198 T K 85 K 0xE071A0 T K 84 K 0xE071A8 T K 67 K 0xE071B0 T K 32 K 0xE071B8 T K 83 K 0xE071C0 T K 85 K 0xE071C8 T K 66 K 0xE071D0 T # 1940: 80 3635 T  85 3636 T  84 3637 T  67 3638 T  32 3639 T  83 3640 T  8...
+  K 32 K 0xE071D8 T K 79 K 0xE071E0 T K 82 K 0xE071E8 T K 32 K 0xE071F0 T K 82 K 0xE071F8 T K 69 K 0xE07200 T K 84 K 0xE07208 T K 32 K 0xE07210 T # 1941: 32 3643 T  79 3644 T  82 3645 T  32 3646 T  82 3647 T  69 3648 T  8...
+  K 65 K 0xE07218 T K 78 K 0xE07220 T K 68 K 0xE07228 T K 32 K 0xE07230 T K 67 K 0xE07238 T K 65 K 0xE07240 T K 76 K 0xE07248 T K 76 K 0xE07250 T # 1942: 65 3651 T  78 3652 T  68 3653 T  32 3654 T  67 3655 T  65 3656 T  7...
+  K 32 K 0xE07258 T K 74 K 0xE07260 T K 77 K 0xE07268 T K 80 K 0xE07270 T K 32 K 0xE07278 T K 76 K 0xE07280 T K 84 K 0xE07288 T K 32 K 0xE07290 T # 1943: 32 3659 T  74 3660 T  77 3661 T  80 3662 T  32 3663 T  76 3664 T  8...
+  K 71 K 0xE07298 T K 84 K 0xE072A0 T K 32 K 0xE072A8 T K 70 K 0xE072B0 T K 69 K 0xE072B8 T K 84 K 0xE072C0 T K 67 K 0xE072C8 T K 72 K 0xE072D0 T # 1944: 71 3667 T  84 3668 T  32 3669 T  70 3670 T  69 3671 T  84 3672 T  6...
+  K 0 K 0xE072D8 T                                             # 1945: 0 3675 T
+  K 65 K 0xE072E0 T K 67 K 0xE072E8 T K 71 K 0xE072F0 T K 84 K 0xE072F8 T K 0 K 0xE07300 T # 1946: 65 3676 T  67 3677 T  71 3678 T  84 3679 T  0 3680 T   # bases
+  K 65 K 0xE07308 T K 67 K 0xE07310 T K 68 K 0xE07318 T K 69 K 0xE07320 T K 70 K 0xE07328 T K 71 K 0xE07330 T K 72 K 0xE07338 T K 73 K 0xE07340 T # 1947: 65 3681 T  67 3682 T  68 3683 T  69 3684 T  70 3685 T  71 3686 T  7...
+  K 75 K 0xE07348 T K 76 K 0xE07350 T K 77 K 0xE07358 T K 78 K 0xE07360 T K 80 K 0xE07368 T K 81 K 0xE07370 T K 82 K 0xE07378 T K 83 K 0xE07380 T # 1948: 75 3689 T  76 3690 T  77 3691 T  78 3692 T  80 3693 T  81 3694 T  8...
+  K 84 K 0xE07388 T K 86 K 0xE07390 T K 87 K 0xE07398 T K 89 K 0xE073A0 T K 42 K 0xE073A8 T K 0 K 0xE073B0 T # 1949: 84 3697 T  86 3698 T  87 3699 T  89 3700 T  42 3701 T  0 3702 T
+  K 47 K 0xE073B8 T K 0 K 0xE073C0 T                           # 1950: 47 3703 T  0 3704 T   # s_slash
+  K 46 K 0xE073C8 T K 0 K 0xE073D0 T                           # 1951: 46 3705 T  0 3706 T   # s_dot
+  K 72 K 0xE073D8 T K 79 K 0xE073E0 T K 77 K 0xE073E8 T K 69 K 0xE073F0 T K 0 K 0xE073F8 T # 1952: 72 3707 T  79 3708 T  77 3709 T  69 3710 T  0 3711 T   # s_HOME
+  K 100 K 0xE07400 T K 110 K 0xE07408 T K 97 K 0xE07410 T K 107 K 0xE07418 T K 105 K 0xE07420 T K 116 K 0xE07428 T K 0 K 0xE07430 T # 1953: 100 3712 T  110 3713 T  97 3714 T  107 3715 T  105 3716 T  116 3717...
+  K 45 K 0xE07438 T K 0 K 0xE07440 T                           # 1954: 45 3719 T  0 3720 T   # s_minus
+  K 226 K 0xE07448 T K 150 K 0xE07450 T K 136 K 0xE07458 T K 226 K 0xE07460 T K 150 K 0xE07468 T K 136 K 0xE07470 T K 226 K 0xE07478 T K 150 K 0xE07480 T # 1955: 226 3721 T  150 3722 T  136 3723 T  226 3724 T  150 3725 T  136 372...
+  K 136 K 0xE07488 T K 226 K 0xE07490 T K 150 K 0xE07498 T K 136 K 0xE074A0 T K 226 K 0xE074A8 T K 150 K 0xE074B0 T K 136 K 0xE074B8 T K 226 K 0xE074C0 T # 1956: 136 3729 T  226 3730 T  150 3731 T  136 3732 T  226 3733 T  150 373...
+  K 150 K 0xE074C8 T K 136 K 0xE074D0 T K 226 K 0xE074D8 T K 150 K 0xE074E0 T K 136 K 0xE074E8 T K 226 K 0xE074F0 T K 150 K 0xE074F8 T K 136 K 0xE07500 T # 1957: 150 3737 T  136 3738 T  226 3739 T  150 3740 T  136 3741 T  226 374...
+  K 226 K 0xE07508 T K 150 K 0xE07510 T K 136 K 0xE07518 T K 226 K 0xE07520 T K 150 K 0xE07528 T K 136 K 0xE07530 T K 226 K 0xE07538 T K 150 K 0xE07540 T # 1958: 226 3745 T  150 3746 T  136 3747 T  226 3748 T  150 3749 T  136 375...
+  K 136 K 0xE07548 T K 226 K 0xE07550 T K 150 K 0xE07558 T K 136 K 0xE07560 T K 226 K 0xE07568 T K 150 K 0xE07570 T K 136 K 0xE07578 T K 226 K 0xE07580 T # 1959: 136 3753 T  226 3754 T  150 3755 T  136 3756 T  226 3757 T  150 375...
+  K 150 K 0xE07588 T K 136 K 0xE07590 T K 226 K 0xE07598 T K 150 K 0xE075A0 T K 136 K 0xE075A8 T K 226 K 0xE075B0 T K 150 K 0xE075B8 T K 136 K 0xE075C0 T # 1960: 150 3761 T  136 3762 T  226 3763 T  150 3764 T  136 3765 T  226 376...
+  K 226 K 0xE075C8 T K 150 K 0xE075D0 T K 136 K 0xE075D8 T K 226 K 0xE075E0 T K 150 K 0xE075E8 T K 136 K 0xE075F0 T K 226 K 0xE075F8 T K 150 K 0xE07600 T # 1961: 226 3769 T  150 3770 T  136 3771 T  226 3772 T  150 3773 T  136 377...
+  K 136 K 0xE07608 T K 226 K 0xE07610 T K 150 K 0xE07618 T K 136 K 0xE07620 T K 226 K 0xE07628 T K 150 K 0xE07630 T K 136 K 0xE07638 T K 226 K 0xE07640 T # 1962: 136 3777 T  226 3778 T  150 3779 T  136 3780 T  226 3781 T  150 378...
+  K 150 K 0xE07648 T K 136 K 0xE07650 T K 226 K 0xE07658 T K 150 K 0xE07660 T K 136 K 0xE07668 T K 226 K 0xE07670 T K 150 K 0xE07678 T K 136 K 0xE07680 T # 1963: 150 3785 T  136 3786 T  226 3787 T  150 3788 T  136 3789 T  226 379...
+  K 226 K 0xE07688 T K 150 K 0xE07690 T K 136 K 0xE07698 T K 226 K 0xE076A0 T K 150 K 0xE076A8 T K 136 K 0xE076B0 T K 226 K 0xE076B8 T K 150 K 0xE076C0 T # 1964: 226 3793 T  150 3794 T  136 3795 T  226 3796 T  150 3797 T  136 379...
+  K 136 K 0xE076C8 T K 226 K 0xE076D0 T K 150 K 0xE076D8 T K 136 K 0xE076E0 T K 226 K 0xE076E8 T K 150 K 0xE076F0 T K 136 K 0xE076F8 T K 226 K 0xE07700 T # 1965: 136 3801 T  226 3802 T  150 3803 T  136 3804 T  226 3805 T  150 380...
+  K 150 K 0xE07708 T K 136 K 0xE07710 T K 226 K 0xE07718 T K 150 K 0xE07720 T K 136 K 0xE07728 T K 226 K 0xE07730 T K 150 K 0xE07738 T K 136 K 0xE07740 T # 1966: 150 3809 T  136 3810 T  226 3811 T  150 3812 T  136 3813 T  226 381...
+  K 226 K 0xE07748 T K 150 K 0xE07750 T K 136 K 0xE07758 T K 226 K 0xE07760 T K 150 K 0xE07768 T K 136 K 0xE07770 T K 226 K 0xE07778 T K 150 K 0xE07780 T # 1967: 226 3817 T  150 3818 T  136 3819 T  226 3820 T  150 3821 T  136 382...
+  K 136 K 0xE07788 T K 226 K 0xE07790 T K 150 K 0xE07798 T K 136 K 0xE077A0 T K 226 K 0xE077A8 T K 150 K 0xE077B0 T K 136 K 0xE077B8 T K 226 K 0xE077C0 T # 1968: 136 3825 T  226 3826 T  150 3827 T  136 3828 T  226 3829 T  150 383...
+  K 150 K 0xE077C8 T K 136 K 0xE077D0 T K 226 K 0xE077D8 T K 150 K 0xE077E0 T K 136 K 0xE077E8 T K 226 K 0xE077F0 T K 150 K 0xE077F8 T K 136 K 0xE07800 T # 1969: 150 3833 T  136 3834 T  226 3835 T  150 3836 T  136 3837 T  226 383...
+  K 226 K 0xE07808 T K 150 K 0xE07810 T K 136 K 0xE07818 T K 226 K 0xE07820 T K 150 K 0xE07828 T K 136 K 0xE07830 T K 226 K 0xE07838 T K 150 K 0xE07840 T # 1970: 226 3841 T  150 3842 T  136 3843 T  226 3844 T  150 3845 T  136 384...
+  K 136 K 0xE07848 T K 226 K 0xE07850 T K 150 K 0xE07858 T K 136 K 0xE07860 T K 226 K 0xE07868 T K 150 K 0xE07870 T K 136 K 0xE07878 T K 226 K 0xE07880 T # 1971: 136 3849 T  226 3850 T  150 3851 T  136 3852 T  226 3853 T  150 385...
+  K 150 K 0xE07888 T K 136 K 0xE07890 T K 226 K 0xE07898 T K 150 K 0xE078A0 T K 136 K 0xE078A8 T K 226 K 0xE078B0 T K 150 K 0xE078B8 T K 136 K 0xE078C0 T # 1972: 150 3857 T  136 3858 T  226 3859 T  150 3860 T  136 3861 T  226 386...
+  K 226 K 0xE078C8 T K 150 K 0xE078D0 T K 136 K 0xE078D8 T K 226 K 0xE078E0 T K 150 K 0xE078E8 T K 136 K 0xE078F0 T K 0 K 0xE078F8 T # 1973: 226 3865 T  150 3866 T  136 3867 T  226 3868 T  150 3869 T  136 387...
+  K 32 K 0xE07900 T K 114 K 0xE07908 T K 101 K 0xE07910 T K 118 K 0xE07918 T K 101 K 0xE07920 T K 114 K 0xE07928 T K 115 K 0xE07930 T K 101 K 0xE07938 T # 1974: 32 3872 T  114 3873 T  101 3874 T  118 3875 T  101 3876 T  114 3877...
+  K 32 K 0xE07940 T K 99 K 0xE07948 T K 111 K 0xE07950 T K 109 K 0xE07958 T K 112 K 0xE07960 T K 108 K 0xE07968 T K 101 K 0xE07970 T K 109 K 0xE07978 T # 1975: 32 3880 T  99 3881 T  111 3882 T  109 3883 T  112 3884 T  108 3885 ...
+  K 101 K 0xE07980 T K 110 K 0xE07988 T K 116 K 0xE07990 T K 0 K 0xE07998 T # 1976: 101 3888 T  110 3889 T  116 3890 T  0 3891 T
+  K 46 K 0xE079A0 T K 102 K 0xE079A8 T K 97 K 0xE079B0 T K 0 K 0xE079B8 T # 1977: 46 3892 T  102 3893 T  97 3894 T  0 3895 T   # _s1
+  K 46 K 0xE079C0 T K 102 K 0xE079C8 T K 97 K 0xE079D0 T K 115 K 0xE079D8 T K 116 K 0xE079E0 T K 97 K 0xE079E8 T K 0 K 0xE079F0 T # 1978: 46 3896 T  102 3897 T  97 3898 T  115 3899 T  116 3900 T  97 3901 T...
+  K 46 K 0xE079F8 T K 102 K 0xE07A00 T K 110 K 0xE07A08 T K 97 K 0xE07A10 T K 0 K 0xE07A18 T # 1979: 46 3903 T  102 3904 T  110 3905 T  97 3906 T  0 3907 T   # _s3
+  K 46 K 0xE07A20 T K 102 K 0xE07A28 T K 97 K 0xE07A30 T K 115 K 0xE07A38 T K 0 K 0xE07A40 T # 1980: 46 3908 T  102 3909 T  97 3910 T  115 3911 T  0 3912 T   # _s4
+  K 46 K 0xE07A48 T K 100 K 0xE07A50 T K 110 K 0xE07A58 T K 97 K 0xE07A60 T K 0 K 0xE07A68 T # 1981: 46 3913 T  100 3914 T  110 3915 T  97 3916 T  0 3917 T   # _s5
+  K 46 K 0xE07A70 T K 115 K 0xE07A78 T K 101 K 0xE07A80 T K 113 K 0xE07A88 T K 0 K 0xE07A90 T # 1982: 46 3918 T  115 3919 T  101 3920 T  113 3921 T  0 3922 T   # _s6
+  K 105 K 0xE07A98 T K 110 K 0xE07AA0 T K 102 K 0xE07AA8 T K 111 K 0xE07AB0 T K 0 K 0xE07AB8 T # 1983: 105 3923 T  110 3924 T  102 3925 T  111 3926 T  0 3927 T   # _s7
+  K 118 K 0xE07AC0 T K 105 K 0xE07AC8 T K 101 K 0xE07AD0 T K 119 K 0xE07AD8 T K 0 K 0xE07AE0 T # 1984: 118 3928 T  105 3929 T  101 3930 T  119 3931 T  0 3932 T   # _s8
+  K 103 K 0xE07AE8 T K 99 K 0xE07AF0 T K 0 K 0xE07AF8 T        # 1985: 103 3933 T  99 3934 T  0 3935 T   # _s9
+  K 114 K 0xE07B00 T K 101 K 0xE07B08 T K 118 K 0xE07B10 T K 99 K 0xE07B18 T K 111 K 0xE07B20 T K 109 K 0xE07B28 T K 112 K 0xE07B30 T K 0 K 0xE07B38 T # 1986: 114 3936 T  101 3937 T  118 3938 T  99 3939 T  111 3940 T  109 3941...
+  K 111 K 0xE07B40 T K 114 K 0xE07B48 T K 102 K 0xE07B50 T K 0 K 0xE07B58 T # 1987: 111 3944 T  114 3945 T  102 3946 T  0 3947 T   # _s11
+  K 116 K 0xE07B60 T K 114 K 0xE07B68 T K 97 K 0xE07B70 T K 110 K 0xE07B78 T K 115 K 0xE07B80 T K 108 K 0xE07B88 T K 97 K 0xE07B90 T K 116 K 0xE07B98 T # 1988: 116 3948 T  114 3949 T  97 3950 T  110 3951 T  115 3952 T  108 3953...
+  K 101 K 0xE07BA0 T K 0 K 0xE07BA8 T                          # 1989: 101 3956 T  0 3957 T
+  K 100 K 0xE07BB0 T K 105 K 0xE07BB8 T K 115 K 0xE07BC0 T K 0 K 0xE07BC8 T # 1990: 100 3958 T  105 3959 T  115 3960 T  0 3961 T   # _s13
+  K 99 K 0xE07BD0 T K 111 K 0xE07BD8 T K 100 K 0xE07BE0 T K 111 K 0xE07BE8 T K 110 K 0xE07BF0 T K 0 K 0xE07BF8 T # 1991: 99 3962 T  111 3963 T  100 3964 T  111 3965 T  110 3966 T  0 3967 T...
+  K 108 K 0xE07C00 T K 115 K 0xE07C08 T K 0 K 0xE07C10 T       # 1992: 108 3968 T  115 3969 T  0 3970 T   # _s15
+  K 99 K 0xE07C18 T K 100 K 0xE07C20 T K 0 K 0xE07C28 T        # 1993: 99 3971 T  100 3972 T  0 3973 T   # _s16
+  K 112 K 0xE07C30 T K 119 K 0xE07C38 T K 100 K 0xE07C40 T K 0 K 0xE07C48 T # 1994: 112 3974 T  119 3975 T  100 3976 T  0 3977 T   # _s17
+  K 99 K 0xE07C50 T K 108 K 0xE07C58 T K 101 K 0xE07C60 T K 97 K 0xE07C68 T K 114 K 0xE07C70 T K 0 K 0xE07C78 T # 1995: 99 3978 T  108 3979 T  101 3980 T  97 3981 T  114 3982 T  0 3983 T ...
+  K 104 K 0xE07C80 T K 101 K 0xE07C88 T K 108 K 0xE07C90 T K 112 K 0xE07C98 T K 0 K 0xE07CA0 T # 1996: 104 3984 T  101 3985 T  108 3986 T  112 3987 T  0 3988 T   # _s19
+  K 101 K 0xE07CA8 T K 120 K 0xE07CB0 T K 105 K 0xE07CB8 T K 116 K 0xE07CC0 T K 0 K 0xE07CC8 T # 1997: 101 3989 T  120 3990 T  105 3991 T  116 3992 T  0 3993 T   # _s20
+  K 113 K 0xE07CD0 T K 117 K 0xE07CD8 T K 105 K 0xE07CE0 T K 116 K 0xE07CE8 T K 0 K 0xE07CF0 T # 1998: 113 3994 T  117 3995 T  105 3996 T  116 3997 T  0 3998 T   # _s21
+  K 4138 GFETCH C K 18003 E K G_FSOK *                         # 1999: 4138 F 18003 E FSOK *
+  K 4138 GFETCH C K 1 E K G_FSOFF *                            # 2000: 4138 F 1 E FSOFF *
+  &"dnakit needs GATCnux.py (version 4.2 or later) for file access." GPUTS C K 10 GPUTC C K 1 ! H # 2001: "dnakit needs GATCnux.py (version 4.2 or later) for file access." C...
+:G_FSOFF
+  &"dnakit reads files. Run it with --fs:" GPUTS C K 10 GPUTC C # 2003: "dnakit reads files. Run it with --fs:" CR
+  &"  python3 GATCnux.py run dnakit.aa --no-banner --fs --max-steps 2000000000" GPUTS C K 10 GPUTC C K 1 ! H # 2004: "  python3 GATCnux.py run dnakit.aa --no-banner --fs --max-steps 20...
+:G_FSOK
+  K G_TABLES C                                                 # 2006: TABLES C
+  K G_TTYCHK C                                                 # 2007: TTYCHK C
+  K 0xE06588 F K G_LOOP J                                      # 2008: 3249 F LOOP J
+  K G_BOLDON C K 83 K G_FGX C &"  ~ GATC DNA toolkit ~" GPUTS C K G_RST C K G_DIM C &"   info view gc revcomp orf translate dis codon   (help)" GPUTS C K G_RST C K 10 GPUTC C K 10 GPUTC C # 2009: BOLDON C 83 FGX C "  ~ GATC DNA toolkit ~" RST C DIM C "   info vie...
+:G_LOOP
+  K G_CLRSTK C                                                 # 2011: CLRSTK C
+  K G_TTYCHK C                                                 # 2012: TTYCHK C
+  K G_PROMPT C                                                 # 2013: PROMPT C
+  K G_READLINE C K G_BYE *                                     # 2014: READLINE C BYE *
+  K G_TOKENIZE C                                               # 2015: TOKENIZE C
+  K 0xE06770 F K 0xE06780 F O K G_LPNEXT J                     # 2016: 3310 F 3312 F O LPNEXT J
+  K 0xE06780 F K G_RUNPLAIN J                                  # 2017: 3312 F RUNPLAIN J
+  K 0xE06790 F K 4129 GSTORE C K 0xE06780 F K 1 S K 4130 GSTORE C K 20 K G_SYS C K G_REDOK * # 2018: 3314 F 4129 T 3312 F - 4130 T 20 SYS C REDOK *
+  K 3712 K 0xE06730 T K 0xE06790 F K 4134 GFETCH C K G_EFAIL C # 2019: 3712 3302 T 3314 F 4134 F EFAIL C
+  K G_LPNEXT B                                                 # 2020: LPNEXT B
+:G_REDOK
+  K G_TTYCHK C                                                 # 2022: TTYCHK C
+  K G_DISPATCH C                                               # 2023: DISPATCH C
+  K 0 K 4129 GSTORE C K 20 K G_SYS C !                         # 2024: 0 4129 T 20 SYS C !
+  K G_LPNEXT B                                                 # 2025: LPNEXT B
+:G_RUNPLAIN
+  K G_DISPATCH C                                               # 2027: DISPATCH C
+:G_LPNEXT
+  K 0xE06A10 F K G_BYE *                                       # 2029: 3394 F BYE *
+  K G_LOOP B                                                   # 2030: LOOP B
+:G_BYE
+  K 0xE06588 F K G_BYEQ J                                      # 2032: 3249 F BYEQ J
+  K 0xE06A10 F K G_BYEQ *                                      # 2033: 3394 F BYEQ *
+  K 10 GPUTC C                                                 # 2034: CR
+:G_BYEQ
+  K 0 ! H                                                      # 2036: 0 Q
+:G_PROMPT
+  K 0xE06588 F K G_PRRET J                                     # 2039: 3249 F PRRET J
+  K 1176 K 4129 GSTORE C K 256 K 4130 GSTORE C K 15 K G_SYS C ! # 2040: 1176 4129 T 256 4130 T 15 SYS C !
+  K 0xE06580 F K G_PRPLAIN J                                   # 2041: 3248 F PRPLAIN J
+  &"\x1B[1;32mdnakit\x1B[0m:\x1B[1;34m" GPUTS C K 1176 K G_PUTS C &"\x1B[0m$ " GPUTS C GRET C # 2042: 27 W "[1;32m" "dnakit" 27 W "[0m:" 27 W "[1;34m" 1176 PUTS C 27 W "...
+:G_PRPLAIN
+  &"dnakit:" GPUTS C K 1176 K G_PUTS C &"$ " GPUTS C GRET C    # 2044: "dnakit:" 1176 PUTS C "$ " R
+:G_PRRET
+  GRET C                                                       # 2046: R
+:G_ISCMD
+  K 0xE06730 F K G_STREQ C GRET C                              # 2049: 3302 F STREQ C R
+:G_DISPATCH
+  K 0xE06770 F K G_DSNONE J                                    # 2051: 3310 F DSNONE J
+  K 0xE01100 F K 0xE06730 T                                    # 2052: 544 F 3302 T
+  K 0 K 0xE06738 T                                             # 2053: 0 3303 T
+  K 3923 K G_ISCMD C K G_C_INFO *                              # 2054: 3923  ISCMD C C_INFO *
+  K 3928 K G_ISCMD C K G_C_VIEW *                              # 2055: 3928  ISCMD C C_VIEW *
+  K 3933 K G_ISCMD C K G_C_GC *                                # 2056: 3933  ISCMD C C_GC *
+  K 3936 K G_ISCMD C K G_C_REVCOMP *                           # 2057: 3936  ISCMD C C_REVCOMP *
+  K 3944 K G_ISCMD C K G_C_ORF *                               # 2058: 3944  ISCMD C C_ORF *
+  K 3948 K G_ISCMD C K G_C_TRANSLATE *                         # 2059: 3948  ISCMD C C_TRANSLATE *
+  K 3958 K G_ISCMD C K G_C_DIS *                               # 2060: 3958  ISCMD C C_DIS *
+  K 3962 K G_ISCMD C K G_C_CODON *                             # 2061: 3962  ISCMD C C_CODON *
+  K 3968 K G_ISCMD C K G_C_LS *                                # 2062: 3968  ISCMD C C_LS *
+  K 3971 K G_ISCMD C K G_C_CD *                                # 2063: 3971  ISCMD C C_CD *
+  K 3974 K G_ISCMD C K G_C_PWD *                               # 2064: 3974  ISCMD C C_PWD *
+  K 3978 K G_ISCMD C K G_C_CLEAR *                             # 2065: 3978  ISCMD C C_CLEAR *
+  K 3984 K G_ISCMD C K G_C_HELP *                              # 2066: 3984  ISCMD C C_HELP *
+  K 3989 K G_ISCMD C K G_C_EXIT *                              # 2067: 3989  ISCMD C C_EXIT *
+  K 3994 K G_ISCMD C K G_C_EXIT *                              # 2068: 3994  ISCMD C C_EXIT *
+  K G_EPRE C &"command not found (type help)" GPUTS C K G_EEND C # 2069: EPRE C "command not found (type help)" EEND C
+:G_DSNONE
+  GRET C                                                       # 2071: R
+  H                                 # end of the GATC program
+.align 8
+:G__SEGS
+.quad 2088 2216 G__T0
+.quad 2221 2263 G__T1
+.quad 2703 2745 G__T2
+.quad 2941 2983 G__T3
+.quad 3323 3365 G__T4
+.quad 4565 4607 G__T5
+.quad 5873 5915 G__T6
+.quad -1
+:G__T0
+.quad GI_2088 GI_2089 GI_2090 GI_2091 GI_2092 GI_2093 GI_2094 GI_2095
+.quad GI_2096 GI_2097 GI_2098 GI_2099 GI_2100 GI_2101 GI_2102 GI_2103
+.quad GI_2104 GI_2105 GI_2106 GI_2107 GI_2108 GI_2109 GI_2110 GI_2111
+.quad GI_2112 GI_2113 GI_2114 GI_2115 GI_2116 GI_2117 GI_2118 GI_2119
+.quad GI_2120 GI_2121 GI_2122 GI_2123 GI_2124 GI_2125 GI_2126 GI_2127
+.quad GI_2128 GI_2129 GI_2130 GI_2131 GI_2132 GI_2133 GI_2134 GI_2135
+.quad GI_2136 GI_2137 GI_2138 GI_2139 GI_2140 GI_2141 GI_2142 GI_2143
+.quad GI_2144 GI_2145 GI_2146 GI_2147 GI_2148 GI_2149 GI_2150 GI_2151
+.quad GI_2152 GI_2153 GI_2154 GI_2155 GI_2156 GI_2157 GI_2158 GI_2159
+.quad GI_2160 GI_2161 GI_2162 GI_2163 GI_2164 GI_2165 GI_2166 GI_2167
+.quad GI_2168 GI_2169 GI_2170 GI_2171 GI_2172 GI_2173 GI_2174 GI_2175
+.quad GI_2176 GI_2177 GI_2178 GI_2179 GI_2180 GI_2181 GI_2182 GI_2183
+.quad GI_2184 GI_2185 GI_2186 GI_2187 GI_2188 GI_2189 GI_2190 GI_2191
+.quad GI_2192 GI_2193 GI_2194 GI_2195 GI_2196 GI_2197 GI_2198 GI_2199
+.quad GI_2200 GI_2201 GI_2202 GI_2203 GI_2204 GI_2205 GI_2206 GI_2207
+.quad GI_2208 GI_2209 GI_2210 GI_2211 GI_2212 GI_2213 GI_2214 GI_2215
+:G__T1
+.quad GI_2221 GI_2222 GI_2223 GI_2224 GI_2225 GI_2226 GI_2227 GI_2228
+.quad GI_2229 GI_2230 GI_2231 GI_2232 GI_2233 GI_2234 GI_2235 GI_2236
+.quad GI_2237 GI_2238 GI_2239 GI_2240 GI_2241 GI_2242 GI_2243 GI_2244
+.quad GI_2245 GI_2246 GI_2247 GI_2248 GI_2249 GI_2250 GI_2251 GI_2252
+.quad GI_2253 GI_2254 GI_2255 GI_2256 GI_2257 GI_2258 GI_2259 GI_2260
+.quad GI_2261 GI_2262
+:G__T2
+.quad GI_2703 GI_2704 GI_2705 GI_2706 GI_2707 GI_2708 GI_2709 GI_2710
+.quad GI_2711 GI_2712 GI_2713 GI_2714 GI_2715 GI_2716 GI_2717 GI_2718
+.quad GI_2719 GI_2720 GI_2721 GI_2722 GI_2723 GI_2724 GI_2725 GI_2726
+.quad GI_2727 GI_2728 GI_2729 GI_2730 GI_2731 GI_2732 GI_2733 GI_2734
+.quad GI_2735 GI_2736 GI_2737 GI_2738 GI_2739 GI_2740 GI_2741 GI_2742
+.quad GI_2743 GI_2744
+:G__T3
+.quad GI_2941 GI_2942 GI_2943 GI_2944 GI_2945 GI_2946 GI_2947 GI_2948
+.quad GI_2949 GI_2950 GI_2951 GI_2952 GI_2953 GI_2954 GI_2955 GI_2956
+.quad GI_2957 GI_2958 GI_2959 GI_2960 GI_2961 GI_2962 GI_2963 GI_2964
+.quad GI_2965 GI_2966 GI_2967 GI_2968 GI_2969 GI_2970 GI_2971 GI_2972
+.quad GI_2973 GI_2974 GI_2975 GI_2976 GI_2977 GI_2978 GI_2979 GI_2980
+.quad GI_2981 GI_2982
+:G__T4
+.quad GI_3323 GI_3324 GI_3325 GI_3326 GI_3327 GI_3328 GI_3329 GI_3330
+.quad GI_3331 GI_3332 GI_3333 GI_3334 GI_3335 GI_3336 GI_3337 GI_3338
+.quad GI_3339 GI_3340 GI_3341 GI_3342 GI_3343 GI_3344 GI_3345 GI_3346
+.quad GI_3347 GI_3348 GI_3349 GI_3350 GI_3351 GI_3352 GI_3353 GI_3354
+.quad GI_3355 GI_3356 GI_3357 GI_3358 GI_3359 GI_3360 GI_3361 GI_3362
+.quad GI_3363 GI_3364
+:G__T5
+.quad GI_4565 GI_4566 GI_4567 GI_4568 GI_4569 GI_4570 GI_4571 GI_4572
+.quad GI_4573 GI_4574 GI_4575 GI_4576 GI_4577 GI_4578 GI_4579 GI_4580
+.quad GI_4581 GI_4582 GI_4583 GI_4584 GI_4585 GI_4586 GI_4587 GI_4588
+.quad GI_4589 GI_4590 GI_4591 GI_4592 GI_4593 GI_4594 GI_4595 GI_4596
+.quad GI_4597 GI_4598 GI_4599 GI_4600 GI_4601 GI_4602 GI_4603 GI_4604
+.quad GI_4605 GI_4606
+:G__T6
+.quad GI_5873 GI_5874 GI_5875 GI_5876 GI_5877 GI_5878 GI_5879 GI_5880
+.quad GI_5881 GI_5882 GI_5883 GI_5884 GI_5885 GI_5886 GI_5887 GI_5888
+.quad GI_5889 GI_5890 GI_5891 GI_5892 GI_5893 GI_5894 GI_5895 GI_5896
+.quad GI_5897 GI_5898 GI_5899 GI_5900 GI_5901 GI_5902 GI_5903 GI_5904
+.quad GI_5905 GI_5906 GI_5907 GI_5908 GI_5909 GI_5910 GI_5911 GI_5912
+.quad GI_5913 GI_5914
+.include "gatcrt.aa"

@@ -1,0 +1,120 @@
+# =====================================================================
+# disktest.aa -- checks the ATA driver, the file system and the loader
+#
+#   python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
+#   python3 CATG64.py run tests/disktest.aa --disk apps.img          (emulated)
+#   python3 CATG64.py build tests/disktest.aa -o disktest.img
+#   python3 CATG64.py vbox disktest.img --disk apps.img --serial disk.log --headless
+#
+# Every line ends PASS or FAIL.  The write tests use the last three
+# sectors of the disk and put back what was there.  (CATG64FS version 2)
+# =====================================================================
+"CATG64 disk test\n"
+
+"find a disk: "            DISKINIT CHECK C
+"file system found: "      __FS_OK F CHECK C
+"identify gives a size: "  __ATA_SECTORS F K 16 G CHECK C
+  __ATA_SECTORS F K 3 S LAST T                   # first of the last 3 sectors
+
+"3-sector read = 3 single reads: "
+  K 0 K 3 BUFA ATAREAD
+  K 0 K 1 BUFB ATAREAD P
+  K 1 K 1 BUFB K 512 A ATAREAD P
+  K 2 K 1 BUFB K 1024 A ATAREAD P
+  BUFA BUFB K 1536 MEMEQ C P CHECK C
+
+"directory magic in sector 0: " BUFA F __FS_MAGIC F E CHECK C
+
+"save the last 3 sectors: " LAST F K 3 SAVE ATAREAD CHECK C
+
+"write 1 sector, read it back: "
+  PAT K 512 K 7 PATTERN C
+  LAST F K 2 A K 1 PAT ATAWRITE
+  BUFB K 512 K 0 FILL
+  LAST F K 2 A K 1 BUFB ATAREAD P
+  PAT BUFB K 512 MEMEQ C P CHECK C
+
+"write 2 sectors at once, read back: "
+  PAT K 1024 K 13 PATTERN C
+  LAST F K 2 PAT ATAWRITE
+  BUFB K 1024 K 0 FILL
+  LAST F K 1 BUFB ATAREAD P
+  LAST F K 1 A K 1 BUFB K 512 A ATAREAD P
+  PAT BUFB K 1024 MEMEQ C P CHECK C
+
+"neighbour sector untouched: "
+  LAST F K 2 A K 1 BUFB ATAREAD
+  PAT K 512 K 7 PATTERN C
+  PAT BUFB K 512 MEMEQ C P CHECK C
+
+"restore the last 3 sectors: "
+  LAST F K 3 SAVE ATAWRITE
+  LAST F K 3 BUFA ATAREAD P
+  SAVE BUFA K 1536 MEMEQ C P CHECK C
+
+"read past the end fails: "     __ATA_SECTORS F K 1 BUFB ATAREAD N CHECK C
+"read at LBA 2^28 fails: "      K 0x10000000 K 1 BUFB ATAREAD N CHECK C
+"driver still works after: "    K 0 K 1 BUFB ATAREAD BUFB F __FS_MAGIC F E P CHECK C
+
+"find hello: "                  &"hello" FSFIND D ENTRY T BOOL CHECK C
+"hello is a program file: "
+  ENTRY F __FS_GETE C  __FS_E K 40 A FETCH8 K 1 E  __FS_E K 41 A FETCH8 K 1 E P CHECK C
+"no file nope: "                &"nope" FSFIND N CHECK C
+"load readme.txt: "
+  &"readme.txt" FSFIND D ENTRY T BUFA FSLOAD
+  BUFA &"CATG64 disk" K 11 MEMEQ C P CHECK C
+
+"exec hello -> 0: "             &"hello" EXEC N CHECK C
+"exec fault -> -5, vector 14: "
+  &"fault" EXEC K -5 E  __APP_VEC F K 14 E P  __APP_CR2 F K 0x123456789000 E P CHECK C
+"exec readme.txt -> -2: "       &"readme.txt" EXEC K -2 E CHECK C
+"exec nope -> -1: "             &"nope" EXEC K -1 E CHECK C
+"exception handlers restored: " HANDLERS K 14 K 8 M A F N CHECK C
+"exec hello again (reloaded over old code): " &"hello" EXEC N CHECK C
+
+"data stack balanced: " DEPTH N CHECK C
+"failures: " FAILS F PUTN CR
+H
+
+# ---------------------------------------------------------------------
+:CHECK                    # (flag --)
+  CHECK_FAIL J
+  "PASS\n" R
+:CHECK_FAIL
+  "FAIL\n" FAILS F K 1 A FAILS T R
+
+:PATTERN                  # (buf n k --)  byte i = i*k + 3
+  PT_K T
+  K 0
+:PT_L                     # ( buf n i )
+  D U L PT_E J
+  D PT_K F M K 3 A        # ( buf n i v )
+  K 3 PICK K 2 PICK A STORE8
+  K 1 A PT_L B
+:PT_E
+  ! ! ! R
+
+:MEMEQ                    # (a b n -- flag)
+  MQ_N T MQ_B T MQ_A T
+:MQ_L
+  MQ_N F N MQ_YES *
+  MQ_A F FETCH8 MQ_B F FETCH8 E MQ_NO J
+  MQ_A F K 1 A MQ_A T  MQ_B F K 1 A MQ_B T  MQ_N F K 1 S MQ_N T
+  MQ_L B
+:MQ_YES
+  K 1 R
+:MQ_NO
+  K 0 R
+
+.align 8
+:FAILS .quad 0
+:LAST  .quad 0
+:ENTRY .quad 0
+:PT_K  .quad 0
+:MQ_A  .quad 0
+:MQ_B  .quad 0
+:MQ_N  .quad 0
+:BUFA  .zero 2048
+:BUFB  .zero 2048
+:PAT   .zero 1024
+:SAVE  .zero 1536

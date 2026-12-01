@@ -1,0 +1,69 @@
+# fstest.aa -- exercises the CATG64FS v2 writer; tests/fstest.py checks the disk afterwards
+"fs test\n"
+"mount: " DISKINIT PUTN CR
+  K 0
+:FILL1                                  # BUF = 10000 bytes of i*7
+  D K 10000 L FILL1E J D D K 7 M Z BUF A STORE8 K 1 A FILL1 B
+:FILL1E
+  !
+"create /t1: " &"/t1" K 1 __FS_RESOLVE C PUTN " rid " __FX_RID F PUTN CR
+  K 1 K 0 K 420 __FS_MKNOD C ID1 T
+"write 10000: " ID1 F K 0 BUF K 10000 __FS_WRITE C PUTN CR
+"read back: " ID1 F K 0 BUF2 K 10000 __FS_READ C PUTN " same " BUF BUF2 K 10000 MEMEQ C PUTN CR
+"write at 20000 (gap): " ID1 F K 20000 &"TAIL" K 4 __FS_WRITE C PUTN
+  "  size " ID1 F __FS_GETE C __FS_E K 48 A F PUTN CR
+"gap reads zeros: " ID1 F K 10000 BUF2 K 4096 __FS_READ C ! BUF2 ZEROS K 4096 MEMEQ C PUTN CR
+"truncate 5000: " ID1 F K 5000 __FS_TRUNC C PUTN "  size " ID1 F __FS_GETE C __FS_E K 48 A F PUTN CR
+"mkdir /d1: " &"/d1" K 1 __FS_RESOLVE C PUTN " " K 2 K 0 K 493 __FS_MKNOD C D ID2 T K 0 G PUTN CR
+  K 0
+:MANY                                   # 100 files: the folder grows past one cluster
+  D K 100 L MANYE J
+  D NAMEOF C K 1 __FS_RESOLVE C !
+  K 1 K 0 K 420 __FS_MKNOD C
+  K 0 NAMEBUF K 7 __FS_WRITE C !
+  K 1 A MANY B
+:MANYE
+  !
+"find /d1/f77: " &"/d1/f77" __FS_FIND C D ID3 T K 0 G PUTN CR
+"symlink /lnk -> d1/f77: " &"/lnk" K 1 __FS_RESOLVE C ! K 3 K 0 K 511 __FS_MKNOD C D ID4 T
+  K 0 &"d1/f77" K 6 __FS_WRITE C PUTN CR
+"follow /lnk: " &"/lnk" __FS_FIND C ID3 F E PUTN
+"  no follow: " &"/lnk" K 0 __FS_RESOLVE C ! __FX_RID F ID4 F E PUTN CR
+"path /d1/../d1/./f05 = " &"/d1/../d1/./f05" K 1 __FS_RESOLVE C PUTN " " __FX_PN PUTS CR
+"remove /d1/f03: " &"/d1/f03" __FS_FIND C __FS_REMOVE C "gone " &"/d1/f03" __FS_FIND C N PUTN CR
+"missing parent: " &"/nope/x" K 1 __FS_RESOLVE C PUTN CR
+"not a folder: " &"/t1/x" K 1 __FS_RESOLVE C PUTN CR
+"chdir /d1: " &"/d1" __FS_CHDIR C PUTN " cwd " __FS_CWD PUTS "  f09 " &"f09" __FS_FIND C K 0 G PUTN CR
+"empty /d1: " ID2 F __FS_EMPTY C PUTN CR
+"sync: " __FS_SYNC C PUTN CR
+"depth: " DEPTH PUTN CR
+H
+
+:NAMEOF                       # (i -- addr)  "/d1/fNN" in NAMEBUF
+  &"/d1/f00" NAMEBUF __FX_SCPY C
+  D K 10 V K 48 A NAMEBUF K 5 A STORE8
+  K 10 % K 48 A NAMEBUF K 6 A STORE8
+  NAMEBUF R
+:MEMEQ                        # (a b n -- flag)
+  MQ_N T MQ_B T MQ_A T
+:MQ_L
+  MQ_N F N MQ_YES *
+  MQ_A F FETCH8 MQ_B F FETCH8 E MQ_NO J
+  MQ_A F K 1 A MQ_A T  MQ_B F K 1 A MQ_B T  MQ_N F K 1 S MQ_N T
+  MQ_L B
+:MQ_YES
+  K 1 R
+:MQ_NO
+  K 0 R
+.align 8
+:ID1 .quad 0
+:ID2 .quad 0
+:ID3 .quad 0
+:ID4 .quad 0
+:MQ_A .quad 0
+:MQ_B .quad 0
+:MQ_N .quad 0
+:NAMEBUF .zero 16
+:ZEROS .zero 4096
+:BUF .zero 10000
+:BUF2 .zero 10000

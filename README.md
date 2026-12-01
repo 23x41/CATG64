@@ -1,0 +1,419 @@
+# CATG64
+
+**64 codons → 64 opcodes → real x86-64 machine code → boots in VirtualBox.**
+
+CATG64 is the successor of HolyGATC/GATC64. The language keeps the same feel:
+a stack machine with one-letter opcodes, `:LABELS`, `K` literals and `"strings"`.
+Programs no longer run inside a Python VM. `CATG64.py` translates every opcode
+into a fixed x86-64 instruction template and writes a bootable disk image. The
+image has a boot sector, a switch from real mode straight into 64-bit long mode,
+an IDT with interrupt stubs, and then your program. The 64 opcodes were
+redesigned so an operating system can be written in them: byte/word/dword
+memory access, port I/O, interrupts, control registers, MSRs, GDT/IDT/TSS
+loading and context switching.
+
+```
+ hello.aa ──assemble──► items ──codegen──► x86-64 code ──► os.img ──► VirtualBox
+              │                                ▲
+              └──► genome (.fa) ───────────────┘   (ATG … codons … TAA)
+```
+
+## Quick start
+
+```sh
+python3 CATG64.py build examples/kernel.aa -o os.img   # bootable 1.44 MB floppy image
+python3 CATG64.py vbox os.img                          # create/refresh VM "CATG64" and start it
+python3 CATG64.py run examples/kernel.aa --timer 5000  # or emulate it in the terminal
+```
+
+With a hard disk full of programs:
+
+```sh
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/orbit.aa -o apps.img
+python3 CATG64.py vbox os.img --disk apps.img
+```
+
+At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
+`guess`, `orbit`, `fault`. See [Disk and programs](#disk-and-programs).
+
+`vbox` creates a VM named `CATG64` the first time: type Other/Unknown (64-bit),
+64 MB of RAM, the image attached as a floppy, boot from floppy. Later runs power
+it off if it's running, attach the new image and start it again. Options:
+`--headless`, `--serial FILE` (COM1 output to a file), `--name`, `--memory`,
+`--no-start`, `--disk X.img` (attach a hard disk, see below).
+
+To set up a VM by hand: type **Other/Unknown (64-bit)**, add a floppy controller,
+attach the `.img` file, and boot from floppy. A 32-bit VM type stops at boot
+with "this CPU/VM has no 64-bit long mode".
+
+## Commands
+
+| command | what it does |
+|---|---|
+| `build SRC -o X.img` | bootable image (SRC = `.aa` source or a `.fa` genome) |
+| `vbox X.img` | run the image in VirtualBox |
+| `run SRC` | run in the built-in emulator (`--timer N` delivers IRQ0 every N steps, `--screen` dumps the VGA text screen, `--trace`, `--disk X.img` attaches an emulated ATA disk) |
+| `disk FILES -o X.img` | hard-disk image with a CATG64FS file system: `.aa` files become programs, anything else is stored as text |
+| `compile SRC -o X.fa` | write the program as a DNA genome (`--bin` = flat machine code, `--app` = as a disk program) |
+| `disasm SRC` | listing: address, codon, opcode, operand (`--app` = as a disk program) |
+| `translate X.fa` | read DNA codon by codon |
+| `opcodes` | the opcode/codon table |
+| `selftest` | check the opcode table, the genome round trip, and (with nasm) that every embedded machine-code blob matches its assembly source |
+
+Any DNA that is not a CATG64 genome (a real FASTA file, for example) runs in
+**gene mode**. Reading starts after the first ATG, each codon is an opcode, and
+LIT/INT take the next codon as their value. Anything that could jump wild, hang
+or touch hardware is replaced by a harmless equivalent with the same stack
+effect, and memory accesses are folded into a 4 KB sandbox. Real FASTA runs
+anyway, even on bare metal. `--gene` forces this mode.
+
+## The 64 opcodes
+
+Start codon **ATG = START** (a no-op). Stop codons: **TAA = HALT** (stop the machine),
+**TAG = RET** (end a function), **TGA = WAIT** (`hlt`: sleep until an interrupt).
+
+Stack notation is `( before -- after )`, with the top of the stack on the right.
+Cells are 64-bit and true is 1. Branch and call targets come from the stack:
+`LABEL J` means "push LABEL's address, then jump if zero".
+
+| Codon | Sym | Name | x86 bytes | Stack effect |
+|---|---|---|---|---|
+| | | **Stack** | | |
+| AAA | `K` | LIT | 17 | (-- n) — takes an immediate |
+| AGT | `D` | DUP | 10 | (a -- a a) |
+| CCA | `!` | DROP | 4 | (a --) |
+| CTG | `Z` | SWAP | 14 | (a b -- b a) |
+| CTC | `U` | OVER | 11 | (a b -- a b a) |
+| CGA | `@` | ROT | 22 | (a b c -- b c a) |
+| AGG | `'` | PICK | 11 | (n -- x)  0 PICK = DUP |
+| GTA | `{` | TOR | 8 | (a --) (R: -- a) |
+| GTG | `}` | RFROM | 8 | (-- a) (R: a --) |
+| | | **Arithmetic** | | |
+| AAG | `A` | ADD | 10 | (a b -- a+b) |
+| TCT | `S` | SUB | 10 | (a b -- a-b) |
+| ATA | `M` | MUL | 14 | (a b -- a*b) |
+| AGC | `V` | DIV | 38 | (a b -- a/b) signed, b=0 -> 0 |
+| CCT | `%` | MOD | 31 | (a b -- a%b) signed, b=0 -> 0 |
+| TAT |  | UDIVMOD | 28 | (u1 u2 -- rem quot) unsigned |
+| CCC | `~` | NEG | 3 | (a -- -a) |
+| | | **Bits** | | |
+| TGG | `P` | AND | 10 | (a b -- a&b) |
+| TGC | `O` | OR | 10 | (a b -- a\|b) |
+| CTA | `X` | XOR | 10 | (a b -- a^b) |
+| GCT | `\` | INV | 3 | (a -- ~a) |
+| CAT | `<` | SHL | 10 | (a n -- a<<n) |
+| CAC | `>` | SHR | 10 | (a n -- a>>n) logical |
+| ATC |  | SAR | 10 | (a n -- a>>n) arithmetic |
+| | | **Compare (true = 1)** | | |
+| AAC | `E` | EQ | 18 | (a b -- a==b) |
+| TTC | `L` | LT | 18 | (a b -- a<b) signed |
+| TTG | `G` | GT | 18 | (a b -- a>b) signed |
+| ATT |  | ULT | 18 | (a b -- a<b) unsigned |
+| AAT | `N` | NOT | 12 | (a -- a==0) |
+| | | **Control** | | |
+| TTA | `B` | JMP | 9 | (addr --) |
+| TCA | `J` | JZ | 18 | (flag addr --) jump if flag==0 |
+| CGC | `*` | JNZ | 18 | (flag addr --) jump if flag!=0 |
+| TGT | `C` | CALL | 9 | (addr --) |
+| TAG | `R` | RET | 1 | (--) stop codon |
+| TAA | `H` | HALT | 4 | (--) stop codon: cli; hlt forever |
+| | | **Memory** | | |
+| TTT | `F` | FETCH | 9 | (addr -- q) 64-bit |
+| CTT | `T` | STORE | 14 | (q addr --) 64-bit |
+| GAT |  | FETCH8 | 9 | (addr -- b) |
+| GAC |  | STORE8 | 13 | (b addr --) |
+| GAA |  | FETCH16 | 9 | (addr -- w) |
+| GAG |  | STORE16 | 14 | (w addr --) |
+| GCC |  | FETCH32 | 8 | (addr -- d) |
+| GCA |  | STORE32 | 13 | (d addr --) |
+| GCG |  | MOVE | 48 | (src dst n --) memmove |
+| GTT |  | FILL | 18 | (dst n byte --) |
+| | | **Port I/O** | | |
+| GGT |  | INB | 9 | (port -- b) |
+| GGC |  | OUTB | 12 | (b port --) |
+| GGA |  | INW | 10 | (port -- w) |
+| GGG |  | OUTW | 13 | (w port --) |
+| GTC |  | INL | 9 | (port -- d) |
+| AGA |  | OUTL | 12 | (d port --) |
+| | | **CPU / system** | | |
+| ATG | `_` | START | 1 | (--) start codon, no-op |
+| TGA |  | WAIT | 1 | (--) stop codon: hlt until interrupt |
+| ACT |  | CLI | 1 | (--) interrupts off |
+| ACC |  | STI | 1 | (--) interrupts on |
+| ACA |  | INT | 2 | (--) software interrupt n — takes an immediate |
+| ACG |  | LIDT | 10 | (addr --) load IDTR from 10 bytes |
+| CGG |  | LGDT | 10 | (addr --) load GDTR from 10 bytes |
+| CGT |  | LTR | 10 | (selector --) load task register |
+| CAA |  | GETREG | 97 | (sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS |
+| CAG |  | SETREG | 97 | (val sel --) |
+| CCG |  | RDMSR | 15 | (msr -- q) |
+| TCG |  | WRMSR | 20 | (q msr --) |
+| TCC |  | CPUID | 40 | (leaf sub -- eax ebx ecx edx) |
+| TAC |  | CTXSW | 25 | (save load --) swap RSP/RBX contexts |
+
+Each template obeys two rules that make it safe to interrupt at any
+instruction: nothing is written below RBX before RBX moves down, and nothing is
+read from a slot after RBX has moved past it. `DIV` and `MOD` never fault: they
+give 0 for a zero divisor, and `MIN / -1` wraps. Division truncates toward
+zero, and the remainder takes the sign of the dividend, as x86 `idiv` does.
+
+### Syntax
+
+```
+# comment                     :LABEL            K 42      K LABEL     K 'A'   K -5   K 0xFF
+"text"      print text (via std PUTS)            &"text"   push the address of a 0-terminated copy
+NAME        a bare name pushes the label's address or the constant's value   (FOO C = call FOO)
+.const NAME 123      .include "file.aa"      .macro NAME … .endm     (body on its own lines)
+.byte 1 2 "abc"      .word  .dword  .quad 1 LABEL      .string "x" (0-terminated)    .ascii "x"
+.zero N              .align N
+```
+
+Names are case-insensitive. Single characters are opcode symbols, so labels
+and constants need 2 or more characters. A directive takes the rest of its line.
+Predefined constants: `PROGRAM_BASE IDT_BASE HANDLERS DSTACK_BASE DSTACK_TOP
+RSTACK_BASE RSTACK_TOP FREE_MEM BOOT_DRIVE E820_COUNT E820_MAP VGA_TEXT COM1
+API_TABLE APP_BASE APP_LIMIT APP_DSTACK_BASE APP_DSTACK_TOP APP_RSTACK_TOP
+REG_CR0 REG_CR2 REG_CR3 REG_CR4 REG_CR8 REG_RSP REG_DSP REG_RFLAGS FRAME_RAX
+FRAME_RBX … FRAME_VEC FRAME_ERR FRAME_RIP FRAME_CS FRAME_RFLAGS FRAME_RSP
+FRAME_SS TRUE FALSE`.
+
+### Macros and the standard library
+
+The old GATC64 conveniences still work. They are now built from the 64 opcodes,
+or they call `lib/std.aa`, which is linked in automatically when a program uses it:
+
+| symbol / name | expands to |
+|---|---|
+| `W` PUTC, `Y` PUTN, `?` GETC, `I` IN, `CR` | console (VGA screen + COM1, keyboard + COM1) |
+| `+` INC, `-` DEC, `=` NE, `/` GE, `^` LE, `&` NIP, `` ` `` TUCK, `[` DDUP, `]` DDROP, `(` ZERO, `)` ONE | inline opcodes |
+| `\|` MAX, `;` MIN, `.` ABS, `,` DEPTH, `$` RAND, SIGN | std library calls |
+| `Q` QUIT | `DROP HALT` |
+| UGT UGE ULE BOOL RDROP RFETCH NROLL UNDER TSWP PSTO MADD | inline opcodes |
+| PUTS PUTU PUTHEX READLINE READNUM ATOI STREQ STRLEN CLS SETCOLOR POLLC SCAN | std library |
+| SETVEC IRQON IRQOFF EOI PITHZ | interrupt helpers |
+| DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
+
+Files in `lib/` are linked in automatically when a program uses one of their
+`__NAMES`, and only then.
+
+`std.aa` keeps a VGA text console with scrolling, a hardware cursor and
+colours, and mirrors everything to COM1 when a UART exists. Input reads the
+PS/2 keyboard (scancode set 1, with shift) and COM1. Setting `__KBHOOK` to the
+address of a `( -- c | -1 )` routine replaces keyboard polling, as the kernel's
+IRQ driver does. Setting `__IDLE` to 1 lets GETC `hlt` while waiting; only do
+that when a timer interrupt is running.
+
+## Machine model
+
+| address | contents |
+|---|---|
+| `0x000500` | boot drive (byte), `0x504` E820 entry count, `0x600` E820 map (24-byte entries) |
+| `0x000C00` | `API_TABLE`: kernel routine addresses for disk programs |
+| `0x001000` | page tables: identity map of the first 4 GB, 2 MB pages |
+| `0x007C00` | boot sector, then the runtime at `0x7E00` |
+| `0x00A000` | **your program** (code + data), up to about 600 KB |
+| `0x0B8000` | VGA text screen |
+| `0x100000` | IDT (256 gates) |
+| `0x101000` | `HANDLERS`: 256 handler addresses, 0 = default |
+| `0x110000`–`0x180000` | data stack (RBX), grows down from `DSTACK_TOP` |
+| `0x180000`–`0x200000` | return stack (RSP), grows down from `RSTACK_TOP` |
+| `0x200000`+ | `FREE_MEM`: yours (the kernel's `cat` borrows `0x200000`–`0x300000`) |
+| `0x300000`–`0x380000` | data stack of a disk program |
+| `0x380000`–`0x400000` | return stack of a disk program |
+| `0x400000`–`0x1000000` | `APP_BASE`: a disk program and its data |
+
+GDT selectors: `0x08` kernel code (64-bit), `0x10` kernel data, `0x18` user
+data, `0x20` user code. The PICs are remapped to vectors 32–47 with every IRQ
+masked, and interrupts start disabled. Your program is **called** by the
+runtime. Returning from it, or `HALT`, stops the machine.
+
+### Interrupts
+
+Install a handler with `HANDLER VECTOR SETVEC` (this stores into `HANDLERS`).
+Handlers are ordinary functions with the stack effect `( frame vector -- )`
+that end with `R`. The stub saves every register in the frame and restores
+them all afterwards, RBX included. This means a handler can:
+
+* read the frame: `FRAME_ERR`, `FRAME_RIP`, … (for example, `D FRAME_RIP A F`)
+* **edit** the frame: change `FRAME_RIP` to resume somewhere else (see the
+  page-fault test in `tests/hwtest.aa`)
+* switch tasks with `CTXSW`: the RET then returns into the *other* task's
+  interrupt frame
+
+IRQ *n* arrives on vector 32+*n* and its handler must send `K n EOI`. A vector
+with no handler gets the default: exceptions print `CATG64 EXCEPTION vv ERR …
+RIP … CR2 … DSP …` on the screen and COM1 and then halt; unhandled IRQs are
+acknowledged and ignored. Don't use `INT n` on the vectors where the CPU pushes
+an error code (8, 10–14, 17, 21, 29, 30).
+
+### Tasks
+
+`CTXSW ( save load -- )` stores RSP and RBX into the 16 bytes at `save` and
+loads them from `load`. Always use it in a function whose next opcode is `R`:
+
+```
+:TO_TASK  CTX_K CTX_T CTXSW R
+```
+
+To create a task, point its context at a fresh return stack whose top cell
+holds the entry address, plus a fresh data stack. The first switch "returns"
+into the entry. A task first reached from inside an interrupt handler starts
+with interrupts off, so its first opcode should be `STI`.
+`examples/kernel.aa` (`tasks`) shows cooperative switching, and
+`tests/hwtest.aa` shows preemptive switching from the timer interrupt.
+
+## Genome format
+
+`compile` writes the program as DNA where **every opcode is its own codon**,
+so a genome reads as the program it is (`translate`):
+
+```
+ATG  + 6 codons: body length  + body codons + TAA
+op               → its codon; LIT/INT follow with a varint
+varint           → 5 bits per codon, low bits first, 0x20 = more follows
+immediate        → zigzag(value)<<1, or (target item<<1)|1 for a label (relocatable)
+ATG + varint k   → 0 START, 1 data (length + 3 bytes per 4 codons), 2 zero-fill, 3 align, 4 address
+```
+
+An image built from a genome is byte-identical to one built from the source.
+
+## Disk and programs
+
+`lib/disk.aa` is a polled ATA (IDE) PIO driver, LBA28, written in CATG64. It
+needs no BIOS and no IRQ: it switches the drive's interrupt off and waits on
+the status register, with timeouts. `__DISK_INIT` probes all four legacy
+positions (primary/secondary channel, master/slave) with IDENTIFY. If no disk
+has a file system, it uses the first disk it found, so raw sector access still
+works.
+
+| routine | stack | |
+|---|---|---|
+| `DISKINIT` | `( -- ok )` | probe; happens by itself on first use |
+| `ATAREAD` | `( lba n buf -- ok )` | read n 512-byte sectors |
+| `ATAWRITE` | `( lba n buf -- ok )` | write n sectors, then flush the drive cache |
+| `FSFIND` | `( name -- entry \| 0 )` | look a file up in the directory |
+| `FSLOAD` | `( entry buf -- ok )` | read a file (whole sectors, so up to 511 bytes past its end) |
+| `EXEC` | `( name -- status )` | load a program and run it: 0 ok, -1 no file, -2 not a program, -3 disk error, -4 too big, -5 crashed |
+
+**CATG64FS**, made by `CATG64.py disk`: sectors 0–7 hold the directory, a
+64-byte header (`"CATG64FS"`, version, file count, disk size) and up to 63
+entries of 64 bytes (name of up to 23 characters, type 1 program / 2 text,
+first sector, size, load address). File data follows from sector 8, with each
+file starting on a sector boundary. Images are at least 2 MB (`--disk-size N`
+for more).
+
+**Disk programs** are ordinary `.aa` files. `disk` builds them in program mode:
+
+* they're linked at `APP_BASE` (`0x400000`) and can be up to about 12 MB
+* they don't carry their own copy of the library. Each kernel routine they use
+  (`PUTS`, `GETC`, `"text"`, `DEPTH`, `SETVEC`, `ATAREAD`, …) is called through
+  the table the kernel writes at `API_TABLE` (`K API_TABLE+8i F C`; the order
+  is `API_NAMES` in `CATG64.py`, append-only). So keyboard input, the screen
+  and the cursor are shared with the kernel.
+* `ARGV` is the rest of the command line (`primes 100` gives `"100"`)
+* `R` at the top level, `H`, or running off the end returns to the shell
+
+`EXEC` starts the program on its own data and return stacks with `CTXSW`. While
+it runs, exceptions 0–31 end the program instead of the machine. The kernel
+reports `program stopped by exception 14 at … address …`, with the vector, RIP
+and CR2 in `__APP_VEC`, `__APP_RIP` and `__APP_CR2`. Afterwards the kernel
+puts back its interrupt handlers, the PIC masks, `__KBHOOK`, `__IDLE`, the text
+colour and the interrupt flag, and the shell reprograms the timer.
+A program that wrecks its own data stack pointer (RBX) or writes over kernel
+memory can still take the machine down, because everything runs in ring 0.
+
+In the shell: `disk` (drive, model, size, files), `ls`, `cat NAME`,
+`sector N` (hex dump), `run NAME ARGS`, or just `NAME ARGS`.
+
+`vbox --disk apps.img` converts the raw image to `apps.img.vdi` and attaches it
+as IDE primary master. The `.vdi` is rebuilt on every `vbox --disk`, so
+anything the OS wrote to it is replaced by the current `apps.img`. A `.vdi`,
+`.vmdk` or `.vhd` given to `--disk` is attached as it is. `run --disk` gives
+the emulator the same disk. Writes there stay in memory and the image file is
+not changed.
+
+## Examples
+
+* `examples/hello.aa`: printing, arithmetic, hex, CPUID vendor
+* `examples/kernel.aa`: the bare-bones OS. 100 Hz timer, IRQ keyboard
+  driver with a ring buffer, `hlt` idle, shell (`help clear echo uptime mem cpu
+  regs tasks codon codons color disk ls run cat sector reboot halt crash`)
+* `examples/apps/`: disk programs (`hello`, `primes`, `guess`, `fault`) and a
+  text file. Plain programs such as `examples/orbit.aa` also work as disk programs.
+* `examples/orbit.aa`: a GATC64 program ported (see below)
+* `tests/hwtest.aa`: checks every privileged feature on a real VM
+* `tests/disktest.aa`: checks the disk driver (reads, writes, errors) and the loader
+
+## Porting GATC64 programs
+
+Most code carries over: the letters, labels, strings, `K LABEL B/J/*`, and
+`W Y I ? ,`. Old programs that never touch memory run as they are (`newops.aa`,
+`selfmul.aa`). The one real change is **memory**. GATC64 had 4096 numbered
+cells, while CATG64 has real byte-addressed RAM. Replace cell numbers with
+variables: `K 0 K 5 T` becomes `K 0 COUNT T` with `:COUNT .quad 0` (see
+`examples/orbit.aa`). Other differences: `/` and `%` truncate toward zero like
+the CPU, true is 1, and GETC no longer has a terminal echoing for it (READLINE
+echoes).
+
+## Testing
+
+```sh
+python3 CATG64.py selftest       # tables, genome round trip, blobs == nasm output
+python3 tests/fuzz.py 2000 1     # random programs: emulator vs native x86-64 (needs gcc + nasm)
+python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.img --serial hw.log --headless
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
+python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
+python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless
+```
+
+`tests/fuzz.py` runs the generated machine code natively in a Linux process
+(`tests/harness.c`) and requires the final stacks and memory to match the
+emulator's exactly. `hwtest` covers what user space can't reach: CR/MSR/RFLAGS,
+INT and IDT frames, LIDT, page-fault recovery, PCI and VGA port I/O, LGDT with
+LTR and a TSS, timer IRQ with WAIT, and preemptive multitasking.
+
+## Changing the machine code
+
+The templates live as assembly text in `TEMPLATE_ASM` in `CATG64.py`, and the
+boot sector + runtime live in `runtime.asm`. Users don't need nasm, because the
+assembled bytes are embedded. After editing either one:
+
+```sh
+python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
+```
+
+## Limits / next steps
+
+* single CPU, everything runs in ring 0 (the GDT has user segments, and LTR,
+  frame editing and the U bit in your own page tables are the path to ring 3)
+* the kernel itself is still loaded from the floppy by the BIOS, at most about
+  600 KB. Programs on the hard disk can be up to about 12 MB.
+* the file system is read-only from the shell: `ATAWRITE` works, but nothing
+  yet creates or grows files on the disk. Only ATA/IDE disks are supported, not
+  AHCI/SATA, NVMe or CD-ROMs.
+* one program at a time, and a program can't EXEC another one
+* the emulator models the CPU, COM1, the PIC masks, a timer (`--timer`), a PCI
+  host bridge, the VGA CRTC registers and one ATA disk. It has no keyboard IRQ:
+  its console input arrives over COM1 from your terminal. Code loaded at run
+  time (disk programs) is decoded from the template bytes.
+
+## Version 1.2 (work in progress): GATC programs, terminal, writable disk
+
+```sh
+python3 CATG64.py port ../GATC/*.aa -o gatc        # GATC -> CATG64 (already done, in gatc/)
+python3 CATG64.py build examples/kernel.aa -o os.img   # kernel + 6 built-in programs
+python3 CATG64.py disk examples/apps ../ebola.fa ../human.fa -o apps.img
+python3 CATG64.py vbox os.img --disk apps.img      # 1024x768 graphics console
+```
+
+At `catg>`: `programs`, `shell` (SAK file shell), `dnakit`, `life`, `paint`
+(keyboard + PS/2 mouse), `hexeditor FILE`, `ls`, `cd`, `pwd`, `cat`.
+Use VM type with `--mouse ps2` for the mouse (set it in the VM settings).
+
+* lib/term.aa: framebuffer terminal (256 colours, UTF-8, xterm escapes), keyboard, mouse
+* lib/fs.aa: CATG64FS v2, writable, folders, symlinks (no hard links)
+* lib/gatc*.aa: GATC console, --tty, --fs and --file bridges
+* netkit is built in but networking is not done: it says the network is off.
+  The unfinished driver is parked in parked/net.aa.unfinished.
+
+Tests: `python3 tests/fstest.py`, `python3 tests/gatcdiff.py ../GATC/GATCnux.py PROG.aa INPUT [--fs DIR]`.

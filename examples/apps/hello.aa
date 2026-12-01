@@ -1,0 +1,14 @@
+# hello.aa -- the smallest disk program
+#
+#   python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
+#   then at the catg> prompt:   hello            or   run hello one two three
+#
+# A disk program is ordinary CATG64 code.  PUTS, PUTN, "text" ... call the
+# kernel's routines (through API_TABLE), ARGV is the rest of the command
+# line, and R at the top level (or H) goes back to the shell.
+"Hello from a program loaded off the disk!\n"
+"I was linked at " APP_BASE PUTHEX " and I am running at " HERE PUTHEX CR
+"arguments: [" ARGV PUTS "]\n"
+"my stack depth: " DEPTH PUTN CR
+R
+:HERE

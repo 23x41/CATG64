@@ -1,0 +1,17 @@
+# guess.aa -- guess the number (1..100)
+  K 100 RAND K 1 A SECRET T
+  K 0 TRIES T
+  "I am thinking of a number from 1 to 100.\n"
+:ASK
+  "your guess: " READNUM           # ( g )
+  TRIES F K 1 A TRIES T
+  D SECRET F E WIN *
+  SECRET F L LOW *
+  "too high\n" ASK B
+:LOW
+  "too low\n" ASK B
+:WIN
+  ! "yes! " SECRET F PUTN " in " TRIES F PUTN " tries\n" R
+.align 8
+:SECRET .quad 0
+:TRIES  .quad 0

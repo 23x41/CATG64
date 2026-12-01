@@ -1,0 +1,30 @@
+# primes.aa -- primes up to N, with a sieve in free memory
+#   catg> primes 200
+.const SIEVE 0x800000             # 8 MB: program memory nobody else uses
+  ARGV ATOI                       # ( n )
+  D K 2 L BAD *
+  D K 1000000 G BAD *
+  D LIMIT T
+  SIEVE LIMIT F K 1 A K 1 FILL    # every number is a candidate
+  K 0 COUNT T
+  K 2
+:OUTER                            # ( i )
+  D LIMIT F G DONE *
+  D SIEVE A FETCH8 NEXT J         # crossed out already
+  D PUTN K 32 PUTC  COUNT F K 1 A COUNT T
+  D D M                           # ( i i*i ) cross out i*i, i*i+i, ...
+:INNER
+  D LIMIT F G INNER_END *
+  K 0 U SIEVE A STORE8
+  U A INNER B
+:INNER_END
+  !
+:NEXT
+  K 1 A OUTER B
+:DONE
+  ! CR COUNT F PUTN " primes up to " LIMIT F PUTN CR R
+:BAD
+  ! "usage: primes N   (2 .. 1000000)" CR R
+.align 8
+:LIMIT .quad 0
+:COUNT .quad 0

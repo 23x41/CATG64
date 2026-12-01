@@ -1,0 +1,4 @@
+# fault.aa -- an exception inside a program ends the program, not the OS
+"about to read unmapped memory at 0x123456789000 ...\n"
+K 0x123456789000 F
+"not reached\n" R

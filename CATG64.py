@@ -19,7 +19,7 @@ import argparse, base64, hashlib, io, os, re, shutil, struct, subprocess, sys, t
 from dataclasses import dataclass, field
 from typing import Optional
 
-VERSION = "1.1.0"
+VERSION = "1.3.0"
 BANNER = r"""
    ____    _  _____ ____   __   _  _
   / ___|  / \|_   _/ ___| / /_ | || |
@@ -812,7 +812,8 @@ def resolve(prog: Program):
         else: missing.setdefault(it.ref, it.where)
     return missing
 
-LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa"]   # auto-included, in this order
+LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa",
+             "asm.aa", "asmtab.aa", "mon.aa", "net.aa", "gatcnet.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):
@@ -1091,7 +1092,8 @@ def dna_to_items(text):
 # as the value.  Anything that could hang, jump wild, or touch hardware is
 # swapped for a harmless equivalent with the same stack effect, and memory
 # addresses are folded into a 4 KB sandbox.
-GENE_SANDBOX = 0x400000
+GENE_SANDBOX = 0xDFF000           # 4 KB below APP_LIMIT: clear of the gene's own code at APP_BASE
+GENE_MAX_DEPTH = 50000            # deeper pushes drop the top first (the stacks are 57344+ cells)
 GENE_SAFE = {
     "JMP": ["DROP"], "CALL": ["DROP"], "JZ": ["DROP", "DROP"], "JNZ": ["DROP", "DROP"],
     "RET": ["START"], "HALT": ["START"], "WAIT": ["START"], "CLI": ["START"], "STI": ["START"],
@@ -1104,31 +1106,57 @@ GENE_SAFE = {
     "TOR": ["DROP"], "RFROM": [("LIT", 0)],
 }
 GENE_MEM = {"FETCH", "STORE", "FETCH8", "STORE8", "FETCH16", "STORE16", "FETCH32", "STORE32"}
+# (items needed, net change) of the opcodes a gene can run
+GENE_EFFECT = {"LIT": (0, 1), "DUP": (1, 1), "DROP": (1, -1), "SWAP": (2, 0), "OVER": (2, 1), "ROT": (3, 0),
+               "PICK": (1, 0), "UDIVMOD": (2, 0), "NEG": (1, 0), "INV": (1, 0), "NOT": (1, 0), "START": (0, 0),
+               **{n: (2, -1) for n in ("ADD", "SUB", "MUL", "DIV", "MOD", "AND", "OR", "XOR", "SHL", "SHR",
+                                       "SAR", "EQ", "LT", "GT", "ULT")},
+               **{n: (1, 0) for n in ("FETCH", "FETCH8", "FETCH16", "FETCH32")},
+               **{n: (2, -2) for n in ("STORE", "STORE8", "STORE16", "STORE32")}}
+
+def _gene_unit(ops):
+    """(needed, net change) of a short run of gene opcodes"""
+    d = need = 0
+    for name, _ in ops:
+        n, delta = GENE_EFFECT[name]
+        if d < n: need += n - d; d = n
+        d += delta
+    return need, d - need
 
 def gene_items(text):
+    """Any DNA -> items.  Reading starts after the first ATG.  The stack
+    depth is known at every codon (genes have no jumps), so a codon that
+    would pop an empty stack gets zeros pushed first, and past
+    GENE_MAX_DEPTH the top is dropped before a push.  The kernel's gene
+    runner (lib/asm.aa) does exactly the same."""
     bases = strip_to_bases(text)
     if not bases: raise CATGError("no DNA bases found")
     start = bases.find("ATG")
     if start < 0: warn("no start codon; reading from the first base"); start = 0
     else: start += 3
-    items, i, codons = [], start, 0
+    items, i, codons, d = [], start, 0, 0
     while i + 3 <= len(bases):
         c = bases[i:i+3]; i += 3; codons += 1
         name = CODON_TO_OP[c]
         if HAS_IMM[name]:
             v = codon_value(bases[i:i+3]) if i + 3 <= len(bases) else 0
             i += 3
-            if name == "INT": items.append(op("START"))
-            else: items.append(op("LIT", imm=v))
-            continue
-        if name in GENE_SAFE:
-            for x in GENE_SAFE[name]:
-                items.append(op("LIT", imm=x[1]) if isinstance(x, tuple) else op(x))
-            continue
-        if name in GENE_MEM:
-            items += [op("LIT", imm=0xFF8), op("AND"), op("LIT", imm=GENE_SANDBOX), op("ADD")]
-        if name == "PICK": items += [op("LIT", imm=63), op("AND")]
-        items.append(op(name))
+            unit = [("START", None)] if name == "INT" else [("LIT", v)]
+        elif name in GENE_SAFE:
+            unit = [(x[0], x[1]) if isinstance(x, tuple) else (x, None) for x in GENE_SAFE[name]]
+        elif name in GENE_MEM:
+            unit = [("LIT", 0xFF8), ("AND", None), ("LIT", GENE_SANDBOX), ("ADD", None), (name, None)]
+        elif name == "PICK":                         # index masked to the items below it
+            if d == 0: items.append(op("LIT", imm=0)); d = 1
+            avail = min(d - 1, 64)
+            unit = [("DROP", None), ("LIT", 0)] if avail == 0 else \
+                   [("LIT", (1 << (avail.bit_length() - 1)) - 1), ("AND", None), ("PICK", None)]
+        else: unit = [(name, None)]
+        need, delta = _gene_unit(unit)
+        if d < need: items += [op("LIT", imm=0)] * (need - d); d = need
+        if delta > 0 and d + delta > GENE_MAX_DEPTH: items.append(op("DROP")); d -= 1
+        for nm, v in unit: items.append(op(nm, imm=v) if nm == "LIT" else op(nm))
+        d += delta
     return items, codons
 
 def gene_program(text):
@@ -1288,9 +1316,10 @@ def disk_file(path):
         return os.path.splitext(base)[0], 1, code
     return base, 0, open(path, "rb").read()
 
-def make_disk(paths, size_mb=0):
+def make_disk(paths, size_mb=0, keep_src=False):
     """files and folders -> (image bytes, [(path, kind, size)]).  Folders are copied
-    with everything in them; .aa files become programs (named without .aa)."""
+    with everything in them; .aa files become programs (named without .aa), and
+    with keep_src the source goes on the disk too (the OS can run and build it)."""
     if not paths: raise CATGError("disk: name the files and folders to put on it")
     items = []
     def collect(path, dest):
@@ -1300,6 +1329,8 @@ def make_disk(paths, size_mb=0):
         elif os.path.isfile(path):
             name, kind, data = disk_file(path)
             items.append((os.path.dirname(dest).rstrip("/") + "/" + name, kind, data, os.stat(path)))
+            if keep_src and kind:
+                items.append((dest, 0, open(path, "rb").read(), os.stat(path)))
         else: raise CATGError(f"disk: no such file or folder {path}")
     for p in paths: collect(p.rstrip("/") or p, "/" + os.path.basename(p.rstrip("/")))
     need = sum(len(d) + FS_CLUSTER for _, _, d, _ in items if d is not None) + FS_CLUSTER * (len(items) + 16)
@@ -1481,6 +1512,10 @@ class Emulator:
         if not 0 <= a < EMU_MEM - 32: return False
         if self.decode_rows is None: self.decode_rows = _decode_table()
         m = self.mem
+        if m[a] == 0xCC:                                  # INT3 (the debugger's breakpoints)
+            self.ops[a] = ("BRK", None, a + 1, None)
+            self.dyn.setdefault(a >> 12, set()).add(a)
+            return True
         for name, t, lo, hi in self.decode_rows:
             n = len(t)
             if lo is None:
@@ -1624,6 +1659,8 @@ class Emulator:
             if self.trace: print(f"  {self.pc:08X} {name:<8} {'' if imm is None else imm:<12} rbx={self.rbx:X}", file=sys.stderr)
             self.pc = nxt
             getattr(self, "op_" + name)(imm)
+
+    def op_BRK(self, _): self.interrupt(3, self.pc)
 
     # --- the 64 opcodes ---
     def op_LIT(self, imm): self.push(imm)
@@ -1885,6 +1922,9 @@ def cmd_selftest():
             check(why == "halted" and got.endswith("1from disk xy42-5140"),
                   f"load + run a program from an emulated ATA disk ({why}: {got[-30:]!r})")
     except CATGError as e: check(False, f"disk program: {e}")
+    print("in-OS toolchain")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "tools", "mkasmtab.py"), "--check"])
+    check(r.returncode == 0, "lib/asmtab.aa matches this CATG64.py (else: python3 tools/mkasmtab.py)")
     nasm = shutil.which("nasm")
     if not nasm:
         print("nasm not found: skipping byte-for-byte template check")
@@ -1932,6 +1972,10 @@ def vbox(args):
                 if 'VMState="poweroff"' in st or 'VMState="aborted"' in st: break
                 time.sleep(0.2)
             time.sleep(1.0)
+    # network card (lib/net.aa drives an Intel 82540EM on NAT), PS/2 mouse, video memory
+    vb("modifyvm", name, *(["--nic1", "none"] if args.no_net else
+                            ["--nic1", "nat", "--nictype1", "82540EM", "--cableconnected1", "on"]),
+       "--mouse", "ps2", "--vram", "16", check=False)
     if args.serial:
         vb("modifyvm", name, "--uart1", "0x3F8", "4", "--uart-mode1", "file", os.path.abspath(args.serial))
     vb("storageattach", name, "--storagectl", "Floppy", "--port", "0", "--device", "0",
@@ -2008,10 +2052,12 @@ def main(argv=None):
     p.add_argument("--bin", action="store_true", help="compile: write flat machine code instead of a genome")
     p.add_argument("--app", action="store_true", help="compile/disasm: as a disk program (linked at APP_BASE)")
     p.add_argument("--disk", help="run/vbox: attach this disk image (from `disk`) as an ATA hard disk")
+    p.add_argument("--src", action="store_true", help="disk: put each .aa source on the disk too, next to its program")
     p.add_argument("--disk-size", type=int, default=0, help="disk: image size in MB (default: enough, at least 2)")
     p.add_argument("--no-pad", action="store_true", help="build: don't pad to a 1.44 MB floppy")
     p.add_argument("--name", default="CATG64", help="vbox: VM name")
-    p.add_argument("--memory", type=int, default=64, help="vbox: RAM in MB")
+    p.add_argument("--memory", type=int, default=256, help="vbox: RAM in MB (a new VM)")
+    p.add_argument("--no-net", action="store_true", help="vbox: no network card")
     p.add_argument("--serial", help="vbox: write COM1 output to this file")
     p.add_argument("--headless", action="store_true")
     p.add_argument("--no-start", action="store_true")
@@ -2034,7 +2080,7 @@ def main(argv=None):
             raise CATGError(f"{args.command} takes one file (extra: {' '.join(args.more)})")
         if args.command == "vbox": return vbox(args)
         if args.command == "disk":
-            img, entries = make_disk([args.source] + args.more, args.disk_size)
+            img, entries = make_disk([args.source] + args.more, args.disk_size, keep_src=args.src)
             outp = args.output or "disk.img"
             open(outp, "wb").write(img)
             print(f"wrote {outp}: {len(img) >> 20} MB CATG64FS disk (writable), {len(entries)} files and folders")

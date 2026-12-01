@@ -37,10 +37,12 @@ At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `guess`, `orbit`, `fault`. See [Disk and programs](#disk-and-programs).
 
 `vbox` creates a VM named `CATG64` the first time: type Other/Unknown (64-bit),
-64 MB of RAM, the image attached as a floppy, boot from floppy. Later runs power
-it off if it's running, attach the new image and start it again. Options:
-`--headless`, `--serial FILE` (COM1 output to a file), `--name`, `--memory`,
-`--no-start`, `--disk X.img` (attach a hard disk, see below).
+256 MB of RAM, the image attached as a floppy, boot from floppy. Every run also
+gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
+16 MB of video memory. Later runs power it off if it's running, attach the new
+image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
+a file), `--name`, `--memory`, `--no-start`, `--no-net`, `--disk X.img` (attach
+a hard disk, see below).
 
 To set up a VM by hand: type **Other/Unknown (64-bit)**, add a floppy controller,
 attach the `.img` file, and boot from floppy. A 32-bit VM type stops at boot
@@ -53,7 +55,7 @@ with "this CPU/VM has no 64-bit long mode".
 | `build SRC -o X.img` | bootable image (SRC = `.aa` source or a `.fa` genome) |
 | `vbox X.img` | run the image in VirtualBox |
 | `run SRC` | run in the built-in emulator (`--timer N` delivers IRQ0 every N steps, `--screen` dumps the VGA text screen, `--trace`, `--disk X.img` attaches an emulated ATA disk) |
-| `disk FILES -o X.img` | hard-disk image with a CATG64FS file system: `.aa` files become programs, anything else is stored as text |
+| `disk FILES -o X.img` | hard-disk image with a CATG64FS file system: `.aa` files become programs, anything else is stored as a file (`--src` also stores each `.aa` source next to its program) |
 | `compile SRC -o X.fa` | write the program as a DNA genome (`--bin` = flat machine code, `--app` = as a disk program) |
 | `disasm SRC` | listing: address, codon, opcode, operand (`--app` = as a disk program) |
 | `translate X.fa` | read DNA codon by codon |
@@ -387,15 +389,15 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 * single CPU, everything runs in ring 0 (the GDT has user segments, and LTR,
   frame editing and the U bit in your own page tables are the path to ring 3)
 * the kernel itself is still loaded from the floppy by the BIOS, at most about
-  600 KB. Programs on the hard disk can be up to about 12 MB.
-* the file system is read-only from the shell: `ATAWRITE` works, but nothing
-  yet creates or grows files on the disk. Only ATA/IDE disks are supported, not
-  AHCI/SATA, NVMe or CD-ROMs.
+  600 KB (it is about 565 KB now). Programs on the hard disk can be up to about 12 MB.
+* only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
 * one program at a time, and a program can't EXEC another one
+* networking: one network card (Intel e1000), IPv4 only, one TCP connection
+  at a time, no TLS
 * the emulator models the CPU, COM1, the PIC masks, a timer (`--timer`), a PCI
-  host bridge, the VGA CRTC registers and one ATA disk. It has no keyboard IRQ:
-  its console input arrives over COM1 from your terminal. Code loaded at run
-  time (disk programs) is decoded from the template bytes.
+  host bridge, the VGA CRTC registers and one ATA disk. It has no keyboard IRQ
+  and no network card: its console input arrives over COM1 from your terminal.
+  Code loaded at run time (disk programs) is decoded from the template bytes.
 
 ## Version 1.2 (work in progress): GATC programs, terminal, writable disk
 
@@ -413,7 +415,94 @@ Use VM type with `--mouse ps2` for the mouse (set it in the VM settings).
 * lib/term.aa: framebuffer terminal (256 colours, UTF-8, xterm escapes), keyboard, mouse
 * lib/fs.aa: CATG64FS v2, writable, folders, symlinks (no hard links)
 * lib/gatc*.aa: GATC console, --tty, --fs and --file bridges
-* netkit is built in but networking is not done: it says the network is off.
-  The unfinished driver is parked in parked/net.aa.unfinished.
+* netkit is built in; with a network card it uses the network (see Version 1.3)
 
 Tests: `python3 tests/fstest.py`, `python3 tests/gatcdiff.py ../GATC/GATCnux.py PROG.aa INPUT [--fs DIR]`.
+
+## Version 1.3: the OS builds and runs source and DNA, a debugger, networking
+
+```sh
+python3 CATG64.py build examples/kernel.aa -o vm/os.img
+python3 CATG64.py disk --src examples/apps examples/src ../GATC/*.fa ../human.fa -o vm/disk.img
+python3 CATG64.py vbox vm/os.img --disk vm/disk.img --name CATG64-OS
+```
+
+**Running and making programs inside the OS.** The kernel has its own
+toolchain (`lib/asm.aa`, tables in `lib/asmtab.aa`):
+
+* `X.aa ARGS` (or `run X.aa ARGS`): the OS assembles the CATG64 source and runs
+  it. The in-OS assembler takes the whole language a disk program uses (opcodes,
+  symbols, `K`, labels, strings, `'c'`, the macros and kernel routines, `.const`
+  `.byte` `.word` `.dword` `.quad` `.string` `.ascii` `.zero` `.align` and
+  `.include`), and its machine code is byte for byte what `CATG64.py disk` makes
+  (`tests/asmtest.aa` checks the 11 example and GATC programs, 200 KB `paint`
+  included). Errors say `file:line: what`. `.macro`, `.builtin`, `.incbin` and
+  `.video` stay on the host.
+* `X.fa ARGS` (also `.fasta .fna .fas .dna .seq .gatc .catg`): DNA. A packed
+  CATG64 genome (`CATG64.py compile --app`) runs as the program it is; any
+  other DNA runs as a gene, exactly as on the host, and the OS reports the
+  codons and what is left on the stack. Big genomes work: `ecoli.fa` (504,642
+  codons, 15 MB of machine code) runs from high memory.
+* `asm X.aa [NAME]` (or `asm X.fa NAME`) builds the program file NAME, which
+  then runs by name.
+* `ls` shows `.aa` files as `source` and FASTA as `DNA`.
+
+Files made with the programs run this way: the SAK `shell` (`cat > hello.aa`,
+`echo ... > x.aa`), `hexeditor`, `paint` (saves `.fa`) and `dnakit`
+(`revcomp` writes `.fa`).
+
+**Genes no longer underflow.** Gene code is straight-line, so the stack depth
+is known at every codon. A codon that would pop an empty stack gets zeros
+pushed first, a `PICK` index is masked to what is below it, and past 50,000
+items the top is dropped before a push. Before this, `human.fa` and `ebola.fa`
+ended 281 and 3,544 items below the bottom of the stack, which on bare metal
+wrote over the return stack. The host (`CATG64.py run`) and the OS translate
+genes the same way, and the gene sandbox moved to `0xDFF000` (away from
+`APP_BASE`, where the gene's own code lives in the OS).
+
+**The monitor (debugger)**, `lib/mon.aa`: `debug NAME ARGS` runs any program
+(a disk program, a built-in, `X.aa`, `X.fa`) and stops before its first
+opcode; `mon` opens the monitor without a program. It works on CATG64 opcodes:
+
+| command | |
+|---|---|
+| `s [n]` / `n [n]` | step n opcodes, into / over calls (Enter repeats) |
+| `c` / `f` | continue / run until this routine returns |
+| `b ADDR`, `b`, `bc N\|all` | breakpoints (16) |
+| `u [ADDR] [N]` | disassemble: opcodes, values, labels, kernel routine names |
+| `r`, `st`, `bt` | registers, the data stack, who called (return stack) |
+| `d ADDR [N]`, `w ADDR V`, `wb ADDR V` | memory |
+| `x NAME`, `q`, `h` | a label's address, end the program, help |
+
+Numbers are hex (`0x` optional), `#123` is decimal, `.` is the current
+address, and names are labels (for programs the OS assembled). An exception
+inside a debugged program stops in the monitor, showing the vector, error code
+and CR2. Reading a bad address in the monitor is caught. Breakpoints are INT3
+bytes; a step decodes the opcode at RIP and puts a temporary breakpoint where it
+goes next (JMP/JZ/JNZ/CALL/RET targets come from the program's stacks), and
+calls into the kernel are stepped over.
+
+**Networking**, `lib/net.aa` + `lib/gatcnet.aa`: an Intel e1000 driver
+(polled, its interrupt masked), Ethernet, ARP, IPv4, ICMP echo, UDP, a DHCP
+client (falls back to VirtualBox's NAT defaults), DNS, and TCP (one connection,
+with retransmission). The receive path sends replies from its own buffer and
+never polls. The kernel commands are `net`, `ping HOST [N]`, `host NAME` and
+`dig NAME [TYPE] [@SERVER]`, and `netkit` has all 12 of its tools: ping, dig,
+whois (following referrals), nc, listen, http (HEAD), tcp port checks, resolve
+and rev. Their output matches GATCnux's NetKit. TLS is not available: `nc ...
+tls` and `https://` say so. To reach `listen` from the host, forward a NAT
+port: `VBoxManage controlvm CATG64-OS natpf1 "nc,tcp,127.0.0.1,5555,,7777"`.
+
+Tests: `python3 CATG64.py disk --src examples/apps/*.aa gatc/*.aa examples/orbit.aa -o t.img`
+then `python3 CATG64.py run tests/asmtest.aa --disk t.img`; `selftest` also
+checks that `lib/asmtab.aa` matches `CATG64.py` (`python3 tools/mkasmtab.py`
+rewrites it).
+
+**Two machines on one network.** `CATG64-OS` and its clone `CATG64-OS-2` share
+the VirtualBox NAT Network `catgnet` (10.0.3.0/24, DHCP), so they reach each
+other and the internet. Each needs its own floppy and disk (VirtualBox locks
+media a running VM uses): `vm/os.img` + `vm/disk.vdi` and `vm/os-2.img` + the
+clone's disk. Start them with `VBoxManage startvm` (the `vbox` command resets
+the card to plain NAT). After rebuilding the kernel, copy `vm/os.img` to
+`vm/os-2.img`. An idle machine answers pings and ARP: `GETC` runs
+`__IDLEHOOK` (set to `__NET_IDLE`) before each `hlt`.

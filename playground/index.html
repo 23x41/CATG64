@@ -34,6 +34,7 @@ h2{font:700 20px/1.2 Archivo;font-stretch:108%;margin:0}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
 .bar .sp{flex:1}
 #ex{flex:1 1 180px;max-width:340px}
+#kind{flex:0 1 auto;font-size:14px;padding:0 8px}
 button,select{font:600 15px Archivo;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,.cell:focus-visible{outline:3px solid var(--C);outline-offset:1px}
 button.run{background:var(--A);border-color:var(--A);color:#fff;min-width:96px}
@@ -127,6 +128,11 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
     <div class="bar">
       <label class="sr" for="ex" hidden>Example</label>
       <select id="ex" aria-label="Example program"></select>
+      <select id="kind" aria-label="What the editor holds">
+        <option value="auto">Auto-detect</option>
+        <option value="aa">CATG64 code</option>
+        <option value="dna">DNA or RNA</option>
+      </select>
       <span class="badge" id="mode">source</span>
       <label class="raw" id="rawWrap" hidden title="Run every codon as its real opcode: jumps, halts, port writes, everything. It still runs in the emulator, so it can only crash the virtual machine."><input type="checkbox" id="raw"> safety off</label>
       <span class="sp"></span>
@@ -135,7 +141,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
     </div>
     <div class="ed">
       <pre class="gut mono" id="gut" aria-hidden="true"></pre>
-      <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Program source"></textarea>
+      <textarea id="src" placeholder="Write CATG64 code, or paste DNA: FASTA from NCBI, a GenBank record or bare A C G T" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Program source"></textarea>
     </div>
     <div class="inp">
       <label for="stdin">Input (what the program reads, one line per line)</label>
@@ -284,11 +290,23 @@ async function loadExample(i, run = true) {
     $("ex").disabled = false;
   }
   if (e.src.length > 100000) $("out").textContent = `${e.title}: ${fmt(e.src.length)} characters of DNA. Compiling and running it takes about half a minute in the browser.`;
+  $("kind").value = e.id === "paste" ? "dna" : "auto";
   $("src").value = e.src; $("stdin").value = e.input || ""; $("ex").value = String(i);
+  if (e.id === "paste") { $("src").focus(); run = false; selectTab("pOut"); $("out").textContent = "Paste a DNA or RNA sequence into the editor, then press Run.\n\nFrom NCBI: open a record (search at ncbi.nlm.nih.gov/nuccore), click FASTA, and copy everything, header line included. GenBank records, bare sequence, lowercase, line numbers and RNA all work. Ambiguous letters such as N are skipped.\n\nTick \"safety off\" to run every codon as its real opcode."; }
   gutter(); save(); if (ready) { recompile(); if (run) runIt(); }
 }
-const isDna = s => { const t = s.split("\n").filter(l => !l.startsWith(">")).join("").toUpperCase().replace(/[^A-Z]/g, ""); return t.length > 20 && /^[ACGTU]+$/.test(t); };
-const mode = () => isDna($("src").value) ? ($("raw").checked ? "dna-raw" : "dna") : "aa";
+// DNA or RNA as NCBI hands it out: FASTA (a ">name" line), a GenBank record, or bare
+// letters with spaces and numbers, ambiguity codes (N, R, Y ...) allowed
+function isDna(s) {
+  if (/^>\S/m.test(s) || (/^LOCUS\s/m.test(s) && /^ORIGIN/m.test(s))) return true;
+  const t = s.toUpperCase().replace(/[^A-Z]/g, "");
+  if (t.length < 20 || /[^ACGTURYKMSWBDHVN]/.test(t)) return false;
+  return (t.match(/[ACGTU]/g) || []).length >= 0.8 * t.length;
+}
+function mode() {
+  const k = $("kind").value, dna = k === "dna" || (k === "auto" && isDna($("src").value));
+  return dna ? ($("raw").checked ? "dna-raw" : "dna") : "aa";
+}
 function save() { if ($("src").value.length > 200000) return; try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
 
 function gutter(cur = 0, bad = 0) {
@@ -319,6 +337,8 @@ async function recompile() {
   let pending = [];
   for (const row of compiled.rows) { if (row.label) pending.push(row.label); else if (row.a !== undefined) { for (const l of pending) labelAt[row.a] ??= l; pending = []; } }
   gutter(); heat(); drawListing(); drawDna(); if (!$("pTrace").hidden) drawTrace();
+  const d = compiled.dna;
+  if (!running && d) { $("status").innerHTML = `Read <b>${fmt(d.bases)}</b> bases from ${esc(d.format)}${d.records > 1 ? `, ${fmt(d.records)} records joined` : ""}${d.rna ? " (RNA: U read as T)" : ""}${d.skipped ? `, ${fmt(d.skipped)} ambiguous letters (N, R, Y …) skipped` : ""} · <b>${fmt(compiled.bytes)}</b> bytes of x86-64`; return; }
   if (!running) $("status").innerHTML = `<b>${fmt(compiled.bytes)}</b> bytes of x86-64 · <b>${fmt(compiled.user_ops)}</b> opcodes yours, ${fmt(compiled.ops - compiled.user_ops)} from the library · <b>${fmt(compiled.genome_len)}</b> bases of DNA`;
 }
 
@@ -469,6 +489,7 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey 
 $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) selectTab(b.dataset.p); });
 $("codons").addEventListener("click", e => { const b = e.target.closest(".cell"); if (b) showCodon(b.dataset.codon); });
 $("heatLib").addEventListener("change", heat);
+$("kind").addEventListener("change", recompile);
 $("raw").addEventListener("change", () => {
   selectTab("pOut");
   $("out").textContent = $("raw").checked

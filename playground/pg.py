@@ -18,13 +18,59 @@ MAX_ROWS = 4000          # listing rows sent to the page
 TRACE_ROWS = 3000        # steps recorded for the trace view
 
 
+IUPAC_AMBIG = set("RYKMSWBDHVN")      # nucleotide ambiguity codes: skipped, not run
+
+
+def extract_dna(text):
+    """Pull a nucleotide sequence out of whatever was pasted: FASTA (one or
+    many records), a GenBank or EMBL flat file (the ORIGIN / SQ section),
+    or bare sequence with spaces and line numbers.  RNA's U is read as T.
+    -> (bases, info) or CATGError when it is not nucleotides."""
+    import re
+    lines = text.replace("\r", "").split("\n")
+    fmt, keep, records = "bare sequence", [], 0
+    if any(re.match(r"ORIGIN\b", l) for l in lines):            # GenBank
+        fmt, inside = "GenBank", False
+        for l in lines:
+            if re.match(r"ORIGIN\b", l): inside = True; records += 1; continue
+            if l.startswith("//"): inside = False; continue
+            if inside: keep.append(l)
+    elif any(re.match(r"SQ   ", l) for l in lines) and any(l.startswith("ID   ") for l in lines):   # EMBL
+        fmt, inside = "EMBL", False
+        for l in lines:
+            if l.startswith("SQ   "): inside = True; records += 1; continue
+            if l.startswith("//"): inside = False; continue
+            if inside: keep.append(l)
+    else:
+        for l in lines:
+            if l.startswith(">"): records += 1; fmt = "FASTA"; continue
+            if l.startswith(";"): continue
+            keep.append(l)
+    letters = [c for c in "".join(keep).upper() if c.isalpha()]
+    bases = "".join("T" if c == "U" else c for c in letters if c in "ACGTU")
+    ambig = sum(1 for c in letters if c in IUPAC_AMBIG)
+    other = sorted({c for c in letters if c not in "ACGTU" and c not in IUPAC_AMBIG})
+    if not letters:
+        raise C.CATGError("no sequence found: paste DNA or RNA, as FASTA, GenBank or bare letters")
+    if other and (len(letters) - len(bases) - ambig) > 0.02 * len(letters):
+        raise C.CATGError(f"this doesn't look like DNA: it has letters that aren't bases ({''.join(other[:8])}). "
+                          "A protein sequence? Paste the nucleotide record (DNA or RNA) instead")
+    if len(bases) < 3: raise C.CATGError("the sequence is shorter than one codon")
+    return bases, {"format": fmt, "records": max(records, 1), "bases": len(bases), "skipped": ambig,
+                   "rna": "U" in letters}
+
+
+def dna_summary(src):
+    """for the page: what extract_dna would read (or why it can't)"""
+    return extract_dna(src)[1]
+
+
 def _raw_items(src):
     """safety off: DNA -> items with every codon as its real opcode (jumps,
     halts, port I/O, everything).  Reading starts after the first ATG and
     LIT/INT take the next codon as their value, as in gene mode.  Only for
     the emulator, which stops the machine when the DNA does something wild."""
-    bases = C.strip_to_bases(src)
-    if not bases: raise C.CATGError("no DNA here: paste A C G T (a FASTA header line is fine)")
+    bases, _ = extract_dna(src)
     start = bases.find("ATG")
     i = 0 if start < 0 else start + 3
     items = []
@@ -46,11 +92,11 @@ def _load(src, mode):
         items, bases = _raw_items(src)
         return items, {}, "raw", bases
     if mode == "dna":
-        bases = C.strip_to_bases(src)
-        if not bases: raise C.CATGError("no DNA here: paste A C G T (a FASTA header line is fine)")
+        bases, _ = extract_dna(src)
+        clean = ">pasted\n" + bases + "\n"
         if C.packed_body(bases) is not None:
-            return C.dna_to_items(src), {}, "genome", bases
-        prog, codons = C.gene_program(src)
+            return C.dna_to_items(clean), {}, "genome", bases
+        prog, codons = C.gene_program(clean)
         return prog.items, prog.labels, "gene", bases
     prog = C.assemble(src, "playground.aa")
     return prog.items, prog.labels, "source", None
@@ -106,7 +152,8 @@ def compile_program(src, mode="aa"):
                          "lib": lib, "line": _line(it.where)})
     genome = bases if kind in ("gene", "raw") else C.items_to_dna(items)
     genome = "".join(c for c in genome if c in "ACGT")
-    return {"kind": kind, "bytes": len(code), "ops": sum(counts.values()), "user_ops": user_ops,
+    info = extract_dna(src)[1] if mode in ("dna", "dna-raw") else None
+    return {"kind": kind, "dna": info, "bytes": len(code), "ops": sum(counts.values()), "user_ops": user_ops,
             "counts": counts, "mine": mine, "rows": rows, "truncated": len(rows) >= MAX_ROWS,
             "genome": genome[:20000], "genome_len": len(genome), "base": base}
 

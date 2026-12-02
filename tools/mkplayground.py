@@ -57,6 +57,8 @@ def main():
             examples.append({"id": eid, "title": title, "mode": "dna", "url": f"examples/{f}",
                              "bytes": len(src), "input": ""})
 
+    examples.append({"id": "paste", "title": "Your own DNA: paste a sequence", "mode": "dna", "src": "", "input": ""})
+
     manifest = {"files": ["CATG64.py", "pg.py"] + [f"lib/{f}" for f in libs], "examples": examples}
     json.dump(manifest, open(os.path.join(OUT, "manifest.json"), "w"), indent=0)
     size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)

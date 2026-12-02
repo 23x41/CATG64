@@ -60,6 +60,8 @@ through it codon by codon with the data stack shown, read the x86-64 bytes of
 every opcode, and see the program written as DNA. A 64-codon chart, laid out
 like the genetic-code table, lights up with the codons your program uses.
 Real DNA (the Ebola NP gene is one of the examples) runs in sandboxed gene mode.
+Paste your own sequence: FASTA or GenBank straight from NCBI, bare letters with
+line numbers, or RNA (ambiguous letters such as N are skipped).
 With DNA in the editor, **safety off** runs every codon as its real opcode instead
 (jumps, halts, port I/O): the emulator logs each crash and carries on with the
 next codon, then lists what would have stopped a real machine.

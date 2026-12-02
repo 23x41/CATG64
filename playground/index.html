@@ -238,7 +238,7 @@ const call = (fn, ...args) => new Promise(res => { const id = nextId++; waiting.
 
 async function boot() {
   try {
-    const man = await (await fetch("manifest.json")).json();
+    const man = await (await fetch("manifest.json", { cache: "no-cache" })).json();
     examples = man.examples;
     $("ex").innerHTML = examples.map((e, i) => `<option value="${i}">${esc(e.title)}</option>`).join("");
     let saved = null;
@@ -249,7 +249,7 @@ async function boot() {
     files = []; let got = 0;
     for (const p of man.files) {
       $("loadMsg").textContent = `Fetching the compiler: ${p}`;
-      const buf = await (await fetch(p)).arrayBuffer();
+      const buf = await (await fetch(p, { cache: "no-cache" })).arrayBuffer();
       got += buf.byteLength; files.push({ path: p, buf });
       $("loadBar").value = files.length / man.files.length * 0.3;
     }
@@ -274,7 +274,7 @@ async function loadExample(i, run = true) {
   if (e.src === undefined) {                       // a big example: fetched only when picked
     $("ex").disabled = true; selectTab("pOut"); $("out").hidden = false;
     $("out").textContent = `Downloading ${e.title} (${fmt(Math.round(e.bytes / 1024))} KB)…`;
-    try { e.src = await (await fetch(e.url)).text(); }
+    try { e.src = await (await fetch(e.url, { cache: "no-cache" })).text(); }
     catch (err) { $("out").textContent = "Could not download it: " + err; $("ex").disabled = false; return; }
     $("ex").disabled = false;
   }

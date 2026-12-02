@@ -57,28 +57,45 @@ const aaInfo = a => { const x = AA[a]; return x && { letter: a, name: x[0], abbr
 
 // ---- reading DNA out of text ----
 const IUPAC = "ACGTURYSWKMBDHVN";
-function parse(text) {
-  let body = text, format = "bare sequence";
+function parse(text, positions = false) {      // positions: also pos[i] = where base i is in text
+  let from = 0, to = text.length, format = "bare sequence";
   const origin = /^ORIGIN\b.*$/m.exec(text);
   if (origin) {                                            // GenBank: the bases follow ORIGIN, up to //
-    body = text.slice(origin.index + origin[0].length); const end = body.indexOf("\n//"); if (end >= 0) body = body.slice(0, end);
+    from = origin.index + origin[0].length; const end = text.indexOf("\n//", from); if (end >= 0) to = end;
     format = "a GenBank record";
   }
-  const records = [];
-  let seq = [], other = 0, rna = false, n = 0;
-  for (const line of body.split("\n")) {
-    if (line.startsWith(">") || line.startsWith(";")) {
-      if (line.startsWith(">")) { records.push({ name: line.slice(1).trim(), start: n }); format = "FASTA"; }
-      continue;
+  const records = [], seq = [], pos = positions ? [] : null;
+  let other = 0, rna = false, n = 0;
+  for (let k = from; k < to; k++) {
+    const atStart = k === from || text[k - 1] === "\n";
+    if (atStart && (text[k] === ">" || text[k] === ";")) {
+      let e = text.indexOf("\n", k); if (e < 0 || e > to) e = to;
+      if (text[k] === ">") { records.push({ name: text.slice(k + 1, e).trim(), start: n }); format = "FASTA"; }
+      k = e; continue;
     }
-    for (const ch of line.toUpperCase()) {
-      if (ch === "A" || ch === "C" || ch === "G" || ch === "T") { seq.push(ch); n++; }
-      else if (ch === "U") { seq.push("T"); n++; rna = true; }
-      else if (IUPAC.includes(ch)) other++;
-    }
+    const ch = text[k].toUpperCase();
+    if (ch === "A" || ch === "C" || ch === "G" || ch === "T" || ch === "U") {
+      seq.push(ch === "U" ? "T" : ch); if (ch === "U") rna = true;
+      if (pos) pos.push(k); n++;
+    } else if (IUPAC.includes(ch)) other++;
   }
   if (!records.length) records.push({ name: "", start: 0 });
-  return { seq: seq.join(""), records, format, rna, other };
+  return { seq: seq.join(""), records, format, rna, other, pos };
+}
+// put base b (A C G T) at sequence position i of the text, keeping its case and RNA's U
+function setBase(text, i, b, parsed = parse(text, true)) {
+  const k = parsed.pos[i]; if (k === undefined) throw new Error("no base " + (i + 1));
+  const old = text[k];
+  let c = parsed.rna && b === "T" ? "U" : b;           // RNA is written with U
+  if (old === old.toLowerCase()) c = c.toLowerCase();
+  return text.slice(0, k) + c + text.slice(k + 1);
+}
+// the single-base changes from sequence a to sequence b (same length), or null
+function baseEdits(a, b, max = 64) {
+  if (a.length !== b.length) return null;
+  const out = [];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) { out.push({ i, b: b[i] }); if (out.length > max) return null; }
+  return out;
 }
 
 // ---- composition ----
@@ -164,7 +181,7 @@ const MUTATION_KINDS = {
   "start lost": "the start codon is gone: translation cannot begin here",
 };
 
-const Bio = { ORDER, CODES, CLASSES, AA, aaInfo, codonIndex: idx, parse, composition, gcWindows, revcomp, translate,
+const Bio = { ORDER, CODES, CLASSES, AA, aaInfo, codonIndex: idx, parse, setBase, baseEdits, composition, gcWindows, revcomp, translate,
               orfs, orfProtein, mutations, MUTATION_KINDS };
 if (typeof module !== "undefined" && module.exports) module.exports = Bio; else root.Bio = Bio;
 })(typeof window !== "undefined" ? window : globalThis);

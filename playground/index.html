@@ -142,6 +142,16 @@ details.learn p{margin:6px 0;max-width:75ch}
 .codons.chem .cell.used{box-shadow:inset 0 0 0 2px var(--hot)}
 #chemLeg[hidden]{display:none}
 .info .aacard{margin-top:10px;background:var(--bg)}
+.cmp{border:2px solid var(--C);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--panel)}
+.cmp h3{margin:0 0 6px!important}.cmp h4{font:700 14px Archivo;margin:4px 0}
+.cmp2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:1200px){.cmp2{grid-template-columns:minmax(0,1fr)}}
+.cmprow{display:flex;gap:8px;align-items:center}.cmprow .lbl{font-size:12px;color:var(--mute);width:3.5em}
+.cmprow .prot{margin:2px 0}.cmprow .diff .aa-c{box-shadow:0 0 0 2px var(--ink)}
+.cmp b.ok{color:var(--A)}.cmp b.bad{color:var(--T)}
+table.cmpt td{white-space:normal}
+button.try{min-height:28px;padding:0 10px;font-size:13px}
+.linkbox{width:min(100%,46ch);font:12px "JetBrains Mono";padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--code);color:var(--ink)}
 .ctl input[type=range]{flex:1 1 160px;accent-color:var(--A);min-height:40px}
 .dna{font-size:14px;line-height:1.7;word-break:break-all;margin:8px 0 0}
 .chart{padding:8px max(4vw,16px) 28px}
@@ -201,6 +211,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
       <label class="raw" id="rawWrap" hidden title="Run every codon as its real opcode: jumps, halts, port writes, everything. It still runs in the emulator, so it can only crash the virtual machine."><input type="checkbox" id="raw"> safety off</label>
       <span class="sp"></span>
       <button id="stop" hidden>Stop</button>
+      <button id="share" title="Copy a link that opens the playground just as it is now: the program or gene, any mutations, the tab and what is selected">Share</button>
       <button class="run" id="run" disabled title="Ctrl+Enter">Run</button>
     </div>
     <div class="ed">
@@ -352,7 +363,9 @@ async function boot() {
     $("ex").innerHTML = html + (group ? "</optgroup>" : "");
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem("catg64pg") || "null"); } catch (e) {}
-    if (saved && typeof saved.src === "string") { $("src").value = saved.src; $("stdin").value = saved.input || ""; $("ex").value = ""; }
+    const link = readLink();
+    if (link && await startLink(link)) {}       // a shared link: its program, not your saved one
+    else if (saved && typeof saved.src === "string") { $("src").value = saved.src; $("stdin").value = saved.input || ""; $("ex").value = ""; }
     else loadExample(0, false);
     gutter();
     files = []; let got = 0;
@@ -375,7 +388,8 @@ function onReady(tbl) {
   $("load").hidden = true; $("out").hidden = false;
   $("out").textContent = "Ready. Press Run (or Ctrl+Enter).";
   $("run").disabled = false; running = false; $("stop").hidden = true;
-  drawCodons(); showCodon(selCodon); recompile();
+  drawCodons(); showCodon(selCodon);
+  if (pendingLink) finishLink(); else recompile();
 }
 
 async function loadExample(i, run = true) {
@@ -406,7 +420,7 @@ function mode() {
   const k = $("kind").value, dna = k === "dna" || (k === "auto" && isDna($("src").value));
   return dna ? ($("raw").checked ? "dna-raw" : "dna") : "aa";
 }
-function save() { if ($("src").value.length > 200000) return; try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
+function save() { if (linkLoading || $("src").value.length > 200000) return; try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
 
 function gutter(cur = 0, bad = 0) {
   const n = $("src").value.split("\n").length;
@@ -736,17 +750,28 @@ function drawBio() {
   const ex = curExample();
   const key = src.seq.length + ":" + src.seq.slice(0, 64) + src.seq.slice(-64) + (ex?.id || "");
   if (key !== bio.key) {                       // a new sequence: start over
+    const c = bioCarry; bioCarry = null;
     bio = { key, sel: 0, mut: -1, all: false, baseAll: false, code: ex?.code || 1,
             minAa: src.seq.length < 2000 ? 30 : 100, seq: src.seq, src, ex };
+    if (c) {                                   // after a mutation, an undo or a share link
+      if (c.minAa) bio.minAa = c.minAa; if (c.code) bio.code = c.code; if (c.ex) bio.ex = c.ex;
+      if (c.cmp) bio.cmp = c.cmp; bio.want = c;
+    }
     bio.comp = Bio.composition(src.seq); bio.gc = Bio.gcWindows(src.seq);
   }
   bio.orfs = Bio.orfs(bio.seq, bio.minAa, bio.code);
+  if (bio.want) {                              // the same ORF and amino acid as before, if it is still there
+    const w = bio.want; bio.want = null;
+    const k = w.strand ? bio.orfs.findIndex(o => o.strand === w.strand && o.start === w.start) : -1;
+    if (k >= 0) { bio.sel = k; if (w.mut >= 0) bio.mut = w.mut; }
+  }
   bio.W = Math.max(360, Math.round(($("pBio").clientWidth || 640) - 30));   // charts drawn at their real width
   const c = bio.comp, n = c.length, ex2 = bio.ex;
   let h = "";
   if (ex2?.note) h += `<div class="gnote"><h3>${esc(ex2.title.replace(/, [\d,]+ bases$/, ""))}</h3><p>${esc(ex2.note)}</p>
     <p class="note">From NCBI: <a href="https://www.ncbi.nlm.nih.gov/nuccore/${esc(ex2.acc)}" target="_blank" rel="noopener">${esc(ex2.acc)}</a></p></div>`;
-  else if (src.kind === "program") h += `<div class="gnote"><h3>Your program, read as a gene</h3><p>This is the DNA your CATG64 program compiles to${src.cut ? ` (the first ${fmt(src.seq.length)} of ${fmt(compiled.genome_len)} bases)` : ""}. A cell would read the same bases with the genetic code instead of the opcode table. Below is what it would make of them. Load a real gene from the examples to compare.</p></div>`;
+  if (bio.cmp) h += cmpHtml(bio.cmp);
+  if (!ex2?.note && src.kind === "program") h += `<div class="gnote"><h3>Your program, read as a gene</h3><p>This is the DNA your CATG64 program compiles to${src.cut ? ` (the first ${fmt(src.seq.length)} of ${fmt(compiled.genome_len)} bases)` : ""}. A cell would read the same bases with the genetic code instead of the opcode table. Below is what it would make of them. Load a real gene from the examples to compare.</p></div>`;
   // composition
   h += `<h3>The sequence</h3><div class="tiles">
     <div><span>length</span><b>${fmt(n)}</b> bases${src.records.length > 1 ? `, ${src.records.length} records` : ""}</div>
@@ -850,11 +875,11 @@ function mutHtml(pr) {
   const i = bio.mut, c = pr.codons[i], a = pr.protein[i], muts = Bio.mutations(c, bio.code, i === 0), info = Bio.aaInfo(a);
   const kinds = {}; muts.forEach(m => kinds[m.kind] = (kinds[m.kind] || 0) + 1);
   let h = `<div class="mut"><h3>Codon ${i + 1}: ${dnaHtml(c)} → ${esc(info.name)} (${esc(info.abbr)}, ${a})</h3>
-    <p class="note">There are 9 ways to change one letter of a codon. What each one would do to this protein:</p>
-    <table><thead><tr><th>change</th><th>new codon</th><th>makes</th><th>effect</th></tr></thead><tbody>`;
-  for (const m of muts) {
+    <p class="note">There are 9 ways to change one letter of a codon. What each one would do to this protein. <b>Try it</b> makes the change in the editor and runs the DNA again, as a gene and as a program, so you can compare.</p>
+    <table><thead><tr><th>change</th><th>new codon</th><th>makes</th><th>effect</th><th></th></tr></thead><tbody>`;
+  for (const [k, m] of muts.entries()) {
     const ai = Bio.aaInfo(m.aa);
-    h += `<tr class="mk-${m.kind.split(",")[0].replace(" ", "-")}"><td class="mono">position ${m.pos}: ${m.from}→${m.to}</td><td class="mono">${dnaHtml(m.codon)}</td><td>${aaChip(m.aa, -1)} ${esc(ai.name)}</td><td><b>${esc(m.kind)}</b>: ${esc(Bio.MUTATION_KINDS[m.kind])}</td></tr>`;
+    h += `<tr class="mk-${m.kind.split(",")[0].replace(" ", "-")}"><td class="mono">position ${m.pos}: ${m.from}→${m.to}</td><td class="mono">${dnaHtml(m.codon)}</td><td>${aaChip(m.aa, -1)} ${esc(ai.name)}</td><td><b>${esc(m.kind)}</b>: ${esc(Bio.MUTATION_KINDS[m.kind])}</td><td><button class="try" data-try="${k}" title="Make this change in the editor, run the DNA again and compare">Try it</button></td></tr>`;
   }
   h += `</tbody></table><p class="note">${Object.entries(kinds).map(([k, v]) => `${v} ${k}`).join(", ")}. ${kinds.silent ? "The silent ones are mostly at position 3: that's why the code is built the way it is, and why many mutations do no harm." : "Changes here never leave the protein unchanged."}</p></div>`;
   return h;
@@ -899,6 +924,20 @@ function learnHtml() {
 
 $("pBio").addEventListener("click", async e => {
   const t = e.target.closest("[data-orf],.aa-c,button,a.cdl"); if (!t) return;
+  if (t.dataset.try !== undefined) {           // mutate and run
+    const o = bio.orfs[bio.sel], pr = Bio.orfProtein(bio.seq, o, bio.code);
+    const m = Bio.mutations(pr.codons[bio.mut], bio.code, bio.mut === 0)[+t.dataset.try];
+    const sp = o.s + 3 * bio.mut + (m.pos - 1), n = bio.seq.length;
+    tryMutation([o.strand === "+" ? { i: sp, b: m.to } : { i: n - 1 - sp, b: COMPL[m.to] }]);
+    return;
+  }
+  if (t.id === "cmpUndo") {
+    const c = bio.cmp; if (!c || running) return;
+    bioCarry = { minAa: c.min, code: c.code, strand: c.orf?.strand, start: c.orf?.start, mut: c.ci, ex: bio.ex };
+    $("src").value = c.undo; gutter(); save(); await recompile(); runIt(true); return;
+  }
+  if (t.id === "cmpShare") { shareLink(); return; }
+  if (t.id === "cmpStep") { selectTab("pTrace"); goStep(+t.dataset.step); return; }
   if (t.dataset.orf !== undefined) { bio.sel = +t.dataset.orf; bio.mut = -1; bio.all = false; drawBio(); return; }
   if (t.classList.contains("cdl")) { showCodon(t.dataset.codon); document.querySelector(".chart").scrollIntoView({ behavior: "smooth" }); return; }
   if (t.classList.contains("aa-c") && t.dataset.i >= 0 && t.closest("#prot")) {
@@ -932,6 +971,197 @@ function chartColour() {
   $("codons").classList.toggle("chem", chem); $("chemLeg").hidden = !chem;
 }
 
+// ---- mutate and run: change bases, run the DNA before and after, compare ----
+const COMPL = { A: "T", C: "G", G: "C", T: "A" };
+let bioCarry = null;                       // what drawBio keeps when the sequence changes under it
+function orfAround(seq, i, min, code) {    // the longest ORF that covers base i (0-based, forward)
+  return Bio.orfs(seq, min, code).find(o => i >= Math.min(o.start, o.end) - 1 && i <= Math.max(o.start, o.end) - 1) || null;
+}
+const strandPos = (n, o, i) => o.strand === "+" ? i : n - 1 - i;
+function readOrf(seq, o, code) {           // translate from o's start on its strand, up to a stop
+  const s = o.strand === "+" ? seq : Bio.revcomp(seq), t = Bio.CODES[code].table, codons = [];
+  let protein = "";
+  for (let k = o.s; k + 3 <= s.length; k += 3) { const c = s.substr(k, 3), a = t[Bio.codonIndex(c)]; codons.push(c); protein += a; if (a === "*") break; }
+  return { protein, codons };
+}
+const userRows = rows => rows.filter(r => !r.lib && !r.label && r.op);   // the program's own opcodes, as compiled
+
+async function tryMutation(edits, opt = {}) {
+  if (!ready || running || !edits.length) return;
+  const beforeText = $("src").value, before = Bio.parse(beforeText, true);
+  if (edits.some(e => e.i >= before.seq.length)) { $("status").textContent = "That base is past the end of the sequence."; return; }
+  const min = opt.min ?? bio.minAa ?? 30, code = opt.code ?? bio.code ?? 1, ex = bio.ex || curExample();
+  const e0 = edits[0], o = orfAround(before.seq, e0.i, min, code);
+  const ci = o ? Math.floor((strandPos(before.seq.length, o, e0.i) - o.s) / 3) : -1;
+  $("status").textContent = "Running the original…";
+  let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
+  running = true; $("run").disabled = true;
+  const rb = await call("run_program", beforeText, mode(), input, 3000000, false);
+  const cb = await call("compile_program", beforeText, mode());
+  running = false; $("run").disabled = false;
+  let text = beforeText, p = before;
+  for (const e of edits) { text = Bio.setBase(text, e.i, e.b, p); p = Bio.parse(text, true); }
+  const cmp = { edits: edits.map(e => ({ ...e, from: before.seq[e.i] })), undo: beforeText, min, code, orf: o, ci,
+                beforeRun: rb.ok ? rb.v : null, beforeErr: rb.ok ? "" : rb.error,
+                rowsBefore: cb.ok ? userRows(cb.v.rows) : null };
+  if (o) { const b = readOrf(before.seq, o, code), a = readOrf(p.seq, o, code); cmp.prot = { before: b, after: a }; }
+  bioCarry = { minAa: min, code, strand: o?.strand, start: o?.start, mut: ci, cmp, ex };
+  $("src").value = text; gutter(); save();
+  await recompile();
+  cmp.rowsAfter = compiled ? userRows(compiled.rows) : null;
+  await runIt(true);
+  if (bio.cmp === cmp) { cmp.afterRun = result; if (!$("pBio").hidden) drawBio(); }
+}
+
+function cmpHtml(c) {
+  const name = a => a ? `${Bio.AA[a][0]} (${a === "*" ? "stop" : a})` : "?";
+  const one = c.edits.length === 1, e = c.edits[0];
+  let title = one ? `base ${fmt(e.i + 1)}: ${e.from} → ${e.b}` : `${c.edits.length} bases changed`;
+  if (c.orf && c.ci >= 0 && c.prot) title += `, codon ${fmt(c.ci + 1)} of ORF ${c.orf.strand}${Math.abs(c.orf.frame)}: ${c.prot.before.codons[c.ci] || "?"} → ${c.prot.after.codons[c.ci] || "?"}`;
+  // the gene side
+  let gene = "";
+  if (!c.prot) gene = `<p>No ORF of ${fmt(c.min)} amino acids or more covers this base, so it changes no protein the finder knows about.</p>`;
+  else {
+    const b = c.prot.before.protein, a = c.prot.after.protein;
+    let d = 0; while (d < b.length && d < a.length && b[d] === a[d]) d++;
+    let verdict;
+    if (a === b) verdict = `<b class="ok">Silent.</b> Same protein: ${fmt(b.replace(/\*$/, "").length)} amino acids, unchanged.`;
+    else if (c.ci === 0 && b[0] === "M" && a[0] !== "M") verdict = `<b class="bad">Start lost.</b> The start codon is gone, so a ribosome would not begin here at all.`;
+    else if (a[d] === "*") verdict = `<b class="bad">Nonsense.</b> A stop at amino acid ${fmt(d + 1)}: the protein is cut to ${fmt(d)} amino acids instead of ${fmt(b.replace(/\*$/, "").length)}.`;
+    else if (b[d] === "*") verdict = `<b class="bad">Stop lost.</b> The ribosome reads past the old end: ${fmt(a.replace(/\*$/, "").length)} amino acids instead of ${fmt(d)}${a.endsWith("*") ? "" : " (no stop before the sequence ends)"}.`;
+    else {
+      const same = Bio.AA[b[d]][2] === Bio.AA[a[d]][2];
+      verdict = `<b>Missense.</b> Amino acid ${fmt(d + 1)}: ${esc(name(b[d]))} → ${esc(name(a[d]))}, ${same ? "the same chemical kind (" + Bio.CLASSES[Bio.AA[a[d]][2]].label.toLowerCase() + "): often mild" : `${Bio.CLASSES[Bio.AA[b[d]][2]].label.toLowerCase()} to ${Bio.CLASSES[Bio.AA[a[d]][2]].label.toLowerCase()}: more likely to hurt the protein`}.`;
+    }
+    const lo = Math.max(0, d - 8), hi = Math.min(Math.max(a.length, b.length), d + 9);
+    const row = (s, other) => { let r = lo > 0 ? `<span class="pn">${lo + 1}</span>` : ""; for (let k = lo; k < hi; k++) r += s[k] ? `<span class="${s[k] !== other[k] ? "diff" : ""}">${aaChip(s[k], -1)}</span>` : ""; return r; };
+    gene = `<p>${verdict}</p><div class="cmprow"><span class="lbl">before</span><div class="prot">${row(b, a)}</div></div><div class="cmprow"><span class="lbl">after</span><div class="prot">${row(a, b)}</div></div>`;
+  }
+  // the program side
+  let prog = "";
+  const rb = c.rowsBefore, ra = c.rowsAfter;
+  if (rb && ra) {
+    const same = (x, y) => x && y && x.codon === y.codon && x.op === y.op && x.arg === y.arg;
+    let d = 0; while (d < rb.length && d < ra.length && same(rb[d], ra[d])) d++;
+    let more = 0; for (let k = d + 1; k < Math.min(rb.length, ra.length); k++) if (!same(rb[k], ra[k])) more++;
+    const op = r => r ? `${dnaHtml(r.codon)} <b class="mono">${esc(r.op)}</b>${r.arg !== "" ? ` <span class="mono">${esc(r.arg)}</span>` : ""}` : "nothing";
+    if (d === rb.length && d === ra.length) prog += `<p>No opcode changed: the base is outside the program (before the first ATG), or both codons compile to the same thing.</p>`;
+    else prog += `<p>Opcode ${fmt(d + 1)} of the compiled program changed: ${op(rb[d])} → ${op(ra[d])}.${more || rb.length !== ra.length ? ` ${fmt(more + Math.abs(rb.length - ra.length))} more opcodes after it differ too: the change shifted how the codons that follow are read.` : ""} <span class="note">Gene mode swaps codons that could jump, halt or touch hardware for harmless ones; the Machine code tab lists every opcode.</span></p>`;
+  }
+  const B = c.beforeRun, A = c.afterRun;
+  if (!B) prog += `<p class="err">${esc(c.beforeErr || "The original did not run.")}</p>`;
+  else if (!A) prog += `<p class="note">Running the mutated DNA…</p>`;
+  else {
+    const out = r => r.out ? `<span class="mono">${esc(r.out.slice(0, 80))}${r.out.length > 80 ? "…" : ""}</span>` : "(none)";
+    const st = r => r.report ? (r.report.depth > 0 ? `${fmt(r.report.depth)}: <span class="mono">${esc(r.report.stack.slice(-4).join(" "))}</span>` : r.report.depth < 0 ? `${r.report.depth} (underflow)` : "empty") : "";
+    const rows = [["ended", esc(B.why), esc(A.why)], ["opcodes run", fmt(B.steps), fmt(A.steps)], ["output", out(B), out(A)], ["stack at the end", st(B), st(A)]];
+    prog += `<table class="cmpt"><thead><tr><th></th><th>before</th><th>after</th></tr></thead><tbody>${rows.map(r => `<tr class="${r[1] !== r[2] ? "chg" : ""}"><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</tbody></table>`;
+    const tb = B.trace || [], ta = A.trace || [];
+    let k = 0; while (k < tb.length && k < ta.length && tb[k].op === ta[k].op && tb[k].pc === ta[k].pc && JSON.stringify(tb[k].after) === JSON.stringify(ta[k].after)) k++;
+    if (k === tb.length && k === ta.length) prog += `<p>Both runs took exactly the same ${fmt(k)} recorded steps.</p>`;
+    else {
+      const w = t => t ? `<b class="mono">${esc(t.op)}</b> (${esc(t.what)})` : "nothing: it had stopped";
+      prog += `<p>They did the same for the first ${fmt(k)} recorded step${k === 1 ? "" : "s"}. At step ${fmt(k + 1)}, before: ${w(tb[k])}; after: ${w(ta[k])}.</p>
+        ${ta[k] ? `<button id="cmpStep" data-step="${k}">Step through the mutated run from there</button>` : ""}`;
+    }
+  }
+  return `<div class="cmp"><h3>Mutation: ${esc(title)}</h3>
+    <div class="cmp2"><div><h4>As a gene</h4>${gene}</div><div><h4>As a program</h4>${prog}</div></div>
+    <div class="ctl"><button id="cmpUndo">Undo</button><button id="cmpShare">Share this mutation</button></div></div>`;
+}
+
+// ---- share links: everything needed to see what you see, in the URL ----
+const TAB_KEYS = { pOut: "out", pBio: "bio", pTrace: "trace", pMem: "mem", pList: "code", pDna: "dna" };
+const TAB_IDS = Object.fromEntries(Object.entries(TAB_KEYS).map(([k, v]) => [v, k]));
+let pendingLink = null, linkLoading = false;
+async function pack(s) {
+  const buf = await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+  let bin = ""; for (const x of new Uint8Array(buf)) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function unpack(z) {
+  const bin = atob(z.replace(/-/g, "+").replace(/_/g, "/")), u = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+  return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+}
+async function shareLink() {
+  const p = new URLSearchParams(), text = $("src").value, e = examples[+$("ex").value];
+  const base = e && e.src !== undefined && e.id !== "paste" ? e : null;
+  if (base && text === base.src) p.set("ex", base.id);
+  else if (base && mode() !== "aa") {
+    const ed = Bio.baseEdits(Bio.parse(base.src).seq, Bio.parse(text).seq);
+    if (ed && ed.length) { p.set("ex", base.id); p.set("edits", ed.map(x => (x.i + 1) + x.b).join(".")); }
+  }
+  if (!p.has("ex")) {
+    const z = await pack(text);
+    if (z.length > 60000) { $("status").innerHTML = `<span class="err">Too big to fit in a link (${fmt(z.length)} characters packed). Share the file instead.</span>`; return; }
+    p.set("src", z);
+  }
+  if ($("stdin").value) p.set("in", $("stdin").value);
+  if ($("kind").value !== "auto") p.set("kind", $("kind").value);
+  if ($("raw").checked) p.set("raw", "1");
+  const tab = [...$("tabs").children].find(b => b.getAttribute("aria-selected") === "true")?.dataset.p || "pOut";
+  p.set("tab", TAB_KEYS[tab]);
+  if (tab === "pBio" && bio.seq) {
+    p.set("min", bio.minAa); if (bio.code !== 1) p.set("code", bio.code);
+    const o = bio.orfs?.[bio.sel]; if (o && !bio.cmp) p.set("orf", (o.strand === "+" ? "p" : "m") + o.start);
+    if (bio.mut >= 0 && !bio.cmp) p.set("aa", bio.mut + 1);
+  }
+  if (tab === "pTrace" && result?.trace?.length) p.set("step", stepIdx + 1);
+  if (selCodon && selCodon !== "ATG") p.set("codon", selCodon);
+  const url = location.origin + location.pathname + "#" + p.toString();
+  let copied = false; try { await navigator.clipboard.writeText(url); copied = true; } catch {}
+  $("status").innerHTML = `${copied ? "Link copied" : "Your link"} (${fmt(url.length)} characters): <input class="linkbox" readonly value="${esc(url)}" aria-label="Share link">`;
+  $("status").querySelector(".linkbox").select();
+}
+function readLink() {
+  if (location.hash.length < 2) return null;
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has("ex") && !p.has("src")) return null;
+  const n = (k, d) => p.has(k) && Number.isFinite(+p.get(k)) ? +p.get(k) : d;
+  const orf = /^([pm])(\d+)$/.exec(p.get("orf") || "");
+  const edits = (p.get("edits") || "").split(".").map(x => /^(\d+)([ACGT])$/.exec(x)).filter(Boolean).map(m => ({ i: +m[1] - 1, b: m[2] }));
+  return { ex: p.get("ex"), src: p.get("src"), input: p.get("in") || "", kind: p.get("kind"), raw: p.get("raw") === "1",
+           tab: TAB_IDS[p.get("tab")] || "pOut", min: n("min", undefined), code: n("code", undefined),
+           orf: orf && { strand: orf[1] === "p" ? "+" : "-", start: +orf[2] }, aa: n("aa", 0), step: n("step", 0),
+           codon: /^[ACGT]{3}$/.test(p.get("codon") || "") ? p.get("codon") : null, edits };
+}
+async function startLink(L) {              // before Python is ready: put the program in the editor
+  linkLoading = true;
+  if (L.ex) {
+    const i = examples.findIndex(e => e.id === L.ex);
+    if (i < 0) { linkLoading = false; return false; }
+    await loadExample(i, false);
+  } else {
+    try { $("src").value = await unpack(L.src); } catch (err) { linkLoading = false; return false; }
+    $("ex").value = "";
+  }
+  if (L.input) $("stdin").value = L.input;
+  if (L.kind) $("kind").value = L.kind;
+  $("raw").checked = L.raw; $("rawWrap").hidden = mode() === "aa";
+  gutter(); pendingLink = L; return true;
+}
+async function finishLink() {              // once Python is ready: run it and show the same view
+  const L = pendingLink; pendingLink = null;
+  try {
+    if (L.tab === "pBio") selectTab("pBio");
+    await recompile();
+    bioCarry = { minAa: L.min, code: L.code, strand: L.orf?.strand, start: L.orf?.start, mut: L.aa ? L.aa - 1 : -1 };
+    bio.key = "";
+    if (L.edits.length) {
+      if (!$("pBio").hidden) drawBio();
+      await tryMutation(L.edits, { min: L.min ?? (Bio.parse($("src").value).seq.length < 2000 ? 30 : 100), code: L.code ?? (curExample()?.code || 1) });
+    } else await runIt(true);
+    selectTab(L.tab);
+    if (L.tab === "pTrace" && L.step) goStep(L.step - 1);
+    if (L.codon) showCodon(L.codon);
+  } finally {
+    linkLoading = false;
+    history.replaceState(null, "", location.pathname + location.search);   // a reload brings back your own work
+  }
+}
+
+$("share").addEventListener("click", shareLink);
+window.addEventListener("hashchange", () => { if (readLink()) location.reload(); });
 $("chartBy").addEventListener("change", chartColour);
 $("chemLeg").innerHTML = clsLegend();
 $("run").addEventListener("click", runIt);

@@ -50,5 +50,21 @@ ok(Bio.mutations("ATG", 1, true).every(m => m.kind === "start lost"), "every cha
 ok(Bio.mutations("TGG").filter(m => m.kind === "nonsense").length === 2, "TGG (Trp): 2 single changes make a stop");
 const g = Bio.gcWindows(cov.seq);
 ok(g.rows.length > 100 && g.rows.every(r => r.gc >= 0 && r.gc <= 1), `GC windows: ${g.rows.length} of ${g.window} bases`);
+// editing bases in place (mutate and run, share links)
+const hbbText = fs.readFileSync(D + "small/human-beta-globin.fa", "utf8");
+const sickleAt = ho.s + 3 * 6 + 1;                        // codon 7 (GAG), middle letter
+const mutated = Bio.setBase(hbbText, sickleAt, "T");
+const mp = Bio.parse(mutated);
+ok(mutated.length === hbbText.length && mutated.split("\n")[0] === hbbText.split("\n")[0], "setBase keeps the FASTA header and line breaks");
+ok(Bio.orfProtein(mp.seq, Bio.orfs(mp.seq, 30)[0]).protein.startsWith("MVHLTPVEKS"), "the sickle-cell change in the file: MVHLTPEEKS becomes MVHLTPVEKS");
+ok(JSON.stringify(Bio.baseEdits(hbb.seq, mp.seq)) === JSON.stringify([{ i: sickleAt, b: "T" }]), "baseEdits finds exactly that one change");
+ok(Bio.setBase(">x\naugc\n", 1, "C") === ">x\nacgc\n" && Bio.setBase(">x\nAUGC\n", 0, "T") === ">x\nUUGC\n", "lowercase stays lowercase; RNA keeps U");
+ok(Bio.setBase("LOCUS x\nORIGIN\n        1 atgaaatag\n//\n", 3, "T").includes("1 atgtaatag"), "GenBank: edits land after the line numbers");
+ok(Bio.baseEdits("ACGT", "ACG") === null && Bio.baseEdits("A".repeat(100), "C".repeat(100)) === null, "baseEdits gives up on length changes and on many changes");
+const mm = Bio.orfs(Bio.revcomp("CCC" + "ATG" + "GAG".repeat(60) + "TAA" + "GG"), 50)[0];
+const mfwd = Bio.revcomp("CCC" + "ATG" + "GAG".repeat(60) + "TAA" + "GG");
+const mi = mfwd.length - 1 - (mm.s + 3 * 1 + 1);           // minus strand, codon 2, middle letter: A -> T means T -> A here
+const mseq = mfwd.slice(0, mi) + "A" + mfwd.slice(mi + 1);
+ok(Bio.orfProtein(mseq, Bio.orfs(mseq, 50)[0]).protein.startsWith("MVE"), "a minus-strand change maps back to the forward text");
 console.log(bad ? `${bad} FAILED` : "all passed");
 process.exit(bad ? 1 : 0);

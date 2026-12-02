@@ -697,6 +697,34 @@ binary byte for byte, a body with no Content-Length, 404, https, and
   change, and `#ex=large/sars-cov-2&edits=23403G&tab=bio` the D614G spike
   mutation. Your own code goes in the link compressed. Opening a link
   doesn't touch the work the page saved for you.
+* **Compare** lines up the DNA in the editor (A) against another sequence
+  (B): any example, or one you paste.
+  * **Proteins:** it takes an ORF from each and aligns the proteins
+    (BLOSUM62, affine gaps). It shows identity, similarity and gaps, then
+    compares codon by codon: same codon, silent change, or a different
+    amino acid. It picks the ORFs that match best, so the oxytocin mRNA's
+    longer ORF in another frame is skipped.
+  * **Whole DNA:** a base-by-base alignment (banded for long, similar
+    genomes), with transitions vs transversions and a list of every
+    difference.
+
+  A strip marks where the two differ, and **Swap** trades A and B. Eight
+  suggested pairs come with a note on what to look for:
+  * human, mouse and zebrafish insulin;
+  * human and chicken lysozyme;
+  * hemoglobin alpha vs beta, and myoglobin vs beta;
+  * oxytocin vs vasopressin;
+  * human vs Neanderthal mitochondrial DNA (206 substitutions, 195 of them
+    transitions);
+  * SARS-CoV-2 vs SARS.
+
+  Share links keep the comparison: `#ex=small/human-oxytocin&tab=cmp&vs=small/human-vasopressin`.
+* **Take the tour** (top of the page, or a link ending in `#tour`) is a
+  14-step guided tour that works the real page. It goes from a program to
+  its codons, its DNA and its trace, then to β-globin, its protein, the
+  sickle-cell mutation (it presses Try it), and a comparison. Whatever was
+  in the editor is put back at the end (or on Esc), unless you choose to
+  stay.
 
   The codon chart can be coloured by amino-acid chemistry, and each codon's
   panel shows its amino-acid card. With CATG64 code in the editor, the tab

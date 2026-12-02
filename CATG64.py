@@ -30,6 +30,7 @@ BANNER = r"""
 """
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB_DIR = os.path.join(HERE, "lib")
+DNA_DIR = os.path.join(HERE, "examples", "dna")    # real genes from NCBI: /dna on every disk (tools/fetchdna.py)
 STD_LIB = os.path.join(LIB_DIR, "std.aa")
 
 # ---------------------------------------------------------------------
@@ -1321,10 +1322,14 @@ def disk_file(path):
         return os.path.splitext(base)[0], 1, code
     return base, 0, open(path, "rb").read()
 
-def make_disk(paths, size_mb=0, keep_src=False):
+def make_disk(paths, size_mb=0, keep_src=False, dna=False):
     """files and folders -> (image bytes, [(path, kind, size)]).  Folders are copied
     with everything in them; .aa files become programs (named without .aa), and
-    with keep_src the source goes on the disk too (the OS can run and build it)."""
+    with keep_src the source goes on the disk too (the OS can run and build it).
+    dna=True adds examples/dna as /dna (unless a /dna is given)."""
+    paths = [p for p in paths if p]
+    if dna and os.path.isdir(DNA_DIR) and all(os.path.basename(p.rstrip("/")) != "dna" for p in paths):
+        paths = paths + [DNA_DIR]
     if not paths: raise CATGError("disk: name the files and folders to put on it")
     items = []
     def collect(path, dest):
@@ -2061,6 +2066,7 @@ def main(argv=None):
     p.add_argument("--app", action="store_true", help="compile/disasm: as a disk program (linked at APP_BASE)")
     p.add_argument("--disk", help="run/vbox: attach this disk image (from `disk`) as an ATA hard disk")
     p.add_argument("--src", action="store_true", help="disk: put each .aa source on the disk too, next to its program")
+    p.add_argument("--no-dna", action="store_true", help="disk: no /dna folder of real genes")
     p.add_argument("--disk-size", type=int, default=0, help="disk: image size in MB (default: enough, at least 2)")
     p.add_argument("--no-pad", action="store_true", help="build: don't pad to a 1.44 MB floppy")
     p.add_argument("--name", default="CATG64", help="vbox: VM name")
@@ -2072,7 +2078,8 @@ def main(argv=None):
     p.add_argument("--no-banner", action="store_true")
     args = p.parse_intermixed_args(argv)
     try:
-        if args.command == "help" or (args.command not in ("opcodes", "selftest", "version") and not args.source):
+        if args.command == "help" or (args.command not in ("opcodes", "selftest", "version") and not args.source
+                                       and not (args.command == "disk" and not args.no_dna)):
             print(BANNER); p.print_help()
             print("\nexamples:\n  python3 CATG64.py build examples/kernel.aa -o os.img\n"
                   "  python3 CATG64.py vbox os.img\n  python3 CATG64.py run examples/hello.aa\n"
@@ -2088,10 +2095,15 @@ def main(argv=None):
             raise CATGError(f"{args.command} takes one file (extra: {' '.join(args.more)})")
         if args.command == "vbox": return vbox(args)
         if args.command == "disk":
-            img, entries = make_disk([args.source] + args.more, args.disk_size, keep_src=args.src)
+            img, entries = make_disk([args.source] + args.more, args.disk_size, keep_src=args.src,
+                                     dna=not args.no_dna)
             outp = args.output or "disk.img"
             open(outp, "wb").write(img)
             print(f"wrote {outp}: {len(img) >> 20} MB CATG64FS disk (writable), {len(entries)} files and folders")
+            inside = [e for e in entries if e[0].startswith("/dna/") and e[0] != "/dna/"]
+            if inside:                                      # one line for the folder, not one per gene
+                entries = [e for e in entries if not e[0].startswith("/dna/")]
+                print(f"  /dna/  {len(inside)} files: real genes from NCBI (dna/README.txt; --no-dna leaves them out)")
             for name, kind, size in entries:
                 what = "folder" if kind is None else "program" if kind else "file"
                 print(f"  {name:<40}{what:<9}{'' if kind is None else f'{size:>9} bytes'}")

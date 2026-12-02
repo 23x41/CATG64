@@ -273,7 +273,16 @@ async function boot() {
   try {
     const man = await (await fetch("manifest.json", { cache: "no-cache" })).json();
     examples = man.examples;
-    $("ex").innerHTML = examples.map((e, i) => `<option value="${i}">${esc(e.title)}</option>`).join("");
+    let html = "", group = null;                 // examples with a "group" go under a heading
+    examples.forEach((e, i) => {
+      if ((e.group || null) !== group) {
+        if (group) html += "</optgroup>";
+        group = e.group || null;
+        if (group) html += `<optgroup label="${esc(group)}">`;
+      }
+      html += `<option value="${i}">${esc(e.title)}</option>`;
+    });
+    $("ex").innerHTML = html + (group ? "</optgroup>" : "");
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem("catg64pg") || "null"); } catch (e) {}
     if (saved && typeof saved.src === "string") { $("src").value = saved.src; $("stdin").value = saved.input || ""; $("ex").value = ""; }

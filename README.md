@@ -603,3 +603,29 @@ screen (14 checks). `wget` needs a network card, so it was tested in
 VirtualBox against a local server: plain and redirected downloads, a 3 MB
 binary byte for byte, a body with no Content-Length, 404, https, and
 `http://example.com/`.
+
+## Real genes from NCBI: /dna on every disk
+
+`examples/dna/` holds 32 small real sequences from NCBI (330 to 5,386 bases,
+44 KB in all): human genes (insulin, the globins, glucagon, oxytocin,
+vasopressin, myoglobin, lysozyme, ubiquitin, histone H4 ...), insulin and
+lysozyme from mouse, chicken and zebrafish, fruit-fly *bicoid*, yeast
+cytochrome c, an *Arabidopsis* RuBisCO subunit, jellyfish GFP, firefly
+luciferase, E. coli *recA* and *lacZ*, and the whole genomes of a viroid,
+hepatitis delta and B viruses, porcine circovirus, and phages MS2 and phiX174.
+`examples/dna/README.txt` lists each one with its accession.
+
+* **The OS:** `CATG64.py disk` puts them in `/dna` on every disk it makes
+  (`--no-dna` leaves them out; `CATG64.py disk -o d.img` alone makes a disk
+  with just them). In CATG64 OS: `cd dna`, `ls`, `cat README.txt`,
+  `human-insulin.fa` runs one as a gene, `edit human-insulin.fa` shows it.
+* **The playground** lists them under *Real genes from NCBI*.
+* `python3 tools/fetchdna.py` downloads them again; the accessions and
+  versions are pinned in it, so the files come out the same.
+
+To fetch another gene yourself (NCBI is https only, so on your computer,
+then `wget` it into the OS or put it on the disk):
+
+```sh
+curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NM_000207&rettype=fasta&retmode=text"
+```

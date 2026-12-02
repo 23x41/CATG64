@@ -57,6 +57,15 @@ def main():
             examples.append({"id": eid, "title": title, "mode": "dna", "url": f"examples/{f}",
                              "bytes": len(src), "input": ""})
 
+    import fetchdna                                # real genes (examples/dna, tools/fetchdna.py), under a heading
+    for name, title, acc, *_ in fetchdna.GENES:
+        path = os.path.join(C.DNA_DIR, name + ".fa")
+        if not os.path.exists(path): continue
+        src = open(path, encoding="ascii").read()
+        n = fetchdna.bases(src)
+        examples.append({"id": name, "title": f"{title}, {n:,} bases", "mode": "dna", "src": src,
+                         "input": "", "group": "Real genes from NCBI"})
+
     examples.append({"id": "paste", "title": "Your own DNA: paste a sequence", "mode": "dna", "src": "", "input": ""})
 
     manifest = {"files": ["CATG64.py", "pg.py"] + [f"lib/{f}" for f in libs], "examples": examples}

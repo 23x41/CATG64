@@ -48,6 +48,24 @@ To set up a VM by hand: type **Other/Unknown (64-bit)**, add a floppy controller
 attach the `.img` file, and boot from floppy. A 32-bit VM type stops at boot
 with "this CPU/VM has no 64-bit long mode".
 
+## Browser playground
+
+`playground/` runs the real `CATG64.py` compiler and emulator in a web page
+(Python in the browser, through Pyodide). Write a program, run it, step
+through it codon by codon with the data stack shown, read the x86-64 bytes of
+every opcode, and see the program written as DNA. A 64-codon chart, laid out
+like the genetic-code table, lights up with the codons your program uses.
+Real DNA (the Ebola NP gene is one of the examples) runs in sandboxed gene mode.
+
+```sh
+python3 tools/mkplayground.py                          # builds playground/site/
+cd playground/site && python3 -m http.server 8000      # open http://localhost:8000
+```
+
+The first visit downloads about 10 MB of Python; browsers cache it after
+that. `.github/workflows/playground.yml` publishes the site with GitHub Pages
+on every push to `main`.
+
 ## Commands
 
 | command | what it does |

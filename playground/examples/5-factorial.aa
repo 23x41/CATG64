@@ -1,0 +1,12 @@
+# Recursion: FACT calls itself, keeping each n on the data stack until the multiply.
+  K 1
+:LOOP
+  D PUTN "! = " D FACT C PUTN CR
+  K 1 A D K 20 G LOOP J            # 20! still fits in 64 bits
+  ! H
+
+:FACT                              # (n -- n!)
+  D K 2 L BASE *
+  D K 1 S FACT C M R
+:BASE
+  ! K 1 R

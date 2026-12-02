@@ -1,0 +1,169 @@
+"""pg.py -- the playground's bridge to CATG64.py.
+
+The browser page (playground/index.html) runs this file in Pyodide next to
+an unchanged copy of CATG64.py and lib/.  It also runs under plain Python:
+
+    python3 playground/pg.py examples/hello.aa
+"""
+import io, json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for d in (HERE, os.path.dirname(HERE)):
+    if os.path.exists(os.path.join(d, "CATG64.py")) and d not in sys.path: sys.path.insert(0, d)
+import CATG64 as C
+
+SYM = {d[1]: d[0] for d in C.OPDEF}
+EFFECT = {d[1]: d[5] for d in C.OPDEF}
+MAX_ROWS = 4000          # listing rows sent to the page
+TRACE_ROWS = 3000        # steps recorded for the trace view
+
+
+def _load(src, mode):
+    """-> (items, labels, kind, dna_text)"""
+    if mode == "dna":
+        bases = C.strip_to_bases(src)
+        if not bases: raise C.CATGError("no DNA here: paste A C G T (a FASTA header line is fine)")
+        if C.packed_body(bases) is not None:
+            return C.dna_to_items(src), {}, "genome", bases
+        prog, codons = C.gene_program(src)
+        return prog.items, prog.labels, "gene", bases
+    prog = C.assemble(src, "playground.aa")
+    return prog.items, prog.labels, "source", None
+
+
+def _is_lib(where):
+    return where.startswith("lib/") or where.startswith("<std") or "/lib/" in where
+
+
+def _line(where):
+    """source line of an item from the editor (0 = elsewhere)"""
+    if not where.startswith("playground.aa:"): return 0
+    try: return int(where.split(":")[1])
+    except (IndexError, ValueError): return 0
+
+
+def _label_index(labels, n_items):
+    names = {}
+    for k, v in labels.items(): names.setdefault(v, []).append(k)
+    return names
+
+
+def compile_program(src, mode="aa"):
+    items, labels, kind, bases = _load(src, mode)
+    code, addrs = C.codegen(items)
+    base = C.PROGRAM_BASE
+    names = _label_index(labels, len(items))
+    rows, counts, mine = [], {}, {}
+    user_ops = 0
+    for i, (it, a) in enumerate(zip(items, addrs)):
+        for lab in names.get(i, []):
+            if len(rows) < MAX_ROWS: rows.append({"label": lab})
+        if it.kind != "op":
+            if len(rows) < MAX_ROWS:
+                size = addrs[i + 1] - a
+                rows.append({"a": a, "data": it.kind, "size": size,
+                             "hex": code[a - base:a - base + min(size, 12)].hex(" ")})
+            continue
+        counts[it.name] = counts.get(it.name, 0) + 1
+        lib = _is_lib(it.where)
+        if not lib:
+            user_ops += 1
+            mine[it.name] = mine.get(it.name, 0) + 1
+        if len(rows) < MAX_ROWS:
+            arg = ""
+            if C.HAS_IMM[it.name]:
+                if it.target is not None:
+                    arg = (names.get(it.target) or [f"L{it.target}"])[0]
+                else:
+                    arg = str(it.imm)
+            rows.append({"a": a, "codon": C.OP_TO_CODON[it.name], "op": it.name, "sym": SYM[it.name],
+                         "arg": arg, "hex": code[a - base:addrs[i + 1] - base].hex(" "),
+                         "lib": lib, "line": _line(it.where)})
+    genome = bases if kind == "gene" else C.items_to_dna(items)
+    genome = "".join(c for c in genome if c in "ACGT")
+    return {"kind": kind, "bytes": len(code), "ops": sum(counts.values()), "user_ops": user_ops,
+            "counts": counts, "mine": mine, "rows": rows, "truncated": len(rows) >= MAX_ROWS,
+            "genome": genome[:20000], "genome_len": len(genome), "base": base}
+
+
+class TraceEmu(C.Emulator):
+    """the emulator, recording the first TRACE_ROWS steps of the program's
+    own code (not lib/) with the data stack after each one"""
+    def __init__(self, items, **k):
+        super().__init__(items, **k)
+        self.rec = []
+        self.user = {a for it, a in zip(items, self.addrs) if it.kind == "op" and not _is_lib(it.where)}
+        self.lines = {a: _line(it.where) for it, a in zip(items, self.addrs) if it.kind == "op"}
+
+    def _stack(self):
+        depth = (C.DSTACK_TOP - self.rbx) // 8
+        if depth <= 0: return depth, []
+        n = min(depth, 6)
+        return depth, [C.s64(self.rd(self.rbx + 8 * j, 8)) for j in range(n)][::-1]
+
+    def _loop(self, max_steps):
+        ops = self.ops
+        while True:
+            if self.steps >= max_steps: raise C.Stop(f"step limit {max_steps:,} reached")
+            ent = ops.get(self.pc)
+            if ent is None:
+                if not self.decode(self.pc): raise C.Stop(f"execution reached 0x{self.pc:X}, which is not an instruction")
+                ent = ops[self.pc]
+            name, imm, nxt, it = ent
+            self.cur = self.pc
+            self.steps += 1
+            self.pc = nxt
+            getattr(self, "op_" + name)(imm)
+            if self.cur in self.user and len(self.rec) < TRACE_ROWS:
+                depth, top = self._stack()
+                self.rec.append([self.cur, name, imm, depth, top])
+
+
+def run_program(src, mode="aa", stdin="", max_steps=3_000_000):
+    items, labels, kind, _ = _load(src, mode)
+    out = io.BytesIO()
+    inp = io.BytesIO(stdin.encode("latin-1", "replace"))
+    emu = TraceEmu(items, out=out, inp=inp)
+    why = emu.run(max_steps)
+    addrs = emu.addrs
+    by_addr = {}
+    for k, v in labels.items():
+        if v < len(addrs): by_addr.setdefault(addrs[v], k)
+    starts = sorted(by_addr)
+    import bisect
+    def where(pc):
+        j = bisect.bisect_right(starts, pc) - 1
+        return by_addr[starts[j]] if j >= 0 else ""
+    trace = [{"pc": pc, "op": op, "imm": imm, "codon": C.OP_TO_CODON[op], "depth": d, "top": top,
+              "in": where(pc), "line": emu.lines.get(pc, 0)} for pc, op, imm, d, top in emu.rec]
+    depth = (C.DSTACK_TOP - emu.rbx) // 8
+    return {"out": out.getvalue().decode("latin-1"), "why": why, "steps": emu.steps,
+            "ok": why in ("halted", "program returned", "input exhausted"),
+            "trace": trace, "depth": depth}
+
+
+def opcode_table():
+    return [{"codon": d[4], "op": d[1], "sym": d[0], "effect": d[5], "imm": d[3],
+             "hex": C.TEMPLATES[d[1]].hex(" "), "size": C.OP_SIZE[d[1]]} for d in C.OPDEF]
+
+
+def api(fn, *args):
+    """called from JavaScript: always returns JSON, errors included"""
+    try:
+        return json.dumps({"ok": True, "v": globals()[fn](*args)})
+    except C.CATGError as e:
+        return json.dumps({"ok": False, "error": str(e)})
+    except Exception as e:      # a bug: show it rather than hang the page
+        return json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"})
+
+
+if __name__ == "__main__":
+    src = open(sys.argv[1]).read() if len(sys.argv) > 1 else '"hi" CR H'
+    mode = "dna" if sys.argv[1:] and sys.argv[1].lower().endswith(C.DNA_EXT) else "aa"
+    c = json.loads(api("compile_program", src, mode))
+    r = json.loads(api("run_program", src, mode, sys.argv[2] if len(sys.argv) > 2 else ""))
+    if not c["ok"]: print("error:", c["error"]); sys.exit(1)
+    v = c["v"]
+    print(f"{v['kind']}: {v['bytes']} bytes, {v['ops']} ops ({v['user_ops']} yours), genome {v['genome_len']} bases")
+    print(r["v"]["out"] if r["ok"] else r["error"])
+    if r["ok"]: print(f"[{r['v']['why']}, {r['v']['steps']} steps, {len(r['v']['trace'])} traced]")

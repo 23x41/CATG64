@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Build the browser playground into playground/site/.
+
+    python3 tools/mkplayground.py
+    cd playground/site && python3 -m http.server 8000     # then open localhost:8000
+
+The site is static: index.html runs the real CATG64.py (copied here, unchanged)
+in Pyodide.  Serve it from any web server; file:// does not work because the
+page fetches its files.
+"""
+import json, os, shutil, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import CATG64 as C  # noqa: E402
+
+PG = os.path.join(ROOT, "playground")
+OUT = os.path.join(PG, "site")
+DNA_TITLES = {"ebola-np": "Ebola NP gene (real DNA)"}
+
+
+def main():
+    if os.path.isdir(OUT): shutil.rmtree(OUT)
+    os.makedirs(os.path.join(OUT, "lib"))
+    shutil.copy(os.path.join(PG, "index.html"), OUT)
+    shutil.copy(os.path.join(PG, "pg.py"), OUT)
+    shutil.copy(os.path.join(ROOT, "CATG64.py"), OUT)
+    libs = sorted(f for f in os.listdir(C.LIB_DIR) if f.endswith((".aa", ".bin")))
+    for f in libs: shutil.copy(os.path.join(C.LIB_DIR, f), os.path.join(OUT, "lib", f))
+
+    examples = []
+    exdir = os.path.join(PG, "examples")
+    for f in sorted(os.listdir(exdir)):
+        if not f.endswith(".aa"): continue
+        src = open(os.path.join(exdir, f), encoding="utf-8").read()
+        title = src.splitlines()[0].lstrip("# ").split(":")[0]
+        examples.append({"id": f[2:-3], "title": title, "mode": "aa", "src": src,
+                         "input": "genome\nCATG64\n\n" if "input" in f else ""})
+    hello = next(e for e in examples if e["id"] == "hello")
+    items = C.assemble(hello["src"], "playground.aa").items
+    dna = C.items_to_dna(items)
+    examples.append({"id": "hello-genome", "title": "Hello, as DNA", "mode": "dna",
+                     "src": ">hello.aa compiled to a CATG64 genome (python3 CATG64.py compile)\n" + dna + "\n",
+                     "input": ""})
+    for f in sorted(os.listdir(exdir)):           # real DNA: runs in gene mode
+        if not f.endswith(".fa"): continue
+        src = open(os.path.join(exdir, f), encoding="ascii").read()
+        eid = f[2:-3]
+        title = DNA_TITLES.get(eid) or src.splitlines()[0].lstrip(">")[:40]
+        examples.append({"id": eid, "title": title, "mode": "dna", "src": src, "input": ""})
+
+    manifest = {"files": ["CATG64.py", "pg.py"] + [f"lib/{f}" for f in libs], "examples": examples}
+    json.dump(manifest, open(os.path.join(OUT, "manifest.json"), "w"), indent=0)
+    size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)
+    print(f"wrote {OUT}: {len(manifest['files'])} files, {len(examples)} examples, {size // 1024} KB")
+
+
+if __name__ == "__main__":
+    main()

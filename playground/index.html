@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CATG64 playground</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise lab instrument; plain, exact, a little playful in the DNA colours.
+   IDEA: the genetic-code chart from a biology textbook, except every codon is a CPU opcode.
+   PICTURE: the live 64-codon chart: cells glow by use, the executing codon is ringed.
+   COLOUR and TYPE: white / near-black; the four base colours A green, C blue, G orange, T red; Archivo + JetBrains Mono.
+   LAYOUT: editor | results on top, the full-width codon chart under them; stacks below 900px. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1214);--ink:light-dark(#121417,#e7e9eb);--mute:light-dark(#5c636b,#9aa3ab);
+  --line:light-dark(#dfe2e6,#2a3036);--panel:light-dark(#f5f6f7,#171b1f);--code:light-dark(#fbfbfc,#13171a);
+  --A:light-dark(#1f8a43,#4cc277);--C:light-dark(#2163cc,#6ea2ff);--G:light-dark(#c46f00,#f0a53a);--T:light-dark(#cc2e2e,#ff6b6b);
+  --hot:light-dark(#1f8a43,#4cc277);--err:light-dark(#b3261e,#ff8a80);--sel:light-dark(#fff4c2,#3b3417)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+code,pre,textarea,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+a{color:inherit}
+header{padding:22px max(4vw,16px) 6px;display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline}
+h1{font:800 clamp(28px,4vw,40px)/1.05 Archivo;font-stretch:112%;margin:0;letter-spacing:-.01em}
+h1 b{font-weight:800}h1 .a{color:var(--A)}h1 .c{color:var(--C)}h1 .g{color:var(--G)}h1 .t{color:var(--T)}
+header p{margin:0;color:var(--mute);max-width:70ch;flex:1 1 380px}
+h2{font:700 20px/1.2 Archivo;font-stretch:108%;margin:0}
+.main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:12px max(4vw,16px)}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.bar .sp{flex:1}
+#ex{flex:1 1 180px;max-width:340px}
+button,select{font:600 15px Archivo;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,.cell:focus-visible{outline:3px solid var(--C);outline-offset:1px}
+button.run{background:var(--A);border-color:var(--A);color:#fff;min-width:96px}
+:root[data-theme=dark] button.run{color:#06110a}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) button.run{color:#06110a}}
+button:disabled{opacity:.5;cursor:default}
+.badge{font:600 13px Archivo;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.ed{display:grid;grid-template-columns:auto minmax(0,1fr);height:clamp(300px,52vh,560px);background:var(--code)}
+.gut{margin:0;padding:12px 8px 12px 10px;text-align:right;color:var(--mute);font-size:13px;line-height:20px;overflow:hidden;user-select:none;border-right:1px solid var(--line)}
+.gut span{display:block;padding:0 4px;border-radius:4px}
+.gut .cur{background:var(--sel);color:var(--ink);font-weight:600}
+.gut .bad{background:var(--err);color:#fff}
+#src{border:0;resize:none;padding:12px;font-size:14px;line-height:20px;background:transparent;color:var(--ink);white-space:pre;overflow:auto;tab-size:2}
+.inp{padding:8px 12px 12px;border-top:1px solid var(--line)}
+.inp label{font-size:13px;color:var(--mute)}
+#stdin{width:100%;height:64px;font-size:14px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--code);color:var(--ink);resize:vertical}
+.tabs{display:flex;gap:2px;overflow-x:auto}
+.tabs button{border:0;background:none;border-radius:6px;min-height:36px;color:var(--mute)}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.pane{flex:1 1 auto;min-height:0;overflow:auto;height:clamp(300px,52vh,560px);padding:12px;font-size:14px}
+.pane[hidden]{display:none}
+#out{margin:0;white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.5}
+.status{padding:8px 12px;border-top:1px solid var(--line);font-size:13px;color:var(--mute);min-height:38px}
+.status b{color:var(--ink)}.status .no{color:var(--err)}
+.err{color:var(--err);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{position:sticky;top:-12px;background:var(--bg);text-align:left;font:600 12px Archivo;color:var(--mute);padding:6px;border-bottom:1px solid var(--line)}
+td{padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+td.hex{white-space:normal;word-break:break-all;color:var(--mute);min-width:14ch}
+tr.lab td{color:var(--mute);font-weight:600;border-bottom:0;padding-top:8px}
+tr.lib td{color:var(--mute)}
+tr.pick{background:var(--sel)}
+tbody tr[data-i]{cursor:pointer}
+.n{text-align:right}
+.cod{font-weight:600;letter-spacing:.04em}
+.cod i,.dna i{font-style:normal}
+.a{color:var(--A)}.c{color:var(--C)}.g{color:var(--G)}.t{color:var(--T)}
+.step{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px;background:var(--panel)}
+.step .src{font-size:14px;white-space:pre-wrap;word-break:break-word}
+.stack{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.stack span{font:600 13px "JetBrains Mono";padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg)}
+.stack span:last-child{border-color:var(--ink)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl input[type=range]{flex:1 1 160px;accent-color:var(--A);min-height:40px}
+.dna{font-size:14px;line-height:1.7;word-break:break-all;margin:8px 0 0}
+.chart{padding:8px max(4vw,16px) 28px}
+.chead{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:10px}
+.chead p{margin:0;color:var(--mute);font-size:15px}
+.cwrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,320px);gap:16px}
+@media(max-width:900px){.cwrap{grid-template-columns:minmax(0,1fr)}}
+.codons{display:grid;grid-template-columns:28px repeat(4,minmax(0,1fr));gap:4px}
+.codons .hd{font:800 18px "JetBrains Mono";display:grid;place-items:center}
+.blk{display:grid;gap:2px;border:1px solid var(--line);border-radius:8px;padding:3px;background:var(--panel)}
+.cell{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:6px;align-items:center;border:0;background:transparent;text-align:left;min-height:30px;padding:2px 6px;border-radius:5px;font:500 13px Archivo;color:var(--ink);position:relative}
+.cell .cod{font:600 13px "JetBrains Mono"}
+.cell .sy{font:600 13px "JetBrains Mono";color:var(--mute);min-width:1ch}
+.cell .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell .ct{font:600 11px "JetBrains Mono";color:var(--mute)}
+.cell.used{background:color-mix(in srgb,var(--hot) calc(var(--h)*100%),transparent)}
+.cell.used .ct{color:var(--ink)}
+.cell.now{box-shadow:0 0 0 2px var(--ink)}
+.cell.sel{box-shadow:0 0 0 2px var(--C)}
+@media(max-width:600px){.cell .nm{display:none}.cell{grid-template-columns:auto auto minmax(0,1fr)}.codons{grid-template-columns:20px repeat(4,minmax(0,1fr))}}
+.info{border:1px solid var(--line);border-radius:10px;padding:14px;align-self:start;background:var(--panel)}
+.info h3{font:800 26px/1.1 "JetBrains Mono";margin:0 0 4px}
+.info dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:10px 0 0;font-size:14px}
+.info dt{color:var(--mute)}.info dd{margin:0}
+.info .hex{font-size:13px;word-break:break-all}
+details.ref{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+details.ref summary{cursor:pointer;font-weight:700;min-height:32px}
+.refg{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 18px;font-size:14px;margin-top:8px}
+.refg code{font-weight:600}
+.load{padding:24px 12px;color:var(--mute)}
+.load progress{width:100%;accent-color:var(--A)}
+footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
+@media(prefers-reduced-motion:no-preference){.cell.now{transition:box-shadow .12s}}
+</style>
+</head>
+<body>
+<header>
+  <h1><b class="c">C</b><b class="a">A</b><b class="t">T</b><b class="g">G</b>64 playground</h1>
+  <p>Stack code in, DNA and real x86-64 machine code out. This page runs the actual <code>CATG64.py</code> compiler and emulator in your browser: write a program, run it, then step through it codon by codon.</p>
+</header>
+
+<div class="main">
+  <section class="card" aria-label="Program">
+    <div class="bar">
+      <label class="sr" for="ex" hidden>Example</label>
+      <select id="ex" aria-label="Example program"></select>
+      <span class="badge" id="mode">source</span>
+      <span class="sp"></span>
+      <button id="stop" hidden>Stop</button>
+      <button class="run" id="run" disabled title="Ctrl+Enter">Run</button>
+    </div>
+    <div class="ed">
+      <pre class="gut mono" id="gut" aria-hidden="true"></pre>
+      <textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Program source"></textarea>
+    </div>
+    <div class="inp">
+      <label for="stdin">Input (what the program reads, one line per line)</label>
+      <textarea id="stdin" spellcheck="false"></textarea>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Results">
+    <div class="bar">
+      <div class="tabs" role="tablist" id="tabs">
+        <button role="tab" aria-selected="true" data-p="pOut">Output</button>
+        <button role="tab" aria-selected="false" data-p="pTrace">Step through</button>
+        <button role="tab" aria-selected="false" data-p="pList">Machine code</button>
+        <button role="tab" aria-selected="false" data-p="pDna">As DNA</button>
+      </div>
+    </div>
+    <div class="pane" id="pOut"><div class="load" id="load"><p id="loadMsg">Starting Python in your browser…</p><progress id="loadBar" max="1"></progress></div><pre id="out" hidden></pre></div>
+    <div class="pane" id="pTrace" hidden><p class="load">Run a program to step through it.</p></div>
+    <div class="pane" id="pList" hidden><p class="load">Compiling…</p></div>
+    <div class="pane" id="pDna" hidden><p class="load">Compiling…</p></div>
+    <div class="status" id="status">&nbsp;</div>
+  </section>
+</div>
+
+<section class="chart" aria-label="The 64 codons">
+  <div class="chead">
+    <h2>64 codons, 64 opcodes</h2>
+    <p id="chartNote">Read a codon as first letter (left), second letter (top), third letter (row in the box). Green shows how often your code uses each one. Click one to see its machine code.</p>
+    <label class="ctl"><input type="checkbox" id="heatLib"> count the library too</label>
+  </div>
+  <div class="cwrap">
+    <div class="codons" id="codons"></div>
+    <aside class="info" id="info" aria-live="polite"><p class="load">Loading the opcode table…</p></aside>
+  </div>
+  <details class="ref">
+    <summary>Language quick reference</summary>
+    <div class="refg">
+      <div><code>K 42</code> push a number (<code>0x2A</code>, <code>-5</code>, <code>'c'</code> work)</div>
+      <div><code>"text"</code> print text; <code>CR</code> newline</div>
+      <div><code>PUTN</code> print a number; <code>PUTC</code> a character</div>
+      <div><code>A S M V %</code> add, sub, mul, div, mod</div>
+      <div><code>D ! Z U @</code> dup, drop, swap, over, rot</div>
+      <div><code>E L G N</code> equal, less, greater, not</div>
+      <div><code>:NAME</code> a label; <code>NAME C</code> call it, <code>R</code> return</div>
+      <div><code>NAME B</code> jump; <code>NAME J</code> if zero; <code>NAME *</code> if not zero</div>
+      <div><code>NAME F</code> fetch 8 bytes; <code>v NAME T</code> store</div>
+      <div><code>:X .quad 0</code> a variable; <code>.zero 64</code> a buffer</div>
+      <div><code>.const N 10</code> a constant; <code>FREE_MEM</code> spare memory</div>
+      <div><code>BUF 64 READLINE</code> read a line; <code>H</code> halt</div>
+      <div><code># …</code> comment; <code>{ }</code> to / from the return stack</div>
+    </div>
+  </details>
+</section>
+
+<footer>Source, the bootable OS and the full manual: <a href="https://github.com/23x41/CATG64">github.com/23x41/CATG64</a>. Programs run in the CATG64 emulator, not on your CPU; the machine code shown is exactly what the OS image would contain.</footer>
+
+<script>
+{
+const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
+const ORDER = "TCAG";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dnaHtml = s => esc(s).replace(/[ACGT]/g, b => `<i class="${b.toLowerCase()}">${b}</i>`);
+const fmt = n => Number(n).toLocaleString("en-US");
+const hex = n => "0x" + Number(n).toString(16).toUpperCase();
+
+const WORKER_SRC = `
+let api = null;
+self.onmessage = async (e) => {
+  const m = e.data;
+  if (m.t === "init") {
+    try {
+      importScripts(m.url + "pyodide.js");
+      const py = await loadPyodide({ indexURL: m.url });
+      py.FS.mkdirTree("/catg/lib");
+      for (const [p, buf] of m.files) py.FS.writeFile("/catg/" + p, new Uint8Array(buf));
+      py.runPython("import sys, os; sys.path.insert(0, '/catg'); os.chdir('/catg'); import pg");
+      api = py.pyimport("pg").api;
+      self.postMessage({ t: "ready", table: api("opcode_table") });
+    } catch (err) { self.postMessage({ t: "fatal", error: String(err) }); }
+    return;
+  }
+  let json;
+  try { json = api(m.fn, ...m.args); }
+  catch (err) { json = JSON.stringify({ ok: false, error: String(err) }); }
+  self.postMessage({ t: "result", id: m.id, json });
+};`;
+
+let worker = null, files = null, ready = false, nextId = 1, waiting = new Map();
+let examples = [], table = [], tableBy = {}, compiled = null, result = null, labelAt = {};
+let stepIdx = 0, playTimer = 0, selCodon = "ATG", compileTimer = 0, running = false;
+
+function startWorker() {
+  ready = false;
+  worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" })));
+  worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.t === "ready") { ready = true; onReady(JSON.parse(m.table).v); }
+    else if (m.t === "fatal") { $("loadMsg").textContent = "Python could not start: " + m.error; $("loadBar").hidden = true; }
+    else if (m.t === "result") { const r = waiting.get(m.id); waiting.delete(m.id); r && r(JSON.parse(m.json)); }
+  };
+  worker.postMessage({ t: "init", url: PYODIDE, files: files.map(f => [f.path, f.buf]) });
+}
+const call = (fn, ...args) => new Promise(res => { const id = nextId++; waiting.set(id, res); worker.postMessage({ t: "call", id, fn, args }); });
+
+async function boot() {
+  try {
+    const man = await (await fetch("manifest.json")).json();
+    examples = man.examples;
+    $("ex").innerHTML = examples.map((e, i) => `<option value="${i}">${esc(e.title)}</option>`).join("");
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem("catg64pg") || "null"); } catch (e) {}
+    if (saved && typeof saved.src === "string") { $("src").value = saved.src; $("stdin").value = saved.input || ""; $("ex").value = ""; }
+    else loadExample(0, false);
+    gutter();
+    files = []; let got = 0;
+    for (const p of man.files) {
+      $("loadMsg").textContent = `Fetching the compiler: ${p}`;
+      const buf = await (await fetch(p)).arrayBuffer();
+      got += buf.byteLength; files.push({ path: p, buf });
+      $("loadBar").value = files.length / man.files.length * 0.3;
+    }
+    $("loadMsg").textContent = `Got ${fmt(Math.round(got / 1024))} KB of compiler. Starting Python (about 10 MB the first time, cached after)…`;
+    $("loadBar").removeAttribute("value");
+    startWorker();
+  } catch (err) {
+    $("loadMsg").textContent = "Could not load the playground files: " + err;
+  }
+}
+
+function onReady(tbl) {
+  table = tbl; tableBy = Object.fromEntries(tbl.map(t => [t.codon, t]));
+  $("load").hidden = true; $("out").hidden = false;
+  $("out").textContent = "Ready. Press Run (or Ctrl+Enter).";
+  $("run").disabled = false; running = false; $("stop").hidden = true;
+  drawCodons(); showCodon(selCodon); recompile();
+}
+
+function loadExample(i, run = true) {
+  const e = examples[i]; if (!e) return;
+  $("src").value = e.src; $("stdin").value = e.input || ""; $("ex").value = String(i);
+  gutter(); save(); if (ready) { recompile(); if (run) runIt(); }
+}
+const isDna = s => { const t = s.split("\n").filter(l => !l.startsWith(">")).join("").toUpperCase().replace(/[^A-Z]/g, ""); return t.length > 20 && /^[ACGTU]+$/.test(t); };
+const mode = () => isDna($("src").value) ? "dna" : "aa";
+function save() { try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
+
+function gutter(cur = 0, bad = 0) {
+  const n = $("src").value.split("\n").length;
+  let h = "";
+  for (let i = 1; i <= n; i++) h += `<span class="${i === cur ? "cur" : i === bad ? "bad" : ""}">${i}</span>`;
+  $("gut").innerHTML = h; $("gut").scrollTop = $("src").scrollTop;
+}
+function scrollToLine(l) {
+  const ta = $("src"), y = (l - 1) * 20;
+  if (y < ta.scrollTop || y > ta.scrollTop + ta.clientHeight - 40) ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
+  $("gut").scrollTop = ta.scrollTop;
+}
+const errLine = msg => { const m = /playground\.aa:(\d+)/.exec(msg || ""); return m ? +m[1] : 0; };
+
+async function recompile() {
+  if (!ready) return;
+  const m = mode(); $("mode").textContent = m === "dna" ? "DNA" : "source";
+  const r = await call("compile_program", $("src").value, m);
+  if (!r.ok) {
+    compiled = null; gutter(0, errLine(r.error));
+    $("status").innerHTML = `<span class="err">${esc(r.error)}</span>`;
+    $("pList").innerHTML = $("pDna").innerHTML = `<p class="err">${esc(r.error)}</p>`;
+    heat(); return;
+  }
+  compiled = r.v; labelAt = {};
+  let pending = [];
+  for (const row of compiled.rows) { if (row.label) pending.push(row.label); else if (row.a !== undefined) { for (const l of pending) labelAt[row.a] ??= l; pending = []; } }
+  gutter(); heat(); drawListing(); drawDna(); if (!$("pTrace").hidden) drawTrace();
+  if (!running) $("status").innerHTML = `<b>${fmt(compiled.bytes)}</b> bytes of x86-64 · <b>${fmt(compiled.user_ops)}</b> opcodes yours, ${fmt(compiled.ops - compiled.user_ops)} from the library · <b>${fmt(compiled.genome_len)}</b> bases of DNA`;
+}
+
+async function runIt() {
+  if (!ready || running) return;
+  running = true; $("run").disabled = true; $("stop").hidden = false;
+  selectTab("pOut"); $("out").textContent = "Running…"; save();
+  let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
+  const t0 = performance.now();
+  const r = await call("run_program", $("src").value, mode(), input, 3000000);
+  const ms = Math.round(performance.now() - t0);
+  running = false; $("run").disabled = false; $("stop").hidden = true;
+  if (!r.ok) { $("out").innerHTML = `<span class="err">${esc(r.error)}</span>`; gutter(0, errLine(r.error)); $("status").innerHTML = `<span class="err">${esc(r.error)}</span>`; return; }
+  result = r.v;
+  $("out").textContent = result.out || "(no output)";
+  $("status").innerHTML = `<span class="${result.ok ? "" : "no"}">${esc(result.why)}</span> · <b>${fmt(result.steps)}</b> opcodes executed in ${fmt(ms)} ms · ${fmt(result.trace.length)} of your steps recorded`;
+  stepIdx = 0; clearInterval(playTimer); playTimer = 0; $("pTrace").innerHTML = "";
+}
+
+function stopIt() {
+  if (!running) return;
+  worker.terminate(); waiting.clear(); running = false;
+  $("out").textContent = "Stopped. Restarting Python…"; $("run").disabled = true; $("stop").hidden = true;
+  startWorker();
+}
+
+function selectTab(id) {
+  for (const b of $("tabs").children) b.setAttribute("aria-selected", String(b.dataset.p === id));
+  for (const p of ["pOut", "pTrace", "pList", "pDna"]) $(p).hidden = p !== id;
+  if (id === "pTrace") drawTrace();
+  else { if (playTimer) { clearInterval(playTimer); playTimer = 0; } document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now")); gutter(); }
+}
+
+const codonHtml = c => `<span class="cod">${dnaHtml(c)}</span>`;
+const argText = (op, imm) => imm === null || imm === undefined ? "" : (op === "LIT" && labelAt[imm] ? labelAt[imm] : String(imm));
+
+function drawListing() {
+  const rows = compiled.rows, showLib = $("libToggle")?.checked;
+  const nLib = rows.filter(r => r.lib).length;
+  let h = `<label class="ctl"><input type="checkbox" id="libToggle" ${showLib ? "checked" : ""}> show the library code linked in (${fmt(nLib)} opcodes)</label>
+  <table><thead><tr><th>address</th><th>codon</th><th>op</th><th>arg</th><th>x86-64 bytes</th></tr></thead><tbody>`;
+  let inLib = false;
+  rows.forEach((r, i) => {
+    if (r.label) { if (!showLib && inLib) return; h += `<tr class="lab"><td colspan="5">:${esc(r.label)}</td></tr>`; return; }
+    if (r.op) inLib = r.lib;
+    if (!showLib && r.lib) return;
+    if (r.data) { if (!showLib && inLib) return; h += `<tr class="lib"><td class="mono">${hex(r.a)}</td><td>…</td><td>.${esc(r.data)}</td><td class="n">${fmt(r.size)} B</td><td class="hex mono">${esc(r.hex)}</td></tr>`; return; }
+    h += `<tr class="${r.lib ? "lib" : ""}" data-i="${i}" data-line="${r.line}" data-codon="${r.codon}"><td class="mono">${hex(r.a)}</td><td>${codonHtml(r.codon)}</td><td class="mono">${esc(r.op)}${r.sym ? ` <span class="t">${esc(r.sym)}</span>` : ""}</td><td class="mono">${esc(r.arg)}</td><td class="hex mono">${esc(r.hex)}</td></tr>`;
+  });
+  h += `</tbody></table>${compiled.truncated ? `<p class="load">Listing cut at ${fmt(rows.length)} rows.</p>` : ""}`;
+  $("pList").innerHTML = h;
+}
+
+function drawDna() {
+  const g = compiled.genome, shown = g.length < compiled.genome_len;
+  const what = compiled.kind === "gene" ? "This is the DNA you pasted. In gene mode each codon after the first ATG becomes an opcode, sandboxed so it cannot crash or touch hardware."
+    : "Your whole program, library included, written as a genome: ATG, a length, two codons per item, then the stop codon TAA. Paste it into the editor and Run: it runs exactly like the source.";
+  $("pDna").innerHTML = `<div class="ctl"><button id="copyDna">Copy DNA</button><span class="badge">${fmt(compiled.genome_len)} bases</span></div>
+    <p>${what}</p><p class="dna mono">${dnaHtml(g.replace(/(...)/g, "$1 "))}${shown ? " …" : ""}</p>`;
+}
+
+function drawTrace() {
+  if (!result) return;
+  const tr = result.trace || [];
+  if (!tr.length) { $("pTrace").innerHTML = `<p class="load">No steps of your own code were recorded.</p>`; return; }
+  if (!$("scrub")) $("pTrace").innerHTML = `<div class="step">
+    <div class="ctl"><button id="prev" aria-label="Previous step">◀</button><button id="play">Play</button><button id="next" aria-label="Next step">▶</button>
+      <input type="range" id="scrub" min="0" value="0" aria-label="Step"><span class="badge" id="tcount"></span></div>
+    <div id="tcur"></div></div><div id="ttab"></div>`;
+  const lines = $("src").value.split("\n");
+  const s = tr[stepIdx], src = s.line ? lines[s.line - 1] ?? "" : "";
+  const stack = s.top.length ? (s.depth > s.top.length ? `<span>… ${fmt(s.depth - s.top.length)} more</span>` : "") + s.top.map(v => `<span>${esc(labelAt[v] ? labelAt[v] : v)}</span>`).join("") : `<em>empty</em>`;
+  $("scrub").max = tr.length - 1; $("scrub").value = stepIdx;
+  $("tcount").textContent = `step ${fmt(stepIdx + 1)} / ${fmt(tr.length)}`;
+  $("play").textContent = playTimer ? "Pause" : "Play";
+  $("tcur").innerHTML = `<div>${codonHtml(s.codon)} <b class="mono">${esc(s.op)}</b> <span class="mono">${esc(argText(s.op, s.imm))}</span> <span class="badge">${hex(s.pc)}</span>${s.in ? ` <span class="badge">in ${esc(s.in)}</span>` : ""}</div>
+    <div class="src mono">${s.line ? `line ${s.line}:  ${esc(src.trim())}` : ""}</div>
+    <div class="stack"><span class="badge">stack after (top on the right)</span>${stack}</div>`;
+  let h = `<table><thead><tr><th class="n">#</th><th class="n">line</th><th>codon</th><th>op</th><th>arg</th><th>stack top</th></tr></thead><tbody>`;
+  const lo = Math.max(0, stepIdx - 60), hi = Math.min(tr.length, lo + 200);
+  for (let i = lo; i < hi; i++) {
+    const t = tr[i];
+    h += `<tr data-step="${i}" class="${i === stepIdx ? "pick" : ""}"><td class="n">${i + 1}</td><td class="n">${t.line || ""}</td><td>${codonHtml(t.codon)}</td><td class="mono">${esc(t.op)}</td><td class="mono">${esc(argText(t.op, t.imm))}</td><td class="mono">${esc(t.top.length ? (labelAt[t.top[t.top.length - 1]] || t.top[t.top.length - 1]) : "")}</td></tr>`;
+  }
+  $("ttab").innerHTML = h + "</tbody></table>";
+  if ($("pTrace").hidden) return;
+  gutter(s.line); if (s.line) scrollToLine(s.line);
+  document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now"));
+  document.querySelector(`.cell[data-codon="${s.codon}"]`)?.classList.add("now");
+}
+function goStep(i) { const n = result?.trace?.length || 0; if (!n) return; stepIdx = Math.max(0, Math.min(n - 1, i)); drawTrace(); }
+function togglePlay() {
+  if (playTimer) { clearInterval(playTimer); playTimer = 0; drawTrace(); return; }
+  playTimer = setInterval(() => { if (stepIdx >= result.trace.length - 1) { clearInterval(playTimer); playTimer = 0; drawTrace(); } else goStep(stepIdx + 1); }, 350);
+  drawTrace();
+}
+
+function drawCodons() {
+  let h = `<div></div>` + [...ORDER].map(b => `<div class="hd ${b.toLowerCase()}" title="second letter">${b}</div>`).join("");
+  for (const b1 of ORDER) {
+    h += `<div class="hd ${b1.toLowerCase()}" title="first letter">${b1}</div>`;
+    for (const b2 of ORDER) {
+      h += `<div class="blk">`;
+      for (const b3 of ORDER) {
+        const c = b1 + b2 + b3, t = tableBy[c];
+        h += `<button class="cell" data-codon="${c}" title="${c} = ${esc(t.op)}">${codonHtml(c)}<span class="sy">${esc(t.sym || "")}</span><span class="nm">${esc(t.op)}</span><span class="ct"></span></button>`;
+      }
+      h += `</div>`;
+    }
+  }
+  $("codons").innerHTML = h;
+}
+function heat() {
+  const counts = !compiled ? {} : $("heatLib")?.checked ? compiled.counts : compiled.mine;
+  const max = Math.max(1, ...Object.values(counts));
+  for (const cell of document.querySelectorAll(".cell")) {
+    const t = tableBy[cell.dataset.codon], n = counts[t.op] || 0;
+    cell.classList.toggle("used", n > 0);
+    cell.style.setProperty("--h", n ? (0.12 + 0.5 * Math.log(1 + n) / Math.log(1 + max)).toFixed(3) : 0);
+    cell.querySelector(".ct").textContent = n ? fmt(n) : "";
+  }
+  if (selCodon) showCodon(selCodon);
+}
+function showCodon(c) {
+  const t = tableBy[c]; if (!t) return;
+  selCodon = c;
+  document.querySelectorAll(".cell.sel").forEach(x => x.classList.remove("sel"));
+  document.querySelector(`.cell[data-codon="${c}"]`)?.classList.add("sel");
+  const n = compiled?.mine?.[t.op] || 0, nAll = compiled?.counts?.[t.op] || 0;
+  const note = { ATG: "The start codon: a no-op that marks where a genome begins.", TAA: "Stop codon: halts the machine.", TAG: "Stop codon: returns from a routine.", TGA: "Stop codon: sleeps (hlt) until the next interrupt." }[c] || "";
+  $("info").innerHTML = `<h3>${dnaHtml(c)}</h3><div class="mono"><b>${esc(t.op)}</b>${t.sym ? `  symbol <b>${esc(t.sym)}</b>` : ""}</div>
+    <dl><dt>stack</dt><dd class="mono">${esc(t.effect)}</dd>
+    <dt>x86-64</dt><dd class="hex mono">${esc(t.hex)} <span class="badge">${t.size} byte${t.size > 1 ? "s" : ""}</span></dd>
+    <dt>your code</dt><dd>${n ? `${fmt(n)} time${n > 1 ? "s" : ""}` : "not used"}${nAll > n ? `; the library adds ${fmt(nAll - n)}` : ""}</dd></dl>${note ? `<p>${note}</p>` : ""}`;
+}
+
+$("run").addEventListener("click", runIt);
+$("stop").addEventListener("click", stopIt);
+$("ex").addEventListener("change", e => loadExample(+e.target.value));
+$("src").addEventListener("input", () => { gutter(); save(); clearTimeout(compileTimer); compileTimer = setTimeout(recompile, 600); });
+$("src").addEventListener("scroll", () => { $("gut").scrollTop = $("src").scrollTop; });
+$("src").addEventListener("keydown", e => {
+  if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); document.execCommand("insertText", false, "  "); }
+});
+$("stdin").addEventListener("input", save);
+document.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runIt(); } });
+$("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) selectTab(b.dataset.p); });
+$("codons").addEventListener("click", e => { const b = e.target.closest(".cell"); if (b) showCodon(b.dataset.codon); });
+$("heatLib").addEventListener("change", heat);
+$("pList").addEventListener("change", e => { if (e.target.id === "libToggle") drawListing(); });
+$("pList").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  document.querySelectorAll("#pList tr.pick").forEach(x => x.classList.remove("pick")); tr.classList.add("pick");
+  showCodon(tr.dataset.codon); const l = +tr.dataset.line; gutter(l); if (l) scrollToLine(l);
+});
+$("pDna").addEventListener("click", async e => {
+  if (e.target.id !== "copyDna" || !compiled) return;
+  try { await navigator.clipboard.writeText(compiled.genome); e.target.textContent = "Copied"; } catch (err) { e.target.textContent = "Copy blocked: select the text instead"; }
+});
+$("pTrace").addEventListener("click", e => {
+  if (e.target.id === "prev") goStep(stepIdx - 1);
+  else if (e.target.id === "next") goStep(stepIdx + 1);
+  else if (e.target.id === "play") togglePlay();
+  else { const tr = e.target.closest("tr[data-step]"); if (tr) goStep(+tr.dataset.step); }
+});
+$("pTrace").addEventListener("input", e => { if (e.target.id === "scrub") goStep(+e.target.value); });
+$("pTrace").addEventListener("keydown", e => {
+  if (e.target.id === "scrub") return;
+  if (e.key === "ArrowRight") { e.preventDefault(); goStep(stepIdx + 1); } else if (e.key === "ArrowLeft") { e.preventDefault(); goStep(stepIdx - 1); }
+});
+$("pTrace").tabIndex = 0;
+
+boot();
+}
+</script>
+</body>
+</html>

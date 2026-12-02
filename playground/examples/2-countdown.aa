@@ -1,0 +1,13 @@
+# Countdown: a loop and a subroutine.
+#   T = STORE, F = FETCH, C = CALL, R = RET, * = jump if not zero
+  K 5 COUNT T
+:AGAIN
+  COUNT F PUTN " squared is "
+  SQUARE C PUTN CR
+  COUNT F K 1 S D COUNT T AGAIN *  # count-1; loop while it isn't 0
+  "liftoff" CR H
+
+:SQUARE                            # (-- count*count)
+  COUNT F D M R
+
+:COUNT .quad 0

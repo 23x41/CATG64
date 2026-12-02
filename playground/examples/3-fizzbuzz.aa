@@ -1,0 +1,14 @@
+# FizzBuzz: 1..20.  % is MOD, N is NOT, J jumps if zero, B always jumps.
+  K 1
+:LOOP                              # ( i )
+  D K 15 % N FB *
+  D K 3 % N FIZZ *
+  D K 5 % N BUZZ *
+  D PUTN NEXT B
+:FB    "FizzBuzz" NEXT B
+:FIZZ  "Fizz" NEXT B
+:BUZZ  "Buzz"
+:NEXT
+  K 32 PUTC
+  K 1 A D K 20 G LOOP J            # i+1; keep going while not > 20
+  ! CR H

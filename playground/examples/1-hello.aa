@@ -1,0 +1,9 @@
+# Hello: strings print themselves, K pushes a number, M multiplies.
+# Every letter below is one opcode, and every opcode is one codon.
+"Hello from CATG64!" CR
+"6 * 7 = " K 6 K 7 M PUTN CR
+"-100 / 7 = " K -100 K 7 V PUTN
+"  remainder " K -100 K 7 % PUTN CR
+"0xCAFE in hex: " K 0xCAFE PUTHEX CR
+"stack depth now: " DEPTH PUTN CR
+H                                  # TAA: the stop codon halts the machine

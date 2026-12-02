@@ -1,0 +1,13 @@
+# Input: type lines in the "Input" box.  READLINE (buf max -- len) reads one;
+# this reverses it.  An empty line, or the end of the input, stops.
+:AGAIN
+  "> " BUF K 64 READLINE           # READLINE echoes what it reads
+  D N DONE *
+  " reversed: "
+:REV                               # ( n )  print BUF[n-1] .. BUF[0]
+  K 1 S D BUF A FETCH8 PUTC
+  D REV *
+  ! CR AGAIN B
+:DONE
+  ! "bye" CR H
+:BUF .zero 64

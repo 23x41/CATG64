@@ -1,0 +1,23 @@
+# Primes: up to 200 with a sieve, one byte per number, kept in free memory.
+.const SIEVE FREE_MEM
+.const LIMIT 200
+  SIEVE K LIMIT K 1 A K 1 FILL     # every number starts as a candidate
+  K 0 COUNT T
+  K 2
+:OUTER                             # ( i )
+  D K LIMIT G DONE *
+  D SIEVE A FETCH8 NEXT J          # crossed out already
+  D PUTN K 32 PUTC  COUNT F K 1 A COUNT T
+  D D M                            # cross out i*i, i*i+i, ...
+:INNER                             # ( i j )
+  D K LIMIT G INNER_END *
+  K 0 U SIEVE A STORE8
+  U A INNER B
+:INNER_END
+  !
+:NEXT
+  K 1 A OUTER B
+:DONE
+  ! CR COUNT F PUTN " primes up to " K LIMIT PUTN CR H
+.align 8
+:COUNT .quad 0

@@ -140,6 +140,18 @@ td.wh{white-space:normal;min-width:18ch;color:var(--mute)}
 .orfbar{cursor:pointer}.orfbar.plus{fill:var(--k1)}.orfbar.minus{fill:var(--k2)}.orfbar.on{stroke:var(--ink);stroke-width:2}
 table.orfs tr[data-orf]{cursor:pointer}
 .prot{display:flex;flex-wrap:wrap;gap:2px;margin:8px 0;align-items:stretch}
+.cu{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:10px;margin:10px 0}
+.cu section{border:1px solid var(--line);border-radius:8px;padding:6px 8px 8px}
+.cu h4{margin:0 2px 4px;font:600 13px Archivo;display:flex;justify-content:space-between;gap:6px}
+.cu h4 span{color:var(--mute);font-weight:500;font-variant-numeric:tabular-nums}
+.cu .r{display:grid;grid-template-columns:2.6em minmax(40px,1fr) 5.6em;gap:8px;align-items:center;font-size:12px;line-height:20px;padding:0 2px;border-radius:4px}
+.cu .r:hover{background:var(--panel)}
+.cu .r.z{color:var(--mute)}.cu .r.z .mono{opacity:.6}
+.cu .m{position:relative;height:8px;border-radius:4px;background:color-mix(in srgb,var(--C) 16%,transparent)}
+.cu .m i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--C)}
+.cu .m b{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink);opacity:.5}
+.cu .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cuone{font-size:13px;color:var(--mute);margin:4px 0}
 .aa-c{display:inline-grid;place-items:center;min-width:26px;min-height:0;padding:1px 2px;border:0;border-radius:4px;background:color-mix(in srgb,var(--kc) 28%,var(--bg));color:var(--ink);font:600 13px "JetBrains Mono";cursor:pointer;line-height:1.2}
 .aa-c i{font:400 9px "JetBrains Mono";color:var(--mute);font-style:normal}
 .aa-c:hover{box-shadow:0 0 0 2px var(--kc)}
@@ -939,7 +951,7 @@ function drawBio() {
       h += `<tr data-orf="${i}" class="${i === bio.sel ? "pick" : ""}"><td>${o.strand === "+" ? "+ (as written)" : "− (reverse complement)"}</td><td class="n">${o.frame > 0 ? "+" : ""}${o.frame}</td><td class="n">${fmt(o.start)}</td><td class="n">${fmt(o.end)}${o.open ? " (no stop)" : ""}</td><td class="n"><b>${fmt(o.aa)}</b></td><td class="mono">${esc(p.slice(0, 12))}…</td></tr>`;
     });
     h += `</tbody></table>${bio.orfs.length > 40 ? `<p class="note">${fmt(bio.orfs.length - 40)} shorter ORFs not listed.</p>` : ""}`;
-    h += proteinHtml();
+    h += proteinHtml() + usageHtml();
   }
   // tools
   const rc = Bio.revcomp(bio.seq);
@@ -1009,6 +1021,29 @@ function proteinHtml() {
   for (let i = 0; i < lim; i++) h += (i % 10 === 0 ? `<span class="pn">${i + 1}</span>` : "") + aaChip(p[i], i, pr.codons[i]);
   h += `${lim < p.length ? `<span class="pn">… ${fmt(p.length - lim)} more</span>` : ""}</div><div id="mutBox">${mutHtml(pr)}</div>
     <p class="note">An ORF finder takes the first start codon it meets, so it can start a little early: in SARS-CoV-2 it starts the spike ORF 9 codons before the real start. Real genes are also found by their promoters, ribosome-binding sites, splicing and comparisons with other species.</p>`;
+  return h;
+}
+function usageHtml() {                     // codon usage of the selected ORF: how it picks among synonymous codons
+  const o = bio.orfs[bio.sel], pr = Bio.orfProtein(bio.seq, o, bio.code), u = Bio.codonUsage(pr.codons, bio.code);
+  if (!u.total) return "";
+  const name = a => Bio.AA[a][0], abbr = a => Bio.AA[a][1];
+  const multi = u.aas.filter(a => a.codons.length > 1).sort((x, y) => name(x.aa).localeCompare(name(y.aa)));
+  const one = u.aas.filter(a => a.codons.length === 1);
+  const row = (a, c) => `<div class="r${c.n ? "" : " z"}" title="${c.codon} → ${esc(name(a.aa))}: ${fmt(c.n)} of ${fmt(a.n)}${a.n ? ` (${pct(c.share)})` : ""}, ${c.perK.toFixed(1)} per 1,000 codons, RSCU ${c.rscu.toFixed(2)} (1 = an even share)">
+      <span class="mono">${dnaHtml(c.codon)}</span><span class="m"><i style="width:${(100 * c.share).toFixed(1)}%"></i><b style="left:${(100 / a.codons.length).toFixed(1)}%"></b></span>
+      <span class="v">${c.n ? `${fmt(c.n)} · ${Math.round(100 * c.share)}%` : "0"}</span></div>`;
+  const top = u.top;
+  let h = `<h3>Codon usage in this ORF</h3>
+    <p class="note">Most amino acids have 2 to 6 codons that mean the same thing. Genes don't use them evenly: every species has favourites, partly because its cells carry more of the tRNAs that read them, and partly because of how GC-rich its DNA is. E. coli writes most of its leucines as CTG; human mitochondria prefer CTA. Genes that are made in large amounts are the most biased. Each bar is a codon's share of its amino acid; the tick marks an even share.</p>
+    <div class="tiles">
+      <div><span>codons counted</span><b>${fmt(u.total)}</b>${u.stops ? `plus ${u.stops} stop` : "no stop"}</div>
+      <div><span>codons used</span><b>${u.used} of ${u.sense}</b>${u.sense - u.used ? `${u.sense - u.used} never used` : "every one"}</div>
+      <div title="G or C as the third letter of a codon, against the whole sequence"><span>GC at third letters</span><b>${pct(u.gc3)}</b>whole sequence ${pct(bio.comp.gc)}</div>
+      <div><span>most used</span><b class="sm"><span class="mono">${dnaHtml(top.codon)}</span> ${esc(abbr(top.aa))}</b>${fmt(top.n)} times, ${pct(top.share)} of its ${esc(name(top.aa).toLowerCase())}</div>
+    </div>
+    <div class="cu" role="list" aria-label="Codon usage by amino acid">${multi.map(a => `<section role="listitem"><h4>${esc(name(a.aa))} (${a.aa})<span>${fmt(a.n)}</span></h4>${a.codons.map(c => row(a, c)).join("")}</section>`).join("")}</div>
+    <p class="cuone">One codon each, so nothing to choose: ${one.map(a => `${esc(name(a.aa))} <span class="mono">${dnaHtml(a.codons[0].codon)}</span> ×${fmt(a.n)}`).join(", ")}.</p>
+    <div class="ctl"><button id="cuCopy" title="Codon, amino acid, count, per 1,000, share of its amino acid and RSCU, tab-separated for a spreadsheet">Copy as a table</button></div>`;
   return h;
 }
 function mutHtml(pr) {
@@ -1142,6 +1177,11 @@ $("pBio").addEventListener("click", async e => {
     const head = bio.src.records[0]?.name || "sequence";
     $("src").value = `>${head} (reverse complement)\n` + Bio.revcomp(bio.seq).replace(/(.{70})/g, "$1\n");
     $("kind").value = "auto"; gutter(); save(); recompile(); drawBio();
+  }
+  else if (t.id === "cuCopy") {
+    const o = bio.orfs[bio.sel], u = Bio.codonUsage(Bio.orfProtein(bio.seq, o, bio.code).codons, bio.code);
+    const rows = u.aas.flatMap(a => a.codons.map(c => [c.codon, Bio.AA[a.aa][1], c.n, c.perK.toFixed(2), c.share.toFixed(4), c.rscu.toFixed(3)].join("\t")));
+    try { await navigator.clipboard.writeText(["codon\tamino acid\tcount\tper 1000\tshare\tRSCU", ...rows].join("\n") + "\n"); t.textContent = "Copied"; } catch { t.textContent = "Copy failed"; }
   }
   else if (t.id === "rcCopy" || t.id === "protCopy") {
     const head = bio.src.records[0]?.name || "sequence", o = bio.orfs[bio.sel];

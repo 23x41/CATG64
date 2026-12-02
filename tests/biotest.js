@@ -122,5 +122,18 @@ const t0 = Date.now(), mal = Bio.align(hm, nm, { dna: true }), mst = mal && Bio.
 ok(mal && mal.band > 0 && mst.diff === 206 && mst.transitions === 195 && mal.a.replace(/-/g, "") === hm && mal.b.replace(/-/g, "") === nm,
    `human vs Neanderthal mtDNA, banded: 206 substitutions, 195 transitions (${mst?.diff}, ${mst?.transitions}; ${Date.now() - t0} ms)`);
 ok(Bio.align("A".repeat(20000), "C".repeat(5000), { dna: true }) === null, "too long and too different: align gives up instead of eating memory");
+// codon usage
+const usage = (f, code, min) => { const p = load(f), o = Bio.orfs(p.seq, min, code)[0]; return Bio.codonUsage(Bio.orfProtein(p.seq, o, code).codons, code); };
+const lz = usage("small/ecoli-lacz.fa", 1, 100), lzL = lz.aas.find(a => a.aa === "L");
+ok(lz.total === 1024 && lz.stops === 1 && lz.sense === 61 && lz.aas.length === 20, `lacZ: 1,024 sense codons and its stop, 61 sense codons, 20 amino acids (${lz.total})`);
+ok(lzL.n === 96 && lzL.codons.find(c => c.codon === "CTG").n === 54 && lz.top.codon === "CTG", "lacZ: E. coli's favourite leucine codon CTG is 54 of 96");
+ok(Math.abs(lz.aas.reduce((s, a) => s + a.codons.reduce((t, c) => t + c.perK, 0), 0) - 1000) < 1e-6
+   && lz.aas.every(a => !a.n || Math.abs(a.codons.reduce((t, c) => t + c.rscu, 0) - a.codons.length) < 1e-9), "usage: per-thousand sums to 1000, RSCU to the codon count");
+const ins2 = usage("small/human-insulin.fa", 1, 30);
+ok(ins2.total === 110 && Math.abs(ins2.gc3 - 0.8) < 1e-9 && ins2.used === 42, `insulin: 80% GC at third positions, 42 of 61 codons used (${ins2.gc3}, ${ins2.used})`);
+const mtu = usage("large/human-mitochondrion.fa", 2, 100), mtM = mtu.aas.find(a => a.aa === "M");
+ok(mtu.sense === 60 && mtM.codons.map(c => c.codon).join() === "ATA,ATG" && mtM.codons[0].n === 24, "mitochondrial code: 60 sense codons, Met = ATA + ATG, ATA used 24 times");
+ok(Bio.codonUsage(["ATG", "NNN", "AT", "TAA"]).total === 1 && Bio.codonUsage([]).top === null, "usage: odd codons skipped, stops counted apart, empty input");
+
 console.log(bad ? `${bad} FAILED` : "all passed");
 process.exit(bad ? 1 : 0);

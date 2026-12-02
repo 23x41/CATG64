@@ -391,7 +391,33 @@ function matchOrfs(protsA, protsB, maxCells = 4e6) {
   return best;
 }
 
+// ---- codon usage: how a gene picks among synonymous codons ----
+// codons -> { total (sense codons counted), stops, gc3 (GC at third positions), used / sense
+// (sense codons used / that exist in this code), top (most used sense codon),
+// aas: [{ aa, n, codons: [{ codon, n, share (of its amino acid), rscu, perK (per 1000) }] }] }
+// aas holds every amino acid of the code, codons in TCAG order; rscu 1 = an even share.
+function codonUsage(codons, code = 1) {
+  const t = CODES[code].table, counts = {};
+  let total = 0, stops = 0, gc3 = 0;
+  for (const c of codons) {
+    if (c.length !== 3 || /[^ACGT]/.test(c)) continue;
+    if (t[idx(c)] === "*") { stops++; continue; }
+    counts[c] = (counts[c] || 0) + 1; total++;
+    if (c[2] === "G" || c[2] === "C") gc3++;
+  }
+  const groups = {};
+  for (let i = 0; i < 64; i++) (groups[t[i]] ??= []).push(ORDER[i >> 4] + ORDER[(i >> 2) & 3] + ORDER[i & 3]);
+  const aas = Object.entries(groups).filter(([aa]) => aa !== "*").map(([aa, cs]) => {
+    const n = cs.reduce((s, c) => s + (counts[c] || 0), 0);
+    return { aa, n, codons: cs.map(c => { const k = counts[c] || 0;
+      return { codon: c, n: k, share: n ? k / n : 0, rscu: n ? k * cs.length / n : 0, perK: total ? 1000 * k / total : 0 }; }) };
+  });
+  const sense = aas.reduce((s, a) => s + a.codons.length, 0);
+  let top = null; for (const a of aas) for (const c of a.codons) if (c.n && (!top || c.n > top.n)) top = { ...c, aa: a.aa };
+  return { total, stops, gc3: total ? gc3 / total : 0, used: Object.keys(counts).length, sense, top, aas };
+}
+
 const Bio = { ORDER, CODES, CLASSES, AA, aaInfo, codonIndex: idx, parse, setBase, baseEdits, composition, gcWindows, revcomp, translate,
-              orfs, orfProtein, mutations, MUTATION_KINDS, blosum62, align, alignStats, codonCompare, matchOrfs, normEdit, editDelta, applyEdits, editText, diffEdits, proteinChange };
+              orfs, orfProtein, mutations, MUTATION_KINDS, blosum62, align, alignStats, codonCompare, matchOrfs, normEdit, editDelta, applyEdits, editText, diffEdits, proteinChange, codonUsage };
 if (typeof module !== "undefined" && module.exports) module.exports = Bio; else root.Bio = Bio;
 })(typeof window !== "undefined" ? window : globalThis);

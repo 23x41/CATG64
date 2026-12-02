@@ -48,7 +48,8 @@ gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
 16 MB of video memory. Later runs power it off if it's running, attach the new
 image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
 a file), `--name`, `--memory`, `--no-start`, `--no-net`, `--disk X.img` (attach
-a hard disk, see below), `--fresh` (rebuild that disk from `X.img`).
+a hard disk, see below), `--fresh` (rebuild that disk from `X.img`),
+`--disk-size N` (grow that disk to N MB, keeping its files).
 
 To set up a VM by hand: type **Other/Unknown (64-bit)**, convert the image with
 `VBoxManage convertfromraw os.img os.vdi`, attach it to an IDE controller as
@@ -100,7 +101,7 @@ The same commands run locally in about two minutes.
 | `build SRC -o X.img` | bootable image (SRC = `.aa` source or a `.fa` genome) |
 | `vbox X.img` | run the image in VirtualBox |
 | `run SRC` | run in the built-in emulator (`--timer N` delivers IRQ0 every N steps, `--screen` dumps the VGA text screen, `--trace`, `--disk X.img` attaches an emulated ATA disk) |
-| `disk FILES -o X.img` | hard-disk image with a CATG64FS file system: `.aa` files become programs, anything else is stored as a file (`--src` also stores each `.aa` source next to its program) |
+| `disk FILES -o X.img` | hard-disk image with a CATG64FS file system: `.aa` files become programs, anything else is stored as a file (`--src` also stores each `.aa` source next to its program; `--disk-size N`, default 256, at most 4096 MB) |
 | `pull X.img [PATHS] -o DIR` | copy files out of a disk (the VM's `X.img.vdi` when there is one) into a folder |
 | `compile SRC -o X.fa` | write the program as a DNA genome (`--bin` = flat machine code, `--app` = as a disk program) |
 | `disasm SRC` | listing: address, codon, opcode, operand (`--app` = as a disk program) |
@@ -354,12 +355,26 @@ works.
 | `FSLOAD` | `( entry buf -- ok )` | read a file (whole sectors, so up to 511 bytes past its end) |
 | `EXEC` | `( name -- status )` | load a program and run it: 0 ok, -1 no file, -2 not a program, -3 disk error, -4 too big, -5 crashed |
 
-**CATG64FS**, made by `CATG64.py disk`: sectors 0–7 hold the directory, a
-64-byte header (`"CATG64FS"`, version, file count, disk size) and up to 63
-entries of 64 bytes (name of up to 23 characters, type 1 program / 2 text,
-first sector, size, load address). File data follows from sector 8, with each
-file starting on a sector boundary. Images are at least 2 MB (`--disk-size N`
-for more).
+**CATG64FS** (version 2), made by `CATG64.py disk`: sector 0 holds the
+superblock (`"CATG64FS"`, version, sizes, root folder), then a FAT with one
+32-bit entry per 4 KB cluster, then the clusters. Folders are chains of
+64-byte entries (name of up to 39 characters, type file / folder / symlink,
+program flag, mode, first cluster, size, time); `lib/fs.aa` has the details.
+
+**Disk size.** `disk` makes a **256 MB** disk unless `--disk-size N` says
+otherwise; the most is **4096 MB**, because the kernel keeps the whole FAT in
+4 MB of memory. The image is written as a sparse file and the VM's `.vdi`
+grows as it fills, so a big, mostly empty disk takes only the room its files
+use. To give a VM's disk more room later, keep its files and add
+`--disk-size N` to `vbox`:
+
+```
+python3 CATG64.py vbox os.img --disk apps.img --disk-size 1024
+```
+
+That copies every file, folder and link onto a new 1024 MB disk, checks the
+copy, and keeps the old disk as `apps.img.vdi.bak`. Disks only grow;
+`--fresh --disk-size N` starts over from `apps.img` at that size.
 
 **Disk programs** are ordinary `.aa` files. `disk` builds them in program mode:
 
@@ -399,7 +414,7 @@ and attaches it as IDE primary master.
   disk. The genes every disk comes with in `/dna` are left out unless you
   changed or added one. `pull` also reads raw images.
 
-A `.vdi`, `.vmdk` or `.vhd` given to `--disk` is attached as it is. `run --disk` gives
+A `.vdi`, `.vmdk` or `.vhd` given to `--disk` is attached as it is. `run --disk` (a raw image or a `.vdi`) gives
 the emulator the same disk. Writes there stay in memory and the image file is
 not changed.
 

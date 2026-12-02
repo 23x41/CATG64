@@ -36,4 +36,42 @@ check(lnk[2] == C.FS_LINK and fs.read("/lnk") == b"d1/f77", "/lnk is a symlink t
 used = sum(1 for v in fs.fat[3:] if v)
 want = len(fs.chain(fs.lookup("/t1")[5])) + 2 + 99 + 1
 check(used == want, f"no lost clusters: {used} used, {want} expected")
+
+# grow the disk the kernel wrote (what `vbox --disk-size` does): the same files
+# on a bigger disk, and the kernel mounts it, follows the link and writes more
+print("grow to 64 MB")
+big = C.FS2(C.resize_disk(fs, 64))
+def meta(f, cl=None):                                   # every entry without its disk position
+    cl = f.root if cl is None else cl
+    out = []
+    for o, name, t, kind, mode, first, size, mtime in sorted(f.entries(cl), key=lambda e: e[1]):
+        out.append((name, t, kind, mode, size, mtime, meta(f, first) if t == C.FS_DIR else f.file_data((o, name, t, kind, mode, first, size, mtime))))
+    return out
+check(big.size_mb() == 64 and big.clusters > 4 * fs.clusters, f"64 MB, {big.clusters} clusters")
+check(meta(big) == meta(fs), "same files, folders, link, modes, times and bytes")
+check(big.used_clusters() == fs.used_clusters(), "same clusters used")
+try: C.FS2(size_mb=C.DISK_MAX_MB + 1); check(False, "a disk over 4096 MB is refused")
+except C.CATGError: check(True, "a disk over 4096 MB is refused")
+try: C.resize_disk(C.FS2(C.make_disk([os.path.join(ROOT, "examples", "dna")])[0]), 1); check(False, "too small refused")
+except C.CATGError as e: check("fit" in str(e), f"too small is refused ({e})")
+grow = C.assemble('"mount: " DISKINIT PUTN CR\n'
+                  '"total MB: " __FS_TOTAL C K 20 > PUTN CR\n'
+                  '"link target size: " &"/lnk" __FS_FIND C D BOOL PUTN " " __FS_GETE C __FS_E K 48 A F PUTN CR\n'
+                  '"new: " &"/new" K 1 __FS_RESOLVE C PUTN " " K 1 K 0 K 420 __FS_MKNOD C\n'
+                  '  K 0 &"grown" K 5 __FS_WRITE C PUTN CR\n'
+                  '"sync: " __FS_SYNC C PUTN CR H\n', "<grow>")
+out = io.BytesIO()
+emu = C.Emulator(grow.items, out=out, inp=io.BytesIO(), disk=bytes(big.pack()))
+why = emu.run(400_000_000)
+text = out.getvalue().decode("latin-1")
+print(text, f"[{why}]")
+for line in ["mount: 1", "total MB: 63", "link target size: 1 7", "new: 0 5", "sync: 1"]: check(line in text, line)
+after = C.FS2(bytes(emu.ata.d))
+check(after.read("/new") == b"grown" and after.read("/t1") == t1, "the kernel's new file is there, and /t1 too")
+img = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"fstest-{os.getpid()}.img")
+C.write_image(img, big.pack())
+try:
+    check(os.path.getsize(img) == 64 << 20 and os.stat(img).st_blocks * 512 < 8 << 20 and
+          open(img, "rb").read() == bytes(big.pack()), "written sparse: 64 MB, under 8 MB on the host, same bytes")
+finally: os.remove(img)
 sys.exit(0 if ok else 1)

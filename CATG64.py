@@ -1223,11 +1223,16 @@ def load_program(path, gene=False, app=False):
 FS_CLUSTER = 4096
 FS_FILE, FS_DIR, FS_LINK = 1, 2, 3
 FS_NAME_MAX = 39
+DISK_DEFAULT_MB = 256                         # `disk` makes disks this size unless --disk-size says otherwise
+DISK_MAX_MB = 4096                            # lib/fs.aa keeps the whole FAT in 4 MB of RAM: 1M clusters of 4 KB
 
 class FS2:
     """build or read a CATG64FS v2 image in memory"""
     def __init__(self, img=None, size_mb=4):
         if img is None:
+            if not 1 <= size_mb <= DISK_MAX_MB:
+                raise CATGError(f"disk: {size_mb} MB; a CATG64FS disk is 1 to {DISK_MAX_MB} MB "
+                                f"(the kernel keeps the disk's whole FAT in 4 MB of memory)")
             nsec = (size_mb << 20) // 512
             clusters = (nsec - 1) // 8                         # upper bound, then shrink for the FAT
             while True:
@@ -1240,7 +1245,7 @@ class FS2:
             struct.pack_into("<IIIIIIII", self.img, 8, 2, nsec, 8, 1, fat_sec, data, clusters, 2)
             self.fat = [0] * clusters; self.fat[0] = self.fat[1] = self.fat[2] = 1
         else:
-            self.img = bytearray(img)
+            self.img = img if isinstance(img, bytearray) else bytearray(img)
             if self.img[0:8] != FS_MAGIC: raise CATGError("not a CATG64FS disk")
             ver, nsec, spc, fs, fsec, data, clusters, root = struct.unpack_from("<IIIIIIII", self.img, 8)
             if ver != 2: raise CATGError(f"CATG64FS version {ver}: this CATG64 reads version 2")
@@ -1308,16 +1313,56 @@ class FS2:
     def read(self, path):
         e = self.lookup(path)
         if e is None or e[2] == FS_DIR: raise CATGError(f"no file {path}")
-        data = b"".join(bytes(self.img[self.off(c):self.off(c) + FS_CLUSTER]) for c in self.chain(e[5]))
-        return data[:e[6]]
+        return self.file_data(e)
+    def file_data(self, e):
+        """-> the bytes of a file or symlink entry"""
+        return b"".join(bytes(self.img[self.off(c):self.off(c) + FS_CLUSTER]) for c in self.chain(e[5]))[:e[6]]
+    def size_mb(self): return self.nsec * 512 >> 20
+    def used_clusters(self): return sum(1 for v in self.fat[2:] if v)
+    def copy_into(self, other, src=None, dst=None):
+        """copy every file, folder and symlink (with its kind, mode and time) into
+        the FS2 other: used to move a disk's contents onto a bigger disk"""
+        src = self.root if src is None else src
+        dst = other.root if dst is None else dst
+        for e in self.entries(src):
+            _, name, t, kind, mode, first, size, mtime = e
+            if t == FS_DIR:
+                self.copy_into(other, first, other.add(dst, name, FS_DIR, mode=mode, mtime=mtime))
+            else:
+                other.add(dst, name, t, self.file_data(e), kind=kind, mode=mode, mtime=mtime)
     def tree(self, cl=None, prefix=""):
         cl = self.root if cl is None else cl
         for o, name, t, kind, mode, first, size, mtime in sorted(self.entries(cl), key=lambda e: e[1]):
             yield prefix + name + ("/" if t == FS_DIR else ""), t, kind, size
             if t == FS_DIR: yield from self.tree(first, prefix + name + "/")
-    def to_bytes(self):
+    def pack(self):
+        """-> the image (the FS2's own bytearray, with the FAT written into it)"""
         struct.pack_into(f"<{self.clusters}I", self.img, self.fat_start * 512, *self.fat)
-        return bytes(self.img)
+        return self.img
+    def to_bytes(self): return bytes(self.pack())
+
+def resize_disk(img, size_mb):
+    """a CATG64FS disk (image bytes or FS2) -> a new size_mb image holding the
+    same files, folders and symlinks"""
+    old = img if isinstance(img, FS2) else FS2(img)
+    new = FS2(size_mb=size_mb)
+    if old.used_clusters() > new.clusters - 3:
+        raise CATGError(f"disk: its files take {-(-old.used_clusters() * FS_CLUSTER >> 20)} MB, "
+                        f"they don't fit on {size_mb} MB")
+    old.copy_into(new)
+    return new.pack()
+
+def write_image(path, data):
+    """write a disk image as a sparse file: runs of zeros are skipped, so a big,
+    mostly empty disk takes only the room its files use"""
+    step = 1 << 20
+    zero, mv = bytes(step), memoryview(data)
+    with open(path, "wb") as f:
+        for k in range(0, len(mv), step):
+            part = mv[k:k + step]
+            if bytes(part) == zero[:len(part)]: f.seek(len(part), 1)
+            else: f.write(part)
+        f.truncate(len(mv))
 
 VDI_SIGNATURE = 0xBEDA107F
 
@@ -1342,7 +1387,14 @@ def read_disk_image(path):
             f.seek(data_off + b * (bsize + extra) + extra)
             chunk = f.read(min(bsize, size - i * bsize))
             out[i * bsize:i * bsize + len(chunk)] = chunk
-        return bytes(out)
+        return out
+
+def disk_image_mb(path):
+    """-> the size in MB of a raw image or a .vdi (from its header)"""
+    with open(path, "rb") as f: head = f.read(0x178)
+    if len(head) == 0x178 and struct.unpack_from("<I", head, 0x40)[0] == VDI_SIGNATURE:
+        return struct.unpack_from("<Q", head, 0x170)[0] >> 20
+    return os.path.getsize(path) >> 20
 
 def cmd_pull(args):
     """copy files out of a CATG64FS disk (the VM's .vdi, or a raw image) to a folder"""
@@ -1388,11 +1440,12 @@ def disk_file(path):
         return os.path.splitext(base)[0], 1, code
     return base, 0, open(path, "rb").read()
 
-def make_disk(paths, size_mb=0, keep_src=False, dna=False):
+def make_disk(paths, size_mb=0, keep_src=False, dna=False, default_mb=8):
     """files and folders -> (image bytes, [(path, kind, size)]).  Folders are copied
     with everything in them; .aa files become programs (named without .aa), and
     with keep_src the source goes on the disk too (the OS can run and build it).
-    dna=True adds examples/dna as /dna (unless a /dna is given)."""
+    dna=True adds examples/dna as /dna (unless a /dna is given).  The disk is
+    size_mb big, or else default_mb (more if the files need it)."""
     paths = [p for p in paths if p]
     if dna and os.path.isdir(DNA_DIR) and all(os.path.basename(p.rstrip("/")) != "dna" for p in paths):
         paths = paths + [DNA_DIR]
@@ -1410,8 +1463,12 @@ def make_disk(paths, size_mb=0, keep_src=False, dna=False):
         else: raise CATGError(f"disk: no such file or folder {path}")
     for p in paths: collect(p.rstrip("/") or p, "/" + os.path.basename(p.rstrip("/")))
     need = sum(len(d) + FS_CLUSTER for _, _, d, _ in items if d is not None) + FS_CLUSTER * (len(items) + 16)
-    mb = max(size_mb, 8, -(-need * 5 // 4 // (1 << 20)))
+    if size_mb and not 1 <= size_mb <= DISK_MAX_MB:
+        raise CATGError(f"disk: --disk-size {size_mb}; a CATG64FS disk is 1 to {DISK_MAX_MB} MB "
+                        f"(the kernel keeps the disk's whole FAT in 4 MB of memory)")
+    mb = size_mb or max(default_mb, -(-need * 5 // 4 // (1 << 20)))
     if size_mb and need > size_mb << 20: raise CATGError(f"disk: needs about {need >> 20} MB, more than --disk-size {size_mb}")
+    if mb > DISK_MAX_MB: raise CATGError(f"disk: needs about {need >> 20} MB, more than the {DISK_MAX_MB} MB a CATG64FS disk holds")
     fs = FS2(size_mb=mb)
     dirs = {"": fs.root}
     listing = []
@@ -1424,7 +1481,7 @@ def make_disk(paths, size_mb=0, keep_src=False, dna=False):
         else:
             fs.add(dirs[parent], name, FS_FILE, data, kind=kind, mode=(mode | 0o111) if kind else mode, mtime=st.st_mtime)
             listing.append((path, kind, len(data)))
-    return fs.to_bytes(), listing
+    return fs.pack(), listing
 
 # ---------------------------------------------------------------------
 # emulator: same memory map and semantics as the native code
@@ -2037,6 +2094,15 @@ def vbox(args):
     if not vbm: raise CATGError("VBoxManage not found; install VirtualBox")
     img = os.path.abspath(args.source)
     if not os.path.exists(img): raise CATGError(f"no such image {img}")
+    if args.disk_size and not args.disk: raise CATGError("vbox: --disk-size grows the --disk disk; give --disk too")
+    if args.disk_size and not 1 <= args.disk_size <= DISK_MAX_MB:
+        raise CATGError(f"vbox: --disk-size {args.disk_size}; a CATG64FS disk is 1 to {DISK_MAX_MB} MB")
+    if args.disk_size and os.path.exists(args.disk):     # refuse to shrink before the VM is touched
+        d = os.path.abspath(args.disk)
+        if not args.fresh and not d.lower().endswith((".vdi", ".vmdk", ".vhd")) and os.path.exists(d + ".vdi"): d += ".vdi"
+        have = disk_image_mb(d)
+        if args.disk_size < have:
+            raise CATGError(f"{d} is {have} MB; --disk-size {args.disk_size} would shrink it (disks only grow)")
     kind = boot_kind(img)
     name = args.name
     def vb(*a, check=True):
@@ -2084,12 +2150,12 @@ def vbox(args):
         vb("storageattach", name, "--storagectl", "Floppy", "--port", "0", "--device", "0",
            "--type", "fdd", "--medium", img)
         boot = img
-        if args.disk: vbox_disk(vb, name, args.disk, fresh=args.fresh, device=0)
+        if args.disk: vbox_disk(vb, name, args.disk, fresh=args.fresh, device=0, size_mb=args.disk_size)
     else:
         boot = vbox_boot_disk(vb, img)
         vb("storageattach", name, "--storagectl", "IDE", "--port", "0", "--device", "0", "--type", "hdd", "--medium", boot)
         print(f"boot disk {boot} attached as IDE primary master")
-        if args.disk: vbox_disk(vb, name, args.disk, fresh=args.fresh, device=1)
+        if args.disk: vbox_disk(vb, name, args.disk, fresh=args.fresh, device=1, size_mb=args.disk_size)
     if args.no_start:
         print(f"VM {name!r} ready with {img}"); return 0
     vb("startvm", name, "--type", "headless" if args.headless else "gui")
@@ -2110,13 +2176,13 @@ def vbox_boot_disk(vb, img):
     vb("convertfromraw", img, hdd, "--format", "VDI")
     return hdd
 
-def vbox_disk(vb, name, path, fresh=False, device=0):
+def vbox_disk(vb, name, path, fresh=False, device=0, size_mb=0):
     """attach a disk image to IDE primary master (device 0, when the VM boots
     from a floppy) or primary slave (device 1, behind the boot disk).  A raw
     image (from `disk`) is converted to NAME.vdi next to it, once: after that
     the VM keeps using that .vdi, so what the OS saves survives restarts (`pull`
     copies files out of it).  fresh=True rebuilds the .vdi from the image,
-    dropping those files."""
+    dropping those files.  size_mb grows the disk to that size, keeping them."""
     src = os.path.abspath(path)
     if not os.path.exists(src): raise CATGError(f"no such disk image {src}")
     if src.lower().endswith((".vdi", ".vmdk", ".vhd")): hdd = src
@@ -2136,9 +2202,49 @@ def vbox_disk(vb, name, path, fresh=False, device=0):
                     raise CATGError(f"{hdd} is attached to another VM:\n{r.stderr.strip()}")
                 os.remove(hdd)
                 print(f"--fresh: rebuilding the VM's disk from {os.path.basename(src)} (what the OS saved on it is gone)")
-            vb("convertfromraw", src, hdd, "--format", "VDI")
+            if size_mb and size_mb != os.path.getsize(src) >> 20:
+                fs = FS2(read_disk_image(src))
+                if size_mb < fs.size_mb():
+                    raise CATGError(f"{os.path.basename(src)} is {fs.size_mb()} MB; --disk-size {size_mb} would shrink it")
+                tmp = hdd + ".raw"
+                write_image(tmp, resize_disk(fs, size_mb))
+                try: vb("convertfromraw", tmp, hdd, "--format", "VDI")
+                finally: os.remove(tmp)
+                print(f"the VM's disk is {size_mb} MB ({os.path.basename(src)} is {fs.size_mb()} MB)")
+            else:
+                vb("convertfromraw", src, hdd, "--format", "VDI")
+            size_mb = 0
+    if size_mb: vbox_grow(vb, hdd, size_mb)
     vb("storageattach", name, "--storagectl", "IDE", "--port", "0", "--device", str(device), "--type", "hdd", "--medium", hdd)
     print(f"disk {hdd} attached as IDE primary {'slave' if device else 'master'}")
+
+def vbox_grow(vb, hdd, size_mb):
+    """grow the VM's CATG64FS disk (a .vdi, not attached) to size_mb, keeping
+    every file, folder and symlink on it.  The new disk is made next to it and
+    checked; then the old one is kept as HDD.bak."""
+    if not hdd.lower().endswith(".vdi"): raise CATGError(f"{hdd}: --disk-size grows .vdi disks and raw images")
+    old = FS2(read_disk_image(hdd))
+    have = old.size_mb()
+    if size_mb == have: print(f"the VM's disk is already {have} MB"); return
+    if size_mb < have: raise CATGError(f"{hdd} is {have} MB; --disk-size {size_mb} would shrink it (disks only grow)")
+    files = list(old.tree())
+    tmp, new, bak = hdd + ".raw", hdd[:-4] + ".new.vdi", hdd + ".bak"
+    for f in (tmp, new):
+        if os.path.exists(f): os.remove(f)
+    write_image(tmp, resize_disk(old, size_mb))
+    try: vb("convertfromraw", tmp, new, "--format", "VDI")
+    finally: os.remove(tmp)
+    vb("closemedium", "disk", new, check=False)
+    got = FS2(read_disk_image(new))
+    if list(got.tree()) != files or any(got.read(p) != old.read(p) for p, t, _, _ in files if t != FS_DIR):
+        os.remove(new); raise CATGError(f"growing {hdd}: the new disk does not match; the VM's disk is unchanged")
+    r = vb("closemedium", "disk", hdd, check=False)
+    if r.returncode and "attached" in r.stderr.lower():
+        os.remove(new); raise CATGError(f"{hdd} is attached to another VM:\n{r.stderr.strip()}")
+    if os.path.exists(bak): os.remove(bak)
+    os.replace(hdd, bak); os.replace(new, hdd)
+    print(f"grew the VM's disk from {have} MB to {size_mb} MB, keeping its {len(files)} files and folders\n"
+          f"  (the old disk is {os.path.basename(bak)}; delete it once you're happy)")
 
 def cmd_port(args):
     """GATC source -> CATG64 source (gatcport.py)"""
@@ -2181,7 +2287,9 @@ def main(argv=None):
     p.add_argument("--disk", help="run/vbox: attach this disk image (from `disk`) as an ATA hard disk")
     p.add_argument("--src", action="store_true", help="disk: put each .aa source on the disk too, next to its program")
     p.add_argument("--no-dna", action="store_true", help="disk: no /dna folder of real genes")
-    p.add_argument("--disk-size", type=int, default=0, help="disk: image size in MB (default: enough, at least 2)")
+    p.add_argument("--disk-size", type=int, default=0,
+                   help=f"disk: image size in MB (default {DISK_DEFAULT_MB}, at most {DISK_MAX_MB}); "
+                        "vbox: grow the VM's --disk disk to this size, keeping its files")
     p.add_argument("--floppy", action="store_true", help="build: a 1.44 MB floppy image instead of a hard disk")
     p.add_argument("--no-pad", action="store_true", help="build: don't pad the image (to whole MB, or to 1.44 MB with --floppy)")
     p.add_argument("--name", default="CATG64", help="vbox: VM name")
@@ -2215,10 +2323,12 @@ def main(argv=None):
         if args.command == "vbox": return vbox(args)
         if args.command == "disk":
             img, entries = make_disk([args.source] + args.more, args.disk_size, keep_src=args.src,
-                                     dna=not args.no_dna)
+                                     dna=not args.no_dna, default_mb=DISK_DEFAULT_MB)
             outp = args.output or "disk.img"
-            open(outp, "wb").write(img)
-            print(f"wrote {outp}: {len(img) >> 20} MB CATG64FS disk (writable), {len(entries)} files and folders")
+            write_image(outp, img)
+            used = FS2(img).used_clusters() * FS_CLUSTER
+            print(f"wrote {outp}: {len(img) >> 20} MB CATG64FS disk (writable), {len(entries)} files and folders, "
+                  f"{max(1, used >> 20)} MB used")
             inside = [e for e in entries if e[0].startswith("/dna/") and e[0] != "/dna/"]
             if inside:                                      # one line for the folder, not one per gene
                 entries = [e for e in entries if not e[0].startswith("/dna/")]
@@ -2269,7 +2379,7 @@ def main(argv=None):
             return 0
         if args.command == "run":
             if not args.no_banner: print(BANNER, file=sys.stderr)
-            disk = open(args.disk, "rb").read() if args.disk else None
+            disk = read_disk_image(args.disk) if args.disk else None
             emu = Emulator(items, timer=args.timer, raw_cr=args.raw_cr, trace=args.trace, disk=disk, bundle=bundle)
             why = emu.run(args.max_steps)
             sys.stdout.flush()

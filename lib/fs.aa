@@ -450,6 +450,13 @@
 :__FXT_SAME
   K 0 R
 
+:__FS_SIZE                     # (id -- bytes | -1)  a file's size; -1: no such id, or a folder
+  D N __FXSZ_NO *
+  D __FS_GETE C __FS_E K 40 A FETCH8 K 1 E N __FXSZ_NO *
+  ! __FS_E K 48 A F R
+:__FXSZ_NO
+  ! K -1 R
+
 :__FS_LOAD                     # (id buf -- ok)  the whole file
   __FXLD_BUF T
   D __FS_GETE C __FS_E K 48 A F __FXLD_SIZE T

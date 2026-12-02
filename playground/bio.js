@@ -193,7 +193,7 @@ function orfs(seq, minAa = 50, code = 1) {
       }
     }
     if (open >= 0 && (Math.floor((n - open) / 3)) >= minAa)   // runs off the end: no stop
-      out.push({ ...orfAt(strand, f, open, open + 3 * Math.floor((n - open) / 3), n), open: true });
+      out.push({ ...orfAt(strand, f, open, open + 3 * Math.floor((n - open) / 3), n), aa: Math.floor((n - open) / 3), open: true });
   }
   return out.sort((a, b) => b.aa - a.aa);
 }

@@ -1,0 +1,62 @@
+# translate.aa -- DNA -> protein, one letter per amino acid, * for a stop codon
+#   catg> translate dna/small/human-beta-globin.fa 2
+# FRAME 1 2 3 starts at base 1 2 3 of the file's strand; -1 -2 -3 read the
+# other strand (the reverse complement) the same way.  1 if left out.
+# `orf FILE` says which frame a protein is in.  fasta.inc reads the file.
+  MAIN B
+.include "fasta.inc"            # first: the OS's assembler needs a .const before its use
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  K 1 FRAME T
+  FA_ARG2 F FETCH8 N NOFRAME *
+  FA_ARG2 F D FETCH8 K 43 E N NOPLUS *    # +2 is 2
+  K 1 A
+:NOPLUS
+  ATOI D FRAME T
+  D ABS K 1 L Z ABS K 3 G O USAGE *       # 1..3 or -1..-3
+:NOFRAME
+  FA_ARG1 F FA_LOAD C N END *
+  FA_SEQ STRAND T
+  FRAME F K 0 G PLUS *
+  FA_REVCOMP C FA_RC STRAND T
+:PLUS
+  FA_TITLE FETCH8 N NOTITLE *
+  FA_TITLE PUTS CR
+:NOTITLE
+  FA_LEN F FRAME F ABS K 1 S S K 3 V D K 0 L N HAVE *
+  ! K 0
+:HAVE
+  D CODONS T
+  "frame " FRAME F K 0 G N MINUS *
+  "+"
+:MINUS
+  FRAME F PUTN ": " PUTN " codons" CR
+  K 0 STOPS T
+  K 0
+:LOOP                             # ( k )  codon k of the frame
+  D CODONS F L N DONE *
+  D K 3 M FRAME F ABS K 1 S A STRAND F A FA_CODON C FA_CODE A FETCH8
+  D K 42 E STOPS F A STOPS T
+  PUTC
+  K 1 A D K 60 % LOOP *
+  CR LOOP B
+:DONE
+  K 60 % N NOCR *
+  CR
+:NOCR
+  STOPS F PUTN " stop codon"
+  STOPS F K 1 E ONESTOP *
+  "s"
+:ONESTOP
+  " (*).  orf " FA_ARG1 F PUTS " finds the long proteins." CR
+:END
+  R
+:USAGE
+  "usage: translate FILE [FRAME]   FRAME 1 2 3, or -1 -2 -3 for the other strand" CR R
+
+.align 8
+:FRAME  .quad 1
+:STRAND .quad 0
+:CODONS .quad 0
+:STOPS  .quad 0

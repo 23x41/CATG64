@@ -38,6 +38,23 @@ python3 CATG64.py vbox os.img --disk apps.img
 At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `guess`, `orbit`, `fault`. See [Disk and programs](#disk-and-programs).
 
+Every disk also has 96 real genes in `/dna`, and three programs read them:
+
+```
+catg> gc dna/small/human-beta-globin.fa          # length, A C G T, GC content
+catg> orf dna/small/human-beta-globin.fa         # open reading frames, longest first
+    #  strand  frame     start       end      aa
+    1       +      3        51       494     147
+    2       -     -3       401         3     133  no stop: runs off the end
+catg> translate dna/small/human-beta-globin.fa 3 # ...HNCVH*QPQTDTMVHLTPEEKSAVTALWGKVNV...
+```
+
+`orf FILE [MIN [SHOW]]` lists ORFs of at least MIN amino acids (50), the
+longest SHOW of them (20; 0 lists all). `translate FILE [FRAME]` reads frame
+1, 2 or 3, or -1, -2, -3 on the other strand. Their numbers are the same as the
+playground's Biology tab (`tests/biokittest.py` checks them against
+`playground/bio.js`).
+
 `vbox` creates a VM named `CATG64` the first time: type Other/Unknown (64-bit),
 256 MB of RAM. A hard-disk image from `build` is converted to `os.img.vdi`
 again on every run (so a rebuilt kernel is always picked up) and attached as
@@ -240,7 +257,7 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | UGT UGE ULE BOOL RDROP RFETCH NROLL UNDER TSWP PSTO MADD | inline opcodes |
 | PUTS PUTU PUTHEX READLINE READNUM ATOI STREQ STRLEN CLS SETCOLOR POLLC SCAN | std library |
 | SETVEC IRQON IRQOFF EOI PITHZ | interrupt helpers |
-| DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
+| DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD FSSIZE EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
 `__NAMES`, and only then.
@@ -353,6 +370,7 @@ works.
 | `ATAWRITE` | `( lba n buf -- ok )` | write n sectors, then flush the drive cache |
 | `FSFIND` | `( name -- entry \| 0 )` | look a file up in the directory |
 | `FSLOAD` | `( entry buf -- ok )` | read a file (whole sectors, so up to 511 bytes past its end) |
+| `FSSIZE` | `( entry -- bytes \| -1 )` | a file's size, before you load it; -1 for a folder |
 | `EXEC` | `( name -- status )` | load a program and run it: 0 ok, -1 no file, -2 not a program, -3 disk error, -4 too big, -5 crashed |
 
 **CATG64FS** (version 2), made by `CATG64.py disk`: sector 0 holds the
@@ -424,8 +442,8 @@ not changed.
 * `examples/kernel.aa`: the bare-bones OS. 100 Hz timer, IRQ keyboard
   driver with a ring buffer, `hlt` idle, shell (`help clear echo uptime mem cpu
   regs tasks codon codons color disk ls run cat edit wget sector reboot halt crash`)
-* `examples/apps/`: disk programs (`hello`, `primes`, `guess`, `fault`) and a
-  text file. Plain programs such as `examples/orbit.aa` also work as disk programs.
+* `examples/apps/`: disk programs (`hello`, `primes`, `guess`, `fault`, and
+  `gc`, `orf`, `translate`, which share `fasta.inc`) and a text file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/orbit.aa`: a GATC64 program ported (see below)
 * `tests/hwtest.aa`: checks every privileged feature on a real VM
 * `tests/disktest.aa`: checks the disk driver (reads, writes, errors) and the loader

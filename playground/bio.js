@@ -98,6 +98,59 @@ function baseEdits(a, b, max = 64) {
   return out;
 }
 
+// ---- edits that change the length: insertions and deletions ----
+// An edit is {i, b} (base i becomes b) or {i, del, ins}: delete `del` bases from base i,
+// then put the bases `ins` there (ins alone inserts before base i; i may be the length).
+const normEdit = e => e.b !== undefined ? { i: e.i, del: 1, ins: e.b } : { i: e.i, del: e.del || 0, ins: e.ins || "" };
+const editDelta = edits => edits.reduce((d, e) => { const n = normEdit(e); return d + n.ins.length - n.del; }, 0);
+function applyEdits(seq, edits) {                  // the same edits on a bare sequence
+  for (const e of [...edits].map(normEdit).sort((x, y) => y.i - x.i)) seq = seq.slice(0, e.i) + e.ins + seq.slice(e.i + e.del);
+  return seq;
+}
+// the same edits in the text, keeping its header, line breaks, case and RNA's U
+function editText(text, edits) {
+  for (const e of [...edits].map(normEdit).sort((x, y) => y.i - x.i)) {   // from the end, so earlier positions hold
+    const p = parse(text, true), n = p.seq.length;
+    if (e.i < 0 || e.i + e.del > n || (e.i === n && e.del)) throw new Error("no base " + (e.i + 1));
+    if (e.del === 1 && e.ins.length === 1) { text = setBase(text, e.i, e.ins, p); continue; }
+    const near = text[p.pos[Math.min(e.i, n - 1)]] ?? "A", lower = near !== near.toUpperCase();
+    let ins = p.rna ? e.ins.replace(/T/g, "U") : e.ins; if (lower) ins = ins.toLowerCase();
+    const at = e.i < n ? p.pos[e.i] : (n ? p.pos[n - 1] + 1 : text.length);
+    let out = text.slice(0, at) + ins, k = at;
+    for (let j = e.i; j < e.i + e.del; j++) { out += text.slice(k, p.pos[j]); k = p.pos[j] + 1; }   // drop the bases, keep line breaks
+    text = out + text.slice(k);
+  }
+  return text;
+}
+// The edits that turn sequence a into b: base changes when the lengths match, else one
+// edit covering everything between the common start and the common end.  null if large.
+function diffEdits(a, b, max = 64) {
+  if (a.length === b.length) return baseEdits(a, b, max);
+  let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  const e = { i: p, del: a.length - p - s, ins: b.slice(p, b.length - s) };
+  return e.del + e.ins.length > 4 * max ? null : [e];
+}
+// What a change did to a protein: before and after are read from the same start up to the
+// first stop ("*" kept), delta is how many bases were added (negative: removed), at is
+// the codon the change is in.  -> {kind, at, ...} with at 0-based in the protein.
+function proteinChange(before, after, delta = 0, at = -1) {
+  const b = before, a = after, len = s => s.replace(/\*$/, "").length;
+  if (a === b) return { kind: "silent", at: -1, lost: "", got: "", oldLen: len(b), newLen: len(a), stop: a.endsWith("*") };
+  let p = 0; while (p < b.length && p < a.length && b[p] === a[p]) p++;
+  let s = 0; while (s < b.length - p && s < a.length - p && b[b.length - 1 - s] === a[a.length - 1 - s]) s++;
+  const lost = b.slice(p, b.length - s), got = a.slice(p, a.length - s);
+  const r = { at: p, lost, got, oldLen: len(b), newLen: len(a), stop: a.endsWith("*") };
+  if (at === 0 && b[0] === "M" && a[0] !== "M") return { ...r, kind: "start lost" };
+  if (delta % 3) return { ...r, kind: "frameshift" };
+  const expect = r.oldLen + delta / 3;                 // in frame, the length the change itself makes
+  if (r.stop && r.newLen < expect) return { ...r, kind: "nonsense", at: r.newLen };   // a stop came early
+  if (r.newLen > expect || (b.endsWith("*") && !r.stop)) return { ...r, kind: "stop lost" };
+  if (delta < 0) return { ...r, kind: "in-frame deletion" };
+  if (delta > 0) return { ...r, kind: "in-frame insertion" };
+  return { ...r, kind: lost.length === 1 && AA[lost] && AA[got] && AA[lost][2] === AA[got][2] ? "missense, similar" : lost.length === 1 ? "missense, different" : "missense" };
+}
+
 // ---- composition ----
 function composition(seq) {
   const c = { A: 0, C: 0, G: 0, T: 0 };
@@ -339,6 +392,6 @@ function matchOrfs(protsA, protsB, maxCells = 4e6) {
 }
 
 const Bio = { ORDER, CODES, CLASSES, AA, aaInfo, codonIndex: idx, parse, setBase, baseEdits, composition, gcWindows, revcomp, translate,
-              orfs, orfProtein, mutations, MUTATION_KINDS, blosum62, align, alignStats, codonCompare, matchOrfs };
+              orfs, orfProtein, mutations, MUTATION_KINDS, blosum62, align, alignStats, codonCompare, matchOrfs, normEdit, editDelta, applyEdits, editText, diffEdits, proteinChange };
 if (typeof module !== "undefined" && module.exports) module.exports = Bio; else root.Bio = Bio;
 })(typeof window !== "undefined" ? window : globalThis);

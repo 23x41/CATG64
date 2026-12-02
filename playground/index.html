@@ -146,9 +146,11 @@ details.learn p{margin:6px 0;max-width:75ch}
 .cmp h3{margin:0 0 6px!important}.cmp h4{font:700 14px Archivo;margin:4px 0}
 .cmp2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
 @media(max-width:1200px){.cmp2{grid-template-columns:minmax(0,1fr)}}
-.cmprow{display:flex;gap:8px;align-items:center}.cmprow .lbl{font-size:12px;color:var(--mute);width:3.5em}
+.cmprow{display:flex;gap:8px;align-items:center}.cmprow .lbl{font-size:12px;color:var(--mute);width:3.5em;flex:none}
 .cmprow .prot{margin:2px 0}.cmprow .diff .aa-c{box-shadow:0 0 0 2px var(--ink)}
 .cmp b.ok{color:var(--A)}.cmp b.bad{color:var(--T)}
+.gapc{display:inline-block;min-width:26px;border:1px dashed var(--line);border-radius:4px}
+.mut h4{font:700 14px Archivo;margin:14px 0 2px}
 table.cmpt td{white-space:normal}
 button.try{min-height:28px;padding:0 10px;font-size:13px}
 .linkbox{width:min(100%,46ch);font:12px "JetBrains Mono";padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--code);color:var(--ink)}
@@ -919,8 +921,63 @@ function mutHtml(pr) {
     const ai = Bio.aaInfo(m.aa);
     h += `<tr class="mk-${m.kind.split(",")[0].replace(" ", "-")}"><td class="mono">position ${m.pos}: ${m.from}→${m.to}</td><td class="mono">${dnaHtml(m.codon)}</td><td>${aaChip(m.aa, -1)} ${esc(ai.name)}</td><td><b>${esc(m.kind)}</b>: ${esc(Bio.MUTATION_KINDS[m.kind])}</td><td><button class="try" data-try="${k}" title="Make this change in the editor, run the DNA again and compare">Try it</button></td></tr>`;
   }
-  h += `</tbody></table><p class="note">${Object.entries(kinds).map(([k, v]) => `${v} ${k}`).join(", ")}. ${kinds.silent ? "The silent ones are mostly at position 3: that's why the code is built the way it is, and why many mutations do no harm." : "Changes here never leave the protein unchanged."}</p></div>`;
+  h += `</tbody></table><p class="note">${Object.entries(kinds).map(([k, v]) => `${v} ${k}`).join(", ")}. ${kinds.silent ? "The silent ones are mostly at position 3: that's why the code is built the way it is, and why many mutations do no harm." : "Changes here never leave the protein unchanged."}</p>`;
+  // insertions and deletions
+  const o = bio.orfs[bio.sel], before = pr.protein, strand = o.strand === "+" ? bio.seq : (bio.rc ??= Bio.revcomp(bio.seq));
+  h += `<h4>Insert or delete</h4><p class="note">Nothing marks where one codon ends and the next begins, so adding or removing bases moves the reading frame, unless it is a whole number of codons. Each row shows what the protein would become.</p>
+    <table><thead><tr><th>change</th><th class="n">protein after</th><th>effect</th><th></th></tr></thead><tbody>`;
+  for (const [k, op] of indelOps(pr, i).entries()) {
+    const after = readFrom(applyStrand(strand, op), o.s, bio.code).protein;
+    const ch = Bio.proteinChange(before, after, op.ins.length - op.del, i);
+    h += `<tr class="mk-${ch.kind === "frameshift" || ch.kind === "nonsense" || ch.kind === "start lost" ? "nonsense" : "x"}"><td>${op.what}</td><td class="n">${fmt(ch.newLen ?? ch.oldLen ?? before.replace(/\*$/, "").length)} aa${ch.stop === false ? ", no stop" : ""}</td><td><b>${esc(ch.kind)}</b>: ${changeWords(ch, true)}</td><td><button class="try" data-indel="${k}" title="Make this change in the editor, run the DNA again and compare">Try it</button></td></tr>`;
+  }
+  h += `</tbody></table></div>`;
   return h;
+}
+// the insertions and deletions offered at codon ci, in the coordinates of the ORF's strand
+function indelOps(pr, ci) {
+  const c = pr.codons[ci], sp = bio.orfs[bio.sel].s + 3 * ci, d = x => `<span class="mono">${dnaHtml(x)}</span>`;
+  return [
+    { what: `delete letter 1 (${d(c[0])})`, p: sp, del: 1, ins: "" },
+    { what: `delete letters 1–2 (${d(c.slice(0, 2))})`, p: sp, del: 2, ins: "" },
+    { what: `insert ${d("A")} after letter 1`, p: sp + 1, del: 0, ins: "A" },
+    { what: `delete the codon (${d(c)})`, p: sp, del: 3, ins: "" },
+    { what: `repeat the codon (${d(c + c)})`, p: sp + 3, del: 0, ins: c },
+  ];
+}
+const applyStrand = (s, op) => s.slice(0, op.p) + op.ins + s.slice(op.p + op.del);
+function strandEdit(op, o, n) {             // an edit on the ORF's strand as an edit of the text's (forward) sequence
+  if (o.strand === "+") return { i: op.p, del: op.del, ins: op.ins };
+  return { i: n - op.p - op.del, del: op.del, ins: Bio.revcomp(op.ins) };
+}
+// what Bio.proteinChange found, in words; short for the mutation table
+function changeWords(ch, short = false) {
+  const strip = s => s.replace(/\*$/, ""), aaN = s => [...strip(s)].slice(0, 4).map(x => Bio.AA[x][0]).join(", ") + (strip(s).length > 4 ? " …" : "");
+  const n = x => fmt(x), lens = `${n(ch.newLen)} amino acids instead of ${n(ch.oldLen)}`;
+  switch (ch.kind) {
+    case "silent": return short ? "the same protein" : `Same protein: ${n(ch.oldLen ?? 0)} amino acids, unchanged.`;
+    case "start lost": return short ? "a ribosome would not start here" : "The start codon is gone, so a ribosome would not begin here at all.";
+    case "nonsense": return short ? `a stop at amino acid ${n(ch.at + 1)} cuts the protein short` : `A stop at amino acid ${n(ch.at + 1)}: the protein is cut to ${lens}.`;
+    case "stop lost": return short ? "the ribosome reads on past the old stop" : `The ribosome reads past the old end: ${lens}${ch.stop ? "" : " (no stop before the sequence ends)"}.`;
+    case "frameshift": {
+      const wrong = strip(ch.got).length;
+      return short ? (wrong ? `${n(wrong)} wrong amino acid${wrong === 1 ? "" : "s"} from ${n(ch.at + 1)}, then ${ch.stop ? "a stop" : "no stop at all"}` : `a stop right at amino acid ${n(ch.at + 1)}`)
+        : `From amino acid ${n(ch.at + 1)} on, every codon is read in a new frame: ${wrong ? `${n(wrong)} wrong amino acid${wrong === 1 ? "" : "s"}, then ${ch.stop ? "a stop codon turns up" : "the sequence ends with no stop"}` : "the very first one is a stop"}. The protein has ${lens}. A frameshift usually wrecks a protein, so when one hits an important gene it often causes disease.`;
+    }
+    case "in-frame deletion":
+      if (!short && bio.ex?.id === "medium/human-cftr" && ch.at === 507 && ch.lost === "F" && !ch.got)
+        return `Phenylalanine 508 is lost, and everything after it is unchanged: ${lens}. This is ΔF508, the most common cystic fibrosis mutation, carried by about 70% of faulty CFTR genes. The protein misfolds, and the cell destroys most of it before it reaches the surface.`;
+      return short ? `loses ${aaN(ch.lost)}${strip(ch.got) ? `, gains ${aaN(ch.got)}` : ""}; the rest stays in frame`
+      : `${n(ch.lost.length)} amino acid${ch.lost.length === 1 ? "" : "s"} lost at ${n(ch.at + 1)} (${esc(aaN(ch.lost))})${strip(ch.got) ? `, ${esc(aaN(ch.got))} in their place` : ""}. Everything after it is unchanged: ${lens}. The most common cystic fibrosis mutation, ΔF508, is a deletion like this: one phenylalanine of CFTR is lost.`;
+    case "in-frame insertion": return short ? `gains ${aaN(ch.got)}; the rest stays in frame`
+      : `${n(ch.got.length)} amino acid${ch.got.length === 1 ? "" : "s"} added at ${n(ch.at + 1)} (${esc(aaN(ch.got))})${strip(ch.lost) ? `, replacing ${esc(aaN(ch.lost))}` : ""}. Everything after it is unchanged: ${lens}. Huntington's disease comes from extra codons like this: too many CAGs, so too many glutamines.`;
+    default: {
+      if (ch.lost.length !== 1 || ch.got.length !== 1) return short ? `${n(ch.lost.length)} amino acids change` : `${n(ch.lost.length)} amino acids change from ${n(ch.at + 1)}.`;
+      const b = ch.lost, a = ch.got, nm = x => `${Bio.AA[x][0]} (${x})`, cls = x => Bio.CLASSES[Bio.AA[x][2]].label.toLowerCase();
+      if (short) return `${Bio.AA[b][0]} → ${Bio.AA[a][0]}`;
+      return `Amino acid ${n(ch.at + 1)}: ${esc(nm(b))} → ${esc(nm(a))}, ${ch.kind === "missense, similar" ? `the same chemical kind (${cls(a)}): often mild` : `${cls(b)} to ${cls(a)}: more likely to hurt the protein`}.`;
+    }
+  }
 }
 
 function baseView() {
@@ -950,7 +1007,8 @@ function learnHtml() {
     <p>Translation usually starts at an <b>ATG</b> (AUG in mRNA), which also codes for methionine, and ends at <b>TAA</b>, <b>TAG</b> or <b>TGA</b>. Nothing marks where one codon ends and the next begins, so the start codon sets the <b>reading frame</b>. Shift it by one letter and every codon after it changes; that's what a <b>frameshift</b> mutation does (an insertion or deletion that is not a multiple of 3).</p>
     <p>Each DNA strand can be read in 3 frames, and there are 2 strands, so 6 frames in all. The ORF map above shows them. Some viruses pack genes into overlapping frames, as phiX174 and hepatitis B do.</p></details>
   <details class="learn"><summary>Mutations</summary>
-    <p>A change to one letter is a <b>point mutation</b>. It can be <b>silent</b> (same amino acid), <b>missense</b> (a different amino acid), or <b>nonsense</b> (a stop codon, cutting the protein short). Sickle-cell disease is one missense change: GAG→GTG at codon 6 of β-globin turns glutamic acid (charged) into valine (hydrophobic). Load <i>Human hemoglobin beta</i>, click amino acid 7 (the E after MVHLTP; numbering here counts the starting M), and find GTG in the table.</p></details>
+    <p>A change to one letter is a <b>point mutation</b>. It can be <b>silent</b> (same amino acid), <b>missense</b> (a different amino acid), or <b>nonsense</b> (a stop codon, cutting the protein short). Sickle-cell disease is one missense change: GAG→GTG at codon 6 of β-globin turns glutamic acid (charged) into valine (hydrophobic). Load <i>Human hemoglobin beta</i>, click amino acid 7 (the E after MVHLTP; numbering here counts the starting M), and find GTG in the table.</p>
+    <p>Bases can also be <b>inserted</b> or <b>deleted</b>. If the number is not a multiple of 3, every codon after it is read in a new frame (a <b>frameshift</b>): the protein turns to nonsense and usually hits a stop soon after. Whole codons added or removed keep the frame: the protein gains or loses amino acids and the rest is unchanged. Cystic fibrosis is most often caused by one such deletion, ΔF508: three bases of the CFTR gene, and one phenylalanine of its protein. The <i>Insert or delete</i> table under each codon tries all of these.</p></details>
   <details class="learn"><summary>Mitochondria read the code differently</summary>
     <p>The genetic code is almost universal, but not quite. Mitochondria, the cell's power stations, have their own small genome and a slightly different code. In vertebrate mitochondria, TGA means tryptophan instead of stop, ATA means methionine, and AGA and AGG mean stop. Load the human mitochondrial genome and switch the genetic code: the standard code chops its genes into short pieces.</p></details>
   <details class="learn"><summary>DNA as a gene, DNA as a program</summary>
@@ -963,6 +1021,7 @@ function learnHtml() {
 $("pBio").addEventListener("click", async e => {
   const t = e.target.closest("[data-orf],.aa-c,button,a.cdl"); if (!t) return;
   if (t.dataset.try !== undefined) { tryListed(+t.dataset.try); return; }   // mutate and run
+  if (t.dataset.indel !== undefined) { tryIndel(+t.dataset.indel); return; }
   if (t.id === "cmpUndo") {
     const c = bio.cmp; if (!c || running) return;
     bioCarry = { minAa: c.min, code: c.code, strand: c.orf?.strand, start: c.orf?.start, mut: c.ci, ex: bio.ex };
@@ -1011,9 +1070,12 @@ function orfAround(seq, i, min, code) {    // the longest ORF that covers base i
 }
 const strandPos = (n, o, i) => o.strand === "+" ? i : n - 1 - i;
 function readOrf(seq, o, code) {           // translate from o's start on its strand, up to a stop
-  const s = o.strand === "+" ? seq : Bio.revcomp(seq), t = Bio.CODES[code].table, codons = [];
+  return readFrom(o.strand === "+" ? seq : Bio.revcomp(seq), o.s, code);
+}
+function readFrom(s, from, code) {         // the same, on a sequence already on the right strand
+  const t = Bio.CODES[code].table, codons = [];
   let protein = "";
-  for (let k = o.s; k + 3 <= s.length; k += 3) { const c = s.substr(k, 3), a = t[Bio.codonIndex(c)]; codons.push(c); protein += a; if (a === "*") break; }
+  for (let k = from; k + 3 <= s.length; k += 3) { const c = s.substr(k, 3), a = t[Bio.codonIndex(c)]; codons.push(c); protein += a; if (a === "*") break; }
   return { protein, codons };
 }
 const userRows = rows => rows.filter(r => !r.lib && !r.label && r.op);   // the program's own opcodes, as compiled
@@ -1024,10 +1086,14 @@ function tryListed(k) {                    // row k of the mutation table of the
   const sp = o.s + 3 * bio.mut + (m.pos - 1), n = bio.seq.length;
   return tryMutation([o.strand === "+" ? { i: sp, b: m.to } : { i: n - 1 - sp, b: COMPL[m.to] }]);
 }
+function tryIndel(k) {                     // row k of the insert-or-delete table
+  const o = bio.orfs[bio.sel], pr = Bio.orfProtein(bio.seq, o, bio.code);
+  return tryMutation([strandEdit(indelOps(pr, bio.mut)[k], o, bio.seq.length)]);
+}
 async function tryMutation(edits, opt = {}) {
   if (!ready || running || !edits.length) return;
   const beforeText = $("src").value, before = Bio.parse(beforeText, true);
-  if (edits.some(e => e.i >= before.seq.length)) { $("status").textContent = "That base is past the end of the sequence."; return; }
+  if (edits.some(e => e.i > before.seq.length || (e.i === before.seq.length && (e.b !== undefined || e.del)))) { $("status").textContent = "That base is past the end of the sequence."; return; }
   const min = opt.min ?? bio.minAa ?? 30, code = opt.code ?? bio.code ?? 1, ex = bio.ex || curExample();
   const e0 = edits[0], o = orfAround(before.seq, e0.i, min, code);
   const ci = o ? Math.floor((strandPos(before.seq.length, o, e0.i) - o.s) / 3) : -1;
@@ -1037,13 +1103,13 @@ async function tryMutation(edits, opt = {}) {
   const rb = await call("run_program", beforeText, mode(), input, 3000000, false);
   const cb = await call("compile_program", beforeText, mode());
   running = false; $("run").disabled = false;
-  let text = beforeText, p = before;
-  for (const e of edits) { text = Bio.setBase(text, e.i, e.b, p); p = Bio.parse(text, true); }
-  const cmp = { edits: edits.map(e => ({ ...e, from: before.seq[e.i] })), undo: beforeText, min, code, orf: o, ci,
+  const text = Bio.editText(beforeText, edits), p = Bio.parse(text, true), delta = Bio.editDelta(edits);
+  const cmp = { edits: edits.map(e => ({ ...e, from: before.seq.slice(e.i, e.i + Bio.normEdit(e).del) })), undo: beforeText, min, code, orf: o, ci, delta,
                 beforeRun: rb.ok ? rb.v : null, beforeErr: rb.ok ? "" : rb.error,
                 rowsBefore: cb.ok ? userRows(cb.v.rows) : null };
   if (o) { const b = readOrf(before.seq, o, code), a = readOrf(p.seq, o, code); cmp.prot = { before: b, after: a }; }
-  bioCarry = { minAa: min, code, strand: o?.strand, start: o?.start, mut: ci, cmp, ex };
+  // on the minus strand the ORF's start, counted on the forward strand, moves with the length
+  bioCarry = { minAa: min, code, strand: o?.strand, start: o ? o.start + (o.strand === "-" ? delta : 0) : undefined, mut: ci, cmp, ex };
   $("src").value = text; gutter(); save();
   await recompile();
   cmp.rowsAfter = compiled ? userRows(compiled.rows) : null;
@@ -1051,29 +1117,35 @@ async function tryMutation(edits, opt = {}) {
   if (bio.cmp === cmp) { cmp.afterRun = result; if (!$("pBio").hidden) drawBio(); }
 }
 
+// the proteins before and after around the change: the same start, what was lost and what came
+// instead (a dashed gap fills the shorter side), then the same end.  Long changes are cut short.
+function protWindow(b, a, ch) {
+  const cap = 14, d = firstDiff(b, a), lo = Math.max(0, d - 8), shared = b.length - d - ch.lost.length;   // the common end
+  const cut = s => [...s.slice(0, cap)];
+  const mid = (mine, other) => cut(mine).map((x, k) => `<span class="${x !== other[k] ? "diff" : ""}">${aaChip(x, -1)}</span>`).join("")
+    + (mine.length > cap ? `<span class="pn">+${fmt(mine.length - cap)}</span>` : "")
+    + `<span class="gapc"></span>`.repeat(Math.max(0, Math.min(cap, other.length) - Math.min(cap, mine.length)));
+  const row = (s, mine, other) => (lo > 0 ? `<span class="pn">${fmt(lo + 1)}</span>` : "") + [...s.slice(lo, d)].map(x => aaChip(x, -1)).join("")
+    + mid(mine, other) + [...s.slice(s.length - shared, s.length - shared + 8)].map(x => aaChip(x, -1)).join("") + (shared > 8 ? `<span class="pn">…</span>` : "");
+  return `<div class="cmprow"><span class="lbl">before</span><div class="prot">${row(b, ch.lost, ch.got)}</div></div><div class="cmprow"><span class="lbl">after</span><div class="prot">${row(a, ch.got, ch.lost)}</div></div>`;
+}
+const firstDiff = (b, a) => { let d = 0; while (d < b.length && d < a.length && b[d] === a[d]) d++; return d; };
 function cmpHtml(c) {
-  const name = a => a ? `${Bio.AA[a][0]} (${a === "*" ? "stop" : a})` : "?";
-  const one = c.edits.length === 1, e = c.edits[0];
-  let title = one ? `base ${fmt(e.i + 1)}: ${e.from} → ${e.b}` : `${c.edits.length} bases changed`;
-  if (c.orf && c.ci >= 0 && c.prot) title += `, codon ${fmt(c.ci + 1)} of ORF ${c.orf.strand}${Math.abs(c.orf.frame)}: ${c.prot.before.codons[c.ci] || "?"} → ${c.prot.after.codons[c.ci] || "?"}`;
+  const one = c.edits.length === 1, e = c.edits[0], ne = Bio.normEdit(e), indel = !!c.delta || e.b === undefined;
+  let title = !one ? `${c.edits.length} bases changed` : e.b !== undefined ? `base ${fmt(e.i + 1)}: ${e.from} → ${e.b}`
+    : ne.del && ne.ins ? `bases ${fmt(e.i + 1)}–${fmt(e.i + ne.del)} (${e.from}) replaced by ${ne.ins}`
+    : ne.del ? `${ne.del === 1 ? `base ${fmt(e.i + 1)}` : `bases ${fmt(e.i + 1)}–${fmt(e.i + ne.del)}`} (${e.from}) deleted`
+    : `${ne.ins} inserted before base ${fmt(e.i + 1)}`;
+  if (c.orf && c.ci >= 0 && c.prot) title += indel ? `, in codon ${fmt(c.ci + 1)} of ORF ${c.orf.strand}${Math.abs(c.orf.frame)}`
+    : `, codon ${fmt(c.ci + 1)} of ORF ${c.orf.strand}${Math.abs(c.orf.frame)}: ${c.prot.before.codons[c.ci] || "?"} → ${c.prot.after.codons[c.ci] || "?"}`;
   // the gene side
   let gene = "";
   if (!c.prot) gene = `<p>No ORF of ${fmt(c.min)} amino acids or more covers this base, so it changes no protein the finder knows about.</p>`;
   else {
-    const b = c.prot.before.protein, a = c.prot.after.protein;
-    let d = 0; while (d < b.length && d < a.length && b[d] === a[d]) d++;
-    let verdict;
-    if (a === b) verdict = `<b class="ok">Silent.</b> Same protein: ${fmt(b.replace(/\*$/, "").length)} amino acids, unchanged.`;
-    else if (c.ci === 0 && b[0] === "M" && a[0] !== "M") verdict = `<b class="bad">Start lost.</b> The start codon is gone, so a ribosome would not begin here at all.`;
-    else if (a[d] === "*") verdict = `<b class="bad">Nonsense.</b> A stop at amino acid ${fmt(d + 1)}: the protein is cut to ${fmt(d)} amino acids instead of ${fmt(b.replace(/\*$/, "").length)}.`;
-    else if (b[d] === "*") verdict = `<b class="bad">Stop lost.</b> The ribosome reads past the old end: ${fmt(a.replace(/\*$/, "").length)} amino acids instead of ${fmt(d)}${a.endsWith("*") ? "" : " (no stop before the sequence ends)"}.`;
-    else {
-      const same = Bio.AA[b[d]][2] === Bio.AA[a[d]][2];
-      verdict = `<b>Missense.</b> Amino acid ${fmt(d + 1)}: ${esc(name(b[d]))} → ${esc(name(a[d]))}, ${same ? "the same chemical kind (" + Bio.CLASSES[Bio.AA[a[d]][2]].label.toLowerCase() + "): often mild" : `${Bio.CLASSES[Bio.AA[b[d]][2]].label.toLowerCase()} to ${Bio.CLASSES[Bio.AA[a[d]][2]].label.toLowerCase()}: more likely to hurt the protein`}.`;
-    }
-    const lo = Math.max(0, d - 8), hi = Math.min(Math.max(a.length, b.length), d + 9);
-    const row = (s, other) => { let r = lo > 0 ? `<span class="pn">${lo + 1}</span>` : ""; for (let k = lo; k < hi; k++) r += s[k] ? `<span class="${s[k] !== other[k] ? "diff" : ""}">${aaChip(s[k], -1)}</span>` : ""; return r; };
-    gene = `<p>${verdict}</p><div class="cmprow"><span class="lbl">before</span><div class="prot">${row(b, a)}</div></div><div class="cmprow"><span class="lbl">after</span><div class="prot">${row(a, b)}</div></div>`;
+    const b = c.prot.before.protein, a = c.prot.after.protein, ch = Bio.proteinChange(b, a, c.delta || 0, c.ci);
+    const tone = ch.kind === "silent" ? "ok" : /missense|in-frame/.test(ch.kind) ? "" : "bad";
+    const head = ch.kind.replace(/, .*/, ""), verdict = `<b class="${tone}">${esc(head[0].toUpperCase() + head.slice(1))}.</b> ${changeWords(ch)}`;
+    gene = `<p>${verdict}</p>${a === b ? "" : protWindow(b, a, ch)}`;
   }
   // the program side
   let prog = "";
@@ -1440,8 +1512,8 @@ async function shareLink() {
   const base = e && e.src !== undefined && e.id !== "paste" ? e : null;
   if (base && text === base.src) p.set("ex", base.id);
   else if (base && mode() !== "aa") {
-    const ed = Bio.baseEdits(Bio.parse(base.src).seq, Bio.parse(text).seq);
-    if (ed && ed.length) { p.set("ex", base.id); p.set("edits", ed.map(x => (x.i + 1) + x.b).join(".")); }
+    const ed = Bio.diffEdits(Bio.parse(base.src).seq, Bio.parse(text).seq);   // 70T: base 70 becomes T; 70-3: 3 bases deleted from 70; 70+GA: GA inserted before 70
+    if (ed && ed.length) { p.set("ex", base.id); p.set("edits", ed.map(x => x.b !== undefined ? (x.i + 1) + x.b : (x.i + 1) + (x.del ? "-" + x.del : "") + (x.ins ? "+" + x.ins : "")).join(".")); }
   }
   if (!p.has("ex")) {
     const z = await pack(text);
@@ -1477,7 +1549,8 @@ function readLink() {
   const n = (k, d) => p.has(k) && Number.isFinite(+p.get(k)) ? +p.get(k) : d;
   const orf = /^([pm])(\d+)$/.exec(p.get("orf") || "");
   const orfOf = k => { const m = /^([pm])(\d+)$/.exec(p.get(k) || ""); return m && { strand: m[1] === "p" ? "+" : "-", start: +m[2] }; };
-  const edits = (p.get("edits") || "").split(".").map(x => /^(\d+)([ACGT])$/.exec(x)).filter(Boolean).map(m => ({ i: +m[1] - 1, b: m[2] }));
+  const edits = (p.get("edits") || "").split(".").map(x => /^(\d+)(?:([ACGT])|(?:-(\d+))?(?:\+([ACGT]+))?)$/.exec(x)).filter(m => m && (m[2] || m[3] || m[4]))
+    .map(m => m[2] ? { i: +m[1] - 1, b: m[2] } : { i: +m[1] - 1, del: +(m[3] || 0), ins: m[4] || "" });
   return { ex: p.get("ex"), src: p.get("src"), input: p.get("in") || "", kind: p.get("kind"), raw: p.get("raw") === "1",
            tab: TAB_IDS[p.get("tab")] || "pOut", min: n("min", undefined), code: n("code", undefined),
            orf: orf && { strand: orf[1] === "p" ? "+" : "-", start: +orf[2] }, aa: n("aa", 0), step: n("step", 0),

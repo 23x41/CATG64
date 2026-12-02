@@ -66,6 +66,25 @@ const mfwd = Bio.revcomp("CCC" + "ATG" + "GAG".repeat(60) + "TAA" + "GG");
 const mi = mfwd.length - 1 - (mm.s + 3 * 1 + 1);           // minus strand, codon 2, middle letter: A -> T means T -> A here
 const mseq = mfwd.slice(0, mi) + "A" + mfwd.slice(mi + 1);
 ok(Bio.orfProtein(mseq, Bio.orfs(mseq, 50)[0]).protein.startsWith("MVE"), "a minus-strand change maps back to the forward text");
+// insertions and deletions (Try it on the insert-or-delete rows)
+ok(Bio.editText(">x\nACGT\nACGT\n", [{ i: 3, del: 2 }]) === ">x\nACG\nCGT\n", "a deletion across a line break keeps the line break");
+ok(Bio.editText(">x\nacgt\n", [{ i: 2, ins: "TT" }]) === ">x\nacttgt\n" && Bio.editText(">x\nACGU\n", [{ i: 4, ins: "AT" }]) === ">x\nACGUAU\n", "insertions keep lowercase, RNA's U, and can go at the very end");
+ok(Bio.editText("LOCUS x\nORIGIN\n        1 atgaaatag\n//\n", [{ i: 3, del: 3 }]).includes("1 atgtag"), "GenBank: a deletion lands after the line numbers");
+ok(Bio.applyEdits("AAACCCGGG", [{ i: 1, b: "T" }, { i: 6, del: 3 }, { i: 3, ins: "TT" }]) === "ATATTCCC" && Bio.editDelta([{ i: 6, del: 3 }, { i: 3, ins: "TT" }]) === -1, "several edits at once, applied from the end");
+ok(JSON.stringify(Bio.diffEdits("ACGTACGT", "ACGACGT")) === JSON.stringify([{ i: 3, del: 1, ins: "" }]) && JSON.stringify(Bio.diffEdits("ACGT", "ACGGGT")) === JSON.stringify([{ i: 3, del: 0, ins: "GG" }]), "diffEdits finds one deletion or insertion");
+ok(Bio.proteinChange("MKLV*", "MKLV*").kind === "silent" && Bio.proteinChange("MKLV*", "MKQV*", 0, 2).kind === "missense, different", "proteinChange: silent and missense");
+ok(Bio.proteinChange("MKLVAG*", "MKRSP*", -1, 2).kind === "frameshift" && Bio.proteinChange("MKLVAG*", "MKVAG*", -3, 2).kind === "in-frame deletion" && Bio.proteinChange("MKLVAG*", "MKLLVAG*", 3, 2).kind === "in-frame insertion", "proteinChange: frameshift, in-frame deletion and insertion");
+ok(Bio.proteinChange("MKLVAG*", "MK*", -3, 2).kind === "nonsense" && Bio.proteinChange("MKL*", "MKLVAG*", 0, 3).kind === "stop lost" && Bio.proteinChange("MKL*", "LKL*", 0, 0).kind === "start lost", "proteinChange: nonsense, stop lost, start lost");
+const cftr = load("medium/human-cftr.fa").seq, co2 = Bio.orfs(cftr, 100)[0], cp = Bio.orfProtein(cftr, co2);
+ok(co2.aa === 1480 && cp.codons[506] === "ATC" && cp.codons[507] === "TTT", `CFTR: 1480 amino acids, codons 507-508 are ATC TTT (${co2.aa}, ${cp.codons[506]} ${cp.codons[507]})`);
+const df = co2.s + 3 * 506 + 2, dseq = Bio.applyEdits(cftr, [{ i: df, del: 3 }]);      // c.1521_1523delCTT
+const dp = Bio.orfProtein(dseq, Bio.orfs(dseq, 100)[0]).protein, dch = Bio.proteinChange(cp.protein, dp, -3, 506);
+ok(dch.kind === "in-frame deletion" && dch.lost === "F" && dch.got === "" && dch.newLen === 1479 && dp.slice(500, 510) === cp.protein.slice(500, 507) + cp.protein.slice(508, 511),
+   `ΔF508: deleting CTT from CFTR loses one phenylalanine, ${dch.newLen} amino acids, the rest unchanged`);
+const fs1 = Bio.applyEdits(hbb.seq, [{ i: ho.s + 3 * 6, del: 1 }]), fp = Bio.orfProtein(fs1, { ...ho, e: fs1.length - (fs1.length - ho.s) % 3 }).protein;
+const fch = Bio.proteinChange(hp.protein, fp.slice(0, fp.indexOf("*") + 1), -1, 6);
+ok(fch.kind === "frameshift" && fch.at === 6 && fch.newLen < 147, `β-globin, one base deleted at codon 7: a frameshift, ${fch.newLen} amino acids`);
+
 // comparing two sequences (the Compare tab)
 const B62 = "ARNDCQEGHILKMFPSTWYV";
 ok([...B62].every(x => [...B62].every(y => Bio.blosum62(x, y) === Bio.blosum62(y, x))) && Bio.blosum62("W", "W") === 11 && Bio.blosum62("C", "C") === 9 && Bio.blosum62("I", "V") === 3 && Bio.blosum62("E", "V") === -2,

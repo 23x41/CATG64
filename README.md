@@ -689,12 +689,25 @@ binary byte for byte, a body with no Content-Length, 404, https, and
     runs part, with a button to step through from there.
 
   **Undo** puts the original back.
+
+  Under the 9 single-letter changes, **Insert or delete** offers 5 more:
+  * delete 1 or 2 letters, or insert one: a **frameshift**;
+  * delete the whole codon, or repeat it: an **in-frame** deletion or
+    insertion.
+
+  Each row says what the protein would become, and Try it runs it. The
+  card then shows the frameshift's wrong amino acids up to the new stop,
+  or the amino acids lost or gained, and the new length. Load *Human CFTR*,
+  click amino acid 508 (F) and delete the codon to get the protein of the
+  cystic fibrosis mutation ΔF508. The real mutation deletes CTT, one base
+  earlier, which gives the same protein. This link has the real one:
+  `#ex=medium/human-cftr&edits=1591-3&tab=bio`.
 * **Share** (next to Run) copies a link that reopens the playground just as
   it is: the example, the tab, the selected ORF and amino acid, the genetic
   code, the trace step and the selected codon. Changes to an example are
   stored as base edits, so a mutation link stays short. For example
   `#ex=small/human-beta-globin&edits=70T&tab=bio` opens the sickle-cell
-  change, and `#ex=large/sars-cov-2&edits=23403G&tab=bio` the D614G spike
+  change (`70-3` deletes 3 bases from base 70, `70+A` inserts an A before it), and `#ex=large/sars-cov-2&edits=23403G&tab=bio` the D614G spike
   mutation. Your own code goes in the link compressed. Opening a link
   doesn't touch the work the page saved for you.
 * **Compare** lines up the DNA in the editor (A) against another sequence

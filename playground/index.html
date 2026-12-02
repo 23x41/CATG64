@@ -82,6 +82,27 @@ tbody tr[data-i]{cursor:pointer}
 .stack span{font:600 13px "JetBrains Mono";padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg)}
 .stack span:last-child{border-color:var(--ink)}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stack .new{border-color:var(--A);background:color-mix(in srgb,var(--A) 16%,var(--bg))}
+.stack .gone{border-color:var(--T);color:var(--mute);text-decoration:line-through}
+.stack span.more{border:0;background:none;color:var(--mute);font-weight:500}
+.what{font:600 15px Archivo}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:6px 0 0;font-size:14px;align-items:baseline}
+.kv dt{color:var(--mute);font-size:13px}.kv dd{margin:0}
+.sofar{margin:0;max-height:7.5em;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+#report{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+#report:empty{display:none}
+#report h3,#pMem h3{font:700 15px Archivo;margin:14px 0 4px}
+#report h3:first-child,#pMem h3:first-child{margin-top:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{font:600 12.5px "JetBrains Mono";padding:3px 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel)}
+.chips span.lib{color:var(--mute);font-weight:500}
+tr.chg td{background:color-mix(in srgb,var(--A) 12%,transparent)}
+tr.hit td{background:var(--sel)}
+td.wh{white-space:normal;min-width:18ch;color:var(--mute)}
+.hexd td{font:13px "JetBrains Mono";border:0;padding:1px 6px}
+.hexd b{font-weight:600;color:var(--A);background:color-mix(in srgb,var(--A) 14%,transparent);border-radius:3px}
+.hexd .lb{color:var(--C);font-weight:600}
+.note{color:var(--mute);font-size:13px;margin:6px 0}
 .ctl input[type=range]{flex:1 1 160px;accent-color:var(--A);min-height:40px}
 .dna{font-size:14px;line-height:1.7;word-break:break-all;margin:8px 0 0}
 .chart{padding:8px max(4vw,16px) 28px}
@@ -158,12 +179,14 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
       <div class="tabs" role="tablist" id="tabs">
         <button role="tab" aria-selected="true" data-p="pOut">Output</button>
         <button role="tab" aria-selected="false" data-p="pTrace">Step through</button>
+        <button role="tab" aria-selected="false" data-p="pMem">Memory</button>
         <button role="tab" aria-selected="false" data-p="pList">Machine code</button>
         <button role="tab" aria-selected="false" data-p="pDna">As DNA</button>
       </div>
     </div>
-    <div class="pane" id="pOut"><div class="load" id="load"><p id="loadMsg">Starting Python in your browser…</p><progress id="loadBar" max="1"></progress></div><pre id="out" hidden></pre></div>
+    <div class="pane" id="pOut"><div class="load" id="load"><p id="loadMsg">Starting Python in your browser…</p><progress id="loadBar" max="1"></progress></div><pre id="out" hidden></pre><div id="report"></div></div>
     <div class="pane" id="pTrace" hidden><p class="load">Run a program to step through it.</p></div>
+    <div class="pane" id="pMem" hidden><p class="load">Run a program to see its memory.</p></div>
     <div class="pane" id="pList" hidden><p class="load">Compiling…</p></div>
     <div class="pane" id="pDna" hidden><p class="load">Compiling…</p></div>
     <div class="status" id="status">&nbsp;</div>
@@ -373,20 +396,25 @@ async function recompile() {
   if (!running) $("status").innerHTML = `<b>${fmt(compiled.bytes)}</b> bytes of x86-64 · <b>${fmt(compiled.user_ops)}</b> opcodes yours, ${fmt(compiled.ops - compiled.user_ops)} from the library · <b>${fmt(compiled.genome_len)}</b> bases of DNA`;
 }
 
-async function runIt() {
+async function runIt(keepTab = false) {
   if (!ready || running) return;
   running = true; $("run").disabled = true; $("stop").hidden = false;
-  selectTab("pOut"); $("out").textContent = $("src").value.length > 100000 ? "Running a big genome: about half a minute…" : "Running…"; save();
+  if (!keepTab) selectTab("pOut");
+  $("report").innerHTML = ""; $("out").textContent = $("src").value.length > 100000 ? "Running a big genome: about half a minute…" : "Running…"; save();
   let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
   const t0 = performance.now();
-  const r = await call("run_program", $("src").value, mode(), input, 3000000);
+  const r = await call("run_program", $("src").value, mode(), input, 3000000, traceLib);
   const ms = Math.round(performance.now() - t0);
   running = false; $("run").disabled = false; $("stop").hidden = true;
   if (!r.ok) { $("out").innerHTML = `<span class="err">${esc(r.error)}</span>`; gutter(0, errLine(r.error)); $("status").innerHTML = `<span class="err">${esc(r.error)}</span>`; return; }
   result = r.v;
   $("out").textContent = result.out || "(no output)";
-  $("status").innerHTML = `<span class="${result.ok ? "" : "no"}">${esc(result.why)}</span> · <b>${fmt(result.steps)}</b> opcodes executed in ${fmt(ms)} ms · ${fmt(result.trace.length)} of your steps recorded`;
+  $("status").innerHTML = `<span class="${result.ok ? "" : "no"}">${esc(result.why)}</span> · <b>${fmt(result.steps)}</b> opcodes executed in ${fmt(ms)} ms · ${fmt(result.trace.length)} ${result.lib ? "steps (library included)" : "of your steps"} recorded`;
+  for (const v of result.report?.vars || [])        // the writes that touch each variable
+    v.w = result.writes.filter(w => w.a < v.a + Math.min(v.size, 64) && w.a + w.hex.length / 2 > v.a);
   stepIdx = 0; clearInterval(playTimer); playTimer = 0; $("pTrace").innerHTML = "";
+  drawReport(); drawMem();
+  if (!$("pTrace").hidden) drawTrace();
 }
 
 function stopIt() {
@@ -398,7 +426,7 @@ function stopIt() {
 
 function selectTab(id) {
   for (const b of $("tabs").children) b.setAttribute("aria-selected", String(b.dataset.p === id));
-  for (const p of ["pOut", "pTrace", "pList", "pDna"]) $(p).hidden = p !== id;
+  for (const p of ["pOut", "pTrace", "pMem", "pList", "pDna"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
   else { if (playTimer) { clearInterval(playTimer); playTimer = 0; } document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now")); gutter(); }
 }
@@ -432,28 +460,95 @@ function drawDna() {
     <p>${what}</p><p class="dna mono">${dnaHtml(g.replace(/(...)/g, "$1 "))}${shown ? " …" : ""}</p>`;
 }
 
+// ---- what a run did: values, stacks, variables ----
+let traceLib = false;
+const valName = v => v === null || v === undefined ? "?" : (labelAt[v] ?? String(v));
+const hexBytes = h => { const b = []; for (let i = 0; i < h.length; i += 2) b.push(parseInt(h.slice(i, i + 2), 16)); return b; };
+const le = (b, signed) => { let v = 0n; for (let i = b.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i] ?? 0); return signed ? BigInt.asIntN(8 * b.length, v) : v; };
+function showBytes(b, size) {                      // a variable's bytes, read the way it was most likely meant
+  if (!b.length) return "";
+  const t0 = b.indexOf(0), lead = b.slice(0, t0 < 0 ? b.length : t0);
+  if (lead.length >= 2 && lead.every(c => c >= 32 && c < 127) && (t0 < 0 ? size <= 64 : b.slice(t0).every(c => c === 0)))
+    return '"' + String.fromCharCode(...lead) + '"' + (size > 64 ? " …" : "");
+  if (size === 8) { const v = le(b, true), n = Number(v); return Math.abs(n) < 2 ** 53 ? valName(n) : String(v); }
+  if (size === 1 || size === 2 || size === 4) return String(le(b.slice(0, size), false));
+  const z = b.indexOf(0), text = b.slice(0, z < 0 ? b.length : z);
+  if (text.length && text.every(c => c >= 32 && c < 127) && (z >= 0 || size <= 64))
+    return '"' + String.fromCharCode(...text) + '"' + (size > 64 ? " …" : "");
+  if (size % 8 === 0 && size <= 32) { const out = []; for (let i = 0; i < size; i += 8) out.push(String(le(b.slice(i, i + 8), true))); return out.join("  "); }
+  return b.slice(0, 16).map(x => x.toString(16).padStart(2, "0")).join(" ") + (size > 16 ? " …" : "");
+}
+function varAt(v, g) {                             // its bytes after step g of the run
+  const b = hexBytes(v.was);
+  for (const w of v.w || []) {
+    if (w.g > g) break;
+    const wb = hexBytes(w.hex);
+    for (let k = 0; k < wb.length; k++) { const o = w.a + k - v.a; if (o >= 0 && o < b.length) b[o] = wb[k]; }
+  }
+  return b;
+}
+function stackPair(s) {                            // before / after, popped struck out, pushed green
+  const b = s.before, a = s.after, lb = s.bdepth - b.length, la = s.depth - a.length;
+  let p = Math.max(lb, la, 0);
+  while (p < s.bdepth && p < s.depth && String(b[p - lb]) === String(a[p - la])) p++;
+  const chips = (vals, lo, depth, mark) => {
+    if (depth <= 0) return `<em>empty</em>${depth < 0 ? ` <span class="err">${-depth} below the bottom (underflow)</span>` : ""}`;
+    return (lo > 0 ? `<span class="more">${fmt(lo)} more under</span>` : "") +
+      vals.map((v, i) => `<span class="${lo + i >= p ? mark : ""}">${esc(valName(v))}</span>`).join("");
+  };
+  return `<div class="stack"><span class="badge">stack before</span>${chips(b, lb, s.bdepth, "gone")}</div>
+    <div class="stack"><span class="badge">stack after</span>${chips(a, la, s.depth, "new")}${s.depth > 0 ? `<span class="more">← top</span>` : ""}</div>`;
+}
+
 function drawTrace() {
   if (!result) return;
   const tr = result.trace || [];
-  if (!tr.length) { $("pTrace").innerHTML = `<p class="load">No steps of your own code were recorded.</p>`; return; }
+  const libBox = `<label class="raw" title="Also record the steps inside the library routines your program calls (PUTN, PUTS ...). Runs the program again."><input type="checkbox" id="tlib" ${traceLib ? "checked" : ""}> library steps</label>`;
+  if (!tr.length) { $("pTrace").innerHTML = `<p class="load">No steps of your own code were recorded.</p><div class="ctl">${libBox}</div>`; return; }
   if (!$("scrub")) $("pTrace").innerHTML = `<div class="step">
     <div class="ctl"><button id="prev" aria-label="Previous step">◀</button><button id="play">Play</button><button id="next" aria-label="Next step">▶</button>
-      <input type="range" id="scrub" min="0" value="0" aria-label="Step"><span class="badge" id="tcount"></span></div>
+      <input type="range" id="scrub" min="0" value="0" aria-label="Step"><span class="badge" id="tcount"></span>${libBox}</div>
     <div id="tcur"></div></div><div id="ttab"></div>`;
   const lines = $("src").value.split("\n");
   const s = tr[stepIdx], src = s.line ? lines[s.line - 1] ?? "" : "";
-  const stack = s.top.length ? (s.depth > s.top.length ? `<span>… ${fmt(s.depth - s.top.length)} more</span>` : "") + s.top.map(v => `<span>${esc(labelAt[v] ? labelAt[v] : v)}</span>`).join("") : `<em>empty</em>`;
   $("scrub").max = tr.length - 1; $("scrub").value = stepIdx;
   $("tcount").textContent = `step ${fmt(stepIdx + 1)} / ${fmt(tr.length)}`;
   $("play").textContent = playTimer ? "Pause" : "Play";
-  $("tcur").innerHTML = `<div>${codonHtml(s.codon)} <b class="mono">${esc(s.op)}</b> <span class="mono">${esc(argText(s.op, s.imm))}</span> <span class="badge">${hex(s.pc)}</span>${s.in ? ` <span class="badge">in ${esc(s.in)}</span>` : ""} <span class="badge" title="what this codon makes in a real gene">gene: ${esc(AA_NAME[aaOf(s.codon)][1])}</span></div>
+  const calls = [...s.rs].reverse().filter(x => x).concat(s.now || s.in || "(start)");
+  let mem = "";
+  if (s.mem) {
+    const m = s.mem, n = `${fmt(m.n)} byte${m.n == 1 ? "" : "s"}`;
+    mem = m.rw === "r" ? `read ${n} at <b>${esc(m.name)}</b> (${hex(m.a)}): ${esc(valName(m.v))}`
+      : m.rw === "w" ? `wrote ${esc(valName(m.v))} to <b>${esc(m.name)}</b> (${hex(m.a)}, ${n})`
+      : m.rw === "m" ? `copied ${n} to <b>${esc(m.name)}</b> (${hex(m.a)}) from ${hex(m.src)}`
+      : `filled ${n} at <b>${esc(m.name)}</b> (${hex(m.a)}) with ${esc(m.v)}`;
+  }
+  const vars = result.report?.vars || [];
+  let vt = "";
+  if (vars.length) {
+    vt = `<table><thead><tr><th>variable</th><th>value after this step</th></tr></thead><tbody>`;
+    for (const v of vars.slice(0, 40)) {
+      const hit = s.mem && s.mem.a < v.a + v.size && s.mem.a + Math.max(1, s.mem.n) > v.a;
+      const now = v.w.some(w => w.g === s.g);
+      vt += `<tr class="${now ? "chg" : hit ? "hit" : ""}"><td class="mono">${esc(v.name)}</td><td class="mono">${esc(showBytes(varAt(v, s.g), v.size))}</td></tr>`;
+    }
+    vt += `</tbody></table>`;
+  }
+  const printed = (result.out || "").slice(0, s.outn);
+  $("tcur").innerHTML = `<div>${codonHtml(s.codon)} <b class="mono">${esc(s.op)}</b> <span class="mono">${esc(argText(s.op, s.imm))}</span> <span class="badge">${hex(s.pc)}</span>${s.in ? ` <span class="badge">in ${esc(s.in)}</span>` : ""}${s.lib ? ` <span class="badge">library</span>` : ""} <span class="badge" title="what this codon makes in a real gene">gene: ${esc(AA_NAME[aaOf(s.codon)][1])}</span> <span class="badge" title="counting every opcode the machine ran, the library's included">opcode ${fmt(s.g + 1)} of the run</span></div>
+    <div class="what">${esc(s.what)}</div>
     <div class="src mono">${s.line ? `line ${s.line}:  ${esc(src.trim())}` : ""}</div>
-    <div class="stack"><span class="badge">stack after (top on the right)</span>${stack}</div>`;
-  let h = `<table><thead><tr><th class="n">#</th><th class="n">line</th><th>codon</th><th>op</th><th>arg</th><th>stack top</th></tr></thead><tbody>`;
+    ${stackPair(s)}
+    <dl class="kv"><dt>call stack</dt><dd class="mono">${calls.map(esc).join(" → ")}</dd>
+      ${mem ? `<dt>memory</dt><dd>${mem}</dd>` : ""}
+      <dt>printed so far</dt><dd>${printed ? `<pre class="sofar">${esc(printed.slice(-1200))}</pre>` : `<em>nothing yet</em>`}</dd></dl>
+    ${vt}`;
+  const so = $("tcur").querySelector(".sofar"); if (so) so.scrollTop = so.scrollHeight;
+  let h = `<table><thead><tr><th class="n">#</th><th class="n">line</th><th>codon</th><th>op</th><th>arg</th><th>what happened</th><th class="n">depth</th></tr></thead><tbody>`;
   const lo = Math.max(0, stepIdx - 60), hi = Math.min(tr.length, lo + 200);
   for (let i = lo; i < hi; i++) {
     const t = tr[i];
-    h += `<tr data-step="${i}" class="${i === stepIdx ? "pick" : ""}"><td class="n">${i + 1}</td><td class="n">${t.line || ""}</td><td>${codonHtml(t.codon)}</td><td class="mono">${esc(t.op)}</td><td class="mono">${esc(argText(t.op, t.imm))}</td><td class="mono">${esc(t.top.length ? (labelAt[t.top[t.top.length - 1]] || t.top[t.top.length - 1]) : "")}</td></tr>`;
+    h += `<tr data-step="${i}" class="${i === stepIdx ? "pick" : t.lib ? "lib" : ""}"><td class="n">${i + 1}</td><td class="n">${t.line || ""}</td><td>${codonHtml(t.codon)}</td><td class="mono">${esc(t.op)}</td><td class="mono">${esc(argText(t.op, t.imm))}</td><td class="wh">${esc(t.what)}</td><td class="n">${t.depth}</td></tr>`;
   }
   $("ttab").innerHTML = h + "</tbody></table>";
   if ($("pTrace").hidden) return;
@@ -461,6 +556,61 @@ function drawTrace() {
   document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now"));
   document.querySelector(`.cell[data-codon="${s.codon}"]`)?.classList.add("now");
 }
+
+function drawReport() {
+  const r = result?.report; if (!r) { $("report").innerHTML = ""; return; }
+  const chips = list => list.length ? `<div class="chips">${list.join("")}</div>` : `<em>none</em>`;
+  const lib = r.steps - r.own;
+  let h = `<h3>What happened</h3><dl class="kv">
+    <dt>ended</dt><dd>${esc(r.why)}</dd>
+    <dt>opcodes run</dt><dd><b>${fmt(r.steps)}</b>: ${fmt(r.own)} in your code, ${fmt(lib)} in the library it called · ${fmt(r.ms)} ms in the emulator</dd>
+    <dt>data stack at the end</dt><dd>${r.depth > 0 ? `${fmt(r.depth)} value${r.depth === 1 ? "" : "s"}${r.depth > r.stack.length ? ` (top ${r.stack.length} shown)` : ""}, top on the right ${chips(r.stack.map(v => `<span>${esc(v)}</span>`))}` : r.depth < 0 ? `<span class="err">${-r.depth} below the bottom (more was taken than pushed)</span>` : "empty"}</dd>
+    <dt>return stack at the end</dt><dd>${r.rdepth ? `${fmt(r.rdepth)} entr${r.rdepth === 1 ? "y" : "ies"}: <span class="mono">${esc(r.rstack.join(" ← "))}</span>` : "empty"}</dd>`;
+  const mine = r.calls.filter(c => c[2]), libc = r.calls.filter(c => !c[2]);
+  if (mine.length) h += `<dt>your routines called</dt><dd>${chips(mine.map(c => `<span>${esc(c[0])} ×${fmt(c[1])}</span>`))}</dd>`;
+  if (libc.length) h += `<dt>library routines called</dt><dd>${chips(libc.map(c => `<span class="lib">${esc(c[0])} ×${fmt(c[1])}</span>`))}</dd>`;
+  if (r.ops_own.length) h += `<dt>your busiest opcodes</dt><dd>${chips(r.ops_own.map(o => `<span>${esc(o[0])} ×${fmt(o[1])}</span>`))}</dd>`;
+  h += `</dl>`;
+  if (r.vars.length) {
+    h += `<h3>Your variables</h3><table><thead><tr><th>name</th><th>address</th><th class="n">bytes</th><th>at the start</th><th>at the end</th></tr></thead><tbody>`;
+    for (const v of r.vars.slice(0, 60)) {
+      const was = showBytes(hexBytes(v.was), v.size), now = showBytes(hexBytes(v.now), v.size);
+      h += `<tr class="${v.was !== v.now ? "chg" : ""}"><td class="mono">${esc(v.name)}</td><td class="mono">${hex(v.a)}</td><td class="n">${fmt(v.size)}</td><td class="mono">${esc(was)}</td><td class="mono">${esc(now)}</td></tr>`;
+    }
+    h += `</tbody></table><p class="note">${fmt(r.writes_total)} writes to them during the run. Step through shows each value at every step; the Memory tab shows the bytes.</p>`;
+  }
+  $("report").innerHTML = h;
+}
+
+function drawMem() {
+  const r = result?.report; if (!r) return;
+  let h = "";
+  if (r.mem.length) {
+    const labs = {}; for (const v of r.vars) (labs[v.a] ??= []).push(v.name);
+    h += `<h3>Your program's data after the run</h3><p class="note">Bytes that changed while it ran are <b style="color:var(--A)">green</b>; a name marks where each variable starts.</p><table class="hexd"><tbody>`;
+    for (const reg of r.mem) {
+      const now = hexBytes(reg.now), was = hexBytes(reg.was);
+      for (let o = 0; o < now.length; o += 16) {
+        const a = reg.a + o, row = now.slice(o, o + 16);
+        const names = []; for (let k = 0; k < row.length; k++) if (labs[a + k]) names.push(...labs[a + k]);
+        const hx = row.map((x, k) => { const t = x.toString(16).padStart(2, "0"); return x !== was[o + k] ? `<b>${t}</b>` : t; }).join(" ");
+        const asc = row.map(x => x >= 32 && x < 127 ? String.fromCharCode(x) : ".").join("");
+        h += `<tr><td>${hex(a)}</td><td>${hx}</td><td>${esc(asc)}</td><td class="lb">${esc(names.join(" "))}</td></tr>`;
+      }
+    }
+    h += `</tbody></table>`;
+  } else h += `<p class="note">This program has no variables of its own (<code>:NAME .quad 0</code>, <code>.byte</code>, <code>.zero</code>, <code>.string</code> …), so there is no data to show. The stacks are below.</p>`;
+  h += `<h3>Data stack at the end</h3>`;
+  if (r.depth > 0) {
+    h += `<table class="hexd"><tbody>`;
+    const top = 0x180000 - 8 * r.depth;
+    r.stack.slice().reverse().forEach((v, i) => { h += `<tr><td>${hex(top + 8 * i)}</td><td>${i === 0 ? "top" : ""}</td><td>${esc(v)}</td></tr>`; });
+    h += `</tbody></table><p class="note">It grows down from 0x180000; the RBX register points at the top.</p>`;
+  } else h += `<p class="note">${r.depth < 0 ? `<span class="err">${-r.depth} below the bottom</span>` : "Empty."} It grows down from 0x180000; the RBX register points at the top.</p>`;
+  h += `<h3>Return stack at the end</h3><p class="note">${r.rdepth ? esc(r.rstack.join(" ← ")) : "Empty."} It grows down from 0x200000; RSP points at the top. CALL puts the return address here, RET takes it back.</p>`;
+  $("pMem").innerHTML = h;
+}
+
 function goStep(i) { const n = result?.trace?.length || 0; if (!n) return; stepIdx = Math.max(0, Math.min(n - 1, i)); drawTrace(); }
 function togglePlay() {
   if (playTimer) { clearInterval(playTimer); playTimer = 0; drawTrace(); return; }
@@ -547,6 +697,10 @@ $("pTrace").addEventListener("click", e => {
   else { const tr = e.target.closest("tr[data-step]"); if (tr) goStep(+tr.dataset.step); }
 });
 $("pTrace").addEventListener("input", e => { if (e.target.id === "scrub") goStep(+e.target.value); });
+$("pTrace").addEventListener("change", e => {
+  if (e.target.id !== "tlib") return;
+  traceLib = e.target.checked; $("pTrace").innerHTML = `<p class="load">Running it again…</p>`; runIt(true);
+});
 $("pTrace").addEventListener("keydown", e => {
   if (e.target.id === "scrub") return;
   if (e.key === "ArrowRight") { e.preventDefault(); goStep(stepIdx + 1); } else if (e.key === "ArrowLeft") { e.preventDefault(); goStep(stepIdx - 1); }

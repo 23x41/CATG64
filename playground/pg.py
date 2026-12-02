@@ -15,7 +15,7 @@ import CATG64 as C
 SYM = {d[1]: d[0] for d in C.OPDEF}
 EFFECT = {d[1]: d[5] for d in C.OPDEF}
 MAX_ROWS = 4000          # listing rows sent to the page
-TRACE_ROWS = 3000        # steps recorded for the trace view
+TRACE_ROWS = 10000       # steps recorded for the step-through view
 
 
 IUPAC_AMBIG = set("RYKMSWBDHVN")      # nucleotide ambiguity codes: skipped, not run
@@ -158,16 +158,34 @@ def compile_program(src, mode="aa"):
             "genome": genome[:20000], "genome_len": len(genome), "base": base}
 
 
+STACK_SHOWN = 32         # stack values recorded per step
+WRITES_MAX = 50_000      # writes to the program's variables kept for the memory view
+MEM_SHOWN = 4096         # bytes of the program's data shown in the memory view
+STORES = {"STORE": 8, "STORE8": 1, "STORE16": 2, "STORE32": 4}
+FETCHES = {"FETCH": 8, "FETCH8": 1, "FETCH16": 2, "FETCH32": 4}
+BINOPS = {"ADD": "+", "SUB": "-", "MUL": "*", "DIV": "/", "MOD": "%", "AND": "&", "OR": "|",
+          "XOR": "^", "SHL": "<<", "SHR": ">>", "SAR": ">>", "EQ": "==", "LT": "<", "GT": ">", "ULT": "<"}
+
+
 class TraceEmu(C.Emulator):
-    """the emulator, recording the first TRACE_ROWS steps of the program's
-    own code (not lib/) with the data stack after each one"""
-    def __init__(self, items, recover=False, **k):
+    """the emulator, recording the first TRACE_ROWS steps of the program's own
+    code (or of everything, with lib=True): the stacks before and after, the
+    memory read or written, jumps, and how much had been printed.  Writes to
+    the program's own variables are logged for the whole run."""
+    def __init__(self, items, recover=False, lib=False, data=(), **k):
         super().__init__(items, **k)
         self.rec = []
         self.recover, self.crashes, self.first_crash = recover, collections.Counter(), None
         self.end = self.addrs[-2] if len(self.addrs) > 1 else None   # the final HALT
         self.user = {a for it, a in zip(items, self.addrs) if it.kind == "op" and not _is_lib(it.where)}
         self.lines = {a: _line(it.where) for it, a in zip(items, self.addrs) if it.kind == "op"}
+        self.lib = lib
+        self.data = data                      # [(lo, hi)] the program's own variables
+        self.writes = []                      # (step, address, bytes) into them
+        self.opn = collections.Counter()      # every opcode executed
+        self.opmine = collections.Counter()   # ... in the program's own code
+        self.calls = collections.Counter()    # CALL targets
+        self.own = 0                          # steps in the program's own code
 
     def _crash_kind(self, why):
         ent = self.ops.get(self.cur)
@@ -197,14 +215,33 @@ class TraceEmu(C.Emulator):
             if ent is None: return why
             self.pc = ent[2]
 
+    def _depth(self): return (C.DSTACK_TOP - self.rbx) // 8
+
     def _stack(self):
-        depth = (C.DSTACK_TOP - self.rbx) // 8
-        if depth <= 0: return depth, []
-        n = min(depth, 6)
+        """(depth, the top STACK_SHOWN values, bottom first)"""
+        depth = self._depth()
+        if depth <= 0 or depth > 1 << 20: return depth, []
+        n = min(depth, STACK_SHOWN)
         return depth, [C.s64(self.rd(self.rbx + 8 * j, 8)) for j in range(n)][::-1]
 
+    def _rstack(self):
+        """the return stack, top first (8 entries at most), without the exit address"""
+        n = (C.RSTACK_TOP - self.rsp) // 8 - 1
+        if n <= 0 or n > 1 << 20: return []
+        return [self.rd(self.rsp + 8 * j, 8) for j in range(min(n, 8))]
+
+    def _peek(self, k):
+        """the k-th value from the top before an op (0 = top), or None"""
+        if self._depth() <= k: return None
+        try: return self.rd(self.rbx + 8 * k, 8)
+        except Exception: return None
+
+    def _in_data(self, a, n):
+        return any(a < hi and a + n > lo for lo, hi in self.data)
+
     def _loop(self, max_steps):
-        ops = self.ops
+        ops, rec = self.ops, self.rec
+        last = -2
         while True:
             if self.steps >= max_steps: raise C.Stop(f"step limit {max_steps:,} reached")
             ent = ops.get(self.pc)
@@ -212,33 +249,189 @@ class TraceEmu(C.Emulator):
                 if not self.decode(self.pc): raise C.Stop(f"execution reached 0x{self.pc:X}, which is not an instruction")
                 ent = ops[self.pc]
             name, imm, nxt, it = ent
-            self.cur = self.pc
+            cur = self.cur = self.pc
+            mine = cur in self.user
+            if mine: self.own += 1
+            g = self.steps
+            want = (mine or self.lib) and len(rec) < TRACE_ROWS
+            if want:
+                row = {"g": g, "pc": cur, "op": name, "imm": imm}
+                if last != g - 1:                                   # the step before was not recorded
+                    row["bdepth"], row["before"] = self._stack()
+                if name in STORES or name in FETCHES:
+                    a = self._peek(0)
+                    if a is not None:
+                        n = STORES.get(name) or FETCHES[name]
+                        row["mem"] = {"rw": "w" if name in STORES else "r", "a": a, "n": n}
+                        if name in STORES: row["mem"]["v"] = self._peek(1)
+                elif name == "MOVE":
+                    n, dst, src = self._peek(0), self._peek(1), self._peek(2)
+                    if n is not None and src is not None: row["mem"] = {"rw": "m", "a": dst, "n": n, "src": src}
+                elif name == "FILL":
+                    b, n, dst = self._peek(0), self._peek(1), self._peek(2)
+                    if dst is not None: row["mem"] = {"rw": "f", "a": dst, "n": n, "v": b}
+                elif name in ("JZ", "JNZ"):
+                    row["flag"] = self._peek(1)
+            wtarget = None
+            if self.data and (name in STORES or name in ("MOVE", "FILL")):     # the program's variables
+                if name in STORES: a, n = self._peek(0), STORES[name]
+                elif name == "MOVE": a, n = self._peek(1), self._peek(0)
+                else: a, n = self._peek(2), self._peek(1)
+                if a is not None and n and n < 1 << 20 and self._in_data(a, n): wtarget = (a, n)
             self.steps += 1
             self.pc = nxt
             getattr(self, "op_" + name)(imm)
-            if self.cur in self.user and len(self.rec) < TRACE_ROWS:
-                depth, top = self._stack()
-                self.rec.append([self.cur, name, imm, depth, top])
+            self.opn[name] += 1
+            if mine: self.opmine[name] += 1
+            if name == "CALL": self.calls[self.pc] += 1
+            if wtarget and len(self.writes) < WRITES_MAX:
+                a, n = wtarget
+                self.writes.append((g, a, bytes(self.mem[a:a + n])))
+            if want:
+                row["depth"], row["after"] = self._stack()
+                row["rs"] = self._rstack()
+                row["next"] = self.pc
+                row["outn"] = self.out.tell()
+                if name in FETCHES and "mem" in row and row["after"]: row["mem"]["v"] = row["after"][-1]
+                rec.append(row)
+                last = g
 
 
-def run_program(src, mode="aa", stdin="", max_steps=3_000_000):
-    items, labels, kind, _ = _load(src, mode)
-    out = io.BytesIO()
-    if kind == "raw": max_steps = min(max_steps, 2_000_000)   # wild code can loop: stop sooner
-    inp = io.BytesIO(stdin.encode("latin-1", "replace"))
-    emu = TraceEmu(items, out=out, inp=inp, recover=kind == "raw")
-    why = emu.run(max_steps)
-    addrs = emu.addrs
+def _names(labels, addrs, items):
+    """address -> label, and a function naming any address (LABEL or LABEL+8)"""
     by_addr = {}
     for k, v in labels.items():
         if v < len(addrs): by_addr.setdefault(addrs[v], k)
     starts = sorted(by_addr)
+    lo, hi = C.PROGRAM_BASE, addrs[-1] if addrs else C.PROGRAM_BASE
     import bisect
     def where(pc):
         j = bisect.bisect_right(starts, pc) - 1
         return by_addr[starts[j]] if j >= 0 else ""
-    trace = [{"pc": pc, "op": op, "imm": imm, "codon": C.OP_TO_CODON[op], "depth": d, "top": top,
-              "in": where(pc), "line": emu.lines.get(pc, 0)} for pc, op, imm, d, top in emu.rec]
+    def name(v):
+        if v is None: return "?"
+        u = v & C.M64
+        if lo <= u < hi:
+            j = bisect.bisect_right(starts, u) - 1
+            if j >= 0:
+                off = u - starts[j]
+                return by_addr[starts[j]] + (f"+{off}" if off else "")
+            return f"0x{u:X}"
+        return str(C.s64(v))
+    return by_addr, where, name
+
+
+def _num(v, name):
+    s = name(v)
+    if s == str(C.s64(v)) and 32 <= v < 127 and v not in (34, 92): s += f" '{chr(v)}'"
+    return s
+
+
+def _js(v):
+    """a number JavaScript holds exactly, or its text"""
+    return v if v is None or -(1 << 53) < v < (1 << 53) else str(v)
+
+
+def explain(s, before, name):
+    """one line: what this step did"""
+    op, imm, after = s["op"], s["imm"], s["after"]
+    b = lambda k: name(before[-1 - k]) if len(before) > k else "?"
+    a0 = name(after[-1]) if after else "?"
+    if op == "LIT":
+        n = name(imm)
+        if n != str(C.s64(imm)) and not n.startswith("0x"): return f"pushed the address of {n}"
+        return f"pushed {_num(imm & C.M64, name)}"
+    if op in BINOPS:
+        sym = BINOPS[op]
+        if op in ("EQ", "LT", "GT", "ULT"):
+            return f"compared {b(1)} {sym} {b(0)}{' (unsigned)' if op == 'ULT' else ''}: {'true' if after and after[-1] else 'false'}, pushed {a0}"
+        return f"took {b(1)} and {b(0)}, pushed {b(1)} {sym} {b(0)} = {a0}"
+    if op in ("NEG", "INV", "NOT"):
+        return {"NEG": f"negated {b(0)}: {a0}", "INV": f"flipped every bit of {b(0)}: {a0}",
+                "NOT": f"{b(0)} {'is' if after and after[-1] else 'is not'} zero, pushed {a0}"}[op]
+    if op == "UDIVMOD": return f"divided {b(1)} by {b(0)} (unsigned): remainder {name(after[-2]) if len(after) > 1 else '?'}, quotient {a0}"
+    if op == "DUP": return f"copied the top value {b(0)}"
+    if op == "DROP": return f"threw away {b(0)}"
+    if op == "SWAP": return f"swapped {b(1)} and {b(0)}"
+    if op == "OVER": return f"copied the second value {b(1)} to the top"
+    if op == "ROT": return f"rotated the top three: {b(2)} moved to the top"
+    if op == "PICK": return f"copied the value {b(0)} places down: {a0}"
+    if op == "TOR": return f"moved {b(0)} to the return stack"
+    if op == "RFROM": return f"took {a0} back from the return stack"
+    if op in ("JZ", "JNZ"):
+        f = s.get("flag"); t = b(0)
+        jumped = s["next"] == (before[-1] & C.M64 if before else None)
+        fl = name(f) if f is not None else "?"
+        return (f"the flag {fl} is {'zero' if f == 0 else 'not zero'}: "
+                + (f"jumped to {t}" if jumped else "went on to the next opcode"))
+    if op == "JMP": return f"jumped to {name(s['next'])}"
+    if op == "CALL": return f"called {name(s['next'])} (the return address went on the return stack)"
+    if op == "RET": return f"returned to {name(s['next'])}" if s.get("next") else "returned"
+    m = s.get("mem")
+    if op in FETCHES and m: return f"read {m['n']} byte{'s' if m['n'] > 1 else ''} at {name(m['a'])}: {_num(m.get('v', 0) & C.M64, name)}"
+    if op in STORES and m: return f"wrote {_num((m.get('v') or 0) & ((1 << (8 * m['n'])) - 1), name)} to {name(m['a'])} ({m['n']} byte{'s' if m['n'] > 1 else ''})"
+    if op == "MOVE" and m: return f"copied {m['n']} bytes from {name(m['src'])} to {name(m['a'])}"
+    if op == "FILL" and m: return f"filled {m['n']} bytes at {name(m['a'])} with {m['v'] & 255}"
+    if op == "START": return "start codon: does nothing"
+    if op == "HALT": return "stopped the machine"
+    if op == "WAIT": return "waited for an interrupt (hlt)"
+    if op in ("OUTB", "OUTW", "OUTL"): return f"sent {b(1)} to I/O port {b(0)}"
+    if op in ("INB", "INW", "INL"): return f"read I/O port {b(0)}: {a0}"
+    return f"{op} {EFFECT.get(op, '')}".strip()
+
+
+def _data_ranges(items, addrs, labels):
+    """the program's own variables: [(lo, hi)] and [{name, a, size}]"""
+    ranges, cur = [], None
+    for i, it in enumerate(items):
+        if it.kind == "op" or _is_lib(it.where) or not it.where.startswith("playground.aa"): continue
+        lo, hi = addrs[i], addrs[i + 1]
+        if hi <= lo: continue
+        if cur and cur[1] == lo: cur[1] = hi
+        else: cur = [lo, hi]; ranges.append(cur)
+    ranges = [tuple(r) for r in ranges]
+    inside = lambda a: any(lo <= a < hi for lo, hi in ranges)
+    marks = sorted({addrs[v]: k for k, v in labels.items() if v < len(addrs) and inside(addrs[v])}.items())
+    vars_ = []
+    for j, (a, k) in enumerate(marks):
+        end = next(hi for lo, hi in ranges if lo <= a < hi)
+        if j + 1 < len(marks) and marks[j + 1][0] < end: end = marks[j + 1][0]
+        vars_.append({"name": k, "a": a, "size": end - a})
+    return ranges, vars_
+
+
+def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
+    items, labels, kind, _ = _load(src, mode)
+    out = io.BytesIO()
+    if kind == "raw": max_steps = min(max_steps, 2_000_000)   # wild code can loop: stop sooner
+    inp = io.BytesIO(stdin.encode("latin-1", "replace"))
+    code, addrs = C.codegen(items)
+    ranges, vars_ = _data_ranges(items, addrs, labels)
+    initial = {(lo, hi): bytes(code[lo - C.PROGRAM_BASE:hi - C.PROGRAM_BASE]) for lo, hi in ranges}
+    emu = TraceEmu(items, out=out, inp=inp, recover=kind == "raw", lib=lib, data=ranges)
+    import time
+    t0 = time.time()
+    why = emu.run(max_steps)
+    ms = int((time.time() - t0) * 1000)
+    by_addr, where, name = _names(labels, emu.addrs, items)
+
+    trace, prev = [], None
+    for s in emu.rec:
+        before = s.get("before", prev["after"] if prev else [])
+        bdepth = s.get("bdepth", prev["depth"] if prev else 0)
+        t = {"g": s["g"], "pc": s["pc"], "op": s["op"], "imm": _js(s["imm"]), "codon": C.OP_TO_CODON[s["op"]],
+             "depth": s["depth"], "after": [_js(x) for x in s["after"]], "bdepth": bdepth,
+             "before": [_js(x) for x in before], "top": [_js(x) for x in s["after"][-6:]],
+             "in": where(s["pc"]), "now": where(s.get("next")) if s.get("next") is not None else None, "line": emu.lines.get(s["pc"], 0),
+             "lib": s["pc"] not in emu.user, "outn": s["outn"],
+             "rs": [where(r) or name(r) for r in s["rs"]],
+             "what": explain(s, before, name)}
+        if "mem" in s:
+            m = {k: (_js(v) if isinstance(v, int) else v) for k, v in s["mem"].items()}
+            m["name"] = name(s["mem"]["a"]); t["mem"] = m
+        trace.append(t)
+        prev = s
+
     depth = (C.DSTACK_TOP - emu.rbx) // 8
     text = out.getvalue().decode("latin-1")
     if kind == "raw":
@@ -253,9 +446,34 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000):
         for k, c in emu.crashes.most_common():
             text += f"  {c:>9,}  {k}\n"
         text += f"  ended: {why}\n"
+
+    fdepth, fstack = emu._stack() if 0 < depth <= 1 << 20 else (depth, [])
+    mem = []                                       # the program's data now, for the memory view
+    shown = 0
+    for lo, hi in ranges:
+        if shown >= MEM_SHOWN: break
+        hi2 = min(hi, lo + MEM_SHOWN - shown); shown += hi2 - lo
+        mem.append({"a": lo, "now": emu.mem[lo:hi2].hex(), "was": initial[(lo, hi)][:hi2 - lo].hex()})
+    for v in vars_:                                # first 64 bytes of each variable, before and after the run
+        lo, hi = next(r for r in ranges if r[0] <= v["a"] < r[1])
+        n = min(v["size"], 64)
+        v["was"] = initial[(lo, hi)][v["a"] - lo:v["a"] - lo + n].hex()
+        v["now"] = emu.mem[v["a"]:v["a"] + n].hex()
+    rtop = emu._rstack()
+    report = {
+        "why": why, "steps": emu.steps, "own": emu.own, "ms": ms, "kind": kind,
+        "depth": depth, "stack": [name(x) for x in fstack],
+        "rdepth": max(0, (C.RSTACK_TOP - emu.rsp) // 8 - 1), "rstack": [where(r) or name(r) for r in rtop],
+        "ops": emu.opn.most_common(12), "nops": len(emu.opn), "ops_own": emu.opmine.most_common(12),
+        "calls": [(where(a) or name(a), c, a in emu.user) for a, c in
+                  sorted(emu.calls.items(), key=lambda x: (x[0] not in emu.user, -x[1]))[:16]],
+        "vars": vars_, "mem": mem, "writes_total": len(emu.writes),
+        "outbytes": len(text),
+    }
+    writes = [{"g": g, "a": a, "hex": b.hex()} for g, a, b in emu.writes]
     return {"out": text, "why": why, "steps": emu.steps,
             "ok": why in ("halted", "program returned", "input exhausted"),
-            "trace": trace, "depth": depth}
+            "trace": trace, "depth": depth, "report": report, "writes": writes, "lib": lib}
 
 
 def opcode_table():

@@ -66,8 +66,13 @@ button:disabled{opacity:.5;cursor:default}
 .hits button b{font:600 13px "JetBrains Mono";margin-right:8px}
 .hits button i{color:var(--mute);font-style:normal;white-space:nowrap;margin-left:6px}
 #stdin{width:100%;height:64px;font-size:14px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--code);color:var(--ink);resize:vertical}
-.tabs{display:flex;gap:2px;overflow-x:auto}
-.tabs button{border:0;background:none;border-radius:6px;min-height:36px;color:var(--mute)}
+.tabs{display:flex;gap:2px;overflow-x:auto;position:relative;flex:1 1 auto;min-width:0;scrollbar-width:none;padding:1px}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:none;white-space:nowrap;border:0;background:none;border-radius:6px;min-height:36px;padding:0 10px;font-size:14px;color:var(--mute)}
+.tabs .s,.tabs.short .l{display:none}.tabs.short .s{display:inline}
+.tabs.more-r{mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
+.tabs.more-l{mask-image:linear-gradient(to right,transparent,#000 32px)}
+.tabs.more-l.more-r{mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
 .tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
 .pane{flex:1 1 auto;min-height:0;overflow:auto;height:clamp(300px,52vh,560px);padding:12px;font-size:14px}
 .pane[hidden]{display:none}
@@ -279,10 +284,10 @@ table.difs td{white-space:normal}
         <button role="tab" aria-selected="true" data-p="pOut">Output</button>
         <button role="tab" aria-selected="false" data-p="pBio">Biology</button>
         <button role="tab" aria-selected="false" data-p="pCmp">Compare</button>
-        <button role="tab" aria-selected="false" data-p="pTrace">Step through</button>
+        <button role="tab" aria-selected="false" data-p="pTrace" title="Step through"><span class="l">Step through</span><span class="s">Steps</span></button>
         <button role="tab" aria-selected="false" data-p="pMem">Memory</button>
-        <button role="tab" aria-selected="false" data-p="pList">Machine code</button>
-        <button role="tab" aria-selected="false" data-p="pDna">As DNA</button>
+        <button role="tab" aria-selected="false" data-p="pList" title="Machine code"><span class="l">Machine code</span><span class="s">Code</span></button>
+        <button role="tab" aria-selected="false" data-p="pDna" title="As DNA"><span class="l">As DNA</span><span class="s">DNA</span></button>
       </div>
     </div>
     <div class="pane" id="pOut"><div class="load" id="load"><p id="loadMsg">Starting Python in your browser…</p><progress id="loadBar" max="1"></progress></div><pre id="out" hidden></pre><div id="report"></div></div>
@@ -601,8 +606,20 @@ function stopIt() {
   startWorker();
 }
 
+let tabFullW = 0;
+function tabEdges() {                       // short labels when the full ones don't fit; a fade where tabs are out of sight
+  const t = $("tabs");
+  if (!t.classList.contains("short")) tabFullW = t.scrollWidth;
+  t.classList.toggle("short", t.clientWidth < tabFullW - 1);
+  t.classList.toggle("more-l", t.scrollLeft > 2);
+  t.classList.toggle("more-r", t.scrollLeft + t.clientWidth < t.scrollWidth - 2);
+}
 function selectTab(id) {
   for (const b of $("tabs").children) b.setAttribute("aria-selected", String(b.dataset.p === id));
+  const t = $("tabs"), b = t.querySelector(`[data-p="${id}"]`);          // keep the chosen tab in view
+  if (b && b.offsetLeft < t.scrollLeft + 24) t.scrollLeft = b.offsetLeft - 32;
+  else if (b && b.offsetLeft + b.offsetWidth > t.scrollLeft + t.clientWidth - 24) t.scrollLeft = b.offsetLeft + b.offsetWidth - t.clientWidth + 32;
+  tabEdges();
   for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pMem", "pList", "pDna"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
   if (id === "pCmp") drawCompare();
@@ -1715,6 +1732,9 @@ $("src").addEventListener("keydown", e => {
 $("stdin").addEventListener("input", save);
 document.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runIt(); } });
 $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) selectTab(b.dataset.p); });
+$("tabs").addEventListener("scroll", tabEdges, { passive: true });
+new ResizeObserver(tabEdges).observe($("tabs"));
+if (document.fonts) document.fonts.ready.then(() => { $("tabs").classList.remove("short"); tabEdges(); });   // measure the full labels in the real font
 $("report").addEventListener("click", e => { const b = e.target.closest("[data-goto]"); if (b) selectTab(b.dataset.goto); });
 $("codons").addEventListener("click", e => { const b = e.target.closest(".cell"); if (b) showCodon(b.dataset.codon); });
 $("heatLib").addEventListener("change", heat);

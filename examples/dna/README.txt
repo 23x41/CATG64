@@ -1,37 +1,8 @@
-Real DNA from NCBI (GenBank / RefSeq).  Each file runs as a gene:
-type its name, e.g.  human-insulin.fa   (or open it:  edit human-insulin.fa)
+Real DNA from NCBI (GenBank / RefSeq): 96 sequences in three folders.
 
-human-insulin.fa               465 bases  Human insulin  [NM_000207.3]
-human-beta-globin.fa           628 bases  Human hemoglobin beta  [NM_000518.5]
-human-alpha-globin.fa          577 bases  Human hemoglobin alpha 1  [NM_000558.5]
-human-glucagon.fa             1124 bases  Human glucagon  [NM_002054.5]
-human-oxytocin.fa              513 bases  Human oxytocin  [NM_000915.4]
-human-vasopressin.fa           619 bases  Human arginine vasopressin  [NM_000490.5]
-human-myoglobin.fa            1070 bases  Human myoglobin  [NM_005368.3]
-human-lysozyme.fa             1490 bases  Human lysozyme  [NM_000239.3]
-human-ubiquitin.fa             933 bases  Human ubiquitin B  [NM_018955.4]
-human-histone-h4.fa            402 bases  Human histone H4  [NM_003538.4]
-human-gastrin.fa               465 bases  Human gastrin  [NM_000805.5]
-human-somatostatin.fa          607 bases  Human somatostatin  [NM_001048.4]
-human-ghrelin.fa              1434 bases  Human ghrelin  [NM_016362.5]
-human-calcitonin.fa            840 bases  Human calcitonin  [NM_001741.3]
-human-hepcidin.fa              406 bases  Human hepcidin  [NM_021175.4]
-human-defensin-b1.fa           375 bases  Human beta-defensin 1  [NM_005218.4]
-mouse-insulin-2.fa             473 bases  Mouse insulin II  [NM_001185083.2]
-chicken-lysozyme.fa            588 bases  Chicken lysozyme  [NM_205281.2]
-zebrafish-insulin.fa           468 bases  Zebrafish preproinsulin  [NM_131056.1]
-fruitfly-bicoid.fa            2514 bases  Fruit fly bicoid (sets head and tail)  [NM_176410.3]
-yeast-cytochrome-c.fa          330 bases  Yeast cytochrome c (CYC1)  [NM_001181706.1]
-arabidopsis-rubisco-ss.fa     1268 bases  Arabidopsis RuBisCO small subunit  [NM_105379.4]
-jellyfish-gfp.fa               966 bases  Jellyfish green fluorescent protein  [M62653.1]
-firefly-luciferase.fa         2387 bases  Firefly luciferase  [M15077.1]
-ecoli-reca.fa                 1062 bases  E. coli recA (DNA repair)  [NC_000913.3 2822708-2823769]
-ecoli-lacz.fa                 3075 bases  E. coli lacZ (beta-galactosidase)  [NC_000913.3 363231-366305]
-viroid-pstvd.fa                359 bases  Potato spindle tuber viroid (whole genome)  [NC_002030.1]
-hepatitis-delta-virus.fa      1682 bases  Hepatitis delta virus (whole genome)  [NC_001653.2]
-porcine-circovirus-1.fa       1758 bases  Porcine circovirus 1 (whole genome)  [NC_001792.2]
-hepatitis-b-virus.fa          3182 bases  Hepatitis B virus (whole genome)  [NC_003977.2]
-phage-ms2.fa                  3569 bases  Phage MS2 (whole RNA genome, as DNA)  [NC_001417.2]
-phage-phix174.fa              5386 bases  Phage phiX174 (whole genome)  [NC_001422.1]
+  small/   32 files, 330 to 5,386 bases
+  medium/  32 files, 2,000 to 10,000 bases
+  large/   32 files, 10,000 to 60,000 bases
 
-Fetched with tools/fetchdna.py from https://www.ncbi.nlm.nih.gov/nuccore/
+cd small  (or medium, large), then  cat README.txt  for the list;
+type a file's name to run it as a gene, e.g.  human-insulin.fa

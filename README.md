@@ -606,22 +606,42 @@ binary byte for byte, a body with no Content-Length, 404, https, and
 
 ## Real genes from NCBI: /dna on every disk
 
-`examples/dna/` holds 32 small real sequences from NCBI (330 to 5,386 bases,
-44 KB in all): human genes (insulin, the globins, glucagon, oxytocin,
-vasopressin, myoglobin, lysozyme, ubiquitin, histone H4 ...), insulin and
-lysozyme from mouse, chicken and zebrafish, fruit-fly *bicoid*, yeast
-cytochrome c, an *Arabidopsis* RuBisCO subunit, jellyfish GFP, firefly
-luciferase, E. coli *recA* and *lacZ*, and the whole genomes of a viroid,
-hepatitis delta and B viruses, porcine circovirus, and phages MS2 and phiX174.
-`examples/dna/README.txt` lists each one with its accession.
+`examples/dna/` holds 96 real sequences from NCBI in three folders of 32
+(1.1 MB in all). `README.txt` in each folder lists every file with its accession.
 
-* **The OS:** `CATG64.py disk` puts them in `/dna` on every disk it makes
-  (`--no-dna` leaves them out; `CATG64.py disk -o d.img` alone makes a disk
-  with just them). In CATG64 OS: `cd dna`, `ls`, `cat README.txt`,
-  `human-insulin.fa` runs one as a gene, `edit human-insulin.fa` shows it.
-* **The playground** lists them under *Real genes from NCBI*.
-* `python3 tools/fetchdna.py` downloads them again; the accessions and
-  versions are pinned in it, so the files come out the same.
+* **`small/`**, 330 to 5,386 bases. Human genes (insulin, the globins,
+  glucagon, oxytocin, vasopressin, myoglobin, lysozyme, ubiquitin, histone
+  H4 ...), insulin and lysozyme from mouse, chicken and zebrafish, fruit-fly
+  *bicoid*, yeast cytochrome c, an *Arabidopsis* RuBisCO subunit, jellyfish
+  GFP, firefly luciferase, E. coli *recA* and *lacZ*, and the whole genomes
+  of a viroid, hepatitis delta and B viruses, porcine circovirus, and phages
+  MS2 and phiX174.
+* **`medium/`**, 2,000 to 10,000 bases. Famous human genes as full mRNAs:
+  p53, BRCA1, CFTR, albumin, the insulin and EGF receptors, collagen,
+  ACE2, CD4, leptin, the estrogen receptor, KRAS, MYC, telomerase,
+  rhodopsin, FOXP2, lactase, PAH, factor VIII and HER2. Also the whole
+  genomes of HIV-1, HPV-16, polio, hepatitis A, C and E, norovirus,
+  rubella, SV40, tobacco mosaic virus, and phages M13 and Qbeta.
+* **`large/`**, 10,000 to 60,000 bases. Whole genomes of SARS-CoV-2,
+  SARS, MERS, two cold coronaviruses, Ebola, Marburg, Nipah, Zika,
+  dengue, yellow fever, West Nile, Japanese encephalitis, chikungunya,
+  measles, mumps, rabies, RSV, adenovirus 5, and phages lambda, T7 and
+  P22. Mitochondrial genomes of human, Neanderthal, mouse, dog, chicken,
+  zebrafish and fruit fly. The long human mRNAs of dystrophin, BRCA2 and
+  huntingtin.
+
+* **The OS:** `CATG64.py disk` puts them in `/dna` on every disk it makes.
+  `--no-dna` leaves them out, and `CATG64.py disk -o d.img` alone makes a
+  disk with just them. In CATG64 OS:
+  * `cd /dna/large` then `ls`;
+  * `sars-cov-2.fa` runs one as a gene;
+  * `edit sars-cov-2.fa` shows it.
+* **The playground** lists them under three headings, one per folder.
+  Small genes come with the page; medium and large ones download when
+  you pick them.
+* `python3 tools/fetchdna.py` downloads them again (`tools/fetchdna.py
+  large` fetches one folder). The accessions and versions are pinned in
+  it, so the files come out the same.
 
 To fetch another gene yourself (NCBI is https only, so on your computer,
 then `wget` it into the OS or put it on the disk):

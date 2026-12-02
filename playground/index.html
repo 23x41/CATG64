@@ -102,6 +102,8 @@ tbody tr[data-i]{cursor:pointer}
 .sofar{margin:0;max-height:7.5em;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 #report{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 #report:empty{display:none}
+#report .gnote{margin-bottom:14px}
+#report .gnote p{margin:6px 0}
 #report h3,#pMem h3{font:700 15px Archivo;margin:14px 0 4px}
 #report h3:first-child,#pMem h3:first-child{margin-top:0}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -738,7 +740,12 @@ function drawReport() {
   const r = result?.report; if (!r) { $("report").innerHTML = ""; return; }
   const chips = list => list.length ? `<div class="chips">${list.join("")}</div>` : `<em>none</em>`;
   const lib = r.steps - r.own;
-  let h = `<h3>What happened</h3><dl class="kv">
+  const silent = mode() !== "aa" && /^\s*\[gene done: ([\d,]+) codons, stack depth -?\d+\]\s*$/.exec(result.out || "");
+  let h = silent ? `<div class="gnote"><h3>The gene ran: real DNA just has nothing to print</h3>
+    <p>Run read this DNA as a CATG64 program, each of its ${silent[1]} codons as one opcode. Running them took ${fmt(r.own)} steps (some codons ran more than once, some not at all); the rest of the count below is the library printing the line above. A real gene almost never spells out a print instruction, so that line is all it shows here. That is normal, not a fault. Only DNA made from a program, such as "Hello, as DNA", prints text.</p>
+    <p>What this gene does in a cell, and what its codons did here:</p>
+    <div class="pairs"><button data-goto="pBio">Biology: its protein</button><button data-goto="pTrace">Step through it codon by codon</button><button data-goto="pCmp">Compare it with another gene</button></div></div>` : "";
+  h += `<h3>What happened</h3><dl class="kv">
     <dt>ended</dt><dd>${esc(r.why)}</dd>
     <dt>opcodes run</dt><dd><b>${fmt(r.steps)}</b>: ${fmt(r.own)} in your code, ${fmt(lib)} in the library it called · ${fmt(r.ms)} ms in the emulator</dd>
     <dt>data stack at the end</dt><dd>${r.depth > 0 ? `${fmt(r.depth)} value${r.depth === 1 ? "" : "s"}${r.depth > r.stack.length ? ` (top ${r.stack.length} shown)` : ""}, top on the right ${chips(r.stack.map(v => `<span>${esc(v)}</span>`))}` : r.depth < 0 ? `<span class="err">${-r.depth} below the bottom (more was taken than pushed)</span>` : "empty"}</dd>
@@ -1708,6 +1715,7 @@ $("src").addEventListener("keydown", e => {
 $("stdin").addEventListener("input", save);
 document.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runIt(); } });
 $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) selectTab(b.dataset.p); });
+$("report").addEventListener("click", e => { const b = e.target.closest("[data-goto]"); if (b) selectTab(b.dataset.goto); });
 $("codons").addEventListener("click", e => { const b = e.target.closest(".cell"); if (b) showCodon(b.dataset.codon); });
 $("heatLib").addEventListener("change", heat);
 $("kind").addEventListener("change", recompile);

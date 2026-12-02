@@ -44,7 +44,7 @@ gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
 16 MB of video memory. Later runs power it off if it's running, attach the new
 image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
 a file), `--name`, `--memory`, `--no-start`, `--no-net`, `--disk X.img` (attach
-a hard disk, see below).
+a hard disk, see below), `--fresh` (rebuild that disk from `X.img`).
 
 To set up a VM by hand: type **Other/Unknown (64-bit)**, add a floppy controller,
 attach the `.img` file, and boot from floppy. A 32-bit VM type stops at boot
@@ -75,6 +75,18 @@ The first visit downloads about 10 MB of Python; browsers cache it after
 that. `.github/workflows/playground.yml` publishes the site with GitHub Pages
 on every push to `main`.
 
+**Tests.** `.github/workflows/tests.yml` runs the whole suite on every pull
+request and every push to `main`:
+
+* `selftest` (with nasm);
+* the OS kernel build;
+* `tests/fuzz.py` (emulator vs native x86-64);
+* `tests/fstest.py`, `tests/edittest.py` and `tests/pulltest.py`;
+* `node tests/biotest.js`;
+* a playground build.
+
+The same commands run locally in about two minutes.
+
 ## Commands
 
 | command | what it does |
@@ -83,6 +95,7 @@ on every push to `main`.
 | `vbox X.img` | run the image in VirtualBox |
 | `run SRC` | run in the built-in emulator (`--timer N` delivers IRQ0 every N steps, `--screen` dumps the VGA text screen, `--trace`, `--disk X.img` attaches an emulated ATA disk) |
 | `disk FILES -o X.img` | hard-disk image with a CATG64FS file system: `.aa` files become programs, anything else is stored as a file (`--src` also stores each `.aa` source next to its program) |
+| `pull X.img [PATHS] -o DIR` | copy files out of a disk (the VM's `X.img.vdi` when there is one) into a folder |
 | `compile SRC -o X.fa` | write the program as a DNA genome (`--bin` = flat machine code, `--app` = as a disk program) |
 | `disasm SRC` | listing: address, codon, opcode, operand (`--app` = as a disk program) |
 | `translate X.fa` | read DNA codon by codon |
@@ -361,10 +374,22 @@ memory can still take the machine down, because everything runs in ring 0.
 In the shell: `disk` (drive, model, size, files), `ls`, `cat NAME`,
 `sector N` (hex dump), `run NAME ARGS`, or just `NAME ARGS`.
 
-`vbox --disk apps.img` converts the raw image to `apps.img.vdi` and attaches it
-as IDE primary master. The `.vdi` is rebuilt on every `vbox --disk`, so
-anything the OS wrote to it is replaced by the current `apps.img`. A `.vdi`,
-`.vmdk` or `.vhd` given to `--disk` is attached as it is. `run --disk` gives
+`vbox --disk apps.img` converts the raw image to `apps.img.vdi` the first time
+and attaches it as IDE primary master.
+
+* **Later runs keep using that `.vdi`.** Whatever the OS saved on it (files
+  written with `edit`, downloads from `wget`) is still there after a restart.
+* **`--fresh` starts over** from the current `apps.img`. It drops what the OS
+  saved. If `apps.img` is newer than the VM's disk, `vbox` says so and keeps
+  the disk.
+* **`pull` copies files back to your computer**:
+  `python3 CATG64.py pull apps.img -o saved` (or `pull apps.img notes.txt work`
+  for some paths). It reads the VM's `apps.img.vdi` directly, so VirtualBox
+  isn't needed for it, but shut the VM down first so its writes are on the
+  disk. The genes every disk comes with in `/dna` are left out unless you
+  changed or added one. `pull` also reads raw images.
+
+A `.vdi`, `.vmdk` or `.vhd` given to `--disk` is attached as it is. `run --disk` gives
 the emulator the same disk. Writes there stay in memory and the image file is
 not changed.
 

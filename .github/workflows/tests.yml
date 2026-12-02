@@ -1,0 +1,42 @@
+# Runs the test suite on every pull request and every push to main.
+# Each test is its own step, so a failure names the test that broke.
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: install nasm (selftest and the fuzzer compare against it)
+        run: sudo apt-get update -q && sudo apt-get install -y -q nasm
+      - name: selftest (64 opcode templates vs nasm, the runtime, the OS assembler's tables)
+        run: python3 CATG64.py selftest
+      - name: the OS builds and fits on its floppy
+        run: python3 CATG64.py build examples/kernel.aa -o os.img
+      - name: fuzz (emulator vs real x86-64 on random programs)
+        run: python3 tests/fuzz.py 300 1
+      - name: file system
+        run: python3 tests/fstest.py
+      - name: text editor
+        run: python3 tests/edittest.py
+      - name: pull and keeping the VM's disk
+        run: python3 tests/pulltest.py
+      - name: biology (playground/bio.js)
+        run: node tests/biotest.js
+      - name: playground builds and runs a program
+        run: |
+          python3 tools/mkplayground.py
+          python3 playground/pg.py playground/examples/1-hello.aa

@@ -383,7 +383,7 @@
 :__MN_FALLR
   __MN_FALL F R
 :__MN_CALL                     # into the program: step in (s) or over (n); the kernel: over
-  ! __MON_TOS C D APP_BASE ULT __MN_CF *
+  ! __MON_TOS C D __MON_KERN C __MN_CF *
   __MN_OVER F __MN_CF *
   R
 :__MN_CF
@@ -394,7 +394,7 @@
   ! K 0 R
 
 :__MON_STEPGO                  # (over -- 1)  temporary breakpoint at the next opcode
-  __MON_NEXT C D APP_BASE ULT __MSG_OUT *
+  __MON_NEXT C D __MON_KERN C __MSG_OUT *
   __MON_TMP T K 1 R
 :__MSG_OUT
   ! "(the program leaves its code here: running on)" K 0 __MON_STEPS T K 0 __MON_CONT T K 1 R
@@ -444,7 +444,7 @@
   D __PUTN C
   D K 9 G N __MV_E *
   K 32 __PUTC C D __MON_HEX C
-  D APP_BASE ULT __MV_E *
+  D __MON_KERN C __MV_E *
   D __MON_LABEL C D N __MV_E0 *
   " <" __PUTS C ">" ! R
 :__MV_E0
@@ -512,6 +512,10 @@
 # ---------------------------------------------------------------------
 # commands: each returns 1 to resume the program, 0 to stay
 # ---------------------------------------------------------------------
+:__MON_KERN                   # (addr -- flag)  1 = not program code: low memory or the kernel image
+  D APP_BASE ULT Z
+  D PROGRAM_BASE ULT N Z KERNEL_LIMIT ULT P O R
+
 :__MC_HELP
   "s [n]        step n opcodes (into calls)      n [n]   step over calls\n"
   "c            continue                         f       run until this routine returns\n"
@@ -549,7 +553,7 @@
 
 :__MC_FIN
   __MON_NEEDP C N __MCC_NO *
-  __MON_FR F FRAME_RSP A F F D APP_BASE ULT __MCF_NO *
+  __MON_FR F FRAME_RSP A F F D __MON_KERN C __MCF_NO *
   __MON_TMP T K 0 __MON_CONT T K 0 __MON_STEPS T K 1 R
 :__MCF_NO
   ! "no return address into the program on top of the return stack" K 0 R
@@ -578,7 +582,7 @@
   ! K 0 R
 :__MCB_SET
   __MON_W1 F __MON_ARG C N __MCB_BAD *
-  D APP_BASE ULT __MCB_KERN *
+  D __MON_KERN C __MCB_KERN *
   D __MON_ISBP C __MCB_HAVE *
   K 0
 :__MCBS_L                      # ( addr i )
@@ -591,7 +595,7 @@
 :__MCB_HAVE
   ! "already a breakpoint there" K 0 R
 :__MCB_KERN
-  ! "breakpoints go in the program (0x400000 and up)" K 0 R
+  ! "breakpoints go in the program, not the kernel" K 0 R
 :__MCB_FULL
   ! ! "16 breakpoints at most" K 0 R
 :__MCB_BAD
@@ -664,7 +668,7 @@
   __MON_FR F FRAME_RSP A F K 0
 :__MBT_L                       # ( p count )
   U APP_RSTACK_TOP L N __MBT_E *
-  U F D APP_BASE K 9 A ULT __MBT_NX0 *
+  U F D K 9 S __MON_KERN C __MBT_NX0 *
   D K 9 S __MON_DECODE C ! __OP_CALL E N __MBT_NX0 *
   "called from " K 9 S D __MON_HEX8 C
   __MON_LABEL0 C K 10 __PUTC C

@@ -7,30 +7,35 @@
 ;
 ; Disk image layout:
 ;   sector 0            boot sector (loaded by the BIOS at 0x7C00)
-;   sectors 1..17       this runtime, loaded at 0x7E00 (RUNTIME_SIZE bytes)
-;   sectors 18..        the compiled CATG64 program, loaded at 0xA000
-;   then                the built-in program bundle, copied to 0x1000000
+;   sectors 1..17       this runtime, loaded at 0x7E00 by the boot sector
+;   sectors 18..        the compiled CATG64 program, then the built-in program
+;                       bundle: stage 2 copies both to PROGRAM_BASE (0x1000000)
+;                       through a low bounce buffer, so the kernel is not
+;                       squeezed into conventional memory below 640 KB
 ;
-; Header words in the boot sector, patched by CATG64.py:
-;   offset 3  sectors after the boot sector to load (runtime + program)
-;   offset 5  sectors of the bundle that follow them (0 = none)
+; Header in the boot sector, patched by CATG64.py:
+;   offset 3  word: sectors after the boot sector the boot sector loads (the runtime)
+;   offset 5  word: sectors of program + bundle that follow, copied to PROGRAM_BASE
 ;   offset 7  wanted graphics width, offset 9 height (0 = stay in text mode)
+;   offset 11 dword: where the bundle lands (0 = no bundle), left at BUNDLE_PTR
 ;
 ; Memory map (identity mapped, 2 MB pages, first 4 GB):
 ;   0x000500  boot drive (byte)
 ;   0x000504  E820 entry count (dword)
+;   0x000508  BUNDLE_PTR: address of the built-in program bundle (qword, 0 = none)
 ;   0x000510  video: dd width, height, pitch, bpp, then dq framebuffer (0 = text)
 ;   0x000600  E820 map, 24 bytes per entry, up to 32 entries
 ;   0x001000  PML4, 0x2000 PDPT, 0x3000-0x6FFF four page directories
 ;   0x007C00  boot sector
 ;   0x007E00  runtime (this file after the boot sector)
-;   0x00A000  program code + data (PROGRAM_BASE)
 ;   0x0B8000  VGA text screen
 ;   0x100000  IDT (256 x 16 bytes)
 ;   0x101000  HANDLERS: 256 x 8-byte handler addresses (0 = default)
 ;   0x110000  data stack bottom ... 0x180000 data stack top  (RBX)
 ;   0x180000  return stack bottom ... 0x200000 return stack top (RSP)
 ;   0x200000  free memory
+;   0x1000000 program code + data (PROGRAM_BASE), then the bundle,
+;             up to KERNEL_LIMIT (0x1200000)
 ;
 ; Register use by compiled code:
 ;   RBX = data stack pointer (top of stack is [RBX], grows down, 8-byte cells)
@@ -38,8 +43,8 @@
 ;   RAX RCX RDX RSI RDI = scratch inside an opcode, never live between opcodes
 ; =====================================================================
 
-PROGRAM_BASE   equ 0x0A000
-RUNTIME_SIZE   equ PROGRAM_BASE - 0x7E00
+PROGRAM_BASE   equ 0x1000000
+RUNTIME_SIZE   equ 0x2200                  ; 17 sectors at 0x7E00
 IDT_BASE       equ 0x100000
 HANDLERS       equ 0x101000
 DSTACK_TOP     equ 0x180000
@@ -49,7 +54,7 @@ E820_COUNT     equ 0x504
 E820_MAP       equ 0x600
 E820_MAX       equ 32
 VIDEO_INFO     equ 0x510
-BUNDLE_BASE    equ 0x1000000
+BUNDLE_PTR     equ 0x508
 BOUNCE         equ 0x1000                  ; 24 KB below the page tables' final place
 BOUNCE_SECTORS equ 48
 
@@ -63,9 +68,10 @@ boot_start:
         jmp short boot_main
         nop
 load_sectors:   dw 0                    ; offset 3, patched by CATG64.py
-bundle_sectors: dw 0                    ; offset 5
+high_sectors:   dw 0                    ; offset 5
 video_w:        dw 0                    ; offset 7
 video_h:        dw 0                    ; offset 9
+bundle_addr:    dd 0                    ; offset 11
 
 boot_main:
         cli
@@ -269,7 +275,10 @@ stage2:
         and al, 0xFE
         out 0x92, al
 .a20_done:
-        call load_bundle
+        mov eax, [bundle_addr]
+        mov [BUNDLE_PTR], eax
+        mov dword [BUNDLE_PTR+4], 0
+        call load_high
         call set_video
 
         ; --- no interrupts until the IDT exists ---
@@ -320,16 +329,16 @@ no_long_mode:
         mov si, msg_nolm
         jmp bios_print_halt
 
-;  --- the bundle: BIOS reads into BOUNCE, unreal-mode copy above 1 MB ---
-load_bundle:
-        mov ax, [bundle_sectors]
+;  --- program + bundle: BIOS reads into BOUNCE, unreal-mode copy above 1 MB ---
+load_high:
+        mov ax, [high_sectors]
         test ax, ax
         jz .done
         mov [bn_left], ax
         movzx eax, word [load_sectors]
         inc eax
-        mov [bn_lba], eax               ; first bundle sector
-        mov dword [bn_dest], BUNDLE_BASE
+        mov [bn_lba], eax               ; first sector after the runtime
+        mov dword [bn_dest], PROGRAM_BASE
         mov byte [bn_ext], 0
         mov ah, 0x41                    ; LBA extensions?
         mov bx, 0x55AA
@@ -561,7 +570,7 @@ bdap:           db 0x10, 0
 bdap_count:     dw 0
                 dw BOUNCE, 0
 bdap_lba:       dd 0, 0
-msg_bundle:     db "CATG64: cannot read the program bundle", 0
+msg_bundle:     db "CATG64: cannot read the kernel", 0
 
 msg_nolm:       db "CATG64: this CPU/VM has no 64-bit long mode. "
                 db "In VirtualBox use type Other/Unknown (64-bit).", 0

@@ -222,14 +222,16 @@
   __ATA_UNIT T K 1 R
 
 # ---------------------------------------------------------------------
-# built-in programs (the bundle the boot loader put at BUNDLE_BASE)
+# built-in programs (the bundle the boot loader put after the kernel)
 # ---------------------------------------------------------------------
+:__BN_BASE                     # (-- addr)  the bundle (0 = none), from BUNDLE_PTR
+  BUNDLE_PTR F R
 :__BN_FIND                     # (name -- entry | 0)  a built-in program (the boot loader's bundle)
   __BF_NAME T
-  BUNDLE_BASE F __BN_MAGIC F E N __BF_NO *
+  __BN_BASE C F __BN_MAGIC F E N __BF_NO *
   K 0
 :__BF_L                        # ( i )
-  D BUNDLE_BASE K 8 A FETCH32 L __BF_NO0 J
+  D __BN_BASE C K 8 A FETCH32 L __BF_NO0 J
   D __BN_ENTRY C D __BF_NAME F __STREQ C __BF_YES *
   ! K 1 A __BF_L B
 :__BF_YES
@@ -239,12 +241,12 @@
 :__BF_NO
   K 0 R
 :__BN_COUNT                    # (-- n)  built-in programs
-  BUNDLE_BASE F __BN_MAGIC F E N __BC_NO *
-  BUNDLE_BASE K 8 A FETCH32 R
+  __BN_BASE C F __BN_MAGIC F E N __BC_NO *
+  __BN_BASE C K 8 A FETCH32 R
 :__BC_NO
   K 0 R
 :__BN_ENTRY                    # (i -- entry)  name[32], +32 offset, +36 size
-  K 64 M BUNDLE_BASE A K 64 A R
+  K 64 M __BN_BASE C A K 64 A R
 
 # ---------------------------------------------------------------------
 # program loader
@@ -261,7 +263,7 @@
   ! K -1 R
 :__EX_BN                       # ( name entry )
   Z !
-  D K 32 A FETCH32 BUNDLE_BASE A  Z K 36 A FETCH32    # ( src size )
+  D K 32 A FETCH32 __BN_BASE C A  Z K 36 A FETCH32    # ( src size )
   APP_BASE Z MOVE
   __APP_RUN C R
 :__EX_F                        # ( id )  a file: CATG64FS kind 1 = program

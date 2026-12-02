@@ -35,9 +35,9 @@ STD_LIB = os.path.join(LIB_DIR, "std.aa")
 # ---------------------------------------------------------------------
 # Machine layout (must match runtime.asm)
 # ---------------------------------------------------------------------
-PROGRAM_BASE = 0x0A000
-RUNTIME_SIZE = PROGRAM_BASE - 0x7E00          # bytes after the boot sector
-LOAD_LIMIT   = 0x9F000                        # loaded image must end below this
+PROGRAM_BASE = 0x1000000                      # the kernel is copied here by the boot loader ...
+KERNEL_LIMIT = 0x1200000                      # ... and, with its bundle, must end below this
+RUNTIME_SIZE = 0x2200                         # runtime bytes after the boot sector (17 sectors)
 IDT_BASE     = 0x100000
 HANDLERS     = 0x101000
 DSTACK_BASE  = 0x110000
@@ -54,7 +54,7 @@ APP_RSTACK_TOP  = 0x400000
 APP_BASE     = 0x400000                       # a program is linked and loaded here
 APP_LIMIT    = 0x0E00000                      # ... and must end below this
 GATC_CELLS   = 0x0E00000                      # memory of a converted GATC program (4096+ cells)
-BUNDLE_BASE  = 0x1000000                      # built-in programs, loaded by the boot loader
+BUNDLE_PTR   = 0x000508                       # qword: where the boot loader put the built-in programs (0 = none)
 BUNDLE_MAGIC = b"CATG64BN"
 VIDEO_INFO   = 0x000510                       # dd width height pitch bpp, dq framebuffer
 FS_MAGIC     = b"CATG64FS"
@@ -70,7 +70,8 @@ PREDEFINED = {
     "BOOT_DRIVE": 0x500, "E820_COUNT": 0x504, "E820_MAP": 0x600,
     "VGA_TEXT": 0xB8000, "COM1": 0x3F8,
     "API_TABLE": API_TABLE, "APP_BASE": APP_BASE, "APP_LIMIT": APP_LIMIT,
-    "GATC_CELLS": GATC_CELLS, "BUNDLE_BASE": BUNDLE_BASE, "VIDEO_INFO": VIDEO_INFO,
+    "GATC_CELLS": GATC_CELLS, "BUNDLE_PTR": BUNDLE_PTR, "VIDEO_INFO": VIDEO_INFO,
+    "KERNEL_LIMIT": KERNEL_LIMIT,
     "APP_DSTACK_BASE": APP_DSTACK_BASE, "APP_DSTACK_TOP": APP_DSTACK_TOP, "APP_RSTACK_TOP": APP_RSTACK_TOP,
     "TRUE": 1, "FALSE": 0,
     # GETREG / SETREG selectors
@@ -402,53 +403,53 @@ TEMPLATE_HEX = {
     "CTXSW": "488b33488b7b084883c31048892748895f08488b26488b5e08",
 }
 RUNTIME_B85 = (
-    "c-rmQjdxS!0mtztNs|^RO{j>dj9pkoa1$ED`i=ys4Vy^cc~cZ@FQCw}G*R3d*GpPQ?ACQm=aexBR"
-    "mTu#)lOS*ZEBT>!bE&yLtRm*DN(0@g1lwV^GnHZoU=b*=d8~;O`cEhP44~P+?zIu4QLd7<AgKZu("
-    "u)Hu=^!ZeP~3r5GPNq9ww|IOLbF$zs0p}bIF5}yUz2>H%^vp_LY3oY4YZW3jB3pd+i<(I6mbbOY0"
-    "QTw7|dJR^+#|-|BCfns`9f5N9|sJCjl5_Z{qgT7(w($Jq+}CR>?5FiiK0&Tgy8w#XlAZb?&XI^zu"
-    "yxuNp{`)~AS1T%{L_7~op8XQ*YkEKU!#r{kYv6cGGLhf)lFuA}lyhYe%XpY~x=U7g$|IEv)-%_(u"
-    "|LXTvzZyPZOWUuWwtnP1e?ymZU#rP1_sVh3UUkKW$8B@`0oy#k7SAZ~$DUNren{LeMEf=VEwy3qf"
-    "R>DHsbZHScKF26*r{o*;=G(m*J@=;tM1l3<qONSa*wCdqYh-IFbk9DPIch0cBh)e|LQ2&thdU$8v"
-    "92529vs9b)iXbH6?y?>}9z~v)9^8>PYC$eI3H){9JF<qC)6f^IbEG^tR!0l`(oGcc^OIb-rh`euG"
-    "-zyJ(DFpPM#DAC#N!P00;JhU<0vyw<>J&C?MapJI*JY*ry!O<B9nKd@$#*=I{PXPxO;6Wu7HIp!1"
-    "1@t#o6D7DcJ;b;@tN1oCnHsP>na=UV(S+X%n(=1akacGu&OonTgJA~*E*?Mb0?oXRY(}PxBZb=h?"
-    "NZQAT?WU3Utg@Sitym?q<*Q>Kz1OaF>w(ua`{-`HtwxBjeWE^CzIei(ZP&v3U>u6k;X~D{(!|O3P"
-    "mSKMPlv44>Wp6}njSTD`-?V9wLV2}+GNP>Z!zRnP1|iDL;UCU;=uJXP+c!pwa^r?tuxd)yxuU2b5"
-    "8gn>V!`ZW~?(3C;WOt9fi=NMqSu@dEj`qyuz|Y(^?~%CFG_v)*5=}{sGZW5n5}Evtf6_y2-Z5h`p"
-    "vB*HtrF?uj>BE^T_w&_i+`n_7+SwvC3Rz1c`!ohx}AY&3iaW6PbNUpIcOQFRB_#KY__zN?#d>&`u"
-    "DtLqH?*jMTbOE_n}^f%{RXTezKCsw0NnEva<CO5J<mX;fP4Exv~HhMRl(hE-Db&&@>-6RiqOl)(A"
-    "hJ6iPS!W>UK82I|T)nf`thcKdPp_Z6#aOH#c|s4$Ntf;n>rD=;-lWN&ENftLYPGP}J}df8BRyg*o"
-    "titbRm|Gu2ppefuX{w)=VUlS4o5?GS$%q7yE*V}++J&lU`CTsns`uVt4XfCK(6llV1vlaGOjm#Z-"
-    "+87ud}6A`(6(Xm6HM0zRsG-7iMa{tu>P`&b0ZSuOHcD7;lIvt>(m*d=u13l3I<Old}PGHWV{Qrrt"
-    "E%Do>jcR(WO%Jv25`?Y-J|LwDENHxe}(8<TI+j^s^ZoP8U*b74hAr8n_L<Xuv(t?*PX_AFekE%H^"
-    "AEh|s1=3TP1N}HBnGNE*)wq#+IR#B<tOuBs0Qm?kGvSP8eyt1r(yf&jkD_!dG`W7ymTDem5Rh4Vr"
-    "`&N`|v*h!7CX`g%T~T>&g*G<vxN+mv-f{opae4FDGl}~(Zzk>!_uZd(MqDb~tIn>gx60QTe{p1Uc"
-    "SH0gb)jw(Vz@XZUonTge&yxo3?Fen)uEc*?fHSk1D!kE!7ue-svgNRr^yRHFGV!CJEIOgm}gV>!M"
-    "wCcUb<S-9oX)02O^Gmr}3?NHqUmuX~ZR0%janx(xdg%^la#<Y1Vp1$=k8=O{b<g1#>gzCN;+_E@z"
-    "=uu|f9jR&V}|jdA<gm!a{TahF)4e%X6eF5fAKw0djoJwU71wD%p_qWlV-qTE7Tl^>^V$`8@0%C&u"
-    "NY+RD2?B((S%4J+WP`Q{Mq&%Hg2d;M#Jy<!5&QKo8=eH}T&<^xxB-bB;{*2`EO!U*|p`RX#em?$u"
-    "^mF+z^wSrhpB|2W`a<;67onfN82$7J^mF^)K|ehb{apXM=%+RG4^Da%`svZ=r@x1OIt%^uCFrNep"
-    "r5`J{q$J$)8o)jUxt4A`{<{CfPVUN^wZ<fPftKUosItVq@C!eC!(Le0{!$P^wU?OpUy!)eHHrYtI"
-    "<zigMRv2^wZa&pS~Xb^bP2zC!?Rf5&iTO^bbnfg?@S}`sr!tr>CQz&P6|c6Z+{q^wVzi(=*Ud{}B"
-    "E3kI+xwjDC71`srKHPtQU>osa&3Nf)4>E<`_Fgnqgh{d5WX=~DF5v(Zn_K|ehg{q#Ka)AP|!-->?"
-    "vHuTdA&`;lve)<md4@i0;`sqdJr|(2RU50+T9R0M8etI$b=_Tl=m!hA(3;p!n=%<&VpI(lBx&r-l"
-    "CHm<V=ub=f$LOa$=%=gDPkYf%`_NC{gMRv6^wTTRPv3`r`X}h8e~Ny(8vV2%{q+6lr+<cix(5BJN"
-    "gL>=SD~K{pr5WqKV64@`T_LQKSw{k8vS$-{q%$Ar|Z#A{{sE=FVRmopr8H~`sqgW+mik@`sp?3r+"
-    "<Tf`XThw52K&{E&Az4&`<vk{q&>gryoN<y%zoS@6k`MLqGio^waCnPj5iKHR%xg>5b^8o6t``j(+"
-    "+H^wUqGpZ+8I=}qXT|Ac;eGy3VL&`)ncKm9cN=|7{Neg^$?Gx}4Keir@obLgj^M?c+ye)=!yr(Zx"
-    "n{UZA5R`k<t=%=@$pWcRk`X%(!e?>ptj()lW{d5@pmZUq;Prr<Qx(ogEE9j?RML)eA{d5HV^lRv+"
-    "cc7ns9sTqh=%;t0pWcOj`fuo`-$XyX8~x^_-$FmV2mSQh=%?R7Km9KH>G#l2zmI-;FZ$`fqo4i<`"
-    "ssb>r$0bH{UQ44kI+y56a92I`b|miM?d{B`sq*5Pai-(eGvV05Blj((N9OwPxqpqK7@WchJN}p^w"
-    "XcCpZ)^<^uN$ge~EsP^jGMo52K$xf`0la`suIHPk)1c`WX7@<8m6icV}Wqf2+KhKA}9DKB=5XpHj"
-    "YxKCOHyeMb2LT79z-OYO63wyV@t;wp9(xe8qcuKbeOrG*7W`KR3V)3a8(>(gIVUu?MRc6cvy2VxF"
-    ")@Xj=M&=P-Z&iuLa7TkWDYmRHKYo2Sq>sHrot_7~!-GNse?l;|m<C<rfyv?q9U*3-Oq%><i8|04`"
-    "i@1XaJ4DSO(Y{q4k*NAp?yfIc>1tD7GDOv1{`Q?}fd>m7R{xr~+SCX1sQRz2eUDmJnpn1)%hZ4D?"
-    "R(WS^;yZT?dkiy`Xtr<k^24U#D>!P7O0QB&4Z)rlS%WyC_WIq`$asizBNycs?Vpfqg^xNJ8ll{aC"
-    "h!EyMw#kZ$|^&_6KVYs3%ijXw0nJ;rp<wWtJXHbq6Bm{DQ)^4G)-vzV)=_vrU>WCBDOVOdUgqzV*"
-    "1}i+OYBbS1vh(sJia%gryIG3yphXt{-j^0shBzPz1QI8okCFOu_Y=fo=}U72&$)z`SDPMe;4ljtA"
-    ")qkr^|{?R}BNB`&_{p0_1{2LBSB9Z"
+    "c-rmQi+fY$0mtz-Ns|UBO{j=?89TCy;3hPP^)`?IwP6z}g_Lp;0qFq*TbCw^TjP32>xkXD4s~vBZ"
+    "p5l{6|qXEEwDDFN<d*E-q=uA6uOjn1t!QXd*5FmKYgD40ehbHJWrGNlXG&;`JSAUG)W9>5MP^4xT"
+    "5uY>!bC%w}`4kT9ptdPpugutPx99qc_;%-rVGUKyuf4zInz;Z&SegWv9ts6!8XYqmG(AB6NJ>-Im"
+    "sgqH%F>n{9T`(!Ma*GAZ?h%0aGZYIG)hb}(?T_gN8H92{ly22HkQ!O)O9f}*qAYO?9UM01N>E$K?"
+    "u$K;023+=zrpB>IF4LV+YXHs~`++ZRrW-ATmh?s3|&@AK*M?(|5LE)c?ZARt?U3-q@mj=&lUGs(-"
+    "%?+-3XU!|o12+49wc5I23xf4su6?a0v)n7^H}<M4F*IqL9}L+R1hr(gH<)-zt^JU=Pl)#M!Syv!f"
+    "4`RO&6#4CGjaID(Zs3A?pcNT<F411EU#Rl`N|e8(aL<j3ZFWVIl?SVqC3-x!`hu`690>nw@Gi6ch"
+    "!!^_3<WkzxoQ3-fBuca%`)dr8#OYFsY-UyY_Vmo9h$3Rf`LuZz^(6o2j=Am5YqfV+Dg%->&n0!}a"
+    "lMM&P0mdR>8igg&4k%b!sYiVf9k_xY`%)0(d%JUYV~v)Qadw3>2voqu5M)8>FJ%ba_rXRRI?P^CB"
+    "8t$NIsWmWqZe_X`#%_o|ZJ&~SE)n0T6XPd}7@{C+UI4zpo5joH-c^KF=%R~&EnxzPXp_*l(5FH{<"
+    "Zw<-SwF$c(w(4@#nh3@0A0Bp?hTXT?VH&b(wLA{;rE(14>(ILO(00u+yjyRp79#2xs}Gc~q;TXpw"
+    "5UE1$7Xo+P|a$)INAQ0(HlP<u~w<m|1r_nWay5UY?dm0qTbkQ$n9@2<W^1FY%dt%>lcp`7f*k6@m"
+    "SSNQ_Qx(P$zV=VHV#w`v<ABKP#NQ!APC`&4xM(ktU-y>c28{JWpP3d7^Q>5ziHJ)7k3{y>oxRc&C"
+    "W0H%8g8J5k+aYc&$v)$_WlC&)eV=gGN^TMa!T_px!ivCX#8u(U^w^rgCr7sW;+a4>PF>ysNsuQw_"
+    "eVo5yB@zUG6X}9j$qqe%i(2sqgF1M8Po29?}#zhxSbbe$tx`gS!UU_mOO$mEJ;!*5l`);H6!BhH-"
+    "6L?+ZLC-SD1D+6@ouYnUeOK-o$hA-5q&`RQ>^1A{>c!LRCTua5>PMc`!*bB2yP|rd)2cUW@-NpKn"
+    "vhu~95v62v!{_BvzAOM7~3kQ?{bEYPj}QlBI@$9oe`(AzI#bsR%n|!^i|SPV~B8ei&2t#QckN$F1"
+    "<i59(Zq^$jLRnZv@_q<mB97%d85#8W}7H{i*_;)e|nv(E^*QCtRFk3v8?#)?yg1iHWV|)RqEc)Jc"
+    "+Ag`Jb5esVMzBWI4@I8>edmssVQE%eC99JTjq+x6XD=iXJ+)R2DDcBXGq)48{#+ZUCWSNKzJO8#Y"
+    "K+KMt?dD+VJZ2z+5mD=PY@0gNl+OkEJT6u+*KkmxK%l+EQit?q}ofS*UMr%{cwUXsNe_+wdNfoQK"
+    "KxLWczxS>(ZMs~aZ;ZEmMR~<N<=V*9^G1!9JJrDbN+#vaqtB)8*S?;*KYaH7#B<_uQMCHpvU;n0Y"
+    "4NEeQ@iWqTh#TrS%{(HlzgF_^0Jjzohy38^Gt_o^|Tj-Qcra4@Pt3t!<l-l&}^62dtrvC_jJacdb"
+    "rT0?!$%lSYei0(i7U|^n_y0WT)|!TAOd1!*t1I6XklE2lZ$@)jjKas++Z*OXclI`Ce1qoPn_!W0M"
+    "+Vl$4{0ddD;+cdHM8hK8i$+~G%l!yRIoLhn)e_)a-VtGCA91GIVxd*7lh$}iIy$}O~dC+vNKwkbb"
+    "EXDZj6bwk54yRx72`zbHs{Qk<b=mE-8Xm!AP$I%0obLnj5!Cb#XIfHhhKRdnrAoORa=jWiGJ`er$"
+    "VD$6(=cAwVhoGOn0R8k(^wSrjpS}qF^u_3>FF`-I|1I>>!_d#=zm0xcL;t|EFGW8+9R2in&`;;0p"
+    "S}$J^a%9Rm!qE^iGF$%`spjsPk$Hv^!LzDUx|KtH2Uc==%@40pOv-?{q$J$(^sLN9*2JVYV_0j=%"
+    "=qiKYcCw>Fdx>UypwJ2K3Y4M?XCt{qzL%(>J1@o{0VdX}i%+PeMOE8U6GW^wS0Cr*A?(U5I|#gMN"
+    "A{`sp8_pZ+2G>6_6{PeVU_3;OBl=%<U&-#_gc=%<U(PtQa@Jq!J`7yWbz`svx|r%TaK&p|&u7ya}"
+    "+^waavPv44udI9?B+t5!hM1Q}u7oneCjDGrd^wUewPnV&e*3nNdML)d^{q%D5(|4esUV(mkCHm<*"
+    "(NCA7pRPbZeHZ%eY5xfQv=9AsCHiSU`so1r>ATTS--CX775eFW(NF&v{q#@JPgkLz4x*pF5B>B{("
+    "N9;SKQnCu{q$<|(;@WJHRz{n(NEuxe)?zVr`MpL4x^ub0R40w`stsepZ*2<>3a0jzeGRXfPP!rzd"
+    "}E~7X9>t=%*h-Km9QJ>0hItegysWZ_rQw7X9?2=%;^&e){+5ryoN<{Ri~Ze?&jM4*k}&Bj~3eM?c"
+    "+&e)<XY(@&zGehU5cpU_V~jeh#i=%<^|Pd|fxdOiB-XVFh@KtKH)`srr$XQcf+`so+YPj5s&-GYA"
+    "lFX*RVL_hr!`sr5m({1RdH=&>2jDC6x`su%-pKeD#-GP2OihfJlo#>~xqMz<UKm9WL=~vKCZ$m#F"
+    "LqEM8{qzp>)32hRehvNfPW02e&`<vj{q*bTr+1^@oc0^&r}v<reiQxlTj;0XMnC-y`ssJkPwz!P{"
+    "de@!|3E*z5B>Ce=%?RDKm7sv>3^c1?nb{U?fvMdKSV$M5&G!^=%){&pYB0F{V(*>arD!@=%){%pH"
+    "85k{uurAC+Md?ML+!+`svTnFVg-3{q$k<(?`%xA4Na?Z}ih&qMts7e)_l^Chpmpnxwx{UP_-(o=u"
+    "-rE~HN>Uqhc(zMMXzd;zU~(MV*TwR^U^#O-y@a?f-ZyJxtIyt7M+XUr@*<*A#JyUJ6S^@{pI!&AG"
+    "%e}yNMaC*YG+dW}R@{Q7YbLK9%?N)cGdyadqd!Bo~`&Rb?_idig%TCYhp3rg4H$>j%RlX~4NBT0F"
+    "wVrkIPfNr+;e#EbdVpx(B#%g3eUy9ZysO-8>PLpS`s8olsb=^v<6-r$iMvgGL658d>e~0Hc_pcNY"
+    "dBB+$KJkI%~Ri%9NM0<kE?G|?H{Peho?4VKRZKx<!v4qSKmyU`^WKx=>1QVN%f0)W?X$gO&sl-n%"
+    "r@7c!#HRzu6Ps?RhgE>UKO(eL$^D{h%?ec1Pg-u9oR~IMWk~nTuu=x2?P1B=k+EEgwIv1u~L50>{"
+    ")bbn2UqTRxpTr?e~eQ<hdxI=P@|*3{{@XhJI}E|#~&Q;X#7<l?dNcFIgS&U1~uYTVWN*Iav@d(z}"
+    "71viPlsc-6=`li0AZ|a-+roO3f`ahli198A0sQ"
 )
-RUNTIME_SHA256 = "0cba611c473e0c5e23b44950148596889692d66a11a68a5e5ff3e3e84b95b00d"
+RUNTIME_SHA256 = "81408fb4abc155f7988ae1311cb615144643b7517e3e89115478cbf9f5f8f05e"
 # <<< BLOBS
 
 TEMPLATES = {k: bytes.fromhex(v) for k, v in TEMPLATE_HEX.items()}
@@ -930,9 +931,10 @@ def codegen(items, base=PROGRAM_BASE):
     return bytes(out), addrs
 
 def build_bundle(builtins):
-    """built-in programs (app mode) packed for BUNDLE_BASE:
+    """built-in programs (app mode), loaded right after the kernel; the
+    boot loader leaves their address at BUNDLE_PTR.
     64-byte header "CATG64BN", u32 count, u32 total bytes; then 64-byte
-    entries: name[32], u32 offset from BUNDLE_BASE, u32 size, u32 type 1"""
+    entries: name[32], u32 offset from the header, u32 size, u32 type 1"""
     if not builtins: return b""
     if len(builtins) > 63: raise CATGError("at most 63 built-in programs")
     entries, blob, seen = [], bytearray(), set()
@@ -958,22 +960,25 @@ def build_bundle(builtins):
         struct.pack_into("<III", head, e + 32, o, n, FS_PROGRAM)
     return bytes(head + blob)
 
+def bundle_address(code_len):
+    """where the boot loader puts the bundle: the sector after the kernel"""
+    return PROGRAM_BASE + code_len + (-code_len) % 512
+
 def build_image(items, pad_floppy=True, bundle=b"", video=(0, 0)):
     rt = bytearray(runtime_bytes())
     if len(rt) != 512 + RUNTIME_SIZE or rt[510:512] != b"\x55\xAA": raise CATGError("runtime blob has wrong shape")
     code, addrs = codegen(items)
     code += bytes((-len(code)) % 512)
-    sectors = (len(rt) - 512 + len(code)) // 512
-    end = 0x7E00 + sectors * 512
-    if end > LOAD_LIMIT:
-        raise CATGError(f"program too big: {len(code)} bytes; the loader can place at most "
-                        f"{LOAD_LIMIT - PROGRAM_BASE} bytes (below 0x9F000). Put big buffers in FREE_MEM instead of .zero")
-    rt[3:5] = sectors.to_bytes(2, "little")
     bundle = bytes(bundle) + bytes((-len(bundle)) % 512)
-    if len(bundle) // 512 > 0xFFFF: raise CATGError("built-in programs: more than 32 MB")
-    rt[5:7] = (len(bundle) // 512).to_bytes(2, "little")
+    if PROGRAM_BASE + len(code) + len(bundle) > KERNEL_LIMIT:
+        raise CATGError(f"kernel {len(code)} bytes + built-in programs {len(bundle)} bytes do not fit in the "
+                        f"{KERNEL_LIMIT - PROGRAM_BASE} bytes from 0x{PROGRAM_BASE:X} to 0x{KERNEL_LIMIT:X}. "
+                        f"Put big buffers in high memory (.const) instead of .zero")
+    rt[3:5] = (RUNTIME_SIZE // 512).to_bytes(2, "little")
+    rt[5:7] = ((len(code) + len(bundle)) // 512).to_bytes(2, "little")
     rt[7:9] = (video[0] & 0xFFFF).to_bytes(2, "little")
     rt[9:11] = (video[1] & 0xFFFF).to_bytes(2, "little")
+    rt[11:15] = (bundle_address(len(code)) if bundle else 0).to_bytes(4, "little")
     img = bytes(rt) + code + bundle
     if pad_floppy and len(img) > FLOPPY_SIZE:
         raise CATGError(f"image is {len(img)} bytes: kernel {len(code)} + built-in programs {len(bundle)} "
@@ -1465,7 +1470,10 @@ class Emulator:
         self.dyn = {}                      # page -> addresses of ops decoded from memory at run time
         self.decode_rows = None
         self.ata = EmuATA(disk) if disk is not None else None
-        if bundle: self.mem[BUNDLE_BASE:BUNDLE_BASE + len(bundle)] = bundle   # as the boot loader does
+        if bundle:                         # as the boot loader does: right after the kernel
+            at = bundle_address(len(code))
+            self.mem[at:at + len(bundle)] = bundle
+            struct.pack_into("<Q", self.mem, BUNDLE_PTR, at)
         for it, a in zip(items, self.addrs):
             if it.kind == "op":
                 imm = item_value(it, self.addrs) if HAS_IMM[it.name] else None
@@ -2120,7 +2128,7 @@ def main(argv=None):
             open(outp, "wb").write(img)
             print(f"wrote {outp}: program {addrs[-1] - PROGRAM_BASE} bytes at 0x{PROGRAM_BASE:X}, "
                   f"image {len(img)} bytes")
-            if builtins: print(f"  {len(builtins)} built-in programs, {len(bundle)} bytes at 0x{BUNDLE_BASE:X}")
+            if builtins: print(f"  {len(builtins)} built-in programs, {len(bundle)} bytes at 0x{bundle_address(addrs[-1] - PROGRAM_BASE):X}")
             print(f"  run it:  python3 {os.path.relpath(__file__)} vbox {outp}")
             return 0
         if args.command == "run":

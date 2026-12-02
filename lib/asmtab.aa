@@ -575,7 +575,7 @@
 .quad __ASM_M36
 .string "PRINT"
 .byte 3
-.quad 40960
+.quad 16777216
 .string "PROGRAM_BASE"
 .byte 3
 .quad 1048576
@@ -626,11 +626,14 @@
 .quad 14680064
 .string "GATC_CELLS"
 .byte 3
-.quad 16777216
-.string "BUNDLE_BASE"
+.quad 1288
+.string "BUNDLE_PTR"
 .byte 3
 .quad 1296
 .string "VIDEO_INFO"
+.byte 3
+.quad 18874368
+.string "KERNEL_LIMIT"
 .byte 3
 .quad 3145728
 .string "APP_DSTACK_BASE"

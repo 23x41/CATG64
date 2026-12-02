@@ -172,7 +172,7 @@ NAME        a bare name pushes the label's address or the constant's value   (FO
 
 Names are case-insensitive. Single characters are opcode symbols, so labels
 and constants need 2 or more characters. A directive takes the rest of its line.
-Predefined constants: `PROGRAM_BASE IDT_BASE HANDLERS DSTACK_BASE DSTACK_TOP
+Predefined constants: `PROGRAM_BASE KERNEL_LIMIT BUNDLE_PTR IDT_BASE HANDLERS DSTACK_BASE DSTACK_TOP
 RSTACK_BASE RSTACK_TOP FREE_MEM BOOT_DRIVE E820_COUNT E820_MAP VGA_TEXT COM1
 API_TABLE APP_BASE APP_LIMIT APP_DSTACK_BASE APP_DSTACK_TOP APP_RSTACK_TOP
 REG_CR0 REG_CR2 REG_CR3 REG_CR4 REG_CR8 REG_RSP REG_DSP REG_RFLAGS FRAME_RAX
@@ -209,11 +209,10 @@ that when a timer interrupt is running.
 
 | address | contents |
 |---|---|
-| `0x000500` | boot drive (byte), `0x504` E820 entry count, `0x600` E820 map (24-byte entries) |
+| `0x000500` | boot drive (byte), `0x504` E820 entry count, `0x508` `BUNDLE_PTR` (address of the built-in programs, 0 = none), `0x600` E820 map (24-byte entries) |
 | `0x000C00` | `API_TABLE`: kernel routine addresses for disk programs |
 | `0x001000` | page tables: identity map of the first 4 GB, 2 MB pages |
 | `0x007C00` | boot sector, then the runtime at `0x7E00` |
-| `0x00A000` | **your program** (code + data), up to about 600 KB |
 | `0x0B8000` | VGA text screen |
 | `0x100000` | IDT (256 gates) |
 | `0x101000` | `HANDLERS`: 256 handler addresses, 0 = default |
@@ -222,7 +221,15 @@ that when a timer interrupt is running.
 | `0x200000`+ | `FREE_MEM`: yours (the kernel's `cat` borrows `0x200000`–`0x300000`) |
 | `0x300000`–`0x380000` | data stack of a disk program |
 | `0x380000`–`0x400000` | return stack of a disk program |
-| `0x400000`–`0x1000000` | `APP_BASE`: a disk program and its data |
+| `0x400000`–`0xE00000` | `APP_BASE`: a disk program and its data (up to `APP_LIMIT`) |
+| `0x1000000`–`0x1200000` | `PROGRAM_BASE`: **your program** (code + data), then its built-in programs; together up to 2 MB (`KERNEL_LIMIT`) |
+
+The boot sector loads only the runtime. The runtime then reads your program
+and the built-in programs into a 24 KB buffer in low memory, a piece at a
+time, and copies each piece above 1 MB, so a program is no longer squeezed
+into the ~600 KB below the VGA memory at `0xA0000`. On a 1.44 MB floppy the
+disk itself is now the limit: program + built-in programs + 9 KB of boot code
+must fit in 1,474,560 bytes. `build` says which limit was hit.
 
 GDT selectors: `0x08` kernel code (64-bit), `0x10` kernel data, `0x18` user
 data, `0x20` user code. The PICs are remapped to vectors 32–47 with every IRQ

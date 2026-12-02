@@ -40,6 +40,10 @@ button.run{background:var(--A);border-color:var(--A);color:#fff;min-width:96px}
 :root[data-theme=dark] button.run{color:#06110a}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) button.run{color:#06110a}}
 button:disabled{opacity:.5;cursor:default}
+.raw{display:inline-flex;align-items:center;gap:6px;font:600 13px Archivo;color:var(--mute);min-height:40px;cursor:pointer}
+.raw input{width:18px;height:18px;accent-color:var(--T)}
+.raw:has(input:checked){color:var(--T)}
+.raw[hidden]{display:none}
 .badge{font:600 13px Archivo;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .ed{display:grid;grid-template-columns:auto minmax(0,1fr);height:clamp(300px,52vh,560px);background:var(--code)}
 .gut{margin:0;padding:12px 8px 12px 10px;text-align:right;color:var(--mute);font-size:13px;line-height:20px;overflow:hidden;user-select:none;border-right:1px solid var(--line)}
@@ -124,6 +128,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
       <label class="sr" for="ex" hidden>Example</label>
       <select id="ex" aria-label="Example program"></select>
       <span class="badge" id="mode">source</span>
+      <label class="raw" id="rawWrap" hidden title="Run every codon as its real opcode: jumps, halts, port writes, everything. It still runs in the emulator, so it can only crash the virtual machine."><input type="checkbox" id="raw"> safety off</label>
       <span class="sp"></span>
       <button id="stop" hidden>Stop</button>
       <button class="run" id="run" disabled title="Ctrl+Enter">Run</button>
@@ -283,7 +288,7 @@ async function loadExample(i, run = true) {
   gutter(); save(); if (ready) { recompile(); if (run) runIt(); }
 }
 const isDna = s => { const t = s.split("\n").filter(l => !l.startsWith(">")).join("").toUpperCase().replace(/[^A-Z]/g, ""); return t.length > 20 && /^[ACGTU]+$/.test(t); };
-const mode = () => isDna($("src").value) ? "dna" : "aa";
+const mode = () => isDna($("src").value) ? ($("raw").checked ? "dna-raw" : "dna") : "aa";
 function save() { if ($("src").value.length > 200000) return; try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
 
 function gutter(cur = 0, bad = 0) {
@@ -301,7 +306,8 @@ const errLine = msg => { const m = /playground\.aa:(\d+)/.exec(msg || ""); retur
 
 async function recompile() {
   if (!ready) return;
-  const m = mode(); $("mode").textContent = m === "dna" ? "DNA" : "source";
+  const m = mode(); $("mode").textContent = m === "aa" ? "source" : "DNA";
+  $("rawWrap").hidden = m === "aa";
   const r = await call("compile_program", $("src").value, m);
   if (!r.ok) {
     compiled = null; gutter(0, errLine(r.error));
@@ -368,7 +374,8 @@ function drawListing() {
 
 function drawDna() {
   const g = compiled.genome, shown = g.length < compiled.genome_len;
-  const what = compiled.kind === "gene" ? "This is the DNA you pasted. In gene mode each codon after the first ATG becomes an opcode, sandboxed so it cannot crash or touch hardware."
+  const what = compiled.kind === "raw" ? "This is the DNA you pasted, run with safety off: every codon after the first ATG is its real opcode, jumps, halts and port writes included. When one would stop the machine, the emulator logs it and goes on with the next codon."
+    : compiled.kind === "gene" ? "This is the DNA you pasted. In gene mode each codon after the first ATG becomes an opcode, sandboxed so it cannot crash or touch hardware."
     : "Your whole program, library included, written as a genome: ATG, a six-codon length, then one codon per opcode (numbers, label references and text are packed into the codons after it), then the stop codon TAA. Paste it into the editor and Run: it runs exactly like the source.";
   $("pDna").innerHTML = `<div class="ctl"><button id="copyDna">Copy DNA</button><span class="badge">${fmt(compiled.genome_len)} bases</span></div>
     <p>${what}</p><p class="dna mono">${dnaHtml(g.replace(/(...)/g, "$1 "))}${shown ? " …" : ""}</p>`;
@@ -462,6 +469,13 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey 
 $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) selectTab(b.dataset.p); });
 $("codons").addEventListener("click", e => { const b = e.target.closest(".cell"); if (b) showCodon(b.dataset.codon); });
 $("heatLib").addEventListener("change", heat);
+$("raw").addEventListener("change", () => {
+  selectTab("pOut");
+  $("out").textContent = $("raw").checked
+    ? "Safety off: every codon runs as its real opcode, including jumps, calls, HALT, port I/O and CPU registers. It still runs inside the emulator, so it can only crash the virtual machine, never your computer. Real DNA is not a program, so it crashes constantly: each time, the emulator logs the crash and carries on with the next codon. Press Run."
+    : "Safety on (gene mode): codons that could jump, halt or touch hardware are swapped for harmless ones before the DNA runs. Press Run.";
+  recompile();
+});
 $("pList").addEventListener("change", e => { if (e.target.id === "libToggle") drawListing(); });
 $("pList").addEventListener("click", e => {
   const tr = e.target.closest("tr[data-i]"); if (!tr) return;

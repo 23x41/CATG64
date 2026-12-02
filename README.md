@@ -373,7 +373,7 @@ not changed.
 * `examples/hello.aa`: printing, arithmetic, hex, CPUID vendor
 * `examples/kernel.aa`: the bare-bones OS. 100 Hz timer, IRQ keyboard
   driver with a ring buffer, `hlt` idle, shell (`help clear echo uptime mem cpu
-  regs tasks codon codons color disk ls run cat sector reboot halt crash`)
+  regs tasks codon codons color disk ls run cat edit wget sector reboot halt crash`)
 * `examples/apps/`: disk programs (`hello`, `primes`, `guess`, `fault`) and a
   text file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/orbit.aa`: a GATC64 program ported (see below)
@@ -422,10 +422,13 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 
 * single CPU, everything runs in ring 0 (the GDT has user segments, and LTR,
   frame editing and the U bit in your own page tables are the path to ring 3)
-* the kernel itself is still loaded from the floppy by the BIOS, at most about
-  600 KB (it is about 565 KB now). Programs on the hard disk can be up to about 12 MB.
+* the kernel and its built-in programs still boot from a 1.44 MB floppy and must
+  fit on it (about 1.35 MB is used now: a 617 KB kernel + 728 KB of built-ins).
+  Programs on the hard disk can be up to about 12 MB.
 * only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
 * one program at a time, and a program can't EXEC another one
+* `wget` speaks plain HTTP only (no TLS, so no `https://`); the editor holds up
+  to 15 MB and has no undo
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection
   at a time, no TLS
 * the emulator models the CPU, COM1, the PIC masks, a timer (`--timer`), a PCI
@@ -540,3 +543,63 @@ clone's disk. Start them with `VBoxManage startvm` (the `vbox` command resets
 the card to plain NAT). After rebuilding the kernel, copy `vm/os.img` to
 `vm/os-2.img`. An idle machine answers pings and ARP: `GETC` runs
 `__IDLEHOOK` (set to `__NET_IDLE`) before each `hlt`.
+
+## Version 1.4: a text editor and wget
+
+```sh
+python3 CATG64.py build examples/kernel.aa -o vm/os.img
+python3 CATG64.py vbox vm/os.img --disk vm/disk.img
+```
+
+**`edit FILE`** is a full-screen editor built into the kernel (`lib/edit.aa`),
+so programs can be written, run and fixed without leaving CATG64 OS. It opens
+a file on the disk, or starts a new one, and uses the whole screen (128 x 48
+on the graphics console). The bottom lines show the file, `line L/N, col C`,
+messages and the keys:
+
+| key | |
+|---|---|
+| arrows, Home End PgUp PgDn, mouse wheel | move (`^A` / `^E`: start / end of the line) |
+| Enter | new line, keeping the indentation |
+| Backspace Delete Tab | as usual (tabs show as 8 columns) |
+| `^S` | save (also `^O`) |
+| `^Q` | quit (also `^X`); with unsaved changes it asks for a second `^Q` |
+| `^F` | find, ignoring case, from the cursor round the end; Enter on an empty prompt finds again (also `^W`) |
+| `^G` | go to a line |
+| `^K` / `^U` | cut the line (several `^K` in a row collect lines) / paste |
+| `^R` | save and run the file (`X.aa`, DNA, or a program), then a key brings you back |
+
+Lines wider than the screen scroll sideways and are marked with `>`.
+
+**`wget URL [FILE]`** downloads over HTTP into a file (`lib/http.aa`). With no
+FILE the name comes from the URL (`index.html` if it has none), and `-` shows
+the body on the screen instead. It follows up to 5 redirects, shows progress,
+and Ctrl-C keeps what has arrived. The body goes to the disk as it comes, so
+files can be much bigger than the 1 MB TCP buffer (3 MB arrives in about
+1.6 s in VirtualBox). `https://` is refused with a message: there is no TLS.
+
+The practical use is moving files from your computer into CATG64 OS. In
+VirtualBox (NAT) the host is `10.0.2.2`:
+
+```sh
+cd folder-with-files && python3 -m http.server 8000           # on the host
+```
+```
+catg> net
+catg> wget http://10.0.2.2:8000/ebola.fa
+catg> edit hello.aa
+```
+
+**Fixed: disk writes broke the network.** The file system kept its "FAT
+sector needs writing" bytes at `0x2400000`, the same memory as the e1000's
+receive descriptors, so every file written while the network was up corrupted
+the card's ring and TCP crawled (19 KB/s). They now live at `0x24F0000`, and
+the GATC file bridge's folder snapshots, which sat on the card's receive
+buffers, moved to `0x2440000`.
+
+Tests: `python3 tests/edittest.py` boots the kernel in the emulator, types
+into the editor over the serial console and checks the saved files and the
+screen (14 checks). `wget` needs a network card, so it was tested in
+VirtualBox against a local server: plain and redirected downloads, a 3 MB
+binary byte for byte, a body with no Content-Length, 404, https, and
+`http://example.com/`.

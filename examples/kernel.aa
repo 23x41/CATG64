@@ -14,7 +14,9 @@
 #   * 100 Hz timer on IRQ0 (uptime), idle with hlt between interrupts
 #   * IRQ1 keyboard driver -> 64-byte ring buffer -> std console input
 #   * a shell: help clear echo uptime mem cpu regs tasks codon codons
-#              color disk ls run cat sector reboot halt crash
+#              color disk ls run cat edit wget sector reboot halt crash
+#   * edit FILE: a full-screen text editor (lib/edit.aa)
+#   * wget URL [FILE]: download over HTTP onto the disk (lib/http.aa)
 #   * `tasks` runs a second task and switches to it and back with CTXSW
 #   * ATA disk driver (lib/disk.aa): ls, cat, sector, and programs loaded
 #     from the disk and run on their own stacks (type a program's name)
@@ -43,6 +45,7 @@
   "type help for commands\n"
   __AS_EXECFILE __EXHOOK T        # .aa and DNA files run too: built in the OS (lib/asm.aa)
   __NET_BRIDGE C                  # an e1000 card: netkit gets the network (lib/gatcnet.aa)
+  ED_RUN __ED_RUNHOOK T           # ^R in the editor runs the file (lib/edit.aa)
   DISKINIT !
   __FS_OK F BOOT_NOFS J
   "disk: CATG64FS, " __FS_FREE C K 20 > PUTN " MB free - type ls\n"
@@ -107,6 +110,8 @@
   "net           the network: bring it up / show it\n"
   "ping HOST [N] host NAME   dig NAME [TYPE] [@SERVER]   (or run netkit)\n"
   "cat NAME      show a text file\n"
+  "edit FILE     edit a text file (^S save, ^Q quit, ^R save + run)\n"
+  "wget URL [FILE]  download over HTTP to a file (FILE - = the screen)\n"
   "sector N      dump disk sector N\n"
   "reboot halt   restart or stop the machine\n"
   "crash         touch unmapped memory (exception report)" R
@@ -452,6 +457,18 @@
   NET_NEED C N PING_R *
   NET_W1 F NET_W2 F NET_W3 F __NK_DIG C ! ! ! R
 
+:CMD_EDIT                         # edit FILE  (lib/edit.aa)
+  ARGS F D SPLIT C __EDIT C R
+:ED_RUN                           # ( name -- )  the editor's ^R
+  __NOARGS __ARGS T RUNPROG C R
+
+:CMD_WGET                         # wget URL [FILE]  (lib/http.aa)
+  NET_ARGS C NET_W1 F FETCH8 WGET_GO *
+  "usage: wget http://HOST[:PORT]/PATH [FILE]   (FILE - shows it)" R
+:WGET_GO
+  NET_NEED C N PING_R *
+  NET_W1 F NET_W2 F __WGET C R
+
 :CMD_CAT
   __FS_READY C N CAT_NF0 *
   ARGS F FSFIND D CAT_GO *
@@ -521,6 +538,7 @@
 .quad S_RUN CMD_RUN     S_CAT CMD_CAT       S_SECTOR CMD_SECTOR S_PROGRAMS CMD_PROGRAMS
 .quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG
 .quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
+.quad S_EDIT CMD_EDIT  S_WGET CMD_WGET
 .quad 0 0
 :S_HELP   .string "help"
 :S_CLEAR  .string "clear"
@@ -551,6 +569,8 @@
 :S_PING   .string "ping"
 :S_HOST   .string "host"
 :S_DIG    .string "dig"
+:S_EDIT   .string "edit"
+:S_WGET   .string "wget"
 :S_PM     .string "primary master (0x1F0)"
 :S_PS     .string "primary slave (0x1F0)"
 :S_SM     .string "secondary master (0x170)"

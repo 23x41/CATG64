@@ -590,7 +590,7 @@
 # data
 # ---------------------------------------------------------------------
 .const FX_FAT      0x2000000   # FAT in memory (up to 4 MB = 1M clusters)
-.const FX_FATDIRTY 0x2400000   # a byte per FAT sector: needs writing back
+.const FX_FATDIRTY 0x24F0000   # a byte per FAT sector: needs writing back (8 KB; not on the e1000 rings at 0x2400000)
 .align 8
 :__FS_OK       .quad 0
 :__FX_NSEC     .quad 0

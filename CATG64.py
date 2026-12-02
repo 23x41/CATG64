@@ -813,8 +813,8 @@ def resolve(prog: Program):
         else: missing.setdefault(it.ref, it.where)
     return missing
 
-LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa",
-             "asm.aa", "asmtab.aa", "mon.aa", "net.aa", "gatcnet.aa"]   # auto-included, in this order
+LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "edit.aa",
+             "asm.aa", "asmtab.aa", "mon.aa", "net.aa", "gatcnet.aa", "http.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):

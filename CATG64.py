@@ -204,7 +204,7 @@ MACROS = {
     "EOI": "__EOI C", "PITHZ": "__PITHZ C", "SETCOLOR": "__SETCOLOR C",
     # disk (lib/disk.aa)
     "DISKINIT": "__DISK_INIT C", "ATAREAD": "__ATA_READ C", "ATAWRITE": "__ATA_WRITE C",
-    "FSFIND": "__FS_FIND C", "FSLOAD": "__FS_LOAD C", "EXEC": "__EXEC C", "ARGV": "__ARGS F",
+    "FSFIND": "__FS_FIND C", "FSLOAD": "__FS_LOAD C", "FSSIZE": "__FS_SIZE C", "EXEC": "__EXEC C", "ARGV": "__ARGS F",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -221,6 +221,8 @@ API_NAMES = [
     "__DISK_INIT", "__ATA_READ", "__ATA_WRITE", "__FS_FIND", "__FS_LOAD",
     # programs converted from GATC (lib/gatc.aa)
     "__GATC_RESET", "__GATC_FETCH", "__GATC_STORE", "__GATC_PUTC", "__GATC_PUTN", "__GATC_GETC", "__GATC_IN",
+    # more disk routines
+    "__FS_SIZE",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -1459,7 +1461,13 @@ def make_disk(paths, size_mb=0, keep_src=False, dna=False, default_mb=8):
             name, kind, data = disk_file(path)
             items.append((os.path.dirname(dest).rstrip("/") + "/" + name, kind, data, os.stat(path)))
             if keep_src and kind:
-                items.append((dest, 0, open(path, "rb").read(), os.stat(path)))
+                src = open(path, "rb").read()
+                items.append((dest, 0, src, os.stat(path)))
+                for inc in re.findall(rb'^\s*\.include\s+"([^"/]+)"', src, re.M):   # a file it includes from
+                    q = os.path.join(os.path.dirname(path), inc.decode("latin-1"))   # its own folder goes too
+                    to = os.path.dirname(dest).rstrip("/") + "/" + os.path.basename(q)
+                    if os.path.isfile(q) and to not in [i[0] for i in items]:
+                        items.append((to, 0, open(q, "rb").read(), os.stat(q)))
         else: raise CATGError(f"disk: no such file or folder {path}")
     for p in paths: collect(p.rstrip("/") or p, "/" + os.path.basename(p.rstrip("/")))
     need = sum(len(d) + FS_CLUSTER for _, _, d, _ in items if d is not None) + FS_CLUSTER * (len(items) + 16)

@@ -1,0 +1,144 @@
+# orf.aa -- open reading frames: ATG, then codons up to a stop, on both strands
+#   catg> orf dna/small/human-beta-globin.fa
+#   catg> orf dna/large/phage-lambda.fa 200 0
+# orf FILE [MIN [SHOW]]: ORFs of at least MIN amino acids (50; the stop is not
+# counted), longest first, the first SHOW of them (20; 0 lists them all).
+# Positions are 1-based on the file's strand, as in the playground's Biology
+# tab; on the - strand start > end.  `translate FILE FRAME` shows the protein.
+# fasta.inc reads the file.
+.const ORFS 0xC00000              # 48 bytes each: aa, strand, frame, start, end, no stop
+.const MAXORFS 40000              # ... up to APP_LIMIT
+  MAIN B
+.include "fasta.inc"            # first: the OS's assembler needs a .const before its use
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG2 F FETCH8 N ARGSOK *
+  FA_ARG2 F ATOI D MINAA T K 1 L USAGE *
+  FA_ARG2 F FA_NEXT C D FETCH8 N ARGSOK0 *
+  ATOI D SHOW T K 0 L USAGE *
+  ARGSOK B
+:ARGSOK0
+  !
+:ARGSOK
+  FA_ARG1 F FA_LOAD C N END *
+  FA_REVCOMP C
+  FA_SEQ K 1 STRANDSCAN C
+  FA_RC K -1 STRANDSCAN C
+  SORTORFS C
+  FA_ARG1 F PUTS ": " FA_LEN F PUTN " bases, " NORF F PUTN " ORF"
+  NORF F K 1 E PLURAL1 *
+  "s"
+:PLURAL1
+  " of " MINAA F PUTN "+ amino acids" CR
+  TOOMANY F N LIST *
+  "(only the first " MAXORFS PUTN " found are kept)" CR
+:LIST
+  NORF F N END *
+  "    #  strand  frame     start       end      aa" CR
+  K 0
+:LI_L                             # ( r )
+  D NORF F L N LI_E *
+  SHOW F N LI_ALL *
+  D SHOW F L N LI_E *
+:LI_ALL
+  D K 48 M ORFS A REC T
+  D K 1 A K 5 FA_PUTW C
+  REC F K 8 A F K 0 G N LI_M *
+  "       +" LI_S B
+:LI_M
+  "       -"
+:LI_S
+  REC F K 16 A F K 7 FA_PUTW C
+  REC F K 24 A F K 10 FA_PUTW C
+  REC F K 32 A F K 10 FA_PUTW C
+  REC F F K 8 FA_PUTW C
+  REC F K 40 A F N LI_NX *
+  "  no stop: runs off the end"
+:LI_NX
+  CR K 1 A LI_L B
+:LI_E                             # ( r )
+  NORF F Z S D N LI_R *
+  "... and " PUTN " more:  orf " FA_ARG1 F PUTS " " MINAA F PUTN " 0  lists them all" CR R
+:LI_R
+  !
+:END
+  R
+:USAGE
+  "usage: orf FILE [MIN [SHOW]]   ORFs of MIN+ amino acids (50), the longest SHOW (20; 0 = all)" CR R
+
+:STRANDSCAN                       # (bases strand --)  the three frames of one strand
+  STRANDSIGN T BASE T
+  K 0 FRAMESCAN C K 1 FRAMESCAN C K 2 FRAMESCAN C R
+
+:FRAMESCAN                        # (f --)  as Bio.orfs in playground/bio.js
+  D FR T  K -1 OPEN T
+:FS_L                             # ( i )
+  D K 3 A FA_LEN F G FS_E *
+  D BASE F A FA_CODON C           # ( i codon )
+  OPEN F K 0 L N FS_NS *
+  D K 35 E N FS_NS *              # ATG
+  U OPEN T
+:FS_NS
+  FA_CODE A FETCH8 K 42 E N FS_NX *
+  OPEN F K 0 L FS_CL *
+  D OPEN F S K 3 V MINAA F L FS_CL *
+  OPEN F U K 3 A K 0 ADDORF C
+:FS_CL
+  K -1 OPEN T
+:FS_NX
+  K 3 A FS_L B
+:FS_E                             # ( i )  an ORF still open runs off the end
+  !
+  OPEN F K 0 L FS_R *
+  FA_LEN F OPEN F S K 3 V D MINAA F L FS_R0 *
+  K 3 M OPEN F A OPEN F Z K 1 ADDORF C R
+:FS_R0
+  !
+:FS_R
+  R
+
+:ADDORF                           # (a b nostop --)  bases a..b-1 of this strand
+  NORF F MAXORFS L N AO_FULL *
+  NORF F K 48 M ORFS A REC T
+  REC F K 40 A T
+  U U Z S K 3 V K 1 S REC F K 40 A F A REC F T     # amino acids: codons, less the stop
+  STRANDSIGN F D REC F K 8 A T  FR F K 1 A M REC F K 16 A T
+  STRANDSIGN F K 0 G N AO_MINUS *
+  REC F K 32 A T  K 1 A REC F K 24 A T  AO_DONE B
+:AO_MINUS                         # the - strand: positions on the file's strand
+  FA_LEN F Z S K 1 A REC F K 32 A T
+  FA_LEN F Z S REC F K 24 A T
+:AO_DONE
+  NORF F K 1 A NORF T R
+:AO_FULL
+  ! ! !  K 1 TOOMANY T R
+
+:SORTORFS                         # longest first; equal ones keep their order
+  K 1
+:SO_L                             # ( k )
+  D NORF F L N SO_E *
+  D K 48 M ORFS A TMP K 48 MOVE
+  D
+:SO_IN                            # ( k j )
+  D N SO_PUT *
+  D K 1 S K 48 M ORFS A F TMP F L N SO_PUT *
+  D K 1 S K 48 M ORFS A U K 48 M ORFS A K 48 MOVE
+  K 1 S SO_IN B
+:SO_PUT
+  TMP Z K 48 M ORFS A K 48 MOVE
+  K 1 A SO_L B
+:SO_E
+  ! R
+
+.align 8
+:MINAA      .quad 50
+:SHOW       .quad 20
+:NORF       .quad 0
+:TOOMANY    .quad 0
+:REC        .quad 0
+:BASE       .quad 0
+:STRANDSIGN .quad 0
+:FR         .quad 0
+:OPEN       .quad 0
+:TMP        .zero 48

@@ -1,0 +1,52 @@
+# gc.aa -- what a DNA file is made of: its length, A C G T and GC content
+#   catg> gc dna/small/human-beta-globin.fa
+# The numbers are the playground's (Biology tab).  fasta.inc reads the file.
+  MAIN B
+.include "fasta.inc"            # first: the OS's assembler needs a .const before its use
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG1 F FA_LOAD C N END *
+  FA_TITLE FETCH8 N NOTITLE *
+  FA_TITLE PUTS CR
+:NOTITLE
+  FA_LEN F PUTN " bases"
+  FA_OTHER F N NOOTHER *
+  ", and " FA_OTHER F PUTN " other letters (N, R, Y, ...) left out"
+:NOOTHER
+  CR
+  K 0
+:COUNT                            # ( i )  COUNTS[code] += 1
+  D FA_LEN F L N SHOW *
+  D FA_SEQ A FETCH8 K 3 < COUNTS A D F K 1 A Z T
+  K 1 A COUNT B
+:SHOW
+  !
+  &"  A " K 2 ROW C               # codes: T=0 C=1 A=2 G=3
+  &"  C " K 1 ROW C
+  &"  G " K 3 ROW C
+  &"  T " K 0 ROW C
+  "  GC" COUNTS K 8 A F COUNTS K 24 A F A D K 10 FA_PUTW C PCT C CR
+  "  AT" COUNTS F COUNTS K 16 A F A D K 10 FA_PUTW C PCT C CR
+:END
+  R
+:USAGE
+  "usage: gc FILE   (a FASTA file, such as dna/small/human-beta-globin.fa)" CR R
+
+:ROW                              # (label code --)
+  Z PUTS K 3 < COUNTS A F D K 10 FA_PUTW C PCT C CR R
+
+:PCT                              # (n --)  "  12.3%" of FA_LEN, rounded
+  FA_LEN F N PCT0 *
+  K 1000 M FA_LEN F K 2 V A FA_LEN F V      # tenths of a percent
+  D K 1000 L N PCT_W *
+  K 32 PUTC
+  D K 100 L N PCT_W *
+  K 32 PUTC
+:PCT_W
+  "  " D K 10 V PUTN "." K 10 % PUTN "%" R
+:PCT0
+  ! R
+
+.align 8
+:COUNTS .zero 32

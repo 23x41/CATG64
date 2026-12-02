@@ -11,4 +11,10 @@ Programs on this disk (type ls):
   orbit              Collatz orbit (the GATC64 example, unchanged)
   fault              an exception ends the program, not the OS
 
+DNA (try the genes in /dna: ls dna/small):
+  gc FILE            length, A C G T and GC content
+  orf FILE [MIN [SHOW]]  open reading frames of MIN+ amino acids (50), longest first
+  translate FILE [FRAME] the protein in frame 1 2 3, or -1 -2 -3 on the other strand
+  e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
+
 Type a program's name to run it, or: run NAME ARGS

@@ -678,6 +678,26 @@ binary byte for byte, a body with no Content-Length, 404, https, and
   * the reverse complement, and a numbered base view;
   * short lessons, plus cards for the 20 amino acids.
 
+* **Mutate and run.** Each row of the mutation explorer has a **Try it**
+  button. It changes that base in the editor, keeping your formatting
+  (minus-strand genes included), and runs the DNA again. A card then
+  compares the two versions:
+  * **as a gene:** silent, missense, nonsense, or start or stop lost, with
+    the proteins side by side;
+  * **as a program:** the opcode that changed in the compiled program, how
+    each run ended, the steps, output and stack, and the step where the two
+    runs part, with a button to step through from there.
+
+  **Undo** puts the original back.
+* **Share** (next to Run) copies a link that reopens the playground just as
+  it is: the example, the tab, the selected ORF and amino acid, the genetic
+  code, the trace step and the selected codon. Changes to an example are
+  stored as base edits, so a mutation link stays short. For example
+  `#ex=small/human-beta-globin&edits=70T&tab=bio` opens the sickle-cell
+  change, and `#ex=large/sars-cov-2&edits=23403G&tab=bio` the D614G spike
+  mutation. Your own code goes in the link compressed. Opening a link
+  doesn't touch the work the page saved for you.
+
   The codon chart can be coloured by amino-acid chemistry, and each codon's
   panel shows its amino-acid card. With CATG64 code in the editor, the tab
   reads your compiled program as if it were a gene. The biology lives in

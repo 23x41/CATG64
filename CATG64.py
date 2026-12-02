@@ -1311,6 +1311,64 @@ class FS2:
         struct.pack_into(f"<{self.clusters}I", self.img, self.fat_start * 512, *self.fat)
         return bytes(self.img)
 
+VDI_SIGNATURE = 0xBEDA107F
+
+def read_disk_image(path):
+    """-> the bytes of a disk: a raw image (from `disk`) or a VirtualBox .vdi
+    (dynamic or fixed; blocks never written read as zeros)."""
+    with open(path, "rb") as f:
+        head = f.read(512)
+        if len(head) < 0x190 or struct.unpack_from("<I", head, 0x40)[0] != VDI_SIGNATURE:
+            f.seek(0); return f.read()
+        ver, = struct.unpack_from("<I", head, 0x44)
+        if ver >> 16 != 1: raise CATGError(f"{path}: VDI version {ver >> 16}.{ver & 0xFFFF} is not supported")
+        kind, = struct.unpack_from("<I", head, 0x4C)
+        if kind not in (1, 2): raise CATGError(f"{path}: a differencing (snapshot) VDI; delete the VM's snapshots first")
+        map_off, data_off = struct.unpack_from("<II", head, 0x154)
+        size, = struct.unpack_from("<Q", head, 0x170)
+        bsize, extra, nblocks = struct.unpack_from("<III", head, 0x178)
+        f.seek(map_off); bmap = struct.unpack(f"<{nblocks}I", f.read(4 * nblocks))
+        out = bytearray(size)
+        for i, b in enumerate(bmap):
+            if b >= 0xFFFFFFFE: continue                 # not allocated / zero block
+            f.seek(data_off + b * (bsize + extra) + extra)
+            chunk = f.read(min(bsize, size - i * bsize))
+            out[i * bsize:i * bsize + len(chunk)] = chunk
+        return bytes(out)
+
+def cmd_pull(args):
+    """copy files out of a CATG64FS disk (the VM's .vdi, or a raw image) to a folder"""
+    src = args.source
+    if not os.path.exists(src): raise CATGError(f"no such disk image {src}")
+    if not src.lower().endswith((".vdi", ".vmdk", ".vhd")) and os.path.exists(src + ".vdi"):
+        src += ".vdi"; print(f"reading the VM's disk {src}")
+    if src.lower().endswith((".vmdk", ".vhd")): raise CATGError(f"{src}: pull reads raw images and .vdi files")
+    fs = FS2(read_disk_image(src))
+    out = args.output or "pulled"
+    want = ["/" + w.strip("/") for w in args.more]
+    def chosen(path):                                   # path is like "dna/small/x.fa"
+        return not want or any(("/" + path).rstrip("/") == w or ("/" + path).startswith(w + "/") or w == "/" for w in want)
+    wrote = skipped = links = 0
+    for path, t, kind, size in fs.tree():
+        if t == FS_DIR or not chosen(path): continue
+        if t == FS_LINK: links += 1; continue
+        data = fs.read(path)
+        if not want and path.startswith("dna/"):       # the genes every disk comes with: only if changed
+            ref = os.path.join(DNA_DIR, *path.split("/")[1:])
+            if os.path.isfile(ref) and open(ref, "rb").read() == data: skipped += 1; continue
+        dst = os.path.join(out, *path.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        open(dst, "wb").write(data)
+        e = fs.lookup(path)
+        if e and e[7]: os.utime(dst, (e[7], e[7]))
+        print(f"  {path:<40}{'program' if kind else 'file':<9}{len(data):>9} bytes")
+        wrote += 1
+    print(f"pulled {wrote} file{'' if wrote == 1 else 's'} into {out}/"
+          + (f"; {skipped} unchanged files in /dna (the genes every disk comes with) left out" if skipped else "")
+          + (f"; {links} symbolic link{'' if links == 1 else 's'} skipped" if links else ""))
+    if want and not wrote: raise CATGError(f"nothing on the disk matches {' '.join(args.more)}")
+    return 0
+
 def disk_file(path):
     """-> (name, kind, payload) for one file going on the disk: .aa becomes a program"""
     base = os.path.basename(path)
@@ -1995,7 +2053,7 @@ def vbox(args):
        "--type", "fdd", "--medium", "emptydrive")
     vb("storageattach", name, "--storagectl", "Floppy", "--port", "0", "--device", "0",
        "--type", "fdd", "--medium", img)
-    if args.disk: vbox_disk(vb, name, args.disk)
+    if args.disk: vbox_disk(vb, name, args.disk, fresh=args.fresh)
     if args.no_start:
         print(f"VM {name!r} ready with {img}"); return 0
     vb("startvm", name, "--type", "headless" if args.headless else "gui")
@@ -2003,10 +2061,11 @@ def vbox(args):
     if args.serial: print(f"serial port (COM1) -> {os.path.abspath(args.serial)}")
     return 0
 
-def vbox_disk(vb, name, path):
+def vbox_disk(vb, name, path, fresh=False):
     """attach a disk image as IDE primary master.  A raw image (from `disk`)
-    is converted to NAME.vdi next to it (rebuilt every time, so the VM sees
-    the current files; what the OS wrote to the old .vdi is dropped)."""
+    is converted to NAME.vdi next to it, once: after that the VM keeps using
+    that .vdi, so what the OS saves survives restarts (`pull` copies files out
+    of it).  fresh=True rebuilds the .vdi from the image, dropping those files."""
     src = os.path.abspath(path)
     if not os.path.exists(src): raise CATGError(f"no such disk image {src}")
     info = vb("showvminfo", name, "--machinereadable").stdout
@@ -2017,12 +2076,20 @@ def vbox_disk(vb, name, path):
     else:
         if os.path.getsize(src) % 512: raise CATGError(f"{src}: size is not a multiple of 512")
         hdd = src + ".vdi"
-        if os.path.exists(hdd):
-            r = vb("closemedium", "disk", hdd, check=False)
-            if r.returncode and "attached" in r.stderr.lower():
-                raise CATGError(f"{hdd} is attached to another VM:\n{r.stderr.strip()}")
-            os.remove(hdd)
-        vb("convertfromraw", src, hdd, "--format", "VDI")
+        if os.path.exists(hdd) and not fresh:
+            print(f"keeping the VM's disk {hdd}: files the OS saved on it are still there")
+            if os.path.getmtime(src) > os.path.getmtime(hdd):
+                print(f"  note: {os.path.basename(src)} is newer than the VM's disk, but the VM keeps its own disk.\n"
+                      f"  To start over from {os.path.basename(src)}, add --fresh (that drops what the OS saved;\n"
+                      f"  copy those files out first:  python3 {os.path.relpath(__file__)} pull {path} -o saved)")
+        else:
+            if os.path.exists(hdd):
+                r = vb("closemedium", "disk", hdd, check=False)
+                if r.returncode and "attached" in r.stderr.lower():
+                    raise CATGError(f"{hdd} is attached to another VM:\n{r.stderr.strip()}")
+                os.remove(hdd)
+                print(f"--fresh: rebuilding the VM's disk from {os.path.basename(src)} (what the OS saved on it is gone)")
+            vb("convertfromraw", src, hdd, "--format", "VDI")
     vb("storageattach", name, "--storagectl", "IDE", "--port", "0", "--device", "0", "--type", "hdd", "--medium", hdd)
     print(f"disk {hdd} attached as IDE primary master")
 
@@ -2051,7 +2118,7 @@ def cmd_port(args):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="CATG64.py", description="CATG64: codon opcodes -> x86-64 -> VirtualBox")
     p.add_argument("command", nargs="?", default="help",
-                   choices=["build", "vbox", "run", "disk", "port", "compile", "disasm", "translate", "opcodes", "selftest",
+                   choices=["build", "vbox", "run", "disk", "pull", "port", "compile", "disasm", "translate", "opcodes", "selftest",
                             "help", "version"])
     p.add_argument("source", nargs="?")
     p.add_argument("more", nargs="*", help=argparse.SUPPRESS)
@@ -2075,6 +2142,8 @@ def main(argv=None):
     p.add_argument("--serial", help="vbox: write COM1 output to this file")
     p.add_argument("--headless", action="store_true")
     p.add_argument("--no-start", action="store_true")
+    p.add_argument("--fresh", action="store_true",
+                   help="vbox: rebuild the VM's disk from the --disk image (drops what the OS saved on it)")
     p.add_argument("--no-banner", action="store_true")
     args = p.parse_intermixed_args(argv)
     try:
@@ -2085,12 +2154,14 @@ def main(argv=None):
                   "  python3 CATG64.py vbox os.img\n  python3 CATG64.py run examples/hello.aa\n"
                   "  python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img\n"
                   "  python3 CATG64.py vbox os.img --disk apps.img\n"
+                  "  python3 CATG64.py pull apps.img -o saved      # copy what the OS saved out of the VM's disk\n"
                   "  python3 CATG64.py compile examples/hello.aa -o hello.fa\n  python3 CATG64.py run hello.fa")
             return 0 if args.command == "help" else 2
         if args.command == "version": print(f"CATG64 {VERSION} - 64 opcodes - 64 codons - x86-64"); return 0
         if args.command == "opcodes": cmd_opcodes(); return 0
         if args.command == "selftest": return cmd_selftest()
         if args.command == "port": return cmd_port(args)
+        if args.command == "pull": return cmd_pull(args)
         if args.more and args.command != "disk":
             raise CATGError(f"{args.command} takes one file (extra: {' '.join(args.more)})")
         if args.command == "vbox": return vbox(args)

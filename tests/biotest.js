@@ -66,5 +66,42 @@ const mfwd = Bio.revcomp("CCC" + "ATG" + "GAG".repeat(60) + "TAA" + "GG");
 const mi = mfwd.length - 1 - (mm.s + 3 * 1 + 1);           // minus strand, codon 2, middle letter: A -> T means T -> A here
 const mseq = mfwd.slice(0, mi) + "A" + mfwd.slice(mi + 1);
 ok(Bio.orfProtein(mseq, Bio.orfs(mseq, 50)[0]).protein.startsWith("MVE"), "a minus-strand change maps back to the forward text");
+// comparing two sequences (the Compare tab)
+const B62 = "ARNDCQEGHILKMFPSTWYV";
+ok([...B62].every(x => [...B62].every(y => Bio.blosum62(x, y) === Bio.blosum62(y, x))) && Bio.blosum62("W", "W") === 11 && Bio.blosum62("C", "C") === 9 && Bio.blosum62("I", "V") === 3 && Bio.blosum62("E", "V") === -2,
+   "BLOSUM62 is symmetric, W/W 11, C/C 9, I/V 3, E/V -2");
+const same = Bio.align("MKTAYIAKQR", "MKTAYIAKQR");
+ok(same.a === same.b && same.score === [..."MKTAYIAKQR"].reduce((s, a) => s + Bio.blosum62(a, a), 0), "a protein lined up with itself: no gaps, the full score");
+const gap = Bio.align("MKTAYIAKQRQISFVKSHFSRQ", "MKTAYIAKQRISFVKSHFSRQ");
+ok(gap.a === "MKTAYIAKQRQISFVKSHFSRQ" && gap.b.replace(/-/g, "") === "MKTAYIAKQRISFVKSHFSRQ" && (gap.b.match(/-/g) || []).length === 1 && Bio.alignStats(gap).gapOpen === 1, "one deleted amino acid: one gap");
+const inner = Bio.align("ACGTTGCA", "TTTTTACGTTGCATTTTT", { dna: true }), ist = Bio.alignStats(inner, true);
+ok(inner.a === "-----ACGTTGCA-----" && ist.identity === 1 && ist.overhang === 10, "a short sequence inside a long one: free gaps at the ends");
+const tt = Bio.alignStats({ a: "AACT", b: "GATT" }, true);
+ok(tt.transitions === 2 && tt.transversions === 0 && Bio.alignStats({ a: "AC", b: "CA" }, true).transversions === 2, "transitions (A-G, C-T) and transversions");
+const cprot = (f, min = 30, code = 1) => { const s = load(f).seq, o = Bio.orfs(s, min, code)[0], p = Bio.orfProtein(s, o, code); return { prot: p.protein.replace(/\*$/, ""), codons: p.codons.slice(0, -1) }; };
+const hi = cprot("small/human-insulin.fa"), mi2 = cprot("small/mouse-insulin-2.fa");
+const ial = Bio.align(hi.prot, mi2.prot), ist2 = Bio.alignStats(ial), icc = Bio.codonCompare(ial, hi.codons, mi2.codons);
+ok(ist2.gaps === 0 && ist2.same === 90 && ist2.overlap === 110, `human vs mouse insulin: 90 of 110 amino acids identical, no gaps (${ist2.same}/${ist2.overlap})`);
+ok(icc.same + icc.syn + icc.non === 110 && icc.syn === 29 && icc.non === 20, `…codon by codon: ${icc.same} same, ${icc.syn} silent, ${icc.non} amino acid changed`);
+const aChain = ial.a.indexOf("GIVEQCCTSICSLYQLENYCN");
+ok(aChain > 0 && ial.b.slice(aChain, aChain + 21) === "GIVDQCCTSICSLYQLENYCN", "…the A chain differs at one place (E→D)");
+const zi = cprot("small/zebrafish-insulin.fa"), zal = Bio.align(hi.prot, zi.prot);
+const cys = s => [...s].map((c, k) => c === "C" ? k : -1).filter(k => k >= 0);
+ok(JSON.stringify(cys(zal.a)) === JSON.stringify(cys(zal.b)) && cys(zal.a).length === 6, "human vs zebrafish insulin: the 6 cysteines line up");
+const oxy = load("small/human-oxytocin.fa").seq, avp = load("small/human-vasopressin.fa").seq;
+const top = s => Bio.orfs(s, 30).slice(0, 10).map(o => Bio.orfProtein(s, o).protein.replace(/\*$/, ""));
+const [oi, vi] = Bio.matchOrfs(top(oxy), top(avp)), op = top(oxy)[oi], vp = top(avp)[vi];
+ok(oi > 0 && op.includes("CYIQNCPLG") && vp.includes("CYFQNCPRG"), "oxytocin vs vasopressin: matchOrfs skips oxytocin's longest ORF (another frame) for the real precursor");
+const mb = load("small/human-myoglobin.fa").seq, hbs = load("small/human-beta-globin.fa").seq;
+const [mbi, hbi] = Bio.matchOrfs(top(mb), top(hbs));
+ok(top(mb)[mbi].startsWith("MGLSDGEWQLV") && top(hbs)[hbi].startsWith("MVHLTPEEKS"), "myoglobin vs β-globin (a quarter identical): matchOrfs finds the two globins");
+const cv2 = top(load("large/sars-cov-2.fa").seq.slice(0, 30000)), cv1 = top(load("large/sars-cov.fa").seq.slice(0, 30000));
+const [c2i, c1i] = Bio.matchOrfs(cv2, cv1);
+ok(cv2[c2i].length > 4000 && cv1[c1i].length > 4000, "SARS-CoV-2 vs SARS: too big to align every pair, 3-letter runs pick ORF1a in both");
+const hm = load("large/human-mitochondrion.fa").seq, nm = load("large/neanderthal-mitochondrion.fa").seq;
+const t0 = Date.now(), mal = Bio.align(hm, nm, { dna: true }), mst = mal && Bio.alignStats(mal, true);
+ok(mal && mal.band > 0 && mst.diff === 206 && mst.transitions === 195 && mal.a.replace(/-/g, "") === hm && mal.b.replace(/-/g, "") === nm,
+   `human vs Neanderthal mtDNA, banded: 206 substitutions, 195 transitions (${mst?.diff}, ${mst?.transitions}; ${Date.now() - t0} ms)`);
+ok(Bio.align("A".repeat(20000), "C".repeat(5000), { dna: true }) === null, "too long and too different: align gives up instead of eating memory");
 console.log(bad ? `${bad} FAILED` : "all passed");
 process.exit(bad ? 1 : 0);

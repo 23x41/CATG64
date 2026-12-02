@@ -188,6 +188,33 @@ details.ref summary{cursor:pointer;font-weight:700;min-height:32px}
 .load{padding:24px 12px;color:var(--mute)}
 .load progress{width:100%;accent-color:var(--A)}
 footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
+/* Compare tab */
+.pairs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.pairs button{min-height:32px;font-size:13px;padding:0 10px}
+.pairs button.on{border-color:var(--C);box-shadow:0 0 0 1px var(--C)}
+.cmpsel{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:6px 0}
+.cmpsel select{max-width:100%}
+#cmpPaste{width:100%;height:90px;font:13px "JetBrains Mono";padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--code);color:var(--ink)}
+.aln{font:13px/1.5 "JetBrains Mono";white-space:pre;overflow-x:auto;margin:6px 0;padding:6px 0}
+.aln .ln{color:var(--mute)}.aln .m{color:var(--mute)}
+.aln .x{background:color-mix(in srgb,var(--k2) 38%,transparent);border-radius:2px}
+.aln .s{background:color-mix(in srgb,var(--k1) 30%,transparent);border-radius:2px}
+.aln .gp{color:var(--mute)}
+.dmap .ns{fill:var(--k2)}.dmap .sy{fill:var(--k1)}.dmap .gp{fill:var(--mute)}.dmap .ov{fill:var(--line)}
+.sw.ns{background:var(--k2)}.sw.sy{background:var(--k1)}.sw.gp{background:var(--mute)}
+table.difs td{white-space:normal}
+/* the guided tour */
+#tourBtn{margin-left:auto}
+#tourRing{position:fixed;z-index:50;border-radius:10px;pointer-events:none;box-shadow:0 0 0 3px var(--C),0 0 0 9999px rgba(0,0,0,.38)}
+#tourRing[hidden],#tourCard[hidden]{display:none}
+#tourCard{position:fixed;z-index:51;width:min(400px,calc(100vw - 24px));background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:14px 16px 12px;box-shadow:0 10px 40px rgba(0,0,0,.3);font-size:15px}
+#tourCard h3{font:700 18px Archivo;margin:0 0 6px;padding-right:34px}
+#tourCard p{margin:6px 0}
+#tourCard .tc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+#tourCard .tc .sp{flex:1}
+#tourCard .x{position:absolute;top:8px;right:8px;min-height:32px;padding:0 10px}
+#tourCard .wait{color:var(--mute);font-size:13px}
+@media(prefers-reduced-motion:no-preference){#tourRing,#tourCard{transition:top .2s,left .2s,width .2s,height .2s}}
 @media(prefers-reduced-motion:no-preference){.cell.now{transition:box-shadow .12s}}
 </style>
 </head>
@@ -195,6 +222,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
 <header>
   <h1><b class="c">C</b><b class="a">A</b><b class="t">T</b><b class="g">G</b>64 playground</h1>
   <p>Stack code in, DNA and real x86-64 machine code out. This page runs the actual <code>CATG64.py</code> compiler and emulator in your browser: write a program, run it, then step through it codon by codon.</p>
+  <button id="tourBtn" title="A two-minute guided tour: a program, its DNA, a real gene, a mutation and a comparison">Take the tour</button>
 </header>
 
 <div class="main">
@@ -229,6 +257,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
       <div class="tabs" role="tablist" id="tabs">
         <button role="tab" aria-selected="true" data-p="pOut">Output</button>
         <button role="tab" aria-selected="false" data-p="pBio">Biology</button>
+        <button role="tab" aria-selected="false" data-p="pCmp">Compare</button>
         <button role="tab" aria-selected="false" data-p="pTrace">Step through</button>
         <button role="tab" aria-selected="false" data-p="pMem">Memory</button>
         <button role="tab" aria-selected="false" data-p="pList">Machine code</button>
@@ -238,6 +267,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
     <div class="pane" id="pOut"><div class="load" id="load"><p id="loadMsg">Starting Python in your browser…</p><progress id="loadBar" max="1"></progress></div><pre id="out" hidden></pre><div id="report"></div></div>
     <div class="pane" id="pTrace" hidden><p class="load">Run a program to step through it.</p></div>
     <div class="pane" id="pBio" hidden><p class="load">Load a gene to see its biology.</p></div>
+    <div class="pane" id="pCmp" hidden><p class="load">Load a gene to compare it with another.</p></div>
     <div class="pane" id="pMem" hidden><p class="load">Run a program to see its memory.</p></div>
     <div class="pane" id="pList" hidden><p class="load">Compiling…</p></div>
     <div class="pane" id="pDna" hidden><p class="load">Compiling…</p></div>
@@ -276,6 +306,9 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
     </div>
   </details>
 </section>
+
+<div id="tourRing" hidden></div>
+<div id="tourCard" role="dialog" aria-modal="false" aria-labelledby="tourT" hidden></div>
 
 <footer>Source, the bootable OS and the full manual: <a href="https://github.com/23x41/CATG64">github.com/23x41/CATG64</a>. Programs run in the CATG64 emulator, not on your CPU; the machine code shown is exactly what the OS image would contain.</footer>
 
@@ -386,18 +419,22 @@ async function boot() {
 function onReady(tbl) {
   table = tbl; tableBy = Object.fromEntries(tbl.map(t => [t.codon, t]));
   $("load").hidden = true; $("out").hidden = false;
-  $("out").textContent = "Ready. Press Run (or Ctrl+Enter).";
+  let first = false; try { first = !localStorage.getItem("catg64tour") && !localStorage.getItem("catg64pg"); } catch (e) {}
+  $("out").textContent = "Ready. Press Run (or Ctrl+Enter)." + (first ? "\n\nNew here? Press \"Take the tour\" at the top: two minutes, a program, its DNA, a real gene and a mutation." : "");
   $("run").disabled = false; running = false; $("stop").hidden = true;
   drawCodons(); showCodon(selCodon);
   if (pendingLink) finishLink(); else recompile();
+  for (const w of readyWaiters.splice(0)) w();
 }
+let readyWaiters = [];
+const whenReady = () => ready ? Promise.resolve() : new Promise(r => readyWaiters.push(r));
 
 async function loadExample(i, run = true) {
   const e = examples[i]; if (!e) return;
   if (e.src === undefined) {                       // a big example: fetched only when picked
     const msg = `Downloading ${e.title} (${fmt(Math.round(e.bytes / 1024))} KB)…`;
     $("ex").disabled = true; $("out").hidden = false; $("out").textContent = msg; $("status").textContent = msg;
-    if ($("pBio").hidden) selectTab("pOut");
+    if ($("pBio").hidden && $("pCmp").hidden) selectTab("pOut");
     try { e.src = await (await fetch(e.url, { cache: "no-cache" })).text(); }
     catch (err) { $("out").textContent = "Could not download it: " + err; $("ex").disabled = false; return; }
     $("ex").disabled = false;
@@ -420,7 +457,7 @@ function mode() {
   const k = $("kind").value, dna = k === "dna" || (k === "auto" && isDna($("src").value));
   return dna ? ($("raw").checked ? "dna-raw" : "dna") : "aa";
 }
-function save() { if (linkLoading || $("src").value.length > 200000) return; try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
+function save() { if (linkLoading || tour || $("src").value.length > 200000) return; try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
 
 function gutter(cur = 0, bad = 0) {
   const n = $("src").value.split("\n").length;
@@ -449,7 +486,7 @@ async function recompile() {
   compiled = r.v; labelAt = {};
   let pending = [];
   for (const row of compiled.rows) { if (row.label) pending.push(row.label); else if (row.a !== undefined) { for (const l of pending) labelAt[row.a] ??= l; pending = []; } }
-  gutter(); heat(); drawListing(); drawDna(); if (!$("pTrace").hidden) drawTrace(); if (!$("pBio").hidden) drawBio();
+  gutter(); heat(); drawListing(); drawDna(); if (!$("pTrace").hidden) drawTrace(); if (!$("pBio").hidden) drawBio(); if (!$("pCmp").hidden) drawCompare();
   const d = compiled.dna;
   if (!running && d) { $("status").innerHTML = `Read <b>${fmt(d.bases)}</b> bases from ${esc(d.format)}${d.records > 1 ? `, ${fmt(d.records)} records joined` : ""}${d.rna ? " (RNA: U read as T)" : ""}${d.skipped ? `, ${fmt(d.skipped)} ambiguous letters (N, R, Y …) skipped` : ""} · <b>${fmt(compiled.bytes)}</b> bytes of x86-64`; return; }
   if (!running) $("status").innerHTML = `<b>${fmt(compiled.bytes)}</b> bytes of x86-64 · <b>${fmt(compiled.user_ops)}</b> opcodes yours, ${fmt(compiled.ops - compiled.user_ops)} from the library · <b>${fmt(compiled.genome_len)}</b> bases of DNA`;
@@ -485,8 +522,9 @@ function stopIt() {
 
 function selectTab(id) {
   for (const b of $("tabs").children) b.setAttribute("aria-selected", String(b.dataset.p === id));
-  for (const p of ["pOut", "pBio", "pTrace", "pMem", "pList", "pDna"]) $(p).hidden = p !== id;
+  for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pMem", "pList", "pDna"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
+  if (id === "pCmp") drawCompare();
   if (id === "pBio") drawBio();
   else { if (playTimer) { clearInterval(playTimer); playTimer = 0; } document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now")); gutter(); }
 }
@@ -924,13 +962,7 @@ function learnHtml() {
 
 $("pBio").addEventListener("click", async e => {
   const t = e.target.closest("[data-orf],.aa-c,button,a.cdl"); if (!t) return;
-  if (t.dataset.try !== undefined) {           // mutate and run
-    const o = bio.orfs[bio.sel], pr = Bio.orfProtein(bio.seq, o, bio.code);
-    const m = Bio.mutations(pr.codons[bio.mut], bio.code, bio.mut === 0)[+t.dataset.try];
-    const sp = o.s + 3 * bio.mut + (m.pos - 1), n = bio.seq.length;
-    tryMutation([o.strand === "+" ? { i: sp, b: m.to } : { i: n - 1 - sp, b: COMPL[m.to] }]);
-    return;
-  }
+  if (t.dataset.try !== undefined) { tryListed(+t.dataset.try); return; }   // mutate and run
   if (t.id === "cmpUndo") {
     const c = bio.cmp; if (!c || running) return;
     bioCarry = { minAa: c.min, code: c.code, strand: c.orf?.strand, start: c.orf?.start, mut: c.ci, ex: bio.ex };
@@ -986,6 +1018,12 @@ function readOrf(seq, o, code) {           // translate from o's start on its st
 }
 const userRows = rows => rows.filter(r => !r.lib && !r.label && r.op);   // the program's own opcodes, as compiled
 
+function tryListed(k) {                    // row k of the mutation table of the picked amino acid
+  const o = bio.orfs[bio.sel], pr = Bio.orfProtein(bio.seq, o, bio.code);
+  const m = Bio.mutations(pr.codons[bio.mut], bio.code, bio.mut === 0)[k];
+  const sp = o.s + 3 * bio.mut + (m.pos - 1), n = bio.seq.length;
+  return tryMutation([o.strand === "+" ? { i: sp, b: m.to } : { i: n - 1 - sp, b: COMPL[m.to] }]);
+}
 async function tryMutation(edits, opt = {}) {
   if (!ready || running || !edits.length) return;
   const beforeText = $("src").value, before = Bio.parse(beforeText, true);
@@ -1070,8 +1108,322 @@ function cmpHtml(c) {
     <div class="ctl"><button id="cmpUndo">Undo</button><button id="cmpShare">Share this mutation</button></div></div>`;
 }
 
+// ---- the Compare tab: the sequence in the editor (A) lined up against another (B) ----
+const PAIRS = [
+  { a: "small/human-insulin", b: "small/mouse-insulin-2", t: "Human and mouse insulin",
+    note: "Mice have two insulin genes; insulin II is the one that matches ours. The B chain (amino acids 25–54 here) and the A chain (90–110) make the hormone, and they have barely changed. Most differences are in the signal peptide at the start and in the C-peptide between the chains: both are cut off when insulin matures, so changes there do little harm." },
+  { a: "small/human-insulin", b: "small/zebrafish-insulin", t: "Human and zebrafish insulin",
+    note: "Fish and our own ancestors went separate ways more than 400 million years ago. Fewer than half the amino acids still match, and the C-peptide even differs in length (the gap). But the six cysteines that hold insulin's two chains together still line up exactly." },
+  { a: "small/human-lysozyme", b: "small/chicken-lysozyme", t: "Human and chicken lysozyme",
+    note: "Lysozyme cuts open the cell walls of bacteria: in egg white, and in our tears and saliva. Chicken lysozyme was the first enzyme whose 3D structure was solved, in 1965. Many of the differences are between similar amino acids (the + marks)." },
+  { a: "small/human-alpha-globin", b: "small/human-beta-globin", t: "Hemoglobin alpha and beta",
+    note: "Two genes from the same person: the two kinds of chain in adult hemoglobin, made on chromosomes 16 and 11. They come from one ancestral globin gene that was duplicated hundreds of millions of years ago. Only about 4 in 10 amino acids still match, yet both chains fold the same way and hold a heme." },
+  { a: "small/human-myoglobin", b: "small/human-beta-globin", t: "Myoglobin and hemoglobin beta",
+    note: "Myoglobin stores oxygen in muscle; its structure, in 1958, was the first of any protein. It split from the hemoglobin genes even earlier: only about a quarter of the amino acids match. Its 3D shape, the globin fold, is almost the same: a protein's shape lasts much longer than its sequence." },
+  { a: "small/human-oxytocin", b: "small/human-vasopressin", t: "Oxytocin and vasopressin",
+    note: "Two neighbouring genes on chromosome 20, from a duplication. Each precursor starts with a signal peptide, then a 9-amino-acid hormone, CYIQNCPLG (oxytocin) or CYFQNCPRG (vasopressin): 2 differences. A carrier protein, neurophysin, follows. The longest ORF in the oxytocin mRNA is in another frame, so the tab picks the ORFs that match best." },
+  { a: "large/human-mitochondrion", b: "large/neanderthal-mitochondrion", how: "dna", t: "Human and Neanderthal mtDNA",
+    note: "The whole mitochondrial genome, base by base. The Neanderthal one was read in 2008 from a bone found in Vindija Cave, Croatia. About 1 base in 80 differs, and almost all differences are transitions (A↔G or C↔T), the kind of change DNA makes most often." },
+  { a: "large/sars-cov-2", b: "large/sars-cov", t: "SARS-CoV-2 and SARS (2003)",
+    note: "Two coronaviruses with the same genes in the same order. This lines up ORF1a, the first and longest gene, about 4,400 amino acids. Most changed codons are silent (blue): changes that alter the protein are more often harmful, so natural selection weeds them out." },
+];
+let cmpv = { bId: "", how: "prot", key: "", res: null, all: false, paste: "", pair: null };
+const exById = id => examples.find(e => e.id === id);
+async function exText(e) {                // an example's text, downloading it the first time
+  if (e.src === undefined) e.src = await (await fetch(e.url, { cache: "no-cache" })).text();
+  return e.src;
+}
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(36); }
+const minFor = seq => seq.length < 2000 ? 30 : 100;
+function topProts(seq, code) {            // the longest ORFs and their proteins
+  return Bio.orfs(seq, minFor(seq), code).slice(0, 10).map(o => { const p = Bio.orfProtein(seq, o, code); return { o, codons: p.codons.slice(0, p.protein.endsWith("*") ? -1 : undefined), prot: p.protein.replace(/\*$/, "") }; });
+}
+
+async function drawCompare() {
+  const P = $("pCmp"), A = bioSource();
+  const exOpts = examples.map((e, i) => e.mode === "dna" && e.id !== "paste" ? `<option value="${esc(e.id)}" ${e.id === cmpv.bId ? "selected" : ""}>${esc(e.title)}</option>` : "").join("");
+  let h = `<h3 style="margin-top:0">Compare two sequences</h3>
+    <p class="note">Line up the sequence in the editor (<b>A</b>) against another (<b>B</b>), to see what evolution kept and what it changed. Pick a pair to start:</p>
+    <div class="pairs">${PAIRS.map((p, i) => `<button data-pair="${i}" class="${cmpv.pair === i ? "on" : ""}">${esc(p.t)}</button>`).join("")}</div>
+    <div class="cmpsel"><label>B <select id="cmpB"><option value="">choose a sequence…</option>${exOpts}<option value="paste" ${cmpv.bId === "paste" ? "selected" : ""}>Paste a sequence</option></select></label>
+      <label>compare <select id="cmpHow"><option value="prot">proteins (an ORF from each)</option><option value="dna" ${cmpv.how === "dna" ? "selected" : ""}>the whole DNA, base by base</option></select></label>
+      <button id="cmpSwap" title="Put B in the editor and A in B">Swap A and B</button></div>
+    ${cmpv.bId === "paste" ? `<textarea id="cmpPaste" spellcheck="false" placeholder="Paste B: FASTA, GenBank or bare A C G T">${esc(cmpv.paste)}</textarea>` : ""}`;
+  const pair = cmpv.pair !== null ? PAIRS[cmpv.pair] : null;
+  if (pair && !(curExample()?.id === pair.a && cmpv.bId === pair.b)) cmpv.pair = null;
+  else if (pair) h += `<div class="gnote"><h3>${esc(pair.t)}</h3><p>${esc(pair.note)}</p></div>`;
+  if (!A || !A.seq.length) { P.innerHTML = h + `<p class="load">Put a gene in the editor first: pick a pair above, or load one from the examples.</p>`; return; }
+  let B = null, bTitle = "", bCode = 1;
+  if (cmpv.bId === "paste") { if (cmpv.paste.trim()) { B = Bio.parse(cmpv.paste); bTitle = B.records[0].name || "the pasted sequence"; } }
+  else if (cmpv.bId) {
+    const e = exById(cmpv.bId);
+    if (e) {
+      if (e.src === undefined) { P.innerHTML = h + `<p class="load">Downloading ${esc(e.title)}…</p>`; try { await exText(e); } catch (err) { P.innerHTML = h + `<p class="err">Could not download it: ${esc(err)}</p>`; return; } return drawCompare(); }
+      B = Bio.parse(e.src); bTitle = e.title.replace(/, [\d,]+ bases$/, ""); bCode = e.code || 1;
+    }
+  }
+  if (!B || !B.seq.length) { P.innerHTML = h + `<p class="load">Now choose B.</p>`; return; }
+  const ex = curExample(), aTitle = ex ? ex.title.replace(/, [\d,]+ bases$/, "") : A.kind === "program" ? "your program's DNA" : (A.records[0]?.name || "the editor's sequence");
+  const aCode = bio.seq === A.seq ? bio.code : (ex?.code || 1);
+  const key = [hashStr(A.seq), hashStr(B.seq), cmpv.how, aCode, bCode, cmpv.ia, cmpv.ib].join(":");
+  if (key !== cmpv.key) {                              // one alignment per pair, however often this is called
+    cmpv.key = key; cmpv.all = false; cmpv.res = null;
+    P.innerHTML = h + `<p class="load">Lining them up…</p>`;
+    cmpv.job = new Promise(res => setTimeout(() => res(compareNow(A.seq, B.seq, aCode, bCode)), 20));   // let the message show
+  }
+  const r = await cmpv.job;
+  if (cmpv.key !== key) return;                         // the sequences changed meanwhile
+  cmpv.res = r;
+  r.aTitle = aTitle; r.bTitle = bTitle;
+  const top = P.scrollTop;
+  P.innerHTML = h + (r.err ? `<p class="err">${esc(r.err)}</p>` : r.how === "dna" ? dnaCmpHtml(r) : protCmpHtml(r));
+  P.scrollTop = top;
+}
+function compareNow(a, b, aCode, bCode) {
+  if (cmpv.how === "dna") {
+    const al = Bio.align(a, b, { dna: true });
+    if (!al) return { how: "dna", err: `Too long to line up base by base here (${fmt(a.length)} × ${fmt(b.length)} bases, and their lengths differ too much for a fast banded alignment). Compare proteins instead.` };
+    return { how: "dna", al, st: Bio.alignStats(al, true), la: a.length, lb: b.length };
+  }
+  const pa = topProts(a, aCode), pb = topProts(b, bCode);
+  if (!pa.length || !pb.length) return { how: "prot", err: `No open reading frame in ${!pa.length ? "A" : "B"}${!pa.length && !pb.length ? " or B" : ""}, so there is no protein to compare. Try comparing the whole DNA.` };
+  const find = (list, w) => w ? list.findIndex(x => x.o.strand === w.strand && x.o.start === w.start) : -1;
+  if (cmpv.wantA || cmpv.wantB) { const i = find(pa, cmpv.wantA), j = find(pb, cmpv.wantB); if (i >= 0) cmpv.ia = i; if (j >= 0) cmpv.ib = j; cmpv.wantA = cmpv.wantB = null; }
+  let ia = cmpv.ia, ib = cmpv.ib, auto = false;
+  if (ia === undefined || ia >= pa.length || ib === undefined || ib >= pb.length) { [ia, ib] = Bio.matchOrfs(pa.map(x => x.prot), pb.map(x => x.prot)); auto = true; }
+  const A = pa[ia], B = pb[ib], al = Bio.align(A.prot, B.prot);
+  if (!al) return { how: "prot", err: `These proteins are too long to line up in the browser (${fmt(A.prot.length)} × ${fmt(B.prot.length)} amino acids).` };
+  return { how: "prot", al, st: Bio.alignStats(al), cc: Bio.codonCompare(al, A.codons, B.codons), pa, pb, ia, ib, auto, oa: A.o, ob: B.o, aCode, bCode };
+}
+const orfLabel = x => `ORF ${x.o.strand}${Math.abs(x.o.frame)}, bases ${fmt(x.o.start)}–${fmt(x.o.end)}, ${fmt(x.prot.length)} aa`;
+function diffMap(al, kindAt, legend) {    // a strip along the alignment with a tick at every difference
+  const W = Math.max(360, Math.round(($("pCmp").clientWidth || 640) - 30)), H = 34, L = 0, cols = al.a.length;
+  const x = k => L + (W - L) * k / cols, bw = Math.max(1, (W - L) / cols);
+  let s = `<rect x="0" y="12" width="${W}" height="10" class="ov" rx="2"/>`, n = 0;
+  for (let k = 0; k < cols && n < 20000; k++) { const c = kindAt(k); if (c) { s += `<rect x="${x(k).toFixed(1)}" y="${c === "gp" ? 14 : 4}" width="${bw.toFixed(2)}" height="${c === "gp" ? 6 : 26}" class="${c}"/>`; n++; } }
+  return `<div class="segleg">${legend}</div><svg class="chartsvg dmap" viewBox="0 0 ${W} ${H}" role="img" aria-label="Where along the alignment the two sequences differ">${s}</svg>`;
+}
+function alnBlocks(al, mid, cls, startA, startB, unit) {
+  const cols = al.a.length, lim = cmpv.all ? cols : Math.min(cols, 3000), w = 60, pad = String(Math.max(startA + cols, startB + cols)).length;
+  let ia = startA, ib = startB, out = "";
+  for (let k = 0; k < lim; k += w) {
+    const e = Math.min(lim, k + w);
+    let ra = "", rb = "", rm = "";
+    const a0 = ia, b0 = ib;
+    for (let t = k; t < e; t++) {
+      const p = al.a[t], q = al.b[t], c = cls(t);
+      ra += c ? `<span class="${c}">${esc(p)}</span>` : esc(p); rb += c ? `<span class="${c}">${esc(q)}</span>` : esc(q);
+      rm += mid(t); if (p !== "-") ia++; if (q !== "-") ib++;
+    }
+    out += `<span class="ln">A ${String(a0 + 1).padStart(pad)}</span> ${ra}\n<span class="ln">  ${" ".repeat(pad)}</span> <span class="m">${rm}</span>\n<span class="ln">B ${String(b0 + 1).padStart(pad)}</span> ${rb}\n\n`;
+  }
+  return `<pre class="aln">${out}</pre>${lim < cols ? `<button id="cmpAll">Show all ${fmt(cols)} columns</button>` : ""}<p class="note">Numbers count ${unit} in each sequence${unit === "amino acids" ? ", from the start of its ORF" : ""}. “-” is a gap: letters one sequence has and the other lacks (an insertion or a deletion).</p>`;
+}
+function protCmpHtml(r) {
+  const { st, cc, al } = r, pct0 = x => Math.round(100 * x) + "%";
+  const opts = (list, sel, id) => `<select id="${id}">${list.map((x, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(orfLabel(x))}</option>`).join("")}</select>`;
+  let h = `<div class="cmpsel"><label>A: ${esc(r.aTitle)} ${opts(r.pa, r.ia, "cmpOa")}</label><label>B: ${esc(r.bTitle)} ${opts(r.pb, r.ib, "cmpOb")}</label></div>
+    ${r.auto && (r.ia || r.ib) ? `<p class="note">Picked the pair of ORFs whose proteins look most alike${r.ia ? "; A's longest ORF is something else" : ""}${r.ib ? "; B's longest ORF is something else" : ""}.</p>` : ""}
+    <div class="tiles"><div><span>identical</span><b>${pct(st.identity)}</b>${fmt(st.same)} of ${fmt(st.overlap)} positions</div>
+      <div title="identical, or swapped for an amino acid that often replaces it (a positive BLOSUM62 score)"><span>similar</span><b>${pct(st.similarity)}</b>identical or alike</div>
+      <div><span>gaps</span><b>${fmt(st.gapOpen)}</b>${fmt(st.gaps)} position${st.gaps === 1 ? "" : "s"} in all</div>
+      <div><span>lengths</span><b class="sm">${fmt(r.pa[r.ia].prot.length)} and ${fmt(r.pb[r.ib].prot.length)}</b>amino acids${st.overhang ? `, ${fmt(st.overhang)} overhanging` : ""}</div></div>`;
+  const changed = cc.syn + cc.non;
+  h += `<h3>Codon by codon</h3><div class="tiles"><div><span>same codon</span><b>${fmt(cc.same)}</b></div>
+      <div><span>silent changes</span><b>${fmt(cc.syn)}</b>new codon, same amino acid</div>
+      <div><span>amino acid changed</span><b>${fmt(cc.non)}</b></div><div><span>bases that differ</span><b>${fmt(cc.baseDiffs)}</b>in the aligned codons</div></div>
+    <p class="note">${changed ? `${pct0(cc.syn / changed)} of the changed codons are silent. ` : ""}A random one-letter change is silent only about a quarter of the time. When silent changes are well over that share, natural selection has been weeding out the changes that alter the protein: a sign the protein matters. Pairs that split recently show it best; over very long times, silent sites change so often that they blur.</p>`;
+  h += `<h3>Where they differ</h3>` + diffMap(al, k => cc.cols[k].kind === "non" ? "ns" : cc.cols[k].kind === "syn" ? "sy" : cc.cols[k].kind === "gap" ? "gp" : "",
+    `<span><i class="sw ns"></i>different amino acid</span><span><i class="sw sy"></i>silent (codon changed)</span><span><i class="sw gp"></i>gap</span>`);
+  h += `<p class="note"><b class="mono">|</b> identical, <b class="mono">:</b> same amino acid from a different codon, <b class="mono">+</b> different but similar amino acids, blank: different.</p>`;
+  h += alnBlocks(al, k => { const p = al.a[k], q = al.b[k], c = cc.cols[k].kind; return c === "same" ? "|" : c === "syn" ? ":" : c === "gap" ? " " : Bio.blosum62(p, q) > 0 ? "+" : " "; },
+    k => { const c = cc.cols[k].kind; return c === "non" ? "x" : c === "syn" ? "s" : c === "gap" ? "gp" : ""; }, 0, 0, "amino acids");
+  return h;
+}
+function dnaCmpHtml(r) {
+  const { st, al } = r;
+  let h = `<div class="tiles"><div><span>identical</span><b>${pct(st.identity)}</b>${fmt(st.same)} of ${fmt(st.overlap)} bases</div>
+      <div><span>substitutions</span><b>${fmt(st.diff)}</b>one base for another</div>
+      <div title="A↔G or C↔T: a purine for a purine or a pyrimidine for a pyrimidine"><span>transitions</span><b>${fmt(st.transitions)}</b>A↔G, C↔T</div>
+      <div title="a purine for a pyrimidine or back"><span>transversions</span><b>${fmt(st.transversions)}</b>the other 8 swaps</div>
+      <div><span>gaps</span><b>${fmt(st.gapOpen)}</b>${fmt(st.gaps)} base${st.gaps === 1 ? "" : "s"} inserted or deleted</div>
+      <div><span>lengths</span><b class="sm">${fmt(r.la)} and ${fmt(r.lb)}</b>bases${st.overhang ? `, ${fmt(st.overhang)} overhanging` : ""}</div></div>
+    <p class="note">A: ${esc(r.aTitle)}. B: ${esc(r.bTitle)}.${al.band ? ` Lined up within ${fmt(al.band)} bases of the diagonal, which is enough for sequences this alike.` : ""} There are 4 transitions and 8 transversions, so if changes were random, transversions would be twice as common. In real DNA, transitions win: chemically they are the easier mistake, and in genes they are more often silent.</p>`;
+  h += `<h3>Where they differ</h3>` + diffMap(al, k => al.a[k] === "-" || al.b[k] === "-" ? "gp" : al.a[k] !== al.b[k] ? "ns" : "", `<span><i class="sw ns"></i>substitution</span><span><i class="sw gp"></i>gap</span>`);
+  const rows = []; let ia = 0, ib = 0;
+  for (let k = 0; k < al.a.length; k++) {
+    const p = al.a[k], q = al.b[k];
+    if (p !== q && rows.length < 400) rows.push([ia + 1, ib + 1, p, q]);
+    if (p !== "-") ia++; if (q !== "-") ib++;
+  }
+  const kind = (p, q) => p === "-" ? "insertion in B" : q === "-" ? "deletion in B" : "AG".includes(p) === "AG".includes(q) ? "transition" : "transversion";
+  if (rows.length) h += `<details class="learn"><summary>Every difference (${fmt(st.diff + st.gaps)}${st.diff + st.gaps > 400 ? ", first 400 listed" : ""})</summary>
+    <table class="difs"><thead><tr><th class="n">base in A</th><th class="n">in B</th><th>A</th><th>B</th><th>kind</th></tr></thead><tbody>${rows.map(x => `<tr><td class="n">${fmt(x[0])}</td><td class="n">${fmt(x[1])}</td><td class="mono">${dnaHtml(x[2])}</td><td class="mono">${dnaHtml(x[3])}</td><td>${kind(x[2], x[3])}</td></tr>`).join("")}</tbody></table></details>`;
+  h += alnBlocks(al, k => al.a[k] === al.b[k] ? "|" : " ", k => al.a[k] === "-" || al.b[k] === "-" ? "gp" : al.a[k] !== al.b[k] ? "x" : "", 0, 0, "bases");
+  return h;
+}
+async function usePair(i) {                // load A into the editor and B into the picker
+  const p = PAIRS[i], k = examples.findIndex(e => e.id === p.a); if (k < 0) return;
+  cmpv = { ...cmpv, bId: p.b, how: p.how || "prot", pair: i, ia: undefined, ib: undefined, key: "" };
+  selectTab("pCmp");
+  await loadExample(k, false);                         // recompiles, which redraws this tab too
+  await drawCompare();
+}
+$("pCmp").addEventListener("click", async e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.pair !== undefined) usePair(+t.dataset.pair);
+  else if (t.id === "cmpAll") { cmpv.all = true; drawCompare(); }
+  else if (t.id === "cmpSwap") {
+    const A = $("src").value, ex = curExample(), b = cmpv.bId === "paste" ? null : exById(cmpv.bId);
+    const bText = b ? await exText(b) : cmpv.paste; if (!bText) return;
+    if (ex && ex.id !== "paste") { cmpv.bId = ex.id; } else { cmpv.bId = "paste"; cmpv.paste = A; }
+    cmpv.ia = cmpv.ib = undefined; cmpv.pair = null;
+    if (b) await loadExample(examples.indexOf(b), false); else { $("src").value = bText; $("ex").value = ""; gutter(); save(); if (ready) recompile(); }
+    drawCompare();
+  }
+});
+$("pCmp").addEventListener("change", e => {
+  const id = e.target.id;
+  if (id === "cmpB") { cmpv.bId = e.target.value; cmpv.ia = cmpv.ib = undefined; cmpv.pair = null; drawCompare(); }
+  else if (id === "cmpHow") { cmpv.how = e.target.value; drawCompare(); }
+  else if (id === "cmpOa" || id === "cmpOb") { cmpv.ia = +$("cmpOa").value; cmpv.ib = +$("cmpOb").value; drawCompare(); }
+  else if (id === "cmpPaste") { cmpv.paste = e.target.value; cmpv.ia = cmpv.ib = undefined; drawCompare(); }
+});
+
+// ---- the guided tour: drives the real page, one step at a time ----
+let tour = null;                          // { i, saved: the editor before the tour, busy }
+const firstOwnCodon = () => compiled?.rows?.find(r => !r.lib && r.op && r.codon !== "ATG")?.codon || "ATG";
+async function tourExample(id, tab) {       // that example in the editor, run; as it was if it already is
+  const k = examples.findIndex(e => e.id === id); if (k < 0) return;
+  const changed = curExample()?.id !== id;
+  if (changed) { await loadExample(k, false); bio.key = ""; }
+  await whenReady();
+  if (changed || !compiled) await recompile();
+  if (tab) selectTab(tab);
+  if (changed || !result) await runIt(true);
+}
+const TOUR = [
+  { t: "Welcome", at: "h1",
+    x: "This playground reads DNA two ways: as a computer program, and as a gene, the way a cell does. In about two minutes the tour shows both. It works the page for you: press Next, or use the arrow keys. Whatever you had in the editor is kept, and it comes back when the tour ends." },
+  { t: "A program", at: ".main > section:first-child", go: () => tourExample("hello", "pOut"),
+    x: "This is CATG64 code. It runs on a stack: <code>K 6 K 7 M</code> pushes 6, pushes 7 and multiplies them; <code>PUTN</code> prints the number; text in quotes prints itself. Every letter or word is one opcode, and there are exactly 64 opcodes." },
+  { t: "Run it", at: ".main > section:last-child", go: () => tourExample("hello", "pOut"),
+    x: "Run compiles the program into real x86-64 machine code (the same bytes a bootable disk image of it would hold) and runs it in an emulator in your browser. The output is here, and under it a report of what happened: how many opcodes ran and what was left on the stack." },
+  { t: "Every opcode is a codon", at: ".chart", go: async () => { await tourExample("hello"); showCodon(firstOwnCodon()); },
+    x: () => `Three letters of A, C, G and T make 64 codons, one for each opcode. The chart is laid out like the genetic-code table in a biology book. Green cells are opcodes this program uses. The box on the right shows the selected one, <b class="mono">${esc(selCodon)}</b>: its machine code, and the amino acid the same codon makes in a living cell.` },
+  { t: "The program as DNA", at: ".main > section:last-child", go: () => tourExample("hello", "pDna"),
+    x: "Write each opcode as its codon and the whole program becomes a genome: ATG at the start, TAA (stop) at the end. Paste this DNA into the editor and Run, and it does exactly what the source does." },
+  { t: "Step through", at: ".main > section:last-child", go: async () => { await tourExample("hello", "pTrace"); goStep(Math.min(4, (result?.trace?.length || 1) - 1)); },
+    x: "Every step of the run, recorded. Each one shows the codon that ran, the stack before and after it, and what had been printed so far; the chart below rings the codon. Use ◀ ▶, the slider or Play." },
+  { t: "A real gene", at: ".main > section:last-child", go: () => tourExample("small/human-beta-globin", "pBio"),
+    x: "Now real DNA: the messenger RNA of human hemoglobin beta, from NCBI. The Biology tab reads it as a cell does: its bases, its GC content, and its open reading frames (ORFs), stretches from a start codon to a stop codon that could code for a protein." },
+  { t: "Its protein", at: "#prot", go: () => tourExample("small/human-beta-globin", "pBio"),
+    x: "The longest ORF here is β-globin itself: 147 amino acids counting the starting methionine, each coloured by their chemistry. A ribosome reads the codons three letters at a time and adds one amino acid for each." },
+  { t: "Change one letter", at: "#mutBox", go: async () => { await tourExample("small/human-beta-globin", "pBio"); if (bio.orfs?.length) { bio.sel = 0; bio.mut = 6; drawBio(); } },
+    x: "Amino acid 7 (6 in the usual numbering, which skips the starting methionine) is glutamic acid, from the codon GAG. The table lists all 9 ways to change one of its letters, and what each would do. One of them, GAG→GTG, makes valine instead. That single change causes sickle-cell disease." },
+  { t: "Mutate and run", at: ".cmp", go: async () => {
+      selectTab("pBio");
+      if (bio.cmp) return;                                 // already done (going back and forth)
+      if (bio.mut !== 6) { await tourExample("small/human-beta-globin", "pBio"); bio.sel = 0; bio.mut = 6; drawBio(); }
+      const k = bio.orfs?.length && bio.mut === 6 ? Bio.mutations("GAG").findIndex(m => m.codon === "GTG") : -1;
+      if (k >= 0) await tryListed(k);
+    },
+    x: "The tour pressed <b>Try it</b> on GTG. The editor now holds the mutated DNA, and this card compares before and after: as a gene, one amino acid changed; as a program, one opcode changed, and the two runs part ways at the step shown. <b>Undo</b> puts the original back." },
+  { t: "Compare two genes", at: ".main > section:last-child", go: async () => { await usePair(0); $("pCmp").querySelector(".dmap")?.scrollIntoView({ block: "start" }); },
+    x: () => { const r = cmpv.res; return `The Compare tab lines up two genes. Here are human and mouse insulin${r?.st ? `: ${pct(r.st.identity)} of the amino acids are identical, and ${fmt(r.cc.syn)} of the ${fmt(r.cc.syn + r.cc.non)} changed codons are silent` : ""}. Orange marks amino acids that differ; blue marks codons that changed without changing the amino acid. The parts that make the hormone have barely changed since our ancestors and those of mice parted, some 80 million years ago.`; } },
+  { t: "Try other pairs", at: ".pairs", go: async () => { selectTab("pCmp"); },
+    x: "Each button loads a pair and explains what to look for: genes duplicated hundreds of millions of years ago, two coronaviruses, or human and Neanderthal mitochondrial DNA, compared base by base. You can also choose any example as B, or paste your own." },
+  { t: "Share what you see", at: "#share",
+    x: "Share copies a link that opens the playground just as it is: the program or gene, any mutation, the tab, and what is selected. The link works here too: it opens the comparison you are looking at." },
+  { t: "That's the tour", at: null, last: true,
+    x: "Go back to what you had in the editor before the tour, or stay here and keep exploring. You can take the tour again any time from the button at the top." },
+];
+function startTour() {
+  if (tour) return;
+  try { localStorage.setItem("catg64tour", "1"); } catch (e) {}
+  tour = { i: 0, saved: { src: $("src").value, input: $("stdin").value, kind: $("kind").value, raw: $("raw").checked, ex: $("ex").value } };
+  document.addEventListener("keydown", tourKeys, true);
+  window.addEventListener("resize", tourPlace); window.addEventListener("scroll", tourPlace, true);
+  tourGo(0);
+}
+async function endTour(restore) {
+  if (!tour) return;
+  const s = tour.saved; tour = null;
+  document.removeEventListener("keydown", tourKeys, true);
+  window.removeEventListener("resize", tourPlace); window.removeEventListener("scroll", tourPlace, true);
+  $("tourCard").hidden = $("tourRing").hidden = true;
+  if (restore) {
+    $("src").value = s.src; $("stdin").value = s.input; $("kind").value = s.kind; $("raw").checked = s.raw; $("ex").value = s.ex;
+    bio.key = ""; bio.cmp = null; result = null; $("report").innerHTML = ""; gutter(); selectTab("pOut");
+    if (ready) await recompile();
+    $("out").textContent = "The tour is over and your program is back in the editor. Press Run (or Ctrl+Enter).";
+  }
+  save();
+  $("tourBtn").focus();
+}
+async function tourGo(i) {
+  if (!tour) return;
+  i = Math.max(0, Math.min(TOUR.length - 1, i));
+  const s = TOUR[i], my = tour.i = i;
+  tour.busy = true; tourCard(s, true);
+  if (s.go) {
+    if (!ready) { tourCard(s, true, "Waiting for Python to start in your browser…"); await whenReady(); }
+    try { await s.go(); } catch (err) { console.error(err); }
+  }
+  if (!tour || tour.i !== my) return;
+  tour.busy = false; tourCard(s, false);
+}
+function tourCard(s, busy, msg = "") {
+  const c = $("tourCard"), i = tour.i, x = typeof s.x === "function" ? s.x() : s.x;
+  c.innerHTML = `<button class="x" id="tourX" aria-label="End the tour">✕</button><h3 id="tourT">${esc(s.t)}</h3><p>${busy ? `<span class="wait">${esc(msg || "Working…")}</span>` : x}</p>
+    <div class="tc"><span class="badge">${i + 1} / ${TOUR.length}</span><span class="sp"></span>
+    ${i ? `<button id="tourBack" ${busy ? "disabled" : ""}>Back</button>` : ""}
+    ${s.last ? `<button id="tourKeep">Stay here</button><button class="run" id="tourDone">Back to my program</button>`
+             : `<button class="run" id="tourNext" ${busy ? "disabled" : ""}>${i ? "Next" : "Start"}</button>`}</div>`;
+  c.hidden = false;
+  const tgt = s.at && document.querySelector(s.at);
+  if (tgt && !busy) tgt.scrollIntoView({ block: tgt.offsetHeight > innerHeight * 0.6 ? "start" : "center", behavior: "instant" });
+  tourPlace();
+  (c.querySelector("#tourNext:not([disabled]),#tourDone") || c.querySelector("#tourX")).focus({ preventScroll: true });
+}
+function tourPlace() {
+  if (!tour) return;
+  const s = TOUR[tour.i], c = $("tourCard"), ring = $("tourRing"), tgt = s.at && document.querySelector(s.at);
+  const cw = c.offsetWidth, ch = c.offsetHeight, vw = innerWidth, vh = innerHeight, m = 12;
+  if (!tgt) { ring.hidden = true; c.style.left = (vw - cw) / 2 + "px"; c.style.top = Math.max(m, (vh - ch) / 2) + "px"; return; }
+  const r = tgt.getBoundingClientRect(), p = 6;
+  const top = Math.max(0, r.top - p), bottom = Math.min(vh, r.bottom + p);
+  Object.assign(ring.style, { left: r.left - p + "px", top: top + "px", width: r.width + 2 * p + "px", height: Math.max(0, bottom - top) + "px" });
+  ring.hidden = false;
+  let x, y;                                   // beside it if there is room, else below or above, else over its bottom
+  if (vw - r.right > cw + 2 * m) { x = r.right + m; y = Math.min(Math.max(m, r.top), vh - ch - m); }
+  else if (r.left > cw + 2 * m) { x = r.left - cw - m; y = Math.min(Math.max(m, r.top), vh - ch - m); }
+  else {
+    x = Math.min(Math.max(m, r.left), vw - cw - m);
+    if (vh - r.bottom > ch + 2 * m) y = r.bottom + m;
+    else if (r.top > ch + 2 * m) y = r.top - ch - m;
+    else y = vh - ch - m;
+  }
+  c.style.left = x + "px"; c.style.top = y + "px";
+}
+function tourKeys(e) {
+  if (!tour) return;
+  if (e.key === "Escape") { e.preventDefault(); endTour(true); return; }
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (tour.busy) return;
+  if (e.key === "ArrowRight" && !TOUR[tour.i].last) { e.preventDefault(); e.stopPropagation(); tourGo(tour.i + 1); }
+  else if (e.key === "ArrowLeft" && tour.i) { e.preventDefault(); e.stopPropagation(); tourGo(tour.i - 1); }
+}
+$("tourCard").addEventListener("click", e => {
+  const id = e.target.closest("button")?.id;
+  if (id === "tourNext") tourGo(tour.i + 1);
+  else if (id === "tourBack") tourGo(tour.i - 1);
+  else if (id === "tourX" || id === "tourDone") endTour(true);
+  else if (id === "tourKeep") endTour(false);
+});
+
 // ---- share links: everything needed to see what you see, in the URL ----
-const TAB_KEYS = { pOut: "out", pBio: "bio", pTrace: "trace", pMem: "mem", pList: "code", pDna: "dna" };
+const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pTrace: "trace", pMem: "mem", pList: "code", pDna: "dna" };
 const TAB_IDS = Object.fromEntries(Object.entries(TAB_KEYS).map(([k, v]) => [v, k]));
 let pendingLink = null, linkLoading = false;
 async function pack(s) {
@@ -1107,6 +1459,11 @@ async function shareLink() {
     if (bio.mut >= 0 && !bio.cmp) p.set("aa", bio.mut + 1);
   }
   if (tab === "pTrace" && result?.trace?.length) p.set("step", stepIdx + 1);
+  if (tab === "pCmp" && cmpv.bId && cmpv.bId !== "paste") {
+    p.set("vs", cmpv.bId); if (cmpv.how === "dna") p.set("how", "dna");
+    const os = o => (o.strand === "+" ? "p" : "m") + o.start;
+    if (cmpv.how !== "dna" && cmpv.res?.oa) { p.set("oa", os(cmpv.res.oa)); p.set("ob", os(cmpv.res.ob)); }
+  }
   if (selCodon && selCodon !== "ATG") p.set("codon", selCodon);
   const url = location.origin + location.pathname + "#" + p.toString();
   let copied = false; try { await navigator.clipboard.writeText(url); copied = true; } catch {}
@@ -1119,11 +1476,13 @@ function readLink() {
   if (!p.has("ex") && !p.has("src")) return null;
   const n = (k, d) => p.has(k) && Number.isFinite(+p.get(k)) ? +p.get(k) : d;
   const orf = /^([pm])(\d+)$/.exec(p.get("orf") || "");
+  const orfOf = k => { const m = /^([pm])(\d+)$/.exec(p.get(k) || ""); return m && { strand: m[1] === "p" ? "+" : "-", start: +m[2] }; };
   const edits = (p.get("edits") || "").split(".").map(x => /^(\d+)([ACGT])$/.exec(x)).filter(Boolean).map(m => ({ i: +m[1] - 1, b: m[2] }));
   return { ex: p.get("ex"), src: p.get("src"), input: p.get("in") || "", kind: p.get("kind"), raw: p.get("raw") === "1",
            tab: TAB_IDS[p.get("tab")] || "pOut", min: n("min", undefined), code: n("code", undefined),
            orf: orf && { strand: orf[1] === "p" ? "+" : "-", start: +orf[2] }, aa: n("aa", 0), step: n("step", 0),
-           codon: /^[ACGT]{3}$/.test(p.get("codon") || "") ? p.get("codon") : null, edits };
+           codon: /^[ACGT]{3}$/.test(p.get("codon") || "") ? p.get("codon") : null, edits,
+           vs: p.get("vs"), how: p.get("how") === "dna" ? "dna" : "prot", oa: orfOf("oa"), ob: orfOf("ob") };
 }
 async function startLink(L) {              // before Python is ready: put the program in the editor
   linkLoading = true;
@@ -1144,6 +1503,7 @@ async function finishLink() {              // once Python is ready: run it and s
   const L = pendingLink; pendingLink = null;
   try {
     if (L.tab === "pBio") selectTab("pBio");
+    if (L.vs) cmpv = { ...cmpv, bId: L.vs, how: L.how, wantA: L.oa, wantB: L.ob, key: "" };
     await recompile();
     bioCarry = { minAa: L.min, code: L.code, strand: L.orf?.strand, start: L.orf?.start, mut: L.aa ? L.aa - 1 : -1 };
     bio.key = "";
@@ -1161,7 +1521,7 @@ async function finishLink() {              // once Python is ready: run it and s
 }
 
 $("share").addEventListener("click", shareLink);
-window.addEventListener("hashchange", () => { if (readLink()) location.reload(); });
+window.addEventListener("hashchange", () => { if (readLink()) location.reload(); else if (location.hash === "#tour") startTour(); });
 $("chartBy").addEventListener("change", chartColour);
 $("chemLeg").innerHTML = clsLegend();
 $("run").addEventListener("click", runIt);
@@ -1212,7 +1572,8 @@ $("pTrace").addEventListener("keydown", e => {
 });
 $("pTrace").tabIndex = 0;
 
-boot();
+$("tourBtn").addEventListener("click", () => startTour());
+boot().then(() => { if (location.hash === "#tour") { history.replaceState(null, "", location.pathname + location.search); startTour(); } });
 }
 </script>
 </body>

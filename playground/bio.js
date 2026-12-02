@@ -181,7 +181,164 @@ const MUTATION_KINDS = {
   "start lost": "the start codon is gone: translation cannot begin here",
 };
 
+// ---- comparing two sequences: alignment ----
+// BLOSUM62, the usual score for lining up two proteins: how often each pair of amino
+// acids replaces each other in related proteins (positive = often, negative = rarely).
+const B62_ORDER = "ARNDCQEGHILKMFPSTWYV";
+const B62_ROWS = `4 -1 -2 -2 0 -1 -1 0 -2 -1 -1 -1 -1 -2 -1 1 0 -3 -2 0
+-1 5 0 -2 -3 1 0 -2 0 -3 -2 2 -1 -3 -2 -1 -1 -3 -2 -3
+-2 0 6 1 -3 0 0 0 1 -3 -3 0 -2 -3 -2 1 0 -4 -2 -3
+-2 -2 1 6 -3 0 2 -1 -1 -3 -4 -1 -3 -3 -1 0 -1 -4 -3 -3
+0 -3 -3 -3 9 -3 -4 -3 -3 -1 -1 -3 -1 -2 -3 -1 -1 -2 -2 -1
+-1 1 0 0 -3 5 2 -2 0 -3 -2 1 0 -3 -1 0 -1 -2 -1 -2
+-1 0 0 2 -4 2 5 -2 0 -3 -3 1 -2 -3 -1 0 -1 -3 -2 -2
+0 -2 0 -1 -3 -2 -2 6 -2 -4 -4 -2 -3 -3 -2 0 -2 -2 -3 -3
+-2 0 1 -1 -3 0 0 -2 8 -3 -3 -1 -2 -1 -2 -1 -2 -2 2 -3
+-1 -3 -3 -3 -1 -3 -3 -4 -3 4 2 -3 1 0 -3 -2 -1 -3 -1 3
+-1 -2 -3 -4 -1 -2 -3 -4 -3 2 4 -2 2 0 -3 -2 -1 -2 -1 1
+-1 2 0 -1 -3 1 1 -2 -1 -3 -2 5 -1 -3 -1 0 -1 -3 -2 -2
+-1 -1 -2 -3 -1 0 -2 -3 -2 1 2 -1 5 0 -2 -1 -1 -1 -1 1
+-2 -3 -3 -3 -2 -3 -3 -3 -1 0 0 -3 0 6 -4 -2 -2 1 3 -1
+-1 -2 -2 -1 -3 -1 -1 -2 -2 -3 -3 -1 -2 -4 7 -1 -1 -4 -3 -2
+1 -1 1 0 -1 0 0 0 -1 -2 -2 0 -1 -2 -1 4 1 -3 -2 -2
+0 -1 0 -1 -1 -1 -1 -2 -2 -1 -1 -1 -1 -2 -1 1 5 -2 -2 0
+-3 -3 -4 -4 -2 -2 -3 -2 -2 -3 -2 -3 -1 1 -4 -3 -2 11 2 -3
+-2 -2 -2 -3 -2 -1 -2 -3 2 -1 -1 -2 -1 3 -3 -2 -2 2 7 -1
+0 -3 -3 -3 -1 -2 -2 -3 -3 3 1 -2 1 -1 -2 -2 0 -3 -1 4`.split("\n").map(r => r.trim().split(/\s+/).map(Number));
+function blosum62(x, y) {
+  const i = B62_ORDER.indexOf(x), j = B62_ORDER.indexOf(y);
+  if (i >= 0 && j >= 0) return B62_ROWS[i][j];
+  if (x === "*" || y === "*") return x === y ? 1 : -4;
+  return -1;
+}
+const DNA_SCORE = (x, y) => x === y ? 2 : -3;
+const MAX_CELLS = 30e6;
+// Line up sequences a and b (global alignment with affine gaps, Gotoh's method; gaps at
+// either end are free, so a short sequence can sit inside a long one).  opt.dna scores
+// bases instead of amino acids.  Long DNA is aligned in a band around the diagonal.
+// -> {a, b, score, band} with "-" for gaps, or null when it would take too much memory.
+function align(a, b, opt = {}) {
+  const dna = !!opt.dna, sc = dna ? DNA_SCORE : blosum62;
+  const go = opt.open ?? (dna ? 5 : 11), ge = opt.extend ?? (dna ? 2 : 1);  // a gap of k costs go + k*ge
+  const n = a.length, m = b.length, max = opt.maxCells ?? MAX_CELLS;
+  if (!n || !m) return { a: a + "-".repeat(m), b: "-".repeat(n) + b, score: 0, band: 0 };
+  let w = m;                                                        // band half-width
+  if ((n + 1) * (m + 1) > max) {
+    w = Math.abs(n - m) + (opt.band ?? 400);
+    if (n * (2 * w + 1) > max) return null;
+  }
+  const full = w >= m, W = full ? m : 2 * w + 1;
+  const lo = i => full ? 1 : Math.max(1, Math.round(i * m / n) - w);
+  const hi = i => full ? m : Math.min(m, Math.round(i * m / n) + w);
+  const NEG = -1e8;
+  let Hp = new Int32Array(m + 1), Hc = new Int32Array(m + 1);       // row 0: free leading gaps
+  const F = new Int32Array(m + 1).fill(NEG);
+  const tb = new Uint8Array(n * W);       // bits 0-1: H from diag/E/F; bit 2: E extends; bit 3: F extends
+  let best = NEG, bi = 0, bj = 0;
+  for (let i = 1; i <= n; i++) {
+    const l = lo(i), h = hi(i), ai = a[i - 1], row = (i - 1) * W - (full ? 1 : l);
+    Hc[l - 1] = l === 1 ? 0 : NEG;
+    let E = NEG;
+    for (let j = l; j <= h; j++) {
+      let t = 0;
+      const eo = Hc[j - 1] - go - ge, ee = E - ge;
+      if (ee >= eo) { E = ee; t |= 4; } else E = eo;
+      const fo = Hp[j] - go - ge, fe = F[j] - ge;
+      if (fe >= fo) { F[j] = fe; t |= 8; } else F[j] = fo;
+      let v = Hp[j - 1] + sc(ai, b[j - 1]);
+      if (E > v) { v = E; t |= 1; }
+      if (F[j] > v) { v = F[j]; t = (t & ~3) | 2; }
+      Hc[j] = v; tb[row + j] = t;
+    }
+    if (h === m && Hc[m] > best) { best = Hc[m]; bi = i; bj = m; }   // free trailing gaps in a
+    if (i < n) { const h2 = hi(i + 1); for (let j = h + 1; j <= h2; j++) { Hc[j] = NEG; F[j] = NEG; } }
+    const s = Hp; Hp = Hc; Hc = s;
+  }
+  for (let j = lo(n); j <= m; j++) if (Hp[j] > best) { best = Hp[j]; bi = n; bj = j; }  // free trailing gaps in b
+  const A = [], B = [];
+  for (let k = n; k > bi; k--) { A.push(a[k - 1]); B.push("-"); }
+  for (let k = m; k > bj; k--) { A.push("-"); B.push(b[k - 1]); }
+  let i = bi, j = bj, st = 0;                                       // 0 = H, 1 = E, 2 = F
+  while (i > 0 && j > 0) {
+    const t = tb[(i - 1) * W + j - (full ? 1 : lo(i))];
+    if (st === 0) {
+      const k = t & 3;
+      if (k === 0) { A.push(a[i - 1]); B.push(b[j - 1]); i--; j--; } else st = k;
+    } else if (st === 1) { A.push("-"); B.push(b[j - 1]); j--; if (!(t & 4)) st = 0; }
+    else { A.push(a[i - 1]); B.push("-"); i--; if (!(t & 8)) st = 0; }
+  }
+  for (; i > 0; i--) { A.push(a[i - 1]); B.push("-"); }
+  for (; j > 0; j--) { A.push("-"); B.push(b[j - 1]); }
+  return { a: A.reverse().join(""), b: B.reverse().join(""), score: best, band: full ? 0 : w };
+}
+// What an alignment says: identical and similar columns, gaps, and (for DNA) transitions
+// (A<->G, C<->T, the common kind) against transversions.  Overhangs at either end, where
+// only one sequence has letters, are counted apart and left out of the percentages.
+function alignStats(al, dna = false) {
+  const x = al.a, y = al.b, L = x.length;
+  let s = 0; while (s < L && (x[s] === "-" || y[s] === "-")) s++;
+  let e = L; while (e > s && (x[e - 1] === "-" || y[e - 1] === "-")) e--;
+  const r = { columns: L, overlap: e - s, overhang: L - (e - s), same: 0, similar: 0, diff: 0, gaps: 0, gapOpen: 0,
+              transitions: 0, transversions: 0 };
+  const PUR = "AG";
+  let run = 0;                                   // the gap run we are in: 0 none, 1 in a, 2 in b
+  for (let k = s; k < e; k++) {
+    const p = x[k], q = y[k];
+    if (p === "-" || q === "-") { const g = p === "-" ? 1 : 2; r.gaps++; if (g !== run) r.gapOpen++; run = g; continue; }
+    run = 0;
+    if (p === q) { r.same++; r.similar++; continue; }
+    r.diff++;
+    if (dna) { if (PUR.includes(p) === PUR.includes(q)) r.transitions++; else r.transversions++; }
+    else if (blosum62(p, q) > 0) r.similar++;
+  }
+  r.identity = r.overlap ? r.same / r.overlap : 0;
+  r.similarity = r.overlap ? r.similar / r.overlap : 0;
+  return r;
+}
+// Two coding sequences, lined up by their proteins' alignment: each column is "same"
+// (identical codon), "syn" (a different codon for the same amino acid, a silent change),
+// "non" (a different amino acid) or "gap".  codonsA/B hold one codon per letter of the
+// unaligned proteins.  -> {cols: [...], same, syn, non, gap, baseDiffs}
+function codonCompare(al, codonsA, codonsB) {
+  const cols = [], r = { same: 0, syn: 0, non: 0, gap: 0, baseDiffs: 0 };
+  let i = 0, j = 0;
+  for (let k = 0; k < al.a.length; k++) {
+    const p = al.a[k], q = al.b[k];
+    const ca = p === "-" ? null : codonsA[i++], cb = q === "-" ? null : codonsB[j++];
+    let kind;
+    if (!ca || !cb) kind = "gap";
+    else if (ca === cb) kind = "same";
+    else { kind = p === q ? "syn" : "non"; for (let t = 0; t < 3; t++) if (ca[t] !== cb[t]) r.baseDiffs++; }
+    r[kind]++; cols.push({ kind, ca, cb });
+  }
+  r.cols = cols;
+  return r;
+}
+
+// Of a few proteins from each sequence (say their longest ORFs), the pair that looks most
+// alike.  When they are small enough, by alignment score: distant relatives such as
+// myoglobin and β-globin (a quarter identical) score far above chance.  Otherwise by the
+// most runs of 3 amino acids in common, the longer pair on a tie: unrelated proteins
+// share only a few by chance.  -> [i, j, score]
+function matchOrfs(protsA, protsB, maxCells = 4e6) {
+  let cells = 0; for (const p of protsA) for (const q of protsB) cells += p.length * q.length;
+  if (cells <= maxCells) {
+    let best = [0, 0, -Infinity];
+    protsA.forEach((p, i) => protsB.forEach((q, j) => { const s = align(p, q).score; if (s > best[2]) best = [i, j, s]; }));
+    return best;
+  }
+  const grams = p => { const s = new Set(); for (let i = 0; i + 3 <= p.length; i++) s.add(p.substr(i, 3)); return s; };
+  const ga = protsA.map(grams), gb = protsB.map(grams);
+  let best = [0, 0, -1];
+  ga.forEach((A, i) => gb.forEach((B, j) => {
+    let k = 0; const [s, l] = A.size < B.size ? [A, B] : [B, A];
+    for (const x of s) if (l.has(x)) k++;
+    if (k > best[2] || (k === best[2] && protsA[i].length + protsB[j].length > protsA[best[0]].length + protsB[best[1]].length)) best = [i, j, k];
+  }));
+  return best;
+}
+
 const Bio = { ORDER, CODES, CLASSES, AA, aaInfo, codonIndex: idx, parse, setBase, baseEdits, composition, gcWindows, revcomp, translate,
-              orfs, orfProtein, mutations, MUTATION_KINDS };
+              orfs, orfProtein, mutations, MUTATION_KINDS, blosum62, align, alignStats, codonCompare, matchOrfs };
 if (typeof module !== "undefined" && module.exports) module.exports = Bio; else root.Bio = Bio;
 })(typeof window !== "undefined" ? window : globalThis);

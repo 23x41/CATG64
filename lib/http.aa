@@ -1,0 +1,311 @@
+# =====================================================================
+# lib/http.aa -- wget: download a file over HTTP onto the disk
+#
+#   __WGET (url file --)   file "" = named after the URL, "-" = the screen
+#
+# HTTP/1.0 GET (so the body is never chunked), up to 5 redirects, plain
+# TCP only: https:// says that there is no TLS.  The body goes to the file
+# as it arrives, half a megabyte at a time, so a file can be bigger than
+# the 1 MB TCP receive buffer (lib/net.aa).  Ctrl-C or Esc stops it and
+# keeps what has arrived.
+#
+# In VirtualBox (NAT) the host computer is 10.0.2.2: on the host run
+#   python3 -m http.server 8000
+# and in CATG64 OS   wget http://10.0.2.2:8000/FILE
+# =====================================================================
+.const __HG_REQ   0x2810000      # the request (4 KB)
+.const __HG_HDR   0x2811000      # the response head, in lower case (16 KB)
+
+:__WGET                        # (url file --)
+  __HG_OUT T __HG_URL __FX_SCPY C
+  K 0 __HG_HOPS T K 0 __HG_WERR T K -1 __HG_ID T
+  __HG_OUT F &"-" __STREQ C __HG_TOSCR T
+  __HG_TOSCR F __HGW_AGAIN *
+  __FS_READY C N __HGW_NOFS *
+  __HG_PARSE C N __HGW_R *
+  __HG_OUT F FETCH8 __HGW_NAMED *
+  __HG_BASENAME C __HGW_AGAIN B
+:__HGW_NAMED
+  __HG_OUT F __HG_FNAME __FX_SCPY C
+:__HGW_AGAIN
+  __HG_PARSE C N __HGW_R *
+  "connecting to " __HG_HOSTP F __PUTS C ":" __HG_PORT F __PUTN C " ... "
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  __HG_HOSTP F __HG_PORT F K 10 __NK_OPEN C D K 1 E __HGW_CON *
+  K -1 E __HGW_NORES *
+  "failed: " __NKO_WHY F __PUTS C CR R
+:__HGW_NORES
+  "cannot resolve " __HG_HOSTP F __PUTS C CR R
+:__HGW_NOFS
+  "wget: no disk with a CATG64FS file system (or use: wget URL -)" CR
+:__HGW_R
+  R
+:__HGW_CON
+  ! __NKO_IP F __N_PIP C CR
+  __HG_REQ __HG_Q T
+  &"GET " __HG_QS C __HG_PATH __HG_QS C &" HTTP/1.0\r\nHost: " __HG_QS C __HG_HOSTP F __HG_QS C
+  __HG_PORT F K 80 E __HGW_H80 *
+  &":" __HG_QS C __HG_PORT F __HG_NUM __NK_ITOA C __HG_NUM __HG_QS C
+:__HGW_H80
+  &"\r\nUser-Agent: CATG64-wget/1.0\r\nAccept: */*\r\nConnection: close\r\n\r\n" __HG_QS C
+  __HG_REQ __HG_Q F __HG_REQ S __TCP_SEND C N __HGW_LOST *
+  __TICKS F K 1500 A __HG_END T
+:__HGW_HEAD                    # until the blank line after the headers (15 s at most)
+  __NET_POLL C
+  __NKH_HDREND C __HGW_GOTH *
+  __TQ_FIN F __TQ_RST F O __HGW_NOHEAD *
+  __N_CANCEL C __HGW_INT0 *
+  __TICKS F __HG_END F L __HGW_HEAD *
+:__HGW_NOHEAD
+  __TCP_CLOSE C K 0 __TQ_RXN T "no HTTP response" CR R
+:__HGW_LOST
+  __TCP_CLOSE C K 0 __TQ_RXN T "connection lost" CR R
+:__HGW_INT0
+  __TCP_CLOSE C K 0 __TQ_RXN T "interrupted" CR R
+
+:__HGW_GOTH                    # the head is in: status, length, redirect
+  __NKH_HL F K 4 A __HG_BODY T
+  __TQ_RX __HG_HDR __NKH_HL F K 16000 __MIN C D __HG_N T MOVE
+  K 0 __HG_HDR __HG_N F A STORE8
+  __HG_HDR __NK_LOWER C
+  "  " __TQ_RX
+:__HGW_SL                      # the status line   ( p )
+  D FETCH8 D K 32 L __HGW_SE *
+  __PUTC C K 1 A __HGW_SL B
+:__HGW_SE
+  ! ! CR
+  K 0 __HG_STATUS T
+  __HG_HDR &"http/" __NK_FIND C __HG_HDR E N __HGW_ST *
+  __HG_HDR K 9 A __ATOI C __HG_STATUS T
+:__HGW_ST
+  K -1 __HG_CLEN T
+  __HG_HDR &"\ncontent-length:" __NK_FIND C D N __HGW_NOLEN *
+  K 16 A __ATOI C D __HG_CLEN T
+  "  length " __PUTN C " bytes" CR __HGW_LEN B
+:__HGW_NOLEN
+  !
+:__HGW_LEN
+  __HG_STATUS F K 301 E __HG_STATUS F K 302 E O __HG_STATUS F K 303 E O
+  __HG_STATUS F K 307 E O __HG_STATUS F K 308 E O __HGW_REDIR *
+  __HG_STATUS F K 200 E __HGW_200 *
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  "wget: the server answered " __HG_STATUS F __PUTN C ", nothing saved" CR R
+
+:__HGW_REDIR
+  __HG_HOPS F K 5 L N __HGW_TOOMANY *
+  __HG_HDR &"\nlocation:" __NK_FIND C D N __HGW_NOLOC *
+  K 10 A __HG_HDR S __TQ_RX A
+:__HGR_SP
+  D FETCH8 K 32 E N __HGR_V *
+  K 1 A __HGR_SP B
+:__HGR_V
+  K 0 __HG_N T
+:__HGR_L                       # ( p )  the value, up to a space or the end of the line
+  D FETCH8 D K 33 L __HGR_E *
+  __HG_LOC __HG_N F A STORE8
+  __HG_N F K 1 A __HG_N T
+  __HG_N F K 400 L N __HGR_E0 *
+  K 1 A __HGR_L B
+:__HGR_E
+  !
+:__HGR_E0
+  ! K 0 __HG_LOC __HG_N F A STORE8
+  __HG_LOC FETCH8 K '/' E N __HGR_ABS *
+  &"http://" __HG_URL __FX_SCPY C
+  __HG_HOSTP F __HG_URL __HG_CAT C
+  __HG_PORT F K 80 E __HGR_P80 *
+  &":" __HG_URL __HG_CAT C __HG_PORT F __HG_NUM __NK_ITOA C __HG_NUM __HG_URL __HG_CAT C
+:__HGR_P80
+  __HG_LOC __HG_URL __HG_CAT C __HGR_GO B
+:__HGR_ABS
+  __HG_LOC __HG_URL __FX_SCPY C
+:__HGR_GO
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  "redirected to " __HG_URL __PUTS C CR
+  __HG_HOPS F K 1 A __HG_HOPS T __HGW_AGAIN B
+:__HGW_NOLOC
+  ! __TCP_CLOSE C K 0 __TQ_RXN T "wget: a redirect without a Location" CR R
+:__HGW_TOOMANY
+  __TCP_CLOSE C K 0 __TQ_RXN T "wget: too many redirects" CR R
+
+:__HGW_200                     # the body: to the file (or the screen) as it comes
+  __HG_TOSCR F __HGW_B0 *
+  __HG_FNAME K 0 K 0 K 0 __FS_SAVE C D __HGW_CERR *
+  ! __HG_FNAME __FS_FIND C __HG_ID T
+  "saving to " __HG_FNAME __PUTS C CR
+:__HGW_B0
+  K 0 __HG_GOT T __NET_US C __HG_T0 T __TICKS F K 100 A __HG_PT T
+  __TQ_RX __HG_BODY F A __TQ_RXN F __HG_BODY F S __HG_PUT C
+  K 0 __TQ_RXN T K 0 __HG_LASTN T __TICKS F K 3000 A __HG_END T
+:__HGW_BL
+  __HG_WERR F __HGW_WERR *
+  __HG_CLEN F K 0 L __HGW_B1 *
+  __HG_GOT F __TQ_RXN F A __HG_CLEN F L N __HGW_LAST *    # all of it
+:__HGW_B1
+  __NET_POLL C
+  __TQ_RXN F K 0x80000 G __HGW_FLUSH *
+  __TQ_FIN F __TQ_RST F O __HGW_LAST *
+  __TQ_ST F N __HGW_LAST *
+  __N_CANCEL C __HGW_INT *
+  __TQ_RXN F __HG_LASTN F E __HGW_B2 *                     # something came: wait 30 s more
+  __TQ_RXN F __HG_LASTN T __TICKS F K 3000 A __HG_END T
+:__HGW_B2
+  __TICKS F __HG_END F L N __HGW_TIMEOUT *
+  __TICKS F __HG_PT F L __HGW_BL *
+  __TICKS F K 100 A __HG_PT T
+  __HG_TOSCR F __HGW_BL *
+  __HG_PROGRESS C __HGW_BL B
+:__HGW_FLUSH
+  __TQ_RX __TQ_RXN F __HG_PUT C K 0 __TQ_RXN T K 0 __HG_LASTN T __HGW_BL B
+:__HGW_LAST
+  __TQ_RX __TQ_RXN F __HG_PUT C __HGW_DONE B
+:__HGW_TIMEOUT
+  __TQ_RX __TQ_RXN F __HG_PUT C
+  __HGW_END C "\nwget: the server went quiet for 30 s; kept " __HG_GOT F __PUTN C " bytes" CR R
+:__HGW_INT
+  __TQ_RX __TQ_RXN F __HG_PUT C
+  __HGW_END C "\nwget: interrupted; kept " __HG_GOT F __PUTN C " bytes" CR R
+:__HGW_WERR
+  __HGW_END C "\nwget: disk write error (is the disk full?) after " __HG_GOT F __PUTN C " bytes" CR R
+:__HGW_CERR
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  "wget: cannot create " __HG_FNAME __PUTS C " (error " __PUTN C ")" CR R
+:__HGW_DONE
+  __HGW_END C
+  __HG_TOSCR F N __HGW_D1 *
+  CR R
+:__HGW_D1
+  "\r\e[Ksaved " __HG_FNAME __PUTS C ": " __HG_GOT F __PUTN C " bytes in "
+  __NET_US C __HG_T0 F S D __NK_MS0 C " ms ("
+  K 1000 V K 1 __MAX C __HG_GOT F Z V __PUTN C " KB/s)"        # bytes per ms = KB/s
+  __HG_CLEN F K 0 L __HGW_D2 *
+  __HG_CLEN F __HG_GOT F E __HGW_D2 *
+  CR "wget: incomplete, the server announced " __HG_CLEN F __PUTN C " bytes"
+:__HGW_D2
+  CR R
+
+:__HGW_END                     # close the connection, write the file out
+  __TCP_CLOSE C K 0 __TQ_RXN T
+  __HG_TOSCR F __HGE_R *
+  __FS_SYNC C __HGE_R *
+  K 1 __HG_WERR T
+:__HGE_R
+  R
+
+:__HG_PROGRESS                 # "\r  123 KB of 456 KB"
+  "\r\e[K  " __HG_GOT F __TQ_RXN F A K 10 > __PUTN C " KB"
+  __HG_CLEN F K 0 L __HGPR_R *
+  " of " __HG_CLEN F K 10 > __PUTN C " KB"
+:__HGPR_R
+  R
+
+:__HG_PUT                      # (buf n --)  the next n bytes of the body
+  __HG_PN T __HG_PB T
+  __HG_PN F N __HGU_R *
+  __HG_WERR F __HGU_R *
+  __HG_TOSCR F __HGU_SCR *
+  __HG_ID F __HG_GOT F __HG_PB F __HG_PN F __FS_WRITE C __HG_PN F E N __HGU_ERR *
+:__HGU_ADD
+  __HG_GOT F __HG_PN F A __HG_GOT T
+:__HGU_R
+  R
+:__HGU_ERR
+  K 1 __HG_WERR T R
+:__HGU_SCR
+  __HG_PB F __HG_PN F
+:__HGU_SL                      # ( p n )
+  D N __HGU_SE *
+  U FETCH8 __PUTC C K 1 S Z K 1 A Z __HGU_SL B
+:__HGU_SE
+  ! ! __HGU_ADD B
+
+# ---------------------------------------------------------------------
+# URLs
+# ---------------------------------------------------------------------
+:__HG_PARSE                    # (-- ok)  __HG_URL -> __HG_HOSTP __HG_PORT __HG_PATH
+  __HG_URL __HG_U __FX_SCPY C
+  __HG_U &"://" __NK_FIND C D N __HGP_NOS *
+  D K 0 Z STORE8 K 3 A __HG_HOSTP T
+  __HG_U __NK_LOWER C
+  __HG_U &"http" __STREQ C __HGP_HOST *
+  __HG_U &"https" __STREQ C __HGP_TLS *
+  "wget: only http:// URLs: " __HG_URL __PUTS C CR K 0 R
+:__HGP_NOS
+  ! __HG_U __HG_HOSTP T
+:__HGP_HOST
+  __HG_HOSTP F K '/' __AS_STRCHR C D N __HGP_NOPATH *
+  D __HG_PATH __FX_SCPY C K 0 Z STORE8 __HGP_PORT B
+:__HGP_NOPATH
+  ! &"/" __HG_PATH __FX_SCPY C
+:__HGP_PORT
+  K 80 __HG_PORT T
+  __HG_HOSTP F K ':' __AS_STRCHR C D N __HGP_NP *
+  K 0 U STORE8 K 1 A __ATOI C D __NK_BADPORT C __HGP_BADP *
+  __HG_PORT T __HGP_OK B
+:__HGP_NP
+  !
+:__HGP_OK
+  __HG_HOSTP F __NK_OKHOST C N __HGP_BAD *
+  K 1 R
+:__HGP_BADP
+  !
+:__HGP_BAD
+  "wget: bad URL: " __HG_URL __PUTS C CR K 0 R
+:__HGP_TLS
+  "wget: " __HG_URL __PUTS C CR
+  "  https needs TLS, which CATG64 OS does not have: use an http:// address" CR
+  "  (from VirtualBox the host is http://10.0.2.2:PORT/)" CR K 0 R
+
+:__HG_BASENAME                 # the last part of __HG_PATH -> __HG_FNAME ("index.html" if none)
+  __HG_PATH __HG_LAST T __HG_PATH
+:__HGB_L                       # ( p )
+  D FETCH8 D N __HGB_E *
+  D K '?' E __HGB_E *
+  D K '#' E __HGB_E *
+  K '/' E N __HGB_N *
+  D K 1 A __HG_LAST T
+:__HGB_N
+  K 1 A __HGB_L B
+:__HGB_E
+  ! __HG_LAST F S K 39 __MIN C
+  D N __HGB_IDX *
+  D __HG_N T __HG_LAST F __HG_FNAME @ MOVE
+  K 0 __HG_FNAME __HG_N F A STORE8 R
+:__HGB_IDX
+  ! &"index.html" __HG_FNAME __FX_SCPY B
+
+:__HG_QS                       # (s --)  add to the request
+  D __STRLEN C D { __HG_Q F Z MOVE } __HG_Q F A __HG_Q T R
+:__HG_CAT                      # (s dst --)  add s to the string at dst
+  D __STRLEN C A __FX_SCPY B
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:__HG_OUT     .quad 0
+:__HG_TOSCR   .quad 0
+:__HG_HOPS    .quad 0
+:__HG_HOSTP   .quad 0
+:__HG_PORT    .quad 80
+:__HG_Q       .quad 0
+:__HG_END     .quad 0
+:__HG_BODY    .quad 0
+:__HG_STATUS  .quad 0
+:__HG_CLEN    .quad 0
+:__HG_ID      .quad 0
+:__HG_GOT     .quad 0
+:__HG_T0      .quad 0
+:__HG_PT      .quad 0
+:__HG_LASTN   .quad 0
+:__HG_WERR    .quad 0
+:__HG_N       .quad 0
+:__HG_PN      .quad 0
+:__HG_PB      .quad 0
+:__HG_LAST    .quad 0
+:__HG_URL     .zero 512
+:__HG_U       .zero 512
+:__HG_PATH    .zero 512
+:__HG_LOC     .zero 416
+:__HG_FNAME   .zero 48
+:__HG_NUM     .zero 24

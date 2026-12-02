@@ -665,10 +665,10 @@
 # ---------------------------------------------------------------------
 # data
 # ---------------------------------------------------------------------
-.const GXF_SNAP  0x2410000     # folder snapshots: 1024 ids per handle slot
-.const GXF_NAMES 0x2490000     # names while sorting (1024 x 48)
-.const GXF_ORDER 0x24A0000
-.const GXF_IDS   0x24A2000
+.const GXF_SNAP  0x2440000     # folder snapshots: 1024 ids per handle slot (after the e1000 buffers, lib/net.aa)
+.const GXF_NAMES 0x24C0000     # names while sorting (1024 x 48)
+.const GXF_ORDER 0x24D0000
+.const GXF_IDS   0x24D2000
 .align 8
 :__GXF_TAB
 .quad __GXF_C1 __GXF_C2 __GXF_C3 __GXF_C4 __GXF_C5 __GXF_C6 __GXF_C7 __GXF_C8

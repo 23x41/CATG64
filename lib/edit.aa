@@ -1,0 +1,604 @@
+# =====================================================================
+# lib/edit.aa -- a full-screen text editor inside the OS (`edit FILE`)
+#
+#   __EDIT (path --)   edit a file on the disk; a new file if it is not there
+#   __ED_RUNHOOK       (name --) the kernel's "run this file" (for ^R), or 0
+#
+# Keys: arrows Home End PgUp PgDn, the mouse wheel, Backspace Delete Tab,
+# Enter (keeps the indentation), ^S save  ^Q quit  ^F find  ^G go to line
+# ^K cut line(s)  ^U paste  ^R save + run  ^A/^E start/end of line.
+# nano's ^O ^X ^W also work.
+#
+# The text is one block of bytes at __ED_BUF; an edit moves the rest of
+# it with MOVE.  The screen is redrawn row by row, and only the rows that
+# changed are sent to the terminal (__ED_SHADOW holds what is shown).
+# =====================================================================
+.const __ED_BUF     0x6000000         # the text (15 MB)
+.const __ED_MAX     0xF00000
+.const __ED_CUT     0x6F00000         # cut lines (1 MB)
+.const __ED_CUTMAX  0x100000
+.const __ED_SHADOW  0x7000000         # what every screen row shows now
+.const __ED_ROW     0x7010000         # the row being drawn
+
+:__EDIT                        # (path --)
+  D FETCH8 N __EDI_USAGE *
+  __ED_NAME __FX_SCPY C
+  __FS_READY C N __EDI_NOFS *
+  K 0 __ED_LEN T K 0 __ED_NLINES T
+  &"new file" __ED_SAY C
+  __ED_NAME __FS_FIND C D N __EDI_NEW *
+  D __FS_GETE C
+  __FS_E K 40 A FETCH8 K 1 E N __EDI_NOTF *
+  __FS_E K 48 A F D __ED_MAX G __EDI_BIG *
+  __ED_LEN T
+  __ED_BUF __FS_LOAD C N __EDI_RERR *
+  K 0 __ED_LEN F __ED_NLS C __ED_NLINES T
+  K 0 __ED_MSGB STORE8
+  __EDI_GO B
+:__EDI_NEW
+  !
+:__EDI_GO
+  __ED_NLINES F K 1 A __ED_NLINES T
+  K 0 __ED_POS T K 0 __ED_TOP T K 0 __ED_TOPLINE T K 0 __ED_HSCR T
+  K 0 __ED_WANT T K 0 __ED_DIRTY T K 0 __ED_QCONF T K 0 __ED_CUTN T
+  K 0 __ED_LASTK T K 0 __ED_QUIT T K 0 __ED_CENTER T
+  __TERM_COLS C K 20 __MAX C __ED_COLS T
+  __TERM_ROWS C K 5 __MAX C __ED_ROWS T
+  __ED_ROWS F K 2 S __ED_TROWS T
+  "\e[?1049h" __ED_FORGET C
+:__EDI_LOOP
+  __ED_DRAW C
+  __ED_KEY C __ED_DO C
+  __ED_QUIT F __EDI_LOOP J
+  "\e[0m\e[?1049l" R
+:__EDI_USAGE
+  ! "usage: edit FILE" R
+:__EDI_NOFS
+  "edit: no disk with a CATG64FS file system" R
+:__EDI_NOTF
+  ! "edit: not a file" R
+:__EDI_BIG
+  ! ! "edit: the file is too big (15 MB at most)" R
+:__EDI_RERR
+  "edit: disk read error" R
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:__ED_KEY                      # (-- key)  waits for one
+  __TERM_SYNC C
+:__EDK_L
+  __TERM_EVENT C D K -1 E N __EDK_GOT *
+  ! __IDLE F N __EDK_L *
+  __IDLEWAIT C __EDK_L B
+:__EDK_GOT
+  K 0xFFFF P R
+
+:__ED_DO                       # (key --)
+  __ED_K T
+  K 0 __ED_MSGB STORE8
+  __ED_QCONF F __ED_QC2 T K 0 __ED_QCONF T
+  __ED_KTAB
+:__EDD_L                       # ( entry )
+  D F K -1 E __EDD_DEF *
+  D F __ED_K F E __EDD_HIT *
+  K 16 A __EDD_L B
+:__EDD_HIT
+  K 8 A F C __EDD_END B
+:__EDD_DEF                     # a character: type it
+  ! __ED_K F K 32 L __EDD_END *
+  __ED_K F K 126 G __EDD_END *
+  __ED_K F __ED_INS C __ED_SETWANT C
+:__EDD_END
+  __ED_K F __ED_LASTK T R
+
+:__ED_KTAB
+.quad 1001 __ED_UP     1002 __ED_DOWN   1003 __ED_RIGHT  1004 __ED_LEFT
+.quad 1005 __ED_HOME   1006 __ED_END    1007 __ED_PGUP   1008 __ED_PGDN
+.quad 1009 __ED_DEL    8 __ED_BS        10 __ED_ENTER    9 __ED_TAB
+.quad 19 __ED_SAVE     15 __ED_SAVE     17 __ED_QUITK    24 __ED_QUITK
+.quad 6 __ED_FIND      23 __ED_FIND     7 __ED_GOTOL     11 __ED_CUTL
+.quad 21 __ED_PASTE    18 __ED_RUN      1 __ED_HOME      5 __ED_END
+.quad 2002 __ED_WUP    2003 __ED_WDOWN
+.quad -1 0
+
+# ---------------------------------------------------------------------
+# the text
+# ---------------------------------------------------------------------
+:__ED_AT  __ED_BUF A FETCH8 R  # (p -- byte)
+
+:__ED_LSTART                   # (p -- start of its line)
+  D N __EDLS_R *
+  D K 1 S __ED_AT C K 10 E __EDLS_R *
+  K 1 S __ED_LSTART B
+:__EDLS_R
+  R
+
+:__ED_LEND                     # (p -- its line's \n, or the end of the text)
+  D __ED_LEN F L N __EDLE_R *
+  D __ED_AT C K 10 E __EDLE_R *
+  K 1 A __ED_LEND B
+:__EDLE_R
+  R
+
+:__ED_NLS                      # (a b -- how many \n in a..b-1)
+  __ED_T7 T K 0 Z
+:__EDN_L                       # ( count p )
+  D __ED_T7 F L N __EDN_E *
+  D __ED_AT C K 10 E @ A Z K 1 A __EDN_L B
+:__EDN_E
+  ! R
+
+:__ED_CSTEP                    # (byte --)  __ED_C past one character (tabs: to a multiple of 8)
+  K 9 E __EDCS_TAB *
+  __ED_C F K 1 A __ED_C T R
+:__EDCS_TAB
+  __ED_C F K 7 O K 1 A __ED_C T R
+
+:__ED_COLOF                    # (p -- its column on the screen)
+  D __ED_T1 T __ED_LSTART C K 0 __ED_C T
+:__EDCO_L                      # ( q )
+  D __ED_T1 F L N __EDCO_E *
+  D __ED_AT C __ED_CSTEP C
+  K 1 A __EDCO_L B
+:__EDCO_E
+  ! __ED_C F R
+
+:__ED_ATCOL                    # (line-start col -- the position at that column)
+  __ED_T2 T K 0 __ED_C T
+:__EDAC_L                      # ( p )
+  D __ED_LEN F L N __EDAC_E *
+  D __ED_AT C D K 10 E __EDAC_E0 *
+  __ED_C F __ED_T3 T __ED_CSTEP C
+  __ED_C F __ED_T2 F G __EDAC_BACK *
+  K 1 A __EDAC_L B
+:__EDAC_BACK
+  __ED_T3 F __ED_C T
+:__EDAC_E
+  R
+:__EDAC_E0
+  ! R
+
+:__ED_INS                      # (byte --)  at the cursor
+  __ED_LEN F __ED_MAX L N __EDIN_FULL *
+  __ED_BUF __ED_POS F A D K 1 A __ED_LEN F __ED_POS F S MOVE
+  D __ED_BUF __ED_POS F A STORE8
+  K 10 E __ED_NLINES F A __ED_NLINES T
+  __ED_LEN F K 1 A __ED_LEN T __ED_POS F K 1 A __ED_POS T
+  K 1 __ED_DIRTY T R
+:__EDIN_FULL
+  ! &"the editor holds 15 MB at most" __ED_SAY C R
+
+:__ED_DELAT                    # (p --)  remove one byte
+  D __ED_T4 T
+  __ED_AT C K 10 E D __ED_T5 T
+  __ED_NLINES F Z S __ED_NLINES T
+  __ED_T4 F __ED_TOP F L N __EDDA_M *
+  __ED_TOP F K 1 S __ED_TOP T __ED_TOPLINE F __ED_T5 F S __ED_TOPLINE T
+:__EDDA_M
+  __ED_BUF __ED_T4 F A D K 1 A Z __ED_LEN F __ED_T4 F S K 1 S MOVE
+  __ED_LEN F K 1 S __ED_LEN T K 1 __ED_DIRTY T R
+
+# ---------------------------------------------------------------------
+# moving
+# ---------------------------------------------------------------------
+:__ED_SETWANT  __ED_POS F __ED_COLOF C __ED_WANT T R
+:__ED_LEFT
+  __ED_POS F N __EDM_R *
+  __ED_POS F K 1 S __ED_POS T __ED_SETWANT B
+:__ED_RIGHT
+  __ED_POS F __ED_LEN F L N __EDM_R *
+  __ED_POS F K 1 A __ED_POS T __ED_SETWANT B
+:__EDM_R
+  R
+:__ED_UP
+  __ED_POS F __ED_LSTART C D N __EDU_NO *
+  K 1 S __ED_LSTART C __ED_WANT F __ED_ATCOL C __ED_POS T R
+:__EDU_NO
+  ! R
+:__ED_DOWN
+  __ED_POS F __ED_LEND C D __ED_LEN F L N __EDU_NO *
+  K 1 A __ED_WANT F __ED_ATCOL C __ED_POS T R
+:__ED_HOME  __ED_POS F __ED_LSTART C __ED_POS T __ED_SETWANT B
+:__ED_END   __ED_POS F __ED_LEND C __ED_POS T __ED_SETWANT B
+:__ED_WUP   __ED_UP C __ED_UP C __ED_UP B
+:__ED_WDOWN __ED_DOWN C __ED_DOWN C __ED_DOWN B
+
+:__ED_PAGE  __ED_TROWS F K 1 S K 1 __MAX C __ED_N T R
+:__ED_PGUP                     # the view and the cursor go up a screen
+  __ED_PAGE C
+:__EDPU_L
+  __ED_N F N __EDM_R *
+  __ED_TOP F N __EDPU_NT *
+  __ED_TOP F K 1 S __ED_LSTART C __ED_TOP T __ED_TOPLINE F K 1 S __ED_TOPLINE T
+:__EDPU_NT
+  __ED_UP C
+  __ED_N F K 1 S __ED_N T __EDPU_L B
+:__ED_PGDN
+  __ED_PAGE C
+:__EDPD_L
+  __ED_N F N __EDM_R *
+  __ED_TOP F __ED_LEND C D __ED_LEN F L N __EDPD_NT0 *
+  K 1 A __ED_TOP T __ED_TOPLINE F K 1 A __ED_TOPLINE T __EDPD_NT B
+:__EDPD_NT0
+  !
+:__EDPD_NT
+  __ED_DOWN C
+  __ED_N F K 1 S __ED_N T __EDPD_L B
+
+# ---------------------------------------------------------------------
+# editing
+# ---------------------------------------------------------------------
+:__ED_TAB  K 9 __ED_INS C __ED_SETWANT B
+:__ED_BS
+  __ED_POS F N __EDM_R *
+  __ED_POS F K 1 S D __ED_POS T __ED_DELAT C __ED_SETWANT B
+:__ED_DEL
+  __ED_POS F __ED_LEN F L N __EDM_R *
+  __ED_POS F __ED_DELAT C __ED_SETWANT B
+
+:__ED_ENTER                    # a new line with the same indentation
+  __ED_POS F __ED_LSTART C __ED_T6 T
+  K 10 __ED_INS C
+:__EDEN_L
+  __ED_T6 F __ED_AT C D K 32 E U K 9 E O N __EDEN_E *
+  __ED_INS C
+  __ED_T6 F K 1 A __ED_T6 T __EDEN_L B
+:__EDEN_E
+  ! __ED_SETWANT B
+
+:__ED_CUTL                     # ^K: the cursor's line goes to the cut buffer (^K ^K ... adds to it)
+  __ED_POS F __ED_LSTART C __ED_CS T
+  __ED_POS F __ED_LEND C D __ED_LEN F L A __ED_CE T        # with its \n, if it has one
+  __ED_CE F __ED_CS F S D __ED_CN T N __EDM_R *
+  __ED_LASTK F K 11 E __EDCU_ADD *
+  K 0 __ED_CUTN T
+:__EDCU_ADD
+  __ED_CUTN F __ED_CN F A __ED_CUTMAX G __EDCU_FULL *
+  __ED_BUF __ED_CS F A __ED_CUT __ED_CUTN F A __ED_CN F MOVE
+  __ED_CUTN F __ED_CN F A __ED_CUTN T
+  __ED_NLINES F __ED_CS F __ED_CE F __ED_NLS C S __ED_NLINES T
+  __ED_BUF __ED_CE F A __ED_BUF __ED_CS F A __ED_LEN F __ED_CE F S MOVE
+  __ED_LEN F __ED_CN F S __ED_LEN T
+  __ED_CS F __ED_POS T K 1 __ED_DIRTY T
+  __ED_NLINES F K 1 __MAX C __ED_NLINES T
+  __ED_SETWANT B
+:__EDCU_FULL
+  &"the cut buffer is full (1 MB)" __ED_SAY B
+
+:__ED_PASTE                    # ^U: the cut buffer goes in at the cursor
+  __ED_CUTN F N __EDM_R *
+  __ED_LEN F __ED_CUTN F A __ED_MAX G __EDPA_FULL *
+  __ED_BUF __ED_POS F A D __ED_CUTN F A __ED_LEN F __ED_POS F S MOVE
+  __ED_CUT __ED_BUF __ED_POS F A __ED_CUTN F MOVE
+  __ED_LEN F __ED_CUTN F A __ED_LEN T
+  __ED_NLINES F __ED_POS F D __ED_CUTN F A __ED_NLS C A __ED_NLINES T
+  __ED_POS F __ED_CUTN F A __ED_POS T K 1 __ED_DIRTY T
+  __ED_SETWANT B
+:__EDPA_FULL
+  &"the editor holds 15 MB at most" __ED_SAY B
+
+# ---------------------------------------------------------------------
+# commands
+# ---------------------------------------------------------------------
+:__ED_SAVE                     # ^S
+  __ED_NAME __ED_BUF __ED_LEN F K 0 __FS_SAVE C D __EDS_ERR *
+  ! K 0 __ED_DIRTY T
+  &"saved " __ED_SAY C __ED_LEN F __ED_SAYN C &" bytes" __ED_SAYS B
+:__EDS_ERR
+  D K 28 E __EDS_FULL *
+  &"could not save: error " __ED_SAY C __ED_SAYN B
+:__EDS_FULL
+  ! &"could not save: the disk is full" __ED_SAY B
+
+:__ED_QUITK                    # ^Q
+  __ED_DIRTY F N __EDQ_GO *
+  __ED_QC2 F __EDQ_GO *
+  K 1 __ED_QCONF T
+  &"unsaved changes: ^Q again quits without saving, ^S saves" __ED_SAY B
+:__EDQ_GO
+  K 1 __ED_QUIT T R
+
+:__ED_FIND                     # ^F: the next match (no case), from the cursor on, around the end
+  &"Find (Enter = again): " __ED_PROMPT C N __EDM_R *
+  __ED_PBUF FETCH8 N __EDF_OLD *
+  __ED_PBUF __ED_FINDS __FX_SCPY C
+:__EDF_OLD
+  __ED_FINDS FETCH8 N __EDM_R *
+  __ED_LEN F K 1 A __ED_N T __ED_POS F K 1 A
+:__EDF_L                       # ( p )
+  __ED_N F N __EDF_NO *
+  D __ED_LEN F L __EDF_IN *
+  ! K 0
+:__EDF_IN
+  D __ED_MATCH C __EDF_HIT *
+  K 1 A __ED_N F K 1 S __ED_N T __EDF_L B
+:__EDF_NO
+  ! &"not found: " __ED_SAY C __ED_FINDS __ED_SAYS B
+:__EDF_HIT
+  __ED_POS T K 1 __ED_CENTER T __ED_SETWANT B
+
+:__ED_LOWER                    # (c -- c, A-Z made a-z)
+  D K 'A' S K 26 ULT N __EDLW_R *
+  K 32 O
+:__EDLW_R
+  R
+:__ED_MATCH                    # (p -- flag)  __ED_FINDS starts at p?
+  __ED_T8 T K 0
+:__EDMA_L                      # ( i )
+  D __ED_FINDS A FETCH8 D N __EDMA_YES *
+  __ED_LOWER C U __ED_T8 F A D __ED_LEN F L N __EDMA_NO0 *
+  __ED_AT C __ED_LOWER C E N __EDMA_NO *
+  K 1 A __EDMA_L B
+:__EDMA_YES
+  ! ! K 1 R
+:__EDMA_NO0
+  ! ! ! K 0 R
+:__EDMA_NO
+  ! K 0 R
+
+:__ED_GOTOL                    # ^G: go to a line
+  &"Go to line: " __ED_PROMPT C N __EDM_R *
+  __ED_PBUF __ATOI C K 1 S K 0 __MAX C __ED_N T K 0
+:__EDG_L                       # ( p )
+  __ED_N F N __EDG_E *
+  __ED_LEND C D __ED_LEN F L N __EDG_E *
+  K 1 A __ED_N F K 1 S __ED_N T __EDG_L B
+:__EDG_E
+  __ED_LSTART C __ED_POS T K 1 __ED_CENTER T __ED_SETWANT B
+
+:__ED_RUN                      # ^R: save, run the file, come back
+  __ED_RUNHOOK F N __EDR_NO *
+  __ED_SAVE C __ED_DIRTY F __EDM_R *
+  "\e[0m\e[?1049l\n"
+  __ED_NAME __ED_RUNHOOK F C
+  "\e[0m\e[?25h\n[press a key to go back to the editor]"
+  __ED_KEY C !
+  "\e[?1049h" __ED_FORGET C
+  __ED_NAME __FS_FIND C D N __EDR_GONE *        # a big program may have used this memory:
+  __ED_BUF __FS_LOAD C N __EDR_GONE0 *          # the text comes back from the disk
+  K 0 __ED_LEN F __ED_NLS C K 1 A __ED_NLINES T
+  __ED_POS F __ED_LEN F __MIN C __ED_POS T
+  K 0 __ED_TOP T K 0 __ED_TOPLINE T K 1 __ED_CENTER T
+  __ED_SETWANT B
+:__EDR_GONE
+  !
+:__EDR_GONE0
+  R
+:__EDR_NO
+  &"^R needs the kernel's run command" __ED_SAY B
+
+# ---------------------------------------------------------------------
+# the status line's messages
+# ---------------------------------------------------------------------
+:__ED_SAY   __ED_MSGB __FX_SCPY B                          # (s --)
+:__ED_SAYS  __ED_MSGB D __STRLEN C A __FX_SCPY B           # (s --)  add s
+:__ED_SAYN  __ED_MSGB D __STRLEN C A __NK_ITOA B           # (n --)  add n
+
+:__ED_PROMPT                   # (label -- ok)  a line in __ED_PBUF: Enter 1, Esc / ^C 0
+  __ED_PL T K 0 __ED_PN T K 0 __ED_PBUF STORE8
+:__EDP_DRAW
+  __ED_TROWS F K 0 __ED_GOTO C
+  "\e[0m" __ED_PL F __PUTS C __ED_PBUF __PUTS C "\e[K"
+  __ED_KEY C
+  D K 10 E __EDP_OK *
+  D K 27 E U K 3 E O __EDP_NO *
+  D K 8 E __EDP_BS *
+  D K 32 L U K 126 G O __EDP_IGN *
+  __ED_PN F K 70 L N __EDP_IGN *
+  __ED_PBUF __ED_PN F A STORE8
+  __ED_PN F K 1 A D __ED_PN T K 0 Z __ED_PBUF A STORE8
+  __EDP_DRAW B
+:__EDP_IGN
+  ! __EDP_DRAW B
+:__EDP_BS
+  ! __ED_PN F N __EDP_DRAW *
+  __ED_PN F K 1 S D __ED_PN T K 0 Z __ED_PBUF A STORE8
+  __EDP_DRAW B
+:__EDP_OK
+  ! K 1 __EDP_END B
+:__EDP_NO
+  ! K 0
+:__EDP_END
+  __ED_FORGET B
+
+# ---------------------------------------------------------------------
+# the screen
+# ---------------------------------------------------------------------
+:__ED_FORGET                   # the screen is unknown: draw every row next time
+  __ED_SHADOW K 16384 K 0 FILL R
+
+:__ED_GOTO                     # (row col --)  move the terminal's cursor
+  K 27 __PUTC C K '[' __PUTC C
+  Z K 1 A __PUTU C K ';' __PUTC C K 1 A __PUTU C K 'H' __PUTC B
+
+:__ED_ADJUST                   # scroll so that the cursor is on the screen
+  __ED_POS F __ED_LSTART C __ED_CL T
+  __ED_CL F __ED_TOP F L __EDA_ABOVE *
+  __ED_TOP F __ED_CL F __ED_NLS C D __ED_TROWS F L __EDA_IN *
+  __ED_TOPLINE F A __ED_CURLINE T
+  __ED_TROWS F K 1 S __EDA_WALK B
+:__EDA_ABOVE
+  __ED_TOPLINE F __ED_CL F __ED_TOP F __ED_NLS C S __ED_CURLINE T
+  K 0
+:__EDA_WALK                    # ( lines to show above the cursor )
+  __ED_CENTER F N __EDA_W1 *
+  ! __ED_TROWS F K 2 V
+:__EDA_W1
+  __ED_N T __ED_CL F __ED_TOP T __ED_CURLINE F __ED_TOPLINE T
+:__EDA_WL
+  __ED_N F N __EDA_H *
+  __ED_TOP F N __EDA_H *
+  __ED_TOP F K 1 S __ED_LSTART C __ED_TOP T __ED_TOPLINE F K 1 S __ED_TOPLINE T
+  __ED_N F K 1 S __ED_N T __EDA_WL B
+:__EDA_IN                      # ( rows below the top )
+  __ED_TOPLINE F A __ED_CURLINE T
+:__EDA_H                       # sideways
+  K 0 __ED_CENTER T
+  __ED_POS F __ED_COLOF C __ED_CCOL T
+  __ED_CCOL F __ED_HSCR F L __EDA_HMOVE *
+  __ED_CCOL F __ED_HSCR F S __ED_COLS F K 1 S L __EDA_HOK *
+:__EDA_HMOVE
+  K 0 __ED_HSCR T
+  __ED_CCOL F __ED_COLS F K 1 S L __EDA_HOK *                  # fits without scrolling
+  __ED_CCOL F __ED_COLS F K 2 V S __ED_HSCR T
+:__EDA_HOK
+  R
+
+:__ED_DRAW
+  __ED_ADJUST C
+  K 0 __ED_RY T __ED_TOP F __ED_RP T K 0 __ED_ATTR T
+:__EDD_ROW
+  __ED_RY F __ED_TROWS F L N __EDD_STATUS *
+  __ED_COMPOSE C
+  __ED_RY F __ED_FLUSH C
+  __ED_RY F K 1 A __ED_RY T __EDD_ROW B
+:__EDD_STATUS
+  __ED_ROW __ED_COLS F K 32 FILL
+  K 1 __ED_NAME __ED_RSTR C
+  __ED_DIRTY F N __EDD_S1 *
+  &" (modified)" __ED_RSTR C
+:__EDD_S1
+  K 3 A &"line " __ED_RSTR C
+  __ED_CURLINE F K 1 A __ED_RNUM C &"/" __ED_RSTR C __ED_NLINES F __ED_RNUM C
+  &", col " __ED_RSTR C __ED_CCOL F K 1 A __ED_RNUM C
+  __ED_MSGB FETCH8 N __EDD_S2 *
+  K 3 A __ED_MSGB __ED_RSTR C
+:__EDD_S2
+  ! K 1 __ED_ATTR T __ED_TROWS F __ED_FLUSH C
+  __ED_ROW __ED_COLS F K 32 FILL
+  K 1 &"^S save  ^Q quit  ^F find  ^G go to line  ^K cut line  ^U paste  ^R save+run" __ED_RSTR C !
+  K 0 __ED_ATTR T __ED_TROWS F K 1 A __ED_FLUSH C
+  __ED_CURLINE F __ED_TOPLINE F S __ED_CCOL F __ED_HSCR F S __ED_GOTO B
+
+:__ED_RSTR                     # (col s -- col')  into the row being drawn, as far as it fits
+  D FETCH8 N __EDRS_E *
+  U __ED_COLS F L N __EDRS_SK *
+  D FETCH8 @ D K 1 A { __ED_ROW A STORE8 } Z
+:__EDRS_SK
+  K 1 A __ED_RSTR B
+:__EDRS_E
+  ! R
+:__ED_RNUM                     # (col n -- col')
+  __ED_NUMB __NK_ITOA C __ED_NUMB __ED_RSTR B
+
+:__ED_COMPOSE                  # one line of text -> __ED_ROW; __ED_RP moves to the next line (-1: none)
+  __ED_ROW __ED_COLS F K 32 FILL
+  __ED_RP F K 0 L __EDC_R *
+  K 0 __ED_C T __ED_RP F
+:__EDC_L                       # ( p )
+  D __ED_LEN F L N __EDC_EOF *
+  __ED_C F __ED_HSCR F __ED_COLS F A G __EDC_LONG *
+  D __ED_AT C D K 10 E __EDC_NL *
+  D K 9 E __EDC_TAB *
+  D K 32 L U K 126 G O N __EDC_PR *
+  ! K '?'
+:__EDC_PR
+  __ED_C F __ED_PUT C __ED_C F K 1 A __ED_C T
+  K 1 A __EDC_L B
+:__EDC_TAB
+  !
+:__EDC_TL                      # spaces to the next multiple of 8   ( p )
+  K 32 __ED_C F __ED_PUT C __ED_C F K 1 A D __ED_C T K 7 P __EDC_TL *
+  K 1 A __EDC_L B
+:__EDC_LONG                    # past the right edge: skip to the end of the line
+  K '>' __ED_ROW __ED_COLS F K 1 S A STORE8
+  __ED_LEND C D __ED_LEN F L N __EDC_EOF *
+  K 1 A __ED_RP T R
+:__EDC_NL
+  ! K 1 A __ED_RP T R
+:__EDC_EOF
+  ! K -1 __ED_RP T
+:__EDC_R
+  R
+
+:__ED_PUT                      # (byte column --)  column of the text -> place on the screen
+  __ED_HSCR F S D K 0 L __EDPT_NO *
+  D __ED_COLS F L N __EDPT_OVER *
+  __ED_ROW A STORE8 R
+:__EDPT_OVER
+  ! ! K '>' __ED_ROW __ED_COLS F K 1 S A STORE8 R
+:__EDPT_NO
+  ! ! R
+
+:__ED_FLUSH                    # (row --)  send __ED_ROW there if it is not what is shown
+  D __ED_COLS F M __ED_SHADOW A __ED_SP T __ED_FY T
+  __ED_ROW __ED_SP F __ED_COLS F __ED_MEMEQ C __EDFL_SAME *
+  __ED_FY F K 0 __ED_GOTO C
+  "\e[0m"
+  __ED_ATTR F N __EDFL_P *
+  "\e[7m"
+:__EDFL_P
+  K 0
+:__EDFL_L
+  D __ED_COLS F L N __EDFL_E *
+  D __ED_ROW A FETCH8 __PUTC C K 1 A __EDFL_L B
+:__EDFL_E
+  ! "\e[0m"
+  __ED_ROW __ED_SP F __ED_COLS F MOVE
+:__EDFL_SAME
+  R
+
+:__ED_MEMEQ                    # (a b n -- flag)
+  __ED_MN T
+:__EDME_L                      # ( a b )
+  __ED_MN F N __EDME_Y *
+  U FETCH8 U FETCH8 E N __EDME_N *
+  K 1 A Z K 1 A Z __ED_MN F K 1 S __ED_MN T __EDME_L B
+:__EDME_Y
+  ! ! K 1 R
+:__EDME_N
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:__ED_RUNHOOK .quad 0
+:__ED_LEN     .quad 0
+:__ED_POS     .quad 0
+:__ED_TOP     .quad 0
+:__ED_TOPLINE .quad 0
+:__ED_CURLINE .quad 0
+:__ED_NLINES  .quad 0
+:__ED_HSCR    .quad 0
+:__ED_CCOL    .quad 0
+:__ED_WANT    .quad 0
+:__ED_DIRTY   .quad 0
+:__ED_QUIT    .quad 0
+:__ED_QCONF   .quad 0
+:__ED_QC2     .quad 0
+:__ED_CENTER  .quad 0
+:__ED_COLS    .quad 80
+:__ED_ROWS    .quad 25
+:__ED_TROWS   .quad 23
+:__ED_K       .quad 0
+:__ED_LASTK   .quad 0
+:__ED_CUTN    .quad 0
+:__ED_CS      .quad 0
+:__ED_CE      .quad 0
+:__ED_CN      .quad 0
+:__ED_CL      .quad 0
+:__ED_N       .quad 0
+:__ED_C       .quad 0
+:__ED_T1      .quad 0
+:__ED_T2      .quad 0
+:__ED_T3      .quad 0
+:__ED_T4      .quad 0
+:__ED_T5      .quad 0
+:__ED_T6      .quad 0
+:__ED_T7      .quad 0
+:__ED_T8      .quad 0
+:__ED_RY      .quad 0
+:__ED_RP      .quad 0
+:__ED_ATTR    .quad 0
+:__ED_SP      .quad 0
+:__ED_FY      .quad 0
+:__ED_MN      .quad 0
+:__ED_PL      .quad 0
+:__ED_PN      .quad 0
+:__ED_NAME    .zero 128
+:__ED_MSGB    .zero 160
+:__ED_PBUF    .zero 80
+:__ED_FINDS   .zero 80
+:__ED_NUMB    .zero 24

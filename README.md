@@ -2,6 +2,8 @@
 
 **64 codons → 64 opcodes → real x86-64 machine code → boots in VirtualBox.**
 
+[Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
+
 CATG64 is the successor of HolyGATC/GATC64. The language keeps the same feel:
 a stack machine with one-letter opcodes, `:LABELS`, `K` literals and `"strings"`.
 Programs no longer run inside a Python VM. `CATG64.py` translates every opcode
@@ -49,6 +51,8 @@ attach the `.img` file, and boot from floppy. A 32-bit VM type stops at boot
 with "this CPU/VM has no 64-bit long mode".
 
 ## Browser playground
+
+**Try it: https://23x41.github.io/CATG64/**
 
 `playground/` runs the real `CATG64.py` compiler and emulator in a web page
 (Python in the browser, through Pyodide). Write a program, run it, step

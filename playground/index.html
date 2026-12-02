@@ -269,14 +269,22 @@ function onReady(tbl) {
   drawCodons(); showCodon(selCodon); recompile();
 }
 
-function loadExample(i, run = true) {
+async function loadExample(i, run = true) {
   const e = examples[i]; if (!e) return;
+  if (e.src === undefined) {                       // a big example: fetched only when picked
+    $("ex").disabled = true; selectTab("pOut"); $("out").hidden = false;
+    $("out").textContent = `Downloading ${e.title} (${fmt(Math.round(e.bytes / 1024))} KB)…`;
+    try { e.src = await (await fetch(e.url)).text(); }
+    catch (err) { $("out").textContent = "Could not download it: " + err; $("ex").disabled = false; return; }
+    $("ex").disabled = false;
+  }
+  if (e.src.length > 100000) $("out").textContent = `${e.title}: ${fmt(e.src.length)} characters of DNA. Compiling and running it takes about half a minute in the browser.`;
   $("src").value = e.src; $("stdin").value = e.input || ""; $("ex").value = String(i);
   gutter(); save(); if (ready) { recompile(); if (run) runIt(); }
 }
 const isDna = s => { const t = s.split("\n").filter(l => !l.startsWith(">")).join("").toUpperCase().replace(/[^A-Z]/g, ""); return t.length > 20 && /^[ACGTU]+$/.test(t); };
 const mode = () => isDna($("src").value) ? "dna" : "aa";
-function save() { try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
+function save() { if ($("src").value.length > 200000) return; try { localStorage.setItem("catg64pg", JSON.stringify({ src: $("src").value, input: $("stdin").value })); } catch (e) {} }
 
 function gutter(cur = 0, bad = 0) {
   const n = $("src").value.split("\n").length;
@@ -311,7 +319,7 @@ async function recompile() {
 async function runIt() {
   if (!ready || running) return;
   running = true; $("run").disabled = true; $("stop").hidden = false;
-  selectTab("pOut"); $("out").textContent = "Running…"; save();
+  selectTab("pOut"); $("out").textContent = $("src").value.length > 100000 ? "Running a big genome: about half a minute…" : "Running…"; save();
   let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
   const t0 = performance.now();
   const r = await call("run_program", $("src").value, mode(), input, 3000000);

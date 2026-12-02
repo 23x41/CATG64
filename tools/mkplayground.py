@@ -16,7 +16,9 @@ import CATG64 as C  # noqa: E402
 
 PG = os.path.join(ROOT, "playground")
 OUT = os.path.join(PG, "site")
-DNA_TITLES = {"ebola-np": "Ebola NP gene (real DNA)"}
+DNA_TITLES = {"ebola-np": "Ebola NP gene (real DNA)",
+              "campylobacter-genome": "Campylobacter genome (1.6 M bases, slow)"}
+INLINE_MAX = 100_000     # bigger examples are separate files, fetched only when picked
 
 
 def main():
@@ -47,7 +49,13 @@ def main():
         src = open(os.path.join(exdir, f), encoding="ascii").read()
         eid = f[2:-3]
         title = DNA_TITLES.get(eid) or src.splitlines()[0].lstrip(">")[:40]
-        examples.append({"id": eid, "title": title, "mode": "dna", "src": src, "input": ""})
+        if len(src) <= INLINE_MAX:
+            examples.append({"id": eid, "title": title, "mode": "dna", "src": src, "input": ""})
+        else:
+            os.makedirs(os.path.join(OUT, "examples"), exist_ok=True)
+            shutil.copy(os.path.join(exdir, f), os.path.join(OUT, "examples", f))
+            examples.append({"id": eid, "title": title, "mode": "dna", "url": f"examples/{f}",
+                             "bytes": len(src), "input": ""})
 
     manifest = {"files": ["CATG64.py", "pg.py"] + [f"lib/{f}" for f in libs], "examples": examples}
     json.dump(manifest, open(os.path.join(OUT, "manifest.json"), "w"), indent=0)

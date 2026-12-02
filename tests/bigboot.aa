@@ -1,0 +1,29 @@
+# =====================================================================
+# bigboot.aa -- a kernel far bigger than a 1.44 MB floppy boots from a
+# hard-disk image: 12 MB of data, a marker byte at each end, and code
+# after it all, so a short load can't pass.
+#
+#   python3 CATG64.py build tests/bigboot.aa -o big.img      (13 MB hard disk)
+#   python3 CATG64.py vbox big.img --serial big.log --headless --no-net
+#
+# Every line ends PASS or FAIL; the last line is "failures: 0".
+# =====================================================================
+"CATG64 big boot test\n"
+"first byte of the 12 MB block: " BLOCK FETCH8 K 0xA5 E CHECK C
+"last byte of the 12 MB block: "  BLOCK K 12582911 A FETCH8 K 0x5A E CHECK C
+"code after the block runs: "     AFTER C K 42 E CHECK C
+"failures: " FAILS F PUTN CR
+H
+
+:CHECK                    # (flag --)
+  CHECK_FAIL J
+  "PASS\n" R
+:CHECK_FAIL
+  "FAIL\n" FAILS F K 1 A FAILS T R
+
+:FAILS .quad 0
+:BLOCK .byte 0xA5
+       .zero 12582910
+       .byte 0x5A
+:AFTER                    # (-- 42)
+  K 42 R

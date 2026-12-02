@@ -639,6 +639,24 @@ binary byte for byte, a body with no Content-Length, 404, https, and
 * **The playground** lists them under three headings, one per folder.
   Small genes come with the page; medium and large ones download when
   you pick them.
+* **The playground's Biology tab** reads whatever DNA is in the editor the
+  way a cell would. It has:
+  * a short note on each of the 96 genes (`tools/genenotes.py`);
+  * base composition, GC content and GC skew, with a GC-along-the-sequence chart;
+  * open reading frames on all six frames, with the standard or a
+    mitochondrial genetic code (mitochondrial genomes pick theirs
+    automatically);
+  * the protein of any ORF, coloured by amino-acid chemistry;
+  * a mutation explorer: click an amino acid to see what all 9 single-letter
+    changes of its codon would do (load beta-globin and find the sickle-cell
+    change);
+  * the reverse complement, and a numbered base view;
+  * short lessons, plus cards for the 20 amino acids.
+
+  The codon chart can be coloured by amino-acid chemistry, and each codon's
+  panel shows its amino-acid card. With CATG64 code in the editor, the tab
+  reads your compiled program as if it were a gene. The biology lives in
+  `playground/bio.js`, which has no page code, so Node can run it.
 * `python3 tools/fetchdna.py` downloads them again (`tools/fetchdna.py
   large` fetches one folder). The accessions and versions are pinned in
   it, so the files come out the same.

@@ -26,6 +26,7 @@ def main():
     os.makedirs(os.path.join(OUT, "lib"))
     shutil.copy(os.path.join(PG, "index.html"), OUT)
     shutil.copy(os.path.join(PG, "pg.py"), OUT)
+    shutil.copy(os.path.join(PG, "bio.js"), OUT)
     shutil.copy(os.path.join(ROOT, "CATG64.py"), OUT)
     libs = sorted(f for f in os.listdir(C.LIB_DIR) if f.endswith((".aa", ".bin")))
     for f in libs: shutil.copy(os.path.join(C.LIB_DIR, f), os.path.join(OUT, "lib", f))
@@ -57,13 +58,14 @@ def main():
             examples.append({"id": eid, "title": title, "mode": "dna", "url": f"examples/{f}",
                              "bytes": len(src), "input": ""})
 
-    import fetchdna                                # real genes (examples/dna, tools/fetchdna.py), under a heading
+    import fetchdna, genenotes                     # real genes (examples/dna, tools/fetchdna.py), under a heading
     for tier, name, title, acc, *_ in fetchdna.GENES:
         path = os.path.join(C.DNA_DIR, tier, name + ".fa")
         if not os.path.exists(path): continue
         src = open(path, encoding="ascii").read()
         e = {"id": f"{tier}/{name}", "title": f"{title}, {fetchdna.bases(src):,} bases", "mode": "dna",
-             "input": "", "group": f"Real genes from NCBI: {tier}, {fetchdna.TIERS[tier]}"}
+             "input": "", "group": f"Real genes from NCBI: {tier}, {fetchdna.TIERS[tier]}",
+             "note": genenotes.NOTES.get(name, ""), "code": genenotes.CODE.get(name, 1), "acc": acc}
         if tier == "small": e["src"] = src            # the small ones come with the page,
         else:                                         # the rest only when picked
             os.makedirs(os.path.join(OUT, "dna", tier), exist_ok=True)

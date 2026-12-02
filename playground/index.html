@@ -18,6 +18,8 @@
   --line:light-dark(#dfe2e6,#2a3036);--panel:light-dark(#f5f6f7,#171b1f);--code:light-dark(#fbfbfc,#13171a);
   --A:light-dark(#1f8a43,#4cc277);--C:light-dark(#2163cc,#6ea2ff);--G:light-dark(#c46f00,#f0a53a);--T:light-dark(#cc2e2e,#ff6b6b);
   --hot:light-dark(#1f8a43,#4cc277);--err:light-dark(#b3261e,#ff8a80);--sel:light-dark(#fff4c2,#3b3417)}
+:root{--k1:light-dark(#257de0,#338ced);--k2:light-dark(#f47230,#e76624);--k3:light-dark(#00b894,#00a888);--k4:light-dark(#f2a600,#d28e05);--k5:light-dark(#ee7fac,#e24d8b);--k0:light-dark(#9aa3ab,#5c636b)}
+[data-cls=hydrophobic]{--kc:var(--k1)}[data-cls=polar]{--kc:var(--k2)}[data-cls=positive]{--kc:var(--k3)}[data-cls=negative]{--kc:var(--k4)}[data-cls=special]{--kc:var(--k5)}[data-cls=stop]{--kc:var(--k0)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
@@ -103,6 +105,43 @@ td.wh{white-space:normal;min-width:18ch;color:var(--mute)}
 .hexd b{font-weight:600;color:var(--A);background:color-mix(in srgb,var(--A) 14%,transparent);border-radius:3px}
 .hexd .lb{color:var(--C);font-weight:600}
 .note{color:var(--mute);font-size:13px;margin:6px 0}
+#pBio h3{font:700 15px Archivo;margin:18px 0 6px}#pBio h3:first-child{margin-top:0}
+.gnote{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:10px 12px}
+.gnote h3{margin:0 0 4px!important}.gnote p{margin:4px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.tiles div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;color:var(--mute)}
+.tiles span{display:block;font-size:12px}.tiles b{display:block;font:600 22px Archivo;color:var(--ink)}.tiles b.sm{font-size:15px}
+.seg{display:flex;gap:2px;height:14px;margin:12px 0 6px}.seg span{border-radius:3px}
+.seg .a,.sw.a{background:var(--A)}.seg .c,.sw.c{background:var(--C)}.seg .g,.sw.g{background:var(--G)}.seg .t,.sw.t{background:var(--T)}
+.segleg,.clsleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin:4px 0;align-items:center}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:var(--kc)}
+.sw.plus{background:var(--k1)}.sw.minus{background:var(--k2)}
+.chartsvg{width:100%;height:auto;display:block;margin:4px 0 8px;overflow:visible}
+.chartsvg .gl{stroke:var(--line);stroke-width:1}.chartsvg .ax{fill:var(--mute);font:11px Archivo;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.chartsvg .avg{stroke:var(--mute);stroke-width:1}.chartsvg .cross{stroke:var(--mute);stroke-width:1}
+.gcline{fill:none;stroke:var(--k1);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.gcarea{fill:var(--k1);opacity:.1}.gcdot{fill:var(--k1);stroke:var(--bg);stroke-width:2}
+.orfbar{cursor:pointer}.orfbar.plus{fill:var(--k1)}.orfbar.minus{fill:var(--k2)}.orfbar.on{stroke:var(--ink);stroke-width:2}
+table.orfs tr[data-orf]{cursor:pointer}
+.prot{display:flex;flex-wrap:wrap;gap:2px;margin:8px 0;align-items:stretch}
+.aa-c{display:inline-grid;place-items:center;min-width:26px;min-height:0;padding:1px 2px;border:0;border-radius:4px;background:color-mix(in srgb,var(--kc) 28%,var(--bg));color:var(--ink);font:600 13px "JetBrains Mono";cursor:pointer;line-height:1.2}
+.aa-c i{font:400 9px "JetBrains Mono";color:var(--mute);font-style:normal}
+.aa-c:hover{box-shadow:0 0 0 2px var(--kc)}
+.pn{font:11px "JetBrains Mono";color:var(--mute);align-self:center;margin:0 2px 0 6px}
+.mut{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--panel)}
+.mut h3{margin:0 0 4px!important}.mut td{white-space:normal}.mut td:first-child,.mut td:nth-child(2),.mut td:nth-child(3){white-space:nowrap}
+tr.mk-silent td:last-child b{color:var(--A)}tr.mk-nonsense td:last-child b,tr.mk-start-lost td:last-child b,tr.mk-stop-lost td:last-child b{color:var(--T)}
+.bases{font-size:13px;line-height:1.6}.bases div{white-space:pre}
+details.learn{border-top:1px solid var(--line);padding:6px 0}details.learn summary{cursor:pointer;font-weight:700;min-height:30px}
+details.learn p{margin:6px 0;max-width:75ch}
+.aagrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}
+.aacard{border:1px solid var(--line);border-left:4px solid var(--kc);border-radius:8px;padding:8px 10px;font-size:13.5px}
+.aacard p{margin:4px 0}.aah{display:flex;gap:8px;align-items:center}
+.cdl{min-height:0;padding:0 4px;font:600 12px "JetBrains Mono";border-radius:4px}
+.codons.chem .cell{background:color-mix(in srgb,var(--kc) 30%,transparent)}
+.codons.chem .cell.used{box-shadow:inset 0 0 0 2px var(--hot)}
+#chemLeg[hidden]{display:none}
+.info .aacard{margin-top:10px;background:var(--bg)}
 .ctl input[type=range]{flex:1 1 160px;accent-color:var(--A);min-height:40px}
 .dna{font-size:14px;line-height:1.7;word-break:break-all;margin:8px 0 0}
 .chart{padding:8px max(4vw,16px) 28px}
@@ -178,6 +217,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
     <div class="bar">
       <div class="tabs" role="tablist" id="tabs">
         <button role="tab" aria-selected="true" data-p="pOut">Output</button>
+        <button role="tab" aria-selected="false" data-p="pBio">Biology</button>
         <button role="tab" aria-selected="false" data-p="pTrace">Step through</button>
         <button role="tab" aria-selected="false" data-p="pMem">Memory</button>
         <button role="tab" aria-selected="false" data-p="pList">Machine code</button>
@@ -186,6 +226,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
     </div>
     <div class="pane" id="pOut"><div class="load" id="load"><p id="loadMsg">Starting Python in your browser…</p><progress id="loadBar" max="1"></progress></div><pre id="out" hidden></pre><div id="report"></div></div>
     <div class="pane" id="pTrace" hidden><p class="load">Run a program to step through it.</p></div>
+    <div class="pane" id="pBio" hidden><p class="load">Load a gene to see its biology.</p></div>
     <div class="pane" id="pMem" hidden><p class="load">Run a program to see its memory.</p></div>
     <div class="pane" id="pList" hidden><p class="load">Compiling…</p></div>
     <div class="pane" id="pDna" hidden><p class="load">Compiling…</p></div>
@@ -196,8 +237,10 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
 <section class="chart" aria-label="The 64 codons">
   <div class="chead">
     <h2>64 codons, 64 opcodes</h2>
-    <p id="chartNote">Read a codon as first letter (left), second letter (top), third letter (row in the box). Each cell also shows the amino acid that codon makes in a real gene. Green shows how often your code uses each one. Click one to see its machine code and its biology.</p>
+    <p id="chartNote">Read a codon as first letter (left), second letter (top), third letter (row in the box). Each cell also shows the amino acid that codon makes in a real gene. Green shows how often your code uses each one; switch to <b>amino-acid chemistry</b> to see how the genetic code groups similar amino acids. Click a codon to see its machine code and its biology.</p>
     <label class="ctl"><input type="checkbox" id="heatLib"> count the library too</label>
+    <label class="ctl">colour by <select id="chartBy"><option value="use">how often your code uses it</option><option value="chem">amino-acid chemistry</option></select></label>
+    <div class="clsleg" id="chemLeg" hidden></div>
   </div>
   <div class="cwrap">
     <div class="codons" id="codons"></div>
@@ -225,6 +268,7 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
 
 <footer>Source, the bootable OS and the full manual: <a href="https://github.com/23x41/CATG64">github.com/23x41/CATG64</a>. Programs run in the CATG64 emulator, not on your CPU; the machine code shown is exactly what the OS image would contain.</footer>
 
+<script src="bio.js"></script>
 <script>
 {
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
@@ -337,8 +381,9 @@ function onReady(tbl) {
 async function loadExample(i, run = true) {
   const e = examples[i]; if (!e) return;
   if (e.src === undefined) {                       // a big example: fetched only when picked
-    $("ex").disabled = true; selectTab("pOut"); $("out").hidden = false;
-    $("out").textContent = `Downloading ${e.title} (${fmt(Math.round(e.bytes / 1024))} KB)…`;
+    const msg = `Downloading ${e.title} (${fmt(Math.round(e.bytes / 1024))} KB)…`;
+    $("ex").disabled = true; $("out").hidden = false; $("out").textContent = msg; $("status").textContent = msg;
+    if ($("pBio").hidden) selectTab("pOut");
     try { e.src = await (await fetch(e.url, { cache: "no-cache" })).text(); }
     catch (err) { $("out").textContent = "Could not download it: " + err; $("ex").disabled = false; return; }
     $("ex").disabled = false;
@@ -347,7 +392,7 @@ async function loadExample(i, run = true) {
   $("kind").value = e.id === "paste" ? "dna" : "auto";
   $("src").value = e.src; $("stdin").value = e.input || ""; $("ex").value = String(i);
   if (e.id === "paste") { $("src").focus(); run = false; selectTab("pOut"); $("out").textContent = "Paste a DNA or RNA sequence into the editor, then press Run.\n\nFrom NCBI: open a record (search at ncbi.nlm.nih.gov/nuccore), click FASTA, and copy everything, header line included. GenBank records, bare sequence, lowercase, line numbers and RNA all work. Ambiguous letters such as N are skipped.\n\nTick \"safety off\" to run every codon as its real opcode."; }
-  gutter(); save(); if (ready) { recompile(); if (run) runIt(); }
+  gutter(); save(); if (ready) { recompile(); if (run) runIt(!$("pBio").hidden); }
 }
 // DNA or RNA as NCBI hands it out: FASTA (a ">name" line), a GenBank record, or bare
 // letters with spaces and numbers, ambiguity codes (N, R, Y ...) allowed
@@ -390,7 +435,7 @@ async function recompile() {
   compiled = r.v; labelAt = {};
   let pending = [];
   for (const row of compiled.rows) { if (row.label) pending.push(row.label); else if (row.a !== undefined) { for (const l of pending) labelAt[row.a] ??= l; pending = []; } }
-  gutter(); heat(); drawListing(); drawDna(); if (!$("pTrace").hidden) drawTrace();
+  gutter(); heat(); drawListing(); drawDna(); if (!$("pTrace").hidden) drawTrace(); if (!$("pBio").hidden) drawBio();
   const d = compiled.dna;
   if (!running && d) { $("status").innerHTML = `Read <b>${fmt(d.bases)}</b> bases from ${esc(d.format)}${d.records > 1 ? `, ${fmt(d.records)} records joined` : ""}${d.rna ? " (RNA: U read as T)" : ""}${d.skipped ? `, ${fmt(d.skipped)} ambiguous letters (N, R, Y …) skipped` : ""} · <b>${fmt(compiled.bytes)}</b> bytes of x86-64`; return; }
   if (!running) $("status").innerHTML = `<b>${fmt(compiled.bytes)}</b> bytes of x86-64 · <b>${fmt(compiled.user_ops)}</b> opcodes yours, ${fmt(compiled.ops - compiled.user_ops)} from the library · <b>${fmt(compiled.genome_len)}</b> bases of DNA`;
@@ -426,8 +471,9 @@ function stopIt() {
 
 function selectTab(id) {
   for (const b of $("tabs").children) b.setAttribute("aria-selected", String(b.dataset.p === id));
-  for (const p of ["pOut", "pTrace", "pMem", "pList", "pDna"]) $(p).hidden = p !== id;
+  for (const p of ["pOut", "pBio", "pTrace", "pMem", "pList", "pDna"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
+  if (id === "pBio") drawBio();
   else { if (playTimer) { clearInterval(playTimer); playTimer = 0; } document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now")); gutter(); }
 }
 
@@ -626,7 +672,7 @@ function drawCodons() {
       h += `<div class="blk">`;
       for (const b3 of ORDER) {
         const c = b1 + b2 + b3, t = tableBy[c];
-        h += `<button class="cell" data-codon="${c}" title="${c} = ${esc(t.op)}; in a gene: ${esc(AA_NAME[aaOf(c)][1])}">${codonHtml(c)}<span class="sy">${esc(t.sym || "")}</span><span class="nm">${esc(t.op)}</span><span class="aa${aaOf(c) === "*" ? " stop" : ""}" title="${esc(AA_NAME[aaOf(c)][1])} in a real gene">${AA_NAME[aaOf(c)][0]}</span><span class="ct"></span></button>`;
+        h += `<button class="cell" data-codon="${c}" data-cls="${Bio.AA[aaOf(c)][2]}" title="${c} = ${esc(t.op)}; in a gene: ${esc(AA_NAME[aaOf(c)][1])}">${codonHtml(c)}<span class="sy">${esc(t.sym || "")}</span><span class="nm">${esc(t.op)}</span><span class="aa${aaOf(c) === "*" ? " stop" : ""}" title="${esc(AA_NAME[aaOf(c)][1])} in a real gene">${AA_NAME[aaOf(c)][0]}</span><span class="ct"></span></button>`;
       }
       h += `</div>`;
     }
@@ -656,9 +702,238 @@ function showCodon(c) {
     <dt>mRNA</dt><dd class="mono">${dnaHtml(mrna(c)).replace(/U/g, '<i class="t">U</i>')}</dd>
     <dt>in a gene</dt><dd><b>${esc(AA_NAME[aaOf(c)][1])}</b>${aaOf(c) === "*" ? ` (${STOP_NAME[c]})` : ` · ${AA_NAME[aaOf(c)][0]} · ${aaOf(c)}`}</dd>
     <dt>x86-64</dt><dd class="hex mono">${esc(t.hex)} <span class="badge">${t.size} byte${t.size > 1 ? "s" : ""}</span></dd>
-    <dt>your code</dt><dd>${n ? `${fmt(n)} time${n > 1 ? "s" : ""}` : "not used"}${nAll > n ? `; the library adds ${fmt(nAll - n)}` : ""}</dd></dl>${note ? `<p>${note}</p>` : ""}<p>${esc(geneText(c))}</p>`;
+    <dt>your code</dt><dd>${n ? `${fmt(n)} time${n > 1 ? "s" : ""}` : "not used"}${nAll > n ? `; the library adds ${fmt(nAll - n)}` : ""}</dd></dl>${note ? `<p>${note}</p>` : ""}<p>${esc(geneText(c))}</p>${codonBio(c)}`;
+}
+function codonBio(c) {
+  const a = aaOf(c), box = [...ORDER].map(b => c.slice(0, 2) + b), same = box.filter(x => aaOf(x) === a).length;
+  const third = a === "*" ? "" : same === 4 ? `Any third letter after ${c.slice(0, 2)} gives ${Bio.AA[a][0].toLowerCase()}: a change there is always silent.`
+    : same > 1 ? `${same} of the 4 codons starting ${c.slice(0, 2)} give ${Bio.AA[a][0].toLowerCase()}, so some third-letter changes are silent.` : `No other codon starting ${c.slice(0, 2)} gives ${Bio.AA[a][0].toLowerCase()}.`;
+  return aaCard(a) + (third ? `<p class="note">${esc(third)}</p>` : "");
 }
 
+// ---- the Biology tab: what the DNA in the editor means to a cell ----
+const CLS_ORDER = ["hydrophobic", "polar", "positive", "negative", "special", "stop"];
+const ESSENTIAL = { yes: "essential: you must eat it", conditional: "your body makes it, but sometimes not enough", no: "your body makes it" };
+let bio = { key: "", sel: 0, mut: -1, minAa: 0, code: 0, all: false, baseAll: false };
+const aaChip = (a, i, codon) => `<button class="aa-c" data-cls="${Bio.AA[a][2]}" data-i="${i}" title="${i + 1}: ${esc(Bio.AA[a][0])}${codon ? " · " + codon : ""}"><b>${a === "*" ? "■" : a}</b>${codon ? `<i>${codon}</i>` : ""}</button>`;
+const clsLegend = () => `<div class="clsleg">${CLS_ORDER.map(c => `<span><i class="sw" data-cls="${c}"></i>${esc(Bio.CLASSES[c].label)}</span>`).join("")}</div>`;
+const pct = x => (100 * x).toFixed(1) + "%";
+
+function curExample() {                       // the example in the editor, if it is unchanged
+  const e = examples[+$("ex").value];
+  return e && e.src !== undefined && e.src === $("src").value ? e : null;
+}
+function bioSource() {
+  if (mode() !== "aa") { const p = Bio.parse($("src").value); return { ...p, kind: "dna" }; }
+  if (!compiled?.genome) return null;
+  return { seq: compiled.genome, records: [{ name: "", start: 0 }], format: "your program", rna: false, other: 0, kind: "program",
+           cut: compiled.genome.length < compiled.genome_len };
+}
+
+function drawBio() {
+  const src = bioSource();
+  if (!src || !src.seq.length) { $("pBio").innerHTML = `<p class="load">Load a gene from the examples (Real genes from NCBI) or paste DNA, then come back here.</p>${learnHtml()}`; return; }
+  const ex = curExample();
+  const key = src.seq.length + ":" + src.seq.slice(0, 64) + src.seq.slice(-64) + (ex?.id || "");
+  if (key !== bio.key) {                       // a new sequence: start over
+    bio = { key, sel: 0, mut: -1, all: false, baseAll: false, code: ex?.code || 1,
+            minAa: src.seq.length < 2000 ? 30 : 100, seq: src.seq, src, ex };
+    bio.comp = Bio.composition(src.seq); bio.gc = Bio.gcWindows(src.seq);
+  }
+  bio.orfs = Bio.orfs(bio.seq, bio.minAa, bio.code);
+  bio.W = Math.max(360, Math.round(($("pBio").clientWidth || 640) - 30));   // charts drawn at their real width
+  const c = bio.comp, n = c.length, ex2 = bio.ex;
+  let h = "";
+  if (ex2?.note) h += `<div class="gnote"><h3>${esc(ex2.title.replace(/, [\d,]+ bases$/, ""))}</h3><p>${esc(ex2.note)}</p>
+    <p class="note">From NCBI: <a href="https://www.ncbi.nlm.nih.gov/nuccore/${esc(ex2.acc)}" target="_blank" rel="noopener">${esc(ex2.acc)}</a></p></div>`;
+  else if (src.kind === "program") h += `<div class="gnote"><h3>Your program, read as a gene</h3><p>This is the DNA your CATG64 program compiles to${src.cut ? ` (the first ${fmt(src.seq.length)} of ${fmt(compiled.genome_len)} bases)` : ""}. A cell would read the same bases with the genetic code instead of the opcode table. Below is what it would make of them. Load a real gene from the examples to compare.</p></div>`;
+  // composition
+  h += `<h3>The sequence</h3><div class="tiles">
+    <div><span>length</span><b>${fmt(n)}</b> bases${src.records.length > 1 ? `, ${src.records.length} records` : ""}</div>
+    <div><span>GC content</span><b>${pct(c.gc)}</b> G or C</div>
+    <div title="(G − C) / (G + C): positive when one strand has more G than C"><span>GC skew</span><b>${c.skew >= 0 ? "+" : ""}${c.skew.toFixed(3)}</b></div>
+    <div><span>read from</span><b class="sm">${esc(src.format)}</b>${src.rna ? " (RNA: U read as T)" : ""}${src.other ? `, ${fmt(src.other)} ambiguous letter${src.other === 1 ? "" : "s"} (N …) skipped` : ""}</div></div>`;
+  h += `<div class="seg" role="img" aria-label="Base composition: ${"ACGT".split("").map(b => `${b} ${pct(c.counts[b] / n)}`).join(", ")}">${"ACGT".split("").map(b => `<span class="${b.toLowerCase()}" style="flex:${c.counts[b]}"></span>`).join("")}</div>
+    <div class="segleg">${"ACGT".split("").map(b => `<span><i class="sw ${b.toLowerCase()}"></i><b>${b}</b> ${fmt(c.counts[b])} (${pct(c.counts[b] / n)})</span>`).join("")}</div>
+    <p class="note">In double-stranded DNA, A pairs with T and G with C. G–C pairs have three hydrogen bonds and A–T pairs two, so GC-rich DNA holds together more strongly. GC content differs a lot between species: about 41% in human DNA overall, 38% in SARS-CoV-2.</p>`;
+  h += gcChart();
+  // reading frames
+  const code = Bio.CODES[bio.code];
+  h += `<h3>Open reading frames</h3>
+    <p class="note">An open reading frame (ORF) is a stretch that starts with a start codon and runs to a stop codon without a stop in between. That's what a protein-coding gene looks like. DNA can be read in 3 frames on each of its 2 strands, 6 in all.</p>
+    <div class="ctl"><label>at least <input type="number" id="bioMin" min="1" max="5000" value="${bio.minAa}" style="width:6em"> amino acids</label>
+      <label>genetic code <select id="bioCode">${Object.entries(Bio.CODES).map(([k, v]) => `<option value="${k}" ${+k === bio.code ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label></div>
+    ${bio.code !== 1 ? `<p class="note">${esc(code.note)}</p>` : ""}`;
+  if (!bio.orfs.length) h += `<p>No ORF of ${fmt(bio.minAa)} amino acids or more. Try a smaller minimum.</p>`;
+  else {
+    if (bio.sel >= bio.orfs.length) bio.sel = 0;
+    h += orfMap() + `<table class="orfs"><thead><tr><th>strand</th><th class="n">frame</th><th class="n">from</th><th class="n">to</th><th class="n">amino acids</th><th>starts</th></tr></thead><tbody>`;
+    bio.orfs.slice(0, 40).forEach((o, i) => {
+      const p = Bio.orfProtein(bio.seq, o, bio.code).protein;
+      h += `<tr data-orf="${i}" class="${i === bio.sel ? "pick" : ""}"><td>${o.strand === "+" ? "+ (as written)" : "− (reverse complement)"}</td><td class="n">${o.frame > 0 ? "+" : ""}${o.frame}</td><td class="n">${fmt(o.start)}</td><td class="n">${fmt(o.end)}${o.open ? " (no stop)" : ""}</td><td class="n"><b>${fmt(o.aa)}</b></td><td class="mono">${esc(p.slice(0, 12))}…</td></tr>`;
+    });
+    h += `</tbody></table>${bio.orfs.length > 40 ? `<p class="note">${fmt(bio.orfs.length - 40)} shorter ORFs not listed.</p>` : ""}`;
+    h += proteinHtml();
+  }
+  // tools
+  const rc = Bio.revcomp(bio.seq);
+  h += `<h3>The other strand</h3><p class="note">The reverse complement: the opposite strand read in its own 5′→3′ direction (swap A↔T and C↔G, then reverse). Genes can sit on either strand.</p>
+    <div class="ctl"><button id="rcEdit">Put it in the editor</button><button id="rcCopy">Copy as FASTA</button><span class="badge">${fmt(rc.length)} bases</span></div>
+    <p class="dna mono">${dnaHtml(rc.slice(0, 300))}${rc.length > 300 ? " …" : ""}</p>`;
+  h += `<h3>Base by base</h3>${baseView()}`;
+  h += learnHtml();
+  const top = $("pBio").scrollTop;
+  $("pBio").innerHTML = h; $("pBio").scrollTop = top;
+}
+
+function gcChart() {
+  const g = bio.gc; if (g.rows.length < 3) return "";
+  const W = bio.W, H = 150, L = 34, B = 20, n = bio.comp.length;
+  const x = pos => L + (W - L - 6) * (pos - 1) / Math.max(1, n - 1), y = v => 8 + (H - B - 8) * (1 - v);
+  const pts = g.rows.map(r => [x((r.start + r.end) / 2), y(r.gc)]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join("");
+  const area = line + `L${pts.at(-1)[0].toFixed(1)} ${y(0)}L${pts[0][0].toFixed(1)} ${y(0)}Z`;
+  let grid = "";
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) grid += `<line x1="${L}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${v * 100}%</text>`;
+  const ticks = [1, Math.round(n / 2), n].map(p => `<text x="${x(p)}" y="${H - 4}" class="ax" text-anchor="${p === 1 ? "start" : p === n ? "end" : "middle"}">${fmt(p)}</text>`).join("");
+  const lo = g.rows.reduce((a, r) => r.gc < a.gc ? r : a), hi = g.rows.reduce((a, r) => r.gc > a.gc ? r : a);
+  return `<h3>GC content along the sequence</h3><p class="note" id="gcRead">Windows of ${fmt(g.window)} bases. Lowest ${pct(lo.gc)} at ${fmt(lo.start)}–${fmt(lo.end)}, highest ${pct(hi.gc)} at ${fmt(hi.start)}–${fmt(hi.end)}. Point at the chart to read it.</p>
+    <svg class="chartsvg" id="gcSvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="GC content in windows of ${g.window} bases, from ${pct(lo.gc)} to ${pct(hi.gc)}">
+    ${grid}<line x1="${L}" x2="${W - 6}" y1="${y(bio.comp.gc)}" y2="${y(bio.comp.gc)}" class="avg"/><text x="${W - 8}" y="${y(bio.comp.gc) - 5}" class="ax" text-anchor="end">average ${pct(bio.comp.gc)}</text>
+    <path d="${area}" class="gcarea"/><path d="${line}" class="gcline"/>${ticks}
+    <line id="gcX" y1="8" y2="${y(0)}" class="cross" visibility="hidden"/><circle id="gcDot" r="4" class="gcdot" visibility="hidden"/>
+    <rect x="${L}" y="0" width="${W - L - 6}" height="${H - B}" fill="transparent" id="gcHit"/></svg>`;
+}
+function gcHover(e) {
+  const svg = $("gcSvg"), r = svg.getBoundingClientRect(), W = bio.W, H = 150, L = 34, B = 20, n = bio.comp.length;
+  const vx = (e.clientX - r.left) / r.width * W, pos = 1 + (vx - L) / (W - L - 6) * (n - 1);
+  let best = bio.gc.rows[0]; for (const row of bio.gc.rows) if (Math.abs((row.start + row.end) / 2 - pos) < Math.abs((best.start + best.end) / 2 - pos)) best = row;
+  const cx = L + (W - L - 6) * ((best.start + best.end) / 2 - 1) / Math.max(1, n - 1), cy = 8 + (H - B - 8) * (1 - best.gc);
+  $("gcX").setAttribute("x1", cx); $("gcX").setAttribute("x2", cx); $("gcX").setAttribute("visibility", "visible");
+  $("gcDot").setAttribute("cx", cx); $("gcDot").setAttribute("cy", cy); $("gcDot").setAttribute("visibility", "visible");
+  $("gcRead").textContent = `Bases ${fmt(best.start)}–${fmt(best.end)}: GC ${pct(best.gc)} (average ${pct(bio.comp.gc)}).`;
+}
+
+function orfMap() {
+  const W = bio.W, row = 18, L = 34, n = bio.comp.length, frames = [1, 2, 3, -1, -2, -3];
+  const x = p => L + (W - L - 6) * (p - 1) / Math.max(1, n - 1);
+  let s = frames.map((f, i) => `<text x="${L - 6}" y="${i * row + 13}" class="ax" text-anchor="end">${f > 0 ? "+" : "−"}${Math.abs(f)}</text><line x1="${L}" x2="${W - 6}" y1="${i * row + 9}" y2="${i * row + 9}" class="gl"/>`).join("");
+  bio.orfs.slice(0, 300).forEach((o, k) => {
+    const i = frames.indexOf(o.frame), a = Math.min(o.start, o.end), b = Math.max(o.start, o.end);
+    const w = Math.max(3, x(b) - x(a));
+    s += `<rect x="${x(a)}" y="${i * row + 4}" width="${w}" height="10" rx="2" class="orfbar ${o.strand === "+" ? "plus" : "minus"}${k === bio.sel ? " on" : ""}" data-orf="${k}"><title>${o.strand} strand, frame ${o.frame}: ${fmt(o.start)}–${fmt(o.end)}, ${fmt(o.aa)} amino acids</title></rect>`;
+  });
+  s += [1, n].map(p => `<text x="${x(p)}" y="${6 * row + 12}" class="ax" text-anchor="${p === 1 ? "start" : "end"}">${fmt(p)}</text>`).join("");
+  return `<div class="segleg"><span><i class="sw plus"></i>+ strand (as written)</span><span><i class="sw minus"></i>− strand</span><span class="note">click a bar or a row to see its protein</span></div>
+    <svg class="chartsvg" viewBox="0 0 ${W} ${6 * row + 18}" role="img" aria-label="Map of ${bio.orfs.length} ORFs on six reading frames">${s}</svg>`;
+}
+
+function proteinHtml() {
+  const o = bio.orfs[bio.sel], pr = Bio.orfProtein(bio.seq, o, bio.code), p = pr.protein;
+  const lim = bio.all ? p.length : Math.min(p.length, 600);
+  const counts = {}; for (const a of p.replace(/\*$/, "")) counts[a] = (counts[a] || 0) + 1;
+  const byCls = {}; for (const [a, k] of Object.entries(counts)) byCls[Bio.AA[a][2]] = (byCls[Bio.AA[a][2]] || 0) + k;
+  const len = p.replace(/\*$/, "").length;
+  let h = `<h3>The protein from ORF ${o.strand}${Math.abs(o.frame)}, bases ${fmt(o.start)}–${fmt(o.end)}</h3>
+    <p class="note">${fmt(len)} amino acids${o.open ? ", and no stop codon before the sequence ends" : ", then a stop (■)"}. A ribosome reads the mRNA copy of these codons three letters at a time and joins one amino acid per codon. Each is coloured by its chemistry; click one to see what a single-letter mutation of its codon would do.${bio.ex?.id === "large/sars-cov-2" || bio.ex?.id === "small/phage-phix174" ? "" : ""}</p>
+    ${clsLegend()}
+    <div class="segleg">${CLS_ORDER.filter(c => byCls[c]).map(c => `<span><i class="sw" data-cls="${c}"></i>${esc(Bio.CLASSES[c].label)} ${pct(byCls[c] / len)}</span>`).join("")}</div>
+    <div class="ctl"><button id="protCopy">Copy protein as FASTA</button>${p.length > lim ? `<button id="protAll">Show all ${fmt(p.length)}</button>` : ""}</div>
+    <div class="prot" id="prot">`;
+  for (let i = 0; i < lim; i++) h += (i % 10 === 0 ? `<span class="pn">${i + 1}</span>` : "") + aaChip(p[i], i, pr.codons[i]);
+  h += `${lim < p.length ? `<span class="pn">… ${fmt(p.length - lim)} more</span>` : ""}</div><div id="mutBox">${mutHtml(pr)}</div>
+    <p class="note">An ORF finder takes the first start codon it meets, so it can start a little early: in SARS-CoV-2 it starts the spike ORF 9 codons before the real start. Real genes are also found by their promoters, ribosome-binding sites, splicing and comparisons with other species.</p>`;
+  return h;
+}
+function mutHtml(pr) {
+  if (bio.mut < 0 || bio.mut >= pr.codons.length) return `<p class="note">Click an amino acid above to try mutating its codon.</p>`;
+  const i = bio.mut, c = pr.codons[i], a = pr.protein[i], muts = Bio.mutations(c, bio.code, i === 0), info = Bio.aaInfo(a);
+  const kinds = {}; muts.forEach(m => kinds[m.kind] = (kinds[m.kind] || 0) + 1);
+  let h = `<div class="mut"><h3>Codon ${i + 1}: ${dnaHtml(c)} → ${esc(info.name)} (${esc(info.abbr)}, ${a})</h3>
+    <p class="note">There are 9 ways to change one letter of a codon. What each one would do to this protein:</p>
+    <table><thead><tr><th>change</th><th>new codon</th><th>makes</th><th>effect</th></tr></thead><tbody>`;
+  for (const m of muts) {
+    const ai = Bio.aaInfo(m.aa);
+    h += `<tr class="mk-${m.kind.split(",")[0].replace(" ", "-")}"><td class="mono">position ${m.pos}: ${m.from}→${m.to}</td><td class="mono">${dnaHtml(m.codon)}</td><td>${aaChip(m.aa, -1)} ${esc(ai.name)}</td><td><b>${esc(m.kind)}</b>: ${esc(Bio.MUTATION_KINDS[m.kind])}</td></tr>`;
+  }
+  h += `</tbody></table><p class="note">${Object.entries(kinds).map(([k, v]) => `${v} ${k}`).join(", ")}. ${kinds.silent ? "The silent ones are mostly at position 3: that's why the code is built the way it is, and why many mutations do no harm." : "Changes here never leave the protein unchanged."}</p></div>`;
+  return h;
+}
+
+function baseView() {
+  const s = bio.seq, lim = bio.baseAll ? s.length : Math.min(s.length, 3000);
+  let h = `<div class="bases mono">`;
+  for (let i = 0; i < lim; i += 60) h += `<div><span class="pn">${fmt(i + 1)}</span>${dnaHtml(s.slice(i, Math.min(i + 60, lim)).replace(/(.{10})/g, "$1 "))}</div>`;
+  return h + `</div>${lim < s.length ? `<button id="baseAll">Show all ${fmt(s.length)} bases</button>` : ""}`;
+}
+
+function aaCard(a) {
+  const x = Bio.aaInfo(a), table = Bio.CODES[1].table;
+  const codons = []; for (const b1 of ORDER) for (const b2 of ORDER) for (const b3 of ORDER) if (table[Bio.codonIndex(b1 + b2 + b3)] === a) codons.push(b1 + b2 + b3);
+  return `<div class="aacard" data-cls="${x.cls}"><div class="aah"><span class="aa-c" data-cls="${x.cls}"><b>${a === "*" ? "■" : a}</b></span><b>${esc(x.name)}</b> <span class="note">${a === "*" ? "" : esc(x.abbr) + " · " + esc(Bio.CLASSES[x.cls].label.toLowerCase())}</span></div>
+    <p>${esc(x.fact)}</p><p class="note">${codons.length} codon${codons.length > 1 ? "s" : ""}: ${codons.map(c => `<button class="cdl" data-codon="${c}">${dnaHtml(c)}</button>`).join(" ")}${x.essential ? ` · ${esc(ESSENTIAL[x.essential])}` : ""}</p></div>`;
+}
+
+function learnHtml() {
+  const aas = "ARNDCQEGHILKMFPSTWYV*".split("").sort((p, q) => CLS_ORDER.indexOf(Bio.AA[p][2]) - CLS_ORDER.indexOf(Bio.AA[q][2]));
+  return `<h3>Learn</h3>
+  <details class="learn"><summary>From DNA to protein</summary>
+    <p>A gene is a stretch of DNA. To use it, the cell first copies it into messenger RNA (<b>transcription</b>), using the same letters except that U (uracil) replaces T. A ribosome then reads the mRNA three letters (one <b>codon</b>) at a time and joins one amino acid per codon into a chain (<b>translation</b>). The chain folds into a protein. Its shape, and so its job, comes from the order of its amino acids.</p>
+    <p>In people and other eukaryotes, genes are interrupted by <b>introns</b> that are cut out of the RNA before translation (<b>splicing</b>). That's why the human examples here are mRNAs, already spliced, and the dystrophin gene's 2.2 million bases of DNA fit into a 14,000-base mRNA.</p></details>
+  <details class="learn"><summary>Why 64 codons make only 20 amino acids</summary>
+    <p>Four letters, three at a time, give 4 × 4 × 4 = 64 codons. 61 of them code for amino acids and 3 mean stop, so most amino acids have several codons. Look at the codon chart below: codons for the same amino acid sit together, usually differing only in the <b>third letter</b>. Many tRNAs can read more than one third letter (Francis Crick's <b>wobble</b> idea), so a change in that position is often <b>silent</b>.</p>
+    <p>The code also groups similar chemistry: codons with T in the middle make hydrophobic amino acids. So even when a mutation changes the amino acid, it often swaps it for a similar one. Switch the chart to <b>colour by chemistry</b> to see it.</p></details>
+  <details class="learn"><summary>Start, stop and reading frames</summary>
+    <p>Translation usually starts at an <b>ATG</b> (AUG in mRNA), which also codes for methionine, and ends at <b>TAA</b>, <b>TAG</b> or <b>TGA</b>. Nothing marks where one codon ends and the next begins, so the start codon sets the <b>reading frame</b>. Shift it by one letter and every codon after it changes; that's what a <b>frameshift</b> mutation does (an insertion or deletion that is not a multiple of 3).</p>
+    <p>Each DNA strand can be read in 3 frames, and there are 2 strands, so 6 frames in all. The ORF map above shows them. Some viruses pack genes into overlapping frames, as phiX174 and hepatitis B do.</p></details>
+  <details class="learn"><summary>Mutations</summary>
+    <p>A change to one letter is a <b>point mutation</b>. It can be <b>silent</b> (same amino acid), <b>missense</b> (a different amino acid), or <b>nonsense</b> (a stop codon, cutting the protein short). Sickle-cell disease is one missense change: GAG→GTG at codon 6 of β-globin turns glutamic acid (charged) into valine (hydrophobic). Load <i>Human hemoglobin beta</i>, click amino acid 7 (the E after MVHLTP; numbering here counts the starting M), and find GTG in the table.</p></details>
+  <details class="learn"><summary>Mitochondria read the code differently</summary>
+    <p>The genetic code is almost universal, but not quite. Mitochondria, the cell's power stations, have their own small genome and a slightly different code. In vertebrate mitochondria, TGA means tryptophan instead of stop, ATA means methionine, and AGA and AGG mean stop. Load the human mitochondrial genome and switch the genetic code: the standard code chops its genes into short pieces.</p></details>
+  <details class="learn"><summary>DNA as a gene, DNA as a program</summary>
+    <p>This playground reads the same 64 codons two ways. The <b>codon chart</b> gives each codon a CPU opcode, so any DNA runs as a program (the Run button). This tab reads the DNA as a cell does, with the genetic code. A real gene makes no sense as a program, and a program makes no sense as a gene. In both, the order of three-letter words is everything.</p></details>
+  <details class="learn" ${bio.openAA ? "open" : ""} id="aaList"><summary>The 20 amino acids (and stop)</summary>${clsLegend()}
+    <p class="note">${Object.entries(Bio.CLASSES).map(([k, v]) => `<b>${esc(v.label)}</b>: ${esc(v.what)}.`).join(" ")} Nine amino acids are <b>essential</b>: your body can't make them, so they must come from food.</p>
+    <div class="aagrid">${aas.map(aaCard).join("")}</div></details>`;
+}
+
+$("pBio").addEventListener("click", async e => {
+  const t = e.target.closest("[data-orf],.aa-c,button,a.cdl"); if (!t) return;
+  if (t.dataset.orf !== undefined) { bio.sel = +t.dataset.orf; bio.mut = -1; bio.all = false; drawBio(); return; }
+  if (t.classList.contains("cdl")) { showCodon(t.dataset.codon); document.querySelector(".chart").scrollIntoView({ behavior: "smooth" }); return; }
+  if (t.classList.contains("aa-c") && t.dataset.i >= 0 && t.closest("#prot")) {
+    bio.mut = +t.dataset.i; $("mutBox").innerHTML = mutHtml(Bio.orfProtein(bio.seq, bio.orfs[bio.sel], bio.code));
+    $("mutBox").scrollIntoView({ block: "nearest", behavior: "smooth" }); return;
+  }
+  if (t.id === "protAll") { bio.all = true; drawBio(); }
+  else if (t.id === "baseAll") { bio.baseAll = true; drawBio(); }
+  else if (t.id === "rcEdit") {
+    const head = bio.src.records[0]?.name || "sequence";
+    $("src").value = `>${head} (reverse complement)\n` + Bio.revcomp(bio.seq).replace(/(.{70})/g, "$1\n");
+    $("kind").value = "auto"; gutter(); save(); recompile(); drawBio();
+  }
+  else if (t.id === "rcCopy" || t.id === "protCopy") {
+    const head = bio.src.records[0]?.name || "sequence", o = bio.orfs[bio.sel];
+    const text = t.id === "rcCopy" ? `>${head} (reverse complement)\n${Bio.revcomp(bio.seq).replace(/(.{70})/g, "$1\n")}\n`
+      : `>${head} ORF ${o.strand}${Math.abs(o.frame)} ${o.start}-${o.end}\n${Bio.orfProtein(bio.seq, o, bio.code).protein.replace(/\*$/, "").replace(/(.{70})/g, "$1\n")}\n`;
+    try { await navigator.clipboard.writeText(text); t.textContent = "Copied"; } catch { t.textContent = "Copy failed"; }
+  }
+});
+$("pBio").addEventListener("change", e => {
+  if (e.target.id === "bioMin") { bio.minAa = Math.max(1, Math.min(5000, +e.target.value || 1)); bio.sel = 0; bio.mut = -1; drawBio(); }
+  if (e.target.id === "bioCode") { bio.code = +e.target.value; bio.sel = 0; bio.mut = -1; drawBio(); }
+});
+$("pBio").addEventListener("toggle", e => { if (e.target.id === "aaList") bio.openAA = e.target.open; }, true);
+$("pBio").addEventListener("pointermove", e => { if (e.target.id === "gcHit") gcHover(e); });
+
+// the codon chart: colour by usage or by amino-acid chemistry
+function chartColour() {
+  const chem = $("chartBy").value === "chem";
+  $("codons").classList.toggle("chem", chem); $("chemLeg").hidden = !chem;
+}
+
+$("chartBy").addEventListener("change", chartColour);
+$("chemLeg").innerHTML = clsLegend();
 $("run").addEventListener("click", runIt);
 $("stop").addEventListener("click", stopIt);
 $("ex").addEventListener("change", e => loadExample(+e.target.value));

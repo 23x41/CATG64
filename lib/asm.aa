@@ -20,13 +20,17 @@
 # .zero .align.  Not here: .include .macro .builtin .incbin .video.
 # =====================================================================
 .const __AS_SB      0x2807000       # buffer in high memory (keeps the kernel image small)
-.const __AS_SRC     0x1200000          # file text (4 MB)
+# The tables below sit at 44-60 MB: above the kernel area (16-32 MB,
+# KERNEL_LIMIT), the file system and network buffers (32-41 MB), and below
+# a gene that is run (__GN_HIBASE, 64 MB).  The hex editor's buffers
+# (lib/gatchex.aa) use the same memory, but only while it is the program running.
+.const __AS_SRC     0x2C00000          # file text (4 MB)
 .const __AS_SRCMAX  0x3FFFF0
-.const __AS_HASHT   0x1600000          # names: 8192 slots of 64 bytes
-.const __AS_FIXT    0x1680000          # fix-ups: 65536 x 32 bytes
-.const __AS_POOLT   0x1880000          # strings (1 MB)
-.const __AS_PIDXT   0x1980000          # string index: 65536 x 16 bytes
-.const __AS_ITEMS   0x1A80000          # genome: address of every item (1M items)
+.const __AS_HASHT   0x3000000          # names: 8192 slots of 64 bytes
+.const __AS_FIXT    0x3080000          # fix-ups: 65536 x 32 bytes
+.const __AS_POOLT   0x3280000          # strings (1 MB)
+.const __AS_PIDXT   0x3380000          # string index: 65536 x 16 bytes
+.const __AS_ITEMS   0x3480000          # genome: address of every item (1M items, to 0x3C80000)
 .const __AS_ITEMMAX 1000000
 .const __GN_HIBASE  0x4000000          # a gene that is run (not saved) is built here: 64 MB up
 

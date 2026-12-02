@@ -23,7 +23,7 @@ loading and context switching.
 ## Quick start
 
 ```sh
-python3 CATG64.py build examples/kernel.aa -o os.img   # bootable 1.44 MB floppy image
+python3 CATG64.py build examples/kernel.aa -o os.img   # bootable hard-disk image (--floppy: 1.44 MB floppy)
 python3 CATG64.py vbox os.img                          # create/refresh VM "CATG64" and start it
 python3 CATG64.py run examples/kernel.aa --timer 5000  # or emulate it in the terminal
 ```
@@ -39,16 +39,22 @@ At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `guess`, `orbit`, `fault`. See [Disk and programs](#disk-and-programs).
 
 `vbox` creates a VM named `CATG64` the first time: type Other/Unknown (64-bit),
-256 MB of RAM, the image attached as a floppy, boot from floppy. Every run also
+256 MB of RAM. A hard-disk image from `build` is converted to `os.img.vdi`
+again on every run (so a rebuilt kernel is always picked up) and attached as
+IDE primary master, and the VM boots from it; the `--disk` disk goes behind it
+as primary slave. An image built with `--floppy` is attached as a floppy and
+the VM boots from that, as before; `vbox` switches a VM either way. Every run also
 gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
 16 MB of video memory. Later runs power it off if it's running, attach the new
 image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
 a file), `--name`, `--memory`, `--no-start`, `--no-net`, `--disk X.img` (attach
 a hard disk, see below), `--fresh` (rebuild that disk from `X.img`).
 
-To set up a VM by hand: type **Other/Unknown (64-bit)**, add a floppy controller,
-attach the `.img` file, and boot from floppy. A 32-bit VM type stops at boot
-with "this CPU/VM has no 64-bit long mode".
+To set up a VM by hand: type **Other/Unknown (64-bit)**, convert the image with
+`VBoxManage convertfromraw os.img os.vdi`, attach it to an IDE controller as
+primary master and boot from hard disk (or, for a `--floppy` image: add a floppy
+controller, attach the `.img` file and boot from floppy). A 32-bit VM type stops
+at boot with "this CPU/VM has no 64-bit long mode".
 
 ## Browser playground
 
@@ -262,14 +268,18 @@ that when a timer interrupt is running.
 | `0x300000`–`0x380000` | data stack of a disk program |
 | `0x380000`–`0x400000` | return stack of a disk program |
 | `0x400000`–`0xE00000` | `APP_BASE`: a disk program and its data (up to `APP_LIMIT`) |
-| `0x1000000`–`0x1200000` | `PROGRAM_BASE`: **your program** (code + data), then its built-in programs; together up to 2 MB (`KERNEL_LIMIT`) |
+| `0x1000000`–`0x2000000` | `PROGRAM_BASE`: **your program** (code + data), then its built-in programs; together up to 16 MB (`KERNEL_LIMIT`) |
+| `0x2000000`–`0x2900000` | the kernel's file system and network buffers (`lib/fs.aa`, `lib/net.aa`, …) |
+| `0x2C00000`–`0x3C80000` | the OS assembler's tables while it builds (`lib/asm.aa`) |
 
 The boot sector loads only the runtime. The runtime then reads your program
 and the built-in programs into a 24 KB buffer in low memory, a piece at a
 time, and copies each piece above 1 MB, so a program is no longer squeezed
-into the ~600 KB below the VGA memory at `0xA0000`. On a 1.44 MB floppy the
-disk itself is now the limit: program + built-in programs + 9 KB of boot code
-must fit in 1,474,560 bytes. `build` says which limit was hit.
+into the ~600 KB below the VGA memory at `0xA0000`. `build` makes a hard-disk
+image, padded to whole MB, so the limit is the 16 MB from `PROGRAM_BASE` to
+`KERNEL_LIMIT` (it prints how much of that is used). With `--floppy` the disk
+is the limit instead: program + built-in programs + 9 KB of boot code must fit
+in 1,474,560 bytes. `build` says which limit was hit.
 
 GDT selectors: `0x08` kernel code (64-bit), `0x10` kernel data, `0x18` user
 data, `0x20` user code. The PICs are remapped to vectors 32–47 with every IRQ
@@ -447,9 +457,10 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 
 * single CPU, everything runs in ring 0 (the GDT has user segments, and LTR,
   frame editing and the U bit in your own page tables are the path to ring 3)
-* the kernel and its built-in programs still boot from a 1.44 MB floppy and must
-  fit on it (about 1.35 MB is used now: a 617 KB kernel + 728 KB of built-ins).
-  Programs on the hard disk can be up to about 12 MB.
+* the kernel and its built-in programs boot from a hard disk and can take up
+  to 16 MB together (about 1.35 MB is used now: a 617 KB kernel + 728 KB of
+  built-ins; `tests/bigboot.aa` boots a 12 MB one). Programs on the data disk
+  can be up to about 12 MB.
 * only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
 * one program at a time, and a program can't EXEC another one
 * `wget` speaks plain HTTP only (no TLS, so no `https://`); the editor holds up
@@ -565,8 +576,10 @@ the VirtualBox NAT Network `catgnet` (10.0.3.0/24, DHCP), so they reach each
 other and the internet. Each needs its own floppy and disk (VirtualBox locks
 media a running VM uses): `vm/os.img` + `vm/disk.vdi` and `vm/os-2.img` + the
 clone's disk. Start them with `VBoxManage startvm` (the `vbox` command resets
-the card to plain NAT). After rebuilding the kernel, copy `vm/os.img` to
-`vm/os-2.img`. An idle machine answers pings and ARP: `GETC` runs
+the card to plain NAT). These two boot from floppies, which VirtualBox reads
+straight from the `.img` file, so build their kernel with `--floppy`
+(`build examples/kernel.aa --floppy -o vm/os.img`) and copy `vm/os.img` to
+`vm/os-2.img` after rebuilding it. An idle machine answers pings and ARP: `GETC` runs
 `__IDLEHOOK` (set to `__NET_IDLE`) before each `hlt`.
 
 ## Version 1.4: a text editor and wget

@@ -632,7 +632,7 @@
 .quad 1296
 .string "VIDEO_INFO"
 .byte 3
-.quad 18874368
+.quad 33554432
 .string "KERNEL_LIMIT"
 .byte 3
 .quad 3145728

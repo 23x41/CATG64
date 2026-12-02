@@ -6,7 +6,7 @@ Builds bootable disk images for VirtualBox (BIOS boot -> 64-bit long mode).
 Genome format: ATG + 6-codon length + codon stream + TAA.  Every opcode is
 its own codon, so a compiled genome reads as the program it is.
 
-  python3 CATG64.py build  kernel.aa -o os.img     bootable floppy image
+  python3 CATG64.py build  kernel.aa -o os.img     bootable hard-disk image (--floppy: 1.44 MB floppy)
   python3 CATG64.py vbox   os.img                  run it in VirtualBox
   python3 CATG64.py run    hello.aa                emulate (no VM needed)
   python3 CATG64.py compile hello.aa -o hello.fa   .aa -> genome FASTA
@@ -37,7 +37,7 @@ STD_LIB = os.path.join(LIB_DIR, "std.aa")
 # Machine layout (must match runtime.asm)
 # ---------------------------------------------------------------------
 PROGRAM_BASE = 0x1000000                      # the kernel is copied here by the boot loader ...
-KERNEL_LIMIT = 0x1200000                      # ... and, with its bundle, must end below this
+KERNEL_LIMIT = 0x2000000                      # ... and, with its bundle, must end below this (16 MB)
 RUNTIME_SIZE = 0x2200                         # runtime bytes after the boot sector (17 sectors)
 IDT_BASE     = 0x100000
 HANDLERS     = 0x101000
@@ -47,6 +47,7 @@ RSTACK_BASE  = 0x180000
 RSTACK_TOP   = 0x200000
 FREE_MEM     = 0x200000
 FLOPPY_SIZE  = 1474560
+HDD_ROUND    = 1 << 20                        # a hard-disk image is padded to whole MB
 # programs loaded from disk (lib/disk.aa)
 API_TABLE    = 0x000C00                       # kernel routine addresses, 8 bytes each
 APP_DSTACK_BASE = 0x300000
@@ -965,7 +966,9 @@ def bundle_address(code_len):
     """where the boot loader puts the bundle: the sector after the kernel"""
     return PROGRAM_BASE + code_len + (-code_len) % 512
 
-def build_image(items, pad_floppy=True, bundle=b"", video=(0, 0)):
+def build_image(items, floppy=False, pad=True, bundle=b"", video=(0, 0)):
+    """boot sector + runtime + kernel + built-in programs.  By default a
+    hard-disk image padded to whole MB; floppy=True pads it to 1.44 MB."""
     rt = bytearray(runtime_bytes())
     if len(rt) != 512 + RUNTIME_SIZE or rt[510:512] != b"\x55\xAA": raise CATGError("runtime blob has wrong shape")
     code, addrs = codegen(items)
@@ -975,16 +978,21 @@ def build_image(items, pad_floppy=True, bundle=b"", video=(0, 0)):
         raise CATGError(f"kernel {len(code)} bytes + built-in programs {len(bundle)} bytes do not fit in the "
                         f"{KERNEL_LIMIT - PROGRAM_BASE} bytes from 0x{PROGRAM_BASE:X} to 0x{KERNEL_LIMIT:X}. "
                         f"Put big buffers in high memory (.const) instead of .zero")
+    high = (len(code) + len(bundle)) // 512
+    if high > 0xFFFF: raise CATGError(f"{high} sectors of kernel + built-in programs: the boot loader reads at most 65535")
     rt[3:5] = (RUNTIME_SIZE // 512).to_bytes(2, "little")
-    rt[5:7] = ((len(code) + len(bundle)) // 512).to_bytes(2, "little")
+    rt[5:7] = high.to_bytes(2, "little")
     rt[7:9] = (video[0] & 0xFFFF).to_bytes(2, "little")
     rt[9:11] = (video[1] & 0xFFFF).to_bytes(2, "little")
     rt[11:15] = (bundle_address(len(code)) if bundle else 0).to_bytes(4, "little")
     img = bytes(rt) + code + bundle
-    if pad_floppy and len(img) > FLOPPY_SIZE:
-        raise CATGError(f"image is {len(img)} bytes: kernel {len(code)} + built-in programs {len(bundle)} "
-                        f"do not fit on a 1.44 MB floppy")
-    if pad_floppy and len(img) < FLOPPY_SIZE: img += bytes(FLOPPY_SIZE - len(img))
+    if floppy:
+        if len(img) > FLOPPY_SIZE:
+            raise CATGError(f"image is {len(img)} bytes: kernel {len(code)} + built-in programs {len(bundle)} "
+                            f"do not fit on a 1.44 MB floppy (leave out --floppy for a hard-disk image)")
+        if pad: img += bytes(FLOPPY_SIZE - len(img))
+    elif pad:
+        img += bytes((-len(img)) % HDD_ROUND)
     return img, addrs
 
 # ---------------------------------------------------------------------
@@ -2014,12 +2022,22 @@ def cmd_selftest():
 # ---------------------------------------------------------------------
 # VirtualBox helper
 # ---------------------------------------------------------------------
+def boot_kind(img):
+    """'floppy' or 'hdd' for an image from `build`"""
+    size = os.path.getsize(img)
+    if size == FLOPPY_SIZE: return "floppy"
+    if size % 512 or size < 512:
+        raise CATGError(f"{img}: {size} bytes is not a whole number of sectors: not an image from `build`")
+    with open(img, "rb") as f: head = f.read(512)
+    if head[510:512] != b"\x55\xAA": raise CATGError(f"{img}: no boot signature: not an image from `build`")
+    return "hdd"
+
 def vbox(args):
     vbm = shutil.which("VBoxManage")
     if not vbm: raise CATGError("VBoxManage not found; install VirtualBox")
     img = os.path.abspath(args.source)
     if not os.path.exists(img): raise CATGError(f"no such image {img}")
-    if os.path.getsize(img) != FLOPPY_SIZE: raise CATGError("vbox wants a 1.44 MB floppy image from `build`")
+    kind = boot_kind(img)
     name = args.name
     def vb(*a, check=True):
         r = subprocess.run([vbm, *a], capture_output=True, text=True)
@@ -2030,9 +2048,7 @@ def vbox(args):
         print(f"creating VirtualBox VM {name!r}")
         vb("createvm", "--name", name, "--ostype", "Other_64", "--register")
         vb("modifyvm", name, "--memory", str(args.memory), "--ioapic", "on", "--x86-long-mode", "on",
-           "--boot1", "floppy", "--boot2", "none", "--boot3", "none", "--boot4", "none",
            "--audio-driver", "none", "--nic1", "none")
-        vb("storagectl", name, "--name", "Floppy", "--add", "floppy")
     else:
         if 'VMState="running"' in exists.stdout or 'VMState="paused"' in exists.stdout:
             print(f"powering off running VM {name!r}")
@@ -2049,11 +2065,31 @@ def vbox(args):
        "--mouse", "ps2", "--vram", "16", check=False)
     if args.serial:
         vb("modifyvm", name, "--uart1", "0x3F8", "4", "--uart-mode1", "file", os.path.abspath(args.serial))
-    vb("storageattach", name, "--storagectl", "Floppy", "--port", "0", "--device", "0",
-       "--type", "fdd", "--medium", "emptydrive")
-    vb("storageattach", name, "--storagectl", "Floppy", "--port", "0", "--device", "0",
-       "--type", "fdd", "--medium", img)
-    if args.disk: vbox_disk(vb, name, args.disk, fresh=args.fresh)
+    vb("modifyvm", name, "--boot1", "floppy" if kind == "floppy" else "disk",
+       "--boot2", "none", "--boot3", "none", "--boot4", "none")
+    info = vb("showvminfo", name, "--machinereadable").stdout
+    def has_ctl(c): return re.search(rf'^storagecontrollername\d+="{c}"$', info, re.M)
+    # take the old media out first: a VM that booted from a floppy before can boot
+    # from a hard disk now and the other way round
+    if has_ctl("Floppy"):
+        vb("storageattach", name, "--storagectl", "Floppy", "--port", "0", "--device", "0",
+           "--type", "fdd", "--medium", "emptydrive", check=False)
+    if has_ctl("IDE"):
+        for dev in ("0", "1"):
+            vb("storageattach", name, "--storagectl", "IDE", "--port", "0", "--device", dev, "--medium", "none", check=False)
+    elif kind == "hdd" or args.disk:
+        vb("storagectl", name, "--name", "IDE", "--add", "ide", "--controller", "PIIX4")
+    if kind == "floppy":
+        if not has_ctl("Floppy"): vb("storagectl", name, "--name", "Floppy", "--add", "floppy")
+        vb("storageattach", name, "--storagectl", "Floppy", "--port", "0", "--device", "0",
+           "--type", "fdd", "--medium", img)
+        boot = img
+        if args.disk: vbox_disk(vb, name, args.disk, fresh=args.fresh, device=0)
+    else:
+        boot = vbox_boot_disk(vb, img)
+        vb("storageattach", name, "--storagectl", "IDE", "--port", "0", "--device", "0", "--type", "hdd", "--medium", boot)
+        print(f"boot disk {boot} attached as IDE primary master")
+        if args.disk: vbox_disk(vb, name, args.disk, fresh=args.fresh, device=1)
     if args.no_start:
         print(f"VM {name!r} ready with {img}"); return 0
     vb("startvm", name, "--type", "headless" if args.headless else "gui")
@@ -2061,17 +2097,28 @@ def vbox(args):
     if args.serial: print(f"serial port (COM1) -> {os.path.abspath(args.serial)}")
     return 0
 
-def vbox_disk(vb, name, path, fresh=False):
-    """attach a disk image as IDE primary master.  A raw image (from `disk`)
-    is converted to NAME.vdi next to it, once: after that the VM keeps using
-    that .vdi, so what the OS saves survives restarts (`pull` copies files out
-    of it).  fresh=True rebuilds the .vdi from the image, dropping those files."""
+def vbox_boot_disk(vb, img):
+    """the hard-disk image from `build` as IMG.vdi, made again on every run:
+    the boot disk holds only the kernel, so a rebuilt kernel is picked up and
+    nothing the OS saves is lost (files go on the --disk disk)"""
+    hdd = img + ".vdi"
+    if os.path.exists(hdd):
+        r = vb("closemedium", "disk", hdd, check=False)
+        if r.returncode and "attached" in r.stderr.lower():
+            raise CATGError(f"{hdd} is attached to another VM (give each VM its own copy of the image):\n{r.stderr.strip()}")
+        os.remove(hdd)
+    vb("convertfromraw", img, hdd, "--format", "VDI")
+    return hdd
+
+def vbox_disk(vb, name, path, fresh=False, device=0):
+    """attach a disk image to IDE primary master (device 0, when the VM boots
+    from a floppy) or primary slave (device 1, behind the boot disk).  A raw
+    image (from `disk`) is converted to NAME.vdi next to it, once: after that
+    the VM keeps using that .vdi, so what the OS saves survives restarts (`pull`
+    copies files out of it).  fresh=True rebuilds the .vdi from the image,
+    dropping those files."""
     src = os.path.abspath(path)
     if not os.path.exists(src): raise CATGError(f"no such disk image {src}")
-    info = vb("showvminfo", name, "--machinereadable").stdout
-    if not re.search(r'^storagecontrollername\d+="IDE"$', info, re.M):
-        vb("storagectl", name, "--name", "IDE", "--add", "ide", "--controller", "PIIX4")
-    vb("storageattach", name, "--storagectl", "IDE", "--port", "0", "--device", "0", "--medium", "none", check=False)
     if src.lower().endswith((".vdi", ".vmdk", ".vhd")): hdd = src
     else:
         if os.path.getsize(src) % 512: raise CATGError(f"{src}: size is not a multiple of 512")
@@ -2090,8 +2137,8 @@ def vbox_disk(vb, name, path, fresh=False):
                 os.remove(hdd)
                 print(f"--fresh: rebuilding the VM's disk from {os.path.basename(src)} (what the OS saved on it is gone)")
             vb("convertfromraw", src, hdd, "--format", "VDI")
-    vb("storageattach", name, "--storagectl", "IDE", "--port", "0", "--device", "0", "--type", "hdd", "--medium", hdd)
-    print(f"disk {hdd} attached as IDE primary master")
+    vb("storageattach", name, "--storagectl", "IDE", "--port", "0", "--device", str(device), "--type", "hdd", "--medium", hdd)
+    print(f"disk {hdd} attached as IDE primary {'slave' if device else 'master'}")
 
 def cmd_port(args):
     """GATC source -> CATG64 source (gatcport.py)"""
@@ -2135,7 +2182,8 @@ def main(argv=None):
     p.add_argument("--src", action="store_true", help="disk: put each .aa source on the disk too, next to its program")
     p.add_argument("--no-dna", action="store_true", help="disk: no /dna folder of real genes")
     p.add_argument("--disk-size", type=int, default=0, help="disk: image size in MB (default: enough, at least 2)")
-    p.add_argument("--no-pad", action="store_true", help="build: don't pad to a 1.44 MB floppy")
+    p.add_argument("--floppy", action="store_true", help="build: a 1.44 MB floppy image instead of a hard disk")
+    p.add_argument("--no-pad", action="store_true", help="build: don't pad the image (to whole MB, or to 1.44 MB with --floppy)")
     p.add_argument("--name", default="CATG64", help="vbox: VM name")
     p.add_argument("--memory", type=int, default=256, help="vbox: RAM in MB (a new VM)")
     p.add_argument("--no-net", action="store_true", help="vbox: no network card")
@@ -2206,12 +2254,16 @@ def main(argv=None):
         builtins = meta.builtins if meta else []
         bundle = build_bundle(builtins)
         if args.command == "build":
-            img, addrs = build_image(items, pad_floppy=not args.no_pad, bundle=bundle,
+            img, addrs = build_image(items, floppy=args.floppy, pad=not args.no_pad, bundle=bundle,
                                      video=meta.video if meta else (0, 0))
             outp = args.output or os.path.splitext(args.source)[0] + ".img"
             open(outp, "wb").write(img)
+            used = int.from_bytes(img[5:7], "little") * 512      # kernel + built-ins, whole sectors
+            kind = "1.44 MB floppy" if args.floppy else f"{len(img) >> 20} MB hard disk"
             print(f"wrote {outp}: program {addrs[-1] - PROGRAM_BASE} bytes at 0x{PROGRAM_BASE:X}, "
-                  f"image {len(img)} bytes")
+                  f"image {len(img)} bytes ({kind})\n"
+                  f"  kernel + built-in programs use {used * 100 // (KERNEL_LIMIT - PROGRAM_BASE)}% of the "
+                  f"{(KERNEL_LIMIT - PROGRAM_BASE) >> 20} MB kernel area")
             if builtins: print(f"  {len(builtins)} built-in programs, {len(bundle)} bytes at 0x{bundle_address(addrs[-1] - PROGRAM_BASE):X}")
             print(f"  run it:  python3 {os.path.relpath(__file__)} vbox {outp}")
             return 0

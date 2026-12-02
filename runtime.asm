@@ -35,7 +35,11 @@
 ;   0x180000  return stack bottom ... 0x200000 return stack top (RSP)
 ;   0x200000  free memory
 ;   0x1000000 program code + data (PROGRAM_BASE), then the bundle,
-;             up to KERNEL_LIMIT (0x1200000)
+;             up to KERNEL_LIMIT (0x2000000)
+;
+; The same image boots from a floppy (CATG64.py build --floppy) or a hard
+; disk (the default): both are read with INT 13h extensions (LBA) when the
+; BIOS has them, else by CHS with the drive's own geometry.
 ;
 ; Register use by compiled code:
 ;   RBX = data stack pointer (top of stack is [RBX], grows down, 8-byte cells)

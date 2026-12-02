@@ -42,6 +42,8 @@ jobs:
         run: python3 tests/pulltest.py
       - name: biology (playground/bio.js)
         run: node tests/biotest.js
+      - name: loading from NCBI (playground/ncbi.js, with a fake NCBI)
+        run: node tests/ncbitest.js
       - name: playground builds and runs a program
         run: |
           python3 tools/mkplayground.py

@@ -27,6 +27,7 @@ def main():
     shutil.copy(os.path.join(PG, "index.html"), OUT)
     shutil.copy(os.path.join(PG, "pg.py"), OUT)
     shutil.copy(os.path.join(PG, "bio.js"), OUT)
+    shutil.copy(os.path.join(PG, "ncbi.js"), OUT)
     shutil.copy(os.path.join(ROOT, "CATG64.py"), OUT)
     libs = sorted(f for f in os.listdir(C.LIB_DIR) if f.endswith((".aa", ".bin")))
     for f in libs: shutil.copy(os.path.join(C.LIB_DIR, f), os.path.join(OUT, "lib", f))

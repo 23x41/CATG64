@@ -361,7 +361,7 @@ function drawListing() {
 function drawDna() {
   const g = compiled.genome, shown = g.length < compiled.genome_len;
   const what = compiled.kind === "gene" ? "This is the DNA you pasted. In gene mode each codon after the first ATG becomes an opcode, sandboxed so it cannot crash or touch hardware."
-    : "Your whole program, library included, written as a genome: ATG, a length, two codons per item, then the stop codon TAA. Paste it into the editor and Run: it runs exactly like the source.";
+    : "Your whole program, library included, written as a genome: ATG, a six-codon length, then one codon per opcode (numbers, label references and text are packed into the codons after it), then the stop codon TAA. Paste it into the editor and Run: it runs exactly like the source.";
   $("pDna").innerHTML = `<div class="ctl"><button id="copyDna">Copy DNA</button><span class="badge">${fmt(compiled.genome_len)} bases</span></div>
     <p>${what}</p><p class="dna mono">${dnaHtml(g.replace(/(...)/g, "$1 "))}${shown ? " …" : ""}</p>`;
 }

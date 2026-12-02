@@ -713,6 +713,10 @@ binary byte for byte, a body with no Content-Length, 404, https, and
     mitochondrial genetic code (mitochondrial genomes pick theirs
     automatically);
   * the protein of any ORF, coloured by amino-acid chemistry;
+  * its codon usage: for each amino acid, how often the ORF uses each of
+    its synonymous codons (E. coli lacZ writes 54 of its 96 leucines as
+    CTG), GC at third letters, codons never used, and a copy-as-table
+    button for a spreadsheet;
   * a mutation explorer: click an amino acid to see what all 9 single-letter
     changes of its codon would do (load beta-globin and find the sickle-cell
     change);

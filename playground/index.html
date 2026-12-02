@@ -56,6 +56,15 @@ button:disabled{opacity:.5;cursor:default}
 #src{border:0;resize:none;padding:12px;font-size:14px;line-height:20px;background:transparent;color:var(--ink);white-space:pre;overflow:auto;tab-size:2}
 .inp{padding:8px 12px 12px;border-top:1px solid var(--line)}
 .inp label{font-size:13px;color:var(--mute)}
+.ncbi{padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.ncbi form,.cmpncbi{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.ncbi form{margin:0}
+.ncbi input,.cmpncbi input{flex:1 1 220px;min-width:0;min-height:40px;padding:0 10px;font:15px Archivo;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.ncbi .note{margin:8px 0 0}
+.hits{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:300px;overflow:auto}
+.hits button{flex:none;text-align:left;white-space:normal;font-weight:500;font-size:14px;padding:6px 10px;min-height:0;line-height:1.35;color:var(--ink)}
+.hits button b{font:600 13px "JetBrains Mono";margin-right:8px}
+.hits button i{color:var(--mute);font-style:normal;white-space:nowrap;margin-left:6px}
 #stdin{width:100%;height:64px;font-size:14px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--code);color:var(--ink);resize:vertical}
 .tabs{display:flex;gap:2px;overflow-x:auto}
 .tabs button{border:0;background:none;border-radius:6px;min-height:36px;color:var(--mute)}
@@ -244,6 +253,14 @@ table.difs td{white-space:normal}
       <button id="share" title="Copy a link that opens the playground just as it is now: the program or gene, any mutations, the tab and what is selected">Share</button>
       <button class="run" id="run" disabled title="Ctrl+Enter">Run</button>
     </div>
+    <div class="ncbi" id="ncbiBox" hidden>
+      <form id="ncbiForm">
+        <input id="ncbiQ" placeholder="An accession (NM_000518) or a gene (HBB, TP53 mouse, SARS-CoV-2)" autocomplete="off" spellcheck="false" autocapitalize="off" aria-label="NCBI accession or gene name">
+        <button type="submit">Find at NCBI</button>
+        <button type="button" id="ncbiClose" aria-label="Close" title="Close">✕</button>
+      </form>
+      <div id="ncbiOut" class="note">Real DNA from GenBank and RefSeq, fetched by your browser straight from NCBI. Type an accession, or a gene symbol with an organism (human if you leave it out), or a virus.</div>
+    </div>
     <div class="ed">
       <pre class="gut mono" id="gut" aria-hidden="true"></pre>
       <textarea id="src" placeholder="Write CATG64 code, or paste DNA: FASTA from NCBI, a GenBank record or bare A C G T" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Program source"></textarea>
@@ -315,6 +332,7 @@ table.difs td{white-space:normal}
 <footer>Source, the bootable OS and the full manual: <a href="https://github.com/23x41/CATG64">github.com/23x41/CATG64</a>. Programs run in the CATG64 emulator, not on your CPU; the machine code shown is exactly what the OS image would contain.</footer>
 
 <script src="bio.js"></script>
+<script src="ncbi.js"></script>
 <script>
 {
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
@@ -386,16 +404,8 @@ async function boot() {
   try {
     const man = await (await fetch("manifest.json", { cache: "no-cache" })).json();
     examples = man.examples;
-    let html = "", group = null;                 // examples with a "group" go under a heading
-    examples.forEach((e, i) => {
-      if ((e.group || null) !== group) {
-        if (group) html += "</optgroup>";
-        group = e.group || null;
-        if (group) html += `<optgroup label="${esc(group)}">`;
-      }
-      html += `<option value="${i}">${esc(e.title)}</option>`;
-    });
-    $("ex").innerHTML = html + (group ? "</optgroup>" : "");
+    try { for (const r of JSON.parse(localStorage.getItem("catg64ncbi") || "[]")) ncbiEntry(r, false); } catch (e) {}
+    drawExamples();
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem("catg64pg") || "null"); } catch (e) {}
     const link = readLink();
@@ -431,20 +441,87 @@ function onReady(tbl) {
 let readyWaiters = [];
 const whenReady = () => ready ? Promise.resolve() : new Promise(r => readyWaiters.push(r));
 
+function drawExamples() {                         // the example picker; examples with a "group" go under a heading
+  const keep = $("ex").value;
+  let html = "", group = null;
+  examples.forEach((e, i) => {
+    if ((e.group || null) !== group) {
+      if (group) html += "</optgroup>";
+      group = e.group || null;
+      if (group) html += `<optgroup label="${esc(group)}">`;
+    }
+    html += `<option value="${i}">${esc(e.title)}</option>`;
+  });
+  $("ex").innerHTML = html + (group ? "</optgroup>" : "") + `<option value="ncbi">Load from NCBI: any gene or accession…</option>`;
+  $("ex").value = keep === "ncbi" ? "" : keep;
+}
+
+// ---- DNA from NCBI (ncbi.js): each record you load becomes an example, "ncbi:ACC" ----
+const ncbi = NCBI.client();
+const NCBI_GROUP = "Loaded from NCBI";
+function ncbiEntry(r, store = true) {             // r: {acc, title, bases, code, organism[, fasta]} -> its index
+  const id = "ncbi:" + r.acc;
+  let i = examples.findIndex(e => e.id === id);
+  const e = i >= 0 ? examples[i] : { id, mode: "dna", input: "", group: NCBI_GROUP, acc: r.acc, ncbi: true, code: 1 };
+  const name = (r.title || r.acc).replace(/(, (mRNA|complete genome))$/, "").replace(/^PREDICTED: /, "");
+  if (r.title || !e.title) e.title = (name.length > 70 ? name.slice(0, 68) + "…" : name) + (r.bases ? `, ${fmt(r.bases)} bases` : "");
+  if (r.title) e.note = `${r.organism ? r.organism + ", " : ""}${r.bases ? fmt(r.bases) + " bases, " : ""}fetched from NCBI. `
+    + "There are no notes for it here: everything below is worked out from the sequence itself.";
+  if (r.code) e.code = Bio.CODES[r.code] ? r.code : 1;
+  if (r.fasta) e.src = r.fasta;
+  e.meta = { acc: r.acc, title: r.title || e.meta?.title || "", bases: r.bases || e.meta?.bases || 0, code: e.code, organism: r.organism || e.meta?.organism || "" };
+  if (i < 0) { examples.push(e); i = examples.length - 1; }
+  if (store) try { localStorage.setItem("catg64ncbi", JSON.stringify(examples.filter(x => x.ncbi && x.meta.title).slice(-20).map(x => x.meta))); } catch (err) {}
+  return i;
+}
+function exIndex(id) {                            // an example by id; an NCBI one (from a link) is made on the spot
+  const i = examples.findIndex(e => e.id === id);
+  if (i >= 0 || !/^ncbi:[A-Za-z]{1,2}_?\d{5,9}(\.\d+)?$/.test(id || "")) return i;
+  const k = ncbiEntry({ acc: id.slice(5).toUpperCase() }, false); drawExamples(); return k;
+}
+async function ncbiFind(q, out, pick) {           // search NCBI; one hit is picked at once, more are listed
+  out.innerHTML = `Asking NCBI about <b>${esc(q)}</b>…`;
+  try {
+    const r = await ncbi.search(q);
+    if (r.hits.length === 1 && r.hits[0].bases <= NCBI.MAX_BASES) return pick(r.hits[0], out);
+    const n = r.count > r.hits.length ? `The best ${r.hits.length} of ${fmt(r.count)} records` : `${r.hits.length} record${r.hits.length === 1 ? "" : "s"}`;
+    out.innerHTML = `${n} for ${esc(r.how)}. Pick one:<div class="hits">${r.hits.map((h, i) =>
+      `<button type="button" data-hit="${i}" ${h.bases > NCBI.MAX_BASES ? `disabled title="Too long to run in the browser (at most ${fmt(NCBI.MAX_BASES)} bases)"` : ""}><b>${esc(h.acc)}</b>${esc(h.title)}<i>${fmt(h.bases)} bases</i></button>`).join("")}</div>`;
+    out.onclick = ev => { const b = ev.target.closest("[data-hit]"); if (b && !b.disabled) pick(r.hits[+b.dataset.hit], out); };
+  } catch (err) { out.innerHTML = `<span class="err">${esc(err.message || err)}</span>`; }
+}
+async function ncbiFetch(hit, out) {              // -> the example index of a hit, downloaded
+  out.innerHTML = `Downloading <b>${esc(hit.acc)}</b> (${fmt(hit.bases)} bases) from NCBI…`;
+  try { const i = ncbiEntry(await ncbi.load(hit)); drawExamples(); return i; }
+  catch (err) { out.innerHTML = `<span class="err">${esc(err.message || err)}</span>`; return -1; }
+}
+function openNcbi() { $("ncbiBox").hidden = false; $("ncbiQ").focus(); $("ncbiQ").select(); }
+$("ncbiForm").addEventListener("submit", e => {
+  e.preventDefault();
+  ncbiFind($("ncbiQ").value, $("ncbiOut"), async (hit, out) => {
+    const i = await ncbiFetch(hit, out); if (i < 0) return;
+    $("ncbiBox").hidden = true;
+    selectTab("pBio");                              // a real gene: start on its biology
+    await loadExample(i);
+  });
+});
+$("ncbiClose").addEventListener("click", () => { $("ncbiBox").hidden = true; });
+$("ncbiQ").addEventListener("keydown", e => { if (e.key === "Escape") $("ncbiBox").hidden = true; });
+
 async function loadExample(i, run = true) {
   const e = examples[i]; if (!e) return;
   if (e.src === undefined) {                       // a big example: fetched only when picked
-    const msg = `Downloading ${e.title} (${fmt(Math.round(e.bytes / 1024))} KB)…`;
+    const msg = `Downloading ${e.title}${e.bytes ? ` (${fmt(Math.round(e.bytes / 1024))} KB)` : e.ncbi ? " from NCBI" : ""}…`;
     $("ex").disabled = true; $("out").hidden = false; $("out").textContent = msg; $("status").textContent = msg;
     if ($("pBio").hidden && $("pCmp").hidden) selectTab("pOut");
-    try { e.src = await (await fetch(e.url, { cache: "no-cache" })).text(); }
-    catch (err) { $("out").textContent = "Could not download it: " + err; $("ex").disabled = false; return; }
+    try { await exText(e); }
+    catch (err) { $("out").textContent = "Could not download it: " + (err.message || err); $("status").textContent = ""; $("ex").disabled = false; return; }
     $("ex").disabled = false;
   }
   if (e.src.length > 100000) $("out").textContent = `${e.title}: ${fmt(e.src.length)} characters of DNA. Compiling and running it takes about half a minute in the browser.`;
   $("kind").value = e.id === "paste" ? "dna" : "auto";
   $("src").value = e.src; $("stdin").value = e.input || ""; $("ex").value = String(i);
-  if (e.id === "paste") { $("src").focus(); run = false; selectTab("pOut"); $("out").textContent = "Paste a DNA or RNA sequence into the editor, then press Run.\n\nFrom NCBI: open a record (search at ncbi.nlm.nih.gov/nuccore), click FASTA, and copy everything, header line included. GenBank records, bare sequence, lowercase, line numbers and RNA all work. Ambiguous letters such as N are skipped.\n\nTick \"safety off\" to run every codon as its real opcode."; }
+  if (e.id === "paste") { $("src").focus(); run = false; selectTab("pOut"); $("out").textContent = "Paste a DNA or RNA sequence into the editor, then press Run.\n\nFrom NCBI: open a record (search at ncbi.nlm.nih.gov/nuccore), click FASTA, and copy everything, header line included. GenBank records, bare sequence, lowercase, line numbers and RNA all work. Ambiguous letters such as N are skipped.\n\nOr let the playground fetch it: pick \"Load from NCBI\" at the bottom of the examples and type an accession or a gene name.\n\nTick \"safety off\" to run every codon as its real opcode."; }
   gutter(); save(); if (ready) { recompile(); if (run) runIt(!$("pBio").hidden); }
 }
 // DNA or RNA as NCBI hands it out: FASTA (a ">name" line), a GenBank record, or bare
@@ -786,7 +863,7 @@ function bioSource() {
 
 function drawBio() {
   const src = bioSource();
-  if (!src || !src.seq.length) { $("pBio").innerHTML = `<p class="load">Load a gene from the examples (Real genes from NCBI) or paste DNA, then come back here.</p>${learnHtml()}`; return; }
+  if (!src || !src.seq.length) { $("pBio").innerHTML = `<p class="load">Load a gene from the examples (Real genes from NCBI), fetch any gene with <a href="#" data-ncbi="1">Load from NCBI</a>, or paste DNA, then come back here.</p>${learnHtml()}`; return; }
   const ex = curExample();
   const key = src.seq.length + ":" + src.seq.slice(0, 64) + src.seq.slice(-64) + (ex?.id || "");
   if (key !== bio.key) {                       // a new sequence: start over
@@ -1200,9 +1277,16 @@ const PAIRS = [
     note: "Two coronaviruses with the same genes in the same order. This lines up ORF1a, the first and longest gene, about 4,400 amino acids. Most changed codons are silent (blue): changes that alter the protein are more often harmful, so natural selection weeds them out." },
 ];
 let cmpv = { bId: "", how: "prot", key: "", res: null, all: false, paste: "", pair: null };
-const exById = id => examples.find(e => e.id === id);
+const exById = id => examples[exIndex(id)];
 async function exText(e) {                // an example's text, downloading it the first time
-  if (e.src === undefined) e.src = await (await fetch(e.url, { cache: "no-cache" })).text();
+  if (e.src === undefined) {
+    if (e.ncbi) { ncbiEntry(await ncbi.load(e.acc)); drawExamples(); }
+    else {
+      const r = await fetch(e.url, { cache: "no-cache" });
+      if (!r.ok) throw new Error(`${e.url}: ${r.status} ${r.statusText}`);
+      e.src = await r.text();
+    }
+  }
   return e.src;
 }
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(36); }
@@ -1213,14 +1297,15 @@ function topProts(seq, code) {            // the longest ORFs and their proteins
 
 async function drawCompare() {
   const P = $("pCmp"), A = bioSource();
-  const exOpts = examples.map((e, i) => e.mode === "dna" && e.id !== "paste" ? `<option value="${esc(e.id)}" ${e.id === cmpv.bId ? "selected" : ""}>${esc(e.title)}</option>` : "").join("");
+  const exOpts = examples.map((e, i) => e.mode === "dna" && e.id !== "paste" && (!e.ncbi || e.meta.title || e.id === cmpv.bId) ? `<option value="${esc(e.id)}" ${e.id === cmpv.bId ? "selected" : ""}>${esc(e.title)}</option>` : "").join("");
   let h = `<h3 style="margin-top:0">Compare two sequences</h3>
     <p class="note">Line up the sequence in the editor (<b>A</b>) against another (<b>B</b>), to see what evolution kept and what it changed. Pick a pair to start:</p>
     <div class="pairs">${PAIRS.map((p, i) => `<button data-pair="${i}" class="${cmpv.pair === i ? "on" : ""}">${esc(p.t)}</button>`).join("")}</div>
-    <div class="cmpsel"><label>B <select id="cmpB"><option value="">choose a sequence…</option>${exOpts}<option value="paste" ${cmpv.bId === "paste" ? "selected" : ""}>Paste a sequence</option></select></label>
+    <div class="cmpsel"><label>B <select id="cmpB"><option value="">choose a sequence…</option>${exOpts}<option value="paste" ${cmpv.bId === "paste" ? "selected" : ""}>Paste a sequence</option><option value="ncbiB" ${cmpv.bId === "ncbiB" ? "selected" : ""}>Find B at NCBI…</option></select></label>
       <label>compare <select id="cmpHow"><option value="prot">proteins (an ORF from each)</option><option value="dna" ${cmpv.how === "dna" ? "selected" : ""}>the whole DNA, base by base</option></select></label>
       <button id="cmpSwap" title="Put B in the editor and A in B">Swap A and B</button></div>
-    ${cmpv.bId === "paste" ? `<textarea id="cmpPaste" spellcheck="false" placeholder="Paste B: FASTA, GenBank or bare A C G T">${esc(cmpv.paste)}</textarea>` : ""}`;
+    ${cmpv.bId === "paste" ? `<textarea id="cmpPaste" spellcheck="false" placeholder="Paste B: FASTA, GenBank or bare A C G T">${esc(cmpv.paste)}</textarea>` : ""}
+    ${cmpv.bId === "ncbiB" ? `<form class="cmpncbi" id="cmpNcbiF"><input id="cmpNcbiQ" value="${esc(cmpv.ncbiQ || "")}" placeholder="B from NCBI: NM_008220, Hbb-bs mouse, TP53 chicken…" autocomplete="off" spellcheck="false" aria-label="B: NCBI accession or gene name"><button type="submit">Find at NCBI</button></form><div class="note" id="cmpNcbiOut"></div>` : ""}`;
   const pair = cmpv.pair !== null ? PAIRS[cmpv.pair] : null;
   if (pair && !(curExample()?.id === pair.a && cmpv.bId === pair.b)) cmpv.pair = null;
   else if (pair) h += `<div class="gnote"><h3>${esc(pair.t)}</h3><p>${esc(pair.note)}</p></div>`;
@@ -1354,9 +1439,19 @@ $("pCmp").addEventListener("click", async e => {
     drawCompare();
   }
 });
+$("pCmp").addEventListener("submit", e => {
+  if (e.target.id !== "cmpNcbiF") return;
+  e.preventDefault();
+  cmpv.ncbiQ = $("cmpNcbiQ").value;
+  ncbiFind(cmpv.ncbiQ, $("cmpNcbiOut"), async (hit, out) => {
+    const i = await ncbiFetch(hit, out); if (i < 0) return;
+    cmpv = { ...cmpv, bId: examples[i].id, ia: undefined, ib: undefined, pair: null, key: "" };
+    drawCompare();
+  });
+});
 $("pCmp").addEventListener("change", e => {
   const id = e.target.id;
-  if (id === "cmpB") { cmpv.bId = e.target.value; cmpv.ia = cmpv.ib = undefined; cmpv.pair = null; drawCompare(); }
+  if (id === "cmpB") { cmpv.bId = e.target.value; cmpv.ia = cmpv.ib = undefined; cmpv.pair = null; drawCompare().then(() => { if (cmpv.bId === "ncbiB") $("cmpNcbiQ")?.focus(); }); }
   else if (id === "cmpHow") { cmpv.how = e.target.value; drawCompare(); }
   else if (id === "cmpOa" || id === "cmpOb") { cmpv.ia = +$("cmpOa").value; cmpv.ib = +$("cmpOb").value; drawCompare(); }
   else if (id === "cmpPaste") { cmpv.paste = e.target.value; cmpv.ia = cmpv.ib = undefined; drawCompare(); }
@@ -1531,7 +1626,7 @@ async function shareLink() {
     if (bio.mut >= 0 && !bio.cmp) p.set("aa", bio.mut + 1);
   }
   if (tab === "pTrace" && result?.trace?.length) p.set("step", stepIdx + 1);
-  if (tab === "pCmp" && cmpv.bId && cmpv.bId !== "paste") {
+  if (tab === "pCmp" && cmpv.bId && cmpv.bId !== "paste" && cmpv.bId !== "ncbiB") {
     p.set("vs", cmpv.bId); if (cmpv.how === "dna") p.set("how", "dna");
     const os = o => (o.strand === "+" ? "p" : "m") + o.start;
     if (cmpv.how !== "dna" && cmpv.res?.oa) { p.set("oa", os(cmpv.res.oa)); p.set("ob", os(cmpv.res.ob)); }
@@ -1560,7 +1655,7 @@ function readLink() {
 async function startLink(L) {              // before Python is ready: put the program in the editor
   linkLoading = true;
   if (L.ex) {
-    const i = examples.findIndex(e => e.id === L.ex);
+    const i = exIndex(L.ex);
     if (i < 0) { linkLoading = false; return false; }
     await loadExample(i, false);
   } else {
@@ -1599,7 +1694,12 @@ $("chartBy").addEventListener("change", chartColour);
 $("chemLeg").innerHTML = clsLegend();
 $("run").addEventListener("click", runIt);
 $("stop").addEventListener("click", stopIt);
-$("ex").addEventListener("change", e => loadExample(+e.target.value));
+$("ex").addEventListener("change", e => {
+  if (e.target.value !== "ncbi") return loadExample(+e.target.value);
+  const k = examples.findIndex(x => x.src !== undefined && x.src === $("src").value); e.target.value = k >= 0 ? String(k) : "";
+  openNcbi();
+});
+document.addEventListener("click", e => { if (e.target.closest("[data-ncbi]")) { e.preventDefault(); openNcbi(); } });
 $("src").addEventListener("input", () => { gutter(); save(); clearTimeout(compileTimer); compileTimer = setTimeout(recompile, 600); });
 $("src").addEventListener("scroll", () => { $("gut").scrollTop = $("src").scrollTop; });
 $("src").addEventListener("keydown", e => {

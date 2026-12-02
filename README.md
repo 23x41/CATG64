@@ -89,7 +89,7 @@ request and every push to `main`:
 * the OS kernel build;
 * `tests/fuzz.py` (emulator vs native x86-64);
 * `tests/fstest.py`, `tests/edittest.py` and `tests/pulltest.py`;
-* `node tests/biotest.js`;
+* `node tests/biotest.js` and `node tests/ncbitest.js`;
 * a playground build.
 
 The same commands run locally in about two minutes.
@@ -692,6 +692,19 @@ binary byte for byte, a body with no Content-Length, 404, https, and
 * **The playground** lists them under three headings, one per folder.
   Small genes come with the page; medium and large ones download when
   you pick them.
+* **Any other gene: Load from NCBI** (the last entry in the playground's
+  example list). Type an accession (`NM_000518`, `NC_045512.2`), a gene
+  symbol with an organism (`HBB`, `Hbb-bs mouse`, `TP53 chicken`; human if
+  you leave it out) or a virus (`Zika virus`). One match loads at once;
+  more are listed, reference transcript first. The browser asks NCBI
+  E-utilities itself (they allow it), so there is no server in between.
+  * Records up to 2 million bases; mitochondrial genomes get their genetic
+    code from the record.
+  * What you load stays in the list ("Loaded from NCBI", the last 20).
+  * Share links name the record (`#ex=ncbi:NM_000518.5&edits=70T&tab=bio`),
+    and Compare can fetch its B from NCBI too.
+  * The code is `playground/ncbi.js`; `node tests/ncbitest.js` checks it
+    against a fake NCBI (`--live` also asks the real one).
 * **The playground's Biology tab** reads whatever DNA is in the editor the
   way a cell would. It has:
   * a short note on each of the 96 genes (`tools/genenotes.py`);

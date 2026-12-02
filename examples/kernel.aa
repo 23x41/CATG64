@@ -300,7 +300,7 @@
   "error " PUTN R
 :LS_SHOW                          # ( id -- )
   __FS_GETE C
-  __FS_E PUTS __FS_E STRLEN K 24 Z S K 1 __MAX C PAD C     # at least one space after a long name
+  __FS_E PUTS __FS_E STRLEN K 30 Z S K 1 __MAX C PAD C     # at least one space after a long name
   __FS_E K 40 A FETCH8
   D K 2 E LS_DIR *
   D K 3 E LS_LINK *

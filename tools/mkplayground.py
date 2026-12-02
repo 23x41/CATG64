@@ -58,13 +58,18 @@ def main():
                              "bytes": len(src), "input": ""})
 
     import fetchdna                                # real genes (examples/dna, tools/fetchdna.py), under a heading
-    for name, title, acc, *_ in fetchdna.GENES:
-        path = os.path.join(C.DNA_DIR, name + ".fa")
+    for tier, name, title, acc, *_ in fetchdna.GENES:
+        path = os.path.join(C.DNA_DIR, tier, name + ".fa")
         if not os.path.exists(path): continue
         src = open(path, encoding="ascii").read()
-        n = fetchdna.bases(src)
-        examples.append({"id": name, "title": f"{title}, {n:,} bases", "mode": "dna", "src": src,
-                         "input": "", "group": "Real genes from NCBI"})
+        e = {"id": f"{tier}/{name}", "title": f"{title}, {fetchdna.bases(src):,} bases", "mode": "dna",
+             "input": "", "group": f"Real genes from NCBI: {tier}, {fetchdna.TIERS[tier]}"}
+        if tier == "small": e["src"] = src            # the small ones come with the page,
+        else:                                         # the rest only when picked
+            os.makedirs(os.path.join(OUT, "dna", tier), exist_ok=True)
+            shutil.copy(path, os.path.join(OUT, "dna", tier, name + ".fa"))
+            e.update(url=f"dna/{tier}/{name}.fa", bytes=len(src))
+        examples.append(e)
 
     examples.append({"id": "paste", "title": "Your own DNA: paste a sequence", "mode": "dna", "src": "", "input": ""})
 

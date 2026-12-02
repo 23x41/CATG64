@@ -30,7 +30,7 @@ BANNER = r"""
 """
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB_DIR = os.path.join(HERE, "lib")
-DNA_DIR = os.path.join(HERE, "examples", "dna")    # real genes from NCBI: /dna on every disk (tools/fetchdna.py)
+DNA_DIR = os.path.join(HERE, "examples", "dna")    # 96 real genes from NCBI in small/ medium/ large/: /dna on every disk (tools/fetchdna.py)
 STD_LIB = os.path.join(LIB_DIR, "std.aa")
 
 # ---------------------------------------------------------------------
@@ -2103,7 +2103,8 @@ def main(argv=None):
             inside = [e for e in entries if e[0].startswith("/dna/") and e[0] != "/dna/"]
             if inside:                                      # one line for the folder, not one per gene
                 entries = [e for e in entries if not e[0].startswith("/dna/")]
-                print(f"  /dna/  {len(inside)} files: real genes from NCBI (dna/README.txt; --no-dna leaves them out)")
+                genes = sum(1 for e in inside if e[0].endswith(".fa"))
+                print(f"  /dna/  {genes} real genes from NCBI in small/ medium/ large/ (dna/README.txt; --no-dna leaves them out)")
             for name, kind, size in entries:
                 what = "folder" if kind is None else "program" if kind else "file"
                 print(f"  {name:<40}{what:<9}{'' if kind is None else f'{size:>9} bytes'}")

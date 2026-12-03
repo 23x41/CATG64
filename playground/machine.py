@@ -166,7 +166,7 @@ class Code:
         if a is None: return ""
         if self.lo <= a < self.hi:
             j = bisect.bisect_right(self.lab, a) - 1
-            if j < 0: return "(start)"
+            if j < 0: return "(top level)"
             off = a - self.lab[j]
             return self.by_addr[self.lab[j]] + (f"+{off}" if off else "")
         if self.stubs <= a < self.stubs + 256 * 16: return f"isr_stubs[{(a - self.stubs) // 16}]"
@@ -401,6 +401,7 @@ def machine(emu, code, rec, items_end):
         "irqs": irqs, "irq_count": rec.irq_count,
         "crashes": rec.crashes, "walk": walk(emu, emu.cur),
         "mem_bytes": C.EMU_MEM, "steps": emu.steps,
+        "bitdefs": {"cr0": CR0_BITS, "cr4": CR4_BITS, "efer": EFER_BITS, "rflags": RFLAGS_BITS},
     })
     return out
 

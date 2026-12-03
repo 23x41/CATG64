@@ -180,6 +180,8 @@ class TraceEmu(C.Emulator):
         M.lay_boot_structures(self)            # GDT, IDT and page tables, as the boot loader leaves them
         self.mach = M.Recorder()
         self.hw_irq = False
+        self._row = None                       # the trace row of the step running now, for its I/O and interrupts
+        self._last_sys = None
         self.code = M.Code(self, items, labels or {})
         self.rec = []
         self.recover, self.crashes, self.first_crash = recover, collections.Counter(), None
@@ -212,16 +214,21 @@ class TraceEmu(C.Emulator):
     def port_in(self, port, size):
         v = super().port_in(port, size)
         self.mach.port(self, "in", port, size, v)
+        if self._row is not None: self._row.setdefault("io", []).append(("in", port & 0xFFFF, size, v))
         return v
     def port_out(self, port, size, v):
-        self.mach.port(self, "out", port, size, v & ((1 << (8 * size)) - 1))
+        v &= (1 << (8 * size)) - 1
+        self.mach.port(self, "out", port, size, v)
+        if self._row is not None: self._row.setdefault("io", []).append(("out", port & 0xFFFF, size, v))
         super().port_out(port, size, v)
     def interrupt(self, vec, ret_addr, err=0):
         ent = self.ops.get(self.cur)
         if self.hw_irq: kind = "hardware"
         elif ent and ent[0] in ("INT", "BRK"): kind = "software"
         else: kind = "exception"
-        self.mach.interrupt(self, vec, ret_addr, err, kind, self.rd(C.HANDLERS + vec * 8, 8))
+        h = self.rd(C.HANDLERS + vec * 8, 8)
+        self.mach.interrupt(self, vec, ret_addr, err, kind, h)
+        if self._row is not None: self._row["irq"] = (vec, kind, h)
         super().interrupt(vec, ret_addr, err)
     def exception(self, vec, err, why):
         self.mach.interrupt(self, vec, self.cur, err, "exception", 0)
@@ -328,7 +335,9 @@ class TraceEmu(C.Emulator):
                 if a is not None and n and n < 1 << 20 and self._in_data(a, n): wtarget = (a, n)
             self.steps += 1
             self.pc = nxt
+            self._row = row if want else None
             getattr(self, "op_" + name)(imm)
+            self._row = None
             self.opn[name] += 1
             if mine: self.opmine[name] += 1
             if name == "CALL": self.calls[self.pc] += 1
@@ -338,11 +347,24 @@ class TraceEmu(C.Emulator):
             if want:
                 row["depth"], row["after"] = self._stack()
                 row["rs"] = self._rstack()
+                row["rbx"], row["rsp"], row["rfl"] = self.rbx, self.rsp, self.flags()
+                sysregs = (self.cr.get(0, 0), self.cr.get(2, 0), self.cr.get(3, 0), self.cr.get(4, 0),
+                           self.cr.get(8, 0), self.msr.get(0xC0000080, 0))
+                if sysregs != self._last_sys:              # control registers: only on the steps that change them
+                    row["sys"] = sysregs; self._last_sys = sysregs
                 row["next"] = self.pc
                 row["outn"] = self.out.tell()
                 if name in FETCHES and "mem" in row and row["after"]: row["mem"]["v"] = row["after"][-1]
                 rec.append(row)
                 last = g
+
+
+def _frame(code, r):
+    """one return-stack entry for the step view: the call it returns to, or a value"""
+    c = code.call_site(r)
+    if c is None: return {"v": M.hx(r), "fn": code.fn(r)}
+    loc = code.loc(c) or {}
+    return {"fn": code.fn(c), "line": loc.get("line", 0), "file": loc.get("file", "")}
 
 
 def _names(labels, addrs, items):
@@ -474,7 +496,21 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
              "in": where(s["pc"]), "now": where(s.get("next")) if s.get("next") is not None else None, "line": emu.lines.get(s["pc"], 0),
              "lib": s["pc"] not in emu.user, "outn": s["outn"],
              "rs": [where(r) or name(r) for r in s["rs"]],
-             "what": explain(s, before, name)}
+             "what": explain(s, before, name),
+             "nx": _js(s["next"])}
+        # RBX and RSP: the page works them out from depth and rd (0x180000 - 8 depth, 0x200000 - 8 (rd + 1))
+        if C.RSTACK_BASE <= s["rsp"] <= C.RSTACK_TOP and s["rbx"] == C.DSTACK_TOP - 8 * s["depth"]:
+            t["rd"] = (C.RSTACK_TOP - s["rsp"]) // 8 - 1
+        else: t["rbx"], t["rsp"] = M.hx(s["rbx"]), M.hx(s["rsp"])      # a task's own stacks (CTXSW)
+        if prev is None or s["rfl"] != prev["rfl"]: t["rfl"] = M.hx(s["rfl"])
+        if prev is None or s["rs"] != prev["rs"]:             # the call stack, on the steps that change it
+            t["bt"] = [_frame(emu.code, r) for r in s["rs"]]
+        if "sys" in s: t["sys"] = dict(zip(("cr0", "cr2", "cr3", "cr4", "cr8", "efer"), map(M.hx, s["sys"])))
+        if "io" in s:
+            t["io"] = [{"d": d, "port": M.hx(p), "name": M.port_name(p), "size": z, "v": M.hx(v)} for d, p, z, v in s["io"][:8]]
+        if "irq" in s:
+            vec, ik, h = s["irq"]
+            t["irq"] = {"vec": vec, "name": M.vector_name(vec), "kind": ik, "handler": emu.code.fn(h) if h else None}
         if "mem" in s:
             m = {k: (_js(v) if isinstance(v, int) else v) for k, v in s["mem"].items()}
             m["name"] = name(s["mem"]["a"]); t["mem"] = m

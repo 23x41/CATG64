@@ -100,6 +100,7 @@ tbody tr[data-i]{cursor:pointer}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .stack .new{border-color:var(--A);background:color-mix(in srgb,var(--A) 16%,var(--bg))}
 .stack .gone{border-color:var(--T);color:var(--mute);text-decoration:line-through}
+.regchips span:last-of-type{border-color:var(--line)}.regchips span{font-weight:500}
 .stack span.more{border:0;background:none;color:var(--mute);font-weight:500}
 .what{font:600 15px Archivo}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:6px 0 0;font-size:14px;align-items:baseline}
@@ -756,7 +757,18 @@ function drawTrace() {
   $("scrub").max = tr.length - 1; $("scrub").value = stepIdx;
   $("tcount").textContent = `step ${fmt(stepIdx + 1)} / ${fmt(tr.length)}`;
   $("play").textContent = playTimer ? "Pause" : "Play";
-  const calls = [...s.rs].reverse().filter(x => x).concat(s.now || s.in || "(start)");
+  const sr = stepRegs(stepIdx), pr = stepIdx > 0 ? stepRegs(stepIdx - 1) : null;
+  const nextLine = tr[stepIdx + 1]?.g === s.g + 1 ? tr[stepIdx + 1].line : (s.now === s.in ? s.line : 0);
+  const bt = btAt(stepIdx);
+  const calls = [...bt].reverse().map(f => f.v ? `<span class="note">value ${esc(f.v)}</span>` : `${esc(f.fn)}${f.line && f.file === "playground.aa" ? ` <button class="ln" data-line="${f.line}">line ${f.line}</button>` : ""}`)
+    .concat(`<b>${esc(s.now || s.in || "(top level)")}</b>${nextLine ? ` <button class="ln" data-line="${nextLine}">line ${nextLine}</button>` : ""}`);
+  if (s.rd > bt.length) calls.unshift(`<span class="note">${fmt(s.rd - bt.length)} more…</span>`);
+  const regChip = (n, k, what) => `<span class="${pr && pr[k] !== sr[k] ? "new" : ""}" title="${what}">${n} ${esc(sr[k] ?? "?")}</span>`;
+  const ifOn = (parseInt(sr.rfl, 16) & 0x200) !== 0;
+  let sysline = "";
+  if (s.io) sysline += `<dt>I/O</dt><dd>${s.io.map(e => `${e.d === "out" ? "wrote" : "read"} <b class="mono">${esc(e.v)}</b> ${e.d === "out" ? "to" : "from"} port <b class="mono">${esc(e.port)}</b>${e.name ? ` (${esc(e.name)})` : ""}`).join("; ")}</dd>`;
+  if (s.irq) sysline += `<dt>interrupt</dt><dd>vector <b>${s.irq.vec}</b> ${esc(s.irq.name)} (${s.irq.kind}) → ${s.irq.handler ? `handler <b class="mono">${esc(s.irq.handler)}</b>` : `<span class="err">no handler: the machine stops</span>`}</dd>`;
+  if (s.sys && pr && ["cr0", "cr2", "cr3", "cr4", "cr8", "efer"].some(k => pr[k] !== sr[k])) sysline += `<dt>system</dt><dd>${["cr0", "cr2", "cr3", "cr4", "cr8", "efer"].filter(k => pr[k] !== sr[k]).map(k => `${k.toUpperCase()} ${esc(pr[k])} → <b class="mono">${esc(sr[k])}</b>`).join("; ")}</dd>`;
   let mem = "";
   if (s.mem) {
     const m = s.mem, n = `${fmt(m.n)} byte${m.n == 1 ? "" : "s"}`;
@@ -781,7 +793,8 @@ function drawTrace() {
     <div class="what">${esc(s.what)}</div>
     <div class="src mono">${s.line ? `line ${s.line}:  ${esc(src.trim())}` : ""}</div>
     ${stackPair(s)}
-    <dl class="kv"><dt>call stack</dt><dd class="mono">${calls.map(esc).join(" → ")}</dd>
+    <dl class="kv"><dt>registers</dt><dd><div class="stack regchips">${regChip("RIP", "rip", "the opcode this step ran")}${regChip("→", "next", "where RIP went next")}${regChip("RBX", "rbx", "data stack pointer")}${regChip("RSP", "rsp", "return stack pointer")}${regChip("RFLAGS", "rfl", "flags")}<span class="${pr && ((parseInt(pr.rfl, 16) & 0x200) !== 0) !== ifOn ? "new" : ""}">IF ${ifOn ? "on" : "off"}</span>${regChip("CR2", "cr2", "last page-fault address")}${regChip("CR3", "cr3", "page tables")}<button class="ln" data-goto="pMach" data-step="1">all of the machine at this step</button></div></dd>
+      <dt>call stack</dt><dd class="mono">${calls.join(" → ")}</dd>${sysline}
       ${mem ? `<dt>memory</dt><dd>${mem}</dd>` : ""}
       <dt>printed so far</dt><dd>${printed ? `<pre class="sofar">${esc(printed.slice(-1200))}</pre>` : `<em>nothing yet</em>`}</dd></dl>
     ${vt}`;
@@ -799,6 +812,14 @@ function drawTrace() {
   document.querySelector(`.cell[data-codon="${s.codon}"]`)?.classList.add("now");
 }
 
+function stepRegs(i) {                        // registers after step i: kept in the row, or worked out from its depths
+  const tr = result.trace, t = tr[i];
+  let rfl, sys;
+  for (let k = i; k >= 0 && (!rfl || !sys); k--) { rfl ??= tr[k].rfl; sys ??= tr[k].sys; }
+  return { rip: hex(t.pc), next: typeof t.nx === "number" ? hex(t.nx) : String(t.nx), rbx: t.rbx ?? hex(0x180000 - 8 * t.depth),
+           rsp: t.rsp ?? hex(0x200000 - 8 * (t.rd + 1)), rfl: rfl ?? "0x2", ...(sys || {}) };
+}
+function btAt(i) { const tr = result.trace; for (let k = i; k >= 0; k--) if (tr[k].bt) return tr[k].bt; return []; }
 function drawReport() {
   const r = result?.report; if (!r) { $("report").innerHTML = ""; return; }
   const chips = list => list.length ? `<div class="chips">${list.join("")}</div>` : `<em>none</em>`;
@@ -867,7 +888,20 @@ const srcLoc = l => !l ? "" : l.file === "playground.aa" && l.line ? `<button cl
 function machState() {                     // the snapshot the tab shows: the end of the run, or one of its stops
   const M = result?.report?.machine; if (!M) return null;
   if (mach.at >= 0 && M.crashes[mach.at]) return M.crashes[mach.at].state;
+  if (mach.at === -2 && result.trace?.length) return stepState(M, stepIdx);
   return M;
+}
+const u64hex = v => "0x" + BigInt.asUintN(64, BigInt(v)).toString(16).toUpperCase();
+function stepState(M, i) {                 // the machine after step i of Step through, in the shape machine.py sends
+  const t = result.trace[i], r = stepRegs(i), D = M.bitdefs, bt = btAt(i);
+  const bitsOf = (v, defs) => defs.map(([bit, name, what]) => ({ bit, name, what, on: ((BigInt(v) >> BigInt(bit)) & 1n) === 1n }));
+  const regs = { ...M.regs, rip: r.rip, next: r.next, rbx: r.rbx, rsp: r.rsp, rflags: r.rfl, cr0: r.cr0, cr2: r.cr2, cr3: r.cr3, cr4: r.cr4, cr8: r.cr8, efer: r.efer };
+  const frames = [{ kind: "now", a: r.rip, fn: t.in || "(top level)", loc: { file: t.lib ? "library" : "playground.aa", line: t.lib ? 0 : t.line, op: t.op } }]
+    .concat(bt.map(f => f.v ? { kind: "value", v: f.v, fn: f.fn } : { kind: "call", a: "", fn: f.fn, loc: { file: f.file, line: f.line } }));
+  frames.push(t.rd !== undefined && t.rd > bt.length ? { kind: "more" } : { kind: "exit" });
+  const top = t.after.slice().reverse().slice(0, 16).map(v => ({ v: u64hex(v), dec: String(v), fn: labelAt[v] ?? "" }));
+  return { regs, flags: { cr0: bitsOf(r.cr0, D.cr0), cr4: bitsOf(r.cr4, D.cr4), efer: bitsOf(r.efer, D.efer), rflags: bitsOf(r.rfl, D.rflags) },
+           backtrace: frames, dstack: { depth: t.depth, top }, rdepth: t.rd ?? 0, step: true };
 }
 function drawMach() {
   const M = result?.report?.machine;
@@ -875,8 +909,11 @@ function drawMach() {
   const S = machState();
   let h = `<div class="mseg" role="group" aria-label="Machine sections">${MSECS.map(([k, t]) => `<button data-msec="${k}" aria-pressed="${mach.sec === k}">${t}</button>`).join("")}</div>`;
   const stops = M.crashes || [];
-  const one = stops.length === 1 && stops[0].g + 1 === M.steps;          // stopped once, at the end: nothing to pick
-  h += `<div class="mwhen">showing the machine ${one ? `<b>where it stopped</b>: opcode ${fmt(M.steps)}, ${esc(stops[0].kind)}` : stops.length ? `<select id="mAt" aria-label="when"><option value="-1">at the end of the run (opcode ${fmt(M.steps)})</option>${stops.map((c, i) => `<option value="${i}" ${i === mach.at ? "selected" : ""}>at stop ${i + 1}: opcode ${fmt(c.g + 1)}, ${esc(c.kind)}</option>`).join("")}</select>` : `<b>at the end of the run</b> (after ${fmt(M.steps)} opcodes)`}</div>`;
+  const one = stops.length === 1 && stops[0].g + 1 === M.steps;          // stopped once, at the end: that is the end
+  const opts = [[-1, `at the end of the run (opcode ${fmt(M.steps)})${one ? `, where it stopped: ${stops[0].kind}` : ""}`]];
+  if (result.trace?.length) opts.push([-2, `at step ${fmt(stepIdx + 1)} of Step through (opcode ${fmt(result.trace[stepIdx].g + 1)})`]);
+  if (!one) stops.forEach((c, i) => opts.push([i, `at stop ${i + 1}: opcode ${fmt(c.g + 1)}, ${c.kind}`]));
+  h += `<div class="mwhen">showing the machine ${opts.length > 1 ? `<select id="mAt" aria-label="when">${opts.map(([v, t]) => `<option value="${v}" ${v === mach.at ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : `<b>${esc(opts[0][1])}</b>`}</div>`;
   h += ({ regs: machRegs, calls: machCalls, irq: machIrq, paging: machPaging, map: machMap, dev: machDev, peek: machPeek }[mach.sec])(M, S);
   const top = $("pMach").scrollTop;
   $("pMach").innerHTML = h;
@@ -1987,6 +2024,8 @@ $("pTrace").addEventListener("click", e => {
   if (e.target.id === "prev") goStep(stepIdx - 1);
   else if (e.target.id === "next") goStep(stepIdx + 1);
   else if (e.target.id === "play") togglePlay();
+  else if (e.target.dataset.line) { gutter(+e.target.dataset.line); scrollToLine(+e.target.dataset.line); }
+  else if (e.target.dataset.goto) { mach.at = -2; selectTab(e.target.dataset.goto); }
   else { const tr = e.target.closest("tr[data-step]"); if (tr) goStep(+tr.dataset.step); }
 });
 $("pTrace").addEventListener("input", e => { if (e.target.id === "scrub") goStep(+e.target.value); });

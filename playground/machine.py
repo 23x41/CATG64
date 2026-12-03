@@ -149,7 +149,7 @@ class Recorder:
 class Code:
     """the program's opcodes by address, to name addresses and find call sites"""
     def __init__(self, emu, items, labels):
-        self.ops = sorted((a, it) for it, a in zip(items, emu.addrs) if it.kind == "op")
+        self.ops = [(a, it) for it, a in zip(items, emu.addrs) if it.kind == "op"]   # in address order already
         self.addr = [a for a, _ in self.ops]
         by_addr = {}
         for k, v in labels.items():

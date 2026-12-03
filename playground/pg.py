@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for d in (HERE, os.path.dirname(HERE)):
     if os.path.exists(os.path.join(d, "CATG64.py")) and d not in sys.path: sys.path.insert(0, d)
 import CATG64 as C
+import machine as M
 
 SYM = {d[1]: d[0] for d in C.OPDEF}
 EFFECT = {d[1]: d[5] for d in C.OPDEF}
@@ -161,6 +162,8 @@ def compile_program(src, mode="aa"):
 STACK_SHOWN = 32         # stack values recorded per step
 WRITES_MAX = 50_000      # writes to the program's variables kept for the memory view
 MEM_SHOWN = 4096         # bytes of the program's data shown in the memory view
+TIMER_STEPS = 10_000      # the PIT: IRQ0 every this many steps (when the program unmasks it and STIs)
+NORMAL_END = ("halted", "program returned", "input exhausted")
 STORES = {"STORE": 8, "STORE8": 1, "STORE16": 2, "STORE32": 4}
 FETCHES = {"FETCH": 8, "FETCH8": 1, "FETCH16": 2, "FETCH32": 4}
 BINOPS = {"ADD": "+", "SUB": "-", "MUL": "*", "DIV": "/", "MOD": "%", "AND": "&", "OR": "|",
@@ -172,8 +175,12 @@ class TraceEmu(C.Emulator):
     code (or of everything, with lib=True): the stacks before and after, the
     memory read or written, jumps, and how much had been printed.  Writes to
     the program's own variables are logged for the whole run."""
-    def __init__(self, items, recover=False, lib=False, data=(), **k):
+    def __init__(self, items, recover=False, lib=False, data=(), labels=None, **k):
         super().__init__(items, **k)
+        M.lay_boot_structures(self)            # GDT, IDT and page tables, as the boot loader leaves them
+        self.mach = M.Recorder()
+        self.hw_irq = False
+        self.code = M.Code(self, items, labels or {})
         self.rec = []
         self.recover, self.crashes, self.first_crash = recover, collections.Counter(), None
         self.end = self.addrs[-2] if len(self.addrs) > 1 else None   # the final HALT
@@ -201,12 +208,47 @@ class TraceEmu(C.Emulator):
         if why.startswith("reboot"): return "reboot request"
         return why
 
+    # the Machine tab's logs
+    def port_in(self, port, size):
+        v = super().port_in(port, size)
+        self.mach.port(self, "in", port, size, v)
+        return v
+    def port_out(self, port, size, v):
+        self.mach.port(self, "out", port, size, v & ((1 << (8 * size)) - 1))
+        super().port_out(port, size, v)
+    def interrupt(self, vec, ret_addr, err=0):
+        ent = self.ops.get(self.cur)
+        if self.hw_irq: kind = "hardware"
+        elif ent and ent[0] in ("INT", "BRK"): kind = "software"
+        else: kind = "exception"
+        self.mach.interrupt(self, vec, ret_addr, err, kind, self.rd(C.HANDLERS + vec * 8, 8))
+        super().interrupt(vec, ret_addr, err)
+    def exception(self, vec, err, why):
+        self.mach.interrupt(self, vec, self.cur, err, "exception", 0)
+        super().exception(vec, err, why)
+    def op_LIDT(self, _):
+        a = self.pop(); self.idt_limit, self.idt_base = self.rd(a, 2), self.rd(a + 2, 8)
+    def op_LGDT(self, _):
+        a = self.rd(self.rbx, 8); super().op_LGDT(_); self.gdt_limit = self.rd(a, 2)
+    def _stopped(self, why):
+        """keep the machine's state at a stop that was not a normal end"""
+        if why.startswith("step limit") or why == "input exhausted": return
+        if self.recover and self.cur == self.end: return             # the gene's last codon: its end
+        if why in NORMAL_END and not self.recover: return          # safety off: a HALT codon is a stop too
+        if len(self.mach.crashes) < M.CRASH_LOG:
+            self.mach.crashes.append({"g": self.steps - 1, "why": why, "kind": self._crash_kind(why),
+                                      "state": M.state(self, self.code)})
+
     def run(self, max_steps):
         """safety off keeps going: a codon that stops the machine is logged
         and execution carries on with the next codon"""
-        if not self.recover: return super().run(max_steps)
+        if not self.recover:
+            why = super().run(max_steps)
+            self._stopped(why)
+            return why
         while True:
             why = super().run(max_steps)
+            self._stopped(why)
             if self.steps >= max_steps or why == "input exhausted" or self.cur == self.end:
                 return why
             if self.first_crash is None: self.first_crash = (self.steps, why)
@@ -244,6 +286,12 @@ class TraceEmu(C.Emulator):
         last = -2
         while True:
             if self.steps >= max_steps: raise C.Stop(f"step limit {max_steps:,} reached")
+            if self.timer and self.steps >= self.next_tick:          # the PIT: IRQ0 every `timer` steps
+                self.next_tick = self.steps + self.timer
+                if self.iflag and not self.ports.get(0x21, 0xFF) & 1:
+                    self.hw_irq = True
+                    try: self.interrupt(32, self.pc)
+                    finally: self.hw_irq = False
             ent = ops.get(self.pc)
             if ent is None:
                 if not self.decode(self.pc): raise C.Stop(f"execution reached 0x{self.pc:X}, which is not an instruction")
@@ -408,7 +456,8 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
     code, addrs = C.codegen(items)
     ranges, vars_ = _data_ranges(items, addrs, labels)
     initial = {(lo, hi): bytes(code[lo - C.PROGRAM_BASE:hi - C.PROGRAM_BASE]) for lo, hi in ranges}
-    emu = TraceEmu(items, out=out, inp=inp, recover=kind == "raw", lib=lib, data=ranges)
+    emu = TraceEmu(items, out=out, inp=inp, recover=kind == "raw", lib=lib, data=ranges, labels=labels,
+                   timer=TIMER_STEPS)
     import time
     t0 = time.time()
     why = emu.run(max_steps)
@@ -460,6 +509,8 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
         v["was"] = initial[(lo, hi)][v["a"] - lo:v["a"] - lo + n].hex()
         v["now"] = emu.mem[v["a"]:v["a"] + n].hex()
     rtop = emu._rstack()
+    items_end = C.PROGRAM_BASE + len(code)
+    _LAST.update(emu=emu, end=items_end)
     report = {
         "why": why, "steps": emu.steps, "own": emu.own, "ms": ms, "kind": kind,
         "depth": depth, "stack": [name(x) for x in fstack],
@@ -469,11 +520,43 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
                   sorted(emu.calls.items(), key=lambda x: (x[0] not in emu.user, -x[1]))[:16]],
         "vars": vars_, "mem": mem, "writes_total": len(emu.writes),
         "outbytes": len(text),
+        "machine": M.machine(emu, emu.code, emu.mach, items_end),
     }
     writes = [{"g": g, "a": a, "hex": b.hex()} for g, a, b in emu.writes]
     return {"out": text, "why": why, "steps": emu.steps,
             "ok": why in ("halted", "program returned", "input exhausted"),
             "trace": trace, "depth": depth, "report": report, "writes": writes, "lib": lib}
+
+
+_LAST = {}                 # the last run's machine, for page_walk and peek
+
+
+def _addr(v):
+    """an address typed in the page: 0x1F00, 1F00h, 4096 or a label of the last run"""
+    if isinstance(v, int): return v
+    t = str(v).strip().replace("_", "")
+    emu = _LAST.get("emu")
+    if emu is not None:
+        for a, k in emu.code.by_addr.items():
+            if k == t: return a
+    try:
+        if t.lower().startswith("0x"): return int(t, 16)
+        if t.lower().endswith("h"): return int(t[:-1], 16)
+        return int(t, 10)
+    except ValueError:
+        try: return int(t, 16)
+        except ValueError: raise C.CATGError(f"not an address or a label: {t}")
+
+
+def page_walk(addr):
+    if "emu" not in _LAST: raise C.CATGError("run a program first")
+    return M.walk(_LAST["emu"], _addr(addr))
+
+
+def peek(addr, n=256):
+    if "emu" not in _LAST: raise C.CATGError("run a program first")
+    e = _LAST["emu"]
+    return M.peek(e, e.code, _LAST["end"], _addr(addr), n)
 
 
 def opcode_table():

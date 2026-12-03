@@ -54,6 +54,8 @@ jobs:
         run: python3 tests/x86test.py
       - name: loading from NCBI (playground/ncbi.js, with a fake NCBI)
         run: node tests/ncbitest.js
+      - name: the manual builds, and its links, anchors and images all resolve
+        run: python3 tools/mkmanual.py --check
       - name: playground builds and runs a program
         run: |
           python3 tools/mkplayground.py

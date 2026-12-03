@@ -1,0 +1,180 @@
+<!--
+title: Walkthroughs
+short: Walkthroughs
+kicker: hands on
+lede: Five guided runs. Each takes ten minutes or so and uses only what ships with CATG64.
+-->
+<h2>1. Your first program</h2>
+<p><b>Goal:</b> write a program, run it, read its machine code and its DNA, and boot it.</p>
+<ol class="steps">
+<li>Save this as <code>sum.aa</code> (or paste it into the playground):
+<term lang="aa" lab="sum.aa">
+# sum.aa: add up 1..10 with a loop and a variable
+  K 0 TOTAL T                 # TOTAL = 0
+  K 1                         # the counter lives on the stack
+:LOOP
+  D TOTAL F A TOTAL T         # TOTAL = TOTAL + counter
+  K 1 A                       # counter + 1
+  D K 11 L LOOP *             # while counter < 11
+  !
+  "sum of 1..10 = " TOTAL F PUTN CR
+  H
+:TOTAL .quad 0
+</term></li>
+<li>Run it:
+<term lang="sh">
+$ python3 CATG64.py run sum.aa
+</term>
+<term lang="out">
+sum of 1..10 = 55
+</term></li>
+<li>See what it compiled to. <code>disasm</code> lists each opcode with its address and codon:
+<term lang="sh">
+$ python3 CATG64.py disasm sum.aa | head -12
+</term>
+<term lang="out">
+01000000  AAA  LIT      0
+01000011  AAA  LIT      TOTAL
+01000022  CTT  STORE
+01000030  AAA  LIT      1
+          :LOOP
+01000041  AGT  DUP
+0100004B  AAA  LIT      TOTAL
+0100005C  TTT  FETCH
+01000065  AAG  ADD
+</term>
+Every LIT is 17 bytes (<code>0x11</code>) and DUP is 10. In the playground, the <b>Code</b> tab shows the bytes themselves.</li>
+<li>Write it as DNA, and read it back:
+<term lang="sh">
+$ python3 CATG64.py compile sum.aa -o sum.fa
+$ head -3 sum.fa
+$ python3 CATG64.py translate sum.fa | head -5
+</term>
+<term lang="out">
+>CATG64 genome from sum.aa (2904 codons)
+ATGAAAAAAAAAAAAGTCCAAAAAAAAAAATGTAACCTTAAAACAAGTAAATGTAACTTT
+AAGAAATGTAACCTTAAAACAAAGAGTAAAGTAAACTTCAAAAGCCGCCCAAAATGTGGC
+</term>
+It starts with <span class="codon"><span class="b-A">A</span><span class="b-T">T</span><span class="b-G">G</span></span> and ends with <span class="codon"><span class="b-T">T</span><span class="b-A">AA</span></span>, like a gene.
+The genome holds the library routines the program uses (PUTN, PUTS…) too, which is why it is 2,904 codons long.</li>
+<li>Boot it. The program prints on the screen and on COM1, then halts:
+<term lang="sh">
+$ python3 CATG64.py build sum.fa -o sum.img        # from the DNA: the same bytes as from sum.aa
+$ python3 CATG64.py vbox sum.img --name CATG64-sum
+</term></li>
+<li>Put it on a disk to run it from the OS shell. A bare <code>H</code> ends a disk program too:
+<term lang="sh">
+$ python3 CATG64.py disk sum.aa -o mine.img
+$ python3 CATG64.py vbox os.img --disk mine.img
+</term>
+<term lang="catg">
+catg> sum
+sum of 1..10 = 55
+</term></li>
+</ol>
+
+<h2>2. From a gene to code</h2>
+<p><b>Goal:</b> run a human gene as a program, see where its codons go, then mutate it and watch both the protein and the program change.</p>
+<ol class="steps">
+<li>In the playground, pick <i>Human beta-globin</i> from the <i>Real genes from NCBI: small</i> group. The editor fills with FASTA, and the badge says <b>DNA</b>.</li>
+<li>Press <b>Run</b>. Gene mode reads from the first ATG to the end. Output says how many codons ran and what was left on the stack. <i>What happened</i> has a link,
+<b>where, along the gene</b>, to the Machine tab's DNA section, which maps the run onto the sequence.</li>
+<li>Open <b>Steps</b>. Every step names its codon, its opcode, the base it came from, its reading frame and the amino acid that codon makes in a cell.</li>
+<li>Open <b>Biology</b>. ORF +3 (bases 51–494) is the real β-globin protein, 147 amino acids. Click amino acid 7, <b>E</b> (glutamic acid, codon GAG).</li>
+<li>In the mutation explorer, find <b>position 2: A→T</b>. It makes GTG, valine: the mutation behind <b>sickle-cell disease</b>. Press <b>Try it</b>.</li>
+<li>Read the card. As a gene, it is a missense change, from negative to hydrophobic. As a program, one opcode changed (LIT → ADD) and the two runs part at step 16.
+Press <b>Step through the mutated run from there</b> to see it happen, and <b>Undo</b> to put the original back.</li>
+<li>Do the same on your computer:
+<term lang="sh">
+$ python3 CATG64.py translate examples/dna/small/human-beta-globin.fa | head
+$ python3 CATG64.py run examples/dna/small/human-beta-globin.fa
+</term></li>
+</ol>
+<shot name="pg-tryit">Step 6: the comparison card after Try it.</shot>
+
+<h2>3. Debugging a recursion</h2>
+<p><b>Goal:</b> use breakpoints, conditions, watches and the step buttons on a recursive function.</p>
+<ol class="steps">
+<li>Pick the <b>Recursion</b> example (factorial). <code>FACT</code> is <code>(n -- n!)</code>: it calls itself with n−1 until n &lt; 2.</li>
+<li>Click line number <b>9</b> (<code>D K 2 L BASE *</code>, the first line of FACT). A red dot appears.</li>
+<li>Open <b>Debug</b>, and add two watches: <code>TOS</code> and <code>depth</code>.</li>
+<li>Press <b>Debug</b>. It pauses at line 9 with n = 1 on top. Press <kbd>F5</kbd> (Continue): now TOS is 2, marked <i>changed</i>, and the call stack reads <code>LOOP → FACT</code>.</li>
+<li>Press <kbd>F5</kbd> a few more times and watch the recursion go deeper: the call stack gets longer and <code>depth</code> grows, because each level keeps its n on the stack.</li>
+<li>Now a condition. Remove the line breakpoint, add a <b>label</b> breakpoint on <code>FACT</code>, and give it the condition <code>TOS == 5</code>. Debug again: it pauses only when FACT is entered with 5.</li>
+<li>Press <b>Step out</b> (<kbd>Shift</kbd>+<kbd>F11</kbd>). It runs until this call of FACT returns, and TOS is 120.</li>
+<li>Press <b>Back</b> to walk backwards through the steps that led here (2,000 are kept), and open <b>Machine → Call stack</b> to see the return stack decoded.</li>
+<li>Try a <b>from hit</b> count: a line breakpoint on line 12 with <i>from hit 3</i> pauses the third time BASE runs.</li>
+</ol>
+<shot name="pg-dbg">Step 4: paused at line 9, second time through.</shot>
+
+<h2>4. Stepping x86 through an interrupt</h2>
+<p><b>Goal:</b> follow an interrupt through the real machine code: the CPU's <code>int</code>, the runtime's stub, your handler, and <code>iretq</code>.</p>
+<ol class="steps">
+<li>Paste this into the playground's editor:
+<term lang="aa" lab="irq.aa">
+# irq.aa: install a handler for INT 0x80 and raise it
+  HANDLER K 0x80 SETVEC       # HANDLERS[0x80] = HANDLER
+  "before" CR
+  INT 0x80
+  "after" CR
+  H
+:HANDLER                      # ( frame vector -- )
+  "  in the handler, vector " PUTN
+  "  saved RIP " FRAME_RIP A F PUTHEX CR
+  R
+</term></li>
+<li>Run it once. Output shows <code>before</code>, the handler's line with vector 128 and the saved RIP, then <code>after</code>. <b>Machine → Interrupts</b> lists the interrupt and the handler slot.</li>
+<li>Tick <b>real x86</b>. Click line number 4 (<code>INT 0x80</code>) and press <b>Debug</b>. When it pauses, the x86 CPU has caught up to the same point: the panel shows the disassembly, with the
+<code>int 0x80</code> instruction next.</li>
+<li>Press <kbd>F7</kbd>. RIP jumps to <code>0x8B50</code>, <code>isr_stub_128</code>: the IDT gate for vector 128. The CPU has pushed SS, RSP, RFLAGS, CS and RIP on the return stack.</li>
+<li>Keep pressing <kbd>F7</kbd>. The stub pushes a zero error code (<code>push 0x0</code>) and the vector (<code>push 0x80</code>), then jumps to <code>isr_common</code>, which pushes all 15 general
+registers. That is the frame of <a href="@machine#the-frame">The machine</a>. Then it reads the vector back (<code>mov rax, [rsp+0x78]</code>), looks the handler up in
+<code>HANDLERS</code> (<code>mov rcx, [rax*8+0x101000]</code>), puts the frame and the vector on the data stack (<code>sub rbx, 0x10</code>) and calls it. Watch the "opcode starts" marks appear
+as you enter <code>HANDLER</code>'s compiled code.</li>
+<li>Add an <b>x86 instruction</b> breakpoint on <code>iretq</code> and press <kbd>F5</kbd>. It stops at <code>isr_return+27</code>, after the pops have restored every register from the frame.
+Press <kbd>F7</kbd> once more and RIP is <code>0x1000094</code>, the opcode after the <code>int</code>. That is the same "saved RIP" the handler printed from <code>FRAME_RIP</code>.</li>
+<li>Try a condition on an x86 breakpoint, such as an <b>x86 address</b> breakpoint on <code>HANDLER</code> with <code>RAX == 128</code> (isr_common left the vector in RAX).</li>
+</ol>
+<shot name="pg-x86irq">The way out: the last pops of <code>isr_return</code>, <code>add rsp, 0x10</code> (dropping the vector and error code), <code>iretq</code>, and the next opcode at <code>0x1000094</code>. "printed so far" shows the handler's line with the same address.</shot>
+<div class="call"><p>The same trip without real x86: tick <b>pause on every interrupt</b>, and the opcode debugger pauses at the first opcode of <code>HANDLER</code> with <code>( frame vector )</code> on the stack.</p></div>
+
+<h2>5. A program written inside the OS</h2>
+<p><b>Goal:</b> write, run, build and debug a program without leaving CATG64 OS.</p>
+<ol class="steps">
+<li>Boot the OS with a disk (see <a href="@boot#path-3-boot-it-in-virtualbox">Boot sequence</a>) and type <code>edit hi.aa</code>.</li>
+<li>Type the program, then <kbd>^S</kbd> to save:
+<term lang="aa" lab="hi.aa">
+# hi.aa: written inside CATG64 OS
+"Hello from the editor!" CR
+"6 * 7 = " K 6 K 7 M PUTN CR
+K 5 :LOOP D PUTN K 32 PUTC K 1 S D LOOP *
+! CR H
+</term></li>
+<li>Press <kbd>^R</kbd>. The OS assembles the file and runs it, and a key brings you back to the editor. <kbd>^Q</kbd> leaves.</li>
+<li>Build it into a program file that runs by name:
+<term lang="catg">
+catg> asm hi.aa hi
+catg> hi
+Hello from the editor!
+6 * 7 = 42
+5 4 3 2 1
+</term></li>
+<li>Debug it in the monitor:
+<term lang="catg">
+catg> debug hi.aa
+mon> s 3
+mon> r
+mon> u . 8
+mon> x LOOP
+mon> b 400134
+mon> c
+mon> c
+mon> q
+</term>
+<code>x LOOP</code> gives the label's address (<code>0x400134</code> here). <code>b</code> sets a breakpoint there, and each <code>c</code> runs once round the loop to it. Every stop shows the next opcode and the data stack.</li>
+<li>Shut the VM down and bring the file back to your computer:
+<term lang="sh">
+$ python3 CATG64.py pull mine.img hi.aa -o saved
+</term></li>
+</ol>
+<shot name="os-edit" class="os">Step 2: <code>hi.aa</code> in the OS's editor.</shot>

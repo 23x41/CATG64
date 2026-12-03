@@ -1,0 +1,72 @@
+<!--
+title: CATG64 manual
+short: Start here
+lede: 64 codons, 64 opcodes, real x86-64. The complete manual for the language, the machine, the playground and CATG64 OS.
+-->
+<section class="hero">
+<div class="dna" aria-hidden="true">ATGAAAAAAAAAAAAGTCCAAAAAAAAAAATGTAACCTTAAAACAAGT
+AAATGTAACTTTAAGAAATGTAACCTTAAAACAAAGAGTAAAGTAAACTT
+CAAAAGCCGCCCAAAATGTGGCAAGAAATTCCCGTGTAAATGTAACTTTA
+AATCTCGATGTAAAGGAAACAAAGACACCTGTTAAATGAACAGAAAAAAA
+ACATTTGCTTCTGACACAACTGTGTTCACTAGCAACCTCAAACAGACACC
+ATGGTGCATCTGACTCCTGAGGAGAAGTCTGCCGTTACTGCCCTGTGGGG
+CAAGGTGAACGTGGATGAAGTTGGTGGTGAGGCCCTGGGCAGGCTGCTGG
+TGGTCTACCCTTGGACCCAGAGGTTCTTTGAGTCCTTTGGGGATCTGTCC
+ACTCCTGATGCTGTTATGGGCAACCCTAAGGTGAAGGCTCATGGCAAGAA
+AGTGCTCGGTGCCTTTAGTGATGGCCTGGCTCACCTGGACAACCTCAAGG
+GCACCTTTGCCACACTGAGTGAGCTGCACTGTGACAAGCTGCACGTGGAT
+CCTGAGAACTTCAGGCTCCTGGGCAACGTGCTGGTCTGTGTGCTGGCCCA
+TCACTTTGGCAAAGAATTCACCCCACCAGTGCAGGCTGCCTATCAGAAAG
+TGGTGGCTGGTGTGGCTAATGCCCTGGCCCACAAGTATCACTAAGCTCGC
+TTTCTTGCTGTCCAATTTCTATTAAAGGTTCCTTTGTTCCCTAAGTCCAA</div>
+<h1><span class="c">C</span><span class="a">A</span><span class="t">T</span><span class="g">G</span><span class="w">64</span></h1>
+<div class="sub">// operator's manual</div>
+<p>A stack language whose 64 opcodes are the 64 codons of DNA. Every opcode compiles to a fixed template of
+real x86-64 machine code, and the result boots on a bare (virtual) machine. Any DNA sequence is also a
+program, so a human gene can run as code.</p>
+<div class="btns"><a class="btn hot" href="boot.html">Boot sequence →</a><a class="btn" href="../">Open the playground ↗</a><a class="btn" href="opcodes.html">64 opcodes</a></div>
+<div class="pipeline"><span>hello.aa</span><i>→</i><span>items</span><i>→</i><span>x86-64 templates</span><i>→</i><span>os.img</span><i>→</i><span>VirtualBox</span>
+<i>⇄</i><span>genome .fa: <b class="b-A">A</b><b class="b-T">T</b><b class="b-G">G</b> … <b class="b-T">T</b><b class="b-A">A</b><b class="b-A">A</b></span></div>
+</section>
+
+<gen name="stats"/>
+
+<h2>What is in this manual</h2>
+<div class="cards">
+<a class="card" href="boot.html"><span class="n">01</span><b>Boot sequence</b><small>From nothing to a running program in the browser, on your computer and in VirtualBox, in five minutes.</small></a>
+<a class="card" href="language.html"><span class="n">02</span><b>The language</b><small>Stacks, literals, labels, strings, control flow, memory, directives, macros and the standard library.</small></a>
+<a class="card" href="opcodes.html"><span class="n">03</span><b>The 64 opcodes</b><small>Every codon with its symbol, stack effect and the exact x86-64 bytes it becomes. Generated from the compiler.</small></a>
+<a class="card" href="machine.html"><span class="n">04</span><b>The machine</b><small>Memory map, stacks, long mode, paging, the IDT, interrupts, the timer and task switching.</small></a>
+<a class="card" href="dna.html"><span class="n">05</span><b>DNA</b><small>Genomes, gene mode, safety off, 96 real genes, NCBI, the Biology tab, mutations and comparisons.</small></a>
+<a class="card" href="playground.html"><span class="n">06</span><b>The playground</b><small>Every tab, the step debugger, real x86 stepping, the Machine view and share links.</small></a>
+<a class="card" href="os.html"><span class="n">07</span><b>CATG64 OS</b><small>The <code>catg&gt;</code> shell, files, the editor, the assembler, the monitor, the network and the built-in programs.</small></a>
+<a class="card" href="disks.html"><span class="n">08</span><b>Disks and programs</b><small>CATG64FS, disk programs, the kernel API, loading, sizes and getting files back out.</small></a>
+<a class="card" href="cli.html"><span class="n">09</span><b>Command line</b><small>Every <code>CATG64.py</code> command and option, with examples.</small></a>
+<a class="card" href="walkthroughs.html"><span class="n">10</span><b>Walkthroughs</b><small>Five guided runs, from a first program to stepping x86 through an interrupt.</small></a>
+<a class="card" href="internals.html"><span class="n">11</span><b>Under the hood</b><small>The compiler, runtime, emulator, x86 interpreter, playground and tests.</small></a>
+<a class="card" href="appendix.html"><span class="n">12</span><b>Appendices</b><small>Troubleshooting, glossary, a one-page cheat sheet and the known limits.</small></a>
+</div>
+
+<h2>Thirty seconds of CATG64</h2>
+<p>A program is a stream of one-letter opcodes and names that work on a data stack. <code>K 6 K 7 M</code> pushes 6, pushes 7 and multiplies:</p>
+<term lang="aa" lab="hello.aa">
+"Hello from CATG64!" CR
+"6 * 7 = " K 6 K 7 M PUTN CR          # 42
+H                                     # TAA: the stop codon halts the machine
+</term>
+<p>Each opcode is a codon: <code>K</code> (LIT) is <span class="codon"><span class="b-A">AAA</span></span>, <code>M</code> (MUL) is
+<span class="codon"><span class="b-A">A</span><span class="b-T">T</span><span class="b-A">A</span></span>, and <code>H</code> (HALT) is the stop codon
+<span class="codon"><span class="b-T">T</span><span class="b-A">AA</span></span>. So the program is also a strand of DNA, and a strand of DNA is
+also a program.</p>
+<shot name="pg-hello">The playground running <code>hello.aa</code>: the output, how the run ended, and which library routines it called.</shot>
+<shot name="os-apps" class="os small">The same machine code on a virtual PC: CATG64 OS loading programs from its own file system.</shot>
+
+<h2>How to read this manual</h2>
+<ul>
+<li>New here? Read <a href="boot.html">Boot sequence</a>, then try <a href="walkthroughs.html">Walkthroughs</a> one and three.</li>
+<li>Writing programs? <a href="language.html">The language</a> and the <a href="opcodes.html">opcode reference</a> are what you need.</li>
+<li>Into biology? Go straight to <a href="dna.html">DNA</a>.</li>
+<li>Into operating systems? <a href="machine.html">The machine</a>, <a href="os.html">CATG64 OS</a> and <a href="disks.html">Disks and programs</a>.</li>
+<li>Press <kbd>/</kbd> anywhere to search. Click any screenshot to enlarge it. <b>FX</b> in the top bar turns the scanlines and glitch effects off.</li>
+</ul>
+<div class="call tip"><p>Every code block has a <b>COPY</b> button. In shell blocks it copies the commands without the <code>$</code> prompts or the output.</p></div>

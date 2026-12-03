@@ -1,0 +1,61 @@
+<!--
+title: The 64 opcodes
+short: The 64 opcodes
+kicker: reference
+wide: yes
+lede: Every codon, its symbol, its stack effect and the exact x86-64 machine code it becomes. This chapter is generated from CATG64.py, so it is always current.
+-->
+<h2>The codon table</h2>
+<p>The table is laid out like the standard genetic-code table: first base on the left, second base across the top, third base down each box.
+The three stop codons are opcodes that stop something: <span class="codon b-T">TAA</span> HALT, <span class="codon b-T">TAG</span> RET and
+<span class="codon b-T">TGA</span> WAIT. The start codon <span class="codon"><span class="b-A">A</span><span class="b-T">T</span><span class="b-G">G</span></span> is START, a no-op that marks
+where a genome begins. Click an opcode to jump to its row below.</p>
+<gen name="codongrid"/>
+<shot name="os-codons" class="os small">The same table inside CATG64 OS: <code>codons</code>. <code>codon XYZ</code> looks up just one.</shot>
+
+<h2>How an opcode becomes machine code</h2>
+<p>Every opcode is a fixed <b>template</b> of x86-64 instructions. The compiler pastes the templates one after another, so a program's machine code is
+the concatenation of its opcodes' templates. Only two templates take an <b>immediate</b>:</p>
+<ul>
+<li><b>LIT</b> (<code>K n</code>) is <code>mov rax, imm64</code> then a push: the 64-bit value sits at byte 2 of the template.</li>
+<li><b>INT</b> (<code>INT n</code>) is <code>int imm8</code>: the vector sits at byte 1.</li>
+</ul>
+<p>Labels become LIT values (absolute addresses), so <code>LOOP *</code> is <code>LIT LOOP</code>, <code>JNZ</code>. The data stack pointer is <b>RBX</b>
+and the stack grows down, eight bytes a cell: the top of the stack is <code>[rbx]</code> and the one below is <code>[rbx+8]</code>.</p>
+<p>Each template follows two rules that make it safe to interrupt at <i>any</i> instruction:</p>
+<ol>
+<li>nothing is written below RBX before RBX moves down, and</li>
+<li>nothing is read from a slot after RBX has moved past it.</li>
+</ol>
+<p>That is why an interrupt handler can run on the same stacks at any moment, and why the debugger can stop between any two instructions.</p>
+<div class="call deep"><p>The templates are kept as assembly text in <code>TEMPLATE_ASM</code> in <code>CATG64.py</code>, together with their assembled bytes, so users don't need nasm.
+<code>python3 CATG64.py selftest</code> checks the bytes against nasm. <code>tools/regen.py</code> re-assembles them after a change (see <a href="@internals#changing-the-machine-code">Changing the machine code</a>).</p></div>
+
+<h2>All 64 opcodes</h2>
+<p>The <b>byte</b> column is the opcode's number (used by the genome format and the OS's tables), followed by the template's size. The last column
+shows the template's assembly and its bytes.</p>
+<gen name="opcodes"/>
+
+<h2>Codon values</h2>
+<p>When a codon is read as a <i>number</i> (the value after LIT in gene mode, or a digit of a genome's varints), each base is a digit in base 4:
+<b class="b-A">A</b> = 0, <b class="b-C">C</b> = 1, <b class="b-G">G</b> = 2, <b class="b-T">T</b> = 3, first base most significant.
+So <span class="codon b-A">AAA</span> = 0, <span class="codon"><span class="b-A">A</span><span class="b-C">C</span><span class="b-G">G</span></span> = 6 and <span class="codon b-T">TTT</span> = 63.</p>
+
+<h2>Which opcodes a gene can run</h2>
+<p>In <a href="@dna#gene-mode">gene mode</a>, DNA from nature runs safely. Opcodes that could jump, stop, wait or touch hardware are replaced by harmless ones with
+the same stack effect, and memory access is folded into a 4 KB sandbox:</p>
+<div class="tbl"><table>
+<thead><tr><th>opcodes</th><th>in gene mode become</th></tr></thead>
+<tbody>
+<tr><td class="m">JMP CALL LIDT LGDT LTR TOR</td><td class="m">DROP</td></tr>
+<tr><td class="m">JZ JNZ SETREG WRMSR CTXSW OUTB OUTW OUTL</td><td class="m">DROP DROP</td></tr>
+<tr><td class="m">MOVE FILL</td><td class="m">DROP DROP DROP</td></tr>
+<tr><td class="m">RET HALT WAIT CLI STI INT</td><td class="m">START (no-op)</td></tr>
+<tr><td class="m">GETREG RDMSR</td><td class="m">DROP, then push 0</td></tr>
+<tr><td class="m">INB INW INL</td><td class="m">DROP, then push 0xFF / 0xFFFF / 0xFFFFFFFF</td></tr>
+<tr><td class="m">CPUID</td><td class="m">DROP DROP, then push four zeros</td></tr>
+<tr><td class="m">RFROM</td><td class="m">push 0</td></tr>
+<tr><td class="m">FETCH… STORE…</td><td>address <code>AND 0xFF8</code>, plus <code>0xDFF000</code>, then the access</td></tr>
+<tr><td class="m">PICK</td><td>the index is masked to the items below it</td></tr>
+<tr><td class="m">LIT</td><td>pushes the <i>next codon's</i> value, 0–63</td></tr>
+</tbody></table></div>

@@ -1,0 +1,164 @@
+<!--
+title: The playground
+short: The playground
+kicker: the browser lab
+lede: The real compiler and emulator running in your browser, with a step debugger, a second CPU that runs the actual x86-64 bytes, a view of every part of the machine, and a biology lab.
+-->
+<h2>How it works</h2>
+<p>The playground at <a href="https://23x41.github.io/CATG64/">23x41.github.io/CATG64</a> runs <code>CATG64.py</code> itself, the same file you run on your computer,
+in a Web Worker under Pyodide (Python compiled to WebAssembly). Next to it run <code>pg.py</code> (the page's API), <code>machine.py</code> (machine state),
+<code>debug.py</code> (the debugger) and the library. <code>x86.js</code> is a separate x86-64 interpreter in JavaScript, and <code>bio.js</code> and <code>ncbi.js</code>
+do the biology. Nothing is sent to a server, except NCBI requests when you use them.</p>
+<p>Your work is saved in the browser as you type, and <b>Share</b> puts the whole state in a link.</p>
+
+<h2>The editor and the run bar</h2>
+<ul>
+<li><b>Example list</b>: the CATG64 examples (Hello, Countdown, FizzBuzz, Primes, Factorial, Input…), DNA examples (Hello as DNA, the Ebola NP gene, a bacterial genome),
+the 96 real genes in three groups, <b>Load from NCBI</b> and <b>Your own DNA</b>.</li>
+<li><b>Kind</b>: Auto-detect, CATG64 code, or DNA or RNA. A badge says what the editor holds (<i>source</i>, <i>DNA</i>).</li>
+<li><b>safety off</b> (DNA only): run every codon as its real opcode. See <a href="@dna#safety-off">Safety off</a>.</li>
+<li><b>real x86</b>: also run the machine code on the x86-64 interpreter. See <a href="#real-x86">Real x86</a>.</li>
+<li><b>Run</b> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), <b>Debug</b>, <b>Share</b>.</li>
+<li>Click a <b>line number</b> to set or clear a breakpoint (a red dot).</li>
+<li><b>Input</b>: what the program reads, one line per line. GETC, IN and READLINE read from it.</li>
+</ul>
+
+<h2>The tabs</h2>
+<div class="tbl"><table>
+<thead><tr><th>tab</th><th>shows</th></tr></thead>
+<tbody>
+<tr><td><b>Output</b></td><td>what the program printed, then <i>What happened</i>: how it ended, opcodes run (yours vs the library), the stacks at the end, library routines called, your busiest opcodes, and for DNA how far along the gene it got</td></tr>
+<tr><td><b>Biology</b></td><td>the DNA read as a gene: composition, ORFs, proteins, codon usage, mutations. See <a href="@dna#the-biology-tab">the Biology tab</a></td></tr>
+<tr><td><b>Compare</b></td><td>the DNA against another sequence: proteins aligned, or whole DNA. See <a href="@dna#compare">Compare</a></td></tr>
+<tr><td><b>Steps</b></td><td>the run, step by step: play, scrub, step; the stack before and after, registers, call stack, output so far, and each step's line or base</td></tr>
+<tr><td><b>Debug</b></td><td>the step debugger: breakpoints, stepping, watches; with real x86, instruction stepping</td></tr>
+<tr><td><b>Memory</b></td><td>your program's variables with every write, the bytes of its data, and the stacks</td></tr>
+<tr><td><b>Machine</b></td><td>registers, call stack, interrupts (IDT, GDT, PIC), paging, memory map, devices and port I/O, a memory inspector; for DNA, where along the gene the run went</td></tr>
+<tr><td><b>Code</b></td><td>the machine code: every opcode with its address, codon and x86-64 bytes, by line</td></tr>
+<tr><td><b>DNA</b></td><td>the program as a genome, codon by codon</td></tr>
+</tbody></table></div>
+<shot name="pg-trace"><b>Steps</b> on the Countdown example. The current step: <code>AAA LIT 5</code>, pushed 5, line 3. Below it are the registers (RIP, RBX, RSP, RFLAGS, CR2, CR3), the call stack and the step table with what each opcode did.</shot>
+<shot name="pg-list"><b>Code</b>: each opcode's address, codon and the exact x86-64 bytes it compiled to.</shot>
+<shot name="pg-mem"><b>Memory</b>: the program's variables, each write to them during the run, and the raw bytes.</shot>
+
+<h3>The codon chart</h3>
+<p>Under the panels, the 64-codon chart lights up the codons your program uses (or, with <i>count the library too</i>, all of them), laid out like the genetic-code table.
+<i>Colour by</i> switches to amino-acid chemistry. Click a codon to see its opcode, stack effect, x86 bytes, its amino acid and its card.</p>
+<shot name="pg-codons">The codon chart for FizzBuzz, coloured by how often each codon is used, with ATG's panel on the right: START, a no-op, and methionine in a real gene.</shot>
+
+<h2>The Machine tab</h2>
+<p><b>Machine</b> shows the whole machine at the end of the run, at the crash, or at the step you are on in Steps or Debug. Choose with <i>showing the machine</i>.</p>
+<ul>
+<li><b>Registers</b>: RIP, RBX, RSP, RFLAGS decoded, CR0/2/3/4 decoded, EFER, and what each means for CATG64.</li>
+<li><b>Call stack</b>: a backtrace from the return stack, with each caller's line, then both stacks raw.</li>
+<li><b>Interrupts</b>: interrupts taken, the handler table, the IDT gates, the GDT and the PIC masks.</li>
+<li><b>Paging</b>: CR3 and a <b>page walk</b> for any address or label, level by level.</li>
+<li><b>Memory map</b>: the regions with stack use, and the BIOS e820 map.</li>
+<li><b>Devices</b>: the port I/O log, with each port's device.</li>
+<li><b>Inspect memory</b>: a hex dump at any address or label.</li>
+</ul>
+<p>The figures in <a href="@machine">The machine</a> chapter are from this tab.</p>
+
+<h2>The debugger</h2>
+<p><b>Debug</b> runs the program until something pauses it. <b>Step</b> starts paused before your first opcode. While paused you see the next opcode
+(codon, name, value, address, the line or base), the call stack, the data stack, the output so far, and your watches.</p>
+<shot name="pg-dbg">Paused at a line-9 breakpoint inside <code>FACT</code>, on the second time through. The call stack is <code>LOOP+106 (line 4) → FACT (line 9)</code>, and the watch <code>TOS</code> changed to 2.</shot>
+<h3>Stepping</h3>
+<div class="tbl"><table>
+<thead><tr><th>button</th><th>key</th><th>does</th></tr></thead>
+<tbody>
+<tr><td>Continue</td><td><kbd>F5</kbd></td><td>run to the next pause (F5 also starts or restarts)</td></tr>
+<tr><td>Step</td><td><kbd>F11</kbd></td><td>one opcode, into calls</td></tr>
+<tr><td>Step over</td><td><kbd>F10</kbd></td><td>one opcode; a CALL runs to its return</td></tr>
+<tr><td>Step out</td><td><kbd>Shift</kbd>+<kbd>F11</kbd></td><td>run until this routine returns</td></tr>
+<tr><td>Run to cursor</td><td><kbd>Ctrl</kbd>+<kbd>F10</kbd></td><td>run to the line the editor's cursor is on</td></tr>
+<tr><td>Back</td><td></td><td>look at the steps before the pause (the last 2,000 are kept)</td></tr>
+<tr><td>Restart / Stop debugging</td><td></td><td></td></tr>
+</tbody></table></div>
+<h3>Breakpoints</h3>
+<div class="tbl"><table>
+<thead><tr><th>kind</th><th>pauses</th><th>example</th></tr></thead>
+<tbody>
+<tr><td>line</td><td>before the line's first opcode (click a line number)</td><td class="m">9</td></tr>
+<tr><td>label</td><td>on entering a label</td><td class="m">FACT</td></tr>
+<tr><td>opcode</td><td>before any opcode of that kind, in your code</td><td class="m">MUL</td></tr>
+<tr><td>codon</td><td>the same, by codon</td><td class="m">TGA</td></tr>
+<tr><td>base (DNA)</td><td>at the codon holding that base of the sequence</td><td class="m">70</td></tr>
+<tr><td>memory written</td><td>after a store to an address (8 bytes, or the size you give), showing old → new</td><td class="m">COUNT</td></tr>
+<tr><td>value changes</td><td>after any opcode that changes an expression's value</td><td class="m">[COUNT]</td></tr>
+<tr><td>x86 address</td><td>(real x86) at an instruction address or label + offset</td><td class="m">isr_common, FACT+3</td></tr>
+<tr><td>x86 instruction</td><td>(real x86) before an instruction by mnemonic</td><td class="m">iretq</td></tr>
+</tbody></table></div>
+<p>And two switches: <b>pause on every interrupt</b> (in its handler) and <b>pause at every stop</b> (safety off). Every breakpoint can have a
+<b>condition</b> and a <b>from hit N</b>, and can be switched off without deleting it. Breakpoints and watches are kept per example.</p>
+<h3>Expressions</h3>
+<p>Conditions and watches are small expressions:</p>
+<div class="tbl"><table>
+<thead><tr><th>write</th><th>means</th></tr></thead>
+<tbody>
+<tr><td class="m">TOS NOS S0 S1 S2 …</td><td>stack items, top first (S0 = TOS)</td></tr>
+<tr><td class="m">depth rdepth step</td><td>data stack depth, return stack depth, opcodes run</td></tr>
+<tr><td class="m">RBX RSP RIP IF CR0 CR2 CR3 CR4 CR8</td><td>registers</td></tr>
+<tr><td class="m">COUNT</td><td>a label: its address</td></tr>
+<tr><td class="m">[COUNT]&nbsp;&nbsp;byte [BUF+3]&nbsp;&nbsp;word [x]&nbsp;&nbsp;dword [x]</td><td>memory: 8 bytes, or the size given</td></tr>
+<tr><td class="m">42 -7 0x1F 0b101 'A'</td><td>numbers</td></tr>
+<tr><td class="m">+ - * / % &amp; | ^ &lt;&lt; &gt;&gt; == != &lt; &gt; &lt;= &gt;= &amp;&amp; || ! ~ ( )</td><td>operators (C precedence; / and % truncate)</td></tr>
+</tbody></table></div>
+<p>x86 conditions use the real registers instead: <code>RAX</code> … <code>R15</code>, <code>EAX</code>, <code>RIP</code>, <code>RFLAGS</code>, the flags <code>ZF CF SF OF</code>, <code>CR2</code>,
+labels and memory. For example: <code>RAX == 120 &amp;&amp; ZF</code>.</p>
+
+<h2>Real x86</h2>
+<p>Tick <b>real x86</b> and every run also executes the actual machine code (the bytes a VirtualBox VM would run) on <code>x86.js</code>, an x86-64
+interpreter with every general register, the flags, the control registers, the IDT and interrupt delivery. Afterwards the Steps and Machine tabs show the
+x86 CPU's state too. The test suite runs both CPUs side by side on random programs, and against a real x86-64 processor (see <a href="@internals#tests">Tests</a>).</p>
+<p><b>Debugging with real x86 on</b> pairs the two machines. At every pause, the x86 CPU catches up to the same opcode, and then:</p>
+<ul>
+<li><kbd>F7</kbd> steps one x86 instruction, and <kbd>Shift</kbd>+<kbd>F7</kbd> steps over a <code>call</code> or <code>int</code>;</li>
+<li>the panel shows the disassembly around RIP (address, label+offset, instruction, bytes, and where each opcode's template starts), every register,
+the flags lit up, and what the instruction did;</li>
+<li><b>Back instruction</b> looks at earlier instructions, and <b>Back to now</b> returns to the present;</li>
+<li>x86 breakpoints (an address or an instruction) work with Continue.</li>
+</ul>
+<shot name="pg-x86">Stepping x86 instructions inside <code>FACT</code>. The highlighted row is the next instruction, <code>mov qword [rbx], rax</code> at FACT+104. "opcode starts" marks the first instruction of each CATG64 opcode's template.</shot>
+<shot name="pg-x86regs">The x86 CPU's registers and flags at the same pause. RBX is the data stack pointer and RSP the return stack.</shot>
+<div class="call"><p>The real-x86 run is slower (tens of seconds for long programs), and the page says so while it works. The opcode-level emulator stays the reference:
+it is what Run, Steps and the debugger's opcode stepping use.</p></div>
+
+<h2>Share links</h2>
+<p><b>Share</b> copies a link that reopens the page as it is. Changes to an example are stored as base edits, so a mutation link stays short.
+Your own code goes in the link compressed. Opening a link doesn't touch the work the page saved for you.</p>
+<div class="tbl"><table>
+<thead><tr><th>part</th><th>means</th><th>example</th></tr></thead>
+<tbody>
+<tr><td class="m">ex=</td><td>the example, or <code>ncbi:ACCESSION</code></td><td class="m">ex=small/human-beta-globin</td></tr>
+<tr><td class="m">edits=</td><td>base edits: <code>70T</code> substitute, <code>70-3</code> delete 3 from base 70, <code>70+A</code> insert before 70</td><td class="m">edits=70T</td></tr>
+<tr><td class="m">tab=</td><td>the open tab: <code>bio</code>, <code>cmp</code>, …</td><td class="m">tab=bio</td></tr>
+<tr><td class="m">vs=</td><td>Compare's sequence B</td><td class="m">vs=small/human-vasopressin</td></tr>
+<tr><td class="m">src= kind= raw= in=</td><td>your own code (compressed), its kind, safety off, the input</td><td></td></tr>
+<tr><td class="m">orf= aa= code= min= step= codon=</td><td>the selected ORF and amino acid, the genetic code, the minimum ORF length, the trace step, the codon</td><td></td></tr>
+<tr><td class="m">dbg=</td><td>breakpoints and watches</td><td></td></tr>
+</tbody></table></div>
+<p>Some good ones:</p>
+<ul>
+<li><a href="https://23x41.github.io/CATG64/#ex=small/human-beta-globin&amp;edits=70T&amp;tab=bio">the sickle-cell change in β-globin</a></li>
+<li><a href="https://23x41.github.io/CATG64/#ex=large/sars-cov-2&amp;edits=23403G&amp;tab=bio">SARS-CoV-2 spike D614G</a></li>
+<li><a href="https://23x41.github.io/CATG64/#ex=medium/human-cftr&amp;edits=1591-3&amp;tab=bio">CFTR ΔF508, cystic fibrosis</a></li>
+<li><a href="https://23x41.github.io/CATG64/#ex=small/human-oxytocin&amp;tab=cmp&amp;vs=small/human-vasopressin">oxytocin vs vasopressin</a></li>
+<li><a href="https://23x41.github.io/CATG64/#tour">the guided tour</a></li>
+</ul>
+
+<h2>The tour</h2>
+<p><b>Take the tour</b> (top right, or a link ending in <code>#tour</code>) is a 14-step guided tour that works the real page. It goes from a program to its codons,
+DNA and trace, then to β-globin, its protein, the sickle-cell mutation (it presses Try it) and a comparison. Whatever was in the editor is put back at
+the end, or on <kbd>Esc</kbd>, unless you choose to stay.</p>
+<shot name="pg-tour">Step 3 of the tour: <i>Run it</i> explains what Run did and points at the result.</shot>
+
+<h2>On a phone</h2>
+<p>The page works on phones: the panels stack, tables scroll sideways inside their panel, and the codon chart shrinks to fit.</p>
+<shot name="pg-phone,pg-phone-bio" class="pair">The playground on a 390-pixel-wide phone: the editor, and the Biology tab with the sickle-cell link open.</shot>
+
+<h2>Running it locally</h2>
+<term lang="sh">
+$ python3 tools/mkplayground.py                      # builds playground/site/ (and this manual into site/manual/)
+$ cd playground/site &amp;&amp; python3 -m http.server 8000   # open http://localhost:8000
+</term>

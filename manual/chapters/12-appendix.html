@@ -1,0 +1,118 @@
+<!--
+title: Appendices
+short: Appendices
+kicker: troubleshooting, glossary, cheat sheet, limits
+lede: The pages to keep open: what to do when something goes wrong, what the words mean, everything on one sheet, and what CATG64 doesn't do (yet).
+-->
+<h2>Troubleshooting</h2>
+<h3>Building and running</h3>
+<div class="tbl"><table>
+<thead><tr><th>you see</th><th>try</th></tr></thead>
+<tbody>
+<tr><td class="m">error: x.aa:3:3: unknown name FOO</td><td>A typo, or a label of one character (labels need two or more). Names are case-insensitive, and opcode symbols are single characters.</td></tr>
+<tr><td>the program prints garbage, or the stack depth at the end isn't 0</td><td>A stack effect is off. Step through it in the playground and watch <code>depth</code>, or put a <b>value changes</b> breakpoint on <code>depth</code>.</td></tr>
+<tr><td class="m">CATG64 EXCEPTION 0E ERR … CR2 …</td><td>A page fault (14): CR2 is the address (the emulator says <code>page fault: address … is outside emulated RAM</code>). Usually a FETCH or STORE of a value that isn't an address, such as a STORE with its operands swapped (it is <code>value addr T</code>).</td></tr>
+<tr><td class="m">jump to 0x5, which is not an instruction</td><td>The emulator caught a jump or call to a value that isn't code, often a missing label or the operands of <code>J</code>/<code>*</code> in the wrong order (it is <code>flag addr</code>). On a real VM this ends as an exception, usually 06 or 0D.</td></tr>
+<tr><td>a program hangs at WAIT</td><td>WAIT is <code>hlt</code>: it waits for an interrupt that never comes if interrupts are off or none is unmasked. In the emulator, add <code>--timer N</code>.</td></tr>
+<tr><td>input in <code>run</code></td><td>The emulator's keyboard is your terminal (COM1): type, or pipe input in.</td></tr>
+<tr><td><code>build</code> says the program is too big</td><td>The limit is 16 MB with the built-ins (or a 1.44 MB floppy with <code>--floppy</code>). Build without <code>--floppy</code>.</td></tr>
+</tbody></table></div>
+<h3>VirtualBox</h3>
+<div class="tbl"><table>
+<thead><tr><th>you see</th><th>try</th></tr></thead>
+<tbody>
+<tr><td><code>VBoxManage: command not found</code></td><td>Install VirtualBox 7 and put <code>VBoxManage</code> on your PATH.</td></tr>
+<tr><td>the VM won't start: the medium is locked</td><td>Another VM is using the same <code>.img</code> or <code>.vdi</code>. Give each VM its own files, or power the other one off.</td></tr>
+<tr><td>new files from a rebuilt disk don't appear</td><td>The VM keeps its own <code>.vdi</code>. Use <code>--fresh</code> (after <code>pull</code>ing anything you saved).</td></tr>
+<tr><td>the disk is full</td><td><code>vbox … --disk apps.img --disk-size 1024</code> grows it, keeping every file.</td></tr>
+<tr><td>no network: <code>net</code> finds no card</td><td>The VM was made with <code>--no-net</code>, or its card isn't an Intel E1000 (the only one CATG64 drives).</td></tr>
+<tr><td><code>wget https://…</code> refused</td><td>There is no TLS. Serve the file over plain HTTP from your computer: <code>python3 -m http.server</code>, then <code>wget http://10.0.2.2:8000/FILE</code>.</td></tr>
+<tr><td><code>pull</code> misses a file you just saved</td><td>Shut the VM down first, so its writes are on the disk.</td></tr>
+</tbody></table></div>
+<h3>The playground</h3>
+<div class="tbl"><table>
+<thead><tr><th>you see</th><th>try</th></tr></thead>
+<tbody>
+<tr><td>stuck on "loading Python"</td><td>The first visit downloads Pyodide (several MB). Check your connection, or that nothing blocks the CDN.</td></tr>
+<tr><td>real x86 takes long</td><td>It interprets every instruction, including the library's and the runtime's. Long programs take tens of seconds. That is expected.</td></tr>
+<tr><td>a run stops at the step limit</td><td>The playground caps a run's steps so an endless loop can't freeze the page. Use the debugger to see where it loops.</td></tr>
+<tr><td>Load from NCBI finds nothing</td><td>Use an accession (<code>NM_000518</code>) or a symbol with an organism (<code>TP53 mouse</code>). Records over 2 million bases are refused.</td></tr>
+<tr><td>my old work is gone after opening a share link</td><td>It isn't: links don't touch your saved work. Pick your example again, or clear the link from the address bar.</td></tr>
+</tbody></table></div>
+
+<h2>Cheat sheet</h2>
+<div class="tbl"><table>
+<thead><tr><th colspan="2">stack</th><th colspan="2">arithmetic and bits</th><th colspan="2">compare and jump</th></tr></thead>
+<tbody>
+<tr><td class="m">K n</td><td>push n</td><td class="m">A S M</td><td>+ − ×</td><td class="m">E</td><td>a == b</td></tr>
+<tr><td class="m">D</td><td>dup</td><td class="m">V %</td><td>÷ mod (signed)</td><td class="m">L G</td><td>a &lt; b, a &gt; b</td></tr>
+<tr><td class="m">!</td><td>drop</td><td class="m">~</td><td>negate</td><td class="m">N</td><td>a == 0</td></tr>
+<tr><td class="m">Z</td><td>swap</td><td class="m">P O X</td><td>and or xor</td><td class="m">B</td><td>jump</td></tr>
+<tr><td class="m">U</td><td>over</td><td class="m">\</td><td>invert</td><td class="m">J</td><td>jump if 0</td></tr>
+<tr><td class="m">@</td><td>rot</td><td class="m">&lt; &gt;</td><td>shift left / right</td><td class="m">*</td><td>jump if not 0</td></tr>
+<tr><td class="m">'</td><td>pick</td><td class="m">+ -</td><td>inc, dec</td><td class="m">C</td><td>call</td></tr>
+<tr><td class="m">{ }</td><td>to / from return stack</td><td class="m">| ;</td><td>max, min</td><td class="m">R</td><td>return</td></tr>
+<tr><td class="m">,</td><td>depth</td><td class="m">.</td><td>abs</td><td class="m">H</td><td>halt</td></tr>
+</tbody>
+<thead><tr><th colspan="2">memory</th><th colspan="2">input and output</th><th colspan="2">source</th></tr></thead>
+<tbody>
+<tr><td class="m">F</td><td>fetch 64</td><td class="m">"text"</td><td>print</td><td class="m">:NAME</td><td>label</td></tr>
+<tr><td class="m">T</td><td>store 64 (v a --)</td><td class="m">PUTN Y</td><td>print number</td><td class="m">NAME</td><td>push its address</td></tr>
+<tr><td class="m">FETCH8 STORE8</td><td>bytes</td><td class="m">PUTC W</td><td>print character</td><td class="m">&amp;"text"</td><td>string address</td></tr>
+<tr><td class="m">FETCH16/32 …</td><td>16, 32 bits</td><td class="m">PUTS PUTHEX CR</td><td>string, hex, newline</td><td class="m">.quad 0</td><td>a variable</td></tr>
+<tr><td class="m">MOVE</td><td>(src dst n --)</td><td class="m">GETC ?</td><td>read a key</td><td class="m">.zero N</td><td>a buffer</td></tr>
+<tr><td class="m">FILL</td><td>(dst n byte --)</td><td class="m">IN I  READLINE</td><td>read a number, a line</td><td class="m">.const N v</td><td>a constant</td></tr>
+</tbody></table></div>
+<div class="tbl"><table>
+<thead><tr><th>playground keys</th><th></th><th>CATG64 OS editor</th><th></th></tr></thead>
+<tbody>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>run</td><td><kbd>^S</kbd> <kbd>^Q</kbd></td><td>save, quit</td></tr>
+<tr><td><kbd>F5</kbd></td><td>debug / continue</td><td><kbd>^R</kbd></td><td>save and run</td></tr>
+<tr><td><kbd>F10</kbd> <kbd>F11</kbd> <kbd>Shift</kbd>+<kbd>F11</kbd></td><td>step over, step, step out</td><td><kbd>^F</kbd> <kbd>^G</kbd></td><td>find, go to line</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>F10</kbd></td><td>run to cursor</td><td><kbd>^K</kbd> <kbd>^U</kbd></td><td>cut line, paste</td></tr>
+<tr><td><kbd>F7</kbd> <kbd>Shift</kbd>+<kbd>F7</kbd></td><td>x86 step, step over</td><td><kbd>^A</kbd> <kbd>^E</kbd></td><td>line start, end</td></tr>
+</tbody></table></div>
+
+<h2>Glossary</h2>
+<dl class="gloss">
+<dt>codon</dt><dd>Three bases. In a cell, a codon picks an amino acid; in CATG64, it picks one of the 64 opcodes.</dd>
+<dt>opcode</dt><dd>One of the 64 operations: LIT, ADD, CALL, OUTB, CTXSW… Each has a codon, often a one-letter symbol, and an x86-64 template.</dd>
+<dt>template</dt><dd>The fixed x86-64 instructions an opcode compiles to.</dd>
+<dt>item</dt><dd>The compiler's unit between source and machine code: an opcode with its value, a label, or data. Genomes encode items.</dd>
+<dt>genome</dt><dd>A program written as DNA: <code>ATG</code>, a length, one codon per opcode, <code>TAA</code>. Made by <code>compile</code>.</dd>
+<dt>gene mode</dt><dd>Running any DNA as a program, codon by codon, with dangerous opcodes swapped for harmless ones and memory in a sandbox.</dd>
+<dt>safety off</dt><dd>The playground's option to run DNA with every codon as its real opcode, logging the crashes.</dd>
+<dt>ORF</dt><dd>Open reading frame: a stretch from a start codon to a stop codon, which could code for a protein.</dd>
+<dt>frame</dt><dd>One of the three ways to split a strand into codons (+1 +2 +3), or six with the reverse strand. In <a href="@machine#the-frame">interrupts</a>, the saved registers.</dd>
+<dt>missense, nonsense, silent</dt><dd>A mutation that changes the amino acid, makes a stop codon, or changes nothing in the protein.</dd>
+<dt>frameshift</dt><dd>An insertion or deletion that isn't a multiple of 3 and shifts every codon after it.</dd>
+<dt>data stack</dt><dd>Where opcodes take and leave values. Pointer: RBX.</dd>
+<dt>return stack</dt><dd>Return addresses (and values parked with <code>{</code>). Pointer: RSP.</dd>
+<dt>long mode</dt><dd>The x86-64 CPU's 64-bit mode. CATG64 runs in it from the first opcode.</dd>
+<dt>IDT</dt><dd>Interrupt descriptor table: where the CPU looks up what to run for each of the 256 vectors.</dd>
+<dt>IRQ</dt><dd>A hardware interrupt request: the timer is IRQ 0 (vector 32), the keyboard IRQ 1.</dd>
+<dt>PIC</dt><dd>The 8259 interrupt controllers that mask and deliver IRQs.</dd>
+<dt>CTXSW</dt><dd>Context switch: swap RSP and RBX with a saved pair. The basis of tasks.</dd>
+<dt>disk program</dt><dd>A program on a CATG64FS disk, linked at APP_BASE, calling the kernel through the API table.</dd>
+<dt>API table</dt><dd>The kernel's list of routine addresses at 0xC00 that disk programs call through.</dd>
+<dt>CATG64FS</dt><dd>CATG64's file system: superblock, FAT, clusters, 64-byte folder entries.</dd>
+<dt>monitor</dt><dd>The OS's built-in debugger (<code>debug</code>, <code>mon</code>).</dd>
+<dt>bundle</dt><dd>The built-in programs, packed after the kernel in the boot image.</dd>
+<dt>Pyodide</dt><dd>Python compiled to WebAssembly; how the playground runs CATG64.py in the browser.</dd>
+<dt>GATC64, HolyGATC</dt><dd>CATG64's predecessors: the same feel, but a Python VM with 4,096 numbered memory cells.</dd>
+</dl>
+
+<h2>Limits</h2>
+<ul>
+<li>One CPU, and everything runs in ring 0. The GDT has user segments, and LTR, frame editing and the U bit in your own page tables are the path to ring 3.</li>
+<li>The kernel and its built-in programs can be up to 16 MB together (about 1.35 MB is used now). Disk programs can be up to about 12 MB.</li>
+<li>Only ATA/IDE disks: no AHCI/SATA, NVMe or CD-ROM.</li>
+<li>One program at a time, and a program can't EXEC another.</li>
+<li>Networking: one Intel e1000 card, IPv4 only, one TCP connection at a time, no TLS. <code>wget</code> speaks plain HTTP.</li>
+<li>The editor holds up to 15 MB and has no undo.</li>
+<li>The host emulator has no keyboard IRQ and no network card; its console is COM1.</li>
+</ul>
+
+<h2>About this manual</h2>
+<p>Written for CATG64 <code>1.3</code>. The screenshots are real: the OS ones from a VirtualBox VM running images built from this repository, and the playground ones from the
+live site, on a desktop and a phone. Found something wrong? <a href="https://github.com/23x41/CATG64/issues">Open an issue</a>. The source of every page is in <code>manual/chapters/</code>.</p>

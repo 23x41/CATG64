@@ -1,0 +1,175 @@
+<!--
+title: The language
+short: The language
+kicker: programming in codons
+lede: A stack machine with one-letter opcodes, labels, literals and strings. Small enough to learn in an afternoon, big enough to write an operating system in.
+-->
+<h2>The model</h2>
+<p>CATG64 is a <b>stack machine</b>. Opcodes take their inputs from the top of the <b>data stack</b> and push their results back.
+A second stack, the <b>return stack</b>, holds return addresses for calls (and anything you park there with <code>{</code> and <code>}</code>).
+All values are 64-bit integers. Memory is ordinary byte-addressed RAM.</p>
+<term lang="aa" lab="reading a line">
+K 6 K 7 M K 2 S PUTN      # push 6, push 7, multiply (42), push 2, subtract (40), print it
+</term>
+<div class="tbl"><table>
+<thead><tr><th>after…</th><th>data stack (top on the right)</th></tr></thead>
+<tbody>
+<tr><td class="m">K 6</td><td class="m">6</td></tr>
+<tr><td class="m">K 7</td><td class="m">6 7</td></tr>
+<tr><td class="m">M</td><td class="m">42</td></tr>
+<tr><td class="m">K 2</td><td class="m">42 2</td></tr>
+<tr><td class="m">S</td><td class="m">40</td></tr>
+<tr><td class="m">PUTN</td><td class="m"><i>(empty: 40 was printed)</i></td></tr>
+</tbody></table></div>
+<p>Stack effects are written <code>( before -- after )</code> with the top on the right: SUB is <code>(a b -- a-b)</code>. On the machine, the data stack
+pointer is <b>RBX</b> and the return stack is the CPU's own stack, <b>RSP</b>. See <a href="@machine#the-two-stacks">The two stacks</a>.</p>
+
+<h2>Source files</h2>
+<p>Programs are plain text files ending in <code>.aa</code>. They are read as a stream of whitespace-separated words; line breaks
+only matter for comments and directives.</p>
+<div class="tbl"><table>
+<thead><tr><th>you write</th><th>it means</th></tr></thead>
+<tbody>
+<tr><td class="m"># comment</td><td>to the end of the line</td></tr>
+<tr><td class="m">M&nbsp;&nbsp;A&nbsp;&nbsp;*&nbsp;&nbsp;!</td><td>a one-character <b>opcode symbol</b> (MUL, ADD, JNZ, DROP)</td></tr>
+<tr><td class="m">MUL&nbsp;&nbsp;SWAP&nbsp;&nbsp;FETCH8</td><td>an <b>opcode by name</b>: every opcode has one, many have no symbol</td></tr>
+<tr><td class="m">K 42&nbsp;&nbsp;K -5&nbsp;&nbsp;K 0xFF&nbsp;&nbsp;K 'A'</td><td>LIT: push a number: decimal, negative, hex or a character</td></tr>
+<tr><td class="m">:LOOP</td><td>define a <b>label</b> here</td></tr>
+<tr><td class="m">LOOP&nbsp;&nbsp;K LOOP</td><td>push the label's address (a bare name is a push)</td></tr>
+<tr><td class="m">FOO C</td><td>call the routine at FOO</td></tr>
+<tr><td class="m">"text"</td><td>print the text</td></tr>
+<tr><td class="m">&amp;"text"</td><td>push the address of a zero-terminated copy of the text</td></tr>
+<tr><td class="m">PUTN&nbsp;&nbsp;CR&nbsp;&nbsp;INC</td><td>a <b>macro</b>: expands to opcodes or a library call</td></tr>
+<tr><td class="m">.const SIZE 21</td><td>a <b>directive</b>: takes the rest of its line</td></tr>
+</tbody></table></div>
+<ul>
+<li>Names are <b>case-insensitive</b>: <code>loop</code>, <code>Loop</code> and <code>LOOP</code> are the same.</li>
+<li>Single characters are opcode symbols, so labels and constants need <b>two or more</b> characters.</li>
+<li>Strings and characters take the escapes <code>\n</code> <code>\t</code> <code>\r</code> <code>\0</code> <code>\e</code> (Esc) <code>\b</code> (Backspace) <code>\\</code> <code>\"</code> <code>\'</code>.</li>
+<li>A program starts at its first word and is <b>called</b> by the runtime. <code>R</code> at the top level or <code>H</code> (HALT) stops the machine.
+In a disk program, both return to the shell.</li>
+</ul>
+
+<h2>Control flow</h2>
+<p>There are no structured <code>if</code> or <code>while</code> words. Control flow is jumps to labels, all of which take the target address from the stack:</p>
+<div class="tbl"><table>
+<thead><tr><th>sym</th><th>opcode</th><th>stack</th><th>does</th></tr></thead>
+<tbody>
+<tr><td class="m">B</td><td class="m">JMP</td><td class="m">(addr --)</td><td>jump</td></tr>
+<tr><td class="m">J</td><td class="m">JZ</td><td class="m">(flag addr --)</td><td>jump if flag is 0</td></tr>
+<tr><td class="m">*</td><td class="m">JNZ</td><td class="m">(flag addr --)</td><td>jump if flag is not 0</td></tr>
+<tr><td class="m">C</td><td class="m">CALL</td><td class="m">(addr --)</td><td>call: push the return address on the return stack</td></tr>
+<tr><td class="m">R</td><td class="m">RET</td><td class="m">(--)</td><td>return</td></tr>
+</tbody></table></div>
+<p>Comparisons push 1 for true and 0 for false. A loop is a label, a test and a jump back:</p>
+<term lang="aa" lab="sum.aa">
+# sum.aa: add up 1..10 with a loop and a variable
+  K 0 TOTAL T                 # TOTAL = 0
+  K 1                         # the counter lives on the stack
+:LOOP
+  D TOTAL F A TOTAL T         # TOTAL = TOTAL + counter
+  K 1 A                       # counter + 1
+  D K 11 L LOOP *             # while counter < 11
+  !
+  "sum of 1..10 = " TOTAL F PUTN CR
+  H
+:TOTAL .quad 0
+</term>
+<p>An if/else is a conditional jump past the code you don't want. Each branch here ends with its own <code>R</code>:</p>
+<term lang="aa" lab="if / else">
+:SHOWSIGN                     # (n --)
+  D K 0 L NEGATIVE *          # n < 0 ?
+  D N ZEROCASE *              # n == 0 ?
+  ! "positive" CR R
+:NEGATIVE ! "negative" CR R
+:ZEROCASE ! "zero" CR R
+</term>
+<p>Routines are just labels you <code>C</code>all and that end in <code>R</code>. Recursion works, because return addresses live on the return stack:</p>
+<term lang="aa" lab="factorial (playground example)">
+  K 1
+:LOOP
+  D PUTN "! = " D FACT C PUTN CR
+  K 1 A D K 20 G LOOP J            # 20! still fits in 64 bits
+  ! H
+
+:FACT                              # (n -- n!)
+  D K 2 L BASE *
+  D K 1 S FACT C M R
+:BASE
+  ! K 1 R
+</term>
+<div class="call tip"><p>Write the stack effect as a comment after every label, as above. It is the single most useful habit in a stack language.</p></div>
+
+<h2>Memory and variables</h2>
+<p>Memory is real, byte-addressed RAM. A variable is a label in front of some data. <code>F</code> (FETCH) and <code>T</code> (STORE) read and
+write 64 bits. There are 8, 16 and 32-bit forms, and MOVE and FILL work on blocks.</p>
+<term lang="aa" lab="memory">
+  K 5 COUNT T                 # COUNT = 5         (q addr --)
+  COUNT F PUTN                # print COUNT       (addr -- q)
+  K 'X' BUF STORE8            # one byte
+  BUF K 16 K 0 FILL           # zero 16 bytes     (dst n byte --)
+  SRC DST K 100 MOVE          # copy 100 bytes    (src dst n --), overlap safe
+:COUNT .quad 0
+:BUF   .zero 16
+</term>
+<p>Data directives put bytes where they stand, so keep data after the code (or jump over it):</p>
+<div class="tbl"><table>
+<thead><tr><th>directive</th><th>emits</th></tr></thead>
+<tbody>
+<tr><td class="m">.byte 1 2 "abc"</td><td>bytes; strings are their characters</td></tr>
+<tr><td class="m">.word .dword .quad</td><td>16, 32 and 64-bit values; labels allowed (<code>.quad 1 LABEL</code>)</td></tr>
+<tr><td class="m">.string "x"</td><td>a zero-terminated string</td></tr>
+<tr><td class="m">.ascii "x"</td><td>a string without the zero</td></tr>
+<tr><td class="m">.zero N</td><td>N zero bytes</td></tr>
+<tr><td class="m">.align N</td><td>zeros up to a multiple of N</td></tr>
+<tr><td class="m">.const NAME 123</td><td>a constant: a bare <code>NAME</code> pushes 123</td></tr>
+<tr><td class="m">.include "file.aa"</td><td>read another source file here</td></tr>
+<tr><td class="m">.macro NAME … .endm</td><td>your own macro (body on its own lines)</td></tr>
+</tbody></table></div>
+<p>Memory that isn't yours is <i>really</i> not yours. A program runs in ring 0 with the whole 4 GB identity-mapped, so a stray STORE can wreck the machine.
+The <a href="@machine#memory-map">memory map</a> says what lives where. <code>FREE_MEM</code> (<code>0x200000</code>) and up is free for a program on a bare machine.</p>
+
+<h2>Strings and input</h2>
+<term lang="aa" lab="strings">
+  "Hello" CR                      # print
+  &"CATG" D STRLEN PUTN CR        # 4: &"..." pushes the address of a copy
+  &"CATG" K 1 A FETCH8 PUTC CR    # A: strings are bytes
+  LINE K 80 READLINE              # (buf max -- len): echoes, Backspace works
+  LINE PUTS CR
+  IN PUTN                         # read a number
+:LINE .zero 80
+</term>
+
+<h2>Macros</h2>
+<p>These words expand to opcodes inline. Several have one-character symbols, kept from GATC64.</p>
+<gen name="macros"/>
+
+<h2>The standard library</h2>
+<p>These words call routines in <code>lib/</code>, which is written in CATG64. A library file is linked into a program automatically when the
+program uses one of its routines, and only then. In a disk program, the calls go through the kernel's <a href="@disks#the-kernel-api">API table</a> instead.</p>
+<gen name="stdlib"/>
+<p>The console is a VGA text screen (or the OS's graphics console) with scrolling, a hardware cursor and colours, and everything is mirrored to COM1
+when a UART exists. Input reads the PS/2 keyboard (scancode set 1, with Shift) and COM1. Two hooks change how input waits:</p>
+<ul>
+<li><code>__KBHOOK</code>: the address of a <code>( -- c | -1 )</code> routine that replaces keyboard polling. The kernel's IRQ driver uses this.</li>
+<li><code>__IDLE</code>: set it to 1 and GETC runs <code>hlt</code> while it waits. Only do that with a timer interrupt running.</li>
+</ul>
+
+<h2>Predefined constants</h2>
+<p>Addresses and numbers every program can use by name. <code>FRAME_*</code> are offsets into an interrupt frame (see <a href="@machine#interrupts">Interrupts</a>), and
+<code>REG_*</code> are selectors for GETREG and SETREG.</p>
+<gen name="constants"/>
+
+<h2>Truth, division and overflow</h2>
+<ul>
+<li>True is <b>1</b> and false is <b>0</b>. <code>J</code> and <code>*</code> treat any non-zero value as true.</li>
+<li><code>V</code> (DIV) and <code>%</code> (MOD) truncate toward zero, as x86 <code>idiv</code> does. The remainder takes the sign of the dividend: <code>-100 / 7 = -14</code>, remainder <code>-2</code>.</li>
+<li>Division by zero gives <b>0</b> and never faults. <code>MIN / -1</code> wraps.</li>
+<li>Arithmetic wraps at 64 bits. <code>L</code>, <code>G</code> and SAR are signed. ULT, UDIVMOD and SHR are unsigned.</li>
+</ul>
+
+<h2>Porting GATC64 programs</h2>
+<p>CATG64 is the successor of HolyGATC/GATC64, and most code carries over: the letters, labels, strings, <code>K LABEL B/J/*</code>, and
+<code>W Y I ? ,</code>. The one real change is <b>memory</b>. GATC64 had 4,096 numbered cells; CATG64 has real RAM. Replace cell numbers with variables:
+<code>K 0 K 5 T</code> becomes <code>K 0 COUNT T</code> with <code>:COUNT .quad 0</code>. <code>CATG64.py port</code> does this for whole programs
+(see <code>examples/orbit.aa</code>). Also, <code>/</code> and <code>%</code> truncate like the CPU, true is 1, and GETC doesn't echo (READLINE does).</p>

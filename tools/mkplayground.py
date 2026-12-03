@@ -84,6 +84,12 @@ def main():
     size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)
     print(f"wrote {OUT}: {len(manifest['files'])} files, {len(examples)} examples, {size // 1024} KB")
 
+    import mkmanual                                # the manual, next to the playground: site/manual/
+    chs, index, msize, errors = mkmanual.build(os.path.join(OUT, "manual"))
+    for e in errors: print("manual:", e)
+    if errors: sys.exit(1)
+    print(f"wrote {OUT}/manual: {len(chs)} pages, {msize // 1024} KB")
+
 
 if __name__ == "__main__":
     main()

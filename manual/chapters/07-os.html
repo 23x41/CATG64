@@ -1,0 +1,152 @@
+<!--
+title: CATG64 OS
+short: CATG64 OS
+kicker: an operating system written in codons
+lede: examples/kernel.aa is a small but real operating system: a shell, a file system, an editor, an assembler, a debugger, a TCP/IP stack and six built-in programs, all written in CATG64 and running on bare x86-64.
+-->
+<h2>Booting it</h2>
+<term lang="sh">
+$ python3 CATG64.py build examples/kernel.aa -o os.img
+$ python3 CATG64.py disk --src examples/apps examples/src examples/orbit.aa -o disk.img
+$ python3 CATG64.py vbox os.img --disk disk.img
+</term>
+<p>The kernel sets up a 100 Hz timer, an IRQ-driven keyboard with a ring buffer, the PS/2 mouse, the graphics console (128 × 48 characters at 1024 × 768),
+the disk and the file system, then waits at <code>catg&gt;</code>. Between keys it runs <code>hlt</code>, so the VM sits idle. Once the network is up, an idle machine still answers pings and ARP.</p>
+<shot name="os-boot" class="os small">The kernel's banner and the prompt.</shot>
+
+<h2>The shell</h2>
+<p>Type a command and Enter. <kbd>Backspace</kbd> edits the line. Anything that isn't a built-in command is looked up as a program: a built-in program, a program
+file on the disk, a <code>.aa</code> source (assembled and run) or DNA (run as a genome or a gene).</p>
+<shot name="os-help" class="os small"><code>help</code>, the full command list.</shot>
+<div class="tbl"><table>
+<thead><tr><th>command</th><th>does</th></tr></thead>
+<tbody>
+<tr><td class="m">help, clear, echo TEXT</td><td>this list, clear the screen, print text</td></tr>
+<tr><td class="m">uptime</td><td>time since boot, from the 100 Hz timer</td></tr>
+<tr><td class="m">mem</td><td>the BIOS (E820) memory map</td></tr>
+<tr><td class="m">cpu, regs</td><td>CPU vendor and model; CR0, CR3, CR4, RFLAGS, the stacks, EFER, TSC</td></tr>
+<tr><td class="m">tasks</td><td>run a second task, switching with CTXSW</td></tr>
+<tr><td class="m">codon XYZ, codons</td><td>which opcode a codon is; the whole table</td></tr>
+<tr><td class="m">color N</td><td>text colour (decimal, e.g. 30 = yellow on blue)</td></tr>
+<tr><td class="m">disk</td><td>the ATA disks and the file system</td></tr>
+<tr><td class="m">ls [folder], cd [folder], pwd</td><td>files and folders</td></tr>
+<tr><td class="m">cat NAME</td><td>show a text file</td></tr>
+<tr><td class="m">programs</td><td>the programs built into the kernel</td></tr>
+<tr><td class="m">NAME ARGS, run NAME ARGS</td><td>run a program</td></tr>
+<tr><td class="m">X.aa ARGS, X.fa ARGS</td><td>assemble CATG64 source and run it; run DNA</td></tr>
+<tr><td class="m">asm X.aa [N]</td><td>build source or DNA into the program file N</td></tr>
+<tr><td class="m">debug NAME ARGS, mon</td><td>run a program in the monitor; the monitor on its own</td></tr>
+<tr><td class="m">edit FILE</td><td>the full-screen editor</td></tr>
+<tr><td class="m">net, ping HOST [N], host NAME, dig NAME [TYPE] [@SERVER]</td><td>the network (and <code>netkit</code> for more)</td></tr>
+<tr><td class="m">wget URL [FILE]</td><td>download over HTTP to a file (<code>-</code> = the screen)</td></tr>
+<tr><td class="m">sector N</td><td>hex dump of disk sector N</td></tr>
+<tr><td class="m">reboot, halt</td><td>restart or stop the machine</td></tr>
+<tr><td class="m">crash</td><td>touch unmapped memory, to see the exception report</td></tr>
+</tbody></table></div>
+
+<h2>Files and folders</h2>
+<p>The data disk uses <b>CATG64FS</b> (see <a href="@disks#catg64fs">the file system</a>): folders, files, symlinks, programs, and names up to 39 characters.
+Paths work as you'd expect: <code>/dna/small</code>, <code>apps/hello</code>, <code>..</code>. <code>ls</code> marks <code>.aa</code> files as <i>source</i> and FASTA as <i>DNA</i>.</p>
+<shot name="os-apps" class="os small"><code>ls</code> in <code>/apps</code> on a disk made with <code>--src</code>: each program sits next to its source. Then two programs run: <code>hello a b c</code> prints its arguments, and <code>primes 100</code>.</shot>
+<p>Programs get the rest of the command line in <code>ARGV</code>. <code>hello</code> also prints its own address: it was linked at <code>0x400000</code> (<code>APP_BASE</code>).</p>
+
+<h2>The editor</h2>
+<p><code>edit FILE</code> opens a file on the disk, or starts a new one, in a full-screen editor built into the kernel (<code>lib/edit.aa</code>). Programs can be written, run and fixed without leaving the OS.</p>
+<shot name="os-edit" class="os">Writing <code>hi.aa</code> in the editor. The bottom lines show the file, <code>line 6/6, col 1</code> and the keys.</shot>
+<div class="tbl"><table>
+<thead><tr><th>key</th><th>does</th></tr></thead>
+<tbody>
+<tr><td>arrows, Home, End, PgUp, PgDn, mouse wheel</td><td>move (<kbd>^A</kbd> / <kbd>^E</kbd>: start / end of the line)</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>new line, keeping the indentation</td></tr>
+<tr><td><kbd>Backspace</kbd> <kbd>Delete</kbd> <kbd>Tab</kbd></td><td>as usual (tabs show as 8 columns)</td></tr>
+<tr><td><kbd>^S</kbd> (or <kbd>^O</kbd>)</td><td>save</td></tr>
+<tr><td><kbd>^Q</kbd> (or <kbd>^X</kbd>)</td><td>quit; with unsaved changes it asks for a second <kbd>^Q</kbd></td></tr>
+<tr><td><kbd>^F</kbd> (or <kbd>^W</kbd>)</td><td>find, ignoring case, wrapping around; Enter on an empty prompt finds again</td></tr>
+<tr><td><kbd>^G</kbd></td><td>go to a line</td></tr>
+<tr><td><kbd>^K</kbd> / <kbd>^U</kbd></td><td>cut the line (several in a row collect lines) / paste</td></tr>
+<tr><td><kbd>^R</kbd></td><td>save and run the file (<code>X.aa</code>, DNA, or a program); a key brings you back</td></tr>
+</tbody></table></div>
+<p>Lines wider than the screen scroll sideways and are marked with <code>&gt;</code>. The editor holds up to 15 MB and has no undo.</p>
+<shot name="os-editrun" class="os small"><kbd>^R</kbd>: the OS assembles <code>hi.aa</code>, runs it, and waits for a key to go back to the editor.</shot>
+
+<h2>The assembler: running source in the OS</h2>
+<p>The kernel has its own toolchain (<code>lib/asm.aa</code>, with its tables in <code>lib/asmtab.aa</code>). It takes the whole language a disk program uses: opcodes,
+symbols, <code>K</code>, labels, strings, <code>'c'</code>, the macros and kernel routines, and the directives <code>.const .byte .word .dword .quad .string .ascii .zero .align .include</code>.</p>
+<ul>
+<li><code>X.aa ARGS</code> (or <code>run X.aa ARGS</code>) assembles the file and runs it. Errors say <code>file:line: what</code>.</li>
+<li><code>asm X.aa [NAME]</code> builds the program file NAME, which then runs by name. <code>asm X.fa NAME</code> does the same for DNA.</li>
+<li>The machine code is <b>byte for byte</b> what <code>CATG64.py disk</code> makes. <code>tests/asmtest.aa</code> checks 11 programs, including the 200 KB <code>paint</code>.</li>
+<li><code>.macro</code>, <code>.builtin</code>, <code>.incbin</code> and <code>.video</code> stay on the host.</li>
+</ul>
+<p><code>X.fa</code> (also <code>.fasta .fna .fas .dna .seq .gatc .catg</code>) runs DNA. A packed genome (<code>CATG64.py compile --app</code>) runs as the program it is; any other DNA runs as a gene,
+exactly as on the host. Big genomes work: <code>ecoli.fa</code> (504,642 codons, 15 MB of machine code) runs from high memory.</p>
+
+<h2>The monitor (debugger)</h2>
+<p><code>debug NAME ARGS</code> runs any program (a disk program, a built-in, <code>X.aa</code>, <code>X.fa</code>) and stops before its first opcode. <code>mon</code> opens the monitor
+on its own. It works on CATG64 opcodes:</p>
+<div class="tbl"><table>
+<thead><tr><th>command</th><th>does</th></tr></thead>
+<tbody>
+<tr><td class="m">s [n] / n [n]</td><td>step n opcodes, into / over calls (Enter repeats)</td></tr>
+<tr><td class="m">c / f</td><td>continue / run until this routine returns</td></tr>
+<tr><td class="m">b ADDR, b, bc N|all</td><td>set a breakpoint, list them, clear (16 at most)</td></tr>
+<tr><td class="m">u [ADDR] [N]</td><td>disassemble: opcodes, values, labels, kernel routine names</td></tr>
+<tr><td class="m">r, st, bt</td><td>registers, the data stack, who called (from the return stack)</td></tr>
+<tr><td class="m">d ADDR [N], w ADDR V, wb ADDR V</td><td>dump memory, write a qword, write a byte</td></tr>
+<tr><td class="m">x NAME, q, h</td><td>a label's address, end the program, help</td></tr>
+</tbody></table></div>
+<p>Numbers are hex (<code>0x</code> optional), <code>#123</code> is decimal, <code>.</code> is the current address, and names are labels (for programs the OS assembled).</p>
+<shot name="os-mon" class="os small"><code>debug hi.aa</code>: stopped at the first opcode, then <code>s 3</code>, <code>r</code> and <code>u . 8</code>. The disassembly names the kernel routines it calls (<code>&lt;__PUTS&gt;</code>).</shot>
+<shot name="os-mon2" class="os small"><code>x LOOP</code> finds a label, <code>bt</code> reads the return stack, and <code>c</code> runs the program to the end.</shot>
+<div class="call deep"><p>Breakpoints are INT3 bytes. A step decodes the opcode at RIP and puts a temporary breakpoint where it goes next: JMP, JZ, JNZ, CALL and RET targets come from the program's
+own stacks. Calls into the kernel are stepped over. An exception inside a debugged program stops in the monitor with the vector, error code and CR2, and a bad
+address read in the monitor is caught.</p></div>
+
+<h2>Built-in programs</h2>
+<p><code>programs</code> lists the six programs built into the kernel image. They were written for GATC and ported (<code>gatc/</code>).</p>
+<div class="tbl"><table>
+<thead><tr><th>program</th><th>what it is</th></tr></thead>
+<tbody>
+<tr><td class="m">shell</td><td>SAK, the "swiss army knife": ls, find, tree, cp, mv, rm, mkdir, ln, chmod, cat, head, tail, wc, grep, xxd, hexdump, crc32, redirection</td></tr>
+<tr><td class="m">dnakit</td><td>DNA toolkit: info, view, gc, revcomp, orf, translate, dis, codon</td></tr>
+<tr><td class="m">life</td><td>an artificial-life soup of self-copying codon genes that mutate</td></tr>
+<tr><td class="m">paint</td><td>a paint program whose 64 colours are the 64 codons; saves pictures as DNA</td></tr>
+<tr><td class="m">hexeditor</td><td>an xxd-style hex editor for files</td></tr>
+<tr><td class="m">netkit</td><td>ping, dig, whois, nc, listen, http, tcp port checks, resolve, rev</td></tr>
+</tbody></table></div>
+<shot name="os-shell" class="os small"><code>shell</code>: <code>echo 'hello' &gt; note.txt</code>, a coloured <code>ls</code>, and <code>help</code>. Wildcards, quotes and redirection work.</shot>
+<shot name="os-dnakit-help" class="os small"><code>dnakit</code>'s commands. More of it is in <a href="@dna#dna-tools-in-the-os">DNA tools in the OS</a>.</shot>
+<shot name="os-life" class="os small"><code>life</code>: 2,400 codons of soup, 434,000 steps in. One 19-codon ancestor has filled the soup with 8- to 10-codon descendants. Keys: <kbd>Space</kbd> pause, <kbd>+</kbd>/<kbd>-</kbd> speed, <kbd>M</kbd> mutation, click to inspect, <kbd>S</kbd>/<kbd>O</kbd> save, <kbd>Q</kbd> quit.</shot>
+<shot name="os-paint" class="os small"><code>paint</code>: type three bases to pick one of the 64 colours. The panel shows its codon, opcode, RGB and amino acid. <kbd>L R B O</kbd> draw lines, rectangles, boxes and ovals, <kbd>F</kbd> fills, <kbd>S</kbd> saves a <code>.fa</code> and a <code>.bmp</code>, <kbd>Q</kbd> quits.</shot>
+<shot name="os-hex" class="os small"><code>hexeditor orbit</code>: <code>h</code> for help, <code>d 0 100</code> for a dump (it is valid <code>xxd -r</code> input), <code>k</code> for checksums.</shot>
+
+<h2>The network</h2>
+<p>An Intel e1000 driver (polled) with Ethernet, ARP, IPv4, ICMP echo, UDP, a DHCP client (falling back to VirtualBox's NAT defaults), DNS, and TCP
+(one connection at a time, with retransmission), in <code>lib/net.aa</code> and <code>lib/gatcnet.aa</code>. <code>net</code> brings it up.</p>
+<shot name="os-net" class="os small"><code>net</code> gets an address by DHCP, <code>host</code> resolves a name, <code>ping</code> reaches the NAT gateway, and <code>dig</code> asks for MX records.</shot>
+<p><code>netkit</code> has more tools, with output that matches GATCnux's NetKit: ping, dig, whois (following referrals), nc, listen, http (HEAD), tcp port checks, resolve and rev.
+There is no TLS: <code>https://</code> and <code>nc … tls</code> say so. To reach <code>listen</code> from your computer, forward a NAT port:</p>
+<term lang="sh">
+$ VBoxManage controlvm CATG64 natpf1 "nc,tcp,127.0.0.1,5555,,7777"
+</term>
+
+<h3>wget</h3>
+<p><code>wget URL [FILE]</code> downloads over HTTP into a file. With no FILE the name comes from the URL (<code>index.html</code> if it has none), and <code>-</code> shows the body on
+the screen. It follows up to 5 redirects and shows progress, and <kbd>Ctrl</kbd>+<kbd>C</kbd> keeps what has arrived. The body goes to the disk as it comes, so files can be much
+bigger than the 1 MB TCP buffer (3 MB arrives in about 1.6 s).</p>
+<shot name="os-wget" class="os"><code>wget http://example.com/ -</code>: a real web page, fetched by a TCP stack written in codons.</shot>
+<p>This is the way to move files from your computer into the OS. In VirtualBox's NAT, your computer is <code>10.0.2.2</code>:</p>
+<term lang="sh">
+$ cd folder-with-files &amp;&amp; python3 -m http.server 8000           # on your computer
+</term>
+<term lang="catg">
+catg> net
+catg> wget http://10.0.2.2:8000/ebola.fa
+catg> edit hello.aa
+</term>
+<p>Two VMs on one VirtualBox NAT Network reach each other and the internet. Each needs its own boot image and disk, because VirtualBox locks media a running VM uses.</p>
+
+<h2>When a program crashes</h2>
+<p>A disk program that faults is stopped. The machine keeps running, and the kernel reports the exception, the RIP and the address:</p>
+<shot name="os-fault" class="os small"><code>apps/fault</code> reads unmapped memory at <code>0x123456789000</code>: <i>program stopped by exception 14</i>. Then <code>sector 0</code> dumps the disk's superblock: <code>CATG64FS</code> in ASCII.</shot>
+<p>Everything runs in ring 0, so a program that wrecks its own stack pointer or writes over kernel memory can still take the machine down. <code>reboot</code> is your friend.</p>

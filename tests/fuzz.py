@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential fuzzing: emulator vs real x86-64 code.
+"""Differential fuzzing: emulator vs real x86-64 code (and the playground's x86.js).
 
 Generates random CATG64 programs (stack, arithmetic, compare, memory,
 MOVE/FILL, branches, loops, calls, >R R>, PICK, GETREG 17, CTXSW), runs
@@ -7,13 +7,16 @@ each in the Python emulator and natively through tests/harness, and
 demands identical final data stacks and buffer contents.
 
     python3 tests/fuzz.py [count] [seed]
-Needs gcc + nasm (builds the harness into a temp dir).
+Needs gcc + nasm (builds the harness into a temp dir).  When node is there,
+every program also runs on playground/x86.js (the playground's "real x86"
+interpreter), which must give the same stacks and memory.
 """
 import io, os, random, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import CATG64 as C  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "playground"))
 
 BASE = 0x1000000
 BUFSZ = 256
@@ -179,6 +182,29 @@ def run_emu(items, labels):
     lines.append("MEM " + emu.mem[buf:buf + BUFSZ].hex())
     return "\n".join(lines) + "\n"
 
+def x86_images(progs):
+    """each (items, labels) as an image for x86.js, with its BUF to dump"""
+    import pg
+    out = []
+    for items, labels in progs:
+        img = pg.x86_image_items(items)
+        img["dump"] = [C.codegen(items, BASE)[1][labels["BUF"]], BUFSZ]
+        out.append(img)
+    return out
+
+def run_x86(progs, tmp):
+    """x86.js on a batch of programs -> run_emu's text for each"""
+    import json, shutil
+    if not shutil.which("node"): return None
+    path = os.path.join(tmp, "x86.json"); json.dump(x86_images(progs), open(path, "w"))
+    r = subprocess.run(["node", os.path.join(ROOT, "tests", "x86run.js"), path], capture_output=True, text=True, timeout=1200)
+    if r.returncode: return [f"X86 CRASH {r.stderr[-500:]}"] * len(progs)
+    res = []
+    for x in json.loads(r.stdout):
+        if x["why"] != "program returned": res.append(f"X86 STOP {x['why']}"); continue
+        res.append("\n".join([f"DSP {int(x['regs'][3], 16):016x}"] + x["dstack"] + ["MEM " + x["dump"]]) + "\n")
+    return res
+
 def build_harness(tmp):
     t = os.path.join(ROOT, "tests")
     subprocess.run(["nasm", "-f", "elf64", os.path.join(t, "harness_tramp.asm"), "-o", os.path.join(tmp, "t.o")], check=True)
@@ -197,12 +223,17 @@ def main():
         if a != b:
             print("CTXSW test MISMATCH\nnative:\n" + a + "\nemu:\n" + b); return 1
         print("CTXSW test ok:", " ".join(a.split()[1:4]))
+        x = run_x86([(prog.items, prog.labels)], tmp)
+        if x is not None and x[0] != a:
+            print("CTXSW test MISMATCH on x86.js\nnative:\n" + a + "\nx86.js:\n" + x[0]); return 1
         fails = 0
+        progs, srcs = [], []
         for i in range(count):
             rnd = random.Random(seed * 100003 + i)
             src = Gen(rnd).program(rnd.randrange(10, 120))
             prog = C.assemble(src, f"<fuzz {i}>")
             a, b = run_native(h, prog.items, prog.labels, tmp), run_emu(prog.items, prog.labels)
+            progs.append((prog.items, prog.labels)); srcs.append((src, a))
             if a != b:
                 fails += 1
                 p = os.path.join(ROOT, "tests", f"fuzz_fail_{seed}_{i}.aa"); open(p, "w").write(src)
@@ -212,6 +243,18 @@ def main():
                       f"  native: {al[diff] if diff is not None and diff < len(al) else '-'}\n"
                       f"  emu:    {bl[diff] if diff is not None and diff < len(bl) else '-'}")
                 if fails >= 5: break
+        xs = run_x86(progs, tmp) if not fails else None
+        if xs is not None:
+            xbad = 0
+            for i, ((src, a), x) in enumerate(zip(srcs, xs)):
+                if x != a:
+                    xbad += 1; fails += 1
+                    p = os.path.join(ROOT, "tests", f"fuzz_x86_fail_{seed}_{i}.aa"); open(p, "w").write(src)
+                    al, xl = a.splitlines(), x.splitlines()
+                    diff = next((k for k in range(max(len(al), len(xl))) if al[k:k+1] != xl[k:k+1]), None)
+                    print(f"x86.js MISMATCH program {i} (saved {p}) line {diff}:\n  native: {al[diff] if diff is not None and diff < len(al) else '-'}\n  x86.js: {xl[diff] if diff is not None and diff < len(xl) else '-'}")
+                    if xbad >= 5: break
+            print(f"x86.js: {len(xs) - xbad} of {len(xs)} programs match the real CPU")
         print(f"{count} random programs, {fails} mismatches")
         return 1 if fails else 0
 

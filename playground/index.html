@@ -47,6 +47,12 @@ button:disabled{opacity:.5;cursor:default}
 .raw input{width:18px;height:18px;accent-color:var(--T)}
 .raw:has(input:checked){color:var(--T)}
 .raw[hidden]{display:none}
+.raw.x86c input{accent-color:var(--C)}.raw.x86c:has(input:checked){color:var(--C)}
+.xregs{display:grid;grid-template-columns:repeat(auto-fill,minmax(19ch,1fr));gap:4px;margin:6px 0}
+.xregs span{font:12.5px "JetBrains Mono";padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);display:flex;gap:6px;justify-content:space-between}
+.xregs span i{font-style:normal;color:var(--mute);font-weight:600}
+.xregs span.new{border-color:var(--A);background:color-mix(in srgb,var(--A) 16%,var(--bg))}
+.xins td{font-size:12.5px}
 .badge{font:600 13px Archivo;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .ed{display:grid;grid-template-columns:auto minmax(0,1fr);height:clamp(300px,52vh,560px);background:var(--code)}
 .gut{margin:0;padding:12px 8px 12px 10px;text-align:right;color:var(--mute);font-size:13px;line-height:20px;overflow:hidden;user-select:none;border-right:1px solid var(--line)}
@@ -304,6 +310,7 @@ table.difs td{white-space:normal}
       </select>
       <span class="badge" id="mode">source</span>
       <label class="raw" id="rawWrap" hidden title="Run every codon as its real opcode: jumps, halts, port writes, everything. It still runs in the emulator, so it can only crash the virtual machine."><input type="checkbox" id="raw"> safety off</label>
+      <label class="raw x86c" title="Also run the program's real machine code on an x86-64 interpreter, instruction by instruction: every register (RAX to R15, all the flags), the runtime's own code, real paging and interrupts. Slower: it runs after the emulator, in the background."><input type="checkbox" id="x86"> real x86</label>
       <span class="sp"></span>
       <button id="stop" hidden>Stop</button>
       <button id="share" title="Copy a link that opens the playground just as it is now: the program or gene, any mutations, the tab and what is selected">Share</button>
@@ -651,10 +658,16 @@ async function runIt(keepTab = false) {
   drawReport(); drawMem();
   if (!$("pTrace").hidden) drawTrace();
   if (!$("pMach").hidden) drawMach();
+  if ($("x86").checked) runX86(input);
 }
 
 function stopIt() {
   if (!running) return;
+  if (x86busy) {                            // only the x86 run: the emulator's results stay
+    x86w.terminate(); x86w = null; x86busy = false; running = false; $("run").disabled = false; $("stop").hidden = true;
+    $("status").innerHTML += ` · <span class="err">real x86 run stopped</span>`;
+    return;
+  }
   worker.terminate(); waiting.clear(); running = false;
   $("out").textContent = "Stopped. Restarting Python…"; $("run").disabled = true; $("stop").hidden = true;
   startWorker();
@@ -802,7 +815,7 @@ function drawTrace() {
     <div class="src mono">${s.line ? `line ${s.line}:  ${esc(src.trim())}` : ""}</div>
     ${stackPair(s)}
     <dl class="kv"><dt>registers</dt><dd><div class="stack regchips">${regChip("RIP", "rip", "the opcode this step ran")}${regChip("→", "next", "where RIP went next")}${regChip("RBX", "rbx", "data stack pointer")}${regChip("RSP", "rsp", "return stack pointer")}${regChip("RFLAGS", "rfl", "flags")}<span class="${pr && ((parseInt(pr.rfl, 16) & 0x200) !== 0) !== ifOn ? "new" : ""}">IF ${ifOn ? "on" : "off"}</span>${regChip("CR2", "cr2", "last page-fault address")}${regChip("CR3", "cr3", "page tables")}<button class="ln" data-goto="pMach" data-step="1">all of the machine at this step</button></div></dd>
-      <dt>call stack</dt><dd class="mono">${calls.join(" → ")}</dd>${sysline}
+      <dt>call stack</dt><dd class="mono">${calls.join(" → ")}</dd>${sysline}${x86StepHtml(s)}
       ${mem ? `<dt>memory</dt><dd>${mem}</dd>` : ""}
       <dt>printed so far</dt><dd>${printed ? `<pre class="sofar">${esc(printed.slice(-1200))}</pre>` : `<em>nothing yet</em>`}</dd></dl>
     ${vt}`;
@@ -856,6 +869,7 @@ function drawReport() {
     }
     h += `</tbody></table><p class="note">${fmt(r.writes_total)} writes to them during the run. Step through shows each value at every step; the Memory tab shows the bytes.</p>`;
   }
+  h += x86ReportHtml();
   $("report").innerHTML = h;
 }
 
@@ -933,7 +947,7 @@ function drawMach() {
 function machRegs(M, S) {
   const R = S.regs, F = S.flags, f0 = S.backtrace[0] || {};
   const row = (n, v, what, extra = "") => `<tr><td>${n}</td><td class="v">${esc(v ?? "—")}</td><td class="wh">${what}${extra}</td></tr>`;
-  let h = `<h3>CPU registers</h3><table class="regs"><thead><tr><th>register</th><th>value</th><th>what it holds</th></tr></thead><tbody>`;
+  let h = x86RegsHtml(S) + `<h3>${result.x86 ? "The emulator's registers" : "CPU registers"}</h3><table class="regs"><thead><tr><th>register</th><th>value</th><th>what it holds</th></tr></thead><tbody>`;
   h += row("RIP", R.rip, `the opcode running: <b class="mono">${esc(f0.loc?.op || "?")}</b> in <b class="mono">${esc(f0.fn || "?")}</b> ${srcLoc(f0.loc)}`);
   h += row("RBX", R.rbx, `data stack pointer: ${S.dstack.depth > 0 ? `${fmt(S.dstack.depth)} value${S.dstack.depth === 1 ? "" : "s"}` : S.dstack.depth < 0 ? `<span class="err">${-S.dstack.depth} below the bottom</span>` : "empty"} (grows down from 0x180000)`);
   h += row("RSP", R.rsp, `return stack pointer: ${fmt(S.rdepth)} entr${S.rdepth === 1 ? "y" : "ies"} above the exit address (grows down from 0x200000)`);
@@ -1137,6 +1151,119 @@ $("pMach").addEventListener("click", e => {
     if (!stepToBases(D.edges[k], D.edges[k + 1])) $("status").innerHTML = `Bases ${fmt(D.edges[k])}–${fmt(D.edges[k + 1] - 1)}: no step there among the ${fmt(result.trace.length)} recorded.`;
   }
 });
+
+// ---- real x86: the program's machine code run by playground/x86.js, in its own worker ----
+const X86_WORKER = `
+self.onmessage = (e) => {
+  const q = e.data;
+  if (q.t !== "run") return;
+  try {
+    if (!self.X86) importScripts(q.url);
+    const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    const i32 = s => { const u = b64(s); return new Int32Array(u.buffer); };
+    const g = q.img;
+    const m = new X86.Machine({ low: b64(g.low), code: b64(g.code), base: g.base, entry: g.entry, haltAt: g.haltAt, gdt: g.gdt, gdtLimit: g.gdtLimit,
+      ops: i32(g.ops), user: b64(g.user), kinds: b64(g.kinds), bases: g.bases ? i32(g.bases) : null, input: b64(g.input),
+      timer: g.timer, recover: g.recover, maxOps: g.maxOps, record: q.rec });
+    const t0 = Date.now();
+    const tick = () => {
+      if (m.run(250000)) {
+        const st = m.state(); st.ms = Date.now() - t0; st.stopBases = m.stopBases.length;
+        self.postMessage({ t: "done", state: st, rows: [...m.rows.values()] });
+      } else { self.postMessage({ t: "progress", icount: m.icount, ops: m.opCount, ms: Date.now() - t0 }); setTimeout(tick, 0); }
+    };
+    tick();
+  } catch (err) { self.postMessage({ t: "error", error: String(err && err.stack || err) }); }
+};`;
+let x86w = null, x86busy = false;
+const X86_PER_OP = 400;                   // instructions kept per recorded opcode (the rest are counted)
+async function runX86(input) {
+  const r = await call("x86_image", $("src").value, mode(), input, 3000000);
+  if (!r.ok) { $("status").innerHTML += ` · <span class="err">real x86: ${esc(r.error)}</span>`; return; }
+  const forResult = result;
+  x86busy = true; running = true; $("run").disabled = true; $("stop").hidden = false;
+  const was = $("status").innerHTML;
+  if (!x86w) x86w = new Worker(URL.createObjectURL(new Blob([X86_WORKER], { type: "text/javascript" })));
+  await new Promise(done => {
+    x86w.onmessage = e => {
+      const m = e.data;
+      if (m.t === "progress") { $("status").innerHTML = `Running on real x86: <b>${fmt(m.icount)}</b> instructions, ${fmt(m.ops)} opcodes, ${fmt(Math.round(m.ms / 1000))} s… (Stop ends it)`; return; }
+      if (m.t === "error") { $("status").innerHTML = was + ` · <span class="err">real x86 failed: ${esc(m.error.split("\n")[0])}</span>`; console.error(m.error); done(); return; }
+      if (result !== forResult) { done(); return; }
+      result.report.x86names = r.v.names;
+      result.x86 = m.state; result.x86rows = new Map(m.rows.map(w => [w.g, w]));
+      const x = m.state, same = x.ops === result.steps && x.out.startsWith(result.out || "");
+      result.x86same = same;
+      $("out").textContent = x.out || "(no output)";
+      $("status").innerHTML = was + ` · real x86: <b>${fmt(x.icount)}</b> instructions in ${fmt(Math.round(x.ms / 1000 * 10) / 10)} s, ${same ? "same as the emulator" : `<span class="err">differs from the emulator</span>`}`;
+      done();
+    };
+    x86w.postMessage({ t: "run", url: new URL("x86.js", location.href).href, img: r.v, rec: { rows: 10000, perOp: X86_PER_OP, lib: traceLib } });
+  });
+  x86busy = false; running = false; $("run").disabled = false; $("stop").hidden = true;
+  drawReport();
+  if (!$("pTrace").hidden) drawTrace();
+  if (!$("pMach").hidden) drawMach();
+}
+function x86After(w) {                    // the registers after a recorded opcode: before + what each instruction changed
+  if (!w) return null;
+  const r = w.before.slice();
+  for (const i of w.ins) { for (const [k, v] of i.c || []) r[k] = v; if (i.f) r[16] = i.f; }
+  return r;
+}
+const X86_NAMES = ["RAX", "RCX", "RDX", "RBX", "RSP", "RBP", "RSI", "RDI", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15"];
+function x86RegGrid(regs, prev) {
+  return `<div class="xregs">${X86_NAMES.map((n, i) => `<span class="${prev && prev[i] !== regs[i] ? "new" : ""}"><i>${n}</i>${esc(regs[i])}</span>`).join("")}<span class="${prev && prev[16] !== regs[16] ? "new" : ""}"><i>RFLAGS</i>${esc(regs[16])}</span></div>`;
+}
+const flagNames = v => { const f = parseInt(v, 16); return [["CF", 0], ["PF", 2], ["AF", 4], ["ZF", 6], ["SF", 7], ["TF", 8], ["IF", 9], ["DF", 10], ["OF", 11]].map(([n, b]) => `<span class="${f >> b & 1 ? "on" : ""}" title="bit ${b}">${n}</span>`).join(""); };
+function x86StepHtml(s) {
+  if (!result.x86rows) return "";
+  const w = result.x86rows.get(s.g);
+  if (!w) return `<dt>x86</dt><dd class="note">not recorded on the x86 run${result.x86 && result.report.kind === "raw" ? " (with safety off the real CPU can take another path after a stop)" : ""}</dd>`;
+  const after = x86After(w);
+  let h = `<dt>x86 CPU</dt><dd><b>${fmt(w.ins.length + w.more)}</b> instruction${w.ins.length + w.more === 1 ? "" : "s"}${w.more ? ` (the first ${fmt(w.ins.length)} listed)` : ""}${w.irq ? `, interrupt ${w.irq.vec} taken` : ""}. Registers after them:${x86RegGrid(after, w.before)}<div class="bits">${flagNames(after[16])}</div>
+    <table class="xins"><thead><tr><th>address</th><th>instruction</th><th>what changed</th></tr></thead><tbody>`;
+  for (const i of w.ins) {
+    const ch = (i.c || []).map(([k, v]) => `${X86_NAMES[k].toLowerCase()}=${v}`);
+    if (i.f) ch.push(`rflags=${i.f}`);
+    for (const [rw, a, n, v] of i.m || []) ch.push(v === "rep" ? `${rw === "w" ? "wrote" : "read"} ${fmt(n)} bytes at ${a}` : `${rw === "w" ? "wrote" : "read"} [${a}] ${n}B ${rw === "w" ? "=" : "→"} ${v}`);
+    if (i.j) ch.push(`→ ${i.j}`);
+    h += `<tr><td class="mono">${hex(i.a)}</td><td class="mono"><b>${esc(i.t)}</b></td><td class="mono wh">${esc(ch.join("  "))}</td></tr>`;
+  }
+  return h + `</tbody></table></dd>`;
+}
+function x86RegsHtml(S) {                  // the Machine tab: the real CPU's registers, at the end or at a step
+  const X = result.x86; if (!X) return "";
+  let regs, label;
+  if (S.step) { const w = result.x86rows.get(result.trace[stepIdx].g); regs = x86After(w); label = `after step ${fmt(stepIdx + 1)}`; if (!regs) return `<p class="note">The x86 run has no record of this step.</p>`; }
+  else if (mach.at >= 0) return `<p class="note">The real x86 run's registers are shown at the end of the run and at recorded steps. ${result.report.kind === "raw" ? `It stopped ${fmt(X.stopCount)} times; with safety off the real CPU runs whatever bytes a wild jump lands on, so its stops differ from the emulator's.` : ""}</p>`;
+  else { regs = X.regs; label = `at the end: ${X.why}`; }
+  return `<h3>x86-64 CPU registers (real x86 run, ${esc(label)})</h3>${x86RegGrid(regs)}<div class="bits">${flagNames(regs[16])}</div>
+    ${S.step ? "" : `<table class="regs"><tbody>
+      <tr><td>RIP</td><td class="v">${esc(X.rip)}</td><td class="wh">where the CPU stopped${X.why === "program returned" ? ": the runtime's halt loop, after the program returned to it" : ""}</td></tr>
+      <tr><td>CS SS DS ES</td><td class="v">${[1, 2, 3, 0].map(k => esc(X.seg[k])).join(" ")}</td><td class="wh">segment selectors (as the runtime loaded them)</td></tr>
+      <tr><td>CR0 CR2 CR3 CR4</td><td class="v">${["0", "2", "3", "4"].map(k => esc(X.cr[k])).join(" ")}</td><td class="wh">control registers</td></tr>
+      <tr><td>EFER</td><td class="v">${esc(X.efer)}</td><td class="wh">long mode</td></tr>
+      <tr><td>GDTR</td><td class="v">${esc(X.gdtr.base)} / ${X.gdtr.limit}</td><td class="wh">loaded by the boot code</td></tr>
+      <tr><td>IDTR</td><td class="v">${esc(X.idtr.base)} / ${X.idtr.limit}</td><td class="wh">loaded by the runtime's own <code>lidt</code>, after its code filled in the 256 gates</td></tr>
+      <tr><td>TR</td><td class="v">${esc(X.tr)}</td><td class="wh">task register (0 until a program runs LTR)</td></tr></tbody></table>`}
+    <p class="note">These are the real registers: RAX, RCX and the rest included. The table below is what CATG64's opcode-level emulator keeps.</p>`;
+}
+function x86ReportHtml() {
+  const X = result.x86; if (!X) return "";
+  const names = result.report.x86names || {};
+  const kinds = X.kinds.slice().sort((a, b) => b[1] - a[1]).slice(0, 12);
+  const opn = Object.fromEntries((result.report.ops || []).map(([n, c]) => [n, c]));
+  return `<h3>On the real x86 CPU</h3><dl class="kv">
+    <dt>instructions</dt><dd><b>${fmt(X.icount)}</b>: ${fmt(X.startup)} by the runtime before your program (it fills the handler table and the IDT's 256 gates, sets up the interrupt controllers), ${fmt(X.own)} in your own opcodes, the rest in the library and the runtime's interrupt code · ${fmt(Math.round(X.ms))} ms</dd>
+    <dt>opcodes</dt><dd>${fmt(X.ops)} (${(X.icount / Math.max(1, X.ops)).toFixed(1)} instructions each on average) · ${result.x86same ? "the same opcodes, registers and output as the emulator" : `<span class="err">different from the emulator</span>${result.report.kind === "raw" ? " (with safety off this is expected: after a stop the real CPU runs whatever bytes a wild jump lands on)" : ""}`}</dd>
+    <dt>ended</dt><dd>${esc(X.why)}</dd>
+    ${X.irqCount ? `<dt>interrupts</dt><dd>${fmt(X.irqCount)} taken through the IDT</dd>` : ""}
+    ${X.stopCount ? `<dt>stops</dt><dd>${fmt(X.stopCount)} (safety off: logged, then on with the next codon)</dd>` : ""}
+    <dt>instructions by opcode</dt><dd><div class="chips">${kinds.map(([k, n]) => `<span>${esc(names[k] || k)} ${fmt(n)}${opn[names[k]] ? ` (${(n / opn[names[k]]).toFixed(1)} each)` : ""}</span>`).join("")}</div></dd></dl>`;
+}
+$("x86").addEventListener("change", () => { try { localStorage.setItem("catg64x86", $("x86").checked ? "1" : ""); } catch (e) {} });
+try { $("x86").checked = localStorage.getItem("catg64x86") === "1"; } catch (e) {}
 
 function goStep(i) { const n = result?.trace?.length || 0; if (!n) return; stepIdx = Math.max(0, Math.min(n - 1, i)); drawTrace(); }
 function togglePlay() {
@@ -1996,6 +2123,7 @@ async function shareLink() {
   if ($("stdin").value) p.set("in", $("stdin").value);
   if ($("kind").value !== "auto") p.set("kind", $("kind").value);
   if ($("raw").checked) p.set("raw", "1");
+  if ($("x86").checked) p.set("x86", "1");
   const tab = [...$("tabs").children].find(b => b.getAttribute("aria-selected") === "true")?.dataset.p || "pOut";
   p.set("tab", TAB_KEYS[tab]);
   if (tab === "pBio" && bio.seq) {
@@ -2024,7 +2152,7 @@ function readLink() {
   const orfOf = k => { const m = /^([pm])(\d+)$/.exec(p.get(k) || ""); return m && { strand: m[1] === "p" ? "+" : "-", start: +m[2] }; };
   const edits = (p.get("edits") || "").split(".").map(x => /^(\d+)(?:([ACGT])|(?:-(\d+))?(?:\+([ACGT]+))?)$/.exec(x)).filter(m => m && (m[2] || m[3] || m[4]))
     .map(m => m[2] ? { i: +m[1] - 1, b: m[2] } : { i: +m[1] - 1, del: +(m[3] || 0), ins: m[4] || "" });
-  return { ex: p.get("ex"), src: p.get("src"), input: p.get("in") || "", kind: p.get("kind"), raw: p.get("raw") === "1",
+  return { ex: p.get("ex"), src: p.get("src"), input: p.get("in") || "", kind: p.get("kind"), raw: p.get("raw") === "1", x86: p.get("x86") === "1",
            tab: TAB_IDS[p.get("tab")] || "pOut", min: n("min", undefined), code: n("code", undefined),
            orf: orf && { strand: orf[1] === "p" ? "+" : "-", start: +orf[2] }, aa: n("aa", 0), step: n("step", 0),
            codon: /^[ACGT]{3}$/.test(p.get("codon") || "") ? p.get("codon") : null, edits,
@@ -2043,6 +2171,7 @@ async function startLink(L) {              // before Python is ready: put the pr
   if (L.input) $("stdin").value = L.input;
   if (L.kind) $("kind").value = L.kind;
   $("raw").checked = L.raw; $("rawWrap").hidden = mode() === "aa";
+  if (L.x86) $("x86").checked = true;
   gutter(); pendingLink = L; return true;
 }
 async function finishLink() {              // once Python is ready: run it and show the same view

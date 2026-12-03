@@ -1,0 +1,93 @@
+<!--
+title: Boot sequence
+short: Boot sequence
+kicker: quick start
+lede: Three ways in: the playground in your browser (nothing to install), the emulator on your computer, and a real boot in VirtualBox.
+-->
+<h2>What you need</h2>
+<div class="tbl"><table>
+<thead><tr><th>to…</th><th>you need</th></tr></thead>
+<tbody>
+<tr><td>write, run and debug programs and DNA</td><td>a browser. The <a href="../">playground</a> runs the real compiler and emulator in the page.</td></tr>
+<tr><td>compile, run in the emulator, make images and disks</td><td>Python 3 (the tests run on 3.13). <code>CATG64.py</code> has no other dependencies, and nasm is not needed.</td></tr>
+<tr><td>boot CATG64 OS on a (virtual) PC</td><td><a href="https://www.virtualbox.org/">VirtualBox</a> 7 with <code>VBoxManage</code> on the PATH.</td></tr>
+<tr><td>run the full test suite</td><td>also nasm, gcc and Node.js (see <a href="@internals#tests">Tests</a>).</td></tr>
+</tbody></table></div>
+
+<h2>Path 1: the playground</h2>
+<ol class="steps">
+<li>Open <a href="https://23x41.github.io/CATG64/">23x41.github.io/CATG64</a>. The first visit downloads Python (Pyodide) and the compiler, which takes a few seconds. After that it loads from the cache.</li>
+<li>Pick <b>Hello</b> from the example list and press <b>Run</b> (or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>).</li>
+<li>Read the <b>Output</b> tab: what the program printed, then <i>What happened</i>: how it ended, how many opcodes ran, what was left on the stacks, and which library routines it called.</li>
+<li>Open <b>Steps</b> and press <kbd>▶</kbd> to walk through the run codon by codon, with the data stack after each one.</li>
+<li>Press <b>Take the tour</b> for a 14-step guided tour of the whole page.</li>
+</ol>
+<shot name="pg-hello">First run in the playground. The editor is on the left and the result tabs are on the right. Below them, the 64-codon chart lights up the codons the program uses.</shot>
+<p>Everything about the playground is in <a href="@playground">chapter 6</a>.</p>
+
+<h2>Path 2: on your computer</h2>
+<term lang="sh">
+$ git clone https://github.com/23x41/CATG64.git
+$ cd CATG64
+$ python3 CATG64.py run examples/hello.aa          # run in the built-in x86-64 emulator
+$ python3 CATG64.py selftest                       # optional: check the tables and templates
+</term>
+<term lang="out" lab="output">
+Hello from CATG64!
+6 * 7 = 42
+-100 / 7 = -14  remainder -2
+0xCAFE in hex: 000000000000CAFE
+stack depth now: 0
+</term>
+<p><code>run</code> compiles the program exactly as <code>build</code> would, then runs the machine code in an emulator with COM1 wired to your terminal.
+Add <code>--trace</code> to see every opcode, <code>--screen</code> to see the VGA text screen at the end, and <code>--timer 5000</code> to deliver a timer interrupt every 5,000 steps (the kernel needs one):</p>
+<term lang="sh">
+$ python3 CATG64.py run examples/kernel.aa --timer 5000     # the OS's shell, in your terminal
+</term>
+<div class="call"><p>The emulator has no keyboard interrupt and no network card. Its keyboard is your terminal, over COM1. Use VirtualBox to get the real thing.</p></div>
+
+<h2>Path 3: boot it in VirtualBox</h2>
+<p>Build the OS image and a data disk, then let <code>vbox</code> create the VM and start it:</p>
+<term lang="sh">
+$ python3 CATG64.py build examples/kernel.aa -o os.img
+$ python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/orbit.aa -o apps.img
+$ python3 CATG64.py vbox os.img --disk apps.img
+</term>
+<p><code>build</code> prints the size: about 1.35 MB of the 16 MB the loader allows (a 617 KB kernel plus 728 KB of built-in programs). <code>vbox</code> makes a VM
+called <code>CATG64</code>: Other/Unknown 64-bit, 256 MB of RAM, an Intel E1000 network card on NAT and a PS/2 mouse. It attaches
+the image as the boot disk and the data disk as the second IDE drive, then starts it. A second later:</p>
+<shot name="os-boot" class="os small">CATG64 OS after boot. The kernel found the data disk (CATG64FS, 254 MB free) and is waiting at the <code>catg&gt;</code> prompt.</shot>
+<p>Try a few commands:</p>
+<term lang="catg">
+catg> help
+catg> ls
+catg> cd apps
+catg> hello a b c
+catg> primes 100
+catg> cd /dna/small
+catg> human-insulin.fa
+</term>
+<shot name="os-help" class="os small"><code>help</code> lists the kernel's commands. Anything else you type is looked up as a program: a built-in, a file on the disk, a source file or DNA.</shot>
+<div class="call tip"><p>Use <code>--name</code> to keep several VMs side by side (<code>--name CATG64-test</code>), and <code>--headless --serial out.log</code> to run one with no window, logging COM1 to a file.</p></div>
+<div class="call warn"><p><code>vbox</code> reuses the VM's disk (<code>apps.img.vdi</code>) on later runs, so anything the OS saved is kept. If you rebuilt <code>apps.img</code> and want the new files, add <code>--fresh</code>. That throws away what the OS saved, so <a href="@disks#getting-files-out-pull">pull</a> it first.</p></div>
+
+<h2>The files you just touched</h2>
+<div class="tbl"><table>
+<thead><tr><th>path</th><th>what it is</th></tr></thead>
+<tbody>
+<tr><td class="m">CATG64.py</td><td>The whole toolchain in one file: assembler, codon tables, x86-64 templates, genome codec, emulator, image and disk writers, VirtualBox driver.</td></tr>
+<tr><td class="m">runtime.asm</td><td>The boot sector and runtime: real mode → long mode, IDT, interrupt stubs, the loader. Its bytes are embedded in CATG64.py.</td></tr>
+<tr><td class="m">lib/*.aa</td><td>The library, written in CATG64: console, keyboard, disk, file system, network, editor, assembler, monitor…</td></tr>
+<tr><td class="m">examples/</td><td><code>hello.aa</code>, <code>kernel.aa</code> (the OS), <code>orbit.aa</code>, <code>apps/</code> (disk programs), <code>dna/</code> (96 real genes).</td></tr>
+<tr><td class="m">gatc/</td><td>The built-in programs (shell, dnakit, life, paint, hexeditor, netkit), ported from GATC.</td></tr>
+<tr><td class="m">playground/</td><td>The browser playground; <code>tools/mkplayground.py</code> builds it.</td></tr>
+<tr><td class="m">manual/</td><td>This manual; <code>tools/mkmanual.py</code> builds it.</td></tr>
+<tr><td class="m">tests/</td><td>The test suite.</td></tr>
+</tbody></table></div>
+
+<h2>Where next</h2>
+<ul>
+<li><a href="@walkthroughs#1-your-first-program">Walkthrough 1</a>: write, run, compile to DNA and boot your own program.</li>
+<li><a href="@language">The language</a>: everything you can write.</li>
+<li><a href="@os">CATG64 OS</a>: everything the <code>catg&gt;</code> prompt can do.</li>
+</ul>

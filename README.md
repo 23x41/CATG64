@@ -4,6 +4,8 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs. Its source is in `manual/`, and `python3 tools/mkmanual.py` builds it.
+
 CATG64 is the successor of HolyGATC/GATC64. The language keeps the same feel:
 a stack machine with one-letter opcodes, `:LABELS`, `K` literals and `"strings"`.
 Programs no longer run inside a Python VM. `CATG64.py` translates every opcode

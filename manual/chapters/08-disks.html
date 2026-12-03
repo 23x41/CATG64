@@ -1,0 +1,129 @@
+<!--
+title: Disks and programs
+short: Disks and programs
+kicker: CATG64FS, loading, the kernel API
+lede: How programs get onto a disk, how the kernel finds, loads and runs them, what they can call, and how files come back out to your computer.
+-->
+<h2>Making a disk</h2>
+<term lang="sh">
+$ python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/orbit.aa -o apps.img
+$ python3 CATG64.py disk --src examples/apps examples/src -o disk.img       # folders, with their sources
+$ python3 CATG64.py disk -o genes.img                                       # just /dna
+</term>
+<ul>
+<li><code>.aa</code> files are built as <b>disk programs</b> and stored as program files named without the <code>.aa</code>. With <code>--src</code>, the source goes on too, next to the program.</li>
+<li>Folders are copied with everything in them. Other files (text, FASTA, anything) go on as they are.</li>
+<li>Every disk gets <code>/dna</code>, the 96 real genes, unless you add <code>--no-dna</code>.</li>
+<li>The size is <b>256 MB</b> unless <code>--disk-size N</code> says otherwise, and 4,096 MB at most (the kernel keeps the whole FAT in 4 MB of memory). The image is a sparse file and the VM's
+<code>.vdi</code> grows as it fills, so a big, mostly empty disk takes only the room its files use.</li>
+</ul>
+
+<h2>CATG64FS</h2>
+<p>CATG64FS version 2 is a writable FAT-style file system with folders (<code>lib/fs.aa</code> in the OS, <code>make_disk</code> in <code>CATG64.py</code>):</p>
+<div class="tbl"><table>
+<thead><tr><th>where</th><th>what</th></tr></thead>
+<tbody>
+<tr><td>sector 0</td><td>superblock: <code>"CATG64FS"</code>, version 2, sizes, the root folder's cluster</td></tr>
+<tr><td>then</td><td>the FAT: one 32-bit entry per 4 KB cluster (0 free, 1 end of chain, else the next cluster)</td></tr>
+<tr><td>then</td><td>the clusters</td></tr>
+</tbody></table></div>
+<p>A folder is a chain of 64-byte entries:</p>
+<div class="tbl"><table>
+<thead><tr><th>offset</th><th>field</th></tr></thead>
+<tbody>
+<tr><td class="n">0</td><td>name: 39 characters + 0 (first byte 0 = a free slot)</td></tr>
+<tr><td class="n">40</td><td>type: 1 file, 2 folder, 3 symlink</td></tr>
+<tr><td class="n">41</td><td>kind: 1 = program</td></tr>
+<tr><td class="n">42</td><td>mode</td></tr>
+<tr><td class="n">44</td><td>first cluster (0 = empty)</td></tr>
+<tr><td class="n">48</td><td>size in bytes</td></tr>
+<tr><td class="n">56</td><td>modification time</td></tr>
+</tbody></table></div>
+<p>An entry is known by its byte position on the disk; the root folder has no entry and its id is 1. Errors are Linux errno numbers.</p>
+<shot name="os-fault" class="os small"><code>sector 0</code>: the superblock. <code>43415447 36344653</code> is "CATG64FS" read as little-endian dwords.</shot>
+
+<h2>The disk driver</h2>
+<p><code>lib/disk.aa</code> is a polled ATA (IDE) PIO driver, LBA28, written in CATG64. It needs no BIOS and no IRQ: it turns the drive's interrupt off and waits on the status
+register, with timeouts. On first use it probes all four legacy positions (primary and secondary channel, master and slave) with IDENTIFY and uses the
+first disk that has a file system, or else the first disk it found, so raw sector access still works.</p>
+<div class="tbl"><table>
+<thead><tr><th>routine</th><th>stack</th><th>does</th></tr></thead>
+<tbody>
+<tr><td class="m">DISKINIT</td><td class="m">( -- ok )</td><td>probe; happens by itself on first use</td></tr>
+<tr><td class="m">ATAREAD</td><td class="m">( lba n buf -- ok )</td><td>read n 512-byte sectors</td></tr>
+<tr><td class="m">ATAWRITE</td><td class="m">( lba n buf -- ok )</td><td>write n sectors, then flush the drive's cache</td></tr>
+<tr><td class="m">FSFIND</td><td class="m">( name -- entry | 0 )</td><td>look a file up</td></tr>
+<tr><td class="m">FSLOAD</td><td class="m">( entry buf -- ok )</td><td>read a whole file (in whole sectors, so up to 511 bytes past its end)</td></tr>
+<tr><td class="m">FSSIZE</td><td class="m">( entry -- bytes | -1 )</td><td>a file's size, before you load it; -1 for a folder</td></tr>
+<tr><td class="m">EXEC</td><td class="m">( name -- status )</td><td>load a program and run it</td></tr>
+</tbody></table></div>
+
+<h2>Disk programs</h2>
+<p>A disk program is an ordinary <code>.aa</code> file. <code>disk</code> builds it in <b>program mode</b>:</p>
+<ul>
+<li>it is linked at <code>APP_BASE</code> (<code>0x400000</code>) and can be up to about 12 MB;</li>
+<li>it carries no copy of the library: each kernel routine it uses (<code>PUTS</code>, <code>GETC</code>, <code>"text"</code>, <code>DEPTH</code>, <code>SETVEC</code>, <code>ATAREAD</code>, …) is called through
+the kernel's <a href="#the-kernel-api">API table</a>, so the keyboard, screen and cursor are shared with the kernel;</li>
+<li><code>ARGV</code> is the rest of the command line (<code>primes 100</code> gives <code>"100"</code>);</li>
+<li><code>R</code> at the top level, <code>H</code>, or running off the end returns to the shell.</li>
+</ul>
+<term lang="aa" lab="examples/apps/hello.aa">
+# hello.aa -- the smallest disk program
+"Hello from a program loaded off the disk!\n"
+"I was linked at " APP_BASE PUTHEX " and I am running at " HERE PUTHEX CR
+"arguments: [" ARGV PUTS "]\n"
+"my stack depth: " DEPTH PUTN CR
+R
+:HERE
+</term>
+<p>Ordinary programs such as <code>examples/orbit.aa</code> also work as disk programs. <code>python3 CATG64.py compile --app</code> writes one as a genome, and
+<code>disasm --app</code> lists it at its real addresses.</p>
+
+<h2>How a program runs</h2>
+<p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,
+exceptions 0–31 end <i>the program</i> instead of the machine. The kernel reports <code>program stopped by exception 14 at … address …</code> and keeps the vector, RIP and CR2
+in <code>__APP_VEC</code>, <code>__APP_RIP</code> and <code>__APP_CR2</code>. Afterwards it restores its interrupt handlers, the PIC masks, <code>__KBHOOK</code>, <code>__IDLE</code>, the text colour
+and the interrupt flag, and the shell reprograms the timer.</p>
+<div class="tbl"><table>
+<thead><tr><th>EXEC returns</th><th>meaning</th></tr></thead>
+<tbody>
+<tr><td class="n">0</td><td>ran and returned</td></tr>
+<tr><td class="n">-1</td><td>no such file</td></tr>
+<tr><td class="n">-2</td><td>not a program</td></tr>
+<tr><td class="n">-3</td><td>disk error</td></tr>
+<tr><td class="n">-4</td><td>too big</td></tr>
+<tr><td class="n">-5</td><td>crashed (an exception)</td></tr>
+</tbody></table></div>
+<p>A program can't EXEC another one; there is one program at a time.</p>
+
+<h2>The kernel API</h2>
+<p>The kernel writes the address of each routine a disk program may call into <code>API_TABLE</code> (<code>0xC00</code>), 8 bytes a slot. A disk program calls slot <i>i</i> with
+<code>K API_TABLE+8i F C</code>. The compiler does this for you whenever a program uses a library word. The order is <code>API_NAMES</code> in <code>CATG64.py</code>, and it is
+<b>append-only</b>, so old program files keep working with newer kernels.</p>
+<gen name="api"/>
+
+<h2>The VM's disk</h2>
+<p><code>vbox --disk apps.img</code> converts the raw image to <code>apps.img.vdi</code> the first time and attaches it as the second IDE drive.</p>
+<ul>
+<li><b>Later runs keep using that <code>.vdi</code>.</b> What the OS saved on it (files from <code>edit</code>, downloads from <code>wget</code>) is still there after a restart.</li>
+<li><b><code>--fresh</code> starts over</b> from the current <code>apps.img</code> and drops what the OS saved. If <code>apps.img</code> is newer than the VM's disk, <code>vbox</code> says so and keeps the disk.</li>
+<li><b><code>--disk-size N</code> grows it</b>: every file, folder and link is copied onto a new N MB disk and checked, and the old one is kept as <code>apps.img.vdi.bak</code>. Disks only grow.</li>
+<li>A <code>.vdi</code>, <code>.vmdk</code> or <code>.vhd</code> given to <code>--disk</code> is attached as it is.</li>
+</ul>
+<term lang="sh">
+$ python3 CATG64.py vbox os.img --disk apps.img --disk-size 1024
+</term>
+
+<h2>Getting files out: pull</h2>
+<term lang="sh">
+$ python3 CATG64.py pull apps.img -o saved                 # everything
+$ python3 CATG64.py pull apps.img notes.txt work -o saved   # some paths
+</term>
+<p><code>pull</code> reads the VM's <code>apps.img.vdi</code> directly, so it needs no VirtualBox, but shut the VM down first so its writes are on the disk. The genes in
+<code>/dna</code> are left out unless you changed or added one. <code>pull</code> also reads raw images.</p>
+
+<h2>Disks in the emulator</h2>
+<p><code>run --disk</code> gives the host emulator the same disk, as a raw image or a <code>.vdi</code>. Writes stay in memory, and the file isn't changed:</p>
+<term lang="sh">
+$ python3 CATG64.py run tests/disktest.aa --disk apps.img
+</term>

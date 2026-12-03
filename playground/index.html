@@ -301,6 +301,9 @@ footer{padding:0 max(4vw,16px) 24px;color:var(--mute);font-size:14px}
 table.difs td{white-space:normal}
 /* the guided tour */
 #tourBtn{margin-left:auto}
+.manlink{display:inline-flex;align-items:center;font:600 15px Archivo;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);color:var(--ink);text-decoration:none;margin-left:-14px}
+.manlink:hover{border-color:var(--C)}
+.manlink:focus-visible{outline:3px solid var(--C);outline-offset:1px}
 #tourRing{position:fixed;z-index:50;border-radius:10px;pointer-events:none;box-shadow:0 0 0 3px var(--C),0 0 0 9999px rgba(0,0,0,.38)}
 #tourRing[hidden],#tourCard[hidden]{display:none}
 #tourCard{position:fixed;z-index:51;width:min(400px,calc(100vw - 24px));background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:14px 16px 12px;box-shadow:0 10px 40px rgba(0,0,0,.3);font-size:15px}
@@ -319,6 +322,7 @@ table.difs td{white-space:normal}
   <h1><b class="c">C</b><b class="a">A</b><b class="t">T</b><b class="g">G</b>64 playground</h1>
   <p>Stack code in, DNA and real x86-64 machine code out. This page runs the actual <code>CATG64.py</code> compiler and emulator in your browser: write a program, run it, then step through it codon by codon.</p>
   <button id="tourBtn" title="A two-minute guided tour: a program, its DNA, a real gene, a mutation and a comparison">Take the tour</button>
+  <a class="manlink" href="manual/" title="The full manual: the language, all 64 opcodes, the machine, DNA, the playground and CATG64 OS">Manual</a>
 </header>
 
 <div class="main">

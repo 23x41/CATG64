@@ -1,0 +1,164 @@
+<!--
+title: The machine
+short: The machine
+kicker: bare metal, long mode
+lede: What is underneath a CATG64 program: how the PC boots into 64-bit mode, where everything lives in memory, the two stacks, paging, interrupts, the timer and tasks.
+-->
+<h2>From power-on to your program</h2>
+<p>A CATG64 image is self-contained: a boot sector, a runtime, then your program. No BIOS calls are made after boot, and there is no other operating system underneath.</p>
+<ol class="steps">
+<li><b>Boot sector</b> (sector 0, loaded by the BIOS at <code>0x7C00</code>). It loads the runtime (sectors 1–17) to <code>0x7E00</code>, using INT 13h LBA extensions when the BIOS has them and CHS otherwise. The same image boots from a hard disk or a floppy.</li>
+<li><b>Stage 2</b>, still in real mode, gets the BIOS (E820) memory map, enables A20, and builds page tables that identity-map the first 4 GB with 2 MB pages. If the program asked for graphics, it picks a 32-bpp VBE mode with a linear framebuffer.</li>
+<li>Stage 2 reads your program and the built-in program bundle into a 24 KB bounce buffer, a piece at a time, and copies each piece to <code>PROGRAM_BASE</code> (<code>0x1000000</code>) using unreal mode. So a program is limited by the 16 MB up to <code>KERNEL_LIMIT</code>, not by the 640 KB below the VGA memory.</li>
+<li>It loads a GDT, enables PAE and long mode (EFER.LME) and paging, and jumps straight into <b>64-bit long mode</b> at <code>long_entry</code>.</li>
+<li><code>long_entry</code> sets the segments, points <b>RSP</b> at <code>RSTACK_TOP</code> and <b>RBX</b> at <code>DSTACK_TOP</code>, clears the 256 handler slots, fills the <b>IDT</b> with 256 interrupt gates, remaps the PICs to vectors 32–47 with every IRQ masked, and <b>calls</b> your program. Interrupts start disabled.</li>
+<li>If your program returns, or runs <code>H</code> (HALT: <code>cli; hlt</code> forever), the machine stops.</li>
+</ol>
+<p>GDT selectors: <code>0x08</code> kernel code (64-bit), <code>0x10</code> kernel data, <code>0x18</code> user data, <code>0x20</code> user code.</p>
+
+<h2>Memory map</h2>
+<p>All addresses are physical, and with the identity map, virtual equals physical.</p>
+<div class="tbl"><table>
+<thead><tr><th>address</th><th>what lives there</th></tr></thead>
+<tbody>
+<tr><td class="m">0x000500</td><td><code>BOOT_DRIVE</code> (byte), then <code>E820_COUNT</code> at 0x504</td></tr>
+<tr><td class="m">0x000508</td><td><code>BUNDLE_PTR</code>: where the built-in programs landed (0 = none)</td></tr>
+<tr><td class="m">0x000510</td><td><code>VIDEO_INFO</code>: width, height, pitch, bpp, framebuffer (0 = text mode)</td></tr>
+<tr><td class="m">0x000600</td><td><code>E820_MAP</code>: the BIOS memory map, 24 bytes per entry</td></tr>
+<tr><td class="m">0x000C00</td><td><code>API_TABLE</code>: the kernel's routine table for disk programs</td></tr>
+<tr><td class="m">0x001000</td><td>PML4; PDPT at 0x2000; four page directories at 0x3000–0x6FFF</td></tr>
+<tr><td class="m">0x007C00</td><td>boot sector, then the runtime at 0x7E00</td></tr>
+<tr><td class="m">0x0B8000</td><td><code>VGA_TEXT</code>: the 80×25 text screen</td></tr>
+<tr><td class="m">0x100000</td><td><code>IDT_BASE</code>: 256 × 16-byte gates</td></tr>
+<tr><td class="m">0x101000</td><td><code>HANDLERS</code>: 256 handler addresses, 0 = default</td></tr>
+<tr><td class="m">0x110000–0x180000</td><td>data stack (RBX), grows down from <code>DSTACK_TOP</code></td></tr>
+<tr><td class="m">0x180000–0x200000</td><td>return stack (RSP), grows down from <code>RSTACK_TOP</code></td></tr>
+<tr><td class="m">0x200000+</td><td><code>FREE_MEM</code>: yours (the kernel's <code>cat</code> borrows 0x200000–0x300000)</td></tr>
+<tr><td class="m">0x300000–0x380000</td><td>data stack of a disk program</td></tr>
+<tr><td class="m">0x380000–0x400000</td><td>return stack of a disk program</td></tr>
+<tr><td class="m">0x400000–0xE00000</td><td><code>APP_BASE</code>: a disk program and its data, up to <code>APP_LIMIT</code></td></tr>
+<tr><td class="m">0xDFF000</td><td>the 4 KB gene sandbox (gene mode's FETCH and STORE)</td></tr>
+<tr><td class="m">0x1000000–0x2000000</td><td><code>PROGRAM_BASE</code>: <b>your program</b> (code + data), then the built-in programs, up to <code>KERNEL_LIMIT</code></td></tr>
+<tr><td class="m">0x2000000–0x2900000</td><td>the kernel's file system and network buffers</td></tr>
+<tr><td class="m">0x2C00000–0x3C80000</td><td>the OS assembler's tables while it builds</td></tr>
+</tbody></table></div>
+<shot name="pg-mach-map">The playground's <b>Machine → Memory map</b> draws this map for the program you ran, with your program's own labels in it.</shot>
+
+<h2>The two stacks</h2>
+<p>Compiled code keeps the <b>data stack</b> in <b>RBX</b>: the top item is <code>[rbx]</code>, and a push is <code>sub rbx,8</code> then a store. The <b>return stack</b> is the
+CPU's own stack, <b>RSP</b>, so <code>C</code> is a real <code>call</code> and <code>R</code> a real <code>ret</code>. <code>{</code> (TOR) and <code>}</code> (RFROM) move
+values between the two. RAX, RCX, RDX, RSI and RDI are scratch registers inside an opcode and never hold anything between opcodes.</p>
+<div class="tbl"><table>
+<thead><tr><th>stack</th><th>register</th><th>bottom</th><th>top (start)</th><th>cells</th></tr></thead>
+<tbody>
+<tr><td>data</td><td class="m">RBX</td><td class="m">0x110000</td><td class="m">0x180000</td><td class="n">57,344</td></tr>
+<tr><td>return</td><td class="m">RSP</td><td class="m">0x180000</td><td class="m">0x200000</td><td class="n">65,536</td></tr>
+</tbody></table></div>
+<p><code>DEPTH</code> (<code>,</code>) gives the number of items on the data stack. Nothing checks for underflow. A program that pops more than it pushed reads below the
+stack, and in the OS that is the return stack's memory, so keep your stack effects honest.</p>
+
+<h2>Registers you can reach</h2>
+<p><code>GETREG</code> <code>(sel -- val)</code> and <code>SETREG</code> <code>(val sel --)</code> read and write control registers and the stack pointers:</p>
+<div class="tbl"><table>
+<thead><tr><th>selector</th><th>constant</th><th>register</th></tr></thead>
+<tbody>
+<tr><td class="n">0 2 3 4 8</td><td class="m">REG_CR0 REG_CR2 REG_CR3 REG_CR4 REG_CR8</td><td>control registers (CR2 = the last page-fault address, CR3 = the page tables)</td></tr>
+<tr><td class="n">16</td><td class="m">REG_RSP</td><td>the return stack pointer</td></tr>
+<tr><td class="n">17</td><td class="m">REG_DSP</td><td>the data stack pointer (RBX)</td></tr>
+<tr><td class="n">18</td><td class="m">REG_RFLAGS</td><td>the flags</td></tr>
+</tbody></table></div>
+<p>Also <code>RDMSR</code>/<code>WRMSR</code> for model-specific registers (EFER is <code>0xC0000080</code>), <code>CPUID</code>, <code>LIDT</code>, <code>LGDT</code> and <code>LTR</code>,
+and port I/O with <code>INB</code>/<code>OUTB</code>, <code>INW</code>/<code>OUTW</code> and <code>INL</code>/<code>OUTL</code>. The kernel's <code>regs</code> and <code>cpu</code> commands show some of these:</p>
+<shot name="os-sys" class="os small"><code>programs</code>, <code>codon</code>, <code>cpu</code> and <code>regs</code> in CATG64 OS. CR0 has PG and PE set, CR3 = 0x1000 (the PML4), and EFER = 0x500 (LME and LMA: long mode is active).</shot>
+<shot name="pg-mach-regs">The playground's <b>Machine → Registers</b> shows all of them for the program you ran, at the end or at any step.</shot>
+
+<h2>Paging</h2>
+<p>The runtime identity-maps the first 4 GB with 2 MB pages: one PML4 entry, one PDPT with four entries, and four page directories of 512 entries.
+Everything is present, writable and supervisor-only. Touching memory above 4 GB raises a <b>page fault</b> (vector 14), with the address in CR2.
+You can build your own page tables and load them with <code>K 3 SETREG</code>.</p>
+<shot name="pg-mach-paging"><b>Machine → Paging</b> walks any address through the four levels, here a label of the program. It shows each table entry, its flags and the physical address it ends at.</shot>
+
+<h2>Interrupts</h2>
+<p>All 256 IDT gates point at small stubs in the runtime. A stub saves every register in a <b>frame</b> on the return stack, then looks the vector up
+in <code>HANDLERS</code>. With no handler set, the default runs. With one, it calls your handler as an ordinary CATG64 function with the stack effect
+<code>( frame vector -- )</code> that ends with <code>R</code>. Afterwards the stub restores <i>every</i> register from the frame, RBX included, and <code>iretq</code>s.</p>
+<term lang="aa" lab="irq.aa">
+# irq.aa: install a handler for INT 0x80 and raise it
+  HANDLER K 0x80 SETVEC       # HANDLERS[0x80] = HANDLER
+  "before" CR
+  INT 0x80
+  "after" CR
+  H
+:HANDLER                      # ( frame vector -- )
+  "  in the handler, vector " PUTN
+  "  saved RIP " FRAME_RIP A F PUTHEX CR
+  R
+</term>
+<term lang="out">
+before
+  in the handler, vector 128  saved RIP 0000000001000094
+after
+</term>
+<h3>The frame</h3>
+<div class="tbl"><table>
+<thead><tr><th>offset</th><th>constant</th><th>holds</th></tr></thead>
+<tbody>
+<tr><td class="n">0 … 48</td><td class="m">FRAME_RAX FRAME_RBX FRAME_RCX FRAME_RDX FRAME_RSI FRAME_RDI FRAME_RBP</td><td>the general registers (R8–R15 follow at 56–112)</td></tr>
+<tr><td class="n">120</td><td class="m">FRAME_VEC</td><td>the vector</td></tr>
+<tr><td class="n">128</td><td class="m">FRAME_ERR</td><td>the CPU's error code (0 if it pushes none)</td></tr>
+<tr><td class="n">136</td><td class="m">FRAME_RIP</td><td>where execution resumes</td></tr>
+<tr><td class="n">144 152 160 168</td><td class="m">FRAME_CS FRAME_RFLAGS FRAME_RSP FRAME_SS</td><td>the rest of the CPU's interrupt frame</td></tr>
+</tbody></table></div>
+<p>Because everything is restored from the frame, a handler can:</p>
+<ul>
+<li><b>read</b> it: <code>D FRAME_RIP A F</code> is where the interrupt happened;</li>
+<li><b>edit</b> it: change <code>FRAME_RIP</code> to resume somewhere else (<code>tests/hwtest.aa</code> recovers from a page fault this way);</li>
+<li><b>switch tasks</b> with <code>CTXSW</code>: the return then lands in the <i>other</i> task's interrupt frame.</li>
+</ul>
+<h3>Exceptions, IRQs and the default handler</h3>
+<ul>
+<li>Vectors 0–31 are CPU exceptions. Unhandled, they print <code>CATG64 EXCEPTION vv ERR … RIP … CR2 … DSP …</code> on the screen and COM1, then halt.
+Inside a disk program, the kernel catches them and ends the program instead (see <a href="@disks#how-a-program-runs">How a program runs</a>).</li>
+<li>Vectors 32–47 are the 16 IRQs. IRQ <i>n</i> arrives on vector 32+<i>n</i>, and its handler must send <code>K n EOI</code>. Turn one on with <code>K n IRQON</code>;
+unhandled IRQs are acknowledged and ignored.</li>
+<li>Don't use <code>INT n</code> on vectors where the CPU pushes an error code (8, 10–14, 17, 21, 29, 30). The frame would be one slot off.</li>
+</ul>
+<shot name="pg-mach-irq"><b>Machine → Interrupts</b>: the IDT gates, which vectors have handlers, the PIC masks, and every interrupt the run took. Here the program ended on <code>INT 6</code>, which has no handler.</shot>
+
+<h2>The timer</h2>
+<p>IRQ 0 is the PIT. <code>K 100 PITHZ</code> sets it to 100 Hz. Install a handler on vector 32, unmask it with <code>K 0 IRQON</code>, and <code>STI</code>:</p>
+<term lang="aa" lab="timer">
+  TICK K 32 SETVEC  K 100 PITHZ  K 0 IRQON  STI
+:IDLE WAIT IDLE B                  # hlt until the next interrupt, forever
+:TICK                              # ( frame vector -- )
+  ! ! TICKS F K 1 A TICKS T        # count
+  K 0 EOI R
+:TICKS .quad 0
+</term>
+<p><code>WAIT</code> (codon <span class="codon b-T">TGA</span>, x86 <code>hlt</code>) sleeps until an interrupt. The kernel runs its shell this way at 100 Hz, and its
+<code>uptime</code> command reads the tick count. In the host emulator, <code>run --timer N</code> delivers IRQ 0 every N opcodes.</p>
+
+<h2>Tasks</h2>
+<p><code>CTXSW ( save load -- )</code> stores RSP and RBX into the 16 bytes at <code>save</code>, and loads them from <code>load</code>. Always use it in a
+function whose next opcode is <code>R</code>:</p>
+<term lang="aa">
+:TO_TASK  CTX_K CTX_T CTXSW R      # save the kernel's context, load the task's
+</term>
+<p>To create a task, give it a fresh return stack whose top cell holds its entry address, and a fresh data stack. The first switch "returns" into the
+entry. A task first reached from inside an interrupt handler starts with interrupts off, so its first opcode should be <code>STI</code>.
+The kernel's <code>tasks</code> command shows cooperative switching, and <code>tests/hwtest.aa</code> shows preemptive switching from the timer interrupt.</p>
+
+<h2>Devices</h2>
+<div class="tbl"><table>
+<thead><tr><th>device</th><th>how CATG64 talks to it</th><th>code</th></tr></thead>
+<tbody>
+<tr><td>VGA text / VBE framebuffer</td><td>memory at <code>0xB8000</code> or the framebuffer; CRTC ports for the cursor</td><td class="m">lib/std.aa, lib/term.aa</td></tr>
+<tr><td>COM1 (16550 UART)</td><td>ports <code>0x3F8</code>–<code>0x3FF</code>; output is mirrored there</td><td class="m">lib/std.aa</td></tr>
+<tr><td>PS/2 keyboard and mouse</td><td>ports <code>0x60</code>/<code>0x64</code>; polled, or IRQ 1 in the kernel</td><td class="m">lib/std.aa, examples/kernel.aa</td></tr>
+<tr><td>PIT timer</td><td>ports <code>0x40</code>–<code>0x43</code>, IRQ 0</td><td class="m">PITHZ</td></tr>
+<tr><td>PIC</td><td>ports <code>0x20</code>/<code>0x21</code>, <code>0xA0</code>/<code>0xA1</code></td><td class="m">IRQON IRQOFF EOI</td></tr>
+<tr><td>ATA/IDE disks</td><td>polled PIO, LBA28, both channels</td><td class="m">lib/disk.aa</td></tr>
+<tr><td>Intel e1000 NIC</td><td>PCI, MMIO, polled rings</td><td class="m">lib/net.aa</td></tr>
+<tr><td>CMOS clock</td><td>ports <code>0x70</code>/<code>0x71</code></td><td class="m">lib/std.aa (__EPOCH)</td></tr>
+</tbody></table></div>
+<shot name="pg-mach-calls"><b>Machine → Call stack</b>: the return stack decoded into a backtrace, with the caller's line for each frame, plus the raw stacks.</shot>

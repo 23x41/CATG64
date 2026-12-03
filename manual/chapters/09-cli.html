@@ -1,0 +1,48 @@
+<!--
+title: Command line
+short: Command line
+kicker: CATG64.py reference
+lede: Every command of CATG64.py, with what it does and an example. The options table is read from CATG64.py --help when the manual is built.
+-->
+<h2>Usage</h2>
+<term lang="sh">
+$ python3 CATG64.py COMMAND [SOURCE] [OPTIONS]
+</term>
+<p><code>CATG64.py</code> is one file with no dependencies beyond Python 3. It prints a banner first; <code>--no-banner</code> leaves it out. Errors name the file and line:
+<code>error: hello.aa:3:3: unknown name FOO</code> (file, line, column), and the exit status is 1.</p>
+<div class="tbl"><table>
+<thead><tr><th>command</th><th>in short</th></tr></thead>
+<tbody>
+<tr><td class="m"><a href="#cmd-build">build</a></td><td>source or genome → bootable image</td></tr>
+<tr><td class="m"><a href="#cmd-vbox">vbox</a></td><td>create and start a VirtualBox VM</td></tr>
+<tr><td class="m"><a href="#cmd-run">run</a></td><td>run in the built-in emulator</td></tr>
+<tr><td class="m"><a href="#cmd-disk">disk</a></td><td>make a CATG64FS data disk</td></tr>
+<tr><td class="m"><a href="#cmd-pull">pull</a></td><td>copy files out of a disk</td></tr>
+<tr><td class="m"><a href="#cmd-port">port</a></td><td>GATC → CATG64 source</td></tr>
+<tr><td class="m"><a href="#cmd-compile">compile</a></td><td>source → DNA genome (or flat binary)</td></tr>
+<tr><td class="m"><a href="#cmd-disasm">disasm</a></td><td>list a program by opcode</td></tr>
+<tr><td class="m"><a href="#cmd-translate">translate</a></td><td>read DNA as opcodes</td></tr>
+<tr><td class="m"><a href="#cmd-opcodes">opcodes</a></td><td>the opcode table</td></tr>
+<tr><td class="m"><a href="#cmd-selftest">selftest</a></td><td>check the tables and templates</td></tr>
+<tr><td class="m"><a href="#cmd-help">help</a>, <a href="#cmd-version">version</a></td><td></td></tr>
+</tbody></table></div>
+
+<h2>Commands</h2>
+<gen name="cli"/>
+
+<h2>Options</h2>
+<gen name="options"/>
+
+<h2>Other tools</h2>
+<div class="tbl"><table>
+<thead><tr><th>tool</th><th>does</th></tr></thead>
+<tbody>
+<tr><td class="m">tools/mkplayground.py</td><td>build the playground (and this manual) into <code>playground/site/</code></td></tr>
+<tr><td class="m">tools/mkmanual.py [-o DIR] [--check]</td><td>build this manual; <code>--check</code> builds it into a temporary folder and checks every link, anchor and image</td></tr>
+<tr><td class="m">tools/regen.py</td><td>re-assemble the templates and <code>runtime.asm</code> with nasm and embed the bytes</td></tr>
+<tr><td class="m">tools/mkasmtab.py</td><td>rewrite <code>lib/asmtab.aa</code>, the OS assembler's tables, from <code>CATG64.py</code></td></tr>
+<tr><td class="m">tools/runtime_syms.py</td><td>the runtime's labels, for the playground's x86 disassembly</td></tr>
+<tr><td class="m">tools/fetchdna.py [tier]</td><td>download the 96 genes again from NCBI (pinned versions)</td></tr>
+<tr><td class="m">tools/genenotes.py</td><td>the notes the playground shows for each gene</td></tr>
+<tr><td class="m">tools/mkfont.py</td><td>the graphics console's font</td></tr>
+</tbody></table></div>

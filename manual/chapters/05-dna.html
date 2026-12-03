@@ -1,0 +1,145 @@
+<!--
+title: DNA
+short: DNA
+kicker: code is sequence, sequence is code
+lede: Every CATG64 program can be written as DNA, and any DNA can be run as a CATG64 program. This chapter covers both directions, the 96 real genes that ship with CATG64, and the biology tools in the playground.
+-->
+<h2>Two directions</h2>
+<div class="tbl"><table>
+<thead><tr><th></th><th>program → DNA</th><th>DNA → program</th></tr></thead>
+<tbody>
+<tr><td>what</td><td>a <b>packed genome</b>: your program, one codon per opcode, with a header</td><td><b>gene mode</b>: any sequence read codon by codon, made safe</td></tr>
+<tr><td>made by</td><td class="m">CATG64.py compile</td><td>nature (or NCBI)</td></tr>
+<tr><td>runs</td><td>exactly as the source: the image is byte-identical</td><td>straight-line, sandboxed; reports the stack at the end</td></tr>
+<tr><td>safety off</td><td>n/a</td><td>every codon as its real opcode; crashes are logged and skipped</td></tr>
+</tbody></table></div>
+
+<h2>Genomes: programs written as DNA</h2>
+<term lang="sh">
+$ python3 CATG64.py compile examples/hello.aa -o hello.fa
+$ python3 CATG64.py translate hello.fa | head
+$ python3 CATG64.py build hello.fa -o hello.img       # boots exactly like hello.aa
+</term>
+<p>In a genome <b>every opcode is its own codon</b>, so a genome reads as the program it is. Values that don't fit in a codon (LIT's 64-bit
+immediate, data bytes) are written as <i>varints</i> of codons:</p>
+<term lang="out" lab="genome format">
+ATG  + 6 codons: body length  + body codons + TAA
+op               → its codon; LIT/INT follow with a varint
+varint           → 5 bits per codon, low bits first, 0x20 = more follows
+immediate        → zigzag(value)&lt;&lt;1, or (target item&lt;&lt;1)|1 for a label (relocatable)
+ATG + varint k   → 0 START, 1 data (length + 3 bytes per 4 codons), 2 zero-fill, 3 align, 4 address
+</term>
+<p>Labels are stored as item numbers, not addresses, so the same genome links at <code>PROGRAM_BASE</code> or, with <code>--app</code>, at <code>APP_BASE</code>
+as a disk program. An image built from a genome is <b>byte-identical</b> to one built from the source; <code>selftest</code> checks the round trip.</p>
+<shot name="pg-dna">The playground's <b>DNA</b> tab: the program in the editor written out as a genome, each codon coloured and linked back to its line.</shot>
+<shot name="pg-gene">A genome in the editor runs as the program it is. This is <code>hello.aa</code> compiled to DNA: same output, same 57,860 opcodes.</shot>
+
+<h2>Gene mode</h2>
+<p>Any other DNA runs in <b>gene mode</b>. Reading starts after the first <span class="codon"><span class="b-A">A</span><span class="b-T">T</span><span class="b-G">G</span></span>
+and goes codon by codon to the end of the sequence. Each codon is the opcode the <a href="@opcodes#the-codon-table">codon table</a> says, with these changes:</p>
+<ul>
+<li><b>LIT</b> (<span class="codon b-A">AAA</span>) pushes the value of the <i>next</i> codon (0–63). INT skips its next codon.</li>
+<li>Opcodes that could <b>jump, stop, wait or touch hardware</b> are replaced by harmless ones with the same stack effect (the full list is in
+<a href="@opcodes#which-opcodes-a-gene-can-run">the opcode chapter</a>). So genes are straight-line code, and stop codons don't stop them.</li>
+<li><b>Memory</b> access is folded into a 4 KB sandbox at <code>0xDFF000</code>.</li>
+<li><b>No underflow.</b> Because there are no jumps, the stack depth is known at every codon. A codon that would pop an empty stack gets zeros pushed first,
+a PICK index is masked to what is below it, and past 50,000 items the top is dropped before a push.</li>
+</ul>
+<p>The run ends with a report: <code>[gene done: 132 codons, stack depth 0]</code>. The host (<code>CATG64.py run</code>), the playground and the OS all
+translate genes the same way.</p>
+<term lang="sh">
+$ python3 CATG64.py run examples/dna/small/human-insulin.fa
+</term>
+<term lang="out">
+warning: not a packed CATG64 genome; running it as a gene (sandboxed)
+
+[gene done: 132 codons, stack depth 0]
+</term>
+<shot name="pg-genetrace">Human insulin's mRNA running as code in the playground's <b>Steps</b> tab. Each step shows the codon, the opcode, the base it came from, the reading frame, and the amino acid the same codon makes in a real cell (<i>gene: lysine</i>).</shot>
+<shot name="os-gene" class="os small">In CATG64 OS, typing a FASTA file's name runs it. A <code>.fa</code> that isn't a packed genome runs as a gene.</shot>
+
+<h3>Safety off</h3>
+<p>With DNA in the playground's editor, tick <b>safety off</b> to run every codon as its <i>real</i> opcode: jumps jump, HALT halts, ports are written.
+The emulator logs each crash and carries on with the next codon, then lists what would have stopped a real machine. The debugger can pause at every one of
+these stops (the <b>stop</b> breakpoint).</p>
+
+<h2>The gene library: /dna</h2>
+<p><code>examples/dna/</code> holds <b>96 real sequences from NCBI</b> in three folders of 32 (1.1 MB in all). <code>README.txt</code> in each folder lists every
+file with its accession, and <code>tools/fetchdna.py</code> downloads them again (the versions are pinned, so the files come out identical).</p>
+<div class="tbl"><table>
+<thead><tr><th>folder</th><th>size</th><th>has</th></tr></thead>
+<tbody>
+<tr><td class="m">small/</td><td>330–5,386 bases</td><td>human insulin, the globins, glucagon, oxytocin, vasopressin, myoglobin, lysozyme, ubiquitin, histone H4; insulin and lysozyme from mouse, chicken and zebrafish; fly <i>bicoid</i>, yeast cytochrome c, RuBisCO, GFP, luciferase, E. coli <i>recA</i> and <i>lacZ</i>; whole genomes of a viroid, hepatitis delta and B, circovirus, phages MS2 and φX174</td></tr>
+<tr><td class="m">medium/</td><td>2,000–10,000</td><td>p53, BRCA1, CFTR, albumin, the insulin and EGF receptors, collagen, ACE2, CD4, leptin, KRAS, MYC, telomerase, rhodopsin, FOXP2, lactase, factor VIII, HER2…; genomes of HIV-1, HPV-16, polio, hepatitis A, C and E, norovirus, rubella, SV40, TMV, M13, Qβ</td></tr>
+<tr><td class="m">large/</td><td>10,000–60,000</td><td>SARS-CoV-2, SARS, MERS, Ebola, Marburg, Nipah, Zika, dengue, yellow fever, West Nile, measles, mumps, rabies, RSV, adenovirus 5, phages λ, T7, P22; mitochondrial genomes of human, Neanderthal, mouse, dog, chicken, zebrafish and fly; dystrophin, BRCA2, huntingtin</td></tr>
+</tbody></table></div>
+<p><code>CATG64.py disk</code> puts them in <code>/dna</code> on every disk it makes (<code>--no-dna</code> leaves them out, and <code>disk -o d.img</code> with no files makes a disk of
+just them). The playground lists them in its example menu: small genes come with the page, while medium and large ones download when you pick them.</p>
+<shot name="os-dnals" class="os small"><code>/dna/small</code> on a CATG64 OS disk.</shot>
+
+<h2>DNA tools in the OS</h2>
+<p>Three disk programs in <code>examples/apps</code> (they share <code>fasta.inc</code>) and the built-in <code>dnakit</code> do bioinformatics on bare metal, in CATG64:</p>
+<term lang="catg">
+catg> gc /dna/small/human-beta-globin.fa                  base composition
+catg> orf /dna/small/human-beta-globin.fa 50 5            open reading frames of 50+ amino acids
+catg> translate /dna/small/human-beta-globin.fa 3         the protein in frame +3
+</term>
+<shot name="os-dna" class="os small"><code>gc</code>, <code>orf</code> and <code>translate</code> on human β-globin. ORF 1, in frame +3 from base 51, is the 147-amino-acid β-globin protein.</shot>
+<shot name="os-dnakit" class="os small"><code>dnakit</code>: <code>view</code> colours the bases, and <code>dis</code> shows each codon three ways: as a colour (as <code>paint</code> uses it), as a VM instruction and as an amino acid.</shot>
+<shot name="os-dnakit-gc" class="os small"><code>dnakit gc</code> on the whole SARS-CoV-2 genome: GC content in 30 windows of 997 bases; the highest (yellow) is at the 5′ end.</shot>
+
+<h2>The Biology tab</h2>
+<p>The playground's <b>Biology</b> tab reads whatever DNA is in the editor the way a cell would:</p>
+<ul>
+<li>a short note on each of the 96 genes, plus base composition, GC content and GC skew, with a GC-along-the-sequence chart;</li>
+<li>open reading frames on all six frames, with the standard or a mitochondrial genetic code (mitochondrial genomes pick theirs automatically);</li>
+<li>the protein of any ORF, coloured by amino-acid chemistry, and its codon usage (E. coli <i>lacZ</i> writes 54 of its 96 leucines as CTG), with a copy-as-table button;</li>
+<li>the reverse complement, a numbered base view, short lessons, and cards for the 20 amino acids.</li>
+</ul>
+<shot name="pg-bio">The Biology tab on human β-globin (NM_000518.5): 628 bases, 51.3 % GC, and GC along the sequence.</shot>
+<shot name="pg-bio-gc">GC content in windows of 20 bases along the mRNA, then the start of the <b>Open reading frames</b> section: a minimum length and the genetic code, with each ORF drawn on its frame.</shot>
+<shot name="pg-bio-prot">The ORF table and the protein of ORF +3, each amino acid coloured by chemistry, with its codon underneath. Click one to explore its mutations.</shot>
+
+<h3>The mutation explorer</h3>
+<p>Click an amino acid and the explorer lists all 9 single-letter changes of its codon: what each would make, and whether it is silent, missense
+(similar or different chemistry), nonsense, or a lost start or stop. Below them, <b>Insert or delete</b> offers 5 more: delete 1 or 2 letters or insert
+one (a <b>frameshift</b>), or delete or repeat the whole codon (an <b>in-frame</b> change).</p>
+<shot name="pg-bio-mut">The 9 single-letter changes of codon 7 of β-globin (GAG, glutamic acid). Position 2: A→T makes GTG, valine: the sickle-cell mutation.</shot>
+<p><b>Try it</b> makes the change in the editor (keeping your formatting, minus-strand genes included), runs the DNA again, and compares the two runs:</p>
+<ul>
+<li><b>as a gene</b>: silent, missense, nonsense, or start or stop lost, with the proteins side by side;</li>
+<li><b>as a program</b>: the opcode that changed, how each run ended, steps, output and stack, and the step where the runs part, with a button to step through from there.</li>
+</ul>
+<shot name="pg-tryit">Try it on the sickle-cell change. As a gene, Glu7Val (E→V), negative to hydrophobic. As a program, opcode 16 changed from <code>LIT 4088</code> to <code>ADD</code>, and the two runs part at step 16.</shot>
+<div class="call tip"><p>Load <i>Human CFTR</i>, click amino acid 508 (F) and delete the codon to get the protein of the cystic-fibrosis mutation ΔF508. The real mutation deletes CTT,
+one base earlier, which gives the same protein. Its share link is <code>#ex=medium/human-cftr&amp;edits=1591-3&amp;tab=bio</code>.</p></div>
+
+<h2>Compare</h2>
+<p><b>Compare</b> lines up the DNA in the editor (A) against another sequence (B): any example, a pasted sequence, or a record fetched from NCBI.</p>
+<ul>
+<li><b>Proteins:</b> takes an ORF from each and aligns the proteins (BLOSUM62, affine gaps): identity, similarity and gaps, then codon by codon,
+whether the codon is the same, a silent change or a different amino acid. It picks the best-matching ORFs.</li>
+<li><b>Whole DNA:</b> a base-by-base alignment (banded for long, similar genomes), with transitions vs transversions and a list of every difference.</li>
+</ul>
+<p>Eight suggested pairs come with notes: human, mouse and zebrafish insulin; human and chicken lysozyme; hemoglobin α vs β; myoglobin vs β;
+oxytocin vs vasopressin; human vs Neanderthal mitochondria (206 substitutions, 195 of them transitions); SARS-CoV-2 vs SARS.</p>
+<shot name="pg-cmp">Oxytocin vs vasopressin: the two prohormones are 71.2 % identical, from an ancient gene duplication.</shot>
+
+<h2>Any gene from NCBI</h2>
+<p>The last entry in the playground's example list, <b>Load from NCBI</b>, takes an accession (<code>NM_000518</code>, <code>NC_045512.2</code>), a gene symbol with an
+organism (<code>HBB</code>, <code>Hbb-bs mouse</code>, <code>TP53 chicken</code>; human by default) or a virus (<code>Zika virus</code>). One match loads at once; several are
+listed, reference transcript first. The browser asks NCBI E-utilities directly, with no server in between.</p>
+<ul>
+<li>Records up to 2 million bases; mitochondrial genomes get their genetic code from the record.</li>
+<li>What you load stays in the list ("Loaded from NCBI", the last 20), and share links name the record: <code>#ex=ncbi:NM_000518.5&amp;edits=70T&amp;tab=bio</code>.</li>
+</ul>
+<shot name="pg-ncbi">Searching NCBI for <code>HBB</code> loads NM_000518.5, human β-globin, straight into the editor and the Biology tab.</shot>
+<p>To bring a gene into CATG64 OS, download it on your computer (NCBI is HTTPS only, and the OS has no TLS), then <code>wget</code> it over plain HTTP or put it on a disk:</p>
+<term lang="sh">
+$ curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&amp;id=NM_000207&amp;rettype=fasta&amp;retmode=text"
+$ python3 -m http.server 8000           # then in the OS: wget http://10.0.2.2:8000/insulin.fa
+</term>
+
+<h2>Accepted formats</h2>
+<p>The playground and the tools take FASTA (<code>.fa .fasta .fna .fas</code>), GenBank text straight from NCBI, bare letters with line numbers, and RNA (U reads as T).
+Ambiguous letters such as N are skipped. In the OS, <code>.fa .fasta .fna .fas .dna .seq .gatc .catg</code> files run as DNA.</p>

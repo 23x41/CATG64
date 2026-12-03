@@ -1,0 +1,112 @@
+<!--
+title: Under the hood
+short: Under the hood
+kicker: how it is built
+lede: The compiler, the runtime, the emulator, the x86 interpreter, the playground, and the tests that keep them all agreeing.
+-->
+<h2>The pipeline</h2>
+<term lang="out" lab="CATG64.py">
+ source (.aa) ──tokenize──► tokens ──Assembler──► items ──resolve──► layout ──codegen──► machine code
+      ▲                                              │                                       │
+      │                                              ├──items_to_dna──► genome (.fa)          ├──build_image──► os.img
+ genome (.fa) ──dna_to_items─────────────────────────┘                                       └──Emulator──► run
+ any DNA ──gene_items──► items (sandboxed)
+</term>
+<ul>
+<li><b>tokenize</b> splits the source into words, strings and directives, keeping file, line and column for errors.</li>
+<li>The <b>Assembler</b> turns words into <b>items</b>: opcodes (with an immediate or a label reference), labels, and data. Macros expand here, and
+<code>.include</code> pulls in files. Library files in <code>lib/</code> are linked in when the program uses one of their <code>__NAMES</code> (<code>lib_labels</code>). For a disk program,
+<code>appify</code> turns library calls into calls through the API table.</li>
+<li><b>layout</b> gives every item an address (each opcode has a fixed size: <code>OP_SIZE</code>), and <b>codegen</b> pastes the templates in, patching LIT and INT immediates with the
+resolved values.</li>
+<li><b>build_image</b> writes the boot sector and runtime, then the program and the built-in program bundle, and patches the boot sector's header (sector counts, video mode, bundle address).</li>
+</ul>
+<p>Items are also what genomes encode: <code>items_to_dna</code> and <code>dna_to_items</code> are exact inverses, which is why an image built from a genome is byte-identical.</p>
+
+<h2>The runtime</h2>
+<p><code>runtime.asm</code> is the boot sector (stage 1), real-mode stage 2 and the 64-bit runtime: <code>long_entry</code>, the 256 <code>isr_stubs</code>, <code>isr_common</code>,
+<code>isr_return</code> and the default exception handler (<code>isr_default</code>, which prints the CATG64 EXCEPTION report). Its assembled bytes are embedded in <code>CATG64.py</code>
+(<code>RUNTIME_B85</code>, with a SHA-256), so you don't need nasm to use CATG64. The runtime is loaded at <code>0x7C00</code>, and <code>long_entry</code> is at <code>0x8284</code>.</p>
+
+<h2>The emulator</h2>
+<p><code>Emulator</code> in <code>CATG64.py</code> runs compiled programs at the <b>opcode</b> level. It decodes each template back to its opcode (<code>_decode_table</code>)
+and carries out its effect on a model of the machine: memory, RBX and RSP, RIP, the flags that matter, CR0–CR4, the IDT and handler table, interrupt frames
+built exactly as the CPU and <code>isr_common</code> build them, COM1, the PIC masks, a timer (<code>--timer</code>), a PCI host bridge, the VGA CRTC registers and one ATA disk (<code>EmuATA</code>).
+Page faults are modelled for addresses above the identity map. Code loaded at run time (disk programs) is decoded from its template bytes too.</p>
+<p>The playground subclasses it as <code>TraceEmu</code> (<code>pg.py</code>), which records each step, and <code>debug.py</code> adds a debugger that can pause between any two opcodes.
+Replays are deterministic, so "go back to step N" re-runs to step N.</p>
+
+<h2>x86.js: a real x86-64 CPU</h2>
+<p><code>playground/x86.js</code> (about 1,000 lines) interprets the actual machine code: the instructions the templates and the runtime use, with
+RAX–R15, RFLAGS, RIP, CR0–CR4 and CR8, 4-level paging walked from CR3, the IDT, exceptions with error codes, interrupt delivery, <code>iretq</code>,
+port I/O to the same devices, and MSRs. It is written as UMD, so the page, the worker and Node's tests all load the same file.</p>
+<p>With <b>real x86</b> on, the playground runs the same image on both machines. In the debugger, the x86 CPU is run up to the instruction where the
+emulator's current opcode starts, so the two always show the same moment.</p>
+
+<h2>The playground</h2>
+<div class="tbl"><table>
+<thead><tr><th>file</th><th>role</th></tr></thead>
+<tbody>
+<tr><td class="m">index.html</td><td>the page: editor, tabs, debugger UI, tour (no framework, no build step)</td></tr>
+<tr><td class="m">pg.py</td><td>the worker's API: compile, run, trace, debug, the report</td></tr>
+<tr><td class="m">machine.py</td><td>the Machine tab's state: registers decoded, backtraces, IDT and GDT, page walks, the memory map, devices</td></tr>
+<tr><td class="m">debug.py</td><td>breakpoints, conditions, watches, watchpoints, stepping</td></tr>
+<tr><td class="m">x86.js</td><td>the x86-64 interpreter</td></tr>
+<tr><td class="m">bio.js</td><td>the biology: ORFs, translation, codon usage, mutations, alignment (no page code, so Node can test it)</td></tr>
+<tr><td class="m">ncbi.js</td><td>NCBI E-utilities search and fetch</td></tr>
+<tr><td class="m">CATG64.py, lib/</td><td>copied in unchanged</td></tr>
+</tbody></table></div>
+<p><code>tools/mkplayground.py</code> builds <code>playground/site/</code>: it copies these, bundles the examples and the small genes into a manifest, and copies the medium and large genes as
+separate files. It then calls <code>tools/mkmanual.py</code> to build this manual into <code>site/manual/</code>. A push to <code>main</code> runs the <i>playground</i> workflow, which builds the
+site and publishes it with GitHub Pages.</p>
+
+<h2>The OS's own toolchain</h2>
+<p>The OS assembles source itself with <code>lib/asm.aa</code>. Its tables (opcode templates, codon map, API names) are in <code>lib/asmtab.aa</code>, generated from <code>CATG64.py</code> by
+<code>tools/mkasmtab.py</code>. <code>selftest</code> fails if they drift apart, and <code>tests/asmtest.aa</code> checks that the OS's output is byte-identical to the host's.</p>
+
+<h2>Tests</h2>
+<p>Every pull request and every push to <code>main</code> runs the whole suite (<code>.github/workflows/tests.yml</code>), each test as its own step:</p>
+<div class="tbl"><table>
+<thead><tr><th>test</th><th>checks</th></tr></thead>
+<tbody>
+<tr><td class="m">CATG64.py selftest</td><td>the tables, a genome round trip, the 64 templates and the runtime against nasm, the OS assembler's tables</td></tr>
+<tr><td class="m">build kernel.aa</td><td>the OS builds as a hard disk and as a floppy</td></tr>
+<tr><td class="m">run tests/bigboot.aa</td><td>a 12 MB kernel builds and runs</td></tr>
+<tr><td class="m">tests/fuzz.py</td><td>random programs: the emulator and x86.js against a real x86-64 CPU (<code>tests/harness.c</code> runs the machine code natively); stacks and memory must match exactly</td></tr>
+<tr><td class="m">tests/fstest.py</td><td>the file system</td></tr>
+<tr><td class="m">tests/edittest.py</td><td>boots the kernel, types into the editor over serial, checks saved files and the screen</td></tr>
+<tr><td class="m">tests/pulltest.py</td><td>pull, and keeping and growing the VM's disk</td></tr>
+<tr><td class="m">tests/biotest.js</td><td>playground/bio.js</td></tr>
+<tr><td class="m">tests/biokittest.py</td><td>the OS's gc, orf and translate against bio.js</td></tr>
+<tr><td class="m">tests/machinetest.py</td><td>the Machine tab: registers, backtraces, IDT, page tables</td></tr>
+<tr><td class="m">tests/debugtest.py</td><td>the step debugger: every breakpoint kind, conditions, stepping, watches</td></tr>
+<tr><td class="m">tests/x86debugtest.py</td><td>the debugger with real x86: instruction stepping, x86 breakpoints, the machines in step</td></tr>
+<tr><td class="m">tests/x86test.py</td><td>x86.js in lockstep with the emulator</td></tr>
+<tr><td class="m">tests/ncbitest.js</td><td>loading from NCBI, against a fake NCBI (<code>--live</code> asks the real one)</td></tr>
+<tr><td class="m">tools/mkmanual.py --check</td><td>this manual: every link, anchor and image resolves, every image is used, the command reference matches CATG64.py</td></tr>
+<tr><td class="m">mkplayground + pg.py</td><td>the playground builds and runs a program</td></tr>
+</tbody></table></div>
+<p>Some tests need a real VM and run by hand: <code>tests/hwtest.aa</code> covers what user space can't reach (CR/MSR/RFLAGS, INT and IDT frames, LIDT, page-fault recovery,
+PCI and VGA port I/O, LGDT with LTR and a TSS, the timer IRQ with WAIT, and preemptive multitasking), and <code>tests/disktest.aa</code> covers the disk driver:</p>
+<term lang="sh">
+$ python3 CATG64.py build tests/hwtest.aa -o hw.img &amp;&amp; python3 CATG64.py vbox hw.img --serial hw.log --headless --name CATG64-hw
+$ python3 CATG64.py run tests/disktest.aa --disk apps.img
+</term>
+
+<h2>Changing the machine code</h2>
+<p>The templates live as assembly text in <code>TEMPLATE_ASM</code> in <code>CATG64.py</code>, and the boot sector and runtime in <code>runtime.asm</code>. After editing either:</p>
+<term lang="sh">
+$ python3 tools/regen.py &amp;&amp; python3 CATG64.py selftest &amp;&amp; python3 tests/fuzz.py
+$ python3 tools/mkasmtab.py        # if a template changed: the OS assembler's copy
+$ python3 tools/runtime_syms.py    # if the runtime changed: labels for the x86 disassembly
+</term>
+<div class="call warn"><p>Keep the template rules (nothing written below RBX before it moves, nothing read after RBX passes it). Interrupts and the debugger depend on them, and the fuzzer
+won't always catch a violation.</p></div>
+
+<h2>Building this manual</h2>
+<p>The chapters are HTML fragments in <code>manual/chapters/</code>, the screenshots are WebP files in <code>manual/img/</code>, and the theme is <code>manual/assets/</code>.
+<code>tools/mkmanual.py</code> wraps each chapter in the page layout and fills in the tables marked <code>&lt;gen name="…"/&gt;</code> from <code>CATG64.py</code> and <code>lib/</code>.
+It also builds <code>search.json</code> and checks the result.</p>
+<term lang="sh">
+$ python3 tools/mkmanual.py -o /tmp/manual &amp;&amp; python3 -m http.server -d /tmp/manual 8001
+</term>

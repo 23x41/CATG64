@@ -509,8 +509,8 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
         if "io" in s:
             t["io"] = [{"d": d, "port": M.hx(p), "name": M.port_name(p), "size": z, "v": M.hx(v)} for d, p, z, v in s["io"][:8]]
         if "irq" in s:
-            vec, kind, h = s["irq"]
-            t["irq"] = {"vec": vec, "name": M.vector_name(vec), "kind": kind, "handler": emu.code.fn(h) if h else None}
+            vec, ik, h = s["irq"]
+            t["irq"] = {"vec": vec, "name": M.vector_name(vec), "kind": ik, "handler": emu.code.fn(h) if h else None}
         if "mem" in s:
             m = {k: (_js(v) if isinstance(v, int) else v) for k, v in s["mem"].items()}
             m["name"] = name(s["mem"]["a"]); t["mem"] = m

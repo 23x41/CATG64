@@ -44,6 +44,8 @@ jobs:
         run: node tests/biotest.js
       - name: the OS's DNA programs (gc, orf, translate) against playground/bio.js
         run: python3 tests/biokittest.py
+      - name: the playground's machine state (registers, backtraces, IDT, page tables)
+        run: python3 tests/machinetest.py
       - name: loading from NCBI (playground/ncbi.js, with a fake NCBI)
         run: node tests/ncbitest.js
       - name: playground builds and runs a program

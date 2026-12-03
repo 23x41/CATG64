@@ -120,6 +120,35 @@ td.wh{white-space:normal;min-width:18ch;color:var(--mute)}
 .hexd td{font:13px "JetBrains Mono";border:0;padding:1px 6px}
 .hexd b{font-weight:600;color:var(--A);background:color-mix(in srgb,var(--A) 14%,transparent);border-radius:3px}
 .hexd .lb{color:var(--C);font-weight:600}
+/* the Machine tab */
+#pMach td{white-space:normal;overflow-wrap:anywhere}#pMach td.n{overflow-wrap:normal}
+#pMach h3{font:700 15px Archivo;margin:16px 0 4px}#pMach h3:first-of-type{margin-top:6px}
+.mseg{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 10px;position:sticky;top:-12px;background:var(--bg);padding:6px 0;z-index:2;border-bottom:1px solid var(--line)}
+.mseg button{min-height:32px;font-size:13px;padding:0 10px}
+.mseg button[aria-pressed=true]{border-color:var(--C);box-shadow:0 0 0 1px var(--C);color:var(--ink)}
+.mwhen{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 8px;font-size:13px;color:var(--mute)}
+.mwhen select{min-height:32px;font-size:13px;padding:0 8px;max-width:100%}
+.regs td:first-child{font:600 13px "JetBrains Mono";white-space:nowrap}.regs td.v{font:13px "JetBrains Mono"}
+.regs td.wh{min-width:24ch}
+.bits{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px}
+.bits span{font:600 11.5px "JetBrains Mono";padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute);opacity:.6}
+.bits span.on{opacity:1;color:var(--ink);border-color:var(--ink)}
+.bt td.k{color:var(--mute)}.bt tr.now td{background:var(--sel)}
+button.ln{min-height:0;padding:0 6px;font:600 12px "JetBrains Mono";border-radius:5px}
+tr.inst td{background:color-mix(in srgb,var(--C) 10%,transparent)}
+tr.mask td{color:var(--mute)}
+.mform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.mform input{flex:1 1 160px;min-width:0;max-width:260px;min-height:36px;padding:0 10px;font:14px "JetBrains Mono";border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.mform button{min-height:36px;font-size:13px;padding:0 10px}
+.vabits{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0;font:12px "JetBrains Mono"}
+.vabits span{display:flex;flex-direction:column;align-items:center;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel)}
+.vabits span b{font-size:13px}.vabits span i{font-style:normal;color:var(--mute);font-size:11px}
+.walk{display:grid;gap:6px;margin:6px 0}
+.walk div{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:13px "JetBrains Mono";background:var(--panel)}
+.walk div.fault{border-color:var(--err);color:var(--err)}.walk div.ok{border-color:var(--A)}
+.walk div b{font-family:Archivo}
+.use{display:inline-block;width:80px;height:8px;border-radius:4px;background:var(--line);vertical-align:middle;overflow:hidden;margin-right:6px}
+.use i{display:block;height:100%;background:var(--C)}
 .note{color:var(--mute);font-size:13px;margin:6px 0}
 #pBio h3{font:700 15px Archivo;margin:18px 0 6px}#pBio h3:first-child{margin-top:0}
 .gnote{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:10px 12px}
@@ -298,6 +327,7 @@ table.difs td{white-space:normal}
         <button role="tab" aria-selected="false" data-p="pCmp">Compare</button>
         <button role="tab" aria-selected="false" data-p="pTrace" title="Step through"><span class="l">Step through</span><span class="s">Steps</span></button>
         <button role="tab" aria-selected="false" data-p="pMem">Memory</button>
+        <button role="tab" aria-selected="false" data-p="pMach">Machine</button>
         <button role="tab" aria-selected="false" data-p="pList" title="Machine code"><span class="l">Machine code</span><span class="s">Code</span></button>
         <button role="tab" aria-selected="false" data-p="pDna" title="As DNA"><span class="l">As DNA</span><span class="s">DNA</span></button>
       </div>
@@ -307,6 +337,7 @@ table.difs td{white-space:normal}
     <div class="pane" id="pBio" hidden><p class="load">Load a gene to see its biology.</p></div>
     <div class="pane" id="pCmp" hidden><p class="load">Load a gene to compare it with another.</p></div>
     <div class="pane" id="pMem" hidden><p class="load">Run a program to see its memory.</p></div>
+    <div class="pane" id="pMach" hidden><p class="load">Run a program to see the machine: registers, call stack, interrupts, page tables, devices.</p></div>
     <div class="pane" id="pList" hidden><p class="load">Compiling…</p></div>
     <div class="pane" id="pDna" hidden><p class="load">Compiling…</p></div>
     <div class="status" id="status">&nbsp;</div>
@@ -607,8 +638,10 @@ async function runIt(keepTab = false) {
   for (const v of result.report?.vars || [])        // the writes that touch each variable
     v.w = result.writes.filter(w => w.a < v.a + Math.min(v.size, 64) && w.a + w.hex.length / 2 > v.a);
   stepIdx = 0; clearInterval(playTimer); playTimer = 0; $("pTrace").innerHTML = "";
+  mach.at = -1; mach.walk = null; mach.peek = null;
   drawReport(); drawMem();
   if (!$("pTrace").hidden) drawTrace();
+  if (!$("pMach").hidden) drawMach();
 }
 
 function stopIt() {
@@ -632,8 +665,9 @@ function selectTab(id) {
   if (b && b.offsetLeft < t.scrollLeft + 24) t.scrollLeft = b.offsetLeft - 32;
   else if (b && b.offsetLeft + b.offsetWidth > t.scrollLeft + t.clientWidth - 24) t.scrollLeft = b.offsetLeft + b.offsetWidth - t.clientWidth + 32;
   tabEdges();
-  for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pMem", "pList", "pDna"]) $(p).hidden = p !== id;
+  for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pMem", "pMach", "pList", "pDna"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
+  if (id === "pMach") drawMach();
   if (id === "pCmp") drawCompare();
   if (id === "pBio") drawBio();
   else { if (playTimer) { clearInterval(playTimer); playTimer = 0; } document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now")); gutter(); }
@@ -775,7 +809,7 @@ function drawReport() {
     <p>What this gene does in a cell, and what its codons did here:</p>
     <div class="pairs"><button data-goto="pBio">Biology: its protein</button><button data-goto="pTrace">Step through it codon by codon</button><button data-goto="pCmp">Compare it with another gene</button></div></div>` : "";
   h += `<h3>What happened</h3><dl class="kv">
-    <dt>ended</dt><dd>${esc(r.why)}</dd>
+    <dt>ended</dt><dd>${esc(r.why)}${r.machine && (!result.ok || r.machine.crashes.length) ? ` <button class="ln" data-goto="pMach">registers and call stack at the stop</button>` : ""}</dd>
     <dt>opcodes run</dt><dd><b>${fmt(r.steps)}</b>: ${fmt(r.own)} in your code, ${fmt(lib)} in the library it called · ${fmt(r.ms)} ms in the emulator</dd>
     <dt>data stack at the end</dt><dd>${r.depth > 0 ? `${fmt(r.depth)} value${r.depth === 1 ? "" : "s"}${r.depth > r.stack.length ? ` (top ${r.stack.length} shown)` : ""}, top on the right ${chips(r.stack.map(v => `<span>${esc(v)}</span>`))}` : r.depth < 0 ? `<span class="err">${-r.depth} below the bottom (more was taken than pushed)</span>` : "empty"}</dd>
     <dt>return stack at the end</dt><dd>${r.rdepth ? `${fmt(r.rdepth)} entr${r.rdepth === 1 ? "y" : "ies"}: <span class="mono">${esc(r.rstack.join(" ← "))}</span>` : "empty"}</dd>`;
@@ -823,6 +857,159 @@ function drawMem() {
   h += `<h3>Return stack at the end</h3><p class="note">${r.rdepth ? esc(r.rstack.join(" ← ")) : "Empty."} It grows down from 0x200000; RSP points at the top. CALL puts the return address here, RET takes it back.</p>`;
   $("pMem").innerHTML = h;
 }
+
+// ---- the Machine tab: registers, call stack, interrupts, paging, memory map, devices, memory inspector ----
+const mach = { sec: "regs", at: -1, walk: null, walkQ: "", peek: null, peekQ: "", idtAll: false };
+const MSECS = [["regs", "Registers"], ["calls", "Call stack"], ["irq", "Interrupts"], ["paging", "Paging"], ["map", "Memory map"], ["dev", "Devices"], ["peek", "Inspect memory"]];
+const size = n => n >= 1 << 20 && n % (1 << 20) === 0 ? fmt(n / (1 << 20)) + " MB" : n >= 1024 && n % 1024 === 0 ? fmt(n / 1024) + " KB" : fmt(n) + " bytes";
+const bitChips = list => `<div class="bits">${list.filter(b => b.what || b.on).map(b => `<span class="${b.on ? "on" : ""}" title="bit ${b.bit}${b.what ? ": " + esc(b.what) : ""}${b.on ? " (set)" : " (clear)"}">${esc(b.name)}</span>`).join("")}</div>`;
+const srcLoc = l => !l ? "" : l.file === "playground.aa" && l.line ? `<button class="ln" data-line="${l.line}" title="show the line in the editor">line ${l.line}</button>` : l.line ? `<span class="mono">${esc(l.file)}:${l.line}</span>` : "";
+function machState() {                     // the snapshot the tab shows: the end of the run, or one of its stops
+  const M = result?.report?.machine; if (!M) return null;
+  if (mach.at >= 0 && M.crashes[mach.at]) return M.crashes[mach.at].state;
+  return M;
+}
+function drawMach() {
+  const M = result?.report?.machine;
+  if (!M) { $("pMach").innerHTML = `<p class="load">Run a program to see the machine: registers, call stack, interrupts, page tables, devices.</p>`; return; }
+  const S = machState();
+  let h = `<div class="mseg" role="group" aria-label="Machine sections">${MSECS.map(([k, t]) => `<button data-msec="${k}" aria-pressed="${mach.sec === k}">${t}</button>`).join("")}</div>`;
+  const stops = M.crashes || [];
+  const one = stops.length === 1 && stops[0].g + 1 === M.steps;          // stopped once, at the end: nothing to pick
+  h += `<div class="mwhen">showing the machine ${one ? `<b>where it stopped</b>: opcode ${fmt(M.steps)}, ${esc(stops[0].kind)}` : stops.length ? `<select id="mAt" aria-label="when"><option value="-1">at the end of the run (opcode ${fmt(M.steps)})</option>${stops.map((c, i) => `<option value="${i}" ${i === mach.at ? "selected" : ""}>at stop ${i + 1}: opcode ${fmt(c.g + 1)}, ${esc(c.kind)}</option>`).join("")}</select>` : `<b>at the end of the run</b> (after ${fmt(M.steps)} opcodes)`}</div>`;
+  h += ({ regs: machRegs, calls: machCalls, irq: machIrq, paging: machPaging, map: machMap, dev: machDev, peek: machPeek }[mach.sec])(M, S);
+  const top = $("pMach").scrollTop;
+  $("pMach").innerHTML = h;
+  $("pMach").scrollTop = top;
+}
+function machRegs(M, S) {
+  const R = S.regs, F = S.flags, f0 = S.backtrace[0] || {};
+  const row = (n, v, what, extra = "") => `<tr><td>${n}</td><td class="v">${esc(v ?? "—")}</td><td class="wh">${what}${extra}</td></tr>`;
+  let h = `<h3>CPU registers</h3><table class="regs"><thead><tr><th>register</th><th>value</th><th>what it holds</th></tr></thead><tbody>`;
+  h += row("RIP", R.rip, `the opcode running: <b class="mono">${esc(f0.loc?.op || "?")}</b> in <b class="mono">${esc(f0.fn || "?")}</b> ${srcLoc(f0.loc)}`);
+  h += row("RBX", R.rbx, `data stack pointer: ${S.dstack.depth > 0 ? `${fmt(S.dstack.depth)} value${S.dstack.depth === 1 ? "" : "s"}` : S.dstack.depth < 0 ? `<span class="err">${-S.dstack.depth} below the bottom</span>` : "empty"} (grows down from 0x180000)`);
+  h += row("RSP", R.rsp, `return stack pointer: ${fmt(S.rdepth)} entr${S.rdepth === 1 ? "y" : "ies"} above the exit address (grows down from 0x200000)`);
+  h += row("RFLAGS", R.rflags, `flags; the model keeps IF, the interrupt flag`, bitChips(F.rflags));
+  h += row("CS", R.cs, "code segment: GDT entry 1, kernel code, 64-bit");
+  h += row("DS / SS", R.ds, "data and stack segments: GDT entry 2, kernel data");
+  h += row("CR0", R.cr0, "protected mode and paging switches", bitChips(F.cr0));
+  h += row("CR2", R.cr2, "the address of the last page fault");
+  h += row("CR3", R.cr3, `where the page tables start (the PML4). See <b>Paging</b>`);
+  h += row("CR4", R.cr4, "extensions: PAE is what lets 64-bit paging work", bitChips(F.cr4));
+  h += row("CR8", R.cr8, "task priority (interrupt threshold)");
+  h += row("EFER", R.efer, "MSR 0xC0000080: long mode", bitChips(F.efer));
+  h += row("GDTR", `${R.gdtr.base} / ${R.gdtr.limit}`, "base / limit of the GDT: the segment descriptors (see <b>Interrupts</b>)");
+  h += row("IDTR", `${R.idtr.base} / ${R.idtr.limit}`, "base / limit of the IDT: 256 interrupt gates");
+  h += `</tbody></table><p class="note">CATG64's machine keeps its state in RIP, RBX and RSP between opcodes. RAX, RCX, RDX and the rest are scratch registers inside each opcode's few x86 instructions, so no value of theirs outlives an opcode and none is shown.</p>`;
+  h += `<h3>Data stack, top first</h3>`;
+  h += S.dstack.top.length ? `<table class="hexd"><tbody>${S.dstack.top.map((v, i) => `<tr><td>${hex(0x180000 - 8 * (S.dstack.depth - i))}</td><td>${i ? "" : "top"}</td><td>${esc(v.v)}</td><td>${esc(v.dec)}</td><td class="lb">${esc(v.fn)}</td></tr>`).join("")}</tbody></table>${S.dstack.depth > S.dstack.top.length ? `<p class="note">${fmt(S.dstack.depth - S.dstack.top.length)} more below.</p>` : ""}` : `<p class="note">Empty.</p>`;
+  if (S === M) {
+    h += `<h3>Model-specific registers</h3><table><thead><tr><th>MSR</th><th>name</th><th>value</th></tr></thead><tbody>${M.msrs.map(m => `<tr><td class="mono">${m.msr}</td><td>${esc(m.name)}</td><td class="mono">${m.v}</td></tr>`).join("")}</tbody></table>`;
+    h += `<p class="note">CPUID leaf 0 names the CPU <b class="mono">${esc(M.cpuid)}</b>.</p>`;
+  }
+  return h;
+}
+function machCalls(M, S) {
+  const bt = S.backtrace;
+  let h = `<h3>Call stack, innermost first</h3><p class="note">Read from the return stack: each CALL left the address to come back to, and the opcode before it is the call. Values a program parked there with <code>{</code> (&gt;R) show as values.</p>`;
+  h += `<table class="bt"><thead><tr><th class="n">#</th><th></th><th>in</th><th>source</th><th>address</th></tr></thead><tbody>`;
+  bt.forEach((f, i) => {
+    const k = { now: "running", call: "called from", interrupt: `interrupted (vector ${f.vec}: ${esc(f.name || "")})`, value: "a value (&gt;R)", exit: "the start: returns to the runtime", lost: "return stack pointer outside the stacks", more: "more frames…" }[f.kind] || f.kind;
+    h += `<tr class="${f.kind === "now" ? "now" : ""}"><td class="n">${i}</td><td class="k">${k}</td><td class="mono">${esc(f.fn || "")}${f.loc?.op ? ` <span class="badge">${esc(f.loc.op)}</span>` : ""}</td><td>${srcLoc(f.loc)}</td><td class="mono">${esc(f.a || f.v || "")}</td></tr>`;
+  });
+  return h + `</tbody></table>`;
+}
+function machIrq(M, S) {
+  let h = `<h3>Interrupts and exceptions during the run</h3>`;
+  if (M.irqs.length) {
+    h += `<table><thead><tr><th class="n">opcode</th><th>vector</th><th>kind</th><th>at</th><th>handled by</th><th>CR2</th></tr></thead><tbody>`;
+    for (const e of M.irqs) h += `<tr><td class="n">${fmt(e.g + 1)}</td><td class="mono">${e.vec} ${esc(e.name)}</td><td>${e.kind}</td><td class="mono">${esc(e.fn || e.at)}</td><td class="mono">${e.handler ? esc(e.hname || e.handler) : `<span class="err">no handler: stopped</span>`}</td><td class="mono">${e.cr2 ?? ""}</td></tr>`;
+    h += `</tbody></table>${M.irq_count > M.irqs.length ? `<p class="note">${fmt(M.irq_count)} in all; the first ${M.irqs.length} are listed.</p>` : ""}`;
+  } else h += `<p class="note">None. <code>INT n</code> raises one in software; a program installs a handler with <code>__SETVEC</code> (handler vector --), and the timer (IRQ 0) fires every ${fmt(M.pic.timer)} opcodes once it is unmasked at port 0x21 and STI sets IF.</p>`;
+  const P = M.pic;
+  h += `<h3>Interrupt controllers (8259 PIC)</h3><p class="note">IRQs 0–7 arrive on vectors 0x20–0x27, 8–15 on 0x28–0x2F. Masks: PIC 1 <b class="mono">${P.mask1}</b>, PIC 2 <b class="mono">${P.mask2}</b> (a set bit blocks that IRQ). IF is ${S.regs && (parseInt(S.regs.rflags, 16) & 0x200) ? "<b>set</b>: interrupts are taken" : "<b>clear</b>: hardware interrupts wait"}.</p>`;
+  h += `<table><thead><tr><th class="n">IRQ</th><th>vector</th><th>device</th><th>state</th></tr></thead><tbody>${P.irqs.map(q => `<tr class="${q.masked ? "mask" : "inst"}"><td class="n">${q.irq}</td><td class="mono">${hex(q.vec)}</td><td>${esc(q.name)}</td><td>${q.masked ? "masked" : "open"}</td></tr>`).join("")}</tbody></table>`;
+  const G = M.idt.gates, show = mach.idtAll ? G : G.filter(g => g.v < 48 || g.handler || !g.stub);
+  h += `<h3>IDT: the interrupt descriptor table</h3><p class="note">At <b class="mono">${M.idt.base}</b>, read from memory. Every gate jumps to a 16-byte stub in the runtime, which saves the registers and calls the CATG64 handler from the table at 0x101000 (set by <code>__SETVEC</code>), or the default. Rows with a handler of the program's own are highlighted.</p>
+    <label class="raw"><input type="checkbox" id="idtAll" ${mach.idtAll ? "checked" : ""}> all 256 vectors</label>`;
+  h += `<table><thead><tr><th class="n">vector</th><th>name</th><th>gate → stub</th><th>type</th><th class="n">DPL</th><th>CATG64 handler</th></tr></thead><tbody>`;
+  for (const g of show) h += `<tr class="${g.handler ? "inst" : ""}"><td class="n mono">${g.v} <span class="note">${hex(g.v)}</span></td><td>${esc(g.name)}</td><td class="mono">${g.p ? "" : "not present "}${g.off}${g.stub ? "" : ` <span class="err">changed</span>`}</td><td>${g.type}</td><td class="n">${g.dpl}</td><td class="mono">${g.handler ? `${esc(g.hname || "")} ${g.handler}` : `<span class="note">${esc(g.hname)}</span>`}</td></tr>`;
+  h += `</tbody></table>`;
+  h += `<h3>GDT: the segment descriptors</h3><p class="note">At <b class="mono">${M.gdt.base}</b> in the runtime. In 64-bit mode segments are flat; what still matters is code vs data, 64-bit, and the privilege level (DPL).</p>`;
+  h += `<table><thead><tr><th>selector</th><th>descriptor</th><th>kind</th><th class="n">DPL</th><th>base</th><th>limit</th></tr></thead><tbody>${M.gdt.entries.map(e => `<tr><td class="mono">${e.sel}</td><td class="mono">${e.raw}</td><td>${esc(e.what)}</td><td class="n">${e.dpl}</td><td class="mono">${e.base}</td><td class="mono">${e.limit}</td></tr>`).join("")}</tbody></table>`;
+  return h;
+}
+function vaBits(va, page) {
+  const v = BigInt(va), f = (sh, n) => Number((v >> BigInt(sh)) & ((1n << BigInt(n)) - 1n));
+  const parts = [["63–48", "sign", hex(f(48, 16))], ["47–39", "PML4", f(39, 9)], ["38–30", "PDPT", f(30, 9)], ["29–21", "PD", f(21, 9)]];
+  if (page === "2 MB") parts.push(["20–0", "offset", hex(f(0, 21))]);
+  else if (page === "1 GB") { parts.pop(); parts.push(["29–0", "offset", hex(f(0, 30))]); }
+  else parts.push(["20–12", "PT", f(12, 9)], ["11–0", "offset", hex(f(0, 12))]);
+  return `<div class="vabits">${parts.map(([b, n, x]) => `<span><i>bits ${b}</i><b>${x}</b><i>${n}</i></span>`).join("")}</div>`;
+}
+function machPaging(M, S) {
+  const W = mach.walk || M.walk;
+  let h = `<h3>Page walk: virtual address → physical address</h3><p class="note">The boot loader identity-maps the first 4 GB with 2 MB pages: one PML4 entry, four PDPT entries, 2048 page-directory entries at 0x1000–0x6FFF. CR3 = <b class="mono">${esc(S.regs.cr3)}</b>. This walk reads the tables from the machine's memory, as the CPU's MMU would.</p>`;
+  h += `<form class="mform" id="walkF"><input id="walkQ" value="${esc(mach.walkQ || W.va)}" aria-label="address or label" placeholder="0x1F00, 4096 or a label"><button>Walk</button>
+    <button type="button" data-walk="${S.regs.rip}">RIP</button><button type="button" data-walk="${S.regs.rbx}">data stack</button><button type="button" data-walk="0xB8000">screen</button>${S.regs.cr2 !== "0x0" ? `<button type="button" data-walk="${S.regs.cr2}">CR2</button>` : ""}<button type="button" data-walk="0x123456789000">above 4 GB</button></form>`;
+  if (W.error) return h + `<p class="err">${esc(W.error)}</p>`;
+  h += vaBits(W.va, W.page);
+  h += `<div class="walk"><div><b>CR3</b> → table at ${W.cr3}</div>`;
+  for (const st of W.steps) h += `<div><b>${st.level}[${st.index}]</b> at ${st.entry_at} = ${st.entry} <span class="note">${st.flags.join(" ")}</span>${st.page ? ` → <b>a ${st.page} page</b>` : !st.flags.includes("P") ? "" : ` → next table at ${hex(Number(BigInt("0x" + st.entry) & 0xFFFFFFFFF000n))}`}</div>`;
+  if (W.fault) h += `<div class="fault"><b>fault</b>: ${esc(W.fault)}</div>`;
+  else if (W.phys) h += `<div class="ok"><b>physical</b> ${W.phys}${W.page ? ` (${W.page} page)` : ""}${W.note ? ` <span class="note">${esc(W.note)}</span>` : ""}</div>`;
+  else if (W.note) h += `<div>${esc(W.note)}</div>`;
+  return h + `</div>`;
+}
+function machMap(M, S) {
+  let h = `<h3>Memory map</h3><p class="note">Where everything lives in the machine's ${fmt(M.mem_bytes / (1 << 20))} MB. The stacks show how much is in use${S !== M ? " (at the end of the run)" : ""}.</p><table><thead><tr><th>what</th><th>from</th><th>to</th><th class="n">size</th><th>in use</th></tr></thead><tbody>`;
+  for (const r of M.map) h += `<tr><td class="wh" style="color:var(--ink)">${esc(r.name)}</td><td class="mono"><button class="ln" data-peek="${r.lo}" title="inspect">${r.lo}</button></td><td class="mono">${r.hi}</td><td class="n">${size(r.size)}</td><td>${r.used !== null && r.used !== undefined ? `<span class="use"><i style="width:${Math.min(100, 100 * r.used / r.size).toFixed(1)}%"></i></span>${size(r.used)}` : ""}</td></tr>`;
+  h += `</tbody></table><h3>BIOS memory map (e820)</h3><p class="note">What the boot loader asked the BIOS for, at 0x600.</p><table><thead><tr><th>base</th><th>length</th><th>type</th></tr></thead><tbody>${M.e820.map(e => `<tr><td class="mono">${e.base}</td><td class="mono">${e.len}</td><td>${e.type}</td></tr>`).join("")}</tbody></table>`;
+  return h;
+}
+function machDev(M) {
+  let h = `<h3>I/O ports the program used</h3>`;
+  if (!M.ports.length) return h + `<p class="note">None.</p>`;
+  h += `<p class="note">${fmt(M.port_count)} port reads and writes in all. Printing goes out of COM1 (0x3F8) after a look at its line status (0x3FD), and moves the screen's cursor through the VGA CRTC (0x3D4/0x3D5).</p>`;
+  h += `<table><thead><tr><th>port</th><th>device</th><th></th><th class="n">times</th><th>last value</th></tr></thead><tbody>${M.ports.map(p => `<tr><td class="mono">${p.port}</td><td>${esc(p.name)}</td><td>${p.d}</td><td class="n">${fmt(p.count)}</td><td class="mono">${p.last}</td></tr>`).join("")}</tbody></table>`;
+  h += `<h3>Port log, in order</h3>`;
+  h += M.port_log.length ? `<p class="note">Serial and cursor traffic (${M.quiet_ports.join(", ")}) is counted above but not listed.</p><table><thead><tr><th class="n">opcode</th><th>in</th><th></th><th>port</th><th>device</th><th>value</th></tr></thead><tbody>${M.port_log.map(e => `<tr><td class="n">${fmt(e.g + 1)}</td><td class="mono">${esc(e.fn || e.pc)}</td><td>${e.d}${e.size > 1 ? " " + e.size * 8 : ""}</td><td class="mono">${e.port}</td><td>${esc(e.name)}</td><td class="mono">${e.v}</td></tr>`).join("")}</tbody></table>` : `<p class="note">Only serial and cursor traffic (${M.quiet_ports.join(", ")}): counted above.</p>`;
+  return h;
+}
+function machPeek(M, S) {
+  const P = mach.peek;
+  let h = `<h3>Inspect memory</h3><p class="note">Any address in the machine's RAM, or a label of your program. The bytes are as the run left them.</p>
+    <form class="mform" id="peekF"><input id="peekQ" value="${esc(mach.peekQ || S.regs.rip)}" aria-label="address or label"><select id="peekN" aria-label="bytes">${[64, 256, 1024].map(n => `<option ${P && P.n === n ? "selected" : ""}>${n}</option>`).join("")}</select><button>Show</button>
+    <button type="button" data-peek="${S.regs.rip}">RIP</button><button type="button" data-peek="${S.regs.rbx}">data stack</button><button type="button" data-peek="${S.regs.rsp}">return stack</button><button type="button" data-peek="0x100000">IDT</button><button type="button" data-peek="0x1000">PML4</button><button type="button" data-peek="0xB8000">screen</button></form>`;
+  if (!P) return h + `<p class="note">Pick an address.</p>`;
+  if (P.error) return h + `<p class="err">${esc(P.error)}</p>`;
+  const b = hexBytes(P.hex), a0 = BigInt(P.a);
+  h += `<p class="note"><b class="mono">${P.a}</b>${P.region ? ` is in <b>${esc(P.region)}</b>` : ""}${P.fn ? `, at <b class="mono">${esc(P.fn)}</b>` : ""}.</p><table class="hexd"><tbody>`;
+  for (let o = 0; o < b.length; o += 16) {
+    const row = b.slice(o, o + 16);
+    h += `<tr><td>0x${(a0 + BigInt(o)).toString(16).toUpperCase()}</td><td>${row.map(x => x.toString(16).padStart(2, "0")).join(" ")}</td><td>${esc(row.map(x => x >= 32 && x < 127 ? String.fromCharCode(x) : ".").join(""))}</td></tr>`;
+  }
+  return h + `</tbody></table>`;
+}
+async function machWalk(q) { mach.walkQ = q; const r = await call("page_walk", q); mach.walk = r.ok ? r.v : { error: r.error, va: q, steps: [] }; drawMach(); }
+async function machPeekAt(q, n) { mach.peekQ = q; const r = await call("peek", q, +(n || $("peekN")?.value || 256)); mach.peek = r.ok ? r.v : { error: r.error }; mach.sec = "peek"; drawMach(); }
+$("pMach").addEventListener("click", e => {
+  const t = e.target.closest("[data-msec],[data-line],[data-walk],[data-peek]"); if (!t) return;
+  if (t.dataset.msec) { mach.sec = t.dataset.msec; drawMach(); $("pMach").scrollTop = 0; if (mach.sec === "peek" && !mach.peek) machPeekAt(machState().regs.rip, 256); }
+  else if (t.dataset.line) { gutter(+t.dataset.line); scrollToLine(+t.dataset.line); }
+  else if (t.dataset.walk) machWalk(t.dataset.walk);
+  else if (t.dataset.peek) machPeekAt(t.dataset.peek);
+});
+$("pMach").addEventListener("change", e => {
+  if (e.target.id === "mAt") { mach.at = +e.target.value; drawMach(); }
+  else if (e.target.id === "idtAll") { mach.idtAll = e.target.checked; drawMach(); }
+  else if (e.target.id === "peekN" && mach.peek) machPeekAt(mach.peekQ, e.target.value);
+});
+$("pMach").addEventListener("submit", e => {
+  e.preventDefault();
+  if (e.target.id === "walkF") machWalk($("walkQ").value.trim());
+  else if (e.target.id === "peekF") machPeekAt($("peekQ").value.trim(), $("peekN").value);
+});
 
 function goStep(i) { const n = result?.trace?.length || 0; if (!n) return; stepIdx = Math.max(0, Math.min(n - 1, i)); drawTrace(); }
 function togglePlay() {
@@ -1654,7 +1841,7 @@ $("tourCard").addEventListener("click", e => {
 });
 
 // ---- share links: everything needed to see what you see, in the URL ----
-const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pTrace: "trace", pMem: "mem", pList: "code", pDna: "dna" };
+const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pTrace: "trace", pMem: "mem", pMach: "machine", pList: "code", pDna: "dna" };
 const TAB_IDS = Object.fromEntries(Object.entries(TAB_KEYS).map(([k, v]) => [v, k]));
 let pendingLink = null, linkLoading = false;
 async function pack(s) {

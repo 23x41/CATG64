@@ -181,6 +181,7 @@ class TraceEmu(C.Emulator):
         M.lay_boot_structures(self)            # GDT, IDT and page tables, as the boot loader leaves them
         self.mach = M.Recorder()
         self.hw_irq = False
+        self.lock, self.lock_n = None, 0       # tests: (pc, rbx, rsp) at each opcode, to compare with x86.js
         self._row = None                       # the trace row of the step running now, for its I/O and interrupts
         self.bases = {a: int(it.where[5:]) for it, a in zip(items, self.addrs)      # DNA: opcode -> its codon's base
                       if it.kind == "op" and it.where.startswith("base:")}
@@ -312,6 +313,7 @@ class TraceEmu(C.Emulator):
                 ent = ops[self.pc]
             name, imm, nxt, it = ent
             cur = self.cur = self.pc
+            if self.lock is not None and len(self.lock) < self.lock_n: self.lock.append((cur, self.rbx, self.rsp))
             mine = cur in self.user
             if mine:
                 self.own += 1
@@ -638,6 +640,54 @@ def peek(addr, n=256):
     if "emu" not in _LAST: raise C.CATGError("run a program first")
     e = _LAST["emu"]
     return M.peek(e, e.code, _LAST["end"], _addr(addr), n)
+
+
+def _b64(b):
+    import base64
+    return base64.b64encode(bytes(b)).decode()
+
+
+def x86_image(src, mode="aa", stdin="", max_steps=3_000_000):
+    """what playground/x86.js needs to run the program as real x86-64 code:
+    memory below 0xA000 as the 16-bit boot code leaves it (boot info, e820,
+    page tables, the runtime with its GDT), the program's machine code, where
+    each opcode starts (and whether it is the program's own, which opcode,
+    which base of the DNA), and the runtime's 64-bit entry and halt loop"""
+    items, labels, kind, _ = _load(src, mode)
+    if kind == "raw": max_steps = min(max_steps, 2_000_000)
+    return x86_image_items(items, kind, stdin, max_steps)
+
+
+def x86_image_items(items, kind="source", stdin="", max_steps=3_000_000):
+    import array, struct
+    code, addrs = C.codegen(items)
+    L = M.runtime_layout()
+    rt = L["rt"]
+    low = bytearray(0xA000)
+    low[0x500] = 0x80
+    e820 = [(0, 0x9FC00, 1), (0x9FC00, 0x400, 2), (0xF0000, 0x10000, 2), (0x100000, C.EMU_MEM - 0x100000, 1)]
+    struct.pack_into("<I", low, 0x504, len(e820))
+    for k, (b, l, ty) in enumerate(e820): struct.pack_into("<QQII", low, 0x600 + 24 * k, b, l, ty, 1)
+    struct.pack_into("<Q", low, 0x1000, 0x2003)
+    for k in range(4): struct.pack_into("<Q", low, 0x2000 + 8 * k, 0x3003 + 0x1000 * k)
+    for k in range(2048): struct.pack_into("<Q", low, 0x3000 + 8 * k, 0x83 + 0x200000 * k)
+    low[M.RT_BASE:M.RT_BASE + len(rt)] = rt
+    entry = rt.find(bytes.fromhex("66b810008ed8"))                 # long_entry: mov ax, 0x10; mov ds, ax
+    halt = rt.find(bytes.fromhex("ffd0faf4ebfc"), entry)           # call rax; halt_forever: cli; hlt; jmp
+    if entry < 0 or halt < 0: raise C.CATGError("runtime layout not recognised")
+    byte = {d[1]: d[2] for d in C.OPDEF}
+    ops, user, kinds, bases = array.array("i"), bytearray(), bytearray(), array.array("i")
+    for it, a in zip(items, addrs):
+        if it.kind != "op": continue
+        ops.append(a); user.append(0 if _is_lib(it.where) else 1); kinds.append(byte[it.name])
+        bases.append(int(it.where[5:]) + 1 if it.where.startswith("base:") else -1)
+    return {"code": _b64(code), "base": C.PROGRAM_BASE, "low": _b64(low), "entry": M.RT_BASE + entry,
+            "haltAt": M.RT_BASE + halt + 2, "gdt": L["gdt"], "gdtLimit": L["gdt_limit"],
+            "ops": _b64(ops.tobytes()), "user": _b64(user), "kinds": _b64(kinds),
+            "bases": _b64(bases.tobytes()) if kind in ("gene", "raw") else None,
+            "input": _b64(stdin.encode("latin-1", "replace")), "timer": TIMER_STEPS,
+            "recover": kind == "raw", "maxOps": max_steps, "kind": kind,
+            "names": {d[2]: d[1] for d in C.OPDEF}}
 
 
 def opcode_table():

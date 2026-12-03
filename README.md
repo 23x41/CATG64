@@ -98,7 +98,12 @@ over, Step out or Run to cursor (F11, F10, Shift+F11, Ctrl+F10; F5
 continues). Watches show values at each pause, and the 2,000 steps before it
 are kept, so Back shows how the program got there (`playground/debug.py`).
 **Real x86** also runs the machine code on an x86-64 interpreter
-(`playground/x86.js`) with every register.
+(`playground/x86.js`) with every register. Debugging with it on pairs the
+two machines: at every pause the x86 CPU catches up to the same opcode, then
+F7 steps one instruction (Shift+F7 steps over a `call` or `int`), with the
+disassembly, every register and flag, and x86 breakpoints on an address
+(`isr_common`, `FACT+3`) or an instruction (`iretq`), conditions such as
+`RAX == 5 && ZF` included.
 
 ```sh
 python3 tools/mkplayground.py                          # builds playground/site/
@@ -117,8 +122,9 @@ request and every push to `main`:
 * `tests/fuzz.py` (emulator vs native x86-64);
 * `tests/fstest.py`, `tests/edittest.py` and `tests/pulltest.py`;
 * `node tests/biotest.js` and `node tests/ncbitest.js`;
-* `tests/machinetest.py`, `tests/debugtest.py` (the step debugger) and
-  `tests/x86test.py` (x86.js in lockstep with the emulator);
+* `tests/machinetest.py`, `tests/debugtest.py` (the step debugger),
+  `tests/x86test.py` (x86.js in lockstep with the emulator) and
+  `tests/x86debugtest.py` (instruction stepping with the two machines paired);
 * a playground build.
 
 The same commands run locally in about two minutes.

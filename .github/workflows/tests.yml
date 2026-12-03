@@ -48,6 +48,8 @@ jobs:
         run: python3 tests/machinetest.py
       - name: the playground's step debugger (breakpoints, stepping, watches)
         run: python3 tests/debugtest.py
+      - name: the debugger with real x86 (instruction stepping, x86 breakpoints, the two machines in step)
+        run: python3 tests/x86debugtest.py
       - name: the playground's real x86 interpreter (playground/x86.js) in lockstep with the emulator
         run: python3 tests/x86test.py
       - name: loading from NCBI (playground/ncbi.js, with a fake NCBI)

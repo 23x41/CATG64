@@ -1153,6 +1153,7 @@ def gene_items(text):
     items, i, codons, d = [], start, 0, 0
     while i + 3 <= len(bases):
         c = bases[i:i+3]; i += 3; codons += 1
+        n0, w = len(items), f"base:{i - 3}"          # where: the codon's first base (0-based), for the playground
         name = CODON_TO_OP[c]
         if HAS_IMM[name]:
             v = codon_value(bases[i:i+3]) if i + 3 <= len(bases) else 0
@@ -1171,7 +1172,8 @@ def gene_items(text):
         need, delta = _gene_unit(unit)
         if d < need: items += [op("LIT", imm=0)] * (need - d); d = need
         if delta > 0 and d + delta > GENE_MAX_DEPTH: items.append(op("DROP")); d -= 1
-        for nm, v in unit: items.append(op(nm, imm=v) if nm == "LIT" else op(nm))
+        for nm, v in unit: items.append(op(nm, imm=v, where=w) if nm == "LIT" else op(nm, where=w))
+        for it in items[n0:]: it.where = w
         d += delta
     return items, codons
 

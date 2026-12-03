@@ -76,13 +76,14 @@ def _raw_items(src):
     i = 0 if start < 0 else start + 3
     items = []
     while i + 3 <= len(bases):
+        w = f"base:{i}"
         name = C.CODON_TO_OP[bases[i:i + 3]]; i += 3
         if C.HAS_IMM[name]:
             v = C.codon_value(bases[i:i + 3]) if i + 3 <= len(bases) else 0
             i += 3
-            items.append(C.op(name, imm=v, where="dna"))
+            items.append(C.op(name, imm=v, where=w))
         else:
-            items.append(C.op(name, where="dna"))
+            items.append(C.op(name, where=w))
     items.append(C.op("HALT", where="<end of the DNA>"))
     return items, bases
 
@@ -181,6 +182,10 @@ class TraceEmu(C.Emulator):
         self.mach = M.Recorder()
         self.hw_irq = False
         self._row = None                       # the trace row of the step running now, for its I/O and interrupts
+        self.bases = {a: int(it.where[5:]) for it, a in zip(items, self.addrs)      # DNA: opcode -> its codon's base
+                      if it.kind == "op" and it.where.startswith("base:")}
+        self.hits = {} if self.bases else None   # DNA: how often each opcode ran
+        self.stop_bases = []                   # DNA, safety off: the base of every stop
         self._last_sys = None
         self.code = M.Code(self, items, labels or {})
         self.rec = []
@@ -242,8 +247,10 @@ class TraceEmu(C.Emulator):
         if why.startswith("step limit") or why == "input exhausted": return
         if self.recover and self.cur == self.end: return             # the gene's last codon: its end
         if why in NORMAL_END and not self.recover: return          # safety off: a HALT codon is a stop too
+        b = self.bases.get(self.cur) if self.bases else None
+        if b is not None and len(self.stop_bases) < 1_000_000: self.stop_bases.append(b)
         if len(self.mach.crashes) < M.CRASH_LOG:
-            self.mach.crashes.append({"g": self.steps - 1, "why": why, "kind": self._crash_kind(why),
+            self.mach.crashes.append({"g": self.steps - 1, "why": why, "kind": self._crash_kind(why), "base": None if b is None else b + 1,
                                       "state": M.state(self, self.code)})
 
     def run(self, max_steps):
@@ -306,7 +313,9 @@ class TraceEmu(C.Emulator):
             name, imm, nxt, it = ent
             cur = self.cur = self.pc
             mine = cur in self.user
-            if mine: self.own += 1
+            if mine:
+                self.own += 1
+                if self.hits is not None: self.hits[cur] = self.hits.get(cur, 0) + 1
             g = self.steps
             want = (mine or self.lib) and len(rec) < TRACE_ROWS
             if want:
@@ -471,7 +480,7 @@ def _data_ranges(items, addrs, labels):
 
 
 def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
-    items, labels, kind, _ = _load(src, mode)
+    items, labels, kind, dna_text = _load(src, mode)
     out = io.BytesIO()
     if kind == "raw": max_steps = min(max_steps, 2_000_000)   # wild code can loop: stop sooner
     inp = io.BytesIO(stdin.encode("latin-1", "replace"))
@@ -503,6 +512,7 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
             t["rd"] = (C.RSTACK_TOP - s["rsp"]) // 8 - 1
         else: t["rbx"], t["rsp"] = M.hx(s["rbx"]), M.hx(s["rsp"])      # a task's own stacks (CTXSW)
         if prev is None or s["rfl"] != prev["rfl"]: t["rfl"] = M.hx(s["rfl"])
+        if s["pc"] in emu.bases: t["base"] = emu.bases[s["pc"]] + 1          # 1-based, as biologists count
         if prev is None or s["rs"] != prev["rs"]:             # the call stack, on the steps that change it
             t["bt"] = [_frame(emu.code, r) for r in s["rs"]]
         if "sys" in s: t["sys"] = dict(zip(("cr0", "cr2", "cr3", "cr4", "cr8", "efer"), map(M.hx, s["sys"])))
@@ -557,11 +567,46 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
         "vars": vars_, "mem": mem, "writes_total": len(emu.writes),
         "outbytes": len(text),
         "machine": M.machine(emu, emu.code, emu.mach, items_end),
+        "dna": gene_map(emu, items, dna_text) if emu.bases else None,
     }
     writes = [{"g": g, "a": a, "hex": b.hex()} for g, a, b in emu.writes]
     return {"out": text, "why": why, "steps": emu.steps,
             "ok": why in ("halted", "program returned", "input exhausted"),
             "trace": trace, "depth": depth, "report": report, "writes": writes, "lib": lib}
+
+
+GENE_BINS = 600            # columns of the gene's heat strip
+BUSIEST = 12
+
+
+def gene_map(emu, items, bases):
+    """where in the DNA the machine went: runs and stops per codon, in bins
+    along the sequence, the busiest codons, and the reach"""
+    first = {}                                   # codon's base -> its first opcode's address
+    for it, a in zip(items, emu.addrs):
+        if it.kind == "op" and it.where.startswith("base:"):
+            first.setdefault(int(it.where[5:]), (a, it.name))
+    starts = sorted(first)
+    if not starts: return None
+    lo, n = starts[0], len(starts)
+    runs = [emu.hits.get(first[b][0], 0) for b in starts]
+    nb = min(GENE_BINS, n)
+    bins = [[0, 0, 0, 0] for _ in range(nb)]     # [runs, codons that ran, codons, stops]
+    for k, (b, r) in enumerate(zip(starts, runs)):
+        x = bins[k * nb // n]
+        x[0] += r; x[1] += r > 0; x[2] += 1
+    idx = {b: k for k, b in enumerate(starts)}
+    for b in emu.stop_bases:
+        if b in idx: bins[idx[b] * nb // n][3] += 1
+    edges = [starts[j * n // nb] for j in range(nb)] + [starts[-1] + 3]
+    import heapq
+    top = heapq.nlargest(BUSIEST, range(n), key=runs.__getitem__)
+    busiest = [{"base": starts[k] + 1, "codon": bases[starts[k]:starts[k] + 3], "op": first[starts[k]][1], "runs": runs[k]}
+               for k in top if runs[k]]
+    reached = sum(1 for r in runs if r)
+    return {"start": lo + 1, "codons": n, "length": len(bases), "reached": reached, "runs": sum(runs),
+            "max": max(runs), "bins": bins, "edges": [e + 1 for e in edges], "busiest": busiest,
+            "stops": len(emu.stop_bases), "frame": lo % 3 + 1}
 
 
 _LAST = {}                 # the last run's machine, for page_walk and peek

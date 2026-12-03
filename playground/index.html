@@ -148,6 +148,13 @@ tr.mask td{color:var(--mute)}
 .walk div{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:13px "JetBrains Mono";background:var(--panel)}
 .walk div.fault{border-color:var(--err);color:var(--err)}.walk div.ok{border-color:var(--A)}
 .walk div b{font-family:Archivo}
+.gstrip{position:relative;margin:10px 0 4px}
+.gstrip svg{display:block;width:100%;height:56px;cursor:crosshair}
+.gaxis{display:flex;justify-content:space-between;font:12px "JetBrains Mono";color:var(--mute);margin-top:2px}
+.gtip{position:absolute;top:60px;z-index:3;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;white-space:nowrap;box-shadow:0 2px 8px #0003;pointer-events:none}
+.gleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute)}
+.gleg span{display:inline-flex;align-items:center;gap:6px}.gleg i{width:14px;height:10px;border-radius:2px;display:inline-block}
+.gleg i.tick{width:3px;height:12px;background:var(--err);border-radius:1px}
 .use{display:inline-block;width:80px;height:8px;border-radius:4px;background:var(--line);vertical-align:middle;overflow:hidden;margin-right:6px}
 .use i{display:block;height:100%;background:var(--C)}
 .note{color:var(--mute);font-size:13px;margin:6px 0}
@@ -640,6 +647,7 @@ async function runIt(keepTab = false) {
     v.w = result.writes.filter(w => w.a < v.a + Math.min(v.size, 64) && w.a + w.hex.length / 2 > v.a);
   stepIdx = 0; clearInterval(playTimer); playTimer = 0; $("pTrace").innerHTML = "";
   mach.at = -1; mach.walk = null; mach.peek = null;
+  if (result.report?.dna && mach.sec === "regs") mach.sec = "dna";
   drawReport(); drawMem();
   if (!$("pTrace").hidden) drawTrace();
   if (!$("pMach").hidden) drawMach();
@@ -789,7 +797,7 @@ function drawTrace() {
     vt += `</tbody></table>`;
   }
   const printed = (result.out || "").slice(0, s.outn);
-  $("tcur").innerHTML = `<div>${codonHtml(s.codon)} <b class="mono">${esc(s.op)}</b> <span class="mono">${esc(argText(s.op, s.imm))}</span> <span class="badge">${hex(s.pc)}</span>${s.in ? ` <span class="badge">in ${esc(s.in)}</span>` : ""}${s.lib ? ` <span class="badge">library</span>` : ""} <span class="badge" title="what this codon makes in a real gene">gene: ${esc(AA_NAME[aaOf(s.codon)][1])}</span> <span class="badge" title="counting every opcode the machine ran, the library's included">opcode ${fmt(s.g + 1)} of the run</span></div>
+  $("tcur").innerHTML = `<div>${codonHtml(s.codon)} <b class="mono">${esc(s.op)}</b> <span class="mono">${esc(argText(s.op, s.imm))}</span> <span class="badge">${hex(s.pc)}</span>${s.in ? ` <span class="badge">in ${esc(s.in)}</span>` : ""}${s.lib ? ` <span class="badge">library</span>` : ""}${s.base ? ` <span class="badge" title="where this codon is in the DNA (1-based) and its reading frame">base ${fmt(s.base)}, frame +${(s.base - 1) % 3 + 1}</span>` : ""} <span class="badge" title="what this codon makes in a real gene">gene: ${esc(AA_NAME[aaOf(s.codon)][1])}</span> <span class="badge" title="counting every opcode the machine ran, the library's included">opcode ${fmt(s.g + 1)} of the run</span></div>
     <div class="what">${esc(s.what)}</div>
     <div class="src mono">${s.line ? `line ${s.line}:  ${esc(src.trim())}` : ""}</div>
     ${stackPair(s)}
@@ -830,7 +838,8 @@ function drawReport() {
     <p>What this gene does in a cell, and what its codons did here:</p>
     <div class="pairs"><button data-goto="pBio">Biology: its protein</button><button data-goto="pTrace">Step through it codon by codon</button><button data-goto="pCmp">Compare it with another gene</button></div></div>` : "";
   h += `<h3>What happened</h3><dl class="kv">
-    <dt>ended</dt><dd>${esc(r.why)}${r.machine && (!result.ok || r.machine.crashes.length) ? ` <button class="ln" data-goto="pMach">registers and call stack at the stop</button>` : ""}</dd>
+    ${r.dna ? `<dt>on the DNA</dt><dd>${fmt(r.dna.reached)} of ${fmt(r.dna.codons)} codons ran${r.dna.stops ? `, ${fmt(r.dna.stops)} stops` : ""} <button class="ln" data-goto="pMach" data-msec="dna">where, along the gene</button></dd>` : ""}
+    <dt>ended</dt><dd>${esc(r.why)}${r.machine && (!result.ok || r.machine.crashes.length) ? ` <button class="ln" data-goto="pMach" data-msec="calls">registers and call stack at the stop</button>` : ""}</dd>
     <dt>opcodes run</dt><dd><b>${fmt(r.steps)}</b>: ${fmt(r.own)} in your code, ${fmt(lib)} in the library it called · ${fmt(r.ms)} ms in the emulator</dd>
     <dt>data stack at the end</dt><dd>${r.depth > 0 ? `${fmt(r.depth)} value${r.depth === 1 ? "" : "s"}${r.depth > r.stack.length ? ` (top ${r.stack.length} shown)` : ""}, top on the right ${chips(r.stack.map(v => `<span>${esc(v)}</span>`))}` : r.depth < 0 ? `<span class="err">${-r.depth} below the bottom (more was taken than pushed)</span>` : "empty"}</dd>
     <dt>return stack at the end</dt><dd>${r.rdepth ? `${fmt(r.rdepth)} entr${r.rdepth === 1 ? "y" : "ies"}: <span class="mono">${esc(r.rstack.join(" ← "))}</span>` : "empty"}</dd>`;
@@ -907,14 +916,16 @@ function drawMach() {
   const M = result?.report?.machine;
   if (!M) { $("pMach").innerHTML = `<p class="load">Run a program to see the machine: registers, call stack, interrupts, page tables, devices.</p>`; return; }
   const S = machState();
-  let h = `<div class="mseg" role="group" aria-label="Machine sections">${MSECS.map(([k, t]) => `<button data-msec="${k}" aria-pressed="${mach.sec === k}">${t}</button>`).join("")}</div>`;
+  const secs = result.report.dna ? [["dna", "On the DNA"], ...MSECS] : MSECS;
+  if (mach.sec === "dna" && !result.report.dna) mach.sec = "regs";
+  let h = `<div class="mseg" role="group" aria-label="Machine sections">${secs.map(([k, t]) => `<button data-msec="${k}" aria-pressed="${mach.sec === k}">${t}</button>`).join("")}</div>`;
   const stops = M.crashes || [];
   const one = stops.length === 1 && stops[0].g + 1 === M.steps;          // stopped once, at the end: that is the end
   const opts = [[-1, `at the end of the run (opcode ${fmt(M.steps)})${one ? `, where it stopped: ${stops[0].kind}` : ""}`]];
   if (result.trace?.length) opts.push([-2, `at step ${fmt(stepIdx + 1)} of Step through (opcode ${fmt(result.trace[stepIdx].g + 1)})`]);
   if (!one) stops.forEach((c, i) => opts.push([i, `at stop ${i + 1}: opcode ${fmt(c.g + 1)}, ${c.kind}`]));
   h += `<div class="mwhen">showing the machine ${opts.length > 1 ? `<select id="mAt" aria-label="when">${opts.map(([v, t]) => `<option value="${v}" ${v === mach.at ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : `<b>${esc(opts[0][1])}</b>`}</div>`;
-  h += ({ regs: machRegs, calls: machCalls, irq: machIrq, paging: machPaging, map: machMap, dev: machDev, peek: machPeek }[mach.sec])(M, S);
+  h += ({ dna: machDna, regs: machRegs, calls: machCalls, irq: machIrq, paging: machPaging, map: machMap, dev: machDev, peek: machPeek }[mach.sec])(M, S);
   const top = $("pMach").scrollTop;
   $("pMach").innerHTML = h;
   $("pMach").scrollTop = top;
@@ -1046,6 +1057,85 @@ $("pMach").addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.id === "walkF") machWalk($("walkQ").value.trim());
   else if (e.target.id === "peekF") machPeekAt($("peekQ").value.trim(), $("peekN").value);
+});
+
+// ---- the Machine tab, On the DNA: where the machine went along the gene ----
+const heatLevel = (avg, max) => avg <= 0 ? 0 : max <= 1 ? 4 : 1 + Math.min(3, Math.floor(3 * Math.log(avg) / Math.log(max) + 1e-9));
+const HEAT = ["var(--line)", "color-mix(in srgb,var(--C) 35%,var(--bg))", "color-mix(in srgb,var(--C) 55%,var(--bg))", "color-mix(in srgb,var(--C) 78%,var(--bg))", "var(--C)"];
+const codonAt = p => { const g = compiled?.genome || ""; return p >= 1 && p + 2 <= g.length ? g.slice(p - 1, p + 2) : ""; };
+function geneStrip(D) {
+  const nb = D.bins.length, maxStop = Math.max(1, ...D.bins.map(b => b[3]));
+  let r = "";
+  let run = 0;                              // runs of columns of one colour: one rect each
+  D.bins.forEach((b, k) => {
+    const lv = heatLevel(b[1] ? b[0] / b[2] : 0, D.max), nx = D.bins[k + 1];
+    if (!nx || heatLevel(nx[1] ? nx[0] / nx[2] : 0, D.max) !== lv) { r += `<rect x="${run}" y="14" width="${k + 1 - run}" height="30" fill="${HEAT[lv]}"/>`; run = k + 1; }
+    if (b[3]) { const h = 3 + 9 * Math.log(1 + b[3]) / Math.log(1 + maxStop); r += `<rect x="${k}" y="${12 - h}" width="${Math.max(1, nb / 300)}" height="${h}" fill="var(--err)"/>`; }
+  });
+  return `<div class="gstrip"><svg viewBox="0 0 ${nb} 46" preserveAspectRatio="none" shape-rendering="crispEdges" id="gStrip" role="img" aria-label="how often each stretch of the gene ran${D.stops ? ", and where the machine stopped" : ""}">${r}<rect id="gHover" x="-9" y="0" width="${Math.max(1, nb / 150)}" height="46" fill="none" stroke="var(--ink)" stroke-width="${Math.max(0.5, nb / 600)}" vector-effect="non-scaling-stroke"/></svg>
+    <div class="gaxis"><span>${fmt(D.edges[0])}</span><span>base ${fmt(D.edges[Math.floor(nb / 2)])}</span><span>${fmt(D.edges[nb] - 1)}</span></div>
+    <div class="gtip" id="gTip" hidden></div></div>`;
+}
+function machDna(M) {
+  const D = result.report.dna, kind = result.report.kind;
+  let h = `<h3>Where the machine went along the DNA</h3>`;
+  h += `<p class="note">Reading starts after the first ATG, at base <b>${fmt(D.start)}</b> (frame +${D.frame}). ${fmt(D.codons)} codons were read as opcodes (the codon after an AAA/LIT is its number, not an opcode). ${kind === "raw" ? "With safety off every codon is its real opcode, so jumps can skip stretches or loop back." : "In gene mode there are no jumps: every codon runs once, start to end."}</p>`;
+  h += `<dl class="kv"><dt>reached</dt><dd><b>${fmt(D.reached)}</b> of ${fmt(D.codons)} codons (${(100 * D.reached / Math.max(1, D.codons)).toFixed(1)}%)${D.reached < D.codons ? `; ${fmt(D.codons - D.reached)} never ran` : ""}</dd>
+    <dt>runs</dt><dd>${fmt(D.runs)} codon runs; the busiest codon ran ${fmt(D.max)} time${D.max === 1 ? "" : "s"}</dd>
+    ${kind === "raw" ? `<dt>stops</dt><dd>${D.stops ? `the machine would have stopped <b>${fmt(D.stops)}</b> times; each time the emulator logged it and went on with the next codon` : "none"}</dd>` : ""}</dl>`;
+  h += geneStrip(D);
+  h += `<div class="gleg"><span><i style="background:${HEAT[0]}"></i>never ran</span>${D.max > 1 ? `<span><i style="background:${HEAT[1]}"></i>ran once</span><span><i style="background:${HEAT[4]}"></i>ran most (${fmt(D.max)}×)</span>` : `<span><i style="background:${HEAT[4]}"></i>ran</span>`}${D.stops ? `<span><i class="tick"></i>a stop (taller: more)</span>` : ""}</div>`;
+  h += `<p class="note">${fmt(D.bins.length)} columns along ${fmt(D.length)} bases. Hover for the bases and counts; click to step through that stretch.</p>`;
+  const stops = M.crashes || [];
+  if (stops.length) {
+    h += `<h3>Stops, pinned to the DNA</h3><p class="note">${stops.length < D.stops ? `The first ${stops.length} of ${fmt(D.stops)}, each` : "Each"} with the machine's state when it stopped.</p>`;
+    h += `<table><thead><tr><th class="n">#</th><th class="n">opcode</th><th class="n">base</th><th>codon</th><th>op</th><th>what stopped it</th><th></th></tr></thead><tbody>`;
+    stops.forEach((c, i) => {
+      const cod = c.base ? codonAt(c.base) : "", inTrace = result.trace.findIndex(t => t.g === c.g);
+      h += `<tr><td class="n">${i + 1}</td><td class="n">${fmt(c.g + 1)}</td><td class="n">${c.base ? fmt(c.base) : "—"}</td><td>${cod ? codonHtml(cod) + ` <span class="note">${esc(AA_NAME[aaOf(cod)]?.[0] || "stop")}</span>` : ""}</td><td class="mono">${esc(c.state.backtrace[0]?.loc?.op || "")}</td><td class="wh">${esc(c.kind)}</td>
+        <td><button class="ln" data-mstop="${i}">machine</button>${inTrace >= 0 ? ` <button class="ln" data-gstep="${inTrace}">step</button>` : ""}${c.base ? ` <button class="ln" data-gbio="${c.base}">biology</button>` : ""}</td></tr>`;
+    });
+    h += `</tbody></table>`;
+  }
+  if (D.max > 1 && D.busiest.length) {
+    h += `<h3>Busiest codons</h3><table><thead><tr><th class="n">base</th><th>codon</th><th>op</th><th class="n">runs</th></tr></thead><tbody>${D.busiest.map(b => `<tr><td class="n">${fmt(b.base)}</td><td>${codonHtml(b.codon)}</td><td class="mono">${esc(b.op)}</td><td class="n">${fmt(b.runs)}</td></tr>`).join("")}</tbody></table>`;
+  }
+  return h;
+}
+function geneBin(e) {
+  const svg = $("gStrip"); if (!svg) return -1;
+  const r = svg.getBoundingClientRect(), nb = result.report.dna.bins.length;
+  return Math.max(0, Math.min(nb - 1, Math.floor((e.clientX - r.left) / r.width * nb)));
+}
+function stepToBases(lo, hi) {             // the first recorded step whose codon is in [lo, hi)
+  const i = result.trace.findIndex(t => t.base >= lo && t.base < hi);
+  if (i >= 0) { stepIdx = i; selectTab("pTrace"); return true; }
+  return false;
+}
+function bioAt(p) {                        // the Biology tab, with the ORF that covers base p picked
+  selectTab("pBio");
+  const k = (bio.orfs || []).findIndex(o => Math.min(o.start, o.end) <= p && p <= Math.max(o.start, o.end));
+  if (k >= 0) { bio.sel = k; bio.mut = -1; drawBio(); }
+}
+$("pMach").addEventListener("mousemove", e => {
+  const k = geneBin(e); if (k < 0 || !e.target.closest("#gStrip")) { const t = $("gTip"); if (t) t.hidden = true; return; }
+  const D = result.report.dna, b = D.bins[k], tip = $("gTip");
+  $("gHover").setAttribute("x", k);
+  tip.hidden = false;
+  tip.innerHTML = `bases <b>${fmt(D.edges[k])}–${fmt(D.edges[k + 1] - 1)}</b><br>${fmt(b[1])} of ${fmt(b[2])} codons ran · ${fmt(b[0])} runs${b[3] ? `<br><span class="err">${fmt(b[3])} stop${b[3] === 1 ? "" : "s"}</span>` : ""}`;
+  const r = $("gStrip").getBoundingClientRect(), w = tip.offsetWidth;
+  tip.style.left = Math.max(0, Math.min(r.width - w, e.clientX - r.left - w / 2)) + "px";
+});
+$("pMach").addEventListener("mouseleave", () => { const t = $("gTip"); if (t) t.hidden = true; });
+$("pMach").addEventListener("click", e => {
+  const t = e.target.closest("[data-mstop],[data-gstep],[data-gbio]");
+  if (t?.dataset.mstop) { mach.at = +t.dataset.mstop; mach.sec = "regs"; drawMach(); $("pMach").scrollTop = 0; }
+  else if (t?.dataset.gstep) { stepIdx = +t.dataset.gstep; selectTab("pTrace"); }
+  else if (t?.dataset.gbio) bioAt(+t.dataset.gbio);
+  else if (e.target.closest("#gStrip")) {
+    const D = result.report.dna, k = geneBin(e);
+    if (!stepToBases(D.edges[k], D.edges[k + 1])) $("status").innerHTML = `Bases ${fmt(D.edges[k])}–${fmt(D.edges[k + 1] - 1)}: no step there among the ${fmt(result.trace.length)} recorded.`;
+  }
 });
 
 function goStep(i) { const n = result?.trace?.length || 0; if (!n) return; stepIdx = Math.max(0, Math.min(n - 1, i)); drawTrace(); }
@@ -1999,7 +2089,7 @@ $("tabs").addEventListener("click", e => { const b = e.target.closest("button");
 $("tabs").addEventListener("scroll", tabEdges, { passive: true });
 new ResizeObserver(tabEdges).observe($("tabs"));
 if (document.fonts) document.fonts.ready.then(() => { $("tabs").classList.remove("short"); tabEdges(); });   // measure the full labels in the real font
-$("report").addEventListener("click", e => { const b = e.target.closest("[data-goto]"); if (b) selectTab(b.dataset.goto); });
+$("report").addEventListener("click", e => { const b = e.target.closest("[data-goto]"); if (!b) return; if (b.dataset.msec) mach.sec = b.dataset.msec; selectTab(b.dataset.goto); });
 $("codons").addEventListener("click", e => { const b = e.target.closest(".cell"); if (b) showCodon(b.dataset.codon); });
 $("heatLib").addEventListener("change", heat);
 $("kind").addEventListener("change", recompile);

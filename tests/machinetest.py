@@ -114,6 +114,14 @@ check("safety off: stops recorded with state", 0 < len(m["crashes"]) <= M.CRASH_
       and all("regs" in c["state"] and c["g"] >= 0 for c in m["crashes"]), len(m["crashes"]))
 check("safety off: steps of stops go up", [c["g"] for c in m["crashes"]] == sorted(c["g"] for c in m["crashes"]))
 
+check("safety off: the report says raw, the output has the summary", v["report"]["kind"] == "raw" and "[safety off:" in v["out"], v["report"]["kind"])
+d = v["report"]["dna"]
+check("gene map: every codon reached once, stops counted", d["reached"] == d["codons"] and d["max"] == 1 and d["stops"] >= len(m["crashes"]), d)
+check("stops pinned to bases inside the gene", all(c["base"] and d["start"] <= c["base"] < d["length"] for c in m["crashes"]))
+seq = pg.extract_dna(gene)[0]
+check("step bases match codons", all(seq[t["base"] - 1:t["base"] + 2] == t["codon"] for t in v["trace"][:200] if "base" in t))
+g = run(gene, "dna")["report"]["dna"]
+check("gene mode: a map too", g and g["reached"] == g["codons"] and g["stops"] == 0, g)
 size = len(json.dumps(m))
 check(f"machine data stays small ({size // 1024} KB)", size < 400_000, size)
 

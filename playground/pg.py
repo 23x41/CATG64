@@ -626,12 +626,33 @@ def debug_start(src, mode="aa", stdin="", spec=None, lib=False, how="run", max_s
     """start a debug session: run to the first breakpoint (how="run") or
     pause before the program's first opcode (how="step")"""
     ctx = _prepare(src, mode, stdin, max_steps, lib, ring=True)
+    ctx["args"] = (src, mode, stdin, max_steps, lib)
     emu = ctx["emu"]
     ctx["labs"] = _label_addrs(ctx)
     emu.dbg = D.Debugger(emu, ctx["labs"], lib)
     emu.dbg.set_spec(spec or {})
     if how == "step": emu.dbg.mode = "step"
     _DBG.clear(); _DBG.update(ctx=ctx, last={}, spec=spec or {})
+    return _debug_go(ctx)
+
+
+def debug_goto(k, spec=None):
+    """pause after exactly k opcodes (before the next one, library or not): to
+    keep up with the x86 machine.  Going back starts the run again: it is
+    deterministic, so it gets to the same place."""
+    ctx = _session()
+    k = int(k)
+    if spec is not None: _DBG["spec"] = spec
+    if k < ctx["emu"].steps or ctx.get("done"):
+        hits = ctx["emu"].dbg.hits
+        ctx = _prepare(*ctx["args"], ring=True) | {"args": ctx["args"], "labs": ctx["labs"]}
+        emu = ctx["emu"]
+        emu.dbg = D.Debugger(emu, ctx["labs"], ctx["lib"])
+        emu.dbg.set_spec(_DBG["spec"]); emu.dbg.hits = hits
+        _DBG["ctx"] = ctx
+    emu = ctx["emu"]
+    emu.dbg.set_spec(_DBG["spec"])
+    emu.dbg.skip, emu.dbg.temp, emu.dbg.mode, emu.dbg.goto = -1, set(), "run", k
     return _debug_go(ctx)
 
 
@@ -675,6 +696,7 @@ def _debug_go(ctx):
     _, where, name = _names(ctx["labels"], emu.addrs, ctx["items"])
     dbg, spec = emu.dbg, _DBG["spec"]
     st = {"paused": why == "paused", "g": emu.steps, "hits": dbg.hits, "errors": dbg.errors,
+          "rbx": M.hx(emu.rbx), "rsp": M.hx(emu.rsp),
           "watches": D.watch_values(emu, spec.get("watches", []), ctx["labs"], name, _DBG["last"])}
     if why == "paused":
         pc = emu.pc
@@ -767,10 +789,10 @@ def x86_image(src, mode="aa", stdin="", max_steps=3_000_000):
     which base of the DNA), and the runtime's 64-bit entry and halt loop"""
     items, labels, kind, _ = _load(src, mode)
     if kind == "raw": max_steps = min(max_steps, 2_000_000)
-    return x86_image_items(items, kind, stdin, max_steps)
+    return x86_image_items(items, kind, stdin, max_steps, labels)
 
 
-def x86_image_items(items, kind="source", stdin="", max_steps=3_000_000):
+def x86_image_items(items, kind="source", stdin="", max_steps=3_000_000, labels=None):
     import array, struct
     code, addrs = C.codegen(items)
     L = M.runtime_layout()
@@ -793,7 +815,11 @@ def x86_image_items(items, kind="source", stdin="", max_steps=3_000_000):
         if it.kind != "op": continue
         ops.append(a); user.append(0 if _is_lib(it.where) else 1); kinds.append(byte[it.name])
         bases.append(int(it.where[5:]) + 1 if it.where.startswith("base:") else -1)
-    return {"code": _b64(code), "base": C.PROGRAM_BASE, "low": _b64(low), "entry": M.RT_BASE + entry,
+    syms = {}
+    for k, v in (labels or {}).items():
+        if v < len(addrs) and not k.startswith("__S"): syms.setdefault(addrs[v], k)
+    for k, off in M.RUNTIME_SYMS.items(): syms[M.RT_BASE + off] = k
+    return {"code": _b64(code), "base": C.PROGRAM_BASE, "low": _b64(low), "syms": sorted(syms.items()), "entry": M.RT_BASE + entry,
             "haltAt": M.RT_BASE + halt + 2, "gdt": L["gdt"], "gdtLimit": L["gdt_limit"],
             "ops": _b64(ops.tobytes()), "user": _b64(user), "kinds": _b64(kinds),
             "bases": _b64(bases.tobytes()) if kind in ("gene", "raw") else None,

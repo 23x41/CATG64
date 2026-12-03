@@ -157,6 +157,7 @@ class Debugger:
         self.hits = {}                             # bp_key -> times hit
         self.skip = -1                             # the step we resume at: do not pause there again
         self.mode, self.rsp0, self.temp = "run", 0, set()
+        self.goto = None                           # pause after exactly this many opcodes, and nowhere else
         self.pending = None                        # a pause owed to the next boundary: (reason, bp key)
         self.reason = None
         self.set_spec({})
@@ -230,6 +231,11 @@ class Debugger:
     def stop_here(self, cur, name):
         """before the opcode at cur runs: pause here?"""
         e = self.emu
+        if self.goto is not None:                  # catching up with the x86 machine: nothing else pauses
+            self.pending = None
+            if e.steps < self.goto: return False
+            self.reason, self.goto = ("in step with the x86 CPU", None), None
+            return True
         if self.pending is not None:
             self.reason, self.pending = self.pending, None
             return True
@@ -282,11 +288,11 @@ class Debugger:
                     self.pending = (f"{what}: {_show(last)} → {_show(v)}", key)
 
     def irq(self, vec, name, kind):
-        if self.on_irq and self.pending is None:
+        if self.on_irq and self.pending is None and self.goto is None:
             self.pending = (f"interrupt {vec} ({name}, {kind})", "irq")
 
     def stopped(self, why):
-        if self.on_stop and self.pending is None:
+        if self.on_stop and self.pending is None and self.goto is None:
             self.pending = (f"a stop: {why}", "stop")
 
 

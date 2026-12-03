@@ -53,6 +53,9 @@ button:disabled{opacity:.5;cursor:default}
 .xregs span i{font-style:normal;color:var(--mute);font-weight:600}
 .xregs span.new{border-color:var(--A);background:color-mix(in srgb,var(--A) 16%,var(--bg))}
 .xins td{font-size:12.5px}
+.hscroll{overflow-x:auto;max-width:100%}#pDbg table.dis td{white-space:nowrap;overflow-wrap:normal}
+.dis tr.ran td{color:var(--mute)}.dis tr.pick td{color:var(--ink);background:var(--sel)}
+.dis tr.nextins td{background:color-mix(in srgb,var(--G) 22%,transparent)}.dis td:first-child{color:var(--G);width:1ch}
 .badge{font:600 13px Archivo;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .ed{display:grid;grid-template-columns:auto minmax(0,1fr);height:clamp(300px,52vh,560px);background:var(--code)}
 .gut{margin:0;padding:12px 8px 12px 10px;text-align:right;color:var(--mute);font-size:13px;line-height:20px;overflow:hidden;user-select:none;border-right:1px solid var(--line)}
@@ -667,6 +670,7 @@ async function recompile() {
 async function runIt(keepTab = false) {
   if (!ready || running) return;
   if (dbg.on) { dbg.on = false; dbg.st = null; }
+  if (dbgx.w) { dbgx.w.terminate(); dbgx.w = null; } dbgx.on = false; dbgx.st = null;
   running = true; $("run").disabled = $("debug").disabled = true; $("stop").hidden = false;
   if (!keepTab) selectTab("pOut");
   $("report").innerHTML = ""; $("out").textContent = $("src").value.length > 100000 ? "Running a big genome: about half a minute…" : "Running…"; save();
@@ -692,12 +696,19 @@ async function runIt(keepTab = false) {
 
 function stopIt() {
   if (!running) return;
+  if (dbgx.running) {                       // the x86 machine of a debug session: stop it, the emulator's pause stays
+    dbgx.w.terminate(); dbgx.w = null; dbgx.on = false; dbgx.st = null; dbgx.running = false; dbgBusy(false);
+    if (result?.debug) dbgDraw();
+    $("status").innerHTML += ` · <span class="err">the x86 CPU was stopped; debugging goes on without it</span>`;
+    return;
+  }
   if (x86busy) {                            // only the x86 run: the emulator's results stay
     x86w.terminate(); x86w = null; x86busy = false; running = false; $("run").disabled = $("debug").disabled = false; $("stop").hidden = true;
     $("status").innerHTML += ` · <span class="err">real x86 run stopped</span>`;
     return;
   }
   worker.terminate(); waiting.clear(); running = false;
+  if (dbgx.w) { dbgx.w.terminate(); dbgx.w = null; dbgx.on = false; dbgx.st = null; }
   if (dbg.on || dbg.busy) { dbg.on = dbg.busy = false; dbg.st = null; $("debug").disabled = true; gutter(); if (!$("pDbg").hidden) drawDbg(); }
   $("out").textContent = "Stopped. Restarting Python…"; $("run").disabled = $("debug").disabled = true; $("stop").hidden = true;
   startWorker();
@@ -977,7 +988,7 @@ function drawMach() {
   let h = `<div class="mseg" role="group" aria-label="Machine sections">${secs.map(([k, t]) => `<button data-msec="${k}" aria-pressed="${mach.sec === k}">${t}</button>`).join("")}</div>`;
   const stops = M.crashes || [];
   const one = stops.length === 1 && stops[0].g + 1 === M.steps;          // stopped once, at the end: that is the end
-  const opts = [[-1, `at the end of the run (opcode ${fmt(M.steps)})${one ? `, where it stopped: ${stops[0].kind}` : ""}`]];
+  const opts = [[-1, `${result.debug?.paused ? "at the debugger's pause" : "at the end of the run"} (opcode ${fmt(M.steps)})${one ? `, where it stopped: ${stops[0].kind}` : ""}`]];
   if (result.trace?.length) opts.push([-2, `at step ${fmt(stepIdx + 1)} of Step through (opcode ${fmt(result.trace[stepIdx].g + 1)})`]);
   if (!one) stops.forEach((c, i) => opts.push([i, `at stop ${i + 1}: opcode ${fmt(c.g + 1)}, ${c.kind}`]));
   h += `<div class="mwhen">showing the machine ${opts.length > 1 ? `<select id="mAt" aria-label="when">${opts.map(([v, t]) => `<option value="${v}" ${v === mach.at ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : `<b>${esc(opts[0][1])}</b>`}</div>`;
@@ -989,7 +1000,7 @@ function drawMach() {
 function machRegs(M, S) {
   const R = S.regs, F = S.flags, f0 = S.backtrace[0] || {};
   const row = (n, v, what, extra = "") => `<tr><td>${n}</td><td class="v">${esc(v ?? "—")}</td><td class="wh">${what}${extra}</td></tr>`;
-  let h = x86RegsHtml(S) + `<h3>${result.x86 ? "The emulator's registers" : "CPU registers"}</h3><table class="regs"><thead><tr><th>register</th><th>value</th><th>what it holds</th></tr></thead><tbody>`;
+  let h = x86RegsHtml(S) + `<h3>${result.x86 ? `The emulator's registers${result.x86.dbg && result.x86.where !== "boundary" && !S.step ? " (at the start of the opcode it is paused before)" : ""}` : "CPU registers"}</h3><table class="regs"><thead><tr><th>register</th><th>value</th><th>what it holds</th></tr></thead><tbody>`;
   h += row("RIP", R.rip, `the opcode running: <b class="mono">${esc(f0.loc?.op || "?")}</b> in <b class="mono">${esc(f0.fn || "?")}</b> ${srcLoc(f0.loc)}`);
   h += row("RBX", R.rbx, `data stack pointer: ${S.dstack.depth > 0 ? `${fmt(S.dstack.depth)} value${S.dstack.depth === 1 ? "" : "s"}` : S.dstack.depth < 0 ? `<span class="err">${-S.dstack.depth} below the bottom</span>` : "empty"} (grows down from 0x180000)`);
   h += row("RSP", R.rsp, `return stack pointer: ${fmt(S.rdepth)} entr${S.rdepth === 1 ? "y" : "ies"} above the exit address (grows down from 0x200000)`);
@@ -1279,6 +1290,7 @@ function x86RegsHtml(S) {                  // the Machine tab: the real CPU's re
   let regs, label;
   if (S.step) { const w = result.x86rows.get(result.trace[stepIdx].g); regs = x86After(w); label = `after step ${fmt(stepIdx + 1)}`; if (!regs) return `<p class="note">The x86 run has no record of this step.</p>`; }
   else if (mach.at >= 0) return `<p class="note">The real x86 run's registers are shown at the end of the run and at recorded steps. ${result.report.kind === "raw" ? `It stopped ${fmt(X.stopCount)} times; with safety off the real CPU runs whatever bytes a wild jump lands on, so its stops differ from the emulator's.` : ""}</p>`;
+  else if (X.dbg) { regs = X.regs; label = X.viewing >= 0 ? `looking back, after instruction ${fmt(X.hist[X.viewing] ? X.icount - (X.hist.length - 1 - X.viewing) : 0)}` : X.done ? `at the end: ${X.why}` : `at the pause, after ${fmt(X.icount)} instructions${X.where === "op" ? ", inside an opcode" : ""}`; }
   else { regs = X.regs; label = `at the end: ${X.why}`; }
   return `<h3>x86-64 CPU registers (real x86 run, ${esc(label)})</h3>${x86RegGrid(regs)}<div class="bits">${flagNames(regs[16])}</div>
     ${S.step ? "" : `<table class="regs"><tbody>
@@ -1309,14 +1321,16 @@ try { $("x86").checked = localStorage.getItem("catg64x86") === "1"; } catch (e) 
 
 // ---- the step debugger: a run that pauses at breakpoints, and steps from there ----
 const dbg = { bps: [], watches: [], irq: false, stop: false, on: false, busy: false, stale: false, st: null, form: "line" };
-const BP_TYPES = { line: "line", label: "label", op: "opcode", codon: "codon", base: "base (DNA)", write: "memory written", change: "value changes" };
-const bpKey = b => `${b.type}:${b.line ?? b.name ?? b.op ?? b.base ?? b.codon ?? b.expr ?? ""}`;
+const BP_TYPES = { line: "line", label: "label", op: "opcode", codon: "codon", base: "base (DNA)", write: "memory written", change: "value changes", x86addr: "x86 address", x86ins: "x86 instruction" };
+const bpKey = b => `${b.type}:${b.line ?? b.name ?? b.op ?? b.base ?? b.codon ?? b.expr ?? b.addr ?? b.ins ?? ""}`;
 const bpWhat = b => b.type === "line" ? `line ${b.line}` : b.type === "label" ? `label ${b.name}` : b.type === "op" ? `opcode ${b.op}`
-  : b.type === "codon" ? `codon ${b.codon}` : b.type === "base" ? `base ${fmt(b.base)}` : b.type === "write" ? `write to ${b.expr}${b.n && b.n != 8 ? ` (${b.n} bytes)` : ""}` : `${b.expr} changes`;
-const dbgSpec = () => ({ bps: dbg.bps, watches: dbg.watches, irq: dbg.irq, stop: dbg.stop });
+  : b.type === "codon" ? `codon ${b.codon}` : b.type === "base" ? `base ${fmt(b.base)}` : b.type === "write" ? `write to ${b.expr}${b.n && b.n != 8 ? ` (${b.n} bytes)` : ""}`
+  : b.type === "x86addr" ? `x86 address ${b.addr}` : b.type === "x86ins" ? `x86 instruction ${b.ins}` : `${b.expr} changes`;
+const dbgAll = () => ({ bps: dbg.bps, watches: dbg.watches, irq: dbg.irq, stop: dbg.stop });
+const dbgSpec = () => ({ bps: dbg.bps.filter(b => !b.type.startsWith("x86")), watches: dbg.watches, irq: dbg.irq, stop: dbg.stop });   // the emulator's part
 function dbgSave() {
   if (linkLoading || tour) return;
-  try { const all = JSON.parse(localStorage.getItem("catg64dbg") || "{}"); all[$("ex").value || "own"] = dbgSpec(); localStorage.setItem("catg64dbg", JSON.stringify(all)); } catch (e) {}
+  try { const all = JSON.parse(localStorage.getItem("catg64dbg") || "{}"); all[$("ex").value || "own"] = dbgAll(); localStorage.setItem("catg64dbg", JSON.stringify(all)); } catch (e) {}
 }
 function dbgLoad() {                        // the breakpoints and watches kept for this example (or your own program)
   let s = null; try { s = JSON.parse(localStorage.getItem("catg64dbg") || "{}")[$("ex").value || "own"]; } catch (e) {}
@@ -1335,6 +1349,7 @@ async function dbgChanged() {               // breakpoints or watches edited: te
   if (dbg.on && !dbg.busy && !dbg.stale && dbg.st?.paused) {
     const r = await call("debug_watch", dbgSpec());
     if (r.ok && dbg.st) { dbg.st.watches = r.v.watches; dbg.st.errors = r.v.errors; }
+    if (dbgx.on && dbgx.w) await x86Post({ t: "bps", bps: x86Bps() });
   }
   if (!$("pDbg").hidden) drawDbg();
 }
@@ -1351,30 +1366,52 @@ async function dbgGo(cmd) {                 // start, or continue / step / over 
   }
   const start = !dbg.on || dbg.stale || cmd === "restart" || !dbg.st?.paused;
   if (start && cmd === "cursor") { dbg.bps.push({ type: "line", line: caretLine(), temp: true }); }
-  dbg.busy = true; running = true; $("run").disabled = $("debug").disabled = true; $("stop").hidden = false;
-  if (!$("pDbg").hidden) drawDbg();
+  dbgBusy(true);
   $("status").innerHTML = start ? "Debugging: running to the first breakpoint…" : `Debugging: ${{ continue: "continuing", step: "one step", over: "stepping over", out: "stepping out", cursor: "running to the cursor" }[cmd] || cmd}…`;
   let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
   const spec = dbgSpec();
   const r = start ? await call("debug_start", $("src").value, mode(), input, spec, traceLib, cmd === "step" || cmd === "over" ? "step" : "run", 3000000)
                   : await call("debug_cmd", cmd, spec, caretLine());
   dbg.bps = dbg.bps.filter(b => !b.temp);
-  dbg.busy = false; running = false; $("run").disabled = $("debug").disabled = false; $("stop").hidden = true;
-  if (!r.ok) { $("status").innerHTML = `<span class="err">${esc(r.error)}</span>`; if (start) { dbg.on = false; gutter(0, errLine(r.error)); } if (!$("pDbg").hidden) drawDbg(); return; }
+  if (!r.ok) { dbgBusy(false); $("status").innerHTML = `<span class="err">${esc(r.error)}</span>`; if (start) { dbg.on = false; gutter(0, errLine(r.error)); } if (!$("pDbg").hidden) drawDbg(); return; }
   dbg.on = true; dbg.stale = false;
   const was = $("pDbg").hidden && start;
-  result = r.v; dbg.st = result.debug;
+  if (start) { dbgx.on = $("x86").checked; dbgx.st = null; dbgx.diverged = false; dbgx.view = -1; }
+  if (dbgx.on) {                              // the x86 machine catches up: to the same opcode, or an x86 breakpoint first
+    if (start && !(await x86New(input))) { dbgx.on = false; }
+    else {
+      const q = await x86Cmd({ kind: "to", g: r.v.debug.paused ? r.v.debug.g : 1e15, bps: true });
+      if (q && q.result?.key && !dbgx.diverged) {          // an x86 breakpoint first: the emulator to that opcode
+        const r2 = await call("debug_goto", q.pos, dbgSpec());
+        if (r2.ok) { r2.v.debug.reason = q.result.why; dbgTake(r2.v); }
+        dbgBusy(false); dbgx.check(); dbgDraw(was); return;
+      }
+    }
+  }
+  dbgBusy(false);
+  dbgTake(r.v);
+  if (dbgx.on) dbgx.check();
+  dbgDraw(was);
+}
+function dbgBusy(on) {
+  dbg.busy = on; running = on; $("run").disabled = $("debug").disabled = on; $("stop").hidden = !on;
+  if (on && !$("pDbg").hidden) drawDbg();
+}
+function dbgTake(v) {                       // the emulator's state at a pause (or the end) becomes the page's result
+  result = v; dbg.st = result.debug;
   $("out").textContent = result.out || (dbg.st.paused ? "(nothing printed yet)" : "(no output)");
-  for (const v of result.report?.vars || [])
-    v.w = result.writes.filter(w => w.a < v.a + Math.min(v.size, 64) && w.a + w.hex.length / 2 > v.a);
+  for (const x of result.report?.vars || [])
+    x.w = result.writes.filter(w => w.a < x.a + Math.min(x.size, 64) && w.a + w.hex.length / 2 > x.a);
   stepIdx = Math.max(0, (result.trace?.length || 1) - 1); clearInterval(playTimer); playTimer = 0;
   mach.at = -1; mach.walk = null; mach.peek = null;
+  if (dbgx.on && dbgx.st) x86IntoResult();
+}
+function dbgDraw(was = false) {
   const d = dbg.st;
-  if (d.paused) {
-    $("status").innerHTML = `<b>Paused</b> before ${d.line ? `line ${d.line}` : esc(d.fn)} · ${esc(d.reason)} · ${fmt(d.g)} opcodes run`;
-  } else {
-    $("status").innerHTML = `<span class="${result.ok ? "" : "no"}">${esc(d.reason)}</span> · the program ended after <b>${fmt(result.steps)}</b> opcodes · the last ${fmt(result.trace.length)} steps are in Step through`;
-  }
+  if (!d) return;
+  const xs = dbgx.on && dbgx.st ? ` · x86: ${fmt(dbgx.st.icount)} instructions${dbgx.st.where === "op" ? ", inside the opcode" : dbgx.st.where === "outside" ? `, in ${esc(dbgx.st.ripName || dbgx.st.rip)}` : ""}${dbgx.diverged ? ` <span class="err">(the two machines differ)</span>` : ""}` : "";
+  if (d.paused) $("status").innerHTML = `<b>Paused</b> before ${d.line ? `line ${d.line}` : esc(d.fn)} · ${esc(d.reason)} · ${fmt(d.g)} opcodes run${xs}`;
+  else $("status").innerHTML = `<span class="${result.ok ? "" : "no"}">${esc(d.reason)}</span> · the program ended after <b>${fmt(result.steps)}</b> opcodes · the last ${fmt(result.trace.length)} steps are in Step through${xs}`;
   drawReport(); drawMem();
   if (was) selectTab("pDbg");
   if (!$("pDbg").hidden) drawDbg();
@@ -1382,7 +1419,147 @@ async function dbgGo(cmd) {                 // start, or continue / step / over 
   if (!$("pMach").hidden) drawMach();
   gutter(); if (d.paused && d.line) scrollToLine(d.line);
 }
+
+// ---- the x86 machine in a debug session: its own worker, paired with the emulator ----
+const X86_DBG_WORKER = `
+let m = null, img = null, bps = [];
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const i32 = s => { const u = b64(s); return new Int32Array(u.buffer); };
+function fresh() {
+  const g = img;
+  m = new X86.Machine({ low: b64(g.low), code: b64(g.code), base: g.base, entry: g.entry, haltAt: g.haltAt, gdt: g.gdt, gdtLimit: g.gdtLimit,
+    ops: i32(g.ops), user: b64(g.user), kinds: b64(g.kinds), bases: g.bases ? i32(g.bases) : null, input: b64(g.input),
+    timer: g.timer, recover: g.recover, maxOps: g.maxOps });
+  m.debugOn(2000, g.syms || []); m.setBps(bps);
+}
+self.onmessage = (e) => {
+  const q = e.data;
+  try {
+    if (q.t === "new") { if (!self.X86) importScripts(q.url); img = q.img; bps = q.bps || []; fresh(); self.postMessage({ t: "state", st: m.dbgState() }); return; }
+    if (q.bps) { bps = q.bps; m.setBps(bps); }
+    if (q.t === "bps") { self.postMessage({ t: "state", st: m.dbgState() }); return; }
+    if (q.t === "cmd") {
+      if (q.cmd.kind === "to" && m.pos() > q.cmd.g) fresh();     // the emulator went back: start again and catch up
+      m.command(q.cmd);
+      const t0 = Date.now();
+      const tick = () => {
+        if (m.more(250000)) { const st = m.dbgState(); st.result = m.cmd.result; self.postMessage({ t: "state", st }); }
+        else { self.postMessage({ t: "progress", icount: m.icount, ops: m.opCount, ms: Date.now() - t0 }); setTimeout(tick, 0); }
+      };
+      tick();
+    }
+  } catch (err) { self.postMessage({ t: "error", error: String(err && err.stack || err) }); }
+};`;
+const dbgx = {
+  on: false, w: null, st: null, diverged: false, view: -1, mismatch: null,
+  check() {                                 // do the two machines agree?  (nothing to compare in the runtime's own code)
+    const s = this.st, d = dbg.st;
+    this.mismatch = null;
+    if (!s || !d || !d.paused || s.done || s.where === "outside" || this.diverged) return;
+    if (s.pos !== d.g || s.opAddr !== d.pc || !s.opStart || s.opStart[0] !== d.rbx || s.opStart[1] !== d.rsp) {
+      this.mismatch = { x86: `opcode ${fmt(s.pos)} at ${hex(s.opAddr ?? 0)}, RBX ${s.opStart?.[0]}, RSP ${s.opStart?.[1]}`, emu: `opcode ${fmt(d.g)} at ${hex(d.pc)}, RBX ${d.rbx}, RSP ${d.rsp}` };
+      this.diverged = true;
+    }
+  },
+};
+const x86Bps = () => dbg.bps.filter(b => b.type.startsWith("x86"));
+function x86Post(msg) {
+  dbgx.running = true;
+  return new Promise(done => {
+    dbgx.w.onmessage = e => {
+      const m = e.data;
+      if (m.t === "progress") { $("status").innerHTML = `x86 CPU: ${fmt(m.icount)} instructions, ${fmt(m.ops)} opcodes, ${fmt(Math.round(m.ms / 1000))} s… (Stop ends it)`; return; }
+      dbgx.running = false;
+      if (m.t === "error") { console.error(m.error); $("status").innerHTML = `<span class="err">x86: ${esc(m.error.split("\n")[0])}</span>`; done(null); return; }
+      dbgx.st = m.st; dbgx.view = -1; done(m.st);
+    };
+    dbgx.w.postMessage(msg);
+  });
+}
+async function x86New(input) {
+  const r = await call("x86_image", $("src").value, mode(), input, 3000000);
+  if (!r.ok) { $("status").innerHTML = `<span class="err">real x86: ${esc(r.error)}</span>`; return false; }
+  if (dbgx.w) dbgx.w.terminate();
+  dbgx.w = new Worker(URL.createObjectURL(new Blob([X86_DBG_WORKER], { type: "text/javascript" })));
+  dbgx.names = r.v.names;
+  return !!(await x86Post({ t: "new", url: new URL("x86.js", location.href).href, img: r.v, bps: x86Bps() }));
+}
+const x86Cmd = cmd => x86Post({ t: "cmd", cmd, bps: x86Bps() });
+
+async function x86Step(over) {              // F7 / Shift+F7: one x86 instruction; the emulator follows at opcode boundaries
+  if (!dbgx.on || !dbgx.st || dbg.busy || dbg.stale || !dbg.st?.paused) return;
+  const H = dbgx.st.hist || [];
+  if (dbgx.view >= 0) { dbgx.view++; if (dbgx.view >= H.length - 1) dbgx.view = -1; drawDbg(); x86IntoResult(); if (!$("pMach").hidden) drawMach(); return; }
+  dbgBusy(true);
+  $("status").innerHTML = over ? "x86: stepping over…" : "x86: one instruction…";
+  const s = await x86Cmd({ kind: "si", over });
+  let r = null;
+  if (s && !dbgx.diverged && s.pos !== dbg.st.g && !s.done) r = await call("debug_goto", s.pos, dbgSpec());
+  dbgBusy(false);
+  if (r && r.ok) { r.v.debug.reason = s.result?.key ? s.result.why : over ? "x86: stepped over" : "x86: one instruction"; dbgTake(r.v); }
+  else if (dbg.st) { x86IntoResult(); if (s?.result) dbg.st.reason = s.result.key ? s.result.why : over ? "x86: stepped over" : "x86: one instruction"; }
+  dbgx.check();
+  dbgDraw();
+}
+function x86Back() {                        // look back through the instructions (nothing runs)
+  const H = dbgx.st?.hist || []; if (H.length < 2) return;
+  dbgx.view = dbgx.view < 0 ? H.length - 2 : Math.max(0, dbgx.view - 1);
+  x86IntoResult(); drawDbg(); if (!$("pMach").hidden) drawMach();
+}
+function x86RegsAt(H) {                     // the registers after each history entry
+  const out = []; let r = null;
+  for (const e of H) { r = e.r ? e.r.slice() : r.slice(); for (const [i, v] of e.c || []) r[i] = v; if (e.f) r[16] = e.f; out.push(r); }
+  return out;
+}
+function x86IntoResult() {                  // the x86 state for the Machine tab and Steps' per-opcode instructions
+  const s = dbgx.st; if (!s || !result) return;
+  const H = s.hist || [], R = x86RegsAt(H), v = dbgx.view;
+  result.x86 = { ...s, dbg: true, regs: v >= 0 ? R[v] : s.regs, rip: v >= 0 ? hex(H[v].to) : s.rip, viewing: v };
+  result.x86same = !dbgx.diverged;
+  const rows = new Map();
+  H.forEach((e, k) => {
+    let w = rows.get(e.g);
+    if (!w) { w = { g: e.g, before: k ? R[k - 1] : R[0], ins: [], more: 0 }; rows.set(e.g, w); }
+    if (e.irq !== undefined) { w.irq = { vec: e.irq }; return; }
+    const o = { a: e.a, t: e.t, n: e.n };
+    if (e.c) o.c = e.c; if (e.f) o.f = e.f; if (e.m) o.m = e.m;
+    if (e.to !== e.a + e.n) o.j = hex(e.to);
+    w.ins.push(o);
+  });
+  result.x86rows = rows;
+}
+function x86Panel() {                       // the Debug tab's x86 section
+  const s = dbgx.st; if (!s) return "";
+  const H = s.hist || [], R = x86RegsAt(H), v = dbgx.view, live = v < 0;
+  const regs = live ? s.regs : R[v], prev = live ? (R.length > 1 ? R[R.length - 2] : null) : (v > 0 ? R[v - 1] : null);
+  const where = s.done ? `the program ended: ${esc(s.why)}` : s.where === "boundary" ? `about to start opcode ${fmt(s.pos)}${s.timerDue ? " (the timer interrupt comes first)" : ""}` : s.where === "op" ? `inside opcode ${fmt(s.pos)}` : `in the runtime's code (${esc(s.ripName || s.rip)}), between opcodes`;
+  let h = `<h3>x86 CPU</h3><div class="dbgbar">
+    <button data-x86="si" ${dbg.busy || !dbg.st?.paused ? "disabled" : ""} title="One x86 instruction (F7)">Step instruction</button>
+    <button data-x86="over" ${dbg.busy || !dbg.st?.paused ? "disabled" : ""} title="One instruction; a call or int runs until it returns (Shift+F7)">Step over instruction</button>
+    <button data-x86="back" ${dbg.busy || H.length < 2 || v === 0 ? "disabled" : ""} title="Look back through the last ${fmt(H.length)} instructions (nothing runs)">◀ Back instruction</button>
+    ${live ? "" : `<button data-x86="live">Back to now ▶▶</button>`}</div>
+    <p class="note">${live ? "" : `<b>Looking back</b> ${fmt(H.length - 1 - v)} instruction${H.length - 1 - v === 1 ? "" : "s"}: registers after <span class="mono">${esc(H[v].t || `interrupt ${H[v].irq}`)}</span>. `}<b>${fmt(s.icount)}</b> instructions run · ${where} · RIP <span class="mono">${esc(s.rip)}</span>${s.ripName ? ` (${esc(s.ripName)})` : ""}
+    ${dbgx.mismatch ? `<br><span class="err">The two machines differ. x86: ${esc(dbgx.mismatch.x86)}; emulator: ${esc(dbgx.mismatch.emu)}.${result?.report?.kind === "raw" ? " With safety off this is expected after a stop: the real CPU runs whatever bytes it lands on." : ""} From here the x86 CPU is stepped on its own.</span>` : dbgx.diverged ? `<br><span class="err">The two machines have parted ways; the x86 CPU is stepped on its own.</span>` : s.where === "outside" ? "<br>The emulator models this interrupt code as a single jump; it waits at its next opcode." : ""}</p>`;
+  // disassembly: what just ran, and what comes next
+  const lo = live ? Math.max(0, H.length - 6) : Math.max(0, v - 5), hi = live ? H.length : Math.min(H.length, v + 6);
+  h += `<div class="hscroll"><table class="xins dis"><thead><tr><th></th><th>address</th><th>name</th><th>instruction</th><th>what it did</th></tr></thead><tbody>`;
+  for (let k = lo; k < hi; k++) {
+    const e = H[k], ch = (e.c || []).map(([i, x]) => `${X86_NAMES[i].toLowerCase()}=${x}`);
+    if (e.f) ch.push(`rflags=${e.f}`);
+    for (const [rw, a, n, x] of e.m || []) ch.push(x === "rep" ? `${rw === "w" ? "wrote" : "read"} ${fmt(n)} bytes at ${a}` : `${rw === "w" ? "wrote" : "read"} [${a}] ${n}B ${rw === "w" ? "=" : "→"} ${x}`);
+    if (e.irq === undefined && e.to !== e.a + e.n) ch.push(`→ ${hex(e.to)}`);
+    h += `<tr class="${k === v ? "pick" : "ran"}"><td>${k === v ? "◀" : ""}</td><td class="mono">${hex(e.a)}</td><td class="mono">${esc(e.nm || "")}</td><td class="mono">${e.irq !== undefined ? `<b>interrupt ${e.irq}</b> (${esc(e.kind)})` : esc(e.t)}</td><td class="mono wh">${esc(e.irq !== undefined ? `→ ${hex(e.to)}` : ch.join("  "))}</td></tr>`;
+  }
+  if (live) s.next.forEach((e, k) => {
+    h += `<tr class="${k === 0 ? "nextins" : ""}"><td>${k === 0 ? "▶" : ""}</td><td class="mono">${hex(e.a)}</td><td class="mono">${esc(e.nm || "")}${e.op !== undefined ? ` <span class="badge">opcode starts</span>` : ""}</td><td class="mono"><b>${esc(e.t)}</b></td><td class="mono note">${esc(e.b)}</td></tr>`;
+  });
+  h += `</tbody></table></div>`;
+  h += x86RegGrid(regs, prev) + `<div class="bits">${flagNames(regs[16])}</div>`;
+  if (live && s.stack?.length) h += `<dl class="kv"><dt>hardware stack</dt><dd class="mono">${s.stack.map(([a, x], i) => `<span title="${esc(a)}">${i ? "" : "RSP→ "}${esc(x)}</span>`).join(" · ")}</dd></dl>`;
+  return h;
+}
 function dbgEnd() {                         // leave debugging: the editor is just an editor again
+  if (dbgx.w) { dbgx.w.terminate(); dbgx.w = null; } dbgx.on = false; dbgx.st = null;
   dbg.on = false; dbg.st = null; dbg.stale = false; gutter(); if (!$("pDbg").hidden) drawDbg();
   $("status").innerHTML = "Stopped debugging.";
 }
@@ -1417,7 +1594,8 @@ function drawDbg() {
       <dt>data stack</dt><dd><div class="stack">${result.report.depth > 0 ? (result.report.depth > stack.length ? `<span class="more">${fmt(result.report.depth - stack.length)} more under</span>` : "") + stack.map(v => `<span>${esc(v)}</span>`).join("") + `<span class="more">← top</span>` : `<em>empty</em>`}</div></dd>
       <dt>printed so far</dt><dd>${result.out ? `<pre class="sofar">${esc(result.out.slice(-600))}</pre>` : `<em>nothing yet</em>`}</dd>
       <dt>more</dt><dd><button class="ln" data-goto="pTrace">the ${fmt(result.trace.length)} steps that led here</button> <button class="ln" data-goto="pMach">all of the machine</button> <button class="ln" data-goto="pMem">memory</button></dd></dl>`;
-  } else if (d) h += `<p><b>The program ended:</b> ${esc(d.reason)}, after ${fmt(d.g)} opcodes. Its last ${fmt(result.trace.length)} steps are in <button class="ln" data-goto="pTrace">Step through</button>. Debug or Step starts it again.</p>`;
+    if (dbgx.on) h += x86Panel();
+  } else if (d) { h += `<p><b>The program ended:</b> ${esc(d.reason)}, after ${fmt(d.g)} opcodes. Its last ${fmt(result.trace.length)} steps are in <button class="ln" data-goto="pTrace">Step through</button>. Debug or Step starts it again.</p>`; if (dbgx.on) h += x86Panel(); }
 
   // watches
   const wv = Object.fromEntries((d?.watches || []).map(w => [w.expr, w]));
@@ -1429,7 +1607,8 @@ function drawDbg() {
   h += `</tbody></table><form id="watchF" class="dbgform"><input id="watchQ" placeholder="TOS, S1, depth, [COUNT], byte [BUF+3], RSP, TOS * 2 …" aria-label="Watch expression" autocomplete="off" spellcheck="false"><button>Watch</button></form>`;
 
   // breakpoints
-  const errs = Object.fromEntries((d?.errors || []).map(e => [e.key, e.error]));
+  const errs = Object.fromEntries((d?.errors || []).concat(dbgx.on ? dbgx.st?.errors || [] : []).map(e => [e.key, e.error]));
+  const hits = { ...(d?.hits || {}), ...(dbgx.on ? dbgx.st?.hits || {} : {}) };
   h += `<h3>Breakpoints</h3>`;
   if (!dbg.bps.length) h += `<p class="note">None yet.</p>`;
   else {
@@ -1440,21 +1619,24 @@ function drawDbg() {
         <td>${b.type === "line" ? `<button class="ln" data-line="${b.line}">line ${b.line}</button> <span class="mono note">${esc((lines[b.line - 1] || "").trim().slice(0, 40))}</span>` : esc(bpWhat(b))}${e ? `<div class="err">${esc(e)}</div>` : ""}</td>
         <td><input class="mono" data-bpcond="${i}" value="${esc(b.cond || "")}" placeholder="always" aria-label="condition" spellcheck="false"></td>
         <td><input type="number" min="1" data-bpafter="${i}" value="${b.after || 1}" aria-label="from hit"></td>
-        <td class="n">${fmt(d?.hits?.[k] || 0)}</td><td><button class="x" data-unbp="${i}" aria-label="Remove">✕</button></td></tr>`;
+        <td class="n">${fmt(hits[k] || 0)}</td><td><button class="x" data-unbp="${i}" aria-label="Remove">✕</button></td></tr>`;
     }
     h += `</tbody></table>`;
   }
-  const ph = { line: "line number", label: "a label, e.g. FACT", op: "an opcode, e.g. OUT", codon: "a codon, e.g. TGA", base: "a base number of the DNA", write: "an address: COUNT or 0x110000", change: "an expression, e.g. [COUNT] or depth" }[dbg.form];
+  const ph = { line: "line number", label: "a label, e.g. FACT", op: "an opcode, e.g. OUT", codon: "a codon, e.g. TGA", base: "a base number of the DNA", write: "an address: COUNT or 0x110000", change: "an expression, e.g. [COUNT] or depth",
+    x86addr: "an address or a name: 0x9350, isr_common, isr_stub_14, FACT+3", x86ins: "an instruction: iretq, out, imul, call …" }[dbg.form];
   h += `<form id="bpF" class="dbgform"><select id="bpType" aria-label="Breakpoint kind">${Object.entries(BP_TYPES).map(([k, v]) => `<option value="${k}" ${k === dbg.form ? "selected" : ""}>${v}</option>`).join("")}</select>
     <input id="bpQ" placeholder="${ph}" aria-label="Where" autocomplete="off" spellcheck="false">${dbg.form === "write" ? `<input id="bpN" type="number" min="1" value="8" aria-label="bytes" title="bytes watched">` : ""}<button>Add</button></form>
     <div class="dbgev"><label><input type="checkbox" id="dbgIrq" ${dbg.irq ? "checked" : ""}> pause on every interrupt (into its handler)</label>
     <label><input type="checkbox" id="dbgStop" ${dbg.stop ? "checked" : ""}> pause at every stop (safety off)</label></div>
-    <p class="note">Opcode and codon breakpoints pause in your own code${traceLib ? " and the library (library steps is on)" : ""}. Conditions and watches use <span class="mono">TOS NOS S2 depth rdepth step RBX RSP RIP IF CR2</span>, labels, <span class="mono">[addr]</span> (8 bytes) or <span class="mono">byte/word/dword [addr]</span>, numbers like <span class="mono">0x1F 'A'</span> and <span class="mono">+ - * / % & | ^ << >> == != < > && || !</span>.</p>`;
+    ${x86Bps().length && !$("x86").checked ? `<p class="note err">x86 breakpoints apply when "real x86" is ticked.</p>` : ""}
+    <p class="note">Opcode and codon breakpoints pause in your own code${traceLib ? " and the library (library steps is on)" : ""}. Conditions and watches use <span class="mono">TOS NOS S2 depth rdepth step RBX RSP RIP IF CR2</span>, labels, <span class="mono">[addr]</span> (8 bytes) or <span class="mono">byte/word/dword [addr]</span>, numbers like <span class="mono">0x1F 'A'</span> and <span class="mono">+ - * / % & | ^ << >> == != < > && || !</span>. x86 conditions use the real registers: <span class="mono">RAX … R15 EAX RIP RFLAGS ZF CF SF OF CR2</span>, labels and memory.</p>`;
   $("pDbg").innerHTML = h;
   const so = $("pDbg").querySelector(".sofar"); if (so) so.scrollTop = so.scrollHeight;
 }
 $("pDbg").addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.x86) { const c = t.dataset.x86; if (c === "back") x86Back(); else if (c === "live") { dbgx.view = -1; x86IntoResult(); drawDbg(); } else x86Step(c === "over"); return; }
   if (t.dataset.dbg) {
     const c = t.dataset.dbg;
     if (c === "end") return dbgEnd();
@@ -1486,6 +1668,8 @@ $("pDbg").addEventListener("submit", e => {
     else if (t === "codon") b = { type: t, codon: q.toUpperCase().replace(/U/g, "T") };
     else if (t === "base") b = { type: t, base: Math.max(1, parseInt(q.replace(/[,_\s]/g, ""), 10) || 0) };
     else if (t === "write") b = { type: t, expr: q, n: Math.max(1, +($("bpN")?.value || 8)) };
+    else if (t === "x86addr") b = { type: t, addr: q };
+    else if (t === "x86ins") b = { type: t, ins: q.toLowerCase() };
     else b = { type: t, expr: q };
     if (!dbg.bps.some(x => bpKey(x) === bpKey(b))) dbg.bps.push(b);
     dbgSave(); gutter(); dbgChanged();
@@ -1504,6 +1688,7 @@ document.addEventListener("keydown", e => {
   else if (k === "F10") { e.preventDefault(); dbgGo(dbg.on && dbg.st?.paused && !dbg.stale ? "over" : "step"); }
   else if (k === "F11" && e.shiftKey) { e.preventDefault(); if (dbg.on && dbg.st?.paused) dbgGo("out"); }
   else if (k === "F11") { e.preventDefault(); dbgGo("step"); }
+  else if (k === "F7" && dbgx.on) { e.preventDefault(); x86Step(e.shiftKey); }
 });
 
 function goStep(i) { const n = result?.trace?.length || 0; if (!n) return; stepIdx = Math.max(0, Math.min(n - 1, i)); drawTrace(); }
@@ -2365,7 +2550,7 @@ async function shareLink() {
   if ($("kind").value !== "auto") p.set("kind", $("kind").value);
   if ($("raw").checked) p.set("raw", "1");
   if ($("x86").checked) p.set("x86", "1");
-  if (dbg.bps.length || dbg.watches.length || dbg.irq || dbg.stop) p.set("dbg", JSON.stringify(dbgSpec()));
+  if (dbg.bps.length || dbg.watches.length || dbg.irq || dbg.stop) p.set("dbg", JSON.stringify(dbgAll()));
   const tab = [...$("tabs").children].find(b => b.getAttribute("aria-selected") === "true")?.dataset.p || "pOut";
   p.set("tab", TAB_KEYS[tab]);
   if (tab === "pBio" && bio.seq) {

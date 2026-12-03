@@ -86,6 +86,13 @@ def port_name(p): return PORT_NAMES.get(p, "")
 # ---------------------------------------------------------------------
 _RT = {}
 
+# where runtime.asm's 64-bit routines start, as offsets from RT_BASE
+# (tools/runtime_syms.py makes this from nasm's listing; tests/x86debugtest.py checks it)
+RUNTIME_SYMS = {"long_entry": 0x684, "halt_forever": 0x73A, "isr_stubs": 0x750, "isr_common": 0x1750,
+                "isr_return": 0x1787, "isr_default": 0x17A4, "exc_puts": 0x185D, "exc_hex": 0x186A,
+                "exc_putc": 0x188E, "exc_ser": 0x1897}
+
+
 def runtime_layout():
     """the runtime image and where its GDT, interrupt stubs and isr_common are"""
     if _RT: return _RT

@@ -520,6 +520,7 @@ class Machine {
     if ((attr & 0xF) === 0xE) this.rflags &= ~IF;
     this.rflags &= ~TF;
     this.rip = Number(off);
+    if (this.dbg) this.histPush({ a: ret, irq: vec, kind, g: this.opCount - 1, r: this.r.slice(), f: this.rflags, to: this.rip });
   }
 
   // ---- running
@@ -530,6 +531,7 @@ class Machine {
     }
     if (this.startup < 0) this.startup = this.icount;
     this.opCount++; this.curOp = oi; this.wild = 0;
+    if (this.dbg) this.dbg.opStart = [this.r[3], this.r[4]];
     if (this.lock && this.lock.length < this.o.lockstep) this.lock.push([this.rip, hx(this.r[3]), hx(this.r[4])]);
     const R = this.rec;
     this.row = null;
@@ -545,27 +547,14 @@ class Machine {
     this.instStart = rip;                    // a faulting instruction restarts here
     const oi = this.opIndex.get(rip);
     if (oi !== undefined && this.boundary(oi)) return;
-    let d = this.cache.get(rip);
-    if (d === undefined) {
-      try { d = decode(this, rip); }
-      catch (e) {
-        if (e instanceof Unsupported) {
-          const bytes = []; for (let i = 0; i < 4; i++) { try { bytes.push(this.fetch8(rip + i).toString(16).padStart(2, "0")); } catch (x) { break; } }
-          throw new Halt(`an instruction this interpreter does not run, at ${hx(rip)} (bytes ${bytes.join(" ")})`);
-        }
-        throw e;
-      }
-      this.cache.set(rip, d);
-      for (const pg of new Set([Math.floor(rip / 4096), Math.floor((rip + d.len - 1) / 4096)])) {
-        let s = this.cachePages.get(pg); if (!s) this.cachePages.set(pg, s = new Set()); s.add(rip);
-      }
-    }
+    const d = this.decodeAt(rip);
     const row = this.row;
     let before = null, fl = 0;
     if (row) {
       if (row.ins.length < this.rec.perOp) { before = this.r.slice(); fl = this.rflags; this.memlog = []; }
       else row.more++;
     }
+    if (this.dbg && !this.memlog) this.memlog = [];
     this.icount++;
     if (this.curOp >= 0) {
       this.kindIcount[this.o.kinds[this.curOp]]++;
@@ -584,9 +573,28 @@ class Machine {
         if (this.memlog.length) rec.m = this.memlog.map(([w, a, s, v]) => [w, hx(a), s, hx(v)]);
         if (this.rip !== d.end && this.rip !== rip) rec.j = hx(this.rip);
         row.ins.push(rec);
-        this.memlog = null;
+      }
+      if (this.dbg) this.histPush({ a: rip, d, g: this.opCount - 1, r: this.r.slice(), f: this.rflags, m: this.memlog, to: this.rip });
+      this.memlog = null;
+    }
+  }
+  decodeAt(rip) {
+    let d = this.cache.get(rip);
+    if (d === undefined) {
+      try { d = decode(this, rip); }
+      catch (e) {
+        if (e instanceof Unsupported) {
+          const bytes = []; for (let i = 0; i < 4; i++) { try { bytes.push(this.fetch8(rip + i).toString(16).padStart(2, "0")); } catch (x) { break; } }
+          throw new Halt(`an instruction this interpreter does not run, at ${hx(rip)} (bytes ${bytes.join(" ")})`);
+        }
+        throw e;
+      }
+      this.cache.set(rip, d);
+      for (const pg of new Set([Math.floor(rip / 4096), Math.floor((rip + d.len - 1) / 4096)])) {
+        let s = this.cachePages.get(pg); if (!s) this.cachePages.set(pg, s = new Set()); s.add(rip);
       }
     }
+    return d;
   }
   exec(d) {
     const sz = d.sz;
@@ -788,18 +796,20 @@ class Machine {
   // run until the program ends, or for `slice` instructions (then come back: more to do)
   run(slice = Infinity) {
     const maxOps = this.o.maxOps || Infinity;
-    for (let n = 0; n < slice; n++) {
-      if (this.done) return true;
-      if (this.opCount >= maxOps) { this.finish(`step limit ${maxOps.toLocaleString("en-US")} reached`); return true; }
-      try { this.step(); }
-      catch (e) {
-        if (e instanceof Fault) {
-          this.rip = this.instStart;
-          try { this.deliver(e.vec, e.err, this.instStart, "exception"); }
-          catch (h) { if (h instanceof Halt) { if (this.stopped(h.why)) return true; } else throw h; }
-        } else if (e instanceof Halt) { if (this.stopped(e.why)) return true; }
-        else throw e;
-      }
+    for (let n = 0; n < slice; n++) if (this.done || this.tick(maxOps)) return true;
+    return false;
+  }
+  tick(maxOps = this.o.maxOps || Infinity) {   // one instruction (or one interrupt taken), faults delivered; true at the end
+    if (this.done) return true;
+    if (this.opCount >= maxOps) { this.finish(`step limit ${maxOps.toLocaleString("en-US")} reached`); return true; }
+    try { this.step(); }
+    catch (e) {
+      if (e instanceof Fault) {
+        this.rip = this.instStart;
+        try { this.deliver(e.vec, e.err, this.instStart, "exception"); }
+        catch (h) { if (h instanceof Halt) { if (this.stopped(h.why)) return true; } else throw h; }
+      } else if (e instanceof Halt) { if (this.stopped(e.why)) return true; }
+      else throw e;
     }
     return false;
   }
@@ -834,6 +844,218 @@ class Machine {
   outText() { let s = ""; for (let i = 0; i < this.out.length; i += 8192) s += String.fromCharCode(...this.out.slice(i, i + 8192)); return s; }
 }
 
-const X86 = { Machine, decode, text, hx, R64, RAM, Fault, Halt };
+// ---------------------------------------------------------------- debugging
+// The playground's debugger pauses this machine between instructions.  The
+// opcode-level emulator (pg.py) decides where opcode-level pauses are; this
+// machine catches up to them (toOp), steps single instructions, and stops at
+// x86 breakpoints: an address or an instruction kind, with a condition.
+
+class DebugError extends Error {}
+const XTOK = /\s*(?:(0[xX][0-9a-fA-F_]+|0[bB][01_]+|\d[\d_]*)|('(?:\\.|[^'])')|(&&|\|\||<<|>>|==|!=|<=|>=|[-+*/%&|^~!<>()\[\]])|([A-Za-z_.$?@][\w.$?@]*))/y;
+const XLEVELS = [["||"], ["&&"], ["|"], ["^"], ["&"], ["==", "!="], ["<", ">", "<=", ">="], ["<<", ">>"], ["+", "-"], ["*", "/", "%"]];
+const XFLAGS = { CF: 0, PF: 2, AF: 4, ZF: 6, SF: 7, TF: 8, IF: 9, DF: 10, OF: 11 };
+const XSIZES = { byte: 1, word: 2, dword: 4, qword: 8 };
+const S64 = v => BigInt.asIntN(64, v);
+
+// an expression over the x86 machine -> a function (machine) => BigInt (signed 64-bit)
+function compileX(textIn, names) {
+  const toks = []; XTOK.lastIndex = 0; const t = textIn.trim();
+  let i = 0;
+  while (i < t.length) {
+    XTOK.lastIndex = i; const m = XTOK.exec(t);
+    if (!m || XTOK.lastIndex === i) throw new DebugError(`cannot read "${t.slice(i)}" in "${t}"`);
+    if (m[1]) toks.push(["n", BigInt(m[1].replace(/_/g, ""))]);
+    else if (m[2]) { const b = m[2].slice(1, -1); toks.push(["n", BigInt(b.startsWith("\\") ? ({ n: 10, t: 9, r: 13, 0: 0, "\\": 92, "'": 39 })[b[1]] ?? b.charCodeAt(1) : b.charCodeAt(0))]); }
+    else if (m[3]) toks.push(["o", m[3]]);
+    else toks.push(["w", m[4]]);
+    i = XTOK.lastIndex;
+  }
+  if (!toks.length) throw new DebugError("empty expression");
+  let p = 0;
+  const peek = () => toks[p] || [null, null], take = () => toks[p++] || [null, null];
+  const expect = o => { const [k, v] = take(); if (k !== "o" || v !== o) throw new DebugError(`expected ${o} in "${t}"`); };
+  const bin = (op, a, b) => {
+    const f = { "+": (x, y) => x + y, "-": (x, y) => x - y, "*": (x, y) => x * y,
+      "/": (x, y) => { if (!y) throw new DebugError("division by zero"); return x / y; }, "%": (x, y) => { if (!y) throw new DebugError("division by zero"); return x % y; },
+      "&": (x, y) => x & y, "|": (x, y) => x | y, "^": (x, y) => x ^ y, "<<": (x, y) => x << (y & 63n), ">>": (x, y) => x >> (y & 63n),
+      "==": (x, y) => BigInt(x === y), "!=": (x, y) => BigInt(x !== y), "<": (x, y) => BigInt(x < y), ">": (x, y) => BigInt(x > y),
+      "<=": (x, y) => BigInt(x <= y), ">=": (x, y) => BigInt(x >= y) }[op];
+    if (op === "&&") return m => BigInt(!!a(m) && !!b(m));
+    if (op === "||") return m => BigInt(!!a(m) || !!b(m));
+    return m => S64(f(a(m), b(m)));
+  };
+  const level = l => {
+    if (l === XLEVELS.length) return unary();
+    let left = level(l + 1);
+    while (peek()[0] === "o" && XLEVELS[l].includes(peek()[1])) { const op = take()[1]; left = bin(op, left, level(l + 1)); }
+    return left;
+  };
+  const unary = () => {
+    const [k, v] = peek();
+    if (k === "o" && "-!~+".includes(v)) {
+      take(); const f = unary();
+      return { "-": m => S64(-f(m)), "!": m => BigInt(!f(m)), "~": m => S64(~f(m)), "+": f }[v];
+    }
+    return atom();
+  };
+  const mem = n => {
+    expect("["); const a = level(0); expect("]");
+    return m => { const addr = a(m) & M64; let v; try { v = m.rd(addr, n); } catch (e) { throw new DebugError(`cannot read ${n} bytes at ${hx(addr)}`); } return n === 8 ? S64(v) : v; };
+  };
+  const atom = () => {
+    const [k, v] = take();
+    if (k === "n") return () => S64(v);
+    if (k === "o" && v === "(") { const f = level(0); expect(")"); return f; }
+    if (k === "o" && v === "[") { p--; return mem(8); }
+    if (k === "w") {
+      const u = v.toUpperCase(), r = R64.indexOf(v.toLowerCase());
+      if (XSIZES[v.toLowerCase()] && peek()[0] === "o" && peek()[1] === "[") return mem(XSIZES[v.toLowerCase()]);
+      if (r >= 0) return m => S64(m.r[r]);
+      const r32 = R32.indexOf(v.toLowerCase());
+      if (r32 >= 0) return m => m.r[r32] & 0xFFFFFFFFn;
+      if (u === "RIP") return m => BigInt(m.rip);
+      if (u === "RFLAGS") return m => BigInt(m.rflags);
+      if (u in XFLAGS) return m => BigInt((m.rflags >> XFLAGS[u]) & 1);
+      if (/^CR[02348]$/.test(u)) return m => S64(m.cr[+u[2]] ?? 0n);
+      if (u === "ICOUNT") return m => BigInt(m.icount);
+      if (u === "OPS") return m => BigInt(m.opCount);
+      if (names.has(v)) { const a = BigInt(names.get(v)); return () => a; }
+      throw new DebugError(`unknown name "${v}": use RAX … R15, EAX, RIP, RFLAGS, ZF, CR2, a label, [address]`);
+    }
+    throw new DebugError(`unexpected "${v}" in "${t}"`);
+  };
+  const f = level(0);
+  if (p !== toks.length) throw new DebugError(`unexpected "${toks[p][1]}" in "${t}"`);
+  return f;
+}
+
+Object.assign(Machine.prototype, {
+  // n: instructions kept for looking back; syms: [[address, name], ...] sorted by address
+  debugOn(n = 2000, syms = []) {
+    this.dbg = { n, hist: new Array(n), hn: 0, hits: new Map(), bps: [], errors: [], opStart: null };
+    this.syms = syms; this.symAddr = syms.map(s => s[0]);
+    this.names = new Map(syms.map(([a, k]) => [k, a]));
+  },
+  histPush(e) { const D = this.dbg; D.hist[D.hn % D.n] = e; D.hn++; },
+  nameOf(a) {
+    const A = this.symAddr; if (!A || !A.length) return "";
+    let lo = 0, hi = A.length - 1, j = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (A[mid] <= a) { j = mid; lo = mid + 1; } else hi = mid - 1; }
+    if (j < 0 || a - A[j] > 0x10000) return "";
+    const [b, k] = this.syms[j], off = a - b;
+    if (k === "isr_stubs" && off < 256 * 16) return `isr_stub_${off >> 4}` + (off & 15 ? `+${off & 15}` : "");
+    return off ? `${k}+${off}` : k;
+  },
+  // x86 breakpoints: [{type: "x86addr", addr: "0x7C40" | "isr_common", cond, after, off} | {type: "x86ins", ins: "iretq", ...}]
+  setBps(list) {
+    const D = this.dbg; D.bps = []; D.errors = [];
+    for (const b of list || []) {
+      if (b.off) continue;
+      const key = b.type === "x86addr" ? `x86addr:${b.addr}` : `x86ins:${b.ins}`;
+      try {
+        const e = { key, after: Math.max(1, +b.after || 1), cond: b.cond ? compileX(b.cond, this.names) : null };
+        if (b.type === "x86addr") {
+          const t = String(b.addr).trim();
+          if (this.names.has(t)) e.addr = this.names.get(t);
+          else if (/^isr_stub_\d+$/.test(t) && this.names.has("isr_stubs")) e.addr = this.names.get("isr_stubs") + 16 * +t.slice(9);
+          else if (/^(0x[0-9a-f]+|\d+)$/i.test(t)) e.addr = Number(BigInt(t));
+          else throw new DebugError(`not an address or a name: ${t}`);
+        } else if (b.type === "x86ins") e.ins = String(b.ins).trim().toLowerCase();
+        else continue;
+        D.bps.push(e);
+      } catch (err) { D.errors.push({ key, error: err.message || String(err) }); }
+    }
+  },
+  mnemonic(rip) {
+    try { const w = text(this.decodeAt(rip)).split(/\s+/); return /^(rep|repe|repne|repz|repnz|lock)$/.test(w[0]) ? [w[0], w[1]] : [w[0]]; }
+    catch (e) { return []; }
+  },
+  bpHit() {                                   // before the instruction at RIP: an x86 breakpoint here?
+    const D = this.dbg;
+    for (const b of D.bps) {
+      if (b.addr !== undefined ? this.rip !== b.addr : !this.mnemonic(this.rip).includes(b.ins)) continue;
+      if (b.cond) { try { if (!b.cond(this)) continue; } catch (e) { continue; } }
+      const n = (D.hits.get(b.key) || 0) + 1; D.hits.set(b.key, n);
+      if (n >= b.after) return { why: b.addr !== undefined ? `x86 breakpoint at ${this.nameOf(b.addr) || hx(b.addr)}` : `x86 breakpoint on ${b.ins}`, key: b.key };
+    }
+    return null;
+  },
+  timerDue() { return this.timer && this.opCount >= this.nextTick && (this.rflags & IF) && !(this.ports.get(0x21) & 1); },
+  // where the opcode-level emulator is when this machine is here:
+  //   "boundary": about to start an opcode (the emulator: paused before it, after opCount opcodes)
+  //   "op": inside the opcode it last started (the emulator: paused before that one)
+  //   "outside": elsewhere, e.g. the runtime's interrupt code (the emulator: before its next opcode)
+  where() {
+    if (this.opIndex.has(this.rip)) return "boundary";
+    const ops = this.o.ops, k = this.curOp;
+    if (k >= 0 && this.rip > ops[k] && (k + 1 >= ops.length || this.rip < ops[k + 1])) return "op";
+    return "outside";
+  },
+  pos() { return this.where() === "op" ? this.opCount - 1 : this.opCount; },
+  // one debugger command, run in slices: true when it has finished (paused or the program ended)
+  //   kind "to": run until about to start opcode g (bps: stop at x86 breakpoints on the way)
+  //   kind "si": one instruction (over: a call or int runs until it returns)
+  command(c) {
+    this.cmd = { ...c, first: true, result: null };
+    if (c.kind === "si" && c.over) {
+      let d = null; try { d = this.decodeAt(this.rip); } catch (e) {}
+      if (d && !this.opIndex.has(this.rip) && (d.k === "call" || d.k === "callm" || d.k === "int")) { this.cmd.end = d.end; this.cmd.rsp0 = this.r[4]; }
+    }
+  },
+  more(slice = 200000) {
+    const c = this.cmd;
+    for (let n = 0; n < slice; n++) {
+      if (this.done) { c.result = { why: this.why, ended: true }; return true; }
+      if (c.kind === "to" && this.opIndex.has(this.rip) && this.opCount >= c.g && !this.timerDue()) {
+        c.result = { why: this.opCount === c.g ? "caught up" : "past it" }; return true;
+      }
+      if (c.kind === "si" && !c.first && c.end === undefined) { c.result = { why: "one instruction" }; return true; }
+      if (c.kind === "si" && c.end !== undefined && !c.first && this.rip === c.end && this.r[4] >= c.rsp0) { c.result = { why: "stepped over" }; return true; }
+      if (!c.first && (c.bps !== false)) { const h = this.bpHit(); if (h) { c.result = h; return true; } }
+      c.first = false;
+      this.tick();
+    }
+    return false;
+  },
+  dbgState(histMax = this.dbg.n) {
+    const D = this.dbg, w = this.where(), k = this.curOp;
+    const ent = e => {
+      const o = { a: e.a, g: e.g, to: e.to, nm: this.nameOf(e.a) };
+      if (e.irq !== undefined) { o.irq = e.irq; o.kind = e.kind; }
+      else { o.t = text(e.d); o.n = e.d.len; if (e.m && e.m.length) o.m = e.m.map(([rw, a, s, v]) => [rw, hx(a), s, v === "rep" ? "rep" : hx(v)]); }
+      return o;
+    };
+    const hist = [];
+    const n = Math.min(D.hn, D.n, histMax);
+    let prev = null;
+    for (let j = D.hn - n; j < D.hn; j++) {
+      const e = D.hist[j % D.n], o = ent(e);
+      if (!prev) o.r = e.r.map(hx).concat(hx(e.f));
+      else { const ch = []; for (let i = 0; i < 16; i++) if (e.r[i] !== prev.r[i]) ch.push([i, hx(e.r[i])]); if (ch.length) o.c = ch; if (e.f !== prev.f) o.f = hx(e.f); }
+      hist.push(o); prev = e;
+    }
+    const next = [];
+    let a = this.rip;
+    for (let i = 0; i < 10; i++) {
+      try {
+        const d = this.decodeAt(a), bytes = [];
+        for (let j = 0; j < d.len; j++) bytes.push(this.fetch8(a + j).toString(16).padStart(2, "0"));
+        next.push({ a, t: text(d), n: d.len, b: bytes.join(" "), nm: this.nameOf(a), op: this.opIndex.has(a) ? this.opIndex.get(a) : undefined });
+        if (["jmp", "jmpm", "ret", "iret", "hlt"].includes(d.k)) break;
+        a = d.end;
+      } catch (e) { break; }
+    }
+    const stack = [];
+    for (let i = 0; i < 8; i++) { const p = this.r[4] + BigInt(8 * i); try { stack.push([hx(p), hx(this.rd(p, 8))]); } catch (e) { break; } }
+    return {
+      ...this.state(), where: w, pos: this.pos(), curOp: k, opAddr: w === "op" ? this.o.ops[k] : w === "boundary" ? this.rip : null,
+      opStart: w === "op" && D.opStart ? D.opStart.map(hx) : w === "boundary" ? [hx(this.r[3]), hx(this.r[4])] : null,
+      ripName: this.nameOf(this.rip), next, stack, hist, hits: Object.fromEntries(D.hits), errors: D.errors, done: this.done,
+      timerDue: !!this.timerDue(),
+    };
+  },
+});
+
+const X86 = { Machine, decode, text, hx, R64, RAM, Fault, Halt, compileX, DebugError };
 if (typeof module !== "undefined" && module.exports) module.exports = X86; else root.X86 = X86;
 })(typeof self !== "undefined" ? self : globalThis);

@@ -99,7 +99,7 @@ check("port log lists PCI, not serial", any(e["port"] == "0xCF8" for e in m["por
 check("hwtest passes under the playground", "failures: 0" in v["out"], v["out"][-300:])
 
 # --- an unhandled exception stops the run with its state kept ---
-v = run("  K 1 K 2 A INT 6 H\n")
+v = run("  K 1 K 2 A INT 6\n")             # INT as the very last opcode
 m = v["report"]["machine"]
 check("INT 6 without a handler: one stop with state", len(m["crashes"]) == 1
       and m["crashes"][0]["state"]["regs"]["rip"] == m["regs"]["rip"]

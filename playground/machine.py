@@ -258,7 +258,7 @@ def idt(emu, code):
         off = (lo & 0xFFFF) | (lo >> 48 & 0xFFFF) << 16 | (hi & 0xFFFFFFFF) << 32
         attr = lo >> 40 & 0xFF
         h = emu.rd(C.HANDLERS + 8 * v, 8)
-        g = {"v": v, "off": hx(off), "sel": lo >> 16 & 0xFFFF, "type": {0xE: "interrupt", 0xF: "trap"}.get(attr & 0xF, f"type {attr & 0xF}"),
+        g = {"v": v, "name": vector_name(v) if v < 48 else "", "off": hx(off), "sel": lo >> 16 & 0xFFFF, "type": {0xE: "interrupt", 0xF: "trap"}.get(attr & 0xF, f"type {attr & 0xF}"),
              "p": bool(attr & 0x80), "dpl": attr >> 5 & 3, "ist": lo >> 32 & 7,
              "stub": off == code.stubs + 16 * v, "handler": hx(h) if h else None,
              "hname": code.fn(h) if h else ("default: prints and stops" if v < 32 else "default: EOI" if v < 48 else "default: returns")}

@@ -232,7 +232,8 @@ class TraceEmu(C.Emulator):
         a = self.rd(self.rbx, 8); super().op_LGDT(_); self.gdt_limit = self.rd(a, 2)
     def _stopped(self, why):
         """keep the machine's state at a stop that was not a normal end"""
-        if self.cur == self.end or why.startswith("step limit") or why == "input exhausted": return
+        if why.startswith("step limit") or why == "input exhausted": return
+        if self.recover and self.cur == self.end: return             # the gene's last codon: its end
         if why in NORMAL_END and not self.recover: return          # safety off: a HALT codon is a stop too
         if len(self.mach.crashes) < M.CRASH_LOG:
             self.mach.crashes.append({"g": self.steps - 1, "why": why, "kind": self._crash_kind(why),

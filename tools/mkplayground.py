@@ -27,6 +27,7 @@ def main():
     shutil.copy(os.path.join(PG, "index.html"), OUT)
     shutil.copy(os.path.join(PG, "pg.py"), OUT)
     shutil.copy(os.path.join(PG, "machine.py"), OUT)
+    shutil.copy(os.path.join(PG, "debug.py"), OUT)
     shutil.copy(os.path.join(PG, "x86.js"), OUT)
     shutil.copy(os.path.join(PG, "bio.js"), OUT)
     shutil.copy(os.path.join(PG, "ncbi.js"), OUT)
@@ -78,7 +79,7 @@ def main():
 
     examples.append({"id": "paste", "title": "Your own DNA: paste a sequence", "mode": "dna", "src": "", "input": ""})
 
-    manifest = {"files": ["CATG64.py", "pg.py", "machine.py"] + [f"lib/{f}" for f in libs], "examples": examples}
+    manifest = {"files": ["CATG64.py", "pg.py", "machine.py", "debug.py"] + [f"lib/{f}" for f in libs], "examples": examples}
     json.dump(manifest, open(os.path.join(OUT, "manifest.json"), "w"), indent=0)
     size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)
     print(f"wrote {OUT}: {len(manifest['files'])} files, {len(examples)} examples, {size // 1024} KB")

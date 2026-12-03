@@ -90,6 +90,16 @@ With DNA in the editor, **safety off** runs every codon as its real opcode inste
 (jumps, halts, port I/O): the emulator logs each crash and carries on with the
 next codon, then lists what would have stopped a real machine.
 
+**Debug** runs a program that pauses: click a line number for a breakpoint
+(or pause at a label, an opcode, a codon, a base of the DNA, a write to a
+variable, a value that changes, every interrupt or every safety-off stop),
+give it a condition such as `TOS == 0` or `[COUNT] > 5`, then Step, Step
+over, Step out or Run to cursor (F11, F10, Shift+F11, Ctrl+F10; F5
+continues). Watches show values at each pause, and the 2,000 steps before it
+are kept, so Back shows how the program got there (`playground/debug.py`).
+**Real x86** also runs the machine code on an x86-64 interpreter
+(`playground/x86.js`) with every register.
+
 ```sh
 python3 tools/mkplayground.py                          # builds playground/site/
 cd playground/site && python3 -m http.server 8000      # open http://localhost:8000
@@ -107,6 +117,8 @@ request and every push to `main`:
 * `tests/fuzz.py` (emulator vs native x86-64);
 * `tests/fstest.py`, `tests/edittest.py` and `tests/pulltest.py`;
 * `node tests/biotest.js` and `node tests/ncbitest.js`;
+* `tests/machinetest.py`, `tests/debugtest.py` (the step debugger) and
+  `tests/x86test.py` (x86.js in lockstep with the emulator);
 * a playground build.
 
 The same commands run locally in about two minutes.

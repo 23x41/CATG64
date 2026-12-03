@@ -59,6 +59,26 @@ button:disabled{opacity:.5;cursor:default}
 .gut span{display:block;padding:0 4px;border-radius:4px}
 .gut .cur{background:var(--sel);color:var(--ink);font-weight:600}
 .gut .bad{background:var(--err);color:#fff}
+.gut span{cursor:pointer;position:relative}
+.gut span.bp::before{content:"";position:absolute;left:-7px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--err)}
+.gut span.bp.off::before{background:none;border:1.5px solid var(--err);width:5px;height:5px}
+.gut span.pz{background:color-mix(in srgb,var(--G) 30%,transparent);color:var(--ink);font-weight:700}
+.gut span.pz::after{content:"▶";position:absolute;right:-9px;font-size:9px;color:var(--G)}
+.dbgbar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.dbgbar button[data-dbg=continue],.dbgbar button[data-dbg=start]{background:var(--G);color:#06110a;border-color:transparent;font-weight:600}
+.paused{border:1px solid var(--G);border-radius:10px;padding:8px 10px;margin:0 0 10px;display:grid;gap:4px}
+.badge.pz{background:var(--G);color:#06110a;border-color:transparent}
+.dbgt input:not([type=checkbox]){font:12.5px "JetBrains Mono";width:100%;min-width:9ch;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+.dbgt input[type=number]{width:7ch;min-width:0}
+#pDbg .dbgt{width:100%}#pDbg .dbgt td{white-space:normal;overflow-wrap:anywhere}
+#pDbg .dbgt td:last-child,#pDbg .dbgt th:last-child{width:1%}
+@media (max-width:600px){.dbgt input:not([type=checkbox]){min-width:0}.dbgt th:nth-child(4),.dbgt td:nth-child(4){display:none}}
+.dbgt tr.chg td{background:color-mix(in srgb,var(--A) 14%,transparent)}
+.dbgform{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+.dbgform input{flex:1 1 16ch;font:13px "JetBrains Mono";background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.dbgform input[type=number]{flex:0 0 8ch}
+.dbgev{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0}
+button.x{padding:2px 7px;font-size:12px}
 #src{border:0;resize:none;padding:12px;font-size:14px;line-height:20px;background:transparent;color:var(--ink);white-space:pre;overflow:auto;tab-size:2}
 .inp{padding:8px 12px 12px;border-top:1px solid var(--line)}
 .inp label{font-size:13px;color:var(--mute)}
@@ -314,6 +334,7 @@ table.difs td{white-space:normal}
       <span class="sp"></span>
       <button id="stop" hidden>Stop</button>
       <button id="share" title="Copy a link that opens the playground just as it is now: the program or gene, any mutations, the tab and what is selected">Share</button>
+      <button id="debug" disabled title="Run, pausing at breakpoints (F5 in the Debug tab)">Debug</button>
       <button class="run" id="run" disabled title="Ctrl+Enter">Run</button>
     </div>
     <div class="ncbi" id="ncbiBox" hidden>
@@ -341,6 +362,7 @@ table.difs td{white-space:normal}
         <button role="tab" aria-selected="false" data-p="pBio">Biology</button>
         <button role="tab" aria-selected="false" data-p="pCmp">Compare</button>
         <button role="tab" aria-selected="false" data-p="pTrace" title="Step through"><span class="l">Step through</span><span class="s">Steps</span></button>
+        <button role="tab" aria-selected="false" data-p="pDbg">Debug</button>
         <button role="tab" aria-selected="false" data-p="pMem">Memory</button>
         <button role="tab" aria-selected="false" data-p="pMach">Machine</button>
         <button role="tab" aria-selected="false" data-p="pList" title="Machine code"><span class="l">Machine code</span><span class="s">Code</span></button>
@@ -351,6 +373,7 @@ table.difs td{white-space:normal}
     <div class="pane" id="pTrace" hidden><p class="load">Run a program to step through it.</p></div>
     <div class="pane" id="pBio" hidden><p class="load">Load a gene to see its biology.</p></div>
     <div class="pane" id="pCmp" hidden><p class="load">Load a gene to compare it with another.</p></div>
+    <div class="pane" id="pDbg" hidden></div>
     <div class="pane" id="pMem" hidden><p class="load">Run a program to see its memory.</p></div>
     <div class="pane" id="pMach" hidden><p class="load">Run a program to see the machine: registers, call stack, interrupts, page tables, devices.</p></div>
     <div class="pane" id="pList" hidden><p class="load">Compiling…</p></div>
@@ -475,7 +498,7 @@ async function boot() {
     try { saved = JSON.parse(localStorage.getItem("catg64pg") || "null"); } catch (e) {}
     const link = readLink();
     if (link && await startLink(link)) {}       // a shared link: its program, not your saved one
-    else if (saved && typeof saved.src === "string") { $("src").value = saved.src; $("stdin").value = saved.input || ""; $("ex").value = ""; }
+    else if (saved && typeof saved.src === "string") { $("src").value = saved.src; $("stdin").value = saved.input || ""; $("ex").value = ""; dbgLoad(); }
     else loadExample(0, false);
     gutter();
     files = []; let got = 0;
@@ -498,7 +521,7 @@ function onReady(tbl) {
   $("load").hidden = true; $("out").hidden = false;
   let first = false; try { first = !localStorage.getItem("catg64tour") && !localStorage.getItem("catg64pg"); } catch (e) {}
   $("out").textContent = "Ready. Press Run (or Ctrl+Enter)." + (first ? "\n\nNew here? Press \"Take the tour\" at the top: two minutes, a program, its DNA, a real gene and a mutation." : "");
-  $("run").disabled = false; running = false; $("stop").hidden = true;
+  $("run").disabled = $("debug").disabled = false; running = false; $("stop").hidden = true;
   drawCodons(); showCodon(selCodon);
   if (pendingLink) finishLink(); else recompile();
   for (const w of readyWaiters.splice(0)) w();
@@ -586,6 +609,7 @@ async function loadExample(i, run = true) {
   if (e.src.length > 100000) $("out").textContent = `${e.title}: ${fmt(e.src.length)} characters of DNA. Compiling and running it takes about half a minute in the browser.`;
   $("kind").value = e.id === "paste" ? "dna" : "auto";
   $("src").value = e.src; $("stdin").value = e.input || ""; $("ex").value = String(i);
+  dbg.on = false; dbg.st = null; dbgLoad(); if (!$("pDbg").hidden) drawDbg();
   if (e.id === "paste") { $("src").focus(); run = false; selectTab("pOut"); $("out").textContent = "Paste a DNA or RNA sequence into the editor, then press Run.\n\nFrom NCBI: open a record (search at ncbi.nlm.nih.gov/nuccore), click FASTA, and copy everything, header line included. GenBank records, bare sequence, lowercase, line numbers and RNA all work. Ambiguous letters such as N are skipped.\n\nOr let the playground fetch it: pick \"Load from NCBI\" at the bottom of the examples and type an accession or a gene name.\n\nTick \"safety off\" to run every codon as its real opcode."; }
   gutter(); save(); if (ready) { recompile(); if (run) runIt(!$("pBio").hidden); }
 }
@@ -605,8 +629,12 @@ function save() { if (linkLoading || tour || $("src").value.length > 200000) ret
 
 function gutter(cur = 0, bad = 0) {
   const n = $("src").value.split("\n").length;
+  const bps = new Map(dbg.bps.filter(b => b.type === "line").map(b => [b.line, b])), pz = dbg.on && !dbg.stale && dbg.st?.paused ? dbg.st.line : 0;
   let h = "";
-  for (let i = 1; i <= n; i++) h += `<span class="${i === cur ? "cur" : i === bad ? "bad" : ""}">${i}</span>`;
+  for (let i = 1; i <= n; i++) {
+    const b = bps.get(i);
+    h += `<span data-l="${i}" class="${i === cur ? "cur" : i === bad ? "bad" : ""}${b ? b.off ? " bp off" : " bp" : ""}${i === pz ? " pz" : ""}"${b ? ` title="breakpoint${b.cond ? ": " + esc(b.cond) : ""} (click to remove)"` : ""}>${i}</span>`;
+  }
   $("gut").innerHTML = h; $("gut").scrollTop = $("src").scrollTop;
 }
 function scrollToLine(l) {
@@ -638,14 +666,15 @@ async function recompile() {
 
 async function runIt(keepTab = false) {
   if (!ready || running) return;
-  running = true; $("run").disabled = true; $("stop").hidden = false;
+  if (dbg.on) { dbg.on = false; dbg.st = null; }
+  running = true; $("run").disabled = $("debug").disabled = true; $("stop").hidden = false;
   if (!keepTab) selectTab("pOut");
   $("report").innerHTML = ""; $("out").textContent = $("src").value.length > 100000 ? "Running a big genome: about half a minute…" : "Running…"; save();
   let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
   const t0 = performance.now();
   const r = await call("run_program", $("src").value, mode(), input, 3000000, traceLib);
   const ms = Math.round(performance.now() - t0);
-  running = false; $("run").disabled = false; $("stop").hidden = true;
+  running = false; $("run").disabled = $("debug").disabled = false; $("stop").hidden = true;
   if (!r.ok) { $("out").innerHTML = `<span class="err">${esc(r.error)}</span>`; gutter(0, errLine(r.error)); $("status").innerHTML = `<span class="err">${esc(r.error)}</span>`; return; }
   result = r.v;
   $("out").textContent = result.out || "(no output)";
@@ -664,12 +693,13 @@ async function runIt(keepTab = false) {
 function stopIt() {
   if (!running) return;
   if (x86busy) {                            // only the x86 run: the emulator's results stay
-    x86w.terminate(); x86w = null; x86busy = false; running = false; $("run").disabled = false; $("stop").hidden = true;
+    x86w.terminate(); x86w = null; x86busy = false; running = false; $("run").disabled = $("debug").disabled = false; $("stop").hidden = true;
     $("status").innerHTML += ` · <span class="err">real x86 run stopped</span>`;
     return;
   }
   worker.terminate(); waiting.clear(); running = false;
-  $("out").textContent = "Stopped. Restarting Python…"; $("run").disabled = true; $("stop").hidden = true;
+  if (dbg.on || dbg.busy) { dbg.on = dbg.busy = false; dbg.st = null; $("debug").disabled = true; gutter(); if (!$("pDbg").hidden) drawDbg(); }
+  $("out").textContent = "Stopped. Restarting Python…"; $("run").disabled = $("debug").disabled = true; $("stop").hidden = true;
   startWorker();
 }
 
@@ -687,8 +717,9 @@ function selectTab(id) {
   if (b && b.offsetLeft < t.scrollLeft + 24) t.scrollLeft = b.offsetLeft - 32;
   else if (b && b.offsetLeft + b.offsetWidth > t.scrollLeft + t.clientWidth - 24) t.scrollLeft = b.offsetLeft + b.offsetWidth - t.clientWidth + 32;
   tabEdges();
-  for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pMem", "pMach", "pList", "pDna"]) $(p).hidden = p !== id;
+  for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pDbg", "pMem", "pMach", "pList", "pDna"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
+  if (id === "pDbg") drawDbg();
   if (id === "pMach") drawMach();
   if (id === "pCmp") drawCompare();
   if (id === "pBio") drawBio();
@@ -743,6 +774,14 @@ function showBytes(b, size) {                      // a variable's bytes, read t
   return b.slice(0, 16).map(x => x.toString(16).padStart(2, "0")).join(" ") + (size > 16 ? " …" : "");
 }
 function varAt(v, g) {                             // its bytes after step g of the run
+  if (result?.debug) {                              // a debug session keeps the newest writes, with what they overwrote
+    const b = hexBytes(v.now), ws = v.w || [];
+    for (let j = ws.length - 1; j >= 0 && ws[j].g > g; j--) {
+      const w = ws[j], ob = hexBytes(w.old || w.hex);
+      for (let k = 0; k < ob.length; k++) { const o = w.a + k - v.a; if (o >= 0 && o < b.length) b[o] = ob[k]; }
+    }
+    return b;
+  }
   const b = hexBytes(v.was);
   for (const w of v.w || []) {
     if (w.g > g) break;
@@ -810,9 +849,12 @@ function drawTrace() {
     vt += `</tbody></table>`;
   }
   const printed = (result.out || "").slice(0, s.outn);
-  $("tcur").innerHTML = `<div>${codonHtml(s.codon)} <b class="mono">${esc(s.op)}</b> <span class="mono">${esc(argText(s.op, s.imm))}</span> <span class="badge">${hex(s.pc)}</span>${s.in ? ` <span class="badge">in ${esc(s.in)}</span>` : ""}${s.lib ? ` <span class="badge">library</span>` : ""}${s.base ? ` <span class="badge" title="where this codon is in the DNA (1-based) and its reading frame">base ${fmt(s.base)}, frame +${(s.base - 1) % 3 + 1}</span>` : ""} <span class="badge" title="what this codon makes in a real gene">gene: ${esc(AA_NAME[aaOf(s.codon)][1])}</span> <span class="badge" title="counting every opcode the machine ran, the library's included">opcode ${fmt(s.g + 1)} of the run</span></div>
+  const D = result.debug, head = stepIdx === tr.length - 1;
+  const dnote = D ? `<p class="note dbgnote">${D.paused ? `<b>Debugging, paused</b> before ${D.line ? `line ${D.line}` : esc(D.fn)} (${esc(D.reason)}).` : `<b>Debug run ended</b>: ${esc(D.reason)}.`} These are the last ${fmt(tr.length)} steps before that${head ? "" : `; you are ${fmt(tr.length - 1 - stepIdx)} step${tr.length - 1 - stepIdx === 1 ? "" : "s"} back`}. <button class="ln" data-goto="pDbg">debugger</button></p>` : "";
+  const here = s.lib ? "" : s.line && mode() === "aa" ? `<button class="ln" data-bphere="line" title="Pause here when debugging">● break at line ${s.line}</button>` : s.base ? `<button class="ln" data-bphere="base" title="Pause here when debugging">● break at base ${fmt(s.base)}</button>` : "";
+  $("tcur").innerHTML = dnote + `<div>${codonHtml(s.codon)} <b class="mono">${esc(s.op)}</b> <span class="mono">${esc(argText(s.op, s.imm))}</span> <span class="badge">${hex(s.pc)}</span>${s.in ? ` <span class="badge">in ${esc(s.in)}</span>` : ""}${s.lib ? ` <span class="badge">library</span>` : ""}${s.base ? ` <span class="badge" title="where this codon is in the DNA (1-based) and its reading frame">base ${fmt(s.base)}, frame +${(s.base - 1) % 3 + 1}</span>` : ""} <span class="badge" title="what this codon makes in a real gene">gene: ${esc(AA_NAME[aaOf(s.codon)][1])}</span> <span class="badge" title="counting every opcode the machine ran, the library's included">opcode ${fmt(s.g + 1)} of the run</span></div>
     <div class="what">${esc(s.what)}</div>
-    <div class="src mono">${s.line ? `line ${s.line}:  ${esc(src.trim())}` : ""}</div>
+    <div class="src mono">${s.line ? `line ${s.line}:  ${esc(src.trim())}` : ""} ${here}</div>
     ${stackPair(s)}
     <dl class="kv"><dt>registers</dt><dd><div class="stack regchips">${regChip("RIP", "rip", "the opcode this step ran")}${regChip("→", "next", "where RIP went next")}${regChip("RBX", "rbx", "data stack pointer")}${regChip("RSP", "rsp", "return stack pointer")}${regChip("RFLAGS", "rfl", "flags")}<span class="${pr && ((parseInt(pr.rfl, 16) & 0x200) !== 0) !== ifOn ? "new" : ""}">IF ${ifOn ? "on" : "off"}</span>${regChip("CR2", "cr2", "last page-fault address")}${regChip("CR3", "cr3", "page tables")}<button class="ln" data-goto="pMach" data-step="1">all of the machine at this step</button></div></dd>
       <dt>call stack</dt><dd class="mono">${calls.join(" → ")}</dd>${sysline}${x86StepHtml(s)}
@@ -1181,7 +1223,7 @@ async function runX86(input) {
   const r = await call("x86_image", $("src").value, mode(), input, 3000000);
   if (!r.ok) { $("status").innerHTML += ` · <span class="err">real x86: ${esc(r.error)}</span>`; return; }
   const forResult = result;
-  x86busy = true; running = true; $("run").disabled = true; $("stop").hidden = false;
+  x86busy = true; running = true; $("run").disabled = $("debug").disabled = true; $("stop").hidden = false;
   const was = $("status").innerHTML;
   if (!x86w) x86w = new Worker(URL.createObjectURL(new Blob([X86_WORKER], { type: "text/javascript" })));
   await new Promise(done => {
@@ -1200,7 +1242,7 @@ async function runX86(input) {
     };
     x86w.postMessage({ t: "run", url: new URL("x86.js", location.href).href, img: r.v, rec: { rows: 10000, perOp: X86_PER_OP, lib: traceLib } });
   });
-  x86busy = false; running = false; $("run").disabled = false; $("stop").hidden = true;
+  x86busy = false; running = false; $("run").disabled = $("debug").disabled = false; $("stop").hidden = true;
   drawReport();
   if (!$("pTrace").hidden) drawTrace();
   if (!$("pMach").hidden) drawMach();
@@ -1264,6 +1306,205 @@ function x86ReportHtml() {
 }
 $("x86").addEventListener("change", () => { try { localStorage.setItem("catg64x86", $("x86").checked ? "1" : ""); } catch (e) {} });
 try { $("x86").checked = localStorage.getItem("catg64x86") === "1"; } catch (e) {}
+
+// ---- the step debugger: a run that pauses at breakpoints, and steps from there ----
+const dbg = { bps: [], watches: [], irq: false, stop: false, on: false, busy: false, stale: false, st: null, form: "line" };
+const BP_TYPES = { line: "line", label: "label", op: "opcode", codon: "codon", base: "base (DNA)", write: "memory written", change: "value changes" };
+const bpKey = b => `${b.type}:${b.line ?? b.name ?? b.op ?? b.base ?? b.codon ?? b.expr ?? ""}`;
+const bpWhat = b => b.type === "line" ? `line ${b.line}` : b.type === "label" ? `label ${b.name}` : b.type === "op" ? `opcode ${b.op}`
+  : b.type === "codon" ? `codon ${b.codon}` : b.type === "base" ? `base ${fmt(b.base)}` : b.type === "write" ? `write to ${b.expr}${b.n && b.n != 8 ? ` (${b.n} bytes)` : ""}` : `${b.expr} changes`;
+const dbgSpec = () => ({ bps: dbg.bps, watches: dbg.watches, irq: dbg.irq, stop: dbg.stop });
+function dbgSave() {
+  if (linkLoading || tour) return;
+  try { const all = JSON.parse(localStorage.getItem("catg64dbg") || "{}"); all[$("ex").value || "own"] = dbgSpec(); localStorage.setItem("catg64dbg", JSON.stringify(all)); } catch (e) {}
+}
+function dbgLoad() {                        // the breakpoints and watches kept for this example (or your own program)
+  let s = null; try { s = JSON.parse(localStorage.getItem("catg64dbg") || "{}")[$("ex").value || "own"]; } catch (e) {}
+  dbgSet(s);
+}
+function dbgSet(s) {
+  dbg.bps = Array.isArray(s?.bps) ? s.bps : []; dbg.watches = Array.isArray(s?.watches) ? s.watches : [];
+  dbg.irq = !!s?.irq; dbg.stop = !!s?.stop;
+}
+function toggleLineBp(l) {
+  const i = dbg.bps.findIndex(b => b.type === "line" && b.line === l);
+  if (i >= 0) dbg.bps.splice(i, 1); else dbg.bps.push({ type: "line", line: l });
+  dbgSave(); gutter(); dbgChanged();
+}
+async function dbgChanged() {               // breakpoints or watches edited: tell a paused session, redraw
+  if (dbg.on && !dbg.busy && !dbg.stale && dbg.st?.paused) {
+    const r = await call("debug_watch", dbgSpec());
+    if (r.ok && dbg.st) { dbg.st.watches = r.v.watches; dbg.st.errors = r.v.errors; }
+  }
+  if (!$("pDbg").hidden) drawDbg();
+}
+const caretLine = () => $("src").value.slice(0, $("src").selectionStart).split("\n").length;
+
+async function dbgGo(cmd) {                 // start, or continue / step / over / out / cursor from a pause
+  if (!ready || dbg.busy || (running && !dbg.on)) return;
+  if (cmd === "back") {                      // back through the steps that led here: only looking, nothing runs
+    if (!result?.trace?.length) return;
+    goStep(Math.max(0, stepIdx - 1)); if ($("pTrace").hidden) selectTab("pTrace"); return;
+  }
+  if (cmd === "step" && dbg.on && result?.trace?.length && stepIdx < result.trace.length - 1 && !dbg.stale) {
+    goStep(stepIdx + 1); return;              // still in the history: forward through it first
+  }
+  const start = !dbg.on || dbg.stale || cmd === "restart" || !dbg.st?.paused;
+  if (start && cmd === "cursor") { dbg.bps.push({ type: "line", line: caretLine(), temp: true }); }
+  dbg.busy = true; running = true; $("run").disabled = $("debug").disabled = true; $("stop").hidden = false;
+  if (!$("pDbg").hidden) drawDbg();
+  $("status").innerHTML = start ? "Debugging: running to the first breakpoint…" : `Debugging: ${{ continue: "continuing", step: "one step", over: "stepping over", out: "stepping out", cursor: "running to the cursor" }[cmd] || cmd}…`;
+  let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
+  const spec = dbgSpec();
+  const r = start ? await call("debug_start", $("src").value, mode(), input, spec, traceLib, cmd === "step" || cmd === "over" ? "step" : "run", 3000000)
+                  : await call("debug_cmd", cmd, spec, caretLine());
+  dbg.bps = dbg.bps.filter(b => !b.temp);
+  dbg.busy = false; running = false; $("run").disabled = $("debug").disabled = false; $("stop").hidden = true;
+  if (!r.ok) { $("status").innerHTML = `<span class="err">${esc(r.error)}</span>`; if (start) { dbg.on = false; gutter(0, errLine(r.error)); } if (!$("pDbg").hidden) drawDbg(); return; }
+  dbg.on = true; dbg.stale = false;
+  const was = $("pDbg").hidden && start;
+  result = r.v; dbg.st = result.debug;
+  $("out").textContent = result.out || (dbg.st.paused ? "(nothing printed yet)" : "(no output)");
+  for (const v of result.report?.vars || [])
+    v.w = result.writes.filter(w => w.a < v.a + Math.min(v.size, 64) && w.a + w.hex.length / 2 > v.a);
+  stepIdx = Math.max(0, (result.trace?.length || 1) - 1); clearInterval(playTimer); playTimer = 0;
+  mach.at = -1; mach.walk = null; mach.peek = null;
+  const d = dbg.st;
+  if (d.paused) {
+    $("status").innerHTML = `<b>Paused</b> before ${d.line ? `line ${d.line}` : esc(d.fn)} · ${esc(d.reason)} · ${fmt(d.g)} opcodes run`;
+  } else {
+    $("status").innerHTML = `<span class="${result.ok ? "" : "no"}">${esc(d.reason)}</span> · the program ended after <b>${fmt(result.steps)}</b> opcodes · the last ${fmt(result.trace.length)} steps are in Step through`;
+  }
+  drawReport(); drawMem();
+  if (was) selectTab("pDbg");
+  if (!$("pDbg").hidden) drawDbg();
+  if (!$("pTrace").hidden) drawTrace();
+  if (!$("pMach").hidden) drawMach();
+  gutter(); if (d.paused && d.line) scrollToLine(d.line);
+}
+function dbgEnd() {                         // leave debugging: the editor is just an editor again
+  dbg.on = false; dbg.st = null; dbg.stale = false; gutter(); if (!$("pDbg").hidden) drawDbg();
+  $("status").innerHTML = "Stopped debugging.";
+}
+
+function drawDbg() {
+  const d = dbg.st, live = dbg.on && d?.paused && !dbg.stale, busy = dbg.busy;
+  const lines = $("src").value.split("\n");
+  const btn = (id, label, key, on, title) => `<button data-dbg="${id}" ${on && !busy ? "" : "disabled"} title="${esc(title)}${key ? ` (${key})` : ""}">${label}</button>`;
+  let h = `<div class="dbgbar">${dbg.on && !dbg.stale && d?.paused
+      ? btn("continue", "Continue", "F5", true, "Run on to the next breakpoint")
+      : btn("start", "Debug", "F5", !busy, "Run the program, pausing at the breakpoints")}
+    ${btn("step", "Step", "F11", !busy, dbg.on && d?.paused ? "Run one opcode of your code" : "Start, paused before your first opcode")}
+    ${btn("over", "Step over", "F10", live, "One step; a CALL runs to its return")}
+    ${btn("out", "Step out", "Shift+F11", live, "Run until the current routine returns")}
+    ${btn("cursor", "Run to cursor", "Ctrl+F10", !busy, "Run to the line the editor's cursor is on")}
+    ${btn("back", "◀ Back", "", !!result?.trace?.length && !busy, "Look back through the steps that led here (nothing runs)")}
+    ${btn("restart", "Restart", "", dbg.on && !busy, "Start the program again from the beginning")}
+    ${btn("end", "Stop debugging", "", dbg.on && !busy, "Leave the debug session")}</div>`;
+  if (dbg.stale) h += `<p class="note err">The code changed since this session started: Restart to debug the new code.</p>`;
+  if (busy) h += `<p class="load">Running…  (the Stop button above ends it)</p>`;
+  else if (!dbg.on) h += `<p class="note">Click a line number in the editor to put a breakpoint there (a red dot), or add one below. <b>Debug</b> runs to the first breakpoint; <b>Step</b> starts paused before your first opcode. The ${fmt(2000)} steps before each pause are kept, so you can go back and see how it got there.</p>`;
+  else if (d && d.paused) {
+    const src = d.line ? lines[d.line - 1] ?? "" : "";
+    const calls = [...(d.bt || [])].reverse().map(f => f.v ? `<span class="note">value ${esc(f.v)}</span>` : `${esc(f.fn)}${f.line && f.file === "playground.aa" ? ` <button class="ln" data-line="${f.line}">line ${f.line}</button>` : ""}`)
+      .concat(`<b>${esc(d.fn)}</b>${d.line ? ` <button class="ln" data-line="${d.line}">line ${d.line}</button>` : ""}`);
+    if (d.rd > (d.bt || []).length) calls.unshift(`<span class="note">${fmt(d.rd - d.bt.length)} more…</span>`);
+    const stack = result.report.stack || [];
+    h += `<div class="paused"><div><span class="badge pz">paused</span> <b>${esc(d.reason)}</b></div>
+      <div>next: ${codonHtml(d.codon)} <b class="mono">${esc(d.op)}</b> <span class="mono">${esc(argText(d.op, d.imm))}</span> <span class="badge">${hex(d.pc)}</span>${d.lib ? ` <span class="badge">library</span>` : ""}${d.base ? ` <span class="badge">base ${fmt(d.base)}</span>` : ""} <span class="badge">after ${fmt(d.g)} opcodes</span></div>
+      ${d.line ? `<div class="src mono">line ${d.line}:  ${esc(src.trim())}</div>` : ""}</div>
+      <dl class="kv"><dt>call stack</dt><dd class="mono">${calls.join(" → ")}</dd>
+      <dt>data stack</dt><dd><div class="stack">${result.report.depth > 0 ? (result.report.depth > stack.length ? `<span class="more">${fmt(result.report.depth - stack.length)} more under</span>` : "") + stack.map(v => `<span>${esc(v)}</span>`).join("") + `<span class="more">← top</span>` : `<em>empty</em>`}</div></dd>
+      <dt>printed so far</dt><dd>${result.out ? `<pre class="sofar">${esc(result.out.slice(-600))}</pre>` : `<em>nothing yet</em>`}</dd>
+      <dt>more</dt><dd><button class="ln" data-goto="pTrace">the ${fmt(result.trace.length)} steps that led here</button> <button class="ln" data-goto="pMach">all of the machine</button> <button class="ln" data-goto="pMem">memory</button></dd></dl>`;
+  } else if (d) h += `<p><b>The program ended:</b> ${esc(d.reason)}, after ${fmt(d.g)} opcodes. Its last ${fmt(result.trace.length)} steps are in <button class="ln" data-goto="pTrace">Step through</button>. Debug or Step starts it again.</p>`;
+
+  // watches
+  const wv = Object.fromEntries((d?.watches || []).map(w => [w.expr, w]));
+  h += `<h3>Watches</h3><table class="dbgt"><thead><tr><th>expression</th><th>value</th><th></th></tr></thead><tbody>`;
+  for (const [i, x] of dbg.watches.entries()) {
+    const w = wv[x];
+    h += `<tr class="${w?.changed ? "chg" : ""}"><td class="mono">${esc(x)}</td><td class="mono">${!w ? `<em>${dbg.on ? "" : "shown when paused"}</em>` : w.error ? `<span class="err">${esc(w.error)}</span>` : `<b>${esc(w.v)}</b> <span class="note">${esc(w.hex)}${w.name !== w.v ? ` · ${esc(w.name)}` : ""}${w.ch ? ` · '${esc(w.ch)}'` : ""}</span>${w.changed ? ` <span class="badge">changed</span>` : ""}`}</td><td><button class="x" data-unwatch="${i}" aria-label="Remove">✕</button></td></tr>`;
+  }
+  h += `</tbody></table><form id="watchF" class="dbgform"><input id="watchQ" placeholder="TOS, S1, depth, [COUNT], byte [BUF+3], RSP, TOS * 2 …" aria-label="Watch expression" autocomplete="off" spellcheck="false"><button>Watch</button></form>`;
+
+  // breakpoints
+  const errs = Object.fromEntries((d?.errors || []).map(e => [e.key, e.error]));
+  h += `<h3>Breakpoints</h3>`;
+  if (!dbg.bps.length) h += `<p class="note">None yet.</p>`;
+  else {
+    h += `<table class="dbgt"><thead><tr><th>on</th><th>pause at</th><th>only when</th><th title="pause from this hit on">from hit</th><th class="n">hits</th><th></th></tr></thead><tbody>`;
+    for (const [i, b] of dbg.bps.entries()) {
+      const k = bpKey(b), e = errs[k];
+      h += `<tr class="${d?.key === k && d.paused ? "pick" : ""}"><td><input type="checkbox" data-bpon="${i}" ${b.off ? "" : "checked"} aria-label="enabled"></td>
+        <td>${b.type === "line" ? `<button class="ln" data-line="${b.line}">line ${b.line}</button> <span class="mono note">${esc((lines[b.line - 1] || "").trim().slice(0, 40))}</span>` : esc(bpWhat(b))}${e ? `<div class="err">${esc(e)}</div>` : ""}</td>
+        <td><input class="mono" data-bpcond="${i}" value="${esc(b.cond || "")}" placeholder="always" aria-label="condition" spellcheck="false"></td>
+        <td><input type="number" min="1" data-bpafter="${i}" value="${b.after || 1}" aria-label="from hit"></td>
+        <td class="n">${fmt(d?.hits?.[k] || 0)}</td><td><button class="x" data-unbp="${i}" aria-label="Remove">✕</button></td></tr>`;
+    }
+    h += `</tbody></table>`;
+  }
+  const ph = { line: "line number", label: "a label, e.g. FACT", op: "an opcode, e.g. OUT", codon: "a codon, e.g. TGA", base: "a base number of the DNA", write: "an address: COUNT or 0x110000", change: "an expression, e.g. [COUNT] or depth" }[dbg.form];
+  h += `<form id="bpF" class="dbgform"><select id="bpType" aria-label="Breakpoint kind">${Object.entries(BP_TYPES).map(([k, v]) => `<option value="${k}" ${k === dbg.form ? "selected" : ""}>${v}</option>`).join("")}</select>
+    <input id="bpQ" placeholder="${ph}" aria-label="Where" autocomplete="off" spellcheck="false">${dbg.form === "write" ? `<input id="bpN" type="number" min="1" value="8" aria-label="bytes" title="bytes watched">` : ""}<button>Add</button></form>
+    <div class="dbgev"><label><input type="checkbox" id="dbgIrq" ${dbg.irq ? "checked" : ""}> pause on every interrupt (into its handler)</label>
+    <label><input type="checkbox" id="dbgStop" ${dbg.stop ? "checked" : ""}> pause at every stop (safety off)</label></div>
+    <p class="note">Opcode and codon breakpoints pause in your own code${traceLib ? " and the library (library steps is on)" : ""}. Conditions and watches use <span class="mono">TOS NOS S2 depth rdepth step RBX RSP RIP IF CR2</span>, labels, <span class="mono">[addr]</span> (8 bytes) or <span class="mono">byte/word/dword [addr]</span>, numbers like <span class="mono">0x1F 'A'</span> and <span class="mono">+ - * / % & | ^ << >> == != < > && || !</span>.</p>`;
+  $("pDbg").innerHTML = h;
+  const so = $("pDbg").querySelector(".sofar"); if (so) so.scrollTop = so.scrollHeight;
+}
+$("pDbg").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.dbg) {
+    const c = t.dataset.dbg;
+    if (c === "end") return dbgEnd();
+    return dbgGo(c === "start" || c === "restart" ? "restart" : c);
+  }
+  if (t.dataset.line) { gutter(+t.dataset.line); scrollToLine(+t.dataset.line); return; }
+  if (t.dataset.goto) { mach.at = -1; selectTab(t.dataset.goto); return; }
+  if (t.dataset.unwatch) { dbg.watches.splice(+t.dataset.unwatch, 1); dbgSave(); dbgChanged(); }
+  if (t.dataset.unbp) { dbg.bps.splice(+t.dataset.unbp, 1); dbgSave(); gutter(); dbgChanged(); }
+});
+$("pDbg").addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "bpType") { dbg.form = t.value; drawDbg(); $("bpQ").focus(); return; }
+  if (t.id === "dbgIrq") { dbg.irq = t.checked; dbgSave(); dbgChanged(); return; }
+  if (t.id === "dbgStop") { dbg.stop = t.checked; dbgSave(); dbgChanged(); return; }
+  if (t.dataset.bpon) { dbg.bps[+t.dataset.bpon].off = !t.checked; dbgSave(); gutter(); dbgChanged(); }
+  if (t.dataset.bpcond) { const b = dbg.bps[+t.dataset.bpcond]; b.cond = t.value.trim() || undefined; dbgSave(); dbgChanged(); }
+  if (t.dataset.bpafter) { const b = dbg.bps[+t.dataset.bpafter]; b.after = Math.max(1, +t.value || 1); dbgSave(); dbgChanged(); }
+});
+$("pDbg").addEventListener("submit", e => {
+  e.preventDefault();
+  if (e.target.id === "watchF") { const x = $("watchQ").value.trim(); if (x && !dbg.watches.includes(x)) { dbg.watches.push(x); dbgSave(); dbgChanged(); } return; }
+  if (e.target.id === "bpF") {
+    const t = dbg.form, q = $("bpQ").value.trim(); if (!q) return;
+    let b;
+    if (t === "line") b = { type: t, line: Math.max(1, parseInt(q, 10) || 0) };
+    else if (t === "label") b = { type: t, name: q };
+    else if (t === "op") b = { type: t, op: q.toUpperCase() };
+    else if (t === "codon") b = { type: t, codon: q.toUpperCase().replace(/U/g, "T") };
+    else if (t === "base") b = { type: t, base: Math.max(1, parseInt(q.replace(/[,_\s]/g, ""), 10) || 0) };
+    else if (t === "write") b = { type: t, expr: q, n: Math.max(1, +($("bpN")?.value || 8)) };
+    else b = { type: t, expr: q };
+    if (!dbg.bps.some(x => bpKey(x) === bpKey(b))) dbg.bps.push(b);
+    dbgSave(); gutter(); dbgChanged();
+  }
+});
+$("gut").addEventListener("click", e => {
+  const s = e.target.closest("span[data-l]"); if (!s) return;
+  if (mode() !== "aa") { $("status").innerHTML = "For DNA, pause at a base or a codon: add it in the Debug tab."; return; }
+  toggleLineBp(+s.dataset.l);
+});
+document.addEventListener("keydown", e => {
+  if (tour || !(dbg.on || !$("pDbg").hidden)) return;       // the debugger's keys: only while debugging or in its tab
+  const k = e.key;
+  if (k === "F5" && !e.ctrlKey) { e.preventDefault(); dbgGo(dbg.on && dbg.st?.paused && !dbg.stale ? "continue" : "restart"); }
+  else if (k === "F10" && e.ctrlKey) { e.preventDefault(); dbgGo("cursor"); }
+  else if (k === "F10") { e.preventDefault(); dbgGo(dbg.on && dbg.st?.paused && !dbg.stale ? "over" : "step"); }
+  else if (k === "F11" && e.shiftKey) { e.preventDefault(); if (dbg.on && dbg.st?.paused) dbgGo("out"); }
+  else if (k === "F11") { e.preventDefault(); dbgGo("step"); }
+});
 
 function goStep(i) { const n = result?.trace?.length || 0; if (!n) return; stepIdx = Math.max(0, Math.min(n - 1, i)); drawTrace(); }
 function togglePlay() {
@@ -1681,10 +1922,10 @@ async function tryMutation(edits, opt = {}) {
   const ci = o ? Math.floor((strandPos(before.seq.length, o, e0.i) - o.s) / 3) : -1;
   $("status").textContent = "Running the original…";
   let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
-  running = true; $("run").disabled = true;
+  running = true; $("run").disabled = $("debug").disabled = true;
   const rb = await call("run_program", beforeText, mode(), input, 3000000, false);
   const cb = await call("compile_program", beforeText, mode());
-  running = false; $("run").disabled = false;
+  running = false; $("run").disabled = $("debug").disabled = false;
   const text = Bio.editText(beforeText, edits), p = Bio.parse(text, true), delta = Bio.editDelta(edits);
   const cmp = { edits: edits.map(e => ({ ...e, from: before.seq.slice(e.i, e.i + Bio.normEdit(e).del) })), undo: beforeText, min, code, orf: o, ci, delta,
                 beforeRun: rb.ok ? rb.v : null, beforeErr: rb.ok ? "" : rb.error,
@@ -2095,7 +2336,7 @@ $("tourCard").addEventListener("click", e => {
 });
 
 // ---- share links: everything needed to see what you see, in the URL ----
-const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pTrace: "trace", pMem: "mem", pMach: "machine", pList: "code", pDna: "dna" };
+const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pTrace: "trace", pDbg: "debug", pMem: "mem", pMach: "machine", pList: "code", pDna: "dna" };
 const TAB_IDS = Object.fromEntries(Object.entries(TAB_KEYS).map(([k, v]) => [v, k]));
 let pendingLink = null, linkLoading = false;
 async function pack(s) {
@@ -2124,6 +2365,7 @@ async function shareLink() {
   if ($("kind").value !== "auto") p.set("kind", $("kind").value);
   if ($("raw").checked) p.set("raw", "1");
   if ($("x86").checked) p.set("x86", "1");
+  if (dbg.bps.length || dbg.watches.length || dbg.irq || dbg.stop) p.set("dbg", JSON.stringify(dbgSpec()));
   const tab = [...$("tabs").children].find(b => b.getAttribute("aria-selected") === "true")?.dataset.p || "pOut";
   p.set("tab", TAB_KEYS[tab]);
   if (tab === "pBio" && bio.seq) {
@@ -2152,7 +2394,7 @@ function readLink() {
   const orfOf = k => { const m = /^([pm])(\d+)$/.exec(p.get(k) || ""); return m && { strand: m[1] === "p" ? "+" : "-", start: +m[2] }; };
   const edits = (p.get("edits") || "").split(".").map(x => /^(\d+)(?:([ACGT])|(?:-(\d+))?(?:\+([ACGT]+))?)$/.exec(x)).filter(m => m && (m[2] || m[3] || m[4]))
     .map(m => m[2] ? { i: +m[1] - 1, b: m[2] } : { i: +m[1] - 1, del: +(m[3] || 0), ins: m[4] || "" });
-  return { ex: p.get("ex"), src: p.get("src"), input: p.get("in") || "", kind: p.get("kind"), raw: p.get("raw") === "1", x86: p.get("x86") === "1",
+  return { ex: p.get("ex"), src: p.get("src"), input: p.get("in") || "", kind: p.get("kind"), raw: p.get("raw") === "1", x86: p.get("x86") === "1", dbg: (() => { try { return JSON.parse(p.get("dbg") || "null"); } catch (e) { return null; } })(),
            tab: TAB_IDS[p.get("tab")] || "pOut", min: n("min", undefined), code: n("code", undefined),
            orf: orf && { strand: orf[1] === "p" ? "+" : "-", start: +orf[2] }, aa: n("aa", 0), step: n("step", 0),
            codon: /^[ACGT]{3}$/.test(p.get("codon") || "") ? p.get("codon") : null, edits,
@@ -2172,6 +2414,7 @@ async function startLink(L) {              // before Python is ready: put the pr
   if (L.kind) $("kind").value = L.kind;
   $("raw").checked = L.raw; $("rawWrap").hidden = mode() === "aa";
   if (L.x86) $("x86").checked = true;
+  if (L.dbg) dbgSet(L.dbg);
   gutter(); pendingLink = L; return true;
 }
 async function finishLink() {              // once Python is ready: run it and show the same view
@@ -2200,6 +2443,7 @@ window.addEventListener("hashchange", () => { if (readLink()) location.reload();
 $("chartBy").addEventListener("change", chartColour);
 $("chemLeg").innerHTML = clsLegend();
 $("run").addEventListener("click", runIt);
+$("debug").addEventListener("click", () => { if (!dbg.on && $("pTrace").hidden && $("pMach").hidden && $("pMem").hidden) selectTab("pDbg"); dbgGo(dbg.on && dbg.st?.paused && !dbg.stale ? "continue" : "restart"); });
 $("stop").addEventListener("click", stopIt);
 $("ex").addEventListener("change", e => {
   if (e.target.value !== "ncbi") return loadExample(+e.target.value);
@@ -2207,7 +2451,7 @@ $("ex").addEventListener("change", e => {
   openNcbi();
 });
 document.addEventListener("click", e => { if (e.target.closest("[data-ncbi]")) { e.preventDefault(); openNcbi(); } });
-$("src").addEventListener("input", () => { gutter(); save(); clearTimeout(compileTimer); compileTimer = setTimeout(recompile, 600); });
+$("src").addEventListener("input", () => { if (dbg.on && !dbg.stale) { dbg.stale = true; if (!$("pDbg").hidden) drawDbg(); } gutter(); save(); clearTimeout(compileTimer); compileTimer = setTimeout(recompile, 600); });
 $("src").addEventListener("scroll", () => { $("gut").scrollTop = $("src").scrollTop; });
 $("src").addEventListener("keydown", e => {
   if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); document.execCommand("insertText", false, "  "); }
@@ -2244,6 +2488,11 @@ $("pTrace").addEventListener("click", e => {
   else if (e.target.id === "next") goStep(stepIdx + 1);
   else if (e.target.id === "play") togglePlay();
   else if (e.target.dataset.line) { gutter(+e.target.dataset.line); scrollToLine(+e.target.dataset.line); }
+  else if (e.target.dataset.bphere) {
+    const s = result.trace[stepIdx], b = e.target.dataset.bphere === "line" ? { type: "line", line: s.line } : { type: "base", base: s.base };
+    if (!dbg.bps.some(x => bpKey(x) === bpKey(b))) { dbg.bps.push(b); dbgSave(); gutter(s.line); dbgChanged(); }
+    e.target.textContent = "● breakpoint set";
+  }
   else if (e.target.dataset.goto) { mach.at = -2; selectTab(e.target.dataset.goto); }
   else { const tr = e.target.closest("tr[data-step]"); if (tr) goStep(+tr.dataset.step); }
 });

@@ -12,6 +12,7 @@ for d in (HERE, os.path.dirname(HERE)):
     if os.path.exists(os.path.join(d, "CATG64.py")) and d not in sys.path: sys.path.insert(0, d)
 import CATG64 as C
 import machine as M
+import debug as D
 
 SYM = {d[1]: d[0] for d in C.OPDEF}
 EFFECT = {d[1]: d[5] for d in C.OPDEF}
@@ -171,13 +172,19 @@ BINOPS = {"ADD": "+", "SUB": "-", "MUL": "*", "DIV": "/", "MOD": "%", "AND": "&"
           "XOR": "^", "SHL": "<<", "SHR": ">>", "SAR": ">>", "EQ": "==", "LT": "<", "GT": ">", "ULT": "<"}
 
 
+class Paused(C.Stop): pass
+DEBUG_HISTORY = 2000      # steps a debug session keeps, the newest
+
+
 class TraceEmu(C.Emulator):
     """the emulator, recording the first TRACE_ROWS steps of the program's own
     code (or of everything, with lib=True): the stacks before and after, the
     memory read or written, jumps, and how much had been printed.  Writes to
     the program's own variables are logged for the whole run."""
-    def __init__(self, items, recover=False, lib=False, data=(), labels=None, **k):
+    def __init__(self, items, recover=False, lib=False, data=(), labels=None, ring=False, **k):
         super().__init__(items, **k)
+        self.dbg = None                        # a Debugger: pauses between opcodes
+        self.ring = ring                       # keep the newest DEBUG_HISTORY steps, not the first TRACE_ROWS
         M.lay_boot_structures(self)            # GDT, IDT and page tables, as the boot loader leaves them
         self.mach = M.Recorder()
         self.hw_irq = False
@@ -189,14 +196,14 @@ class TraceEmu(C.Emulator):
         self.stop_bases = []                   # DNA, safety off: the base of every stop
         self._last_sys = None
         self.code = M.Code(self, items, labels or {})
-        self.rec = []
+        self.rec = collections.deque(maxlen=DEBUG_HISTORY) if ring else []
         self.recover, self.crashes, self.first_crash = recover, collections.Counter(), None
         self.end = self.addrs[-2] if len(self.addrs) > 1 else None   # the final HALT
         self.user = {a for it, a in zip(items, self.addrs) if it.kind == "op" and not _is_lib(it.where)}
         self.lines = {a: _line(it.where) for it, a in zip(items, self.addrs) if it.kind == "op"}
         self.lib = lib
         self.data = data                      # [(lo, hi)] the program's own variables
-        self.writes = []                      # (step, address, bytes) into them
+        self.writes = collections.deque(maxlen=WRITES_MAX) if ring else []   # (step, address, bytes[, old bytes]) into them
         self.opn = collections.Counter()      # every opcode executed
         self.opmine = collections.Counter()   # ... in the program's own code
         self.calls = collections.Counter()    # CALL targets
@@ -235,6 +242,7 @@ class TraceEmu(C.Emulator):
         h = self.rd(C.HANDLERS + vec * 8, 8)
         self.mach.interrupt(self, vec, ret_addr, err, kind, h)
         if self._row is not None: self._row["irq"] = (vec, kind, h)
+        if self.dbg is not None: self.dbg.irq(vec, M.vector_name(vec), kind)
         super().interrupt(vec, ret_addr, err)
     def exception(self, vec, err, why):
         self.mach.interrupt(self, vec, self.cur, err, "exception", 0)
@@ -245,7 +253,7 @@ class TraceEmu(C.Emulator):
         a = self.rd(self.rbx, 8); super().op_LGDT(_); self.gdt_limit = self.rd(a, 2)
     def _stopped(self, why):
         """keep the machine's state at a stop that was not a normal end"""
-        if why.startswith("step limit") or why == "input exhausted": return
+        if why == "paused" or why.startswith("step limit") or why == "input exhausted": return
         if self.recover and self.cur == self.end: return             # the gene's last codon: its end
         if why in NORMAL_END and not self.recover: return          # safety off: a HALT codon is a stop too
         b = self.bases.get(self.cur) if self.bases else None
@@ -263,6 +271,7 @@ class TraceEmu(C.Emulator):
             return why
         while True:
             why = super().run(max_steps)
+            if why == "paused": return why
             self._stopped(why)
             if self.steps >= max_steps or why == "input exhausted" or self.cur == self.end:
                 return why
@@ -271,6 +280,7 @@ class TraceEmu(C.Emulator):
             ent = self.ops.get(self.cur)
             if ent is None: return why
             self.pc = ent[2]
+            if self.dbg is not None: self.dbg.stopped(why)
 
     def _depth(self): return (C.DSTACK_TOP - self.rbx) // 8
 
@@ -313,13 +323,15 @@ class TraceEmu(C.Emulator):
                 ent = ops[self.pc]
             name, imm, nxt, it = ent
             cur = self.cur = self.pc
+            dbg = self.dbg
+            if dbg is not None and dbg.stop_here(cur, name): raise Paused("paused")
             if self.lock is not None and len(self.lock) < self.lock_n: self.lock.append((cur, self.rbx, self.rsp))
             mine = cur in self.user
             if mine:
                 self.own += 1
                 if self.hits is not None: self.hits[cur] = self.hits.get(cur, 0) + 1
             g = self.steps
-            want = (mine or self.lib) and len(rec) < TRACE_ROWS
+            want = (mine or self.lib) and (self.ring or len(rec) < TRACE_ROWS)
             if want:
                 row = {"g": g, "pc": cur, "op": name, "imm": imm}
                 if last != g - 1:                                   # the step before was not recorded
@@ -343,7 +355,9 @@ class TraceEmu(C.Emulator):
                 if name in STORES: a, n = self._peek(0), STORES[name]
                 elif name == "MOVE": a, n = self._peek(1), self._peek(0)
                 else: a, n = self._peek(2), self._peek(1)
-                if a is not None and n and n < 1 << 20 and self._in_data(a, n): wtarget = (a, n)
+                if a is not None and n and n < 1 << 20 and self._in_data(a, n):
+                    wtarget = (a, n, bytes(self.mem[a:a + n]) if self.ring else None)
+            wt = dbg.write_target(name, self._peek) if dbg is not None else None
             self.steps += 1
             self.pc = nxt
             self._row = row if want else None
@@ -352,9 +366,10 @@ class TraceEmu(C.Emulator):
             self.opn[name] += 1
             if mine: self.opmine[name] += 1
             if name == "CALL": self.calls[self.pc] += 1
-            if wtarget and len(self.writes) < WRITES_MAX:
-                a, n = wtarget
-                self.writes.append((g, a, bytes(self.mem[a:a + n])))
+            if wtarget and (self.ring or len(self.writes) < WRITES_MAX):
+                a, n, old = wtarget
+                self.writes.append((g, a, bytes(self.mem[a:a + n])) + ((old,) if old is not None else ()))
+            if dbg is not None: dbg.after(wt)
             if want:
                 row["depth"], row["after"] = self._stack()
                 row["rs"] = self._rstack()
@@ -481,7 +496,8 @@ def _data_ranges(items, addrs, labels):
     return ranges, vars_
 
 
-def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
+def _prepare(src, mode="aa", stdin="", max_steps=3_000_000, lib=False, ring=False):
+    """a program loaded into a TraceEmu, ready to run"""
     items, labels, kind, dna_text = _load(src, mode)
     out = io.BytesIO()
     if kind == "raw": max_steps = min(max_steps, 2_000_000)   # wild code can loop: stop sooner
@@ -490,15 +506,35 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
     ranges, vars_ = _data_ranges(items, addrs, labels)
     initial = {(lo, hi): bytes(code[lo - C.PROGRAM_BASE:hi - C.PROGRAM_BASE]) for lo, hi in ranges}
     emu = TraceEmu(items, out=out, inp=inp, recover=kind == "raw", lib=lib, data=ranges, labels=labels,
-                   timer=TIMER_STEPS)
+                   timer=TIMER_STEPS, ring=ring)
+    return {"emu": emu, "items": items, "labels": labels, "kind": kind, "dna_text": dna_text, "out": out, "code": code,
+            "ranges": ranges, "vars": vars_, "initial": initial, "max_steps": max_steps, "lib": lib, "ms": 0}
+
+
+def _run(ctx):
     import time
     t0 = time.time()
-    why = emu.run(max_steps)
-    ms = int((time.time() - t0) * 1000)
+    why = ctx["emu"].run(ctx["max_steps"])
+    ctx["ms"] += int((time.time() - t0) * 1000)
+    return why
+
+
+def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
+    ctx = _prepare(src, mode, stdin, max_steps, lib)
+    return _result(ctx, _run(ctx))
+
+
+def _result(ctx, why):
+    """everything the page shows about a run, at its end or at a pause"""
+    emu, items, labels, kind, out, code = ctx["emu"], ctx["items"], ctx["labels"], ctx["kind"], ctx["out"], ctx["code"]
+    ranges, initial, lib, ms = ctx["ranges"], ctx["initial"], ctx["lib"], ctx["ms"]
+    vars_ = [dict(v) for v in ctx["vars"]]
     by_addr, where, name = _names(labels, emu.addrs, items)
 
     trace, prev = [], None
-    for s in emu.rec:
+    rows = list(emu.rec)
+    if emu.ring and rows and "before" not in rows[0]: rows = rows[1:]     # the oldest kept step: its stack before is gone
+    for s in rows:
         before = s.get("before", prev["after"] if prev else [])
         bdepth = s.get("bdepth", prev["depth"] if prev else 0)
         t = {"g": s["g"], "pc": s["pc"], "op": s["op"], "imm": _js(s["imm"]), "codon": C.OP_TO_CODON[s["op"]],
@@ -531,7 +567,7 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
 
     depth = (C.DSTACK_TOP - emu.rbx) // 8
     text = out.getvalue().decode("latin-1")
-    if kind == "raw":
+    if kind == "raw" and why != "paused":
         codons = sum(1 for it in items if it.kind == "op") - 1
         n = sum(emu.crashes.values())
         ran = emu.steps - (1 if emu.cur == emu.end else 0)
@@ -569,12 +605,88 @@ def run_program(src, mode="aa", stdin="", max_steps=3_000_000, lib=False):
         "vars": vars_, "mem": mem, "writes_total": len(emu.writes),
         "outbytes": len(text),
         "machine": M.machine(emu, emu.code, emu.mach, items_end),
-        "dna": gene_map(emu, items, dna_text) if emu.bases else None,
+        "dna": gene_map(emu, items, ctx["dna_text"]) if emu.bases else None,
     }
-    writes = [{"g": g, "a": a, "hex": b.hex()} for g, a, b in emu.writes]
+    writes = [{"g": w[0], "a": w[1], "hex": w[2].hex(), **({"old": w[3].hex()} if len(w) > 3 else {})} for w in emu.writes]
     return {"out": text, "why": why, "steps": emu.steps,
-            "ok": why in ("halted", "program returned", "input exhausted"),
+            "ok": why in ("halted", "program returned", "input exhausted"), "ms": ms,
             "trace": trace, "depth": depth, "report": report, "writes": writes, "lib": lib}
+
+
+# ---- the step debugger: a run that pauses between opcodes ----
+_DBG = {}
+
+
+def _label_addrs(ctx):
+    emu = ctx["emu"]
+    return {k: emu.addrs[v] for k, v in ctx["labels"].items() if v < len(emu.addrs)}
+
+
+def debug_start(src, mode="aa", stdin="", spec=None, lib=False, how="run", max_steps=3_000_000):
+    """start a debug session: run to the first breakpoint (how="run") or
+    pause before the program's first opcode (how="step")"""
+    ctx = _prepare(src, mode, stdin, max_steps, lib, ring=True)
+    emu = ctx["emu"]
+    ctx["labs"] = _label_addrs(ctx)
+    emu.dbg = D.Debugger(emu, ctx["labs"], lib)
+    emu.dbg.set_spec(spec or {})
+    if how == "step": emu.dbg.mode = "step"
+    _DBG.clear(); _DBG.update(ctx=ctx, last={}, spec=spec or {})
+    return _debug_go(ctx)
+
+
+def _session():
+    ctx = _DBG.get("ctx")
+    if ctx is None: raise C.CATGError("no debug session: press Debug first")
+    return ctx
+
+
+def debug_cmd(cmd, spec=None, line=0):
+    """continue, step, over, out or cursor (run to `line`) from a pause"""
+    ctx = _session()
+    if ctx.get("done"): raise C.CATGError("the program has ended: press Debug to run it again")
+    emu = ctx["emu"]; dbg = emu.dbg
+    if spec is not None: dbg.set_spec(spec); _DBG["spec"] = spec
+    dbg.skip, dbg.temp, dbg.mode, dbg.rsp0 = emu.steps, set(), "run", emu.rsp
+    if cmd in ("step", "over", "out"): dbg.mode = cmd
+    elif cmd == "cursor":
+        addrs = dbg._line_starts().get(int(line))
+        if not addrs: raise C.CATGError(f"line {line} has no code to stop at")
+        dbg.temp = set(addrs)
+    elif cmd != "continue": raise C.CATGError(f"unknown debugger command {cmd}")
+    return _debug_go(ctx)
+
+
+def debug_watch(spec):
+    """new breakpoints or watches while paused: the watches' values now, errors in the breakpoints"""
+    ctx = _session()
+    emu = ctx["emu"]
+    emu.dbg.set_spec(spec); _DBG["spec"] = spec
+    _, _, name = _names(ctx["labels"], emu.addrs, ctx["items"])
+    return {"watches": D.watch_values(emu, spec.get("watches", []), ctx["labs"], name, dict(_DBG["last"])),
+            "errors": emu.dbg.errors}
+
+
+def _debug_go(ctx):
+    why = _run(ctx)
+    emu = ctx["emu"]
+    if why != "paused": ctx["done"] = True
+    res = _result(ctx, why)
+    _, where, name = _names(ctx["labels"], emu.addrs, ctx["items"])
+    dbg, spec = emu.dbg, _DBG["spec"]
+    st = {"paused": why == "paused", "g": emu.steps, "hits": dbg.hits, "errors": dbg.errors,
+          "watches": D.watch_values(emu, spec.get("watches", []), ctx["labs"], name, _DBG["last"])}
+    if why == "paused":
+        pc = emu.pc
+        op, imm = emu.ops[pc][0], emu.ops[pc][1]
+        st.update(reason=dbg.reason[0], key=dbg.reason[1], pc=pc, op=op, imm=_js(imm), codon=C.OP_TO_CODON[op],
+                  line=emu.lines.get(pc, 0), fn=where(pc) or "(top level)", lib=pc not in emu.user,
+                  bt=[_frame(emu.code, r) for r in emu._rstack()], rd=res["report"]["rdepth"],
+                  base=emu.bases[pc] + 1 if pc in emu.bases else None)
+    else:
+        st["reason"] = why
+    res["debug"] = st
+    return res
 
 
 GENE_BINS = 600            # columns of the gene's heat strip
@@ -697,6 +809,7 @@ def opcode_table():
 
 def api(fn, *args):
     """called from JavaScript: always returns JSON, errors included"""
+    args = [a.to_py() if hasattr(a, "to_py") else a for a in args]     # JavaScript objects and arrays: Python dicts and lists
     try:
         return json.dumps({"ok": True, "v": globals()[fn](*args)})
     except C.CATGError as e:

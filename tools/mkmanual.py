@@ -420,6 +420,7 @@ def page(ch, chs, body, toc):
   <a class="brand" href="index.html"><span class="c">C</span><span class="a">A</span><span class="t">T</span><span class="g">G</span>64<small>manual</small></a>
   <span class="sp"></span>
   <div class="search"><input id="q" type="search" placeholder="search…" aria-label="Search the manual" autocomplete="off" data-index="search.json"><kbd>/</kbd><div id="results" role="listbox"></div></div>
+  <a class="tl hide-s" href="CATG64-manual.pdf">PDF ↓</a>
   <a class="tl hide-s" href="../">playground ↗</a>
   <a class="tl hide-s" href="{REPO}">source ↗</a>
   <button id="fxBtn" type="button" title="Scanlines and glitch effects">FX: on</button>
@@ -497,6 +498,7 @@ def build(out):
     os.makedirs(out)
     shutil.copytree(os.path.join(MAN, "assets"), os.path.join(out, "assets"))
     shutil.copytree(os.path.join(MAN, "img"), os.path.join(out, "img"))
+    shutil.copy(os.path.join(MAN, "CATG64-manual.pdf"), out)     # the whole manual as one PDF
     index = []
     for ch in chs:
         body, toc = expand(ch["body"], ch, chs, used, errors)

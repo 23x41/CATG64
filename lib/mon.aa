@@ -642,7 +642,7 @@
   __MON_DEPTH C D K 1 L __MCST_EMPTY *
   D K 64 __MIN C "top first:" K 0
 :__MCST_L                      # ( depth n i )
-  D U L N __MCST_E *
+  U U G N __MCST_E *           # n > i, keeping i: OVER OVER leaves ( n i n i ) for GT
   K 10 __PUTC C D K 3 __PUTPAD C ": "
   D K 3 < __MON_RBX C A F __MON_VALUE C
   K 1 A __MCST_L B

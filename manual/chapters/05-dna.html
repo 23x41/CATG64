@@ -34,6 +34,39 @@ as a disk program. An image built from a genome is <b>byte-identical</b> to one 
 <shot name="pg-dna">The playground's <b>DNA</b> tab: the program in the editor written out as a genome, each codon coloured and linked back to its line.</shot>
 <shot name="pg-gene">A genome in the editor runs as the program it is. This is <code>hello.aa</code> compiled to DNA: same output, same 57,860 opcodes.</shot>
 
+<h3>Packing the genome</h3>
+<p>A zero byte packs to a codon of value 0, and codon 0 is <code>AAA</code>. So one
+<code>.quad</code> holding a small number &mdash; seven zero bytes of a 64-bit little-endian
+value &mdash; comes out as twelve <code>AAA</code> codons in a row: thirty-six identical bases.
+DNA synthesis vendors refuse runs past about ten, because polymerases slip and lose count in
+them and Sanger reads come out unreadable afterwards. That made the longest runs in
+<code>hello.aa</code>'s genome 38 bases long, and 32 of its 38 long runs came from data zeros.</p>
+<p>The format already had a better spelling. A <code>zero</code> item is three codons however
+long it is, and <code>codegen</code> writes <code>bytes(n)</code> for it: byte for byte what the
+same zeros inside a data item produce, at the same address. So <code>items_to_dna</code> cuts
+data items at their zero runs and emits <code>zero</code> items for the runs. The machine code
+does not change at all &mdash; only how the genome spells it.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th class="n">bases</th><th class="n">runs of 10+</th><th class="n">longest run</th><th class="n">GC</th></tr></thead>
+<tbody>
+<tr><td><code>hello.aa</code>, unpacked</td><td class="n">9,255</td><td class="n">38</td><td class="n">38</td><td class="n">31.7%</td></tr>
+<tr><td><code>hello.aa</code>, packed</td><td class="n">8,418</td><td class="n">13</td><td class="n">15</td><td class="n">34.9%</td></tr>
+<tr><td><code>kernel.aa</code>, unpacked</td><td class="n">537,015</td><td class="n">2,366</td><td class="n">55,944</td><td class="n">25.7%</td></tr>
+<tr><td><code>kernel.aa</code>, packed</td><td class="n">463,116</td><td class="n">963</td><td class="n">55,944</td><td class="n">30.3%</td></tr>
+</tbody></table></div>
+<p>It is on by default; <code>compile --no-pack</code> writes the zeros out in full for
+comparison. Because a label is stored as an <i>item number</i>, a pass that adds or removes
+items has to renumber every one of them, which is the only subtle part of
+<code>pack_items</code> and what <code>tests/packtest.py</code> checks hardest.</p>
+<p>Two sources of long runs survive, and neither can be recoded away. <code>K</code>'s own codon
+is <code>AAA</code>, so every literal contributes one whatever its value &mdash; rewriting
+<code>K 100</code> as <code>K 10 D *</code> makes the genome longer and no less A-rich. And the
+six-codon length field at the front holds its most significant group first, so for any program
+under about 260,000 codons the top groups are zero and nine to sixteen A's begin the genome.
+The kernel's 55,944-base run is not A at all: it is <code>T</code>, from 13,986 repeated
+<code>0xFF</code> bytes in the console font, which would need a fill item the format does not
+have.</p>
+
 <h2>Gene mode</h2>
 <p>Any other DNA runs in <b>gene mode</b>. Reading starts after the first <span class="codon"><span class="b-A">A</span><span class="b-T">T</span><span class="b-G">G</span></span>
 and goes codon by codon to the end of the sequence. Each codon is the opcode the <a href="@opcodes#the-codon-table">codon table</a> says, with these changes:</p>

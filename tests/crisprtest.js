@@ -161,10 +161,20 @@ fs.unlinkSync(gfa);
 ok(genome.startsWith("ATG") && genome.endsWith("TAA") && genome.length % 3 === 0,
    `hello.aa compiles to a genome: ATG … TAA, ${genome.length} bases, a whole number of codons`);
 const L = C.lint(genome);
-ok(L.gc < 0.35 && L.findings.some(f => f.id === "gc-low"), `the hello genome is AT-rich (GC ${(L.gc * 100).toFixed(1)}%) and that is flagged`);
+ok(L.gc < 0.40 && L.findings.some(f => f.id === "gc-low"), `the hello genome is AT-rich (GC ${(L.gc * 100).toFixed(1)}%) and that is flagged`);
 const homo = L.findings.find(f => f.id === "homopolymer");
-ok(homo && homo.level === "bad" && homo.worst.length >= 20 && homo.worst.base === "A",
-   `its long poly-A runs are flagged as a blocker (longest ${homo && homo.worst.length} × ${homo && homo.worst.base})`);
+// CATG64.py packs runs of zero bytes into `zero` items, so the 38-base poly-A runs are
+// gone; what is left is K's own AAA codon and the six-codon length field, which cannot
+// be recoded. Still past the ~10 a vendor accepts, so still a blocker, but a short one.
+ok(homo && homo.level === "bad" && homo.worst.length >= 10 && homo.worst.length < 25 && homo.worst.base === "A",
+   `its remaining poly-A runs are flagged as a blocker (longest ${homo && homo.worst.length} × ${homo && homo.worst.base})`);
+const ufa = path.join(require("os").tmpdir(), `crisprtest-${process.pid}-nopack.fa`);
+execFileSync("python3", [path.join(ROOT, "CATG64.py"), "compile", fa, "--no-pack", "-o", ufa], { cwd: ROOT, stdio: "ignore" });
+const unpacked = Bio.parse(fs.readFileSync(ufa, "utf8")).seq;
+fs.unlinkSync(ufa);
+const longest = s => Math.max(...[...s.matchAll(/(.)\1*/g)].map(m => m[0].length));
+ok(unpacked.length > genome.length && longest(unpacked) > longest(genome) + 15,
+   `--no-pack shows what the pass bought: ${unpacked.length} bases with a ${longest(unpacked)}-base run, against ${genome.length} with ${longest(genome)}`);
 ok(!L.ok && L.findings.some(f => f.id === "length"), "so the genome does not pass the lint, and its length needs more than one fragment");
 ok(C.lint("GCATGCATCGATCGTAGCTAGCATCGATCGATCGTAGCTAGCTAGCATCGATCGATCGATCGTAGCATCG").ok,
    "an ordinary balanced sequence passes");
@@ -180,7 +190,7 @@ ok(C.longestRepeat(rand(500, 53), 20) === null, "and a sequence with no long rep
 
 // ---- fragments ----
 const fr = C.fragments(genome, { max: 1500, overlap: 30 });
-ok(fr.count >= 7 && fr.fragments.every(f => f.length <= 1530), `the 9.2 kb genome splits into ${fr.count} fragments, none over 1530 bases`);
+ok(fr.count >= 5 && fr.fragments.every(f => f.length <= 1530), `the ${(genome.length / 1000).toFixed(1)} kb genome splits into ${fr.count} fragments, none over 1530 bases`);
 ok(fr.fragments[0].seq.slice(0, 1) === genome[0] && fr.fragments[fr.count - 1].seq.endsWith(genome.slice(-30)),
    "the first fragment starts at the first base and the last ends at the last");
 let rebuilt = fr.fragments[0].seq;

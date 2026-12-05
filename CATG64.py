@@ -16,7 +16,7 @@ its own codon, so a compiled genome reads as the program it is.
 """
 from __future__ import annotations
 import argparse, base64, hashlib, io, os, re, shutil, struct, subprocess, sys, tempfile, zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
 VERSION = "1.3.0"
@@ -1080,7 +1080,43 @@ def codons_to_items(vals):
             raise CATGError(f"genome refers to item {it.target}, which does not exist")
     return items
 
-def items_to_dna(items):
+# Runs of zero bytes are the worst thing a CATG64 genome does to a DNA synthesizer.
+# A zero byte packs to a codon of value 0, which is AAA, so eight zero bytes -- one
+# `.quad` of a small number -- is twelve AAA codons in a row, 36 identical bases.
+# Vendors refuse runs past about ten, and the usual escape is shut: the opcode map is
+# one codon per opcode with no synonyms, so nothing can be silently recoded.
+#
+# The genome format already has a better spelling for them.  A `zero` item (kind 2) is
+# three codons however long it is, and codegen writes `bytes(n)` for it -- byte for byte
+# what the same zeros inside a data item produce, at the same address.  So a data item
+# can be cut at its zero runs and the runs emitted as `zero` items: the machine code does
+# not change at all, only how the genome spells it.
+#
+# Four is where it starts paying: a split costs a `zero` item plus a fresh data header
+# and up to two bytes of padding, about six codons, and saves four codons for every three
+# zero bytes.  Below four the overhead wins.
+PACK_MIN_ZEROS = 4
+
+def pack_items(items, minrun=PACK_MIN_ZEROS):
+    """Spell runs of zero bytes as `zero` items.  Same machine code, fewer poly-A runs."""
+    out, remap = [], []
+    for it in items:
+        remap.append(len(out))                      # where this item moved to
+        if it.kind != "data" or len(it.data) < minrun:
+            out.append(it); continue
+        d, i, parts = it.data, 0, []
+        for m in re.finditer(b"\x00{%d,}" % minrun, d):
+            if m.start() > i: parts.append(Item("data", data=d[i:m.start()], where=it.where))
+            parts.append(Item("zero", n=m.end() - m.start(), where=it.where))
+            i = m.end()
+        if i < len(d): parts.append(Item("data", data=d[i:], where=it.where))
+        out += parts or [it]
+    remap.append(len(out))                          # layout() addresses one past the end
+    # a target is an item index, so every resolved label has to follow its item
+    return [replace(it, target=remap[it.target]) if it.target is not None else it for it in out]
+
+def items_to_dna(items, pack=True):
+    if pack: items = pack_items(items)
     body = items_to_codons(items)
     if len(body) >= 1 << 36: raise CATGError("program too large for a genome")
     head = [(len(body) >> s) & 63 for s in (30, 24, 18, 12, 6, 0)]
@@ -2293,6 +2329,9 @@ def main(argv=None):
     p.add_argument("--trace", action="store_true")
     p.add_argument("--raw-cr", action="store_true", help="run: keep carriage returns in output")
     p.add_argument("--bin", action="store_true", help="compile: write flat machine code instead of a genome")
+    p.add_argument("--no-pack", action="store_true",
+                   help="compile: spell runs of zero bytes out in full, instead of as `zero` items "
+                        "(bigger, and with the long poly-A runs a DNA synthesizer refuses)")
     p.add_argument("--app", action="store_true", help="compile/disasm: as a disk program (linked at APP_BASE)")
     p.add_argument("--disk", help="run/vbox: attach this disk image (from `disk`) as an ATA hard disk")
     p.add_argument("--src", action="store_true", help="disk: put each .aa source on the disk too, next to its program")
@@ -2363,7 +2402,7 @@ def main(argv=None):
                 if args.output: open(args.output, "wb").write(code)
                 else: sys.stdout.buffer.write(code)
             else:
-                dna = items_to_dna(items)
+                dna = items_to_dna(items, pack=not args.no_pack)
                 lines = [f">CATG64 genome from {os.path.basename(args.source)} ({len(dna)//3} codons)"]
                 lines += [dna[i:i+60] for i in range(0, len(dna), 60)]
                 payload = "\n".join(lines) + "\n"

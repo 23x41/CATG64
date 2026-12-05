@@ -2524,7 +2524,7 @@ function drawCrispr() {
     <h4>What a synthesis house would say</h4>
     ${L.findings.length ? L.findings.map(crLv).join("") : `<div class="lv good"><i>✓</i><span>Nothing to complain about: this sequence can be ordered as it stands.</span></div>`}`;
   if (ins.program && L.findings.some(f => f.id === "homopolymer"))
-    h += `<p class="note"><b>And CATG64 cannot codon-optimize its way out of this.</b> In a real gene you would break a run of A's by swapping in a synonymous codon — six codons mean leucine, four mean glycine. Here the map is one codon per opcode with no synonyms at all, so every opcode has exactly one spelling. The only ways to shorten a run are to change the program (a different way of writing the same number, since <code>K</code> literals are what make the long poly-A stretches) or to put a fragment junction in the middle of it, which is what the fragments below do.</p>`;
+    h += `<p class="note"><b>And CATG64 cannot codon-optimize its way out of what is left.</b> In a real gene you break a run of A's by swapping in a synonymous codon — six codons mean leucine, four mean glycine. Here the map is one codon per opcode with no synonyms at all, so every opcode has exactly one spelling. The runs that used to dominate this genome came from zero bytes in data, mostly <code>.quad</code> holding a small number, and the compiler now spells those as <code>zero</code> items instead (<code>pack_items</code>; <code>compile --no-pack</code> turns it off). What survives is not fixable: <code>K</code>'s codon <i>is</i> <code>AAA</code>, so every literal contributes one whatever its value, and the six-codon length field at the front of every genome starts with its zero groups. The only remaining lever is to put a fragment junction inside a run, which is what the fragments below do.</p>`;
   h += `<details ${cr.open.frag ? "open" : ""} data-k="frag"><summary>${fmt(frs.count)} fragment${frs.count === 1 ? "" : "s"} to order and assemble</summary>
     <div class="ctl"><label>at most <input type="number" id="crFragMax" min="200" max="5000" step="100" value="${cr.fragMax}" style="width:6em"> bases each</label>
       <label>overlapping by <input type="number" id="crOverlap" min="15" max="80" value="${cr.overlap}" style="width:5em"></label></div>
@@ -2692,7 +2692,7 @@ function crPrimers(don, tgt, g, ins) {
     </tbody></table>
     ${rows.some(r => r.tm !== null && r.tm < 50) ? crLv({ level: "warn", text:
       `${rows.filter(r => r.tm !== null && r.tm < 50).map(r => r.name).join(" and ")} melt below 50 °C, too cool to prime a normal PCR. `
-      + (ins && ins.program ? "That is the poly-A again: the ends of a CATG64 genome are K literals, so a primer that anneals there is almost all A or all T. Lengthen those primers past 20 bases, or start the insert on a fragment junction instead of on the genome's own end."
+      + (ins && ins.program ? "That is the genome's own head and tail: it opens with ATG and a six-codon length field whose top groups are zero, so a primer annealing to the first 20 bases is nearly all A. Lengthen those primers past 20 bases, or start the insert on a fragment junction instead of on the genome's own end."
                             : "Lengthen them past 20 bases, or move the junction to a more balanced stretch.") }) : ""}
     <p class="note">Tm is nearest-neighbour (SantaLucia) at 50 mM Na⁺ and 250 nM, which lands within a couple of degrees of what a vendor's calculator says — close enough to see that the primers match each other, not close enough to set a PCR programme by.</p>`;
 }

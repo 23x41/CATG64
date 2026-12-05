@@ -55,9 +55,17 @@ for mending the break. The tab builds both, in seven steps.</p>
 <ol>
 <li><b>What goes in.</b> The genome from the DNA tab, with the lint a synthesis house would
 run: overall and local GC, homopolymer runs, long repeats, and how many fragments it has to
-be ordered as. A CATG64 genome fails this badly and interestingly — about 32% GC, with runs
-of 38 A's from <code>K</code> literals — and the usual escape is closed, because the opcode
-map is one codon per opcode with no synonyms. There is no synonymous codon to swap in.</li>
+be ordered as. A CATG64 genome fails this badly, and finding out why changed the compiler.
+The long poly-A runs were not literals at all: they were runs of zero bytes in data, nearly
+all of them <code>.quad</code> holding a small number, where the seven zero bytes of a
+64-bit little-endian value become twelve <code>AAA</code> codons in a row. The genome
+encoder now spells such runs as <code>zero</code> items instead (see
+<a href="@dna#packing-the-genome">Packing the genome</a>), which takes
+<code>hello.aa</code> from 9,255 bases to 8,418 and its longest run from 38 to 15. What
+survives cannot be recoded, and that is the real lesson: <code>K</code>'s own codon is
+<code>AAA</code>, so every literal contributes one whatever its value, and the usual escape
+— swapping in a synonymous codon — does not exist here, because the map is one codon per
+opcode with no synonyms at all.</li>
 <li><b>Where it goes.</b> The target: your own plasmid, or a built-in stand-in with a
 multiple cloning site and nothing else (no origin, no marker: a target to design against,
 not something that could be grown). Circular targets let guides and arms cross the join.</li>

@@ -101,9 +101,17 @@ DNA would still be a target, a PAM-blocking change; what a synthesis house would
 say about the sequence; and which restriction enzymes open the target once without
 cutting the insert. It ends with a round trip: splice the donor in, find the genome
 in the result by its own length field, cut it back out and run it. A CATG64 genome
-makes an unusually awkward insert — 32% GC with 38-base poly-A runs from `K`
-literals — and unlike a real gene it cannot be recoded around them, because each
-opcode has exactly one codon. `playground/crispr.js`, `tests/crisprtest.js`.
+makes an awkward insert, and tracking down why turned into a compiler change. The
+long poly-A runs were not literals: they were runs of zero bytes in data, nearly
+all of them `.quad` holding a small number, where seven zero bytes of a 64-bit
+little-endian value become twelve `AAA` codons in a row. `items_to_dna` now spells
+those runs as `zero` items instead (`pack_items`, on by default, `--no-pack` to
+turn it off), which is byte-for-byte the same machine code and drops `hello.aa`
+from 9,255 to 8,418 bases, its longest run from 38 to 15, and its GC from 31.7%
+to 34.9%. What is left genuinely cannot be recoded: `K`'s own codon is `AAA`, and
+every genome opens with a six-codon length field whose top groups are zero, so
+nine to sixteen A's start every genome ever compiled.
+`playground/crispr.js`, `tests/crisprtest.js`, `tests/packtest.py`.
 
 **Debug** runs a program that pauses: click a line number for a breakpoint
 (or pause at a label, an opcode, a codon, a base of the DNA, a write to a

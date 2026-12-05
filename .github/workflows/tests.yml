@@ -62,6 +62,8 @@ jobs:
         run: node tests/ncbitest.js
       - name: the manual builds, and its links, anchors and images all resolve
         run: python3 tools/mkmanual.py --check
+      - name: the PDF of the manual is not stale (tools/mkpdf.py rebuilds it)
+        run: python3 tools/mkpdf.py --check
       - name: playground builds and runs a program
         run: |
           python3 tools/mkplayground.py

@@ -36,10 +36,53 @@ the 96 real genes in three groups, <b>Load from NCBI</b> and <b>Your own DNA</b>
 <tr><td><b>Machine</b></td><td>registers, call stack, interrupts (IDT, GDT, PIC), paging, memory map, devices and port I/O, a memory inspector; for DNA, where along the gene the run went</td></tr>
 <tr><td><b>Code</b></td><td>the machine code: every opcode with its address, codon and x86-64 bytes, by line</td></tr>
 <tr><td><b>DNA</b></td><td>the program as a genome, codon by codon</td></tr>
+<tr><td><b>CRISPR</b></td><td>what it would take to splice that genome into a plasmid: guide RNAs, the sgRNA itself, an HDR donor, synthesis checks. See <a href="#the-crispr-tab">The CRISPR tab</a></td></tr>
 </tbody></table></div>
 <shot name="pg-trace"><b>Steps</b> on the Countdown example. The current step: <code>AAA LIT 5</code>, pushed 5, line 3. Below it are the registers (RIP, RBX, RSP, RFLAGS, CR2, CR3), the call stack and the step table with what each opcode did.</shot>
 <shot name="pg-list"><b>Code</b>: each opcode's address, codon and the exact x86-64 bytes it compiled to.</shot>
 <shot name="pg-mem"><b>Memory</b>: the program's variables, each write to them during the run, and the raw bytes.</shot>
+
+<h2>The CRISPR tab</h2>
+<p>The <b>DNA</b> tab writes your program as a genome. The <b>CRISPR</b> tab asks the next
+question: what would it take to put those bases somewhere? It is a design tool, not a
+protocol — nothing is ordered and no sequence leaves the browser — but every number in it
+is computed, not illustrated.</p>
+<p>CRISPR does not write DNA. The guide RNA aims the scissors: Cas9 reads a 20-base
+<i>spacer</i>, finds the one place in the DNA that matches it next to a short <i>PAM</i>,
+and cuts. The code is written in by a second molecule, the <i>donor</i>: your genome with a
+stretch of the target copied onto each end, which the repair machinery uses as the template
+for mending the break. The tab builds both, in seven steps.</p>
+<ol>
+<li><b>What goes in.</b> The genome from the DNA tab, with the lint a synthesis house would
+run: overall and local GC, homopolymer runs, long repeats, and how many fragments it has to
+be ordered as. A CATG64 genome fails this badly and interestingly — about 32% GC, with runs
+of 38 A's from <code>K</code> literals — and the usual escape is closed, because the opcode
+map is one codon per opcode with no synonyms. There is no synonymous codon to swap in.</li>
+<li><b>Where it goes.</b> The target: your own plasmid, or a built-in stand-in with a
+multiple cloning site and nothing else (no origin, no marker: a target to design against,
+not something that could be grown). Circular targets let guides and arms cross the join.</li>
+<li><b>Pick a guide.</b> Every PAM site for SpCas9, SpCas9-NG, SaCas9 or Cas12a, scored
+against a checklist — GC, no run of T's, a purine next to the PAM, no self-folding, and
+near-matches elsewhere in the target weighted by how close to the PAM their mismatches fall.
+It is a checklist, not a trained predictor like Doench's Rule Set 2, and it says so, and it
+shows every point it took off.</li>
+<li><b>The RNA molecule.</b> The spacer fused to the scaffold, as RNA, with the standard or
+F+E scaffold; and the T7 template and two overlapping oligos to transcribe it yourself.</li>
+<li><b>The donor.</b> Homology arms copied from the target around the cut. If the repaired
+DNA would still be a target, the tab finds a PAM-blocking base change; if the insert splits
+the protospacer, it says so and changes nothing. Six Gibson primers build it from three
+pieces.</li>
+<li><b>Splice it, then read the code back out.</b> The repaired plasmid, with the genome
+located in it by its own six-codon length field — not by looking for ATG…TAA, which would
+fail, because TAA is the HALT opcode and turns up all through the body. One button cuts
+those bases back out, loads them in the editor and runs them: if the program still prints
+what it printed before, the code survived the splice.</li>
+<li><b>Enzymes instead.</b> Which of 30 restriction enzymes open the target exactly once and
+never cut the insert.</li>
+</ol>
+<p><code>playground/crispr.js</code> holds all of it as pure functions, and
+<code>node tests/crisprtest.js</code> checks them against hand-counted sites, known cut
+offsets and enzyme specificities, ending with that round trip.</p>
 
 <h3>The codon chart</h3>
 <p>Under the panels, the 64-codon chart lights up the codons your program uses (or, with <i>count the library too</i>, all of them), laid out like the genetic-code table.

@@ -315,6 +315,42 @@ table.difs td{white-space:normal}
 #tourCard .wait{color:var(--mute);font-size:13px}
 @media(prefers-reduced-motion:no-preference){#tourRing,#tourCard{transition:top .2s,left .2s,width .2s,height .2s}}
 @media(prefers-reduced-motion:no-preference){.cell.now{transition:box-shadow .12s}}
+/* the CRISPR tab */
+.step{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:14px 0}
+.step>h3{margin:0 0 6px!important;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.step>h3 .no{font:700 12px Archivo;color:var(--bg);background:var(--mute);border-radius:99px;min-width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.step.done>h3 .no{background:var(--A)}
+.step.off{opacity:.55}
+.lv{display:flex;gap:7px;align-items:flex-start;font-size:13px;margin:4px 0;color:var(--mute)}
+.lv i{flex:none;font-style:normal;font-weight:700;width:1.1em;text-align:center}
+.lv.good i{color:var(--A)}.lv.warn i{color:var(--G)}.lv.bad i{color:var(--err)}.lv.note i{color:var(--mute)}
+.lv.bad,.lv.warn{color:var(--ink)}
+.sbar{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sbar u{display:block;width:46px;height:7px;border-radius:99px;background:var(--line);overflow:hidden;text-decoration:none}
+.sbar u i{display:block;height:100%;background:var(--A)}
+.sbar.mid u i{background:var(--G)}.sbar.low u i{background:var(--err)}
+table.gds td{white-space:nowrap}
+table.gds td:last-child{white-space:normal;min-width:16em}
+table.gds tr.pick{background:var(--sel)}
+table.gds tbody tr{cursor:pointer}
+.dup{font:13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;overflow-x:auto;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
+.dup .pos{color:var(--mute)}
+.dup .ins{background:var(--sel)}
+.dup .pam{text-decoration:underline 2px var(--T);text-underline-offset:2px}
+.dup .sp{text-decoration:underline 2px var(--C);text-underline-offset:2px}
+.dup .cut{color:var(--err);font-weight:700}
+.oligo{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:baseline;font-size:13px;margin:8px 0}
+.oligo b{font:600 13px Archivo}
+.oligo code{font:12px/1.4 ui-monospace,Menlo,monospace;word-break:break-all;color:var(--ink)}
+.rna{font:13px/1.5 ui-monospace,Menlo,monospace;word-break:break-all;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
+.rna .sp{color:var(--C);font-weight:700}
+.rna .sf{color:var(--mute)}
+.rna .pr{color:var(--G);font-weight:700}
+.rna .tm{color:var(--T)}
+.enz{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.enz span{font:600 12px Archivo;border:1px solid var(--line);border-radius:99px;padding:2px 9px;color:var(--mute)}
+.enz span.cut1{border-color:var(--A);color:var(--ink)}
+.enz span.many{border-color:var(--T)}
 </style>
 </head>
 <body>
@@ -374,6 +410,7 @@ table.difs td{white-space:normal}
         <button role="tab" aria-selected="false" data-p="pMach">Machine</button>
         <button role="tab" aria-selected="false" data-p="pList" title="Machine code"><span class="l">Machine code</span><span class="s">Code</span></button>
         <button role="tab" aria-selected="false" data-p="pDna" title="As DNA"><span class="l">As DNA</span><span class="s">DNA</span></button>
+        <button role="tab" aria-selected="false" data-p="pCris" title="CRISPR">CRISPR</button>
       </div>
     </div>
     <div class="pane" id="pOut"><div class="load" id="load"><p id="loadMsg">Starting Python in your browser…</p><progress id="loadBar" max="1"></progress></div><pre id="out" hidden></pre><div id="report"></div></div>
@@ -385,6 +422,7 @@ table.difs td{white-space:normal}
     <div class="pane" id="pMach" hidden><p class="load">Run a program to see the machine: registers, call stack, interrupts, page tables, devices.</p></div>
     <div class="pane" id="pList" hidden><p class="load">Compiling…</p></div>
     <div class="pane" id="pDna" hidden><p class="load">Compiling…</p></div>
+    <div class="pane" id="pCris" hidden><p class="load">Compiling…</p></div>
     <div class="status" id="status">&nbsp;</div>
   </section>
 </div>
@@ -428,6 +466,7 @@ table.difs td{white-space:normal}
 
 <script src="bio.js"></script>
 <script src="ncbi.js"></script>
+<script src="crispr.js"></script>
 <script>
 {
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
@@ -732,12 +771,13 @@ function selectTab(id) {
   if (b && b.offsetLeft < t.scrollLeft + 24) t.scrollLeft = b.offsetLeft - 32;
   else if (b && b.offsetLeft + b.offsetWidth > t.scrollLeft + t.clientWidth - 24) t.scrollLeft = b.offsetLeft + b.offsetWidth - t.clientWidth + 32;
   tabEdges();
-  for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pDbg", "pMem", "pMach", "pList", "pDna"]) $(p).hidden = p !== id;
+  for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pDbg", "pMem", "pMach", "pList", "pDna", "pCris"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
   if (id === "pDbg") drawDbg();
   if (id === "pMach") drawMach();
   if (id === "pCmp") drawCompare();
   if (id === "pBio") drawBio();
+  if (id === "pCris") drawCrispr();
   else { if (playTimer) { clearInterval(playTimer); playTimer = 0; } document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now")); gutter(); }
 }
 
@@ -2392,6 +2432,364 @@ $("pCmp").addEventListener("change", e => {
   else if (id === "cmpPaste") { cmpv.paste = e.target.value; cmpv.ia = cmpv.ib = undefined; drawCompare(); }
 });
 
+// ---- the CRISPR tab: get the DNA ready to splice into a plasmid ----
+// The playground's own DNA tab writes your program as a genome.  This tab takes those
+// bases and works out what it would take to actually put them somewhere: a guide RNA to
+// aim the cut, the RNA molecule to order or transcribe, a repair donor to carry the code
+// in, what a synthesis house will say about the sequence, and finally the spliced plasmid
+// read back and run, to show the program survived the splice.
+let cr = { target: "", circular: true, nuclease: "SpCas9", scaffold: "", at: 0, pick: 0,
+           win: 40, arm: 300, fragMax: 1500, overlap: 30, key: "", open: {} };
+
+function crInsert() {                 // the DNA this tab is trying to splice in
+  if (mode() !== "aa") {
+    const p = Bio.parse($("src").value);
+    return p.seq.length ? { seq: p.seq, what: "the DNA in the editor", name: p.records[0]?.name || "insert" } : null;
+  }
+  if (!compiled?.genome) return null;
+  const ex = examples[+$("ex").value];
+  return { seq: compiled.genome, what: "your program, written as a genome",
+           name: (ex?.title || "program") + " genome", program: true,
+           short: compiled.genome.length < compiled.genome_len, full: compiled.genome_len };
+}
+const crGuides = () => Crispr.guides(cr.target, cr.nuclease, { circular: cr.circular });
+const crNear = () => Crispr.guidesNear(cr.target, cr.at, cr.nuclease, { circular: cr.circular, window: cr.win });
+const crLevel = l => ({ good: "✓", warn: "!", bad: "✕", note: "·" }[l] || "·");
+const crLv = n => `<div class="lv ${n.level}"><i>${crLevel(n.level)}</i><span>${esc(n.text)}${n.cost ? ` <span class="t">(−${n.cost})</span>` : ""}</span></div>`;
+const crBar = s => `<span class="sbar ${s >= 80 ? "" : s >= 50 ? "mid" : "low"}"><b>${s}</b><u><i style="width:${s}%"></i></u></span>`;
+const crFa = (name, seq) => `>${name}\n` + seq.replace(/(.{60})/g, "$1\n").replace(/\n$/, "") + "\n";
+
+// the duplex, with the protospacer, PAM, insert and cut marked
+function crDuplex(seq, opt = {}) {
+  const d = Crispr.duplex(seq, { width: opt.width ?? 60 });
+  const cls = new Array(seq.length).fill("");
+  const put = (a, b, c) => { for (let i = Math.max(0, a); i <= Math.min(seq.length - 1, b); i++) cls[i] = c; };
+  for (const m of opt.marks || []) put(m.start - 1, m.end - 1, m.cls);
+  const cuts = new Set((opt.cuts || []).filter(c => c > 0 && c < seq.length));
+  const row = (s, from) => {
+    let h = "";
+    for (let i = 0; i < s.length; i++) {
+      if (cuts.has(from + i)) h += `<span class="cut">|</span>`;
+      const c = cls[from + i];
+      h += c ? `<span class="${c}">${s[i]}</span>` : s[i];
+    }
+    return h;
+  };
+  const w = String(seq.length).length;
+  return `<div class="dup">${d.rows.map(r =>
+    `<span class="pos">${String(r.start).padStart(w)}</span> 5′ ${row(r.top, r.start - 1)} 3′\n`
+    + `${" ".repeat(w)} 3′ ${row(r.bottom, r.start - 1)} 5′`).join("\n\n")}</div>`;
+}
+
+function drawCrispr() {
+  const ins = crInsert();
+  if (!ins) { $("pCris").innerHTML = `<p class="load">Write a program (or paste DNA) and run it, then come back: this tab splices the DNA from the <b>As DNA</b> tab into a plasmid.</p>`; return; }
+  if (!cr.target) {                                  // start on the practice target
+    cr.target = Crispr.PRACTICE.seq; cr.circular = true; cr.at = Crispr.PRACTICE.mcs.start - 1;
+  }
+  const P = Crispr.PRACTICE, N = Crispr.NUCLEASES[cr.nuclease];
+  const tgt = cr.target, n = tgt.length;
+  if (cr.at > n) cr.at = Math.floor(n / 2);
+  const L = Crispr.lint(ins.seq), frs = Crispr.fragments(ins.seq, { max: cr.fragMax, overlap: cr.overlap, name: "genome" });
+  const near = crNear(), all = crGuides();
+  const list = near.length ? near : all;
+  if (cr.pick >= list.length) cr.pick = 0;
+  const g = list[cr.pick];
+  const sg = g && Crispr.sgRNA(g.spacer, cr.nuclease, { scaffold: cr.scaffold || cr.nuclease });
+  const iv = g && Crispr.ivt(g.spacer, cr.nuclease, { scaffold: cr.scaffold || cr.nuclease });
+  const don = g && !ins.short && Crispr.donor(tgt, g.cut, ins.seq, { arm: cr.arm, guide: g, nuclease: cr.nuclease, circular: cr.circular });
+  const sp = don && Crispr.splice(tgt, g.cut, don, { circular: cr.circular });
+  const got = sp && Crispr.findGenome(sp.seq, ins.program ? { genome: ins.seq } : {});
+
+  let h = `<div class="gnote"><h3>From code to a molecule</h3>
+    <p>CRISPR does not write DNA. The guide RNA only aims the scissors: Cas9 reads a 20-base
+    <b>spacer</b> that you choose, finds the one place in the DNA that matches it next to a short
+    <b>PAM</b>, and cuts. What writes your code in is the second molecule, the <b>donor</b>: your
+    genome with a stretch of the target copied onto each end, so the repair machinery uses it as
+    the template for mending the break. This tab builds both, then splices them together on screen
+    and hands the result back to the assembler to prove the program still runs.</p>
+    <p class="note">Everything here is a design on a screen. Nothing is ordered, and no sequence
+    leaves your browser.</p></div>`;
+
+  // ---- 1. what goes in ----
+  const gc = (ins.seq.match(/[GC]/g) || []).length / ins.seq.length;
+  h += `<div class="step ${L.ok ? "done" : ""}"><h3><span class="no">1</span>What goes in</h3>
+    <p class="note">${esc(ins.what)}${ins.program ? `, straight from the <b>As DNA</b> tab` : ""}: this is the sequence a synthesis house would make for you.</p>`;
+  if (ins.short) h += `<p class="err">The page only holds the first ${fmt(ins.seq.length)} of this program's ${fmt(ins.full)} bases, so the donor and the splice below are switched off. Compile a smaller program to design the whole thing.</p>`;
+  h += `<div class="tiles">
+      <div><span>to insert</span><b>${fmt(ins.seq.length)}</b> bases${ins.program ? `, ${fmt(ins.seq.length / 3)} codons` : ""}</div>
+      <div><span>GC content</span><b>${pct(gc)}</b></div>
+      <div><span>longest run</span><b>${L.runs.length ? fmt(L.runs[0].length) : "—"}</b>${L.runs.length ? ` × ${L.runs[0].base}, at ${fmt(L.runs[0].start)}` : "nothing past 5"}</div>
+      <div><span>to synthesize</span><b>${fmt(frs.count)}</b> fragment${frs.count === 1 ? "" : "s"}</div></div>
+    <h4>What a synthesis house would say</h4>
+    ${L.findings.length ? L.findings.map(crLv).join("") : `<div class="lv good"><i>✓</i><span>Nothing to complain about: this sequence can be ordered as it stands.</span></div>`}`;
+  if (ins.program && L.findings.some(f => f.id === "homopolymer"))
+    h += `<p class="note"><b>And CATG64 cannot codon-optimize its way out of this.</b> In a real gene you would break a run of A's by swapping in a synonymous codon — six codons mean leucine, four mean glycine. Here the map is one codon per opcode with no synonyms at all, so every opcode has exactly one spelling. The only ways to shorten a run are to change the program (a different way of writing the same number, since <code>K</code> literals are what make the long poly-A stretches) or to put a fragment junction in the middle of it, which is what the fragments below do.</p>`;
+  h += `<details ${cr.open.frag ? "open" : ""} data-k="frag"><summary>${fmt(frs.count)} fragment${frs.count === 1 ? "" : "s"} to order and assemble</summary>
+    <div class="ctl"><label>at most <input type="number" id="crFragMax" min="200" max="5000" step="100" value="${cr.fragMax}" style="width:6em"> bases each</label>
+      <label>overlapping by <input type="number" id="crOverlap" min="15" max="80" value="${cr.overlap}" style="width:5em"></label></div>
+    <p class="note">${esc(frs.note)}</p>
+    <table><thead><tr><th>fragment</th><th class="n">from</th><th class="n">to</th><th class="n">bases</th><th class="n">GC</th><th>shares with the next</th></tr></thead><tbody>
+    ${frs.fragments.map(f => `<tr><td class="mono">${esc(f.name)}</td><td class="n">${fmt(f.start)}</td><td class="n">${fmt(f.end)}</td><td class="n">${fmt(f.length)}</td><td class="n">${pct(f.gc)}</td><td class="mono">${f.junction ? `${dnaHtml(f.junction.seq)} <span class="t">${f.junction.tm === null ? "" : f.junction.tm.toFixed(0) + "°C"}</span>` : "—"}</td></tr>`).join("")}
+    </tbody></table>
+    <div class="ctl"><button id="crCopyFrag">Copy the fragments as FASTA</button></div></details>
+    <details ${cr.open.dup ? "open" : ""} data-k="dup"><summary>See it as double-stranded DNA</summary>
+    <p class="note">A synthesized fragment is double-stranded to begin with: the bottom strand is not something you make separately, it is what pairs with the top one. The reverse complement matters for choosing guides on the other strand and for ordering single-stranded oligos, which is what it is used for further down.</p>
+    ${crDuplex(ins.seq.slice(0, 180))}
+    <p class="note">The first 180 of ${fmt(ins.seq.length)} bases, 5′→3′ on top and 3′→5′ underneath.</p></details>
+    </div>`;
+
+  // ---- 2. where it goes ----
+  h += `<div class="step done"><h3><span class="no">2</span>Where it goes</h3>
+    <p class="note">The target: a plasmid or any sequence you want the code to end up in. ${cr.target === P.seq ? esc(P.note) : ""}</p>
+    <div class="tiles">
+      <div><span>target</span><b>${fmt(n)}</b> bases${cr.circular ? ", circular" : ", linear"}</div>
+      <div><span>${esc(N.label)} sites</span><b>${fmt(all.length)}</b> PAM ${esc(N.pam)}</div>
+      <div><span>insertion point</span><b>${fmt(cr.at)}</b> / ${fmt(n)}</div></div>
+    <div class="ctl" style="margin-top:10px">
+      <label>insert after base <input type="number" id="crAt" min="0" max="${n}" value="${cr.at}" style="width:7em"></label>
+      <label><input type="checkbox" id="crCirc" ${cr.circular ? "checked" : ""}> circular (a plasmid: guides and arms may cross the join)</label></div>
+    <details ${cr.open.tgt ? "open" : ""} data-k="tgt"><summary>Use a different target</summary>
+      <textarea id="crTgt" spellcheck="false" style="width:100%;min-height:7em;font:13px ui-monospace,Menlo,monospace" placeholder="Paste a plasmid or any DNA (FASTA, GenBank or bare letters)"></textarea>
+      <div class="ctl"><button id="crUseTgt">Use this target</button><button id="crPractice">Back to the practice vector</button></div>
+      <p class="note">No vector to hand? The practice one is a stand-in with a multiple cloning site and nothing else — it has no origin and no marker, so it is a target to design against, not a plasmid you could grow.</p></details>
+    </div>`;
+
+  // ---- 3. the guide ----
+  h += `<div class="step ${g ? "done" : ""}"><h3><span class="no">3</span>Pick a guide<span class="badge">${esc(N.label)}</span></h3>
+    <p class="note">${esc(N.note)}</p>
+    <div class="ctl">
+      <label>nuclease <select id="crNuc">${Object.entries(Crispr.NUCLEASES).map(([k, v]) => `<option value="${k}" ${k === cr.nuclease ? "selected" : ""}>${esc(v.label)} — PAM ${esc(v.pam)}</option>`).join("")}</select></label>
+      <label>within <input type="number" id="crWin" min="3" max="400" value="${cr.win}" style="width:5em"> bases of the insertion point</label></div>`;
+  if (!list.length) h += `<p class="err">No ${esc(N.pam)} site at all in this target.</p>`;
+  else {
+    if (!near.length) h += `<p class="lv warn"><i>!</i><span>No site within ${cr.win} bases of base ${fmt(cr.at)}. Showing every site instead — widen the window, or move the insertion point.</span></p>`;
+    h += `<table class="gds"><thead><tr><th class="n">score</th><th>strand</th><th>spacer (20 bases)</th><th>PAM</th><th class="n">cuts after</th>${near.length ? `<th class="n">from your point</th>` : ""}<th>what the rules say</th></tr></thead><tbody>
+      ${list.slice(0, 14).map((x, i) => `<tr data-gd="${i}" class="${i === cr.pick ? "pick" : ""}">
+        <td class="n">${crBar(x.score)}</td>
+        <td><i class="sw ${x.strand === "+" ? "plus" : "minus"}"></i>${x.strand === "+" ? "+" : "−"}</td>
+        <td class="mono">${dnaHtml(x.spacer)}</td><td class="mono">${dnaHtml(x.pam)}</td>
+        <td class="n">${fmt(x.cut)}</td>${near.length ? `<td class="n">${fmt(x.distance)}</td>` : ""}
+        <td>${x.notes.filter(no => no.level !== "good").length ? esc(x.notes.filter(no => no.level !== "good")[0].text) : "<span class='t'>nothing broken</span>"}</td></tr>`).join("")}
+      </tbody></table>
+      ${list.length > 14 ? `<p class="note">${fmt(list.length - 14)} more site${list.length - 14 === 1 ? "" : "s"} not listed.</p>` : ""}
+      <p class="note">The score is a <b>checklist, not a prediction</b>: GC content, no run of T's that would cut the transcript short, a purine next to the PAM, no self-folding, and how many other places in the DNA you gave it come close to matching. Published predictors (Doench's Rule Set 2, DeepSpCas9) are trained on thousands of measured guides and do better; this one only promises that nothing obvious is wrong, and tells you every point it took off.</p>`;
+    if (g) {
+      const spStart = Math.min(g.start, g.pamStart), spEnd = Math.max(g.end, g.pamEnd);
+      h += `<h4>Guide ${cr.pick + 1}: ${g.strand === "+" ? "+ strand" : "− strand (the spacer matches the reverse complement)"}</h4>
+        ${g.notes.map(crLv).join("")}
+        ${spEnd > spStart && spEnd - spStart < 200 ? crDuplex(tgt.slice(Math.max(0, spStart - 16), Math.min(n, spEnd + 16)), {
+            marks: [{ start: g.start - Math.max(0, spStart - 16), end: g.end - Math.max(0, spStart - 16), cls: "sp" },
+                    { start: g.pamStart - Math.max(0, spStart - 16), end: g.pamEnd - Math.max(0, spStart - 16), cls: "pam" }],
+            cuts: [g.cutTop - Math.max(0, spStart - 16), g.cutBottom - Math.max(0, spStart - 16)] }) : ""}
+        <p class="note"><span class="sp">Underlined in blue</span>: the protospacer, the 20 bases the guide RNA reads. <span class="pam">Underlined in red</span>: the PAM, which the guide does <i>not</i> contain — Cas9 recognises it in the DNA itself. <span class="cut">|</span>: where the strands break. ${esc(Crispr.ends(tgt, g).text)}</p>`;
+      const off = Crispr.offTargets(g.spacer, [{ name: "target", seq: tgt, circular: cr.circular }], cr.nuclease, { maxMm: 3 }).filter(o => !o.onTarget);
+      h += `<details ${cr.open.off ? "open" : ""} data-k="off"><summary>${off.length ? `${fmt(off.length)} other place${off.length === 1 ? "" : "s"} this guide comes close to matching` : "No other place in this target comes within 3 mismatches"}</summary>
+        ${off.length ? `<table><thead><tr><th class="n">mismatches</th><th>where</th><th>the near match</th><th>PAM</th><th class="n">how likely to be cut</th></tr></thead><tbody>
+          ${off.slice(0, 20).map(o => `<tr><td class="n">${o.mm}</td><td class="n">${o.strand} ${fmt(o.start)}</td><td class="mono">${[...o.match].map((b, i) => o.at.includes(i) ? `<b class="err">${b}</b>` : `<i class="${b.toLowerCase()}">${b}</i>`).join("")}</td><td class="mono">${dnaHtml(o.pam)}</td><td class="n">${(100 * o.risk).toFixed(1)}%</td></tr>`).join("")}
+          </tbody></table>
+          <p class="note">A mismatch next to the PAM nearly stops the cut; the same mismatch at the far end barely matters. The last column weights each hit by where its mismatches fall (the CFD-style weights in <code>crispr.js</code>) — it ranks hits against each other, it is not a probability of anything. A real off-target search runs against the whole genome of whatever you are putting this into, not just the target you pasted.</p>`
+          : `<p class="note">Searched this target on both strands for anything matching the spacer with up to 3 mismatches next to a valid PAM. In a 1.2 kb plasmid that is easy; in a 3 Gb genome it is not, and that is what tools like Cas-OFFinder and CRISPOR are for.</p>`}
+        </details>`;
+    }
+  }
+  h += `</div>`;
+
+  // ---- 4. the RNA ----
+  if (g) {
+    const scf = Crispr.scaffoldFor(cr.scaffold || cr.nuclease);
+    h += `<div class="step done"><h3><span class="no">4</span>The RNA molecule</h3>
+      <p class="note">This is the thing you asked about: one RNA strand carrying the spacer you picked${N.scaffold
+        ? `, fused to the scaffold ${esc(N.label)} grips — the crRNA and tracrRNA of the real bacterial system joined into a single guide`
+        : `, behind the direct repeat ${esc(N.label)} grips. Cas12a needs no tracrRNA, so this is one short crRNA and nothing else`}. Order it as a synthetic guide, or transcribe it yourself from the DNA template below.</p>`;
+    if (N.scaffold) h += `<div class="ctl"><label>scaffold <select id="crScaf">${["SpCas9", "SpCas9-F+E"].concat(cr.nuclease === "SaCas9" ? ["SaCas9"] : []).map(k => `<option value="${k}" ${(cr.scaffold || cr.nuclease) === k ? "selected" : ""}>${esc(Crispr.SCAFFOLD[k].label)}</option>`).join("")}</select></label></div>`;
+    const rSp = `<span class="sp">${sg.spacer.replace(/T/g, "U")}</span>`;
+    const rSf = `<span class="sf">${sg.scaffold.replace(/T/g, "U")}</span>`;
+    h += `<div class="rna">${sg.added ? `<span class="pr">${sg.added}</span>` : ""}${sg.at === "5'" ? rSf + rSp : rSp + rSf}</div>
+      <div class="tiles">
+        <div><span>${N.scaffold ? "sgRNA" : "crRNA"} length</span><b>${fmt(sg.length)}</b> bases</div>
+        <div><span>spacer</span><b class="sm">${sg.spacer.length} nt</b>, in blue${sg.at === "5'" ? ", at the 3′ end" : ""}</div>
+        <div><span>${esc(sg.scaffoldLabel.replace(/^(SpCas9|SaCas9|AsCas12a) /, ""))}</span><b class="sm">${sg.scaffold.length} nt</b>, in grey${sg.at === "5'" ? ", before the spacer" : ""}</div></div>
+      <p class="note">${esc(sg.scaffoldNote || "")}</p>
+      ${sg.notes.map(t => crLv({ level: "note", text: t })).join("")}
+      <div class="ctl"><button id="crCopyRna">Copy the RNA</button><button id="crCopyRnaDna">Copy it as DNA</button></div>
+      <details ${cr.open.ivt ? "open" : ""} data-k="ivt"><summary>Make it yourself: the T7 transcription template</summary>
+        <p class="note">T7 RNA polymerase copies anything downstream of its promoter, and starts at the G at the promoter's 3′ end. Give it this double-stranded DNA and it gives you the sgRNA back. The run of T's at the end stops the polymerase.</p>
+        ${crDuplex(iv.top, { width: 60, marks: [{ start: 1, end: Crispr.T7.length, cls: "ins" }] })}
+        <p class="note">Highlighted: the ${Crispr.T7.length}-base T7 promoter. Total template ${fmt(iv.length)} bases.</p>
+        <div class="oligo">${iv.oligos.map(o => `<b>${esc(o.name)}</b><code>${dnaHtml(o.seq)}</code><span class="t">${fmt(o.length)} nt, ${Crispr.tm(o.seq) === null ? "—" : Crispr.tm(o.seq).toFixed(0) + "°C"}</span>`).join("")}</div>
+        ${iv.notes.map(t => crLv({ level: "note", text: t })).join("")}
+        <div class="ctl"><button id="crCopyIvt">Copy the template</button><button id="crCopyOligos">Copy both oligos</button></div></details>
+      </div>`;
+  }
+
+  // ---- 5. the donor ----
+  if (don) {
+    h += `<div class="step done"><h3><span class="no">5</span>The donor that carries the code in</h3>
+      <p class="note">Cas9 leaves a break. The cell mends it by copying from whatever looks like the two broken ends — so you hand it your genome with a stretch of the target copied onto each side. Those are the homology arms. Get them right and the code lands exactly where the cut was.</p>
+      <div class="ctl"><label>homology arms <input type="number" id="crArm" min="20" max="2000" step="20" value="${cr.arm}" style="width:6em"> bases each side</label></div>
+      <div class="tiles">
+        <div><span>donor</span><b>${fmt(don.length)}</b> bases</div>
+        <div><span>left arm</span><b>${fmt(don.left.length)}</b> from ${fmt(Math.max(0, g.cut - cr.arm) + 1)}</div>
+        <div><span>insert</span><b>${fmt(don.insert.length)}</b> bases</div>
+        <div><span>right arm</span><b>${fmt(don.right.length)}</b> to ${fmt(Math.min(n, g.cut + cr.arm))}</div></div>
+      ${don.notes.map(t => crLv({ level: "note", text: t })).join("")}
+      ${don.recut.length && !don.pamBlock ? crLv({ level: "bad", text: "The repaired DNA would still be a perfect target, so Cas9 would cut it straight back open. Pick a guide whose protospacer the insert splits." }) : ""}
+      ${don.pamBlock ? crLv({ level: "good", text: don.pamBlock.note }) : crLv({ level: "good", text: "The break falls inside the protospacer, so the insert splits it in two: the repaired DNA is no longer something this guide can cut. No PAM-blocking change needed." })}
+      ${crDuplex(don.left.slice(-30) + don.insert.slice(0, 30), { width: 60, marks: [{ start: 31, end: 60, cls: "ins" }] })}
+      <p class="note">The left junction: the last 30 bases of the arm, then the first 30 of your genome (highlighted). The cell sees the arm, recognises it, and keeps copying into the insert.</p>
+      <div class="ctl"><button id="crCopyDonor">Copy the donor as FASTA</button><span class="badge">${fmt(don.length)} bases</span></div>
+      <details ${cr.open.prim ? "open" : ""} data-k="prim"><summary>Build the donor in a tube: three fragments, six primers</summary>
+        <p class="note">Rather than ordering ${fmt(don.length)} bases as one piece, amplify each arm off the target, put your genome in the middle, and let Gibson assembly join them. Each primer carries a 20-base tail from its neighbour, which is the only instruction the reaction needs.</p>
+        ${crPrimers(don, tgt, g, ins)}
+        <div class="ctl"><button id="crCopyPrim">Copy the primers</button></div></details>
+      </div>`;
+  } else if (g && ins.short) {
+    h += `<div class="step off"><h3><span class="no">5</span>The donor</h3><p class="note">Switched off while the page holds only part of the genome.</p></div>`;
+  }
+
+  // ---- 6. splice and read back ----
+  if (sp) {
+    h += `<div class="step ${got ? "done" : ""}"><h3><span class="no">6</span>Splice it, then read the code back out</h3>
+      <p class="note">What the DNA looks like once the break is repaired from the donor — and the point of the whole exercise: cut the genome back out of the result, hand it to the real assembler, and see whether the program still runs.</p>
+      <div class="tiles">
+        <div><span>target was</span><b>${fmt(n)}</b> bases</div>
+        <div><span>now</span><b>${fmt(sp.seq.length)}</b> bases</div>
+        <div><span>the code sits at</span><b class="sm">${fmt(sp.insertAt + 1)}–${fmt(sp.insertEnd)}</b></div>
+        <div><span>read back</span><b class="sm">${got ? (got.exact ? "exact match" : "found by its length field") : "not found"}</b></div></div>`;
+    if (got) h += crLv({ level: "good", text: got.exact
+        ? `All ${fmt(got.length)} bases come back identical to what went in.`
+        : `Found at ${fmt(got.start)}–${fmt(got.end)}, ${fmt(got.codons)} codons of body, by reading the genome's own six-codon length field — not by looking for ATG…TAA, which would fail, because TAA is the HALT opcode and turns up all through the body.` });
+    else h += crLv({ level: "warn", text: "No CATG64 genome could be read back out: the insert is not a packed genome (that is fine if you are splicing in a real gene)." });
+    h += `<div class="ctl">
+        <button id="crRunBack" ${got ? "" : "disabled"}>Put the recovered genome in the editor and run it</button>
+        <button id="crCopySpliced">Copy the spliced plasmid</button></div>
+      <p class="note">That button is the round trip: the bases it loads were cut out of a plasmid that was built by splicing a donor into a Cas9 break. If the program still prints what it printed before, the code survived the splice.</p>
+      </div>`;
+  }
+
+  // ---- 7. cloning ----
+  h += `<div class="step"><h3><span class="no">7</span>Cutting it in with enzymes instead</h3>
+    <p class="note">Before CRISPR, this is how DNA went into a plasmid, and for a plasmid in a tube it is still the simpler way: find an enzyme that opens the vector in exactly one place and never touches your insert.</p>
+    ${crEnzymes(tgt, ins.seq)}</div>`;
+
+  $("pCris").innerHTML = h;
+}
+
+// the six Gibson primers that build the donor out of three pieces
+function crPrimers(don, tgt, g, ins) {
+  const T = 20, rc = Bio.revcomp;
+  const rows = [];
+  const add = (name, tail, body) => rows.push({ name, tail, body, seq: tail + body, tm: Crispr.tm(body) });
+  add("armL-F", "", don.left.slice(0, T));
+  add("armL-R", rc(don.insert.slice(0, T)), rc(don.left.slice(-T)));
+  add("insert-F", don.left.slice(-T), don.insert.slice(0, T));
+  add("insert-R", rc(don.right.slice(0, T)), rc(don.insert.slice(-T)));
+  add("armR-F", don.insert.slice(-T), don.right.slice(0, T));
+  add("armR-R", "", rc(don.right.slice(-T)));
+  return `<table><thead><tr><th>primer</th><th>tail (from the neighbour)</th><th>that anneals to</th><th class="n">nt</th><th class="n">Tm</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td class="mono">${esc(r.name)}</td><td class="mono"><span class="t">${r.tail ? dnaHtml(r.tail) : "—"}</span></td><td class="mono">${dnaHtml(r.body)}</td><td class="n">${r.seq.length}</td><td class="n">${r.tm === null ? "—" : r.tm.toFixed(0)}°C</td></tr>`).join("")}
+    </tbody></table>
+    ${rows.some(r => r.tm !== null && r.tm < 50) ? crLv({ level: "warn", text:
+      `${rows.filter(r => r.tm !== null && r.tm < 50).map(r => r.name).join(" and ")} melt below 50 °C, too cool to prime a normal PCR. `
+      + (ins && ins.program ? "That is the poly-A again: the ends of a CATG64 genome are K literals, so a primer that anneals there is almost all A or all T. Lengthen those primers past 20 bases, or start the insert on a fragment junction instead of on the genome's own end."
+                            : "Lengthen them past 20 bases, or move the junction to a more balanced stretch.") }) : ""}
+    <p class="note">Tm is nearest-neighbour (SantaLucia) at 50 mM Na⁺ and 250 nM, which lands within a couple of degrees of what a vendor's calculator says — close enough to see that the primers match each other, not close enough to set a PCR programme by.</p>`;
+}
+
+// which enzymes open the vector once and leave the insert alone
+function crEnzymes(tgt, insert) {
+  const uniq = Crispr.uniqueCutters(tgt, insert, { circular: cr.circular });
+  const inside = Crispr.digest(insert).filter(e => e.cuts > 0);
+  const vec = Crispr.digest(tgt, { circular: cr.circular });
+  return `<h4>${uniq.length ? `${uniq.length} enzyme${uniq.length === 1 ? "" : "s"} open the target once and never cut your insert` : "No enzyme opens this target exactly once while leaving the insert alone"}</h4>
+    <div class="enz">${uniq.length ? uniq.map(e => `<span class="cut1" title="${esc(e.site)}, ${e.overhang === 0 ? "blunt" : e.overhang + "-base overhang"}${e.kind === "IIS" ? ", type IIS" : ""}">${esc(e.name)} <span class="t">${fmt(e.at)}</span></span>`).join("") : `<span>none of the ${Crispr.ENZYMES.length} enzymes in the table</span>`}</div>
+    <p class="note">The position is where the recognition site starts in the target. An enzyme that cuts the vector twice would drop a piece out; one that cuts the insert would cut your program in half.</p>
+    <h4>${inside.length ? `${inside.length} of the ${Crispr.ENZYMES.length} enzymes cut the insert, so they are out` : "None of the enzymes in the table cuts the insert at all"}</h4>
+    <div class="enz">${inside.length ? inside.map(e => `<span class="many" title="${esc(e.site)}">${esc(e.name)} <span class="t">×${e.cuts}</span></span>`).join("")
+      : `<span class="cut1">the insert is clean</span>`}</div>
+    ${inside.length ? `<p class="note">A real gene is full of these and you work around them. A CATG64 genome has the same problem with the same twist as its homopolymers: you cannot silently recode a site away, because each opcode has exactly one codon. You would have to change the program, or use an enzyme-free method — Gibson assembly, or the CRISPR route above.</p>` : ""}
+    <details ${cr.open.enz ? "open" : ""} data-k="enz"><summary>Every enzyme, against the target</summary>
+      <table><thead><tr><th>enzyme</th><th>site</th><th class="n">cuts the target</th><th>ends</th><th class="n">cuts the insert</th></tr></thead><tbody>
+      ${vec.map(e => { const i = inside.find(x => x.name === e.name);
+        return `<tr><td class="mono">${esc(e.name)}</td><td class="mono">${dnaHtml(e.site)}${e.kind === "IIS" ? ` <span class="t">(${e.top - e.site.length}/${e.bottom - e.site.length})</span>` : ""}</td><td class="n">${e.cuts || "—"}</td><td>${e.overhang === 0 ? "blunt" : `${Math.abs(e.overhang)}-base ${e.overhang > 0 ? "5′" : "3′"} overhang`}</td><td class="n">${i ? i.cuts : "—"}</td></tr>`; }).join("")}
+      </tbody></table></details>`;
+}
+
+// ---- the CRISPR tab's controls ----
+$("pCris").addEventListener("change", e => {
+  const t = e.target, num = (v, lo, hi, d) => { const x = parseInt(v, 10); return isNaN(x) ? d : Math.max(lo, Math.min(hi, x)); };
+  if (t.id === "crNuc") { cr.nuclease = t.value; cr.scaffold = ""; cr.pick = 0; }
+  else if (t.id === "crScaf") cr.scaffold = t.value;
+  else if (t.id === "crAt") { cr.at = num(t.value, 0, cr.target.length, cr.at); cr.pick = 0; }
+  else if (t.id === "crWin") { cr.win = num(t.value, 3, 400, cr.win); cr.pick = 0; }
+  else if (t.id === "crArm") cr.arm = num(t.value, 20, 2000, cr.arm);
+  else if (t.id === "crFragMax") cr.fragMax = num(t.value, 200, 5000, cr.fragMax);
+  else if (t.id === "crOverlap") cr.overlap = num(t.value, 15, 80, cr.overlap);
+  else if (t.id === "crCirc") cr.circular = t.checked;
+  else return;
+  drawCrispr();
+});
+$("pCris").addEventListener("toggle", e => {         // remember which sections were open
+  const d = e.target.closest("details"); if (d?.dataset.k) cr.open[d.dataset.k] = d.open;
+}, true);
+$("pCris").addEventListener("click", async e => {
+  const t = e.target, copy = async (text, label) => {
+    try { await navigator.clipboard.writeText(text); t.textContent = label || "Copied"; }
+    catch { t.textContent = "Copy blocked: select the text instead"; }
+  };
+  const row = t.closest("[data-gd]");
+  if (row) { cr.pick = +row.dataset.gd; drawCrispr(); return; }
+  const ins = crInsert(); if (!ins) return;
+  const list = crNear().length ? crNear() : crGuides(), g = list[cr.pick];
+  if (t.id === "crPractice") { cr.target = Crispr.PRACTICE.seq; cr.circular = true; cr.at = Crispr.PRACTICE.mcs.start - 1; cr.pick = 0; drawCrispr(); }
+  else if (t.id === "crUseTgt") {
+    const p = Bio.parse($("crTgt").value);
+    if (p.seq.length < 60) { $("crTgt").setCustomValidity?.(""); t.textContent = "Paste at least 60 bases"; return; }
+    cr.target = p.seq; cr.at = Math.floor(p.seq.length / 2); cr.pick = 0; cr.open.tgt = false; drawCrispr();
+  }
+  else if (t.id === "crCopyRna") copy(Crispr.sgRNA(g.spacer, cr.nuclease, { scaffold: cr.scaffold || cr.nuclease }).rna + "\n");
+  else if (t.id === "crCopyRnaDna") copy(crFa(`sgRNA for ${g.strand}${g.start} (DNA)`, Crispr.sgRNA(g.spacer, cr.nuclease, { scaffold: cr.scaffold || cr.nuclease }).dna));
+  else if (t.id === "crCopyIvt") {
+    const iv = Crispr.ivt(g.spacer, cr.nuclease, { scaffold: cr.scaffold || cr.nuclease });
+    copy(crFa("T7 template, top strand", iv.top) + crFa("T7 template, bottom strand", iv.bottom));
+  }
+  else if (t.id === "crCopyOligos") {
+    const iv = Crispr.ivt(g.spacer, cr.nuclease, { scaffold: cr.scaffold || cr.nuclease });
+    copy(iv.oligos.map(o => `${o.name}\t${o.seq}\t${o.length} nt`).join("\n") + "\n");
+  }
+  else if (t.id === "crCopyFrag") {
+    const frs = Crispr.fragments(ins.seq, { max: cr.fragMax, overlap: cr.overlap, name: "genome" });
+    copy(frs.fragments.map(f => crFa(`${f.name} ${f.start}-${f.end} (${f.length} bases)`, f.seq)).join(""));
+  }
+  else if (t.id === "crCopyDonor") {
+    const d = Crispr.donor(cr.target, g.cut, ins.seq, { arm: cr.arm, guide: g, nuclease: cr.nuclease, circular: cr.circular });
+    copy(crFa(`HDR donor: ${d.left.length} + ${d.insert.length} + ${d.right.length} bases`, d.seq));
+  }
+  else if (t.id === "crCopyPrim") {
+    const d = Crispr.donor(cr.target, g.cut, ins.seq, { arm: cr.arm, guide: g, nuclease: cr.nuclease, circular: cr.circular });
+    const T = 20, rc = Bio.revcomp, out = [["primer", "sequence", "nt", "Tm"].join("\t")];
+    const add = (name, s) => out.push([name, s, s.length, Crispr.tm(s.slice(-T)) === null ? "" : Crispr.tm(s.slice(-T)).toFixed(0)].join("\t"));
+    add("armL-F", d.left.slice(0, T)); add("armL-R", rc(d.insert.slice(0, T)) + rc(d.left.slice(-T)));
+    add("insert-F", d.left.slice(-T) + d.insert.slice(0, T)); add("insert-R", rc(d.right.slice(0, T)) + rc(d.insert.slice(-T)));
+    add("armR-F", d.insert.slice(-T) + d.right.slice(0, T)); add("armR-R", rc(d.right.slice(-T)));
+    copy(out.join("\n") + "\n");
+  }
+  else if (t.id === "crCopySpliced") {
+    const d = Crispr.donor(cr.target, g.cut, ins.seq, { arm: cr.arm, guide: g, nuclease: cr.nuclease, circular: cr.circular });
+    copy(crFa(`target spliced with ${ins.name}`, Crispr.splice(cr.target, g.cut, d, { circular: cr.circular }).seq));
+  }
+  else if (t.id === "crRunBack") {
+    const d = Crispr.donor(cr.target, g.cut, ins.seq, { arm: cr.arm, guide: g, nuclease: cr.nuclease, circular: cr.circular });
+    const spl = Crispr.splice(cr.target, g.cut, d, { circular: cr.circular });
+    const got = Crispr.findGenome(spl.seq, ins.program ? { genome: ins.seq } : {});
+    if (!got) return;
+    $("src").value = crFa(`recovered from the spliced plasmid, bases ${got.start}-${got.end}`, got.seq);
+    $("kind").value = "auto"; gutter(); save();
+    selectTab("pOut"); await runIt(true);
+  }
+});
+
 // ---- the guided tour: drives the real page, one step at a time ----
 let tour = null;                          // { i, saved: the editor before the tour, busy }
 const firstOwnCodon = () => compiled?.rows?.find(r => !r.lib && r.op && r.codon !== "ATG")?.codon || "ATG";
@@ -2525,7 +2923,7 @@ $("tourCard").addEventListener("click", e => {
 });
 
 // ---- share links: everything needed to see what you see, in the URL ----
-const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pTrace: "trace", pDbg: "debug", pMem: "mem", pMach: "machine", pList: "code", pDna: "dna" };
+const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pTrace: "trace", pDbg: "debug", pMem: "mem", pMach: "machine", pList: "code", pDna: "dna", pCris: "crispr" };
 const TAB_IDS = Object.fromEntries(Object.entries(TAB_KEYS).map(([k, v]) => [v, k]));
 let pendingLink = null, linkLoading = false;
 async function pack(s) {

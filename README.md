@@ -92,6 +92,19 @@ With DNA in the editor, **safety off** runs every codon as its real opcode inste
 (jumps, halts, port I/O): the emulator logs each crash and carries on with the
 next codon, then lists what would have stopped a real machine.
 
+**CRISPR** takes the genome the DNA tab writes and designs the molecules that
+would put it into a plasmid: guide RNAs for SpCas9, SpCas9-NG, SaCas9 or Cas12a,
+each scored against a stated checklist (not a trained predictor) with near-matches
+weighted by distance from the PAM; the sgRNA itself, with the T7 template and
+oligos to transcribe it; an HDR donor with homology arms and, where the repaired
+DNA would still be a target, a PAM-blocking change; what a synthesis house would
+say about the sequence; and which restriction enzymes open the target once without
+cutting the insert. It ends with a round trip: splice the donor in, find the genome
+in the result by its own length field, cut it back out and run it. A CATG64 genome
+makes an unusually awkward insert — 32% GC with 38-base poly-A runs from `K`
+literals — and unlike a real gene it cannot be recoded around them, because each
+opcode has exactly one codon. `playground/crispr.js`, `tests/crisprtest.js`.
+
 **Debug** runs a program that pauses: click a line number for a breakpoint
 (or pause at a label, an opcode, a codon, a base of the DNA, a write to a
 variable, a value that changes, every interrupt or every safety-off stop),

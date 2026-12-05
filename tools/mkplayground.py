@@ -30,6 +30,7 @@ def main():
     shutil.copy(os.path.join(PG, "debug.py"), OUT)
     shutil.copy(os.path.join(PG, "x86.js"), OUT)
     shutil.copy(os.path.join(PG, "bio.js"), OUT)
+    shutil.copy(os.path.join(PG, "crispr.js"), OUT)
     shutil.copy(os.path.join(PG, "ncbi.js"), OUT)
     shutil.copy(os.path.join(ROOT, "CATG64.py"), OUT)
     libs = sorted(f for f in os.listdir(C.LIB_DIR) if f.endswith((".aa", ".bin")))

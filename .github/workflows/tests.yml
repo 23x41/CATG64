@@ -44,6 +44,8 @@ jobs:
         run: node tests/biotest.js
       - name: the OS's DNA programs (gc, orf, translate) against playground/bio.js
         run: python3 tests/biokittest.py
+      - name: CRISPR prep (playground/crispr.js), ending in a splice-and-run round trip
+        run: node tests/crisprtest.js
       - name: the playground's machine state (registers, backtraces, IDT, page tables)
         run: python3 tests/machinetest.py
       - name: the playground's step debugger (breakpoints, stepping, watches)

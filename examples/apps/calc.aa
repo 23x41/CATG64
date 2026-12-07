@@ -1,0 +1,201 @@
+# calc.aa -- a 64-bit integer calculator
+#   catg> calc 2+3*(10-4)
+#   20  0x14
+#
+# Recursive descent, one routine per precedence level, C's order:
+#   | ^ & << >> + - * / %  then  - ~ +  then  a number or ( ... )
+# The parse position is one variable, CP; the nesting lives on the
+# return stack, so a routine that calls itself is all the bookkeeping
+# there is.  An error prints a line and ends the program (H), which is
+# why no level has to unwind anything.
+  ARGV D FETCH8 N USAGE *          # nothing to read
+  D CP T !                         # CP = the start of the argument
+  EXPR C                           # ( v )
+  SKIP C
+  CP F FETCH8 D JUNK *             # something left over
+  !
+  D PUTN "  " SHOWHEX C CR R
+
+:USAGE
+  "usage: calc EXPR          integers, 64-bit, truncating division\n"
+  "  calc 2+3*(10-4)         + - * / %  & | ^  << >>  - ~  ( )\n"
+  "  calc 0xFF00 >> 8        numbers are decimal or 0x hex\n" R
+:JUNK
+  "calc: cannot read " CP F PUTS CR R
+
+# ---------------------------------------------------------------------
+# the levels, loosest first.  Each one gathers the tighter level, then
+# folds in every operator of its own that follows.
+# ---------------------------------------------------------------------
+:EXPR                              # (-- v)   a | b
+  BXOR C
+:EX_L
+  PEEK C K 124 NE EX_R *
+  BUMP C BXOR C O EX_L B
+:EX_R
+  R
+
+:BXOR                              # (-- v)   a ^ b
+  BAND C
+:BX_L
+  PEEK C K 94 NE BX_R *
+  BUMP C BAND C X BX_L B
+:BX_R
+  R
+
+:BAND                              # (-- v)   a & b
+  SHIFT C
+:BA_L
+  PEEK C K 38 NE BA_R *
+  BUMP C SHIFT C P BA_L B
+:BA_R
+  R
+
+:SHIFT                             # (-- v)   a << b, a >> b (arithmetic)
+  SUM C
+:SH_L
+  PEEK C D K 60 E SH_LEFT *
+  K 62 NE SH_R *
+  CP F K 1 A FETCH8 K 62 NE SH_R *
+  BUMP C BUMP C SUM C SAR SH_L B
+:SH_LEFT
+  !
+  CP F K 1 A FETCH8 K 60 NE SH_R *
+  BUMP C BUMP C SUM C < SH_L B
+:SH_R
+  R
+
+:SUM                               # (-- v)   a + b, a - b
+  PROD C
+:SU_L
+  PEEK C D K 43 E SU_PLUS *
+  K 45 NE SU_R *
+  BUMP C PROD C S SU_L B
+:SU_PLUS
+  ! BUMP C PROD C A SU_L B
+:SU_R
+  R
+
+:PROD                              # (-- v)   a * b, a / b, a % b
+  UNARY C
+:PR_L
+  PEEK C D K 42 E PR_MUL *
+  D K 47 E PR_DIV *
+  K 37 NE PR_R *
+  BUMP C UNARY C DZERO C % PR_L B
+:PR_MUL
+  ! BUMP C UNARY C M PR_L B
+:PR_DIV
+  ! BUMP C UNARY C DZERO C V PR_L B
+:PR_R
+  R
+
+:DZERO                             # (a b -- a b)  the divisor cannot be 0
+  D N DIVZ * R
+:DIVZ
+  "calc: divide by zero\n" H
+
+:UNARY                             # (-- v)   -x, ~x, +x
+  PEEK C
+  D K 45 E UN_NEG *
+  D K 126 E UN_INV *
+  D K 43 E UN_PLUS *
+  ! ATOM B
+:UN_NEG
+  ! BUMP C UNARY C ~ R
+:UN_INV
+  ! BUMP C UNARY C \ R
+:UN_PLUS
+  ! BUMP C UNARY B
+
+:ATOM                              # (-- v)   a number, or ( expr )
+  PEEK C K 40 E AT_PAREN *
+  NUMBER B
+:AT_PAREN
+  BUMP C EXPR C
+  PEEK C K 41 NE AT_NOCLOSE *
+  BUMP C R
+:AT_NOCLOSE
+  "calc: a ( with no )\n" H
+
+# ---------------------------------------------------------------------
+# the position, and reading a number at it
+# ---------------------------------------------------------------------
+:SKIP                              # (--)  past any spaces
+  CP F FETCH8 K 32 NE SK_R *
+  BUMP C SKIP B
+:SK_R
+  R
+
+:PEEK                              # (-- c)  the next character, spaces skipped
+  SKIP C CP F FETCH8 R
+
+:BUMP                              # (--)  one character on
+  CP F K 1 A CP T R
+
+:NUMBER                            # (-- v)
+  CP F FETCH8 N SHORT *
+  CP F FETCH8 K 48 S K 10 ULT N NAN *
+  CP F FETCH8 K 48 E  CP F K 1 A FETCH8 K 32 O K 120 E  P  HEXNUM *
+  K 0
+:NU_L                              # ( acc )  decimal digits
+  CP F FETCH8 K 48 S
+  D K 10 ULT N NU_END *
+  Z K 10 M A
+  BUMP C NU_L B
+:NU_END
+  ! R
+
+:HEXNUM                            # (-- v)  after 0x
+  BUMP C BUMP C
+  CP F FETCH8 HEXVAL C K 0 L NAN *     # 0x with no digit after it
+  K 0
+:HX_L
+  CP F FETCH8 HEXVAL C
+  D K 0 L HX_END *
+  Z K 4 < O
+  BUMP C HX_L B
+:HX_END
+  ! R
+
+:NAN
+  "calc: not a number: " CP F PUTS CR H
+:SHORT
+  "calc: the expression stops short\n" H
+
+:HEXVAL                            # (c -- 0..15 | -1)
+  K 32 O
+  D K 48 S
+  D K 10 ULT HV_AF J
+  Z ! R
+:HV_AF
+  !
+  D K 97 S
+  D K 6 ULT HV_NO J
+  Z ! K 10 A R
+:HV_NO
+  ! ! K -1 R
+
+# ---------------------------------------------------------------------
+# the answer in hex, as many digits as it takes
+# ---------------------------------------------------------------------
+:SHOWHEX                           # (v --)
+  D K 0 L SX_P J
+  K 45 PUTC ~
+:SX_P
+  "0x" HEXOUT B
+
+:HEXOUT                            # (u --)
+  D K 16 ULT HO_ONE *
+  D K 4 > HEXOUT C
+:HO_ONE
+  K 15 P HEXCHAR C PUTC R
+
+:HEXCHAR                           # (0..15 -- character)
+  D K 10 ULT HC_DIGIT *
+  K 87 A R
+:HC_DIGIT
+  K 48 A R
+
+.align 8
+:CP .quad 0

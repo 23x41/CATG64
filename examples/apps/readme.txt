@@ -7,9 +7,14 @@ its own PIO driver (lib/disk.aa) - no BIOS involved.
 Programs on this disk (type ls):
   hello              arguments and stack of a loaded program
   primes N           sieve of Eratosthenes up to N
+  calc EXPR          integer arithmetic: calc 2+3*(10-4)
+  date               the CMOS clock, as a date (date EPOCH formats one)
   guess              guess the number
   orbit              Collatz orbit (the GATC64 example, unchanged)
   fault              an exception ends the program, not the OS
+
+Games (ls games):
+  games/snake        arrows or WASD, p pauses, q leaves
 
 DNA (try the genes in /dna: ls dna/small):
   gc FILE            length, A C G T and GC content

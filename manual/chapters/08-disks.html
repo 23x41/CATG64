@@ -6,7 +6,7 @@ lede: How programs get onto a disk, how the kernel finds, loads and runs them, w
 -->
 <h2>Making a disk</h2>
 <term lang="sh">
-$ python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/orbit.aa -o apps.img
+$ python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games -o apps.img
 $ python3 CATG64.py disk --src examples/apps examples/src -o disk.img       # folders, with their sources
 $ python3 CATG64.py disk -o genes.img                                       # just /dna
 </term>
@@ -78,6 +78,50 @@ R
 </term>
 <p>Ordinary programs such as <code>examples/orbit.aa</code> also work as disk programs. <code>python3 CATG64.py compile --app</code> writes one as a genome, and
 <code>disasm --app</code> lists it at its real addresses.</p>
+
+<h3>What is on the apps disk</h3>
+<div class="tbl"><table>
+<thead><tr><th>program</th><th>what it does</th></tr></thead>
+<tbody>
+<tr><td class="m">hello</td><td>where it was linked, where it is running, its arguments and its stack depth</td></tr>
+<tr><td class="m">primes N</td><td>a sieve of Eratosthenes in free memory (<code>0x800000</code>), up to a million</td></tr>
+<tr><td class="m">calc EXPR</td><td>64-bit integer arithmetic: <code>+ - * / % &amp; | ^ &lt;&lt; &gt;&gt; - ~ ( )</code> in C's order of precedence, decimal or <code>0x</code>, answered in both</td></tr>
+<tr><td class="m">date [EPOCH]</td><td>the real-time clock as a date; given a number, that epoch second instead</td></tr>
+<tr><td class="m">guess</td><td>guess the number, with <code>RAND</code> and <code>READNUM</code></td></tr>
+<tr><td class="m">fault</td><td>writes to address 0: the program dies, the OS does not</td></tr>
+<tr><td class="m">gc orf translate</td><td>the DNA three, which share <code>fasta.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
+<tr><td class="m">games/snake</td><td>the snake, on the terminal</td></tr>
+</tbody></table></div>
+<p><code>examples/apps/games/</code> is a folder, so <code>disk</code> copies it whole and it lands as <code>/games</code>: type <code>games/snake</code>, or <code>cd games</code> and then <code>snake</code>.</p>
+
+<h3>A game, and the three things one needs</h3>
+<p><code>calc</code> and <code>date</code> are arithmetic and a routine call. A game needs the screen, the keys and a clock, and all three come through the same table:</p>
+<ul>
+<li><b><code>EVENT</code></b> is the terminal's own event queue: one key or mouse event, or <code>-1</code> if none is waiting. A game cannot use <code>GETC</code> or <code>POLLC</code>
+for this — they read <code>__KBHOOK</code>, which <code>lib/term.aa</code> fills with <i>characters only</i>, so an arrow key never reaches the program. From
+<code>EVENT</code> the arrows arrive as 1001 up, 1002 down, 1003 right and 1004 left, and the mouse as 2000 and up with its column and row packed above the code.</li>
+<li><b><code>COLS</code> and <code>ROWS</code></b> are the size of the screen in characters, so the board can be cut to fit it. <code>snake</code> gives each cell two
+columns, which is what makes the board look square.</li>
+<li><b><code>__TICKS</code></b> is the counter the kernel's timer handler keeps, 100 a second (<code>__HZ</code>), and it is the whole clock: a step every
+<code>DELAY</code> ticks, with <code>WAIT</code> — <code>hlt</code> — in between, so a paused or waiting game costs nothing.</li>
+</ul>
+<term lang="aa" lab="examples/apps/games/snake.aa (the loop)">
+:LOOP
+  KEYS C
+  BYE F LEFT *
+  DEAD F GAMEOVER *
+  PAUSED F LP_WAIT *
+  __TICKS F NEXT F LT LP_WAIT *
+  STEP C
+  __TICKS F DELAY F A NEXT T
+  LOOP B
+:LP_WAIT
+  WAIT LOOP B
+</term>
+<p>The screen is an xterm, so a game borrows the terminal's manners: <code>\e[?1049h</code> switches to the alternate screen and keeps the shell's text
+safe, <code>\e[?25l</code> hides the cursor, <code>\e[48;5;Nm</code> picks a background colour out of 256, and all three are put back before the program
+returns. The snake itself is a ring of cell numbers with a byte-per-cell grid beside it, so running into yourself is one byte to look at however long
+you have grown.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

@@ -33,12 +33,13 @@ python3 CATG64.py run examples/kernel.aa --timer 5000  # or emulate it in the te
 With a hard disk full of programs:
 
 ```sh
-python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/orbit.aa -o apps.img
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/orbit.aa -o apps.img
 python3 CATG64.py vbox os.img --disk apps.img
 ```
 
 At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
-`guess`, `orbit`, `fault`. See [Disk and programs](#disk-and-programs).
+`calc 2+3*(10-4)`, `date`, `guess`, `orbit`, `fault`, `games/snake`. See
+[Disk and programs](#disk-and-programs).
 
 Every disk also has 96 real genes in `/dna`, and three programs read them:
 
@@ -299,6 +300,8 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | PUTS PUTU PUTHEX READLINE READNUM ATOI STREQ STRLEN CLS SETCOLOR POLLC SCAN | std library |
 | SETVEC IRQON IRQOFF EOI PITHZ | interrupt helpers |
 | DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD FSSIZE EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
+| EPOCH | seconds since 1970, from the CMOS clock plus the ticks since (`examples/apps/date.aa`) |
+| EVENT COLS ROWS | one terminal event (keys the arrows included, and the mouse), and the size of the screen (`lib/term.aa`) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
 `__NAMES`, and only then.
@@ -483,8 +486,12 @@ not changed.
 * `examples/kernel.aa`: the bare-bones OS. 100 Hz timer, IRQ keyboard
   driver with a ring buffer, `hlt` idle, shell (`help clear echo uptime mem cpu
   regs tasks codon codons color disk ls run cat edit wget sector reboot halt crash`)
-* `examples/apps/`: disk programs (`hello`, `primes`, `guess`, `fault`, and
-  `gc`, `orf`, `translate`, which share `fasta.inc`) and a text file. Plain programs such as `examples/orbit.aa` also work as disk programs.
+* `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
+  `fault`, and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
+  file. Plain programs such as `examples/orbit.aa` also work as disk programs.
+* `examples/apps/games/`: a folder of its own, so it lands on the disk as
+  `/games`. `snake` plays on the terminal with `EVENT`, `COLS`, `ROWS` and the
+  kernel's tick counter; `games/readme.txt` says what a game needs.
 * `examples/orbit.aa`: a GATC64 program ported (see below)
 * `tests/hwtest.aa`: checks every privileged feature on a real VM
 * `tests/disktest.aa`: checks the disk driver (reads, writes, errors) and the loader
@@ -506,6 +513,7 @@ echoes).
 python3 CATG64.py selftest       # tables, genome round trip, blobs == nasm output
 python3 tests/fuzz.py 2000 1     # random programs: emulator vs native x86-64 (needs gcc + nasm)
 python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.img --serial hw.log --headless
+python3 tests/apptest.py         # calc, date and games/snake, in the emulator
 python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
 python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
 python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless

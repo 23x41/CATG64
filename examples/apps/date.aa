@@ -1,0 +1,73 @@
+# date.aa -- the time of day, from the CMOS real-time clock
+#   catg> date
+#   Thu 2026-12-07 14:32:05 UTC
+#   epoch 1796041925  (the CMOS clock, read as UTC)
+#
+# EPOCH is the kernel's clock routine (lib/std.aa): it reads the CMOS
+# chip over ports 0x70/0x71 once, then adds the timer ticks since, so
+# the seconds move between calls.  Given an argument, this prints that
+# epoch second instead, which is how the calendar below gets tested.
+#
+# The calendar is Howard Hinnant's civil-from-days: no tables, no leap
+# -year special cases, exact for any year the 64 bits reach.
+  ARGV FETCH8 ARG *
+  EPOCH K 1 FROM_CMOS T SHOW B
+:ARG
+  ARGV ATOI K 0 FROM_CMOS T
+:SHOW                              # ( epoch )
+  D K 0 LT BEFORE *                # / and % truncate, so a negative second
+  D K 86400 V D CIVIL C            # would come out as nonsense rather than 1969            # ( epoch days )
+  K 4 A K 7 % K 4 M &"Sun Mon Tue Wed Thu Fri Sat" A PUT3 C
+  K 32 PUTC
+  YR F PUTN K 45 PUTC
+  MON F PAD2 C K 45 PUTC
+  DAY F PAD2 C
+  K 32 PUTC
+  D K 86400 % D K 3600 V PAD2 C K 58 PUTC      # ( epoch s-of-day )
+  D K 60 V K 60 % PAD2 C K 58 PUTC
+  K 60 % PAD2 C
+  " UTC\n"
+  "epoch " PUTN
+  FROM_CMOS F NOTE *
+  "  (given, not read)\n" R
+:NOTE
+  "  (the CMOS clock, read as UTC)\n" R
+
+:BEFORE
+  "date: 1970 onward only\n" H
+
+:PUT3                              # (addr --)  three characters
+  D FETCH8 PUTC K 1 A D FETCH8 PUTC K 1 A FETCH8 PUTC R
+
+:PAD2                              # (n --)  two digits, zero-padded
+  D K 9 G P2_GO *
+  K 48 PUTC
+:P2_GO
+  PUTN R
+
+# ---------------------------------------------------------------------
+# days since 1970-01-01 -> YR MON DAY
+# ---------------------------------------------------------------------
+:CIVIL                             # (days --)
+  K 719468 A D K 146097 V ERA T
+  ERA F K 146097 M S DOE T
+  DOE F  DOE F K 1460 V S  DOE F K 36524 V A  DOE F K 146096 V S  K 365 V YOE T
+  YOE F ERA F K 400 M A YR T
+  DOE F  YOE F K 365 M  YOE F K 4 V A  YOE F K 100 V S  S DOY T
+  DOY F K 5 M K 2 A K 153 V MP T
+  DOY F  MP F K 153 M K 2 A K 5 V S  K 1 A DAY T
+  MP F D K 10 L CV_LOW *
+  K 9 S MON T  YR F K 1 A YR T R
+:CV_LOW
+  K 3 A MON T R
+
+.align 8
+:FROM_CMOS .quad 0
+:ERA .quad 0
+:DOE .quad 0
+:YOE .quad 0
+:DOY .quad 0
+:MP  .quad 0
+:YR  .quad 0
+:MON .quad 0
+:DAY .quad 0

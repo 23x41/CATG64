@@ -1,0 +1,211 @@
+# mandel.aa -- the Mandelbrot set, on a terminal, in whole numbers.
+#   catg> games/mandel
+#
+# Arrows pan, + and - zoom, m and l raise and lower the iteration limit,
+# r goes back to the start, q leaves.
+#
+# There is no floating point in this machine -- 64 opcodes and not one of
+# them touches an FPU -- so this is fixed point: every number is scaled by
+# 2^24, which puts 24 bits after the point.  Adding is just adding; the
+# only care needed is multiplying, where the two scale factors multiply
+# too and the result has to be shifted back down by 24.  The orbit stays
+# inside |z| < 2 while it matters, so a product is at most 4 * 2^48, well
+# inside a signed 64-bit number, and SAR (not SHR) does the shift because
+# these numbers go negative.
+#
+# Each character is one point and the rows are stepped twice as far as the
+# columns, because a character cell is about twice as tall as it is wide.
+.const FP 24                       # bits after the point
+.const FPONE 0x1000000             # 1.0
+.const FOUR 0x4000000              # the escape radius, squared
+  MAIN B
+.include "games.inc"
+:MAIN
+  COLS K 100 MIN WIDE T
+  ROWS K 1 S K 40 MIN HIGH T
+  WIDE F K 20 LT  HIGH F K 8 LT  O SMALL *
+  "\e[?1049h\e[?25l"
+  RESET C
+:FRAME
+  PLOT C
+  STATUS C
+  K 0 TOUCHED T
+:WAITING                           # a key typed while it was drawing still
+  KEYS C                           # counts: nothing is thrown away here
+  BYE F GO *
+  TOUCHED F FRAME *
+  WAIT WAITING B
+:GO
+  "\e[0m\e[?25h\e[?1049l"
+  "mandel: left at " SHOWSPAN C CR R
+:SMALL
+  "mandel: the screen is too small\n" H
+
+:RESET
+  K -8388608 CENTX T               # -0.5
+  K 0 CENTY T
+  K 50331648 SPAN T                # 3.0 across
+  K 60 MAXIT T
+  K 0 BYE T R
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:PLOT
+  "\e[H"
+  SPAN F WIDE F V STEP T           # how far one column is
+  CENTX F  SPAN F K 1 > S  LEFTX T
+  CENTY F  STEP F HIGH F M S  TOPY T     # rows step twice as far: see below
+  K 0 PY T
+:PL_ROW
+  K 1 PY F K 2 A G_ATXY C
+  K -1 LASTCOL T
+  K 0 PX T
+  TOPY F  STEP F K 1 < PY F M  A  CIY T
+:PL_COL
+  LEFTX F  STEP F PX F M  A  CIX T
+  CIX F CIY F ESCAPE C             # ( iterations )
+  COLOUR C                         # ( palette index )
+  D LASTCOL F E PL_SAME *
+  D LASTCOL T
+  "\e[48;5;" PUTN "m"
+  K 32 PUTC PL_N B
+:PL_SAME
+  ! K 32 PUTC
+:PL_N
+  PX F K 1 A D PX T WIDE F LT PL_COL *
+  "\e[0m"
+  PY F K 1 A D PY T HIGH F LT PL_ROW *
+  R
+
+:COLOUR                            # (iterations -- palette index)
+  D MAXIT F GE CO_IN *
+  K 15 P PALETTE A FETCH8 R
+:CO_IN
+  ! K 0 R                          # inside the set: black
+
+# ESCAPE (cx cy -- iterations): how long z = z*z + c takes to leave
+:ESCAPE
+  CIMY T CIMX T
+  K 0 ZX T  K 0 ZY T
+  K 0 IT T
+:ES_L
+  ZX F D MULFP C ZX2 T
+  ZY F D MULFP C ZY2 T
+  ZX2 F ZY2 F A FOUR GT ES_OUT *
+  ZX F ZY F MULFP C K 1 < CIMY F A ZYN T   # 2*zx*zy + cy
+  ZX2 F ZY2 F S CIMX F A ZX T              # zx^2 - zy^2 + cx
+  ZYN F ZY T
+  IT F K 1 A D IT T MAXIT F LT ES_L *
+  MAXIT F R
+:ES_OUT
+  IT F R
+
+:MULFP                             # (a b -- a*b >> 24)  fixed point, signed
+  M FP SAR R
+
+# ---------------------------------------------------------------------
+# where we are
+# ---------------------------------------------------------------------
+:STATUS
+  K 1 K 1 G_ATXY C
+  "\e[0m\e[K \e[1mmandel\e[0m  " SHOWSPAN C
+  "  iterations " MAXIT F PUTN
+  "   arrows pan, +/- zoom, m/l iterations, r resets, q quits" R
+
+:SHOWSPAN
+  "centre " CENTX F PUTFP C " " CENTY F PUTFP C "  across " SPAN F PUTFP C R
+
+:PUTFP                             # (v --)  a fixed-point number, 4 places
+  D K 0 LT FP_NEG *
+  FP_POS B
+:FP_NEG
+  K 45 PUTC ~
+:FP_POS
+  D FP SAR PUTN K 46 PUTC
+  FPONE K 1 S P                      # the fraction
+  K 10000 M FP SAR
+  D K 1000 LT FP_Z1 *
+:FP_D
+  PUTN R
+:FP_Z1
+  "0" D K 100 LT FP_Z2 * FP_D B
+:FP_Z2
+  "0" D K 10 LT FP_Z3 * FP_D B
+:FP_Z3
+  "0" FP_D B
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS
+  EVENT
+  D K -1 E KY_NONE *
+  K 0xFFFF P
+  D K 1999 GT KY_SKIP *
+  D K 113 E KY_BYE *
+  D K 27 E KY_BYE *
+  D K 114 E KY_RESET *
+  D K 43 E KY_IN *
+  D K 61 E KY_IN *                 # = is + without the shift
+  D K 45 E KY_OUT *
+  D K 109 E KY_MORE *
+  D K 108 E KY_LESS *
+  D K 1001 E KY_UP *   D K 119 E KY_UP *
+  D K 1002 E KY_DOWN * D K 115 E KY_DOWN *
+  D K 1003 E KY_RIGHT * D K 100 E KY_RIGHT *
+  D K 1004 E KY_LEFT * D K 97 E KY_LEFT *
+  ! KEYS B
+:KY_SKIP
+  ! KEYS B
+:KY_NONE
+  ! R
+:KY_BYE
+  ! K 1 BYE T R
+:KY_RESET
+  ! K 1 TOUCHED T RESET C R
+:KY_IN
+  ! K 1 TOUCHED T SPAN F K 2 M K 3 V SPAN T R    # two thirds of it
+:KY_OUT
+  ! K 1 TOUCHED T SPAN F K 3 M K 2 V SPAN T R    # three halves of it
+:KY_MORE
+  ! K 1 TOUCHED T MAXIT F K 20 A K 400 MIN MAXIT T R
+:KY_LESS
+  ! K 1 TOUCHED T MAXIT F K 20 S K 20 MAX MAXIT T R
+:KY_UP
+  ! K 1 TOUCHED T CENTY F SPAN F K 3 > S CENTY T R
+:KY_DOWN
+  ! K 1 TOUCHED T CENTY F SPAN F K 3 > A CENTY T R
+:KY_LEFT
+  ! K 1 TOUCHED T CENTX F SPAN F K 3 > S CENTX T R
+:KY_RIGHT
+  ! K 1 TOUCHED T CENTX F SPAN F K 3 > A CENTX T R
+
+# a ramp out of the 256-colour cube: deep blue up to white, then orange
+:PALETTE .byte 17 18 19 20 21 27 33 39 45 51 87 123 159 195 230 223
+
+.align 8
+:WIDE .quad 0
+:HIGH .quad 0
+:CENTX .quad 0
+:CENTY .quad 0
+:SPAN .quad 0
+:STEP .quad 0
+:LEFTX .quad 0
+:TOPY .quad 0
+:CIX .quad 0
+:CIY .quad 0
+:CIMX .quad 0
+:CIMY .quad 0
+:ZX .quad 0
+:ZY .quad 0
+:ZX2 .quad 0
+:ZY2 .quad 0
+:ZYN .quad 0
+:IT .quad 0
+:MAXIT .quad 0
+:PX .quad 0
+:PY .quad 0
+:LASTCOL .quad 0
+:BYE .quad 0
+:TOUCHED .quad 0

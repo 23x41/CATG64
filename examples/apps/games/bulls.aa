@@ -1,0 +1,141 @@
+# bulls.aa -- bulls and cows, the old pencil-and-paper code-breaker that
+# the boxed game with the coloured pegs was made from.
+#   catg> games/bulls
+#
+# I think of four different digits, 1 to 9.  You guess four digits, and I
+# say how many are the right digit in the right place (bulls) and how many
+# are the right digit in the wrong place (cows).  Ten guesses is plenty:
+# 3,024 codes, and a good guess cuts the field by about a factor of five.
+  MAIN B
+.include "games.inc"
+:MAIN
+  G_CLS C
+  "\e[1mBulls and cows\e[0m   four different digits, 1 to 9\n"
+  "A \e[38;5;46mbull\e[0m is the right digit in the right place, a \e[38;5;214mcow\e[0m the right digit in the wrong place.\n\n"
+  PICKSECRET C
+  K 0 TRIES T
+:TURN
+  TRIES F K 10 GE OUTOFTRIES *
+  "guess " TRIES F K 1 A PUTN "/10: " G_ASK C
+  G_QUIT C BU_BYE *
+  READGUESS C N TURN *
+  TRIES F K 1 A TRIES T
+  SCORE C ! !                      # the counts are in BULLS and COWS
+  "  " BULLS F PUTN " \e[38;5;46mbull\e[0m" BULLS F PLURAL C
+  ", " COWS F PUTN " \e[38;5;214mcow\e[0m" COWS F PLURAL C CR
+  BULLS F K 4 E WON *
+  TURN B
+:BU_BYE
+  "\nyou stopped: it was " SHOWSECRET C CR R
+:WON
+  "\n\e[1mfour bulls in " TRIES F PUTN " - you have it\e[0m\n" R
+:OUTOFTRIES
+  "\nout of guesses: it was " SHOWSECRET C CR R
+
+:PLURAL                            # (n --)  an s unless n is 1
+  K 1 E PL_R *
+  "s"
+:PL_R
+  R
+
+# ---------------------------------------------------------------------
+# the secret: four different digits
+# ---------------------------------------------------------------------
+:PICKSECRET
+  K 0 SI T
+:PS_L
+  K 9 G_PICK C K 1 A DIGIT T       # 1..9
+  K 0 SJ T
+:PS_DUP                            # already used it?
+  SJ F SI F GE PS_OK *
+  SJ F SECRET A FETCH8 DIGIT F E PS_L *
+  SJ F K 1 A SJ T PS_DUP B
+:PS_OK
+  DIGIT F SI F SECRET A STORE8
+  SI F K 1 A D SI T K 4 LT PS_L *
+  R
+
+:SHOWSECRET
+  K 0 SI T
+:SS_L
+  SI F SECRET A FETCH8 K 48 A PUTC
+  SI F K 1 A D SI T K 4 LT SS_L *
+  R
+
+# ---------------------------------------------------------------------
+# your guess: four digits off the line, all different
+# ---------------------------------------------------------------------
+:READGUESS                         # (-- ok)
+  K 0 SI T
+:RG_L
+  G_CP F FETCH8 D K 48 S K 10 ULT N RG_SKIP *
+  K 48 S                           # ( digit )
+  D N RG_ZERO *
+  SI F K 4 GE RG_LONG *
+  D SI F GUESS A STORE8
+  !
+  SI F K 1 A SI T
+:RG_ON
+  G_CP F K 1 A G_CP T RG_L B
+:RG_SKIP                           # not a digit
+  D N RG_END *                     # end of the line
+  ! RG_ON B
+:RG_ZERO
+  ! "digits 1 to 9, and 0 is not one of them\n" K 0 R
+:RG_LONG
+  ! "four digits, no more\n" K 0 R
+:RG_END
+  !
+  SI F K 4 E N RG_SHORT *
+  SAMETWICE C RG_TWICE *
+  K 1 R
+:RG_SHORT
+  "four digits, no fewer\n" K 0 R
+:RG_TWICE
+  "four \e[1mdifferent\e[0m digits\n" K 0 R
+
+:SAMETWICE                         # (-- flag)  does the guess repeat a digit?
+  K 0 SI T
+:ST_L
+  SI F K 1 A SJ T
+:ST_J
+  SJ F K 4 GE ST_NEXT *
+  SI F GUESS A FETCH8  SJ F GUESS A FETCH8  E ST_YES *
+  SJ F K 1 A SJ T ST_J B
+:ST_NEXT
+  SI F K 1 A D SI T K 3 LT ST_L *
+  K 0 R
+:ST_YES
+  K 1 R
+
+# ---------------------------------------------------------------------
+# bulls and cows
+# ---------------------------------------------------------------------
+:SCORE                             # (-- bulls cows)
+  K 0 BULLS T  K 0 COWS T
+  K 0 SI T
+:SC_L
+  SI F GUESS A FETCH8 DIGIT T
+  DIGIT F SI F SECRET A FETCH8 E SC_BULL *
+  K 0 SJ T
+:SC_J
+  SJ F K 4 GE SC_NEXT *
+  DIGIT F SJ F SECRET A FETCH8 E SC_COW *
+  SJ F K 1 A SJ T SC_J B
+:SC_COW
+  COWS F K 1 A COWS T
+:SC_NEXT
+  SI F K 1 A D SI T K 4 LT SC_L *
+  BULLS F COWS F R
+:SC_BULL
+  BULLS F K 1 A BULLS T SC_NEXT B
+
+.align 8
+:TRIES .quad 0
+:DIGIT .quad 0
+:BULLS .quad 0
+:COWS .quad 0
+:SI .quad 0
+:SJ .quad 0
+:SECRET .zero 8
+:GUESS .zero 8

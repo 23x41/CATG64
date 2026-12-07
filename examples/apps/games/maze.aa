@@ -1,0 +1,257 @@
+# maze.aa -- a maze, made fresh each time, and a way out of it.
+#   catg> games/maze
+#
+# Arrows or WASD or HJKL walk, r builds a new one, q leaves.  You start at
+# the top left; the way out is the green square at the bottom right, and
+# the clock runs while you look for it.
+#
+# The maze is cut with a recursive backtracker: start anywhere, knock the
+# wall down to a random unvisited neighbour two cells away, and carry on
+# from there; when a cell has no unvisited neighbour left, back up to the
+# one before it.  That gives a "perfect" maze -- exactly one path between
+# any two cells, no loops and nothing walled off.  The backing up needs a
+# stack, and this one is an array in free memory rather than the return
+# stack, because the walk has to be able to look at what it holds.
+#
+# It is drawn on a grid of odd numbers: cell (x,y) lives at (2x+1, 2y+1)
+# and the wall between two cells is the square between them, so cutting a
+# passage is one byte.
+.const GRID  0x800000              # a byte a square: 0 wall, 1 open
+.const STACK 0x880000              # the backtracker's stack of cells
+  MAIN B
+.include "games.inc"
+:MAIN
+  SETUP C
+  "\e[?1049h\e[?25l"
+:BUILD
+  K 0 AGAIN T  K 0 WON T           # r comes back here, and must not again
+  DIG C
+  DRAWALL C
+  K 1 PX T  K 1 PY T               # the top-left cell
+  K 0 STEPS T
+  __TICKS F T0 T
+  HEADER C
+  PX F PY F DRAWYOU C
+:LOOP
+  KEYS C
+  BYE F LEAVE *
+  AGAIN F BUILD *
+  WON F WIN *
+  __TICKS F LAST F K 25 A LT TICK *
+  __TICKS F LAST T HEADER C
+:TICK
+  WAIT LOOP B
+:WIN
+  WINNER C
+:LEAVE
+  "\e[0m\e[?25h\e[?1049l"
+  "maze: " STEPS F PUTN " steps in " SECONDS C
+  WON F LV_WON *
+  " - you left it unsolved\n" R
+:LV_WON
+  " - out\n" R
+
+:SETUP
+  COLS K 2 S K 2 V K 1 O K 39 MIN WIDE T    # odd, and two columns a square
+  ROWS K 3 S K 1 O K 41 MIN HIGH T          # odd, below the header line
+  WIDE F K 11 LT  HIGH F K 7 LT  O SMALL *
+  K 0 BYE T  K 0 AGAIN T  K 0 WON T
+  R
+:SMALL
+  "maze: the screen is too small for a maze\n" H
+
+:AT                                # (x y -- address in GRID)
+  WIDE F M A GRID A R
+
+# ---------------------------------------------------------------------
+# cutting the maze
+# ---------------------------------------------------------------------
+:DIG
+  GRID WIDE F HIGH F M K 0 FILL    # all wall
+  K 0 SP T
+  K 1 CX T  K 1 CY T
+  K 1 CX F CY F AT C STORE8
+  CX F CY F PUSHCELL C
+:DG_L
+  SP F N DG_DONE *
+  POPTOP C                         # ( ) sets CX CY from the top of the stack
+  PICKDIR C                        # ( dir | -1 )
+  D K 0 LT DG_BACK *
+  DIRXY C                          # ( nx ny ) two squares over
+  NY T NX T
+  K 1 NX F NY F AT C STORE8        # the cell
+  CX F NX F A K 2 V  CY F NY F A K 2 V   # the square between
+  K 1 @ @ AT C STORE8
+  NX F NY F PUSHCELL C
+  DG_L B
+:DG_BACK
+  ! SP F K 1 S SP T                # no way on: back up
+  DG_L B
+:DG_DONE
+  K 1 WIDE F K 2 S HIGH F K 2 S AT C STORE8    # make sure the exit is open
+  R
+
+:PUSHCELL                          # (x y --)
+  SP F K 16 M STACK A SA T         # x at [sp], y at [sp+8]
+  SA F K 8 A T
+  SA F T
+  SP F K 1 A SP T R
+:POPTOP                            # (--)  the cell on top of the stack
+  SP F K 1 S K 16 M STACK A
+  D F CX T  K 8 A F CY T R
+
+# PICKDIR (-- dir | -1): a direction from CX CY with an uncut cell two
+# squares away, chosen at random from the ones there are
+:PICKDIR
+  K 0 NDIRS T
+  K 0 DI T
+:PD_L
+  DI F TRYDIR C N PD_N *           # that way is cut already, or off the grid
+  DI F NDIRS F DIRS A STORE8
+  NDIRS F K 1 A NDIRS T
+:PD_N
+  DI F K 1 A D DI T K 4 LT PD_L *
+  NDIRS F N PD_NONE *
+  NDIRS F RAND DIRS A FETCH8 R
+:PD_NONE
+  K -1 R
+
+:TRYDIR                            # (dir -- 1 if that way is uncut)
+  DIRXY C                          # ( nx ny )
+  D K 1 LT TD_NO *
+  D HIGH F K 1 S GE TD_NO *
+  Z D K 1 LT TD_NO2 *
+  D WIDE F K 1 S GE TD_NO2 *
+  Z AT C FETCH8 N R                # uncut if the square is still wall
+:TD_NO2
+  ! ! K 0 R
+:TD_NO
+  ! ! K 0 R
+
+:DIRXY                             # (dir -- x y)  two squares that way
+  D K 0 E DX_UP *
+  D K 1 E DX_DOWN *
+  D K 2 E DX_LEFT *
+  ! CX F K 2 A CY F R
+:DX_UP
+  ! CX F CY F K 2 S R
+:DX_DOWN
+  ! CX F CY F K 2 A R
+:DX_LEFT
+  ! CX F K 2 S CY F R
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:ATXY                              # (x y --)  a square of the maze
+  K 3 A Z K 1 < K 2 A Z G_ATXY C R
+
+:DRAWALL
+  "\e[0m\e[2J"
+  K 0 DY T
+:DA_ROW
+  K 0 DX T
+:DA_COL
+  DX F DY F ATXY C
+  DX F DY F AT C FETCH8 DA_OPEN *
+  "\e[48;5;238m  \e[0m" DA_N B
+:DA_OPEN
+  "\e[0m  "
+:DA_N
+  DX F K 1 A D DX T WIDE F LT DA_COL *
+  DY F K 1 A D DY T HIGH F LT DA_ROW *
+  WIDE F K 2 S HIGH F K 2 S DRAWOUT C
+  R
+
+:DRAWYOU                           # (x y --)
+  ATXY C "\e[48;5;39m\e[1m()\e[0m" R
+:DRAWFLOOR                         # (x y --)
+  ATXY C "\e[0m  " R
+:DRAWOUT                           # (x y --)
+  ATXY C "\e[48;5;46m  \e[0m" R
+
+:HEADER
+  K 1 K 1 G_ATXY C
+  "\e[0m\e[K \e[1mmaze\e[0m   " STEPS F PUTN " steps   " SECONDS C
+  "   arrows or WASD, r for a new one, q quits" R
+
+:SECONDS                           # (--)  how long this maze has taken
+  __TICKS F T0 F S __HZ F V PUTN "s" R
+
+:WINNER
+  K 1 K 1 G_ATXY C
+  "\e[0m\e[K \e[1m\e[38;5;46mout\e[0m in " STEPS F PUTN " steps and " SECONDS C
+  "   any key" G_WAITKEY C R
+
+# ---------------------------------------------------------------------
+# walking
+# ---------------------------------------------------------------------
+:KEYS
+  EVENT
+  D K -1 E KY_NONE *
+  K 0xFFFF P
+  D K 1999 GT KY_SKIP *
+  D K 113 E KY_BYE *
+  D K 27 E KY_BYE *
+  D K 114 E KY_AGAIN *
+  STEP C KEYS B
+:KY_SKIP
+  ! KEYS B
+:KY_NONE
+  ! R
+:KY_BYE
+  ! K 1 BYE T R
+:KY_AGAIN
+  ! K 1 AGAIN T R
+
+:STEP                              # (key --)
+  D K 1001 E ST_UP *   D K 119 E ST_UP *   D K 107 E ST_UP *
+  D K 1002 E ST_DOWN * D K 115 E ST_DOWN * D K 106 E ST_DOWN *
+  D K 1003 E ST_RIGHT * D K 100 E ST_RIGHT * D K 108 E ST_RIGHT *
+  D K 1004 E ST_LEFT * D K 97 E ST_LEFT *  D K 104 E ST_LEFT *
+  ! R
+:ST_UP
+  ! PX F PY F K 1 S MOVETO B
+:ST_DOWN
+  ! PX F PY F K 1 A MOVETO B
+:ST_RIGHT
+  ! PX F K 1 A PY F MOVETO B
+:ST_LEFT
+  ! PX F K 1 S PY F MOVETO B
+
+:MOVETO                            # (x y --)  if it is not a wall
+  NY T NX T
+  NX F K 0 LT  NX F WIDE F GE  O MV_NO *
+  NY F K 0 LT  NY F HIGH F GE  O MV_NO *
+  NX F NY F AT C FETCH8 N MV_NO *
+  PX F PY F DRAWFLOOR C
+  NX F PX T  NY F PY T
+  PX F PY F DRAWYOU C
+  STEPS F K 1 A STEPS T
+  PX F WIDE F K 2 S E  PY F HIGH F K 2 S E  P WON T
+  HEADER C R
+:MV_NO
+  R
+
+.align 8
+:WIDE .quad 0
+:HIGH .quad 0
+:CX .quad 0
+:CY .quad 0
+:NX .quad 0
+:NY .quad 0
+:DX .quad 0
+:DY .quad 0
+:DI .quad 0
+:SP .quad 0
+:SA .quad 0
+:NDIRS .quad 0
+:PX .quad 0
+:PY .quad 0
+:STEPS .quad 0
+:T0 .quad 0
+:LAST .quad 0
+:WON .quad 0
+:BYE .quad 0
+:AGAIN .quad 0
+:DIRS .zero 8

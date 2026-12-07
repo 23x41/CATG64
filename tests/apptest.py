@@ -9,15 +9,15 @@ calc is checked against Python's own arithmetic, date against time.gmtime, and
 snake against what it must do on its own clock: draw a board, move, turn when a
 key says to, pause, die at the wall, and give the screen back.
 
-Keys() paces input in emulator steps (see Emulator.port_in): a game only reads
-a key when it is ready for one, so a test that hands over the whole script at
-once can never see a second step.
+The emulator, the paced input and the output tidying are in tests/emu.py, which
+tests/gametest.py uses as well.
 """
-import io, os, re, sys, tempfile, time
+import os, re, sys, time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-import CATG64 as C  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import emu as E  # noqa: E402
+
+ROOT = E.ROOT
 
 ok = True
 def check(cond, what):
@@ -25,50 +25,14 @@ def check(cond, what):
     print(("  ok    " if cond else "  FAIL  ") + what)
     ok = ok and bool(cond)
 
-APPS = [os.path.join(ROOT, "examples", "apps", n) for n in ("calc.aa", "date.aa")]
-GAMES = os.path.join(ROOT, "examples", "apps", "games")
-KERNEL = os.path.join(ROOT, "examples", "kernel.aa")
-
-
-class Keys:
-    """Input for the emulator, paced in steps: [(delay, bytes), ...], each
-    delay counted from the moment the chunk before it was taken.  The line
-    looks idle in between, and the run ends once the last chunk is used."""
-    def __init__(self, script):
-        self.script, self.buf, self.due = list(script), b"", None
-    def waiting(self, emu):
-        if not self.buf and self.script:
-            if self.due is None: self.due = emu.steps + self.script[0][0]
-            if emu.steps >= self.due:
-                self.buf = self.script.pop(0)[1]
-                self.due = None
-        return bool(self.buf) or not self.script
-    def read(self, n=1):
-        b, self.buf = self.buf[:n], self.buf[n:]
-        return b
+DISK = E.disk_of("examples/apps/calc.aa", "examples/apps/date.aa", "examples/apps/games")
+lines = E.typed
 
 
 def boot(script, max_steps=400_000_000):
     """run the kernel with that disk and that input; give back what it printed"""
-    items, _, _ = C.load_program(KERNEL)
-    bundle = C.build_bundle(C.load_program.meta.builtins)
-    out = io.BytesIO()
-    emu = C.Emulator(items, out=out, inp=Keys(script), timer=5000, disk=DISK, bundle=bundle)
-    why = emu.run(max_steps)
-    raw = out.getvalue().decode("latin-1").replace("\r", "")
-    if why not in ("halted", "input exhausted"):
-        print(raw[-3000:]); raise SystemExit(f"the kernel stopped: {why}")
-    return raw, re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", raw), emu
-
-
-def lines(text, cmd):
-    """what one shell command printed"""
-    after = text.split("catg> " + cmd + "\n", 1)
-    return after[1].split("catg>")[0].strip() if len(after) > 1 else ""
-
-
-with tempfile.TemporaryDirectory() as d:
-    DISK, _ = C.make_disk(APPS + [GAMES], dna=False)
+    raw, text = E.boot(DISK, script, max_steps)
+    return raw, text, None
 
 # ---------------------------------------------------------------------
 print("calc")

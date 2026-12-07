@@ -1,0 +1,116 @@
+# protein.aa -- the translation race.  I write out some DNA, you read it
+# back as protein, one letter a codon.
+#   catg> games/protein
+#
+# Five rounds, getting longer.  A codon is three bases and the standard
+# genetic code says what each one makes, so TTT is F and ATG is M; a stop
+# codon (TAA, TAG, TGA) is an asterisk, and it counts like any other.
+# Scored a letter at a time, so a near miss is worth something.
+#
+# The table is the one the playground's Biology tab uses (bio.inc), which
+# is NCBI translation table 1.  `translate` at the shell does this for a
+# real gene off the disk, and the manual's DNA chapter has the whole grid.
+  MAIN B
+.include "games.inc"
+.include "bio.inc"
+:MAIN
+  G_CLS C
+  "\e[1mTranslation race\e[0m   read the DNA back as protein, one letter a codon.\n"
+  "T C A G, three at a time: TTT is F, ATG is M, TAA is a stop (*).  q stops.\n"
+  K 0 SCORE T  K 0 ASKED T
+  K 1 ROUND T
+:NEXTROUND
+  ROUND F K 5 GT OVER_ *
+  ROUND F K 2 A HOWMANY T          # 3, 4, 5, 6, 7 codons
+  MAKEDNA C
+  "\nround " ROUND F PUTN "  \e[1m" SHOWDNA C "\e[0m\n"
+  "protein? " G_ASK C
+  G_WORD C D G_ONEQ C PR_BYE *
+  MARKIT C
+  ROUND F K 1 A ROUND T NEXTROUND B
+:PR_BYE
+  ! CR
+  ASKED F N PR_OUT *
+  OVER_ B
+:PR_OUT
+  R
+:OVER_
+  "\nyou had \e[1m" SCORE F PUTN " of " ASKED F PUTN "\e[0m letters right"
+  SCORE F ASKED F E ALL *
+  SCORE F K 2 M ASKED F GE HALFISH *
+  " - the grid in the manual's DNA chapter is worth a look\n" R
+:HALFISH
+  " - you have the hang of it\n" R
+:ALL
+  " - every one\n" R
+
+# ---------------------------------------------------------------------
+# the DNA for a round
+# ---------------------------------------------------------------------
+:MAKEDNA
+  K 0 SI T
+:MD_L
+  K 64 G_PICK C SI F CODONS A STORE8
+  SI F K 1 A D SI T HOWMANY F LT MD_L *
+  R
+
+:SHOWDNA
+  K 0 SI T
+:SD_L
+  SI F CODONS A FETCH8 B_PUTCODON C
+  SI F K 1 A D SI T HOWMANY F LT SD_SP *
+  R
+:SD_SP
+  " " SD_L B
+
+# ---------------------------------------------------------------------
+# marking: a letter at a time, and the answer written out underneath
+# ---------------------------------------------------------------------
+:MARKIT                            # (answer address --)
+  D N MK_NOTHING *                 # an empty line scores nothing, safely
+  ANS T MK_GO B
+:MK_NOTHING
+  ! EMPTY ANS T
+:MK_GO
+  K 0 SI T  K 0 GOOD T
+:MK_L
+  SI F ANS F A FETCH8 UPPER C      # what you said, or 0 past the end
+  SI F CODONS A FETCH8 B_AA C      # what it is
+  E MK_HIT *
+  MK_N B
+:MK_HIT
+  GOOD F K 1 A GOOD T
+:MK_N
+  SI F K 1 A D SI T HOWMANY F LT MK_L *
+  SCORE F GOOD F A SCORE T
+  ASKED F HOWMANY F A ASKED T
+  "  " GOOD F PUTN " of " HOWMANY F PUTN " - it says \e[1m"
+  K 0 SI T
+:MK_SHOW
+  SI F CODONS A FETCH8 B_AA C PUTC
+  SI F K 1 A D SI T HOWMANY F LT MK_SHOW *
+  "\e[0m  ("
+  K 0 SI T
+:MK_NAMES
+  SI F CODONS A FETCH8 B_AA C B_NAME3 C
+  SI F K 1 A D SI T HOWMANY F LT MK_NSP *
+  ")\n" R
+:MK_NSP
+  " " MK_NAMES B
+
+:UPPER                             # (c -- c)  a letter folded up
+  D K 97 S K 26 ULT N UP_R *
+  K 32 S
+:UP_R
+  R
+
+.align 8
+:SCORE .quad 0
+:ASKED .quad 0
+:ROUND .quad 0
+:HOWMANY .quad 0
+:GOOD .quad 0
+:SI .quad 0
+:ANS .quad 0
+:CODONS .zero 16
+:EMPTY .string ""

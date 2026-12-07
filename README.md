@@ -38,7 +38,10 @@ python3 CATG64.py vbox os.img --disk apps.img
 ```
 
 At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
-`calc 2+3*(10-4)`, `date`, `guess`, `orbit`, `fault`, `games/snake`. See
+`calc 2+3*(10-4)`, `date`, `guess`, `orbit`, `fault`, and twelve games
+(`ls games`: `games/tictactoe`, `games/reversi`, `games/maze`, `games/mandel`,
+`games/snake`, `games/nim`, `games/codon`, `games/protein`, `games/mutate`,
+`games/hangman`, `games/bulls`, `games/dice`). See
 [Disk and programs](#disk-and-programs).
 
 Every disk also has 96 real genes in `/dna`, and three programs read them:
@@ -490,8 +493,13 @@ not changed.
   `fault`, and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
-  `/games`. `snake` plays on the terminal with `EVENT`, `COLS`, `ROWS` and the
-  kernel's tick counter; `games/readme.txt` says what a game needs.
+  `/games`: twelve games sharing `games.inc` (screen, input), `bio.inc` (the
+  genetic code) and `ops.inc` (the 64 codons and their opcodes). `snake`,
+  `maze` and `mandel` play on the terminal with `EVENT`, `COLS`, `ROWS` and the
+  kernel's tick counter; `tictactoe` searches the whole game, `reversi` looks
+  three moves ahead, `nim` plays the nim-sum, and `mandel` does the Mandelbrot
+  set in fixed point because the machine has no floating point at all.
+  `games/readme.txt` says what a game needs from the kernel.
 * `examples/orbit.aa`: a GATC64 program ported (see below)
 * `tests/hwtest.aa`: checks every privileged feature on a real VM
 * `tests/disktest.aa`: checks the disk driver (reads, writes, errors) and the loader
@@ -514,6 +522,8 @@ python3 CATG64.py selftest       # tables, genome round trip, blobs == nasm outp
 python3 tests/fuzz.py 2000 1     # random programs: emulator vs native x86-64 (needs gcc + nasm)
 python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.img --serial hw.log --headless
 python3 tests/apptest.py         # calc, date and games/snake, in the emulator
+python3 tests/gametest.py        # the twelve games, judged by Python: nim-sum,
+                                 # negamax, the genetic code, a flood fill of the maze
 python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
 python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
 python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless

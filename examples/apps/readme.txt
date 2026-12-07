@@ -13,8 +13,19 @@ Programs on this disk (type ls):
   orbit              Collatz orbit (the GATC64 example, unchanged)
   fault              an exception ends the program, not the OS
 
-Games (ls games):
+Games (ls games, and games/readme.txt):
+  games/tictactoe    3x3, and it cannot be beaten
+  games/reversi      flipping discs, 8x8, three moves ahead
+  games/nim          three heaps, played by the nim-sum
+  games/codon        ten questions on the 64 codons
+  games/protein      read DNA back as protein
+  games/mutate       one base to the amino acid named
   games/snake        arrows or WASD, p pauses, q leaves
+  games/maze         a fresh maze; find the way out
+  games/mandel       the Mandelbrot set, in fixed point
+  games/hangman      a word out of this machine
+  games/bulls        bulls and cows, ten guesses
+  games/dice         push your luck to 100
 
 DNA (try the genes in /dna: ls dna/small):
   gc FILE            length, A C G T and GC content

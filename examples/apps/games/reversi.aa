@@ -1,0 +1,365 @@
+# reversi.aa -- the 1883 game of flipping discs.  You are dark and move
+# first; whoever has more discs when nobody can move has won.
+#   catg> games/reversi
+#
+# Type a square, like d3 or F6.  When a side has no move at all its turn
+# is passed for it, and said so; when neither can move the game is over.
+# q stops.
+#
+# A move must capture: it goes on an empty square so that, in at least one
+# of the eight directions, an unbroken run of my discs ends on one of
+# yours.  Everything in those runs turns over.  FLIPS does that work for
+# all eight directions, and is the whole of the rules: it counts for a
+# legality test and flips for a move.
+#
+# The machine looks three moves ahead with negamax and scores what it
+# finds by a table of square values -- corners are worth a great deal and
+# the squares beside them are a liability, because a corner can never be
+# flipped back and the square next to it is how your opponent reaches one
+# -- plus a little for having more moves available than the other side.
+# It is not a strong program.  A good human beats it; it will punish a
+# careless one, and it will take a corner every time you offer it.
+#
+# Each level of the search keeps its own copy of the board, 64 bytes at
+# BOARDS + 64*depth, and MOVE (memmove, one opcode) puts it back.  That is
+# cheaper than undoing flips and impossible to get subtly wrong.
+.const BOARDS 0x800000
+.const PLIES 3                     # how far it looks
+  MAIN B
+.include "games.inc"
+:MAIN
+  G_CLS C
+  "\e[1mReversi\e[0m   you are \e[1mX\e[0m (dark) and move first.  Squares like d3; q stops.\n"
+  BOARD K 64 K 0 FILL
+  K 2 K 27 BOARD A STORE8          # d4
+  K 2 K 36 BOARD A STORE8          # e5
+  K 1 K 28 BOARD A STORE8          # e4
+  K 1 K 35 BOARD A STORE8          # d5
+  K 0 PASSES T
+:TURN
+  SHOW C
+  K 1 MOVES C N YOUPASS *
+  YOURS C
+  BYE F STOPPED *
+  K 0 PASSES T
+:MYGO
+  SHOW C
+  K 2 MOVES C N IPASS *
+  MINE C
+  K 0 PASSES T
+  TURN B
+:YOUPASS
+  "you have no move - passing\n"
+  PASSES F K 1 A D PASSES T K 2 GE OVER_ *
+  MYGO B
+:IPASS
+  "I have no move - passing\n"
+  PASSES F K 1 A D PASSES T K 2 GE OVER_ *
+  TURN B
+:STOPPED
+  "\nyou stopped\n" R
+:OVER_
+  SHOW C
+  "\nnobody can move: "
+  K 1 COUNT C YOUCNT T
+  K 2 COUNT C MECNT T
+  YOUCNT F MECNT F GT YOUWIN *
+  MECNT F YOUCNT F GT MEWIN *
+  "\e[1ma draw\e[0m\n" R
+:YOUWIN
+  "\e[1myou win " YOUCNT F PUTN " to " MECNT F PUTN "\e[0m\n" R
+:MEWIN
+  "\e[1mI win " MECNT F PUTN " to " YOUCNT F PUTN "\e[0m\n" R
+
+# ---------------------------------------------------------------------
+# the board.  A square is y*8+x, both 0 to 7.
+# ---------------------------------------------------------------------
+:SHOW
+  "\n    \e[38;5;238ma  b  c  d  e  f  g  h\e[0m\n"
+  K 0 SY T
+:SH_ROW
+  " \e[38;5;238m" SY F K 1 A PUTN "\e[0m "
+  K 0 SX T
+:SH_COL
+  SX F SY F SQ C BOARD A FETCH8
+  D K 1 E SH_X *
+  D K 2 E SH_O *
+  ! SX F SY F K 1 LEGAL C SH_DOT *
+  "\e[48;5;22m   \e[0m" SH_N B
+:SH_DOT
+  "\e[48;5;22m \e[38;5;226m.\e[0m\e[48;5;22m \e[0m" SH_N B
+:SH_X
+  ! "\e[48;5;22m \e[1m\e[38;5;16mX\e[0m\e[48;5;22m \e[0m" SH_N B
+:SH_O
+  ! "\e[48;5;22m \e[1m\e[38;5;255mO\e[0m\e[48;5;22m \e[0m"
+:SH_N
+  SX F K 1 A D SX T K 8 LT SH_COL *
+  CR
+  SY F K 1 A D SY T K 8 LT SH_ROW *
+  "\n you \e[1m" K 1 COUNT C PUTN "\e[0m   me \e[1m" K 2 COUNT C PUTN "\e[0m"
+  "   (\e[38;5;226m.\e[0m is a square you can play)\n" R
+
+:SQ                                # (x y -- square)
+  K 8 M A R
+
+:COUNT                             # (player -- how many discs)
+  CPL T  K 0 CNT T
+  K 0 CI T
+:CT_L
+  CI F BOARD A FETCH8 CPL F E CT_ONE *
+:CT_N
+  CI F K 1 A D CI T K 64 LT CT_L *
+  CNT F R
+:CT_ONE
+  CNT F K 1 A CNT T CT_N B
+
+# ---------------------------------------------------------------------
+# the rules: FLIPS does everything
+# ---------------------------------------------------------------------
+# FLIPS (x y player doflip -- captured): how many discs that move turns
+# over, turning them if doflip is 1.  0 means it is not a legal move.
+:FLIPS
+  DOIT T  FPL T  FY T  FX T
+  FX F FY F SQ C BOARD A FETCH8 N FL_EMPTY *
+  K 0 R                            # the square is taken
+:FL_EMPTY
+  K 0 TOTAL T
+  K 0 DIR T
+:FL_D
+  DIR F DOONE C
+  DIR F K 1 A D DIR T K 8 LT FL_D *
+  TOTAL F R
+
+:DOONE                             # (dir --)  one direction from FX FY
+  D DIRX A FETCH8 K 1 S STEPX T    # the tables hold the step plus one
+  DIRY A FETCH8 K 1 S STEPY T
+  FX F STEPX F A WX T
+  FY F STEPY F A WY T
+  K 0 RUN T
+:DO_W
+  WX F K 0 LT  WX F K 7 GT  O DO_NO *
+  WY F K 0 LT  WY F K 7 GT  O DO_NO *
+  WX F WY F SQ C BOARD A FETCH8 WHAT T
+  WHAT F N DO_NO *                 # an empty square: no capture this way
+  WHAT F FPL F E DO_YES *          # one of mine closes the run
+  RUN F K 1 A RUN T                # one of theirs: keep going
+  WX F STEPX F A WX T
+  WY F STEPY F A WY T
+  DO_W B
+:DO_YES
+  RUN F N DO_NO *                  # nothing in between
+  TOTAL F RUN F A TOTAL T
+  DOIT F N DO_NO *
+  TURNTHEM C
+:DO_NO
+  R
+
+:TURNTHEM                          # (--)  flip the run just walked
+  FX F STEPX F A WX T
+  FY F STEPY F A WY T
+  RUN F TN T
+:TN_L
+  TN F N TN_R *
+  FPL F WX F WY F SQ C BOARD A STORE8
+  WX F STEPX F A WX T
+  WY F STEPY F A WY T
+  TN F K 1 S TN T TN_L B
+:TN_R
+  R
+
+:LEGAL                             # (x y player -- flag)
+  K 0 FLIPS C K 0 GT R
+:PLAY                              # (x y player --)
+  K 1 FLIPS C N PL_NO *            # captured nothing: not a move at all
+  FPL F FX F FY F SQ C BOARD A STORE8    # FLIPS kept the square it was given
+:PL_NO
+  R
+
+# MOVES (player -- how many legal moves) -- also leaves the last one in
+# MVX MVY, which is all a one-move-only position needs
+:MOVES
+  MPL T  K 0 NMOVES T
+  K 0 MY_ T
+:MV_ROW
+  K 0 MX T
+:MV_COL
+  MX F MY_ F MPL F LEGAL C N MV_N *
+  NMOVES F K 1 A NMOVES T
+  MX F MVX T  MY_ F MVY T
+:MV_N
+  MX F K 1 A D MX T K 8 LT MV_COL *
+  MY_ F K 1 A D MY_ T K 8 LT MV_ROW *
+  NMOVES F R
+
+# ---------------------------------------------------------------------
+# your move
+# ---------------------------------------------------------------------
+:YOURS
+  "\nyour move: " G_ASK C
+  G_WORD C D N YOURS *
+  D FETCH8 K 32 O
+  D K 113 E YO_BYE *
+  D K 112 E YO_PASS *
+  !
+  READSQ C                         # ( x y | -1 -1 )
+  D K 0 LT YO_BAD *
+  DDUP K 1 LEGAL C N YO_ILLEGAL *
+  DDUP K 1 PLAY C
+  "you play " SHOWSQ C CR R
+:YO_BYE
+  ! ! K 1 BYE T R
+:YO_PASS
+  ! ! "you have a move: you cannot pass\n" YOURS B
+:YO_BAD
+  ! ! "a square is a letter a-h and a number 1-8, like d3\n" YOURS B
+:YO_ILLEGAL
+  "that square captures nothing\n" ! ! YOURS B
+
+:READSQ                            # (addr -- x y | -1 -1)
+  RP T
+  RP F FETCH8 K 32 O K 97 S RX T   # a..h -> 0..7
+  RP F K 1 A FETCH8 K 49 S RY T    # 1..8 -> 0..7
+  RX F K 0 LT  RX F K 7 GT  O RS_NO *
+  RY F K 0 LT  RY F K 7 GT  O RS_NO *
+  RX F RY F R
+:RS_NO
+  K -1 K -1 R
+
+:SHOWSQ                            # (x y --)
+  Z K 97 A PUTC K 1 A PUTN R
+
+# ---------------------------------------------------------------------
+# my move
+# ---------------------------------------------------------------------
+:MINE
+  K 2 MOVES C K 1 E ONLYONE *
+  K 2 PLIES SEARCH C               # ( score )  and the move in TOPX TOPY
+  !
+  TOPX F TOPY F MY_SHOW B
+:ONLYONE
+  MVX F MVY F
+:MY_SHOW                           # ( x y )
+  DDUP K 2 PLAY C
+  "I play " SHOWSQ C CR R
+
+:SAVEBOARD                         # (level --)
+  K 64 M BOARDS A  BOARD Z K 64 MOVE R
+:LOADBOARD                         # (level --)
+  K 64 M BOARDS A  BOARD K 64 MOVE R
+
+# SEARCH (player depth -- score): negamax.  At the top level it also
+# leaves the best move in TOPX TOPY.
+:SEARCH
+  SDEPTH T  SPL T
+  SDEPTH F N SE_LEAF *
+  SPL F MOVES C N SE_NOMOVE *
+  K -9999 SBEST T
+  SDEPTH F SAVEBOARD C             # this level's board, to put back after each try
+  K 0 SY2 T
+:SE_ROW
+  K 0 SX2 T
+:SE_COL
+  SX2 F SY2 F SPL F LEGAL C N SE_N *
+  SX2 F SY2 F SPL F PLAY C
+  K 3 SPL F S  SDEPTH F K 1 S      # ( other depth-1 )
+  SX2 F { SY2 F { SPL F { SBEST F { SDEPTH F {
+  SEARCH C
+  } SDEPTH T  } SBEST T  } SPL T  } SY2 T  } SX2 T
+  ~                                # their score is my loss
+  SDEPTH F LOADBOARD C             # put the board back
+  D SBEST F GT SE_BETTER *
+  ! SE_N B
+:SE_BETTER
+  SBEST T
+  SDEPTH F PLIES E SE_TOP *
+:SE_N
+  SX2 F K 1 A D SX2 T K 8 LT SE_COL *
+  SY2 F K 1 A D SY2 T K 8 LT SE_ROW *
+  SBEST F R
+:SE_TOP
+  SX2 F TOPX T  SY2 F TOPY T
+  SE_N B
+:SE_NOMOVE                         # I must pass
+  K 3 SPL F S MOVES C N SE_LEAF *  # neither side can move: the game is over
+  K 3 SPL F S  SDEPTH F K 1 S
+  SPL F { SBEST F { SDEPTH F {
+  SEARCH C
+  } SDEPTH T  } SBEST T  } SPL T
+  ~ R
+:SE_LEAF
+  SPL F VALUE C R
+
+# VALUE (player -- score): the table, plus a little for having more moves
+:VALUE
+  VPL T
+  K 0 VSUM T
+  K 0 VI T
+:VA_L
+  VI F BOARD A FETCH8 D VA_HAS *
+  ! VA_N B
+:VA_HAS
+  VPL F E VA_MINE *
+  VI F WEIGHTS A FETCH8 K 40 S VSUM F Z S VSUM T       # theirs: count against
+  VA_N B
+:VA_MINE
+  VI F WEIGHTS A FETCH8 K 40 S VSUM F A VSUM T
+:VA_N
+  VI F K 1 A D VI T K 64 LT VA_L *
+  VPL F MOVES C  K 3 VPL F S MOVES C  S  K 2 M  VSUM F A R
+
+# the square table, each value plus 40 so it fits in a byte
+:WEIGHTS .byte 160  20  60  45  45  60  20 160
+.byte  20   0  35  35  35  35   0  20
+.byte  60  35  55  43  43  55  35  60
+.byte  45  35  43  43  43  43  35  45
+.byte  45  35  43  43  43  43  35  45
+.byte  60  35  55  43  43  55  35  60
+.byte  20   0  35  35  35  35   0  20
+.byte 160  20  60  45  45  60  20 160
+# the eight directions, each step plus one so a byte can hold it
+:DIRX .byte 0 1 2 2 2 1 0 0
+:DIRY .byte 0 0 0 1 2 2 2 1
+
+.align 8
+:SX .quad 0
+:SY .quad 0
+:CPL .quad 0
+:CNT .quad 0
+:CI .quad 0
+:FX .quad 0
+:FY .quad 0
+:FPL .quad 0
+:DOIT .quad 0
+:TOTAL .quad 0
+:DIR .quad 0
+:STEPX .quad 0
+:STEPY .quad 0
+:WX .quad 0
+:WY .quad 0
+:RUN .quad 0
+:WHAT .quad 0
+:TN .quad 0
+:MPL .quad 0
+:MX .quad 0
+:MY_ .quad 0
+:NMOVES .quad 0
+:MVX .quad 0
+:MVY .quad 0
+:RP .quad 0
+:RX .quad 0
+:RY .quad 0
+:YOUCNT .quad 0
+:MECNT .quad 0
+:PASSES .quad 0
+:BYE .quad 0
+:SPL .quad 0
+:SDEPTH .quad 0
+:SBEST .quad 0
+:SX2 .quad 0
+:SY2 .quad 0
+:TOPX .quad 0
+:TOPY .quad 0
+:VPL .quad 0
+:VSUM .quad 0
+:VI .quad 0
+:BOARD .zero 64

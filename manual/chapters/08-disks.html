@@ -90,7 +90,7 @@ R
 <tr><td class="m">guess</td><td>guess the number, with <code>RAND</code> and <code>READNUM</code></td></tr>
 <tr><td class="m">fault</td><td>writes to address 0: the program dies, the OS does not</td></tr>
 <tr><td class="m">gc orf translate</td><td>the DNA three, which share <code>fasta.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
-<tr><td class="m">games/snake</td><td>the snake, on the terminal</td></tr>
+<tr><td class="m">games/…</td><td>twelve games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
 <p><code>examples/apps/games/</code> is a folder, so <code>disk</code> copies it whole and it lands as <code>/games</code>: type <code>games/snake</code>, or <code>cd games</code> and then <code>snake</code>.</p>
 
@@ -122,6 +122,51 @@ columns, which is what makes the board look square.</li>
 safe, <code>\e[?25l</code> hides the cursor, <code>\e[48;5;Nm</code> picks a background colour out of 256, and all three are put back before the program
 returns. The snake itself is a ring of cell numbers with a byte-per-cell grid beside it, so running into yourself is one byte to look at however long
 you have grown.</p>
+
+<h3 id="games">The games</h3>
+<p>Twelve of them, and <code>q</code> stops any one (hangman wants the whole word <code>quit</code>, since a single letter is a guess). They are worth reading as
+programs: each is one file, none is long, and between them they are most of what this machine can be asked to do.</p>
+<div class="tbl"><table>
+<thead><tr><th>game</th><th>what it is</th><th>what is interesting in it</th></tr></thead>
+<tbody>
+<tr><td class="m">tictactoe</td><td>3×3, you first</td><td>negamax over the whole game — 9 squares is small enough to search exhaustively, so it cannot be beaten. The
+recursion keeps its working variables on the return stack with <code>TOR</code>/<code>RFROM</code>, because a program this size has globals, not locals.</td></tr>
+<tr><td class="m">reversi</td><td>flipping discs, 8×8</td><td>the rules are one routine, <code>FLIPS</code>, which counts for a legality test and flips for a move. Three plies of
+negamax on a table of square values — a corner can never be flipped back, the square beside it is how you reach one. Each ply keeps a copy of the board at
+<code>BOARDS + 64*depth</code> and puts it back with <code>MOVE</code>, one opcode, instead of undoing flips.</td></tr>
+<tr><td class="m">nim</td><td>three heaps</td><td>the nim-sum: XOR the heaps, and if it is not zero there is a move that makes it zero, which is the winning
+move. Perfect play in a dozen opcodes, and no search at all.</td></tr>
+<tr><td class="m">codon protein mutate</td><td>the 64 codons, translation, point mutations</td><td><code>bio.inc</code> holds the standard genetic code and
+<code>ops.inc</code> this machine's own codon table, both generated from the sources the rest of the system uses. <code>mutate</code>'s first round is the
+sickle-cell mutation, <code>GAG</code>→<code>GTG</code>.</td></tr>
+<tr><td class="m">snake maze mandel</td><td>on the clock, on the screen</td><td><code>EVENT</code>, <code>COLS</code>, <code>ROWS</code> and <code>__TICKS</code>, as
+below. <code>maze</code> cuts a perfect maze with a recursive backtracker over an explicit stack in free memory; <code>mandel</code> is the Mandelbrot set in
+fixed point, <i>q</i>=24, since there is no FPU opcode in the instruction set and none is wanted.</td></tr>
+<tr><td class="m">hangman bulls dice</td><td>words and numbers</td><td>a word list, bulls-and-cows scoring, and push-your-luck against a machine that holds at
+20. The small ones, and the place to start if you want to write your own.</td></tr>
+</tbody></table></div>
+<p>What they share is <code>games.inc</code>: clearing the screen, placing the cursor, a line of input with numbers and words read out of it, padded numbers,
+<code>RAND</code> that never repeats itself twice running, and the two routines that wait for a key. An <code>.inc</code> file is included at the <i>top</i>, behind a
+jump, because the OS's own assembler — the one that runs <i>on</i> CATG64 — needs a <code>.const</code> defined before it is used:</p>
+<term lang="aa" lab="the shape of every game in the folder">
+  MAIN B
+.include "games.inc"
+:MAIN
+  G_CLS C
+  …
+</term>
+<p>Fixed point is worth a paragraph of its own. <code>mandel</code> scales every number by 2<sup>24</sup>, so adding is just adding and the only care needed is
+multiplying, where the two scale factors multiply too:</p>
+<term lang="aa" lab="examples/apps/games/mandel.aa (the whole of its arithmetic)">
+:MULFP                             # (a b -- a*b >> 24)  fixed point, signed
+  M FP SAR R
+</term>
+<p><code>SAR</code>, not <code>SHR</code>: these numbers go negative. The orbit stays inside |z|&nbsp;&lt;&nbsp;2 while it matters, so a product is at most
+4·2<sup>48</sup> and never leaves a signed 64-bit number.</p>
+<p><code>tests/gametest.py</code> plays all twelve in the emulator and judges each by something other than itself: nim's replies against the nim-sum,
+tic-tac-toe's against a negamax written in Python, bulls and cows' scoring against the secret it reveals when you stop, the biology three against the standard
+genetic code, reversi's moves against the rules written out again, and the maze against a flood fill of what it drew — a maze is only a maze if every square
+can be reached and there is exactly one way to each.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

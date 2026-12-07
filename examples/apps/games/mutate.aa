@@ -1,0 +1,205 @@
+# mutate.aa -- point mutations.  I give you a codon and an amino acid to
+# reach; you change exactly one base to get there.
+#   catg> games/mutate
+#
+# This is the smallest thing that goes wrong in a genome, and the first
+# round is the famous one: GAG makes glutamic acid, GTG makes valine, and
+# that single A-to-T in the sixth codon of beta-globin is sickle-cell
+# disease.  The playground's Biology tab does the same arithmetic on a
+# real gene, under "Change one letter".
+#
+# Type a codon, or ? to see what each single change would make (it costs
+# you the point), or Enter to give up on one.
+  MAIN B
+.include "games.inc"
+.include "bio.inc"
+:MAIN
+  G_CLS C
+  "\e[1mPoint mutations\e[0m   change one base, land on the amino acid I name.\n"
+  "Six rounds.  ? lists the nine codons one base away; q stops.\n"
+  K 0 SCORE T
+  K 1 ROUND T
+  K 0 BYE T
+:NEXTROUND
+  ROUND F K 6 GT OVER_ *
+  ROUND F K 1 E FIRSTONE *
+  ROUND F K 4 E STOPONE *
+  PICKANY C ROUNDGO B
+:FIRSTONE
+  SETGAG C                         # GAG, the sixth codon of beta-globin
+  K 86 WANT T                      # V
+  ROUNDGO B
+:STOPONE
+  PICKSTOP C
+:ROUNDGO
+  K 0 HINTED T
+  "\nround " ROUND F PUTN "  \e[1m" FROM F B_PUTCODON C "\e[0m makes "
+  FROM F B_AA C B_NAME3 C " (" FROM F B_AA C PUTC ")"
+  ".  One base to make \e[1m" WANT F B_NAME3 C " (" WANT F PUTC ")\e[0m: "
+  ANSWER C
+  BYE F MU_STOP *
+  ROUND F K 1 E SICKLE *
+:AFTER
+  ROUND F K 1 A ROUND T NEXTROUND B
+:SICKLE
+  "  that one is sickle-cell disease: one base in beta-globin, and the red\n"
+  "  cells go stiff and sickle-shaped.  Malaria resistance comes with it.\n"
+  AFTER B
+:MU_BYE                            # a lone q: the round loop stops at BYE
+  ! CR K 1 BYE T R
+
+:MU_STOP                           # what the rounds already played came to
+  ROUND F K 1 E MU_OUT *
+  "you had \e[1m" SCORE F PUTN " of " ROUND F K 1 S PUTN "\e[0m\n" R
+:MU_OUT
+  R
+
+:OVER_
+  "\nyou had \e[1m" SCORE F PUTN " of 6\e[0m\n" R
+
+# ---------------------------------------------------------------------
+# your answer
+# ---------------------------------------------------------------------
+:ANSWER
+  G_ASK C
+  G_WORD C D N GAVEUP *
+  D G_ONEQ C MU_BYE *
+  D FETCH8 K 63 E HINT *
+  D STRLEN K 3 E N TOOLONG *
+  READCODON C                      # ( codon | -1 )
+  D K 0 LT NOTACODON *
+  D FROM F ONEAWAY C N NOTONE *
+  D B_AA C WANT F E RIGHT_ *
+  "  \e[38;5;196mno\e[0m - " D B_PUTCODON C " makes " D B_AA C B_NAME3 C
+  ! "; " TELL B
+:RIGHT_
+  "  \e[38;5;46myes\e[0m - " B_PUTCODON C " it is"
+  HINTED F RI_FREE *
+  SCORE F K 1 A SCORE T CR R
+:RI_FREE
+  " (no point: you asked)\n" R
+:NOTONE
+  "  that is more than one base away; " ! TELL B
+:NOTACODON
+  ! "  three letters of A C G T; " TELL B
+:TOOLONG
+  ! "  a codon is three letters; " TELL B
+:GAVEUP
+  ! "  " TELL B
+:HINT
+  ! K 1 HINTED T SHOWALL C
+  "  try again: " ANSWER B
+:TELL
+  "the answer was " FINDANSWER C B_PUTCODON C CR R
+
+:READCODON                         # (addr -- codon | -1)
+  RC_P T
+  RC_P F FETCH8 B_CODE C D K 0 LT RC_NO *
+  RC_P F K 1 A FETCH8 B_CODE C D K 0 LT RC_NO2 *
+  RC_P F K 2 A FETCH8 B_CODE C D K 0 LT RC_NO3 *
+  B_CODON C R
+:RC_NO3
+  ! !
+:RC_NO2
+  !
+:RC_NO
+  ! K -1 R
+
+# ---------------------------------------------------------------------
+# the puzzles
+# ---------------------------------------------------------------------
+:SETGAG
+  K 3 K 2 K 3 B_CODON C FROM T R   # G A G, in T=0 C=1 A=2 G=3
+
+:PICKANY                           # a codon with a one-base neighbour that
+  K 64 G_PICK C FROM T             # makes something else
+  NEIGHBOUR C                      # ( codon )
+  D B_AA C FROM F B_AA C E PA_AGAIN *
+  B_AA C WANT T R
+:PA_AGAIN
+  ! PICKANY B
+
+:PICKSTOP                          # ... and whose neighbour is a stop codon
+  K 64 G_PICK C FROM T
+  FROM F B_AA C K 42 E PICKSTOP *  # already a stop: no
+  NEIGHBOUR C
+  D B_AA C K 42 E PS_GOT *
+  ! PICKSTOP B
+:PS_GOT
+  B_AA C WANT T R
+
+:NEIGHBOUR                         # (-- codon)  FROM with one base changed
+  K 3 RAND POS T
+  K 4 RAND NEWB T
+  FROM F K 16 V BA T
+  FROM F K 4 V K 3 P BB T
+  FROM F K 3 P BC T
+  POS F D K 0 E NB_A *
+  K 1 E NB_B *
+  NEWB F BC T NB_MAKE B
+:NB_A
+  ! NEWB F BA T NB_MAKE B
+:NB_B
+  NEWB F BB T
+:NB_MAKE
+  BA F BB F BC F B_CODON C R
+
+# FINDANSWER (-- codon): a codon one base from FROM that makes WANT
+:FINDANSWER
+  K 0 FI T
+:FA_L
+  FI F D FROM F ONEAWAY C FA_TRY *
+  ! FA_N B
+:FA_TRY
+  D B_AA C WANT F E FA_GOT *
+  !
+:FA_N
+  FI F K 1 A D FI T K 64 LT FA_L *
+  FROM F R                         # cannot happen: the puzzle was built from one
+:FA_GOT
+  R
+
+:SHOWALL                           # every single-base change, and what it makes
+  CR
+  K 0 FI T
+:SA_L
+  FI F FROM F ONEAWAY C N SA_N *
+  "    " FI F B_PUTCODON C " -> " FI F B_AA C B_NAME3 C " (" FI F B_AA C PUTC ")" CR
+:SA_N
+  FI F K 1 A D FI T K 64 LT SA_L *
+  R
+
+:ONEAWAY                           # (c1 c2 -- 1 if exactly one base differs)
+  CB T CA T
+  K 0 DIFFS T
+  CA F K 16 V CB F K 16 V E N OA_D1 *
+:OA_1
+  CA F K 4 V K 3 P CB F K 4 V K 3 P E N OA_D2 *
+:OA_2
+  CA F K 3 P CB F K 3 P E N OA_D3 *
+:OA_3
+  DIFFS F K 1 E R
+:OA_D1
+  DIFFS F K 1 A DIFFS T OA_1 B
+:OA_D2
+  DIFFS F K 1 A DIFFS T OA_2 B
+:OA_D3
+  DIFFS F K 1 A DIFFS T OA_3 B
+
+.align 8
+:SCORE .quad 0
+:ROUND .quad 0
+:FROM .quad 0
+:WANT .quad 0
+:POS .quad 0
+:NEWB .quad 0
+:BA .quad 0
+:BB .quad 0
+:BC .quad 0
+:CA .quad 0
+:CB .quad 0
+:DIFFS .quad 0
+:HINTED .quad 0
+:BYE .quad 0
+:FI .quad 0
+:RC_P .quad 0

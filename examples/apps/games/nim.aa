@@ -1,0 +1,124 @@
+# nim.aa -- the old game of heaps.  Take as many as you like from one heap;
+# whoever takes the last match wins.
+#   catg> games/nim
+#
+# The machine plays perfectly, and the whole strategy is one XOR.  Add the
+# heaps together with XOR (the "nim-sum"): if it is zero the position is
+# lost for whoever must move, and if it is not, there is a move that makes
+# it zero -- find the heap whose size has the nim-sum's top bit set and cut
+# it down to size XOR nim-sum.  So the machine can only be beaten from a
+# position that was already losing when it got it, which is why it offers
+# you the first move.
+  MAIN B
+.include "games.inc"
+:MAIN
+  G_CLS C
+  "\e[1mNim\e[0m   three heaps, take any number from one heap, last match wins\n\n"
+  K 5 HEAP0 T  K 7 HEAP1 T  K 9 HEAP2 T  K 0 BYE T
+:TURN
+  SHOW C
+  YOURS C
+  BYE F STOPPED *
+  TOTAL C N YOUWIN *
+  MINE C
+  TOTAL C N IWIN *
+  TURN B
+:STOPPED
+  "\nyou stopped\n" R
+:YOUWIN
+  SHOW C "\n\e[1myou took the last match - you win\e[0m\n" R
+:IWIN
+  SHOW C "\n\e[1mI took the last match - I win\e[0m\n" R
+
+# ---------------------------------------------------------------------
+# the heaps
+# ---------------------------------------------------------------------
+:HEAP                              # (i -- address)
+  K 8 M HEAP0 A R
+:TOTAL                             # (-- matches left)
+  HEAP0 F HEAP1 F A HEAP2 F A R
+:NIMSUM                            # (-- the heaps XORed together)
+  HEAP0 F HEAP1 F X HEAP2 F X R
+
+:SHOW                              # (--)  draw the heaps
+  CR
+  K 0 SI T
+:SH_L
+  " " SI F K 1 A PUTN "  "
+  SI F HEAP C F D K 3 LT SH_FEW *
+  "\e[38;5;214m" K 124 Z G_BAR C "\e[0m" SH_N B
+:SH_FEW
+  "\e[38;5;196m" K 124 Z G_BAR C "\e[0m"
+:SH_N
+  CR
+  SI F K 1 A D SI T K 3 LT SH_L *
+  R
+
+# ---------------------------------------------------------------------
+# your move: a heap and a count, both on one line
+# ---------------------------------------------------------------------
+:YOURS
+  "\nyour move (heap count, e.g. 2 3): " G_ASK C
+  G_QUIT C NI_BYE *
+  G_NEXTN C K 1 S WHICH T          # heaps are 1 2 3 on the screen, 0 1 2 inside
+  G_NEXTN C HOWMANY T
+  WHICH F K 0 LT  WHICH F K 2 GT  O BADHEAP *
+  HOWMANY F K 1 LT BADMANY *
+  HOWMANY F WHICH F HEAP C F GT TOOMANY *
+  WHICH F HEAP C D F HOWMANY F S Z T
+  "you take " HOWMANY F PUTN " from heap " WHICH F K 1 A PUTN CR R
+:NI_BYE
+  K 1 BYE T R
+:BADHEAP
+  "there are three heaps: 1, 2 or 3\n" YOURS B
+:BADMANY
+  "take at least one match\n" YOURS B
+:TOOMANY
+  "heap " WHICH F K 1 A PUTN " has only " WHICH F HEAP C F PUTN CR YOURS B
+
+# ---------------------------------------------------------------------
+# my move: make the nim-sum zero if I can, else take one from the
+# biggest heap and hope
+# ---------------------------------------------------------------------
+:MINE
+  NIMSUM C MY_FORCED J             # a zero nim-sum: no good move exists
+  K 0 SI T
+:MI_L                              # find a heap I can cut to size XOR nimsum
+  SI F HEAP C F NIMSUM C X         # ( want )
+  D SI F HEAP C F LT MI_GOT *
+  !
+  SI F K 1 A D SI T K 3 LT MI_L *
+  MY_FORCED B                      # cannot happen with a non-zero nim-sum
+:MI_GOT                            # ( want )
+  D SI F HEAP C F Z S TOOK T       # how many that takes away
+  SI F HEAP C T
+  MI_SAY B
+:MY_FORCED
+  BIGGEST C SI T
+  K 1 TOOK T
+  SI F HEAP C D F K 1 S Z T
+:MI_SAY
+  "I take " TOOK F PUTN " from heap " SI F K 1 A PUTN CR R
+
+:BIGGEST                           # (-- the index of the biggest heap)
+  K 0 BI T  K 1 SJ T
+:BG_L
+  SJ F HEAP C F  BI F HEAP C F  GT BG_NEW *
+  SJ F K 1 A D SJ T K 3 LT BG_L *
+  BI F R
+:BG_NEW
+  SJ F BI T
+  SJ F K 1 A D SJ T K 3 LT BG_L *
+  BI F R
+
+.align 8
+:HEAP0 .quad 0
+:HEAP1 .quad 0
+:HEAP2 .quad 0
+:WHICH .quad 0
+:BYE .quad 0
+:HOWMANY .quad 0
+:TOOK .quad 0
+:SI .quad 0
+:SJ .quad 0
+:BI .quad 0

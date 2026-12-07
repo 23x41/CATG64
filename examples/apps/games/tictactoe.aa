@@ -1,0 +1,191 @@
+# tictactoe.aa -- you are X and move first.  You cannot win.
+#   catg> games/tictactoe
+#
+# The machine searches the game with negamax: at each position it tries
+# every empty square, scores the reply with the same routine from the other
+# side, flips the sign, and keeps the best.  A win is 10, a draw 0, a loss
+# -10, and it stops looking at a position as soon as it finds a move that
+# wins outright.  It does not prefer a faster win to a slower one -- both
+# score 10 -- so it may take its time finishing you off, but it cannot be
+# beaten, and against a perfect game it draws.
+#
+# Its first reply is a rule, not a search: the centre if you left it, else
+# a corner.  That is perfect play, and it saves the one expensive position
+# in the game -- eight empty squares is 109,601 nodes, and every position
+# after it is at least eight times cheaper.
+#
+# The recursion rides on the return stack, which is RSP.  BEST keeps its
+# working state in variables, so it saves them there too, around the call:
+# a routine that calls itself has to put back what the copy of it inside
+# will write over.
+  MAIN B
+.include "games.inc"
+:MAIN
+  G_CLS C
+  "\e[1mTic-tac-toe\e[0m   you are \e[38;5;46mX\e[0m and move first.  Squares are 1 to 9.\n"
+  BOARD K 9 K 0 FILL
+:TURN
+  SHOW C
+  YOURS C
+  WINNER C D K 1 E YOUWIN *
+  ! FULL C FU_DRAW *
+  MINE C
+  WINNER C D K 2 E IWIN *
+  ! FULL C FU_DRAW *
+  TURN B
+:YOUWIN
+  ! SHOW C "\n\e[1myou win\e[0m - which should not be possible; please tell me how\n" R
+:IWIN
+  ! SHOW C "\n\e[1mI win\e[0m\n" R
+:FU_DRAW
+  SHOW C "\n\e[1ma draw\e[0m - the best there is against perfect play\n" R
+
+# ---------------------------------------------------------------------
+# the board
+# ---------------------------------------------------------------------
+:SHOW
+  CR
+  K 0 SI T
+:SH_L
+  " " SI F CELLCHAR C
+  SI F K 3 % K 2 LT SH_BAR *
+  CR
+  SI F K 8 GE SH_N *
+  "   ---+---+---\n" SH_N B
+:SH_BAR
+  " |"
+:SH_N
+  SI F K 1 A D SI T K 9 LT SH_L *
+  CR R
+
+:CELLCHAR                          # (i --)  print what is in square i
+  D BOARD A FETCH8
+  D K 1 E CC_X *
+  D K 2 E CC_O *
+  ! "\e[38;5;238m" K 1 A PUTN "\e[0m" R      # empty: show its number
+:CC_X
+  ! ! " \e[38;5;46mX\e[0m" R
+:CC_O
+  ! ! " \e[38;5;196mO\e[0m" R
+
+:FULL                              # (-- flag)
+  K 0 SI T
+:FL_L
+  SI F BOARD A FETCH8 N FL_NO *
+  SI F K 1 A D SI T K 9 LT FL_L *
+  K 1 R
+:FL_NO
+  K 0 R
+
+# WINNER (-- 0 | 1 | 2): the three-in-a-row player, if there is one
+:WINNER
+  K 0 LI T
+:WI_L
+  LI F K 3 M LINES A FETCH8 BOARD A FETCH8 WHO T
+  WHO F N WI_N *
+  LI F K 3 M K 1 A LINES A FETCH8 BOARD A FETCH8 WHO F E N WI_N *
+  LI F K 3 M K 2 A LINES A FETCH8 BOARD A FETCH8 WHO F E N WI_N *
+  WHO F R
+:WI_N
+  LI F K 1 A D LI T K 8 LT WI_L *
+  K 0 R
+
+# ---------------------------------------------------------------------
+# your move
+# ---------------------------------------------------------------------
+:YOURS
+  "your move (1-9, or q to stop): " G_ASK C
+  G_WORD C D N YOURS *
+  FETCH8 K 32 O K 113 E GIVEUP *
+  G_SCANAGAIN C
+  G_NEXTN C K 1 S CHOICE T
+  CHOICE F K 0 LT  CHOICE F K 8 GT  O YO_RANGE *
+  CHOICE F BOARD A FETCH8 YO_TAKEN *
+  K 1 CHOICE F BOARD A STORE8
+  G_CLS C R
+:YO_RANGE
+  "squares are 1 to 9\n" YOURS B
+:YO_TAKEN
+  "that square is taken\n" YOURS B
+:GIVEUP
+  SHOW C "\nyou stopped\n" H
+
+:G_SCANAGAIN                       # put the line scanner back to the start
+  G_BUF G_CP T R
+
+# ---------------------------------------------------------------------
+# my move: the best one negamax can find
+# ---------------------------------------------------------------------
+:MINE
+  PIECES C K 1 E OPENING *
+  K 2 BEST C                       # ( square score )
+  !
+:PLAY                              # ( square )
+  D MOVED T
+  K 2 Z BOARD A STORE8
+  "I take " MOVED F K 1 A PUTN CR R
+:OPENING                           # my first move is a rule: centre, else a corner
+  K 4 BOARD A FETCH8 OP_CORNER *
+  K 4 PLAY B
+:OP_CORNER
+  K 0 PLAY B
+
+:PIECES                            # (-- how many squares are taken)
+  K 0 PI T  K 0 SI T
+:PC_L
+  SI F BOARD A FETCH8 N PC_N *
+  PI F K 1 A PI T
+:PC_N
+  SI F K 1 A D SI T K 9 LT PC_L *
+  PI F R
+
+# BEST (player -- square score): the best move for that player, and what
+# the game is worth to them.
+:BEST                              # (player -- square score)
+  WHOSE T
+  K -99 BSCORE T
+  K -1 BSQ T
+  K 0 MI T
+:BE_L
+  MI F BOARD A FETCH8 BE_N *       # taken
+  WHOSE F MI F BOARD A STORE8      # try it
+  WINNER C WHOSE F E BE_WIN *
+  FULL C BE_FULLBOARD *
+  K 3 WHOSE F S                    # ( other )  3 - mine, not mine - 3  the reply, from the other side
+  MI F { WHOSE F { BSCORE F { BSQ F {        # the copy of me will write over these
+  BEST C
+  Z !                              # ( score )  keep what it is worth, not where
+  } BSQ T  } BSCORE T  } WHOSE T  } MI T     # and put mine back
+  ~                                # their best is my worst
+  BE_SCORE B
+:BE_WIN
+  K 10 BE_SCORE B                  # taking it wins outright
+:BE_FULLBOARD
+  K 0                              # no square left: a draw
+:BE_SCORE                          # ( score )
+  K 0 MI F BOARD A STORE8          # take it back
+  D BSCORE F GT BE_BETTER *
+  ! BE_N B
+:BE_BETTER
+  BSCORE T
+  MI F BSQ T
+  BSCORE F K 10 GE BE_DONE *       # nothing beats a win: stop looking
+:BE_N
+  MI F K 1 A D MI T K 9 LT BE_L *
+:BE_DONE
+  BSQ F BSCORE F R
+
+.align 8
+:SI .quad 0
+:LI .quad 0
+:MI .quad 0
+:WHO .quad 0
+:WHOSE .quad 0
+:CHOICE .quad 0
+:MOVED .quad 0
+:PI .quad 0
+:BSQ .quad 0
+:BSCORE .quad 0
+:BOARD .zero 16
+# the eight lines, three squares each
+:LINES .byte 0 1 2  3 4 5  6 7 8  0 3 6  1 4 7  2 5 8  0 4 8  2 4 6

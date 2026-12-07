@@ -1,8 +1,48 @@
 Games on the CATG64 disk
 ========================
-  snake              arrows or WASD, p pauses, q leaves
+Type a name to play, or cd games first.  q stops any of them
+(hangman wants the whole word "quit": a single letter is a guess).
 
-Type a name to play, or cd games first.
+Board games, and something to play against
+  tictactoe          3x3.  It searches the whole game, so it cannot be
+                     beaten; the best you can get is a draw.
+  reversi            the 1883 game of flipping discs, 8x8.  It looks
+                     three moves ahead and knows a corner is worth
+                     having.  A good player beats it.
+  nim                three heaps, take any number from one.  It plays
+                     the nim-sum, so it never misses a win.
+
+This machine's own biology
+  codon              ten questions on the 64 codons the opcodes are
+  protein            read DNA back as protein, one letter a codon
+  mutate             change one base to land on the amino acid named;
+                     round one is the sickle-cell mutation
+
+On the clock, on the screen
+  snake              arrows or WASD, p pauses, q leaves
+  maze               a fresh maze every time; find the way out
+  mandel             the Mandelbrot set in fixed point: arrows pan,
+                     +/- zoom, m/l change the iteration limit
+
+Words and numbers
+  hangman            a word out of this machine and its biology
+  bulls              bulls and cows: four different digits, ten guesses
+  dice               push your luck to 100; a 1 loses the turn
+
+What they share
+---------------
+  games.inc          the screen, a line of input, numbers and words
+                     read out of it, and the small formatting bits
+  bio.inc            the standard genetic code: codon -> amino acid,
+                     its letter and its three-letter name
+  ops.inc            this machine's 64 codons and their opcode names
+
+An .inc file is included at the top, behind a jump, because the OS's
+own assembler needs a .const defined before it is used:
+
+    MAIN B
+  .include "games.inc"
+  :MAIN
 
 What a game needs from the kernel, and where it comes from (API_TABLE,
 the table of kernel routines lib/disk.aa publishes for programs):
@@ -19,8 +59,18 @@ the table of kernel routines lib/disk.aa publishes for programs):
   __TICKS __HZ     the timer counter the kernel keeps, 100 a second:
                    the clock a game moves on.  WAIT (hlt) between
                    steps hands the CPU back until the next tick.
+  RAND             the hardware counter, for the dice and the mazes
 
 The screen is an xterm (lib/term.aa): the alternate screen (\e[?1049h)
 keeps the shell's text safe while you play, \e[?25l hides the cursor,
 and \e[48;5;Nm picks one of 256 background colours.  Put all three
 back when you leave.
+
+There is no floating point here - 64 opcodes and not one of them
+touches an FPU - so mandel scales every number by 2^24 and shifts a
+product back down with SAR.  That is the whole of its arithmetic.
+
+tests/gametest.py plays all of them in the emulator and checks what
+they do against an answer worked out in Python: the nim-sum, a
+negamax, the genetic code, the rules of reversi, and a flood fill of
+the maze to prove it is a maze.

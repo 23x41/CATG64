@@ -1,0 +1,97 @@
+# dice.aa -- push your luck.  Roll as often as you dare: every roll adds to
+# this turn, but a 1 loses the lot and passes the dice.  First to 100 wins.
+#   catg> games/dice
+#
+# This is the folk dice game that gets used to teach expected value, and it
+# is worth knowing why: holding at 20 is near enough the best simple rule.
+# Rolling risks the turn total t with probability 1/6 to gain an average of
+# 4 (the mean of 2..6) with probability 5/6, so it pays while t < 20.  That
+# is the whole of my strategy, and you can watch it lose to a bolder one.
+  MAIN B
+.include "games.inc"
+:MAIN
+  G_CLS C
+  "\e[1mDice\e[0m   roll again or hold; a 1 loses the turn.  First to 100 wins.\n\n"
+  K 0 YOU T  K 0 ME T  K 0 BYE T
+:ROUND
+  YOURTURN C
+  BYE F QUIT_ *
+  YOU F K 100 GE YOUWIN *
+  MYTURN C
+  ME F K 100 GE IWIN *
+  ROUND B
+:YOUWIN
+  SCORES C "\n\e[1myou win, " YOU F PUTN " to " ME F PUTN "\e[0m\n" R
+:IWIN
+  SCORES C "\n\e[1mI win, " ME F PUTN " to " YOU F PUTN "\e[0m\n" R
+:QUIT_
+  SCORES C "\nyou stopped at " YOU F PUTN " to " ME F PUTN CR R
+
+:SCORES
+  "\n  you " YOU F K 4 G_PADN C "   me " ME F K 4 G_PADN C CR R
+
+:ROLL                              # (-- 1..6)
+  K 6 RAND K 1 A R
+
+# ---------------------------------------------------------------------
+# your turn
+# ---------------------------------------------------------------------
+:YOURTURN
+  K 0 TURN T
+  SCORES C
+:YT_L
+  "  your turn: " TURN F PUTN "   [r]oll, [h]old, [q]uit? "
+:YT_K                              # the newline after the letter is not a key,
+  GETC                             # and nor is anything else: wait, quietly
+  D K 10 E YT_SKIP *
+  D K 13 E YT_SKIP *
+  K 32 O
+  D K 114 E YT_ROLL *
+  D K 104 E YT_HOLDKEY *
+  D K 113 E YT_QUIT *
+  ! YT_K B
+:YT_SKIP
+  ! YT_K B
+:YT_ROLL
+  ! "roll"
+  ROLL C D DIE T "  -> " PUTN
+  DIE F K 1 E YT_PIG *
+  DIE F TURN F A TURN T
+  YOU F TURN F A K 100 GE YT_ENOUGH *
+  CR YT_L B
+:YT_ENOUGH                         # enough to win already: no sense rolling on
+  CR HOLD B
+:YT_PIG
+  "  \e[38;5;196m- a 1: the turn is gone\e[0m\n" R
+:YT_HOLDKEY
+  ! HOLD B
+:HOLD
+  YOU F TURN F A YOU T
+  "  held " TURN F PUTN CR R
+:YT_QUIT
+  ! K 1 BYE T CR R
+
+# ---------------------------------------------------------------------
+# my turn: roll while the turn total is under 20, or until it wins
+# ---------------------------------------------------------------------
+:MYTURN
+  K 0 TURN T
+  "  my turn:  "
+:MT_L
+  ROLL C D DIE T " " PUTN
+  DIE F K 1 E MT_PIG *
+  DIE F TURN F A TURN T
+  ME F TURN F A K 100 GE MT_HOLD *
+  TURN F K 20 LT MT_L *
+:MT_HOLD
+  ME F TURN F A ME T
+  "  (held " TURN F PUTN ")\n" R
+:MT_PIG
+  "  \e[38;5;46m- a 1: my turn is gone\e[0m\n" R
+
+.align 8
+:YOU .quad 0
+:ME .quad 0
+:TURN .quad 0
+:DIE .quad 0
+:BYE .quad 0

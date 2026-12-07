@@ -1,0 +1,87 @@
+# codon.aa -- do you know this machine's own genetic code?  Ten questions,
+# both ways round: what a codon does, and which codon does a thing.
+#   catg> games/codon
+#
+# The tables come out of CODON_TO_OP in CATG64.py (ops.inc), so the answers
+# are the assembler's answers.  If you want to cheat, the shell will tell
+# you: `codon AGT` names one, and `codons` prints all 64.
+  MAIN B
+.include "games.inc"
+.include "ops.inc"
+:MAIN
+  G_CLS C
+  "\e[1mCodon quiz\e[0m   ten questions on the 64 codons this machine runs on.\n"
+  "Type an opcode name (DUP, FETCH8, ...) or a codon (AGT).  Enter skips, q stops.\n"
+  K 0 SCORE T
+  K 0 QN T
+:ASK
+  QN F K 10 GE OVER_ *
+  QN F K 1 A PUTN "/10  "
+  O_COUNT G_PICK C RIGHT T
+  QN F K 1 P WAYOPCODE *           # alternate the two kinds of question
+  WAYCODON B
+
+# "codon AGT is which opcode?"
+:WAYCODON
+  "codon \e[1m" RIGHT F O_CODON C "\e[0m is which opcode? " G_ASK C
+  G_WORD C D N SKIPPED *
+  D G_ONEQ C CO_BYE *
+  O_FIND C                         # ( i | -1 )
+  D K 0 LT NOTANOP *
+  RIGHT F E GOT *
+  WRONGANS B
+
+# "which codon is DUP?"
+:WAYOPCODE
+  "which codon is \e[1m" RIGHT F O_NAME C "\e[0m? " G_ASK C
+  G_WORD C D N SKIPPED *
+  D G_ONEQ C CO_BYE *
+  D STRLEN K 3 E N NOTACODON *
+  O_FINDC C
+  D K 0 LT NOTACODON2 *
+  RIGHT F E GOT *
+  WRONGANS B
+
+:GOT
+  "  \e[38;5;46mright\e[0m\n"
+  SCORE F K 1 A SCORE T
+  NEXT B
+:WRONGANS
+  "  \e[38;5;196mno\e[0m - " SHOWANSWER C
+  NEXT B
+:CO_BYE                            # a lone q: stop, and still say the score
+  ! CR
+  QN F N CB_OUT *                  # unless not one question was answered
+  OVER_ B
+:CB_OUT
+  R
+:SKIPPED
+  ! "  skipped - " SHOWANSWER C NEXT B
+:NOTANOP
+  ! "  not an opcode - " SHOWANSWER C NEXT B
+:NOTACODON
+  ! "  a codon is three of A C G T - " SHOWANSWER C NEXT B
+:NOTACODON2
+  ! "  no codon of this machine - " SHOWANSWER C NEXT B
+:SHOWANSWER
+  RIGHT F O_CODON C " is " RIGHT F O_NAME C CR R
+:NEXT
+  QN F K 1 A QN T ASK B
+
+:OVER_
+  "\nyou had \e[1m" SCORE F PUTN " of " QN F PUTN "\e[0m"
+  SCORE F QN F E PERFECT *
+  SCORE F K 7 GE GOODISH *
+  SCORE F K 3 GE MIDDLING *
+  " - the manual's opcode chapter is the place to start\n" R
+:MIDDLING
+  " - better than guessing\n" R
+:GOODISH
+  " - you have read the opcode table\n" R
+:PERFECT
+  " - you know all 64\n" R
+
+.align 8
+:SCORE .quad 0
+:QN .quad 0
+:RIGHT .quad 0

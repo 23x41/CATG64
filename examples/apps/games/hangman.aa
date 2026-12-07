@@ -1,0 +1,159 @@
+# hangman.aa -- guess the word a letter at a time.  Six wrong and the
+# drawing is finished.
+#   catg> games/hangman
+#
+# The words are all from this machine and the biology it borrows from, so
+# the manual is a cheat sheet.  Nothing here is clever: a word list, a byte
+# per letter saying whether you have found it, and seven drawings.  A guess
+# is one letter, so it takes a whole word -- "quit" -- to stop.
+.const WORDCOUNT 50            # the words in the list at the end
+  MAIN B
+.include "games.inc"
+:MAIN
+  G_CLS C
+  PICKWORD C
+  K 0 WRONG T
+  K 0 FOUND T
+:TURN
+  DRAW C
+  SHOWWORD C
+  SHOWMISSES C
+  FOUND F WORDLEN F GE WON *
+  WRONG F K 6 GE LOST *
+  "\nletter? (or quit) " G_ASK C
+  G_WORD C D N EMPTYLINE *         # an empty line: ask again
+  D STRLEN K 1 GT HA_BYE *         # a letter is one letter: a word means quit
+  FETCH8 K 32 O                    # ( letter )
+  D K 97 S K 26 ULT N NOTALETTER *
+  D GUESSED C NOTAGAIN *
+  D MARK C                         # record it
+  D TRY C                          # ( letter hits )
+  N MISS *
+  ! G_CLS C TURN B
+:MISS                              # ( letter )  keep it, to show
+  WRONG F MISSES A STORE8
+  WRONG F K 1 A WRONG T
+  G_CLS C TURN B
+:EMPTYLINE
+  ! G_CLS C TURN B
+:HA_BYE
+  ! "\nyou stopped - the word was \e[1m" WORD PUTS "\e[0m\n" R
+:NOTALETTER
+  ! "letters a to z only\n" G_PAUSE C G_CLS C TURN B
+:NOTAGAIN
+  ! "you have had that one\n" G_PAUSE C G_CLS C TURN B
+:WON
+  "\n\e[1myes - the word was " WORD PUTS "\e[0m\n" R
+:LOST
+  "\n\e[38;5;196mout of guesses\e[0m - the word was \e[1m" WORD PUTS "\e[0m\n" R
+
+# ---------------------------------------------------------------------
+# the word, and what you have found of it
+# ---------------------------------------------------------------------
+:PICKWORD                          # (--)  copy a random word into WORD
+  WORDS WP T
+  WORDCOUNT G_PICK C
+:PW_SKIP                           # ( left )  past that many words
+  D N PW_GOT *
+  K 1 S
+:PW_SP
+  WP F FETCH8 K 32 E PW_PAST *
+  WP F K 1 A WP T PW_SP B
+:PW_PAST
+  WP F K 1 A WP T PW_SKIP B
+:PW_GOT
+  !
+  K 0 SI T
+:PW_COPY
+  WP F FETCH8 D K 33 LT PW_END *   # a space or the end of the list
+  SI F WORD A STORE8
+  WP F K 1 A WP T
+  SI F K 1 A SI T PW_COPY B
+:PW_END
+  !
+  K 0 SI F WORD A STORE8
+  SI F WORDLEN T R
+
+:SHOWWORD
+  CR
+  K 0 SI T
+:SW_L
+  SI F SEEN A FETCH8 SW_SHOW *
+  "_" SW_N B
+:SW_SHOW
+  "\e[1m" SI F WORD A FETCH8 PUTC "\e[0m"
+:SW_N
+  " "
+  SI F K 1 A D SI T WORDLEN F LT SW_L *
+  CR R
+
+:SHOWMISSES
+  "\nwrong: "
+  K 0 SI T
+:SM_L
+  SI F MISSES A FETCH8 D N SM_END *
+  "\e[38;5;196m" PUTC "\e[0m "
+  SI F K 1 A D SI T K 26 LT SM_L *
+:SM_END
+  ! "  (" WRONG F PUTN " of 6)\n" R
+
+:GUESSED                           # (letter -- flag)  had it before?
+  K 97 S TRIED A FETCH8 R
+:MARK                              # (letter --)
+  K 1 Z K 97 S TRIED A STORE8 R
+
+:TRY                               # (letter -- hits)  reveal it; 0 = a miss
+  K 0 HITS T
+  K 0 SI T
+:TR_L
+  D SI F WORD A FETCH8 E TR_HIT *
+:TR_N
+  SI F K 1 A D SI T WORDLEN F LT TR_L *
+  ! HITS F R
+:TR_HIT
+  K 1 SI F SEEN A STORE8
+  FOUND F K 1 A FOUND T
+  HITS F K 1 A HITS T
+  TR_N B
+
+# ---------------------------------------------------------------------
+# the drawing
+# ---------------------------------------------------------------------
+:DRAW
+  "\e[H\e[1mHangman\e[0m   a word out of this machine and its biology\n\n"
+  WRONG F
+  D K 0 E DR_0 *
+  D K 1 E DR_1 *
+  D K 2 E DR_2 *
+  D K 3 E DR_3 *
+  D K 4 E DR_4 *
+  D K 5 E DR_5 *
+  ! DR_6 B
+:DR_0
+  ! "   +---+\n   |   |\n       |\n       |\n       |\n       |\n =======\n" R
+:DR_1
+  ! "   +---+\n   |   |\n   O   |\n       |\n       |\n       |\n =======\n" R
+:DR_2
+  ! "   +---+\n   |   |\n   O   |\n   |   |\n       |\n       |\n =======\n" R
+:DR_3
+  ! "   +---+\n   |   |\n   O   |\n  /|   |\n       |\n       |\n =======\n" R
+:DR_4
+  ! "   +---+\n   |   |\n   O   |\n  /|\\  |\n       |\n       |\n =======\n" R
+:DR_5
+  ! "   +---+\n   |   |\n   O   |\n  /|\\  |\n  /    |\n       |\n =======\n" R
+:DR_6
+  "   +---+\n   |   |\n   \e[38;5;196mO\e[0m   |\n  \e[38;5;196m/|\\\e[0m  |\n  \e[38;5;196m/ \\\e[0m  |\n       |\n =======\n" R
+
+:WORDS .string "dna codon genome ribosome plasmid protein mutation enzyme nucleus helix guanine adenine cytosine thymine uracil peptide histone telomere intron exon promoter operon vector primer ligase polymerase crispr nuclease splice chromosome opcode kernel stack register pointer assembler emulator bootloader interrupt paging segment cursor keyboard terminal sector cluster binary hexadecimal compiler machine"
+
+.align 8
+:WP .quad 0
+:WRONG .quad 0
+:FOUND .quad 0
+:HITS .quad 0
+:SI .quad 0
+:WORDLEN .quad 0
+:WORD .zero 32
+:SEEN .zero 32
+:TRIED .zero 32
+:MISSES .zero 32

@@ -1,0 +1,814 @@
+# =====================================================================
+# gui.aa  --  CATG64 desktop: `gui` at the shell
+#
+#   __GUI_MAIN (--)        run the desktop until Esc or Shell; needs the
+#                          framebuffer (`.video`)
+#   __GUI_RUNHOOK          the kernel's (name --) that runs a program, as
+#                          the shell does it (errors printed)
+#
+# A tile for every program, folder, CATG64 source and DNA file in the
+# current folder, and at / the programs built into the kernel too.  One
+# click (or Enter) opens a tile: a folder becomes the current folder, and
+# anything else runs full-screen as it would from the shell, then the
+# desktop comes back.  Arrows move the selection, PgUp/PgDn turn pages,
+# Backspace goes up, Esc leaves.  The taskbar has a start menu (About,
+# Shell, Reboot, Halt), the folder, the free disk space and a clock.
+#
+# Everything is drawn into a buffer in memory (__GFX_TARGET) on top of a
+# copy of the wallpaper, then copied to the screen in one go, so nothing
+# flickers.  The mouse pointer is the only thing drawn on the screen
+# itself; moving it puts back the pixels under it from the buffer.
+#
+# What the desktop does is also written to COM1 as "gui: ..." lines, for
+# tests and for a serial log.
+# =====================================================================
+
+.const GUI_BB  0x2800000       # the composed screen (1920 x 1080 x 4 bytes at most)
+.const GUI_WP  0x3200000       # the wallpaper, drawn once a session
+.const GUI_MAXI 512            # tiles in one folder
+.const GUI_ISZ 48              # a tile: name[40], kind at +40
+.const GUI_TW 128              # tile size and the gap between tiles
+.const GUI_TH 112
+.const GUI_GAP 16
+.const GUI_X0 32               # where the grid starts
+.const GUI_Y0 96
+.const GUI_TB 40               # taskbar height
+.const GUI_MW 240              # start menu width, item height
+.const GUI_MIH 30
+.const GUI_AW 600              # about panel
+.const GUI_AH 330
+.const GUI_PTRW 12             # mouse pointer
+.const GUI_PTRH 19
+
+# colours
+.const GC_PINK  0xFF2BD6
+.const GC_CYAN  0x00F0FF
+.const GC_GREEN 0x39FF14
+.const GC_AMBER 0xFFE45E
+.const GC_GOLD  0xF5A524
+.const GC_WHITE 0xF0F6FF
+.const GC_TEXT  0xA9B8D0
+.const GC_DIM   0x5A6488
+.const GC_NIGHT 0x0A0814
+.const GC_TILE  0x120A24
+.const GC_TILEH 0x2A0F45
+.const GC_EDGE  0x3A2A5A
+.const GC_BAR   0x0D0818
+.const GC_SHADE 0x3A0F50
+
+# kinds of tile
+.const GK_UP 0
+.const GK_DIR 1
+.const GK_PROG 2
+.const GK_SRC 3
+.const GK_DNA 4
+.const GK_SYS 5
+
+:__GUI_MAIN
+  __T_FB F __GU_GO *
+  "gui needs a graphics screen: boot an image built with .video" R
+:__GU_GO
+  __T_W F __GU_W T  __T_H F __GU_H T
+  __GU_W F K 64 S GUI_GAP A  GUI_TW GUI_GAP A V K 1 __MAX C __GU_COLS T
+  __GU_H F GUI_TB S GUI_Y0 S K 16 S GUI_GAP A  GUI_TH GUI_GAP A V K 1 __MAX C __GU_ROWS T
+  __GU_COLS F __GU_ROWS F M __GU_PER T
+  K 0 __GU_QUIT T  K 0 __GU_MENU T  K 0 __GU_ABOUT T  K -1 __GU_MHOV T
+  __GFX_BEGIN C
+  __GU_WALL C
+  __GU_SCAN C
+  __GFX_MOUSE C __GU_PB T __GU_PY T __GU_PX T
+  __GU_COMPOSE C
+  __EPOCH C __GU_SEC T
+:__GU_LOOP
+  __GU_QUIT F __GU_LEAVE *
+  __EPOCH C D __GU_SEC F E __GU_SAMESEC *      # once a second: the clock
+  __GU_SEC T
+  GUI_BB __GFX_TARGET C __GU_BAR C K 0 __GFX_TARGET C
+  __GU_H F GUI_TB S __GU_H F __GU_FLIP C
+  __GU_PTR C
+  __GU_KEYS B
+:__GU_SAMESEC
+  !
+:__GU_KEYS
+  __TERM_EVENT C D K -1 E __GU_MOUSE *
+  K 0xFFFF P __GU_KEY C
+  __GU_QUIT F __GU_LEAVE *
+  __GU_KEYS B
+:__GU_MOUSE
+  !
+  __GFX_MOUSE C __GU_MB T __GU_MY T __GU_MX T
+  __GU_MX F __GU_PX F E  __GU_MY F __GU_PY F E  P __GU_NOMOVE *
+  __GU_PX F __GU_PY F GUI_PTRW GUI_PTRH __GU_FLIPR C    # take the pointer off
+  __GU_MX F __GU_PX T  __GU_MY F __GU_PY T
+  __GU_HOVER C
+  __GU_PTR C
+:__GU_NOMOVE
+  __GU_MB F K 1 P  __GU_PB F K 1 P N  P N __GU_NOCLICK *
+  __GU_MX F __GU_MY F __GU_CLICK C
+:__GU_NOCLICK
+  __GU_MB F __GU_PB T
+  WAIT                                           # until the next interrupt: timer, keys, mouse
+  __GU_LOOP B
+:__GU_LEAVE
+  __GFX_END C CLS
+  &"gui: bye\n" __GU_SER C
+  "left the desktop" R
+
+# ---------------------------------------------------------------------
+# what is in the folder
+# ---------------------------------------------------------------------
+:__GU_SCAN
+  K 0 __GU_N T  K 0 __GU_SEL T  K 0 __GU_PAGE T
+  __FS_READY C N __GU_SC_SYS *
+  __FS_CWD FETCH8 K 47 E  __FS_CWD K 1 A FETCH8 N  P __GU_SC_ROOT *
+  &".." GK_UP __GU_ADD C
+:__GU_SC_ROOT
+  &"." K 1 __FS_RESOLVE C __GU_SC_SYS *
+  __FX_RID F GUI_IDS GUI_MAXI __FS_LIST C __GU_NIDS T
+  K 1 __GU_SC_PASS C                             # folders first,
+  K 0 __GU_SC_PASS C                             # then the rest
+:__GU_SC_SYS
+  __FS_READY C N __GU_SC_BI *
+  __FS_CWD FETCH8 K 47 E  __FS_CWD K 1 A FETCH8 N  P N __GU_SC_END *
+:__GU_SC_BI                                      # at / : the programs inside the kernel
+  K 0
+:__GU_SC_BL
+  D __BN_COUNT C L N __GU_SC_BE *
+  D __BN_ENTRY C GK_SYS __GU_ADD C
+  K 1 A __GU_SC_BL B
+:__GU_SC_BE
+  !
+:__GU_SC_END
+  &"gui: " __GU_SER C  __FS_CWD __GU_SER C  &" " __GU_SER C
+  __GU_N F __GU_NUM C __GU_SER C  &" items\n" __GU_SER C
+  R
+
+:__GU_SC_PASS                  # (dirs? --)  add the folders, or everything else
+  __GU_SC_DIRS T
+  K 0
+:__GU_SC_L                     # ( i )
+  D __GU_NIDS F L N __GU_SC_LE *
+  D K 3 < GUI_IDS A F __FS_GETE C
+  __FS_E K 40 A FETCH8 K 2 E  __GU_SC_DIRS F E N __GU_SC_NX *   # a folder on the folder pass only
+  __GU_SC_DIRS F __GU_SC_DIR *
+  __FS_E K 40 A FETCH8 K 3 E __GU_SC_NX *          # links: no
+  __FS_E K 41 A FETCH8 __GU_SC_PROG *
+  __FS_E __AS_KINDOF C D N __GU_SC_NX0 *
+  K 2 A __FS_E Z __GU_ADD C __GU_SC_NX B          # 1 source -> GK_SRC, 2 DNA -> GK_DNA
+:__GU_SC_NX0
+  ! __GU_SC_NX B
+:__GU_SC_DIR
+  __FS_E GK_DIR __GU_ADD C __GU_SC_NX B
+:__GU_SC_PROG
+  __FS_E GK_PROG __GU_ADD C
+:__GU_SC_NX
+  K 1 A __GU_SC_L B
+:__GU_SC_LE
+  ! R
+
+:__GU_ADD                      # (name kind --)
+  __GU_N F GUI_MAXI L __GU_ADD_GO *
+  ! ! R
+:__GU_ADD_GO
+  __GU_N F GUI_ISZ M GUI_ITEMS A __GU_T1 T
+  __GU_T1 F K 40 A STORE8
+  __GU_T1 F K 39 MOVE
+  K 0 __GU_T1 F K 39 A STORE8
+  __GU_N F K 1 A __GU_N T R
+
+:__GU_ITEM                     # (i -- addr)
+  GUI_ISZ M GUI_ITEMS A R
+:__GU_KIND                     # (i -- kind)
+  __GU_ITEM C K 40 A FETCH8 R
+
+# ---------------------------------------------------------------------
+# drawing: the wallpaper (once), then the screen in the buffer
+# ---------------------------------------------------------------------
+:__GU_WALL
+  GUI_WP __GFX_TARGET C
+  __GU_H F K 62 M K 100 V __GU_HZ T
+  K 0
+:__GU_WS                       # sky, row by row: night violet into plum
+  D __GU_HZ F L N __GU_WSE *
+  D K 0 Z __GU_W F K 1
+  K 0x07031A K 0x45104F  K 4 ' __GU_HZ F __GU_MIX C
+  __GFX_RECT C
+  K 1 A __GU_WS B
+:__GU_WSE
+  !
+  K 220                        # stars
+:__GU_WST
+  D __GU_WSF J
+  __GU_W F __RAND C  __GU_HZ F K 3 M K 4 V __RAND C
+  K 3 __RAND C D N __GU_WS1 *
+  ! K 0x8A90B8 __GFX_PSET C K 1 S __GU_WST B
+:__GU_WS1
+  ! K 0xF0F6FF __GFX_PSET C K 1 S __GU_WST B
+:__GU_WSF
+  !
+  &"CATG64" __GU_W F K 1 > K 288 S  __GU_HZ F K 250 S  K 0x5A1C70 K -1 K 12 __GFX_TEXTS C   # a watermark
+  __GU_W F K 2 V  __GU_HZ F  __GU_H F K 6 V  K 0xE0507E K 0x6A1458 __GU_DISC C    # a low sun, in front of it
+  K 0 __GU_HZ F __GU_W F __GU_H F __GU_HZ F S K 0x07030F __GFX_RECT C        # the floor
+  K -24
+:__GU_WFV                      # lines from the vanishing point
+  D K 24 G __GU_WFH *
+  __GU_W F K 1 > __GU_HZ F
+  __GU_W F K 1 > K 3 ' __GU_W F K 10 V M A  __GU_H F
+  K 0x4A1660 __GFX_LINE C
+  K 1 A __GU_WFV B
+:__GU_WFH
+  ! K 1
+:__GU_WFL                      # cross lines, crowding toward the horizon
+  D D M K 3 M __GU_HZ F A D __GU_H F L N __GU_WFE *
+  K 0 U __GU_W F U K 0x123A52 __GFX_LINE C
+  ! K 1 A __GU_WFL B
+:__GU_WFE
+  ! !
+  K 0 __GU_HZ F __GU_W F __GU_HZ F K 0xB0309A __GFX_LINE C
+  K 0 __GFX_TARGET C R
+
+:__GU_DISC                     # ( cx cy r c1 c2 -- )  the upper half of a disc, c1 at the top
+  __GU_DC2 T __GU_DC1 T __GU_DR T __GU_DCY T __GU_DCX T
+  __GU_DR F ~
+:__GU_DL                       # ( dy )
+  D K 0 G N __GU_DGO *
+  ! R
+:__GU_DGO
+  D ~ __GU_DR F K 1 > L N __GU_DSOLID *            # the lower half has slats
+  D K 9 % K -2 G __GU_DSKIP *
+:__GU_DSOLID
+  __GU_DR F D M U D M S __GU_SQRT C __GU_T1 T
+  __GU_DCX F __GU_T1 F S  U __GU_DCY F A  __GU_T1 F K 1 <  K 1
+  __GU_DC1 F __GU_DC2 F  K 6 ' __GU_DR F A  __GU_DR F  __GU_MIX C
+  __GFX_RECT C
+:__GU_DSKIP
+  K 1 A __GU_DL B
+
+:__GU_COMPOSE                  # everything into the buffer, then onto the screen
+  GUI_WP GUI_BB __GU_W F __GU_H F M K 2 < MOVE
+  GUI_BB __GFX_TARGET C
+  __GU_HEAD C
+  __GU_TILES C
+  __GU_BAR C
+  __GU_MENU F N __GU_CM_NOM *
+  __GU_MENUDRAW C
+:__GU_CM_NOM
+  __GU_ABOUT F N __GU_CM_NOA *
+  __GU_ABOUTDRAW C
+:__GU_CM_NOA
+  K 0 __GFX_TARGET C
+  K 0 __GU_H F __GU_FLIP C
+  __GU_PTR C R
+
+:__GU_HEAD
+  &"\xE2\x97\x88 CATG64" GUI_X0 K 3 A K 27 GC_SHADE K -1 K 2 __GFX_TEXTS C
+  &"\xE2\x97\x88 CATG64" GUI_X0 K 24 GC_PINK K -1 K 2 __GFX_TEXTS C
+  &"// desktop" GUI_X0 K 160 A K 40 GC_CYAN K -1 __GFX_TEXT C
+  &"click a tile to open it \xC2\xB7 arrows + Enter \xC2\xB7 PgUp PgDn \xC2\xB7 Backspace goes up \xC2\xB7 Tab for the menu \xC2\xB7 Esc for the shell"
+  GUI_X0 K 64 GC_DIM K -1 __GFX_TEXT C R
+
+:__GU_TILES
+  K 0
+:__GU_TL                       # ( slot )
+  D __GU_PER F L N __GU_TLE *
+  D __GU_PAGE F __GU_PER F M A D __GU_N F L N __GU_TLX *
+  __GU_TILE C ! K 1 A __GU_TL B
+:__GU_TLX
+  !
+:__GU_TLE
+  ! R
+
+:__GU_SLOTXY                   # ( slot -- x y )
+  D __GU_COLS F % GUI_TW GUI_GAP A M GUI_X0 A
+  Z __GU_COLS F V GUI_TH GUI_GAP A M GUI_Y0 A R
+
+:__GU_TILE                     # ( slot index -- slot index )
+  D __GU_TI T
+  U __GU_SLOTXY C __GU_TY T __GU_TX T
+  __GU_TI F __GU_SEL F E __GU_TSEL *
+  __GU_TX F __GU_TY F GUI_TW GUI_TH GC_EDGE __GFX_RECT C
+  __GU_TX F K 1 A __GU_TY F K 1 A GUI_TW K 2 S GUI_TH K 2 S GC_TILE __GFX_RECT C
+  GC_TEXT __GU_TLC T  __GU_TICON B
+:__GU_TSEL                     # the selected one glows
+  __GU_TX F K 3 S __GU_TY F K 3 S GUI_TW K 6 A GUI_TH K 6 A GC_SHADE __GFX_RECT C
+  __GU_TX F __GU_TY F GUI_TW GUI_TH GC_PINK __GFX_RECT C
+  __GU_TX F K 2 A __GU_TY F K 2 A GUI_TW K 4 S GUI_TH K 4 S GC_TILEH __GFX_RECT C
+  GC_WHITE __GU_TLC T
+:__GU_TICON
+  __GU_TI F __GU_KIND C __GU_TK T
+  __GU_TK F GK_DIR E __GU_TFOLD *
+  __GU_TK F GK_UP E __GU_TUP *
+  __GU_TI F __GU_ITEM C FETCH8 __GU_UPPER C __GU_LETTER T  K 0 __GU_LETTER K 1 A STORE8
+  __GU_TK F GK_PROG E __GU_TCP *
+  __GU_TK F GK_SYS E __GU_TCS *
+  __GU_TK F GK_SRC E __GU_TCA *
+  GC_AMBER &"dna" __GU_TBIG B
+:__GU_TCP  GC_CYAN &"app" __GU_TBIG B
+:__GU_TCS  GC_PINK &"sys" __GU_TBIG B
+:__GU_TCA  GC_GREEN &".aa" __GU_TBIG B
+:__GU_TBIG                     # ( colour badge )  a big letter with a shadow, a badge in the corner
+  Z __GU_TCOL T
+  __GU_TX F GUI_TW A K 30 S __GU_TY F K 6 A GC_DIM K -1 __GFX_TEXT C
+  __GU_LETTER __GU_TX F GUI_TW K 1 > A K 16 S K 3 A  __GU_TY F K 14 A  GC_SHADE K -1 K 4 __GFX_TEXTS C
+  __GU_LETTER __GU_TX F GUI_TW K 1 > A K 16 S  __GU_TY F K 11 A  __GU_TCOL F K -1 K 4 __GFX_TEXTS C
+  __GU_TLABEL B
+:__GU_TUP
+  &"\xE2\x86\x91" __GU_TX F GUI_TW K 1 > A K 16 S  __GU_TY F K 11 A  GC_WHITE K -1 K 4 __GFX_TEXTS C
+  __GU_TLABEL B
+:__GU_TFOLD                    # a folder, in rectangles
+  __GU_TX F K 34 A __GU_TY F K 20 A K 26 K 10 GC_GOLD __GFX_RECT C
+  __GU_TX F K 30 A __GU_TY F K 28 A K 68 K 44 GC_GOLD __GFX_RECT C
+  __GU_TX F K 30 A __GU_TY F K 38 A K 68 K 34 GC_AMBER __GFX_RECT C
+:__GU_TLABEL                   # the name, cut to fit, in the middle under the icon
+  __GU_TI F __GU_ITEM C GUI_LBL K 15 MOVE  K 0 GUI_LBL K 15 A STORE8
+  GUI_LBL __GU_TX F GUI_TW K 1 > A  GUI_LBL __STRLEN C K 2 < S  __GU_TY F GUI_TH A K 26 S
+  __GU_TLC F K -1 __GFX_TEXT C R
+
+:__GU_UPPER                    # ( c -- C )
+  D K 97 L __GU_UP_E *
+  D K 122 G __GU_UP_E *
+  K 32 S
+:__GU_UP_E
+  R
+
+# ---------------------------------------------------------------------
+# the taskbar, the start menu and the about panel
+# ---------------------------------------------------------------------
+:__GU_BAR
+  __GU_H F GUI_TB S __GU_BY T
+  K 0 __GU_BY F __GU_W F GUI_TB GC_BAR __GFX_RECT C
+  K 0 __GU_BY F __GU_W F K 2 GC_PINK __GFX_RECT C
+  __GU_MENU F __GU_BSTARTON *
+  K 0 __GU_BY F K 2 A K 132 GUI_TB K 2 S GC_TILEH __GFX_RECT C
+  &" \xE2\x97\x88 CATG64 " K 10 __GU_BY F K 13 A GC_PINK K -1 __GFX_TEXT C  __GU_BPATH B
+:__GU_BSTARTON
+  K 0 __GU_BY F K 2 A K 132 GUI_TB K 2 S GC_PINK __GFX_RECT C
+  &" \xE2\x97\x88 CATG64 " K 10 __GU_BY F K 13 A GC_NIGHT K -1 __GFX_TEXT C
+:__GU_BPATH
+  K 152 __GU_TXX T  __GU_BY F K 13 A __GU_TXY T
+  __FS_READY C __GU_BP_FS *
+  &"no disk" GC_DIM __GU_TXT C __GU_BPN B
+:__GU_BP_FS
+  __FS_CWD GC_CYAN __GU_TXT C
+:__GU_BPN
+  &"   " GC_DIM __GU_TXT C  __GU_N F __GU_NUM C GC_TEXT __GU_TXT C  &" items" GC_DIM __GU_TXT C
+  __GU_PAGES C K 2 L __GU_BP_CLK *
+  &"     " GC_DIM __GU_TXT C
+  __GU_TXX F __GU_PGX T
+  &"\xE2\x97\x80 " GC_PINK __GU_TXT C
+  &"page " GC_DIM __GU_TXT C  __GU_PAGE F K 1 A __GU_NUM C GC_WHITE __GU_TXT C
+  &" of " GC_DIM __GU_TXT C  __GU_PAGES C __GU_NUM C GC_WHITE __GU_TXT C
+  &" \xE2\x96\xB6" GC_PINK __GU_TXT C
+:__GU_BP_CLK                   # the right end: free disk, then the clock
+  __GU_W F K 280 S __GU_TXX T
+  __FS_READY C N __GU_BP_TIME *
+  __FS_FREE C K 20 > __GU_NUM C GC_TEXT __GU_TXT C  &" MB free" GC_DIM __GU_TXT C
+:__GU_BP_TIME
+  __GU_W F K 96 S __GU_TXX T
+  __EPOCH C K 86400 % D K 3600 V __GU_TWO C GC_WHITE __GU_TXT C &":" GC_PINK __GU_TXT C
+  D K 3600 % K 60 V __GU_TWO C GC_WHITE __GU_TXT C &":" GC_PINK __GU_TXT C
+  K 60 % __GU_TWO C GC_WHITE __GU_TXT C R
+
+:__GU_PAGES                    # (-- pages)
+  __GU_N F __GU_PER F A K 1 S __GU_PER F V K 1 __MAX C R
+
+:__GU_MENUY                    # (-- y)  the top of the start menu
+  __GU_H F GUI_TB S K 4 GUI_MIH M S K 12 S R
+
+:__GU_MENUDRAW
+  K 0 __GU_MENUY C GUI_MW K 4 GUI_MIH M K 12 A GC_PINK __GFX_RECT C
+  K 2 __GU_MENUY C K 2 A GUI_MW K 4 S K 4 GUI_MIH M K 8 A GC_TILE __GFX_RECT C
+  K 0
+:__GU_MDL                      # ( i )
+  D K 4 L N __GU_MDE *
+  D __GU_MHOV F E N __GU_MDN *
+  K 4 __GU_MENUY C K 6 A K 2 ' GUI_MIH M A GUI_MW K 8 S GUI_MIH GC_TILEH __GFX_RECT C
+:__GU_MDN
+  D K 3 < GUI_MENUS A F  K 18  __GU_MENUY C K 13 A K 3 ' GUI_MIH M A
+  GC_WHITE GC_TEXT K 5 ' __GU_MHOV F E __GU_PICK C  K -1 __GFX_TEXT C
+  K 1 A __GU_MDL B
+:__GU_MDE
+  ! R
+
+:__GU_PICK                     # ( a b flag -- a if flag else b )
+  __GU_PK_A * Z ! R
+:__GU_PK_A
+  ! R
+
+:__GU_ABOUTDRAW
+  __GU_W F GUI_AW S K 1 > __GU_AX T  __GU_H F GUI_AH S K 1 > __GU_AY T
+  __GU_AX F K 6 A __GU_AY F K 6 A GUI_AW GUI_AH K 0x05030C __GFX_RECT C          # shadow
+  __GU_AX F __GU_AY F GUI_AW GUI_AH GC_CYAN __GFX_RECT C
+  __GU_AX F K 2 A __GU_AY F K 2 A GUI_AW K 4 S GUI_AH K 4 S GC_TILE __GFX_RECT C
+  __GU_AX F K 2 A __GU_AY F K 2 A GUI_AW K 4 S K 30 GC_PINK __GFX_RECT C
+  &"ABOUT THIS MACHINE" __GU_AX F K 14 A __GU_AY F K 9 A GC_NIGHT K -1 __GFX_TEXT C
+  __GU_AX F K 24 A __GU_TXX T  __GU_AY F K 48 A __GU_TXY T
+  &"CATG64 OS" GC_PINK __GU_TXT C &"  64 codons, 64 opcodes, x86-64 long mode" GC_TEXT __GU_TXT C  __GU_ANL C
+  __GU_ANL C
+  &"screen    " GC_DIM __GU_TXT C  __GU_W F __GU_NUM C GC_WHITE __GU_TXT C  &" x " GC_DIM __GU_TXT C
+  __GU_H F __GU_NUM C GC_WHITE __GU_TXT C  &", 32-bit colour" GC_TEXT __GU_TXT C  __GU_ANL C
+  &"console   " GC_DIM __GU_TXT C  __T_COLS F __GU_NUM C GC_WHITE __GU_TXT C  &" x " GC_DIM __GU_TXT C
+  __T_ROWS F __GU_NUM C GC_WHITE __GU_TXT C  &" characters" GC_TEXT __GU_TXT C  __GU_ANL C
+  &"cpu       " GC_DIM __GU_TXT C
+  K 0 K 0 CPUID GUI_CPU K 4 A STORE32 GUI_CPU K 8 A STORE32 GUI_CPU STORE32 !
+  GUI_CPU GC_WHITE __GU_TXT C  __GU_ANL C
+  &"memory    " GC_DIM __GU_TXT C  __GU_MEM C K 20 > __GU_NUM C GC_WHITE __GU_TXT C &" MB usable" GC_TEXT __GU_TXT C  __GU_ANL C
+  &"disk      " GC_DIM __GU_TXT C
+  __FS_READY C __GU_AB_FS *
+  &"none (vbox os.img --disk apps.img)" GC_TEXT __GU_TXT C __GU_AB_UP B
+:__GU_AB_FS
+  __FS_FREE C K 20 > __GU_NUM C GC_WHITE __GU_TXT C &" MB free of " GC_TEXT __GU_TXT C
+  __FS_TOTAL C K 20 > __GU_NUM C GC_WHITE __GU_TXT C &" MB" GC_TEXT __GU_TXT C
+:__GU_AB_UP
+  __GU_ANL C
+  &"uptime    " GC_DIM __GU_TXT C  __TICKS F K 100 V __GU_NUM C GC_WHITE __GU_TXT C &" s" GC_TEXT __GU_TXT C __GU_ANL C
+  &"built in  " GC_DIM __GU_TXT C  __BN_COUNT C __GU_NUM C GC_WHITE __GU_TXT C &" programs inside the kernel" GC_TEXT __GU_TXT C
+  __GU_ANL C __GU_ANL C
+  &"click or press a key to close" GC_DIM __GU_TXT C R
+:__GU_ANL                      # next line of the panel
+  __GU_AX F K 24 A __GU_TXX T  __GU_TXY F K 22 A __GU_TXY T R
+
+:__GU_MEM                      # (-- bytes)  usable RAM in the BIOS memory map
+  K 0 K 0
+:__GU_ML                       # ( sum i )
+  D E820_COUNT FETCH32 L N __GU_MLE *
+  D K 24 M E820_MAP A D K 16 A FETCH32 K 1 E N __GU_MLS *
+  K 8 A F @ A Z K 1 A __GU_ML B
+:__GU_MLS
+  ! K 1 A __GU_ML B
+:__GU_MLE
+  ! R
+
+# ---------------------------------------------------------------------
+# input
+# ---------------------------------------------------------------------
+:__GU_HIT                      # ( x y -- tile index | -1 )
+  GUI_Y0 S __GU_HY T  GUI_X0 S __GU_HX T
+  __GU_HX F K 0 L  __GU_HY F K 0 L  O __GU_HNO *
+  __GU_HX F GUI_TW GUI_GAP A % GUI_TW L N __GU_HNO *       # in a gap
+  __GU_HY F GUI_TH GUI_GAP A % GUI_TH L N __GU_HNO *
+  __GU_HX F GUI_TW GUI_GAP A V __GU_HX T
+  __GU_HY F GUI_TH GUI_GAP A V __GU_HY T
+  __GU_HX F __GU_COLS F L N  __GU_HY F __GU_ROWS F L N  O __GU_HNO *
+  __GU_HY F __GU_COLS F M __GU_HX F A __GU_PAGE F __GU_PER F M A
+  D __GU_N F L __GU_HYES *
+  !
+:__GU_HNO
+  K -1
+:__GU_HYES
+  R
+
+:__GU_MHIT                     # ( x y -- menu item | -1 )
+  __GU_MENUY C K 6 A S __GU_HY T __GU_HX T
+  __GU_HY F K 0 L __GU_MHN *
+  __GU_HX F K 0 L __GU_MHN *
+  __GU_HX F GUI_MW L N __GU_MHN *
+  __GU_HY F GUI_MIH V D K 4 L __GU_MHY *
+  !
+:__GU_MHN
+  K -1
+:__GU_MHY
+  R
+
+:__GU_HOVER                    # the pointer moved: what is under it now
+  __GU_ABOUT F __GU_HV_E *
+  __GU_MENU F __GU_HV_MENU *
+  __GU_MX F __GU_MY F __GU_HIT C D K 0 L __GU_HV_X *
+  D __GU_SEL F E __GU_HV_X *
+  __GU_SEL T __GU_SELSAY C __GU_COMPOSE C R
+:__GU_HV_X
+  !
+:__GU_HV_E
+  R
+:__GU_HV_MENU
+  __GU_MX F __GU_MY F __GU_MHIT C D __GU_MHOV F E __GU_HV_X *
+  __GU_MHOV T __GU_COMPOSE C R
+
+:__GU_CLICK                    # ( x y -- )
+  __GU_ABOUT F N __GU_CK_NA *
+  ! ! __GU_CLOSE B
+:__GU_CLOSE                    # the about panel goes
+  K 0 __GU_ABOUT T &"gui: closed\n" __GU_SER C __GU_COMPOSE C R
+:__GU_CK_NA
+  __GU_MENU F N __GU_CK_NM *
+  __GU_MHIT C D K 0 L __GU_CK_MOFF *
+  K 0 __GU_MENU T  K -1 __GU_MHOV T  __GU_MENUDO B
+:__GU_CK_MOFF
+  ! K 0 __GU_MENU T K -1 __GU_MHOV T __GU_COMPOSE C R
+:__GU_CK_NM
+  D __GU_H F GUI_TB S L __GU_CK_GRID *
+  ! D K 132 L __GU_CK_START *
+  D __GU_PGX F L __GU_CK_NONE *                  # the page arrows: left half back, right half on
+  __GU_PAGES C K 2 L __GU_CK_NONE *
+  D __GU_PGX F K 120 A L N __GU_CK_NONE *
+  __GU_PGX F K 60 A L __GU_PGUP B
+  __GU_PGDN B
+:__GU_CK_START
+  ! K 1 __GU_MENU T  K -1 __GU_MHOV T &"gui: menu\n" __GU_SER C  __GU_COMPOSE C R
+:__GU_CK_NONE
+  ! R
+:__GU_CK_GRID
+  __GU_HIT C D K 0 L __GU_CK_NONE *
+  D __GU_SEL T __GU_OPEN B
+
+:__GU_MENUDO                   # ( item -- )  0 about, 1 shell, 2 reboot, 3 halt
+  D N __GU_MD_ABOUT *
+  D K 1 E __GU_MD_SHELL *
+  D K 2 E __GU_MD_REBOOT *
+  ! __GFX_END C CLS "system halted - you can power off the VM" CR H
+:__GU_MD_ABOUT
+  ! K 1 __GU_ABOUT T &"gui: about\n" __GU_SER C __GU_COMPOSE C R
+:__GU_MD_SHELL
+  ! K 1 __GU_QUIT T R
+:__GU_MD_REBOOT
+  ! __GFX_END C CLS "rebooting..." CR
+  K 0xFE K 0x64 OUTB
+  H
+
+:__GU_KEY                      # ( key -- )
+  __GU_ABOUT F N __GU_K_NA *
+  ! __GU_CLOSE B
+:__GU_K_NA
+  D K 27 E __GU_K_ESC *
+  D K 9 E __GU_K_TAB *
+  __GU_MENU F __GU_K_MENU *
+  D K 10 E __GU_K_ENTER *
+  D K 13 E __GU_K_ENTER *
+  D K 8 E __GU_K_BACK *
+  D K 127 E __GU_K_BACK *
+  D K 1003 E __GU_K_RIGHT *
+  D K 1004 E __GU_K_LEFT *
+  D K 1001 E __GU_K_UPK *
+  D K 1002 E __GU_K_DOWN *
+  D K 1007 E __GU_K_PGUP *
+  D K 1008 E __GU_K_PGDN *
+  ! R
+:__GU_K_ESC
+  ! __GU_MENU F N __GU_K_QUIT *
+  K 0 __GU_MENU T K -1 __GU_MHOV T __GU_COMPOSE C R
+:__GU_K_QUIT
+  K 1 __GU_QUIT T R
+:__GU_K_TAB                    # Tab: the start menu, open or shut
+  ! __GU_MENU F N D __GU_MENU T  K 0 __GU_MHOV T
+  N __GU_KT_E *
+  &"gui: menu\n" __GU_SER C
+:__GU_KT_E
+  __GU_COMPOSE C R
+:__GU_K_MENU                   # the menu is open: arrows pick, Enter does
+  D K 1001 E __GU_KM_UP *
+  D K 1002 E __GU_KM_DOWN *
+  D K 10 E __GU_KM_GO *
+  D K 13 E __GU_KM_GO *
+  ! R
+:__GU_KM_UP
+  ! __GU_MHOV F K 1 S K 0 __MAX C __GU_MHOV T __GU_COMPOSE C R
+:__GU_KM_DOWN
+  ! __GU_MHOV F K 1 A K 3 __MIN C __GU_MHOV T __GU_COMPOSE C R
+:__GU_KM_GO
+  ! __GU_MHOV F D K 0 L __GU_CK_NONE *
+  K 0 __GU_MENU T K -1 __GU_MHOV T __GU_MENUDO B
+:__GU_K_ENTER
+  ! __GU_N F N __GU_CK_NONE0 *
+  __GU_SEL F __GU_OPEN B
+:__GU_CK_NONE0
+  R
+:__GU_K_BACK
+  ! __GU_UPDIR B
+:__GU_K_RIGHT  ! K 1 __GU_MOVE B
+:__GU_K_LEFT   ! K -1 __GU_MOVE B
+:__GU_K_UPK    ! __GU_COLS F ~ __GU_MOVE B
+:__GU_K_DOWN   ! __GU_COLS F __GU_MOVE B
+:__GU_K_PGUP   ! __GU_PGUP B
+:__GU_K_PGDN   ! __GU_PGDN B
+
+:__GU_MOVE                     # ( delta -- )  the selection, kept on the screen's page
+  __GU_N F N __GU_MV_E *
+  __GU_SEL F A K 0 __MAX C __GU_N F K 1 S __MIN C __GU_SEL T
+  __GU_SEL F __GU_PER F V __GU_PAGE T
+  __GU_SELSAY C __GU_COMPOSE C R
+:__GU_MV_E
+  ! R
+
+:__GU_PGUP
+  __GU_PAGE F K 1 S K 0 __MAX C __GU_PAGE T  __GU_PGSET B
+:__GU_PGDN
+  __GU_PAGE F K 1 A __GU_PAGES C K 1 S __MIN C __GU_PAGE T
+:__GU_PGSET
+  __GU_PAGE F __GU_PER F M __GU_SEL T  __GU_SELSAY C __GU_COMPOSE C R
+
+:__GU_SELSAY                   # "gui: sel 3 hello"
+  &"gui: sel " __GU_SER C __GU_SEL F __GU_NUM C __GU_SER C &" " __GU_SER C
+  __GU_SEL F __GU_ITEM C __GU_SER C &"\n" __GU_SER C R
+
+# ---------------------------------------------------------------------
+# opening a tile
+# ---------------------------------------------------------------------
+:__GU_OPEN                     # ( index -- )
+  D __GU_KIND C D GK_UP E __GU_OP_UP *
+  D GK_DIR E __GU_OP_DIR *
+  ! __GU_ITEM C __GU_RUN B
+:__GU_OP_UP
+  ! ! __GU_UPDIR B
+:__GU_OP_DIR
+  ! __GU_ITEM C __FS_CHDIR C ! __GU_SCAN C __GU_COMPOSE C R
+
+:__GU_UPDIR
+  __FS_READY C N __GU_UD_E *
+  __FS_CWD FETCH8 K 47 E  __FS_CWD K 1 A FETCH8 N  P __GU_UD_E *
+  &".." __FS_CHDIR C ! __GU_SCAN C __GU_COMPOSE C
+:__GU_UD_E
+  R
+
+:__GU_RUN                      # ( name -- )  full screen, as from the shell; then back
+  GUI_RUNNAME K 40 MOVE
+  &"gui: run " __GU_SER C GUI_RUNNAME __GU_SER C &"\n" __GU_SER C
+  K 0 __GFX_USED T
+  __GFX_END C CLS
+  "\e[38;2;255;43;214m\xE2\x97\x88 \e[38;2;240;246;255m" GUI_RUNNAME __PUTS C "\e[0m\n"
+  __NOARGS __ARGS T
+  GUI_RUNNAME __GUI_RUNHOOK F C
+  __GFX_END C
+  __GFX_USED F __GU_RN_BACK *                    # a graphics program said goodbye already
+  "\n\n\e[38;2;255;43;214m\xC2\xBB \e[38;2;90;100;140mpress any key to return to the desktop\e[0m"
+  &"gui: wait\n" __GU_SER C
+  __GETC C !
+:__GU_RN_BACK
+  __GFX_BEGIN C
+  __GU_WALL C                                     # the program may have used that memory
+  __GU_DRAIN C
+  &"gui: back\n" __GU_SER C
+  __GFX_MOUSE C __GU_PB T __GU_PY T __GU_PX T
+  __GU_COMPOSE C R
+
+:__GU_DRAIN                    # keys typed into the program stay with it
+  __TERM_EVENT C K -1 E __GU_DR_E *
+  __GU_DRAIN B
+:__GU_DR_E
+  R
+
+# ---------------------------------------------------------------------
+# small things
+# ---------------------------------------------------------------------
+:__GU_FLIP                     # ( y0 y1 -- )  rows of the buffer onto the screen
+  __GU_FY1 T
+:__GU_FL_L                     # ( y )
+  D __GU_FY1 F L N __GU_FL_E *
+  D __GU_W F M K 2 < GUI_BB A  U __T_PITCH F M __T_FB F A  __GU_W F K 2 < MOVE
+  K 1 A __GU_FL_L B
+:__GU_FL_E
+  ! R
+
+:__GU_FLIPR                    # ( x y w h -- )  a rectangle of it, clipped
+  __GU_RH T __GU_RW T __GU_RY T __GU_RX T
+  __GU_RX F __GU_RW F A __GU_W F __MIN C  __GU_RX F K 0 __MAX C D __GU_RX T  S
+  D K 1 L __GU_FR_X *
+  K 2 < __GU_RW T
+  __GU_RY F K 0 __MAX C
+:__GU_FR_L                     # ( y )
+  D __GU_RY F __GU_RH F A __GU_H F __MIN C L N __GU_FR_E *
+  D __GU_W F M __GU_RX F A K 2 < GUI_BB A
+  U __T_PITCH F M __GU_RX F K 2 < A __T_FB F A
+  __GU_RW F MOVE
+  K 1 A __GU_FR_L B
+:__GU_FR_E
+  ! R
+:__GU_FR_X
+  ! R
+
+:__GU_PTR                      # the arrow, on the screen at the mouse
+  K 0 __GFX_TARGET C
+  K 0 __GU_PR T
+:__GU_PT_R
+  __GU_PR F GUI_PTRH L N __GU_PT_E *
+  K 0 __GU_PC T
+:__GU_PT_C
+  __GU_PC F GUI_PTRW L N __GU_PT_NR *
+  __GU_PR F GUI_PTRW M __GU_PC F A GUI_ARROW A FETCH8
+  D K 88 E __GU_PT_EDGE *
+  K 111 E N __GU_PT_NX *
+  GC_WHITE __GU_PT_PUT B
+:__GU_PT_EDGE
+  ! GC_NIGHT
+:__GU_PT_PUT
+  __GU_PX F __GU_PC F A Z __GU_PY F __GU_PR F A Z __GFX_PSET C
+:__GU_PT_NX
+  __GU_PC F K 1 A __GU_PC T __GU_PT_C B
+:__GU_PT_NR
+  __GU_PR F K 1 A __GU_PR T __GU_PT_R B
+:__GU_PT_E
+  R
+
+:__GU_TXT                      # ( addr colour -- )  at __GU_TXX __GU_TXY, then move along
+  Z D __GU_TXX F __GU_TXY F  K 4 '  K -1 __GFX_TEXT C
+  __STRLEN C K 3 < __GU_TXX F A __GU_TXX T ! R
+
+:__GU_NUM                      # ( n -- addr )  unsigned decimal
+  GUI_NUMB K 23 A __GU_T2 T  K 0 __GU_T2 F STORE8
+:__GU_NM_L
+  K 10 UDIVMOD Z K 48 A  __GU_T2 F K 1 S D __GU_T2 T STORE8
+  D __GU_NM_L *
+  ! __GU_T2 F R
+
+:__GU_TWO                      # ( n -- addr )  two digits
+  D K 10 V K 48 A GUI_NUMB STORE8  K 10 % K 48 A GUI_NUMB K 1 A STORE8
+  K 0 GUI_NUMB K 2 A STORE8  GUI_NUMB R
+
+:__GU_SER                      # ( addr -- )  to COM1 only
+  D FETCH8 D N __GU_SR_E *
+  __SER_PUTC C K 1 A __GU_SER B
+:__GU_SR_E
+  ! ! R
+
+:__GU_MIX                      # ( c1 c2 t n -- c )
+  __GU_XN T __GU_XT T __GU_XB T __GU_XA T
+  K 16 __GU_CH C K 16 <  K 8 __GU_CH C K 8 < O  K 0 __GU_CH C O R
+:__GU_CH
+  D __GU_XA F Z > K 255 P  Z __GU_XB F Z > K 255 P
+  U S __GU_XT F M __GU_XN F V A R
+
+:__GU_SQRT                     # ( n -- floor(sqrt n) )
+  D K 2 L __GU_SQE *
+  D __GU_QN T __GU_QX T
+:__GU_SQL
+  __GU_QX F __GU_QN F __GU_QX F V A K 1 >
+  D __GU_QX F L N __GU_SQD *
+  __GU_QX T __GU_SQL B
+:__GU_SQD
+  ! __GU_QX F
+:__GU_SQE
+  R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:GUI_MENUS  .quad GUI_M0 GUI_M1 GUI_M2 GUI_M3
+:GUI_M0     .string "About this machine"
+:GUI_M1     .string "Shell            Esc"
+:GUI_M2     .string "Reboot"
+:GUI_M3     .string "Halt"
+:GUI_ARROW                     # X edge, o fill
+.string "X...........XX..........XoX.........XooX........XoooX.......XooooX......XoooooX.....XooooooX....XoooooooX...XooooooooX..XoooooooooX.XooooooXXXXXXoooXooX....XooX.XooX...XoX..XooX...XX....XooX..X.....XooX.........XoX..........X..."
+:__GUI_RUNHOOK .quad 0
+:__GU_W     .quad 0
+:__GU_H     .quad 0
+:__GU_COLS  .quad 0
+:__GU_ROWS  .quad 0
+:__GU_PER   .quad 0
+:__GU_N     .quad 0
+:__GU_NIDS  .quad 0
+:__GU_SEL   .quad 0
+:__GU_PAGE  .quad 0
+:__GU_QUIT  .quad 0
+:__GU_MENU  .quad 0
+:__GU_MHOV  .quad 0
+:__GU_ABOUT .quad 0
+:__GU_SEC   .quad 0
+:__GU_MX    .quad 0
+:__GU_MY    .quad 0
+:__GU_MB    .quad 0
+:__GU_PX    .quad 0
+:__GU_PY    .quad 0
+:__GU_PB    .quad 0
+:__GU_HZ    .quad 0
+:__GU_SC_DIRS .quad 0
+:__GU_T1    .quad 0
+:__GU_T2    .quad 0
+:__GU_TI    .quad 0
+:__GU_TX    .quad 0
+:__GU_TY    .quad 0
+:__GU_TK    .quad 0
+:__GU_TLC   .quad 0
+:__GU_TCOL  .quad 0
+:__GU_TXX   .quad 0
+:__GU_TXY   .quad 0
+:__GU_BY    .quad 0
+:__GU_PGX   .quad 0
+:__GU_AX    .quad 0
+:__GU_AY    .quad 0
+:__GU_HX    .quad 0
+:__GU_HY    .quad 0
+:__GU_FY1   .quad 0
+:__GU_RX    .quad 0
+:__GU_RY    .quad 0
+:__GU_RW    .quad 0
+:__GU_RH    .quad 0
+:__GU_PR    .quad 0
+:__GU_PC    .quad 0
+:__GU_XA    .quad 0
+:__GU_XB    .quad 0
+:__GU_XT    .quad 0
+:__GU_XN    .quad 0
+:__GU_QN    .quad 0
+:__GU_QX    .quad 0
+:__GU_DCX   .quad 0
+:__GU_DCY   .quad 0
+:__GU_DR    .quad 0
+:__GU_DC1   .quad 0
+:__GU_DC2   .quad 0
+:__GU_LETTER .zero 8
+:GUI_LBL    .zero 16
+:GUI_NUMB   .zero 24
+:GUI_CPU    .zero 16
+:GUI_RUNNAME .zero 48
+:GUI_IDS    .zero 4096
+:GUI_ITEMS  .zero 24576

@@ -507,6 +507,7 @@ set_video:
         int 0x10
         cmp ax, 0x004F
         jne .done
+.scan:
         mov si, [BOUNCE + 14]           ; mode list (far pointer)
         mov ax, [BOUNCE + 16]
         mov fs, ax
@@ -514,14 +515,16 @@ set_video:
         mov cx, [fs:si]
         add si, 2
         cmp cx, 0xFFFF
-        je .done
+        je .fallback
         mov [vb_mode], cx
         push si
+        push fs                         ; the BIOS may not keep fs, and the list is at fs:si
         xor ax, ax
         mov es, ax
         mov di, BOUNCE + 0x200
         mov ax, 0x4F01
         int 0x10
+        pop fs
         pop si
         cmp ax, 0x004F
         jne .mode
@@ -554,6 +557,16 @@ set_video:
         mov dword [VIDEO_INFO+12], 32
         mov eax, [BOUNCE + 0x200 + 40]  ; framebuffer address
         mov [VIDEO_INFO+16], eax
+        jmp .done
+.fallback:                              ; that size isn't offered: try 1024 x 768 once
+        cmp word [video_w], 1024
+        jne .smaller
+        cmp word [video_h], 768
+        je .done
+.smaller:
+        mov word [video_w], 1024
+        mov word [video_h], 768
+        jmp .scan
 .done:
         xor ax, ax
         mov es, ax

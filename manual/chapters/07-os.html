@@ -10,7 +10,7 @@ $ python3 CATG64.py build examples/kernel.aa -o os.img
 $ python3 CATG64.py disk --src examples/apps examples/src examples/orbit.aa -o disk.img
 $ python3 CATG64.py vbox os.img --disk disk.img
 </term>
-<p>The kernel sets up a 100 Hz timer, an IRQ-driven keyboard with a ring buffer, the PS/2 mouse, the graphics console (128 × 48 characters at 1024 × 768),
+<p>The kernel sets up a 100 Hz timer, an IRQ-driven keyboard with a ring buffer, the PS/2 mouse, the graphics console (240 × 67 characters at 1920 × 1080, or 128 × 48 at 1024 × 768 on a BIOS without the bigger mode),
 the disk and the file system, then waits at <code>catg&gt;</code>. Between keys it runs <code>hlt</code>, so the VM sits idle. Once the network is up, an idle machine still answers pings and ARP.</p>
 <shot name="os-boot" class="os small">The kernel's banner and the prompt.</shot>
 
@@ -43,6 +43,23 @@ file on the disk, a <code>.aa</code> source (assembled and run) or DNA (run as a
 <tr><td class="m">reboot, halt</td><td>restart or stop the machine</td></tr>
 <tr><td class="m">crash</td><td>touch unmapped memory, to see the exception report</td></tr>
 </tbody></table></div>
+
+<h2 id="desktop">The desktop</h2>
+<p><code>gui</code> opens the desktop (<code>lib/gui.aa</code>). Every program, folder, <code>.aa</code> source and DNA file in the current folder is a tile; at <code>/</code> the programs built into the kernel are tiles too.
+The taskbar along the bottom has the start menu, the folder, the free disk space and a clock.</p>
+<div class="tbl"><table>
+<thead><tr><th>to</th><th>mouse</th><th>keys</th></tr></thead>
+<tbody>
+<tr><td>open a tile</td><td>click it</td><td>arrows, then <kbd>Enter</kbd></td></tr>
+<tr><td>go up a folder</td><td>the <b>↑ ..</b> tile</td><td><kbd>Backspace</kbd></td></tr>
+<tr><td>more tiles than fit</td><td>the <b>◀ page ▶</b> arrows in the taskbar</td><td><kbd>PgUp</kbd> <kbd>PgDn</kbd></td></tr>
+<tr><td>About, Shell, Reboot, Halt</td><td>the <b>◈ CATG64</b> button</td><td><kbd>Tab</kbd></td></tr>
+<tr><td>back to <code>catg&gt;</code></td><td>Shell in the menu</td><td><kbd>Esc</kbd></td></tr>
+</tbody></table></div>
+<p>A program opened from the desktop runs full-screen, exactly as it would from the shell. A text program ends with <i>press any key to return to the desktop</i>, so its output can be read;
+a graphics program (one that called <code>GBEGIN</code>) goes straight back. The desktop is drawn into a buffer in memory with the <a href="@disks#pixels">graphics calls</a>
+and copied to the screen in one go, so it doesn't flicker, and the mouse pointer is put back from that buffer as it moves. It also writes what it does to COM1
+as <code>gui: ...</code> lines, which is how <code>tests/guitest.py</code> follows it on the emulator.</p>
 
 <h2>Files and folders</h2>
 <p>The data disk uses <b>CATG64FS</b> (see <a href="@disks#catg64fs">the file system</a>): folders, files, symlinks, programs, and names up to 39 characters.

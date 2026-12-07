@@ -212,6 +212,7 @@ MACROS = {
     "GWIDTH": "__GFX_W C", "GHEIGHT": "__GFX_H C", "GBEGIN": "__GFX_BEGIN C", "GEND": "__GFX_END C",
     "PSET": "__GFX_PSET C", "PGET": "__GFX_PGET C", "FILLRECT": "__GFX_RECT C", "DRAWLINE": "__GFX_LINE C",
     "BLIT": "__GFX_BLIT C", "GTEXT": "__GFX_TEXT C", "GMOUSE": "__GFX_MOUSE C",
+    "GTARGET": "__GFX_TARGET C", "GTEXTS": "__GFX_TEXTS C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -235,6 +236,7 @@ API_NAMES = [
     # pixels on the framebuffer (lib/gfx.aa)
     "__GFX_W", "__GFX_H", "__GFX_BEGIN", "__GFX_END", "__GFX_PSET", "__GFX_PGET",
     "__GFX_RECT", "__GFX_LINE", "__GFX_BLIT", "__GFX_TEXT", "__GFX_MOUSE",
+    "__GFX_TARGET", "__GFX_TEXTS",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -419,53 +421,53 @@ TEMPLATE_HEX = {
     "CTXSW": "488b33488b7b084883c31048892748895f08488b26488b5e08",
 }
 RUNTIME_B85 = (
-    "c-rmQi+fY$0mtz-Ns|UBO{j=?89TCy;3hPP^)`?IwP6z}g_Lp;0qFq*TbCw^TjP32>xkXD4s~vBZ"
-    "p5l{6|qXEEwDDFN<d*E-q=uA6uOjn1t!QXd*5FmKYgD40ehbHJWrGNlXG&;`JSAUG)W9>5MP^4xT"
-    "5uY>!bC%w}`4kT9ptdPpugutPx99qc_;%-rVGUKyuf4zInz;Z&SegWv9ts6!8XYqmG(AB6NJ>-Im"
-    "sgqH%F>n{9T`(!Ma*GAZ?h%0aGZYIG)hb}(?T_gN8H92{ly22HkQ!O)O9f}*qAYO?9UM01N>E$K?"
-    "u$K;023+=zrpB>IF4LV+YXHs~`++ZRrW-ATmh?s3|&@AK*M?(|5LE)c?ZARt?U3-q@mj=&lUGs(-"
-    "%?+-3XU!|o12+49wc5I23xf4su6?a0v)n7^H}<M4F*IqL9}L+R1hr(gH<)-zt^JU=Pl)#M!Syv!f"
-    "4`RO&6#4CGjaID(Zs3A?pcNT<F411EU#Rl`N|e8(aL<j3ZFWVIl?SVqC3-x!`hu`690>nw@Gi6ch"
-    "!!^_3<WkzxoQ3-fBuca%`)dr8#OYFsY-UyY_Vmo9h$3Rf`LuZz^(6o2j=Am5YqfV+Dg%->&n0!}a"
-    "lMM&P0mdR>8igg&4k%b!sYiVf9k_xY`%)0(d%JUYV~v)Qadw3>2voqu5M)8>FJ%ba_rXRRI?P^CB"
-    "8t$NIsWmWqZe_X`#%_o|ZJ&~SE)n0T6XPd}7@{C+UI4zpo5joH-c^KF=%R~&EnxzPXp_*l(5FH{<"
-    "Zw<-SwF$c(w(4@#nh3@0A0Bp?hTXT?VH&b(wLA{;rE(14>(ILO(00u+yjyRp79#2xs}Gc~q;TXpw"
-    "5UE1$7Xo+P|a$)INAQ0(HlP<u~w<m|1r_nWay5UY?dm0qTbkQ$n9@2<W^1FY%dt%>lcp`7f*k6@m"
-    "SSNQ_Qx(P$zV=VHV#w`v<ABKP#NQ!APC`&4xM(ktU-y>c28{JWpP3d7^Q>5ziHJ)7k3{y>oxRc&C"
-    "W0H%8g8J5k+aYc&$v)$_WlC&)eV=gGN^TMa!T_px!ivCX#8u(U^w^rgCr7sW;+a4>PF>ysNsuQw_"
-    "eVo5yB@zUG6X}9j$qqe%i(2sqgF1M8Po29?}#zhxSbbe$tx`gS!UU_mOO$mEJ;!*5l`);H6!BhH-"
-    "6L?+ZLC-SD1D+6@ouYnUeOK-o$hA-5q&`RQ>^1A{>c!LRCTua5>PMc`!*bB2yP|rd)2cUW@-NpKn"
-    "vhu~95v62v!{_BvzAOM7~3kQ?{bEYPj}QlBI@$9oe`(AzI#bsR%n|!^i|SPV~B8ei&2t#QckN$F1"
-    "<i59(Zq^$jLRnZv@_q<mB97%d85#8W}7H{i*_;)e|nv(E^*QCtRFk3v8?#)?yg1iHWV|)RqEc)Jc"
-    "+Ag`Jb5esVMzBWI4@I8>edmssVQE%eC99JTjq+x6XD=iXJ+)R2DDcBXGq)48{#+ZUCWSNKzJO8#Y"
-    "K+KMt?dD+VJZ2z+5mD=PY@0gNl+OkEJT6u+*KkmxK%l+EQit?q}ofS*UMr%{cwUXsNe_+wdNfoQK"
-    "KxLWczxS>(ZMs~aZ;ZEmMR~<N<=V*9^G1!9JJrDbN+#vaqtB)8*S?;*KYaH7#B<_uQMCHpvU;n0Y"
-    "4NEeQ@iWqTh#TrS%{(HlzgF_^0Jjzohy38^Gt_o^|Tj-Qcra4@Pt3t!<l-l&}^62dtrvC_jJacdb"
-    "rT0?!$%lSYei0(i7U|^n_y0WT)|!TAOd1!*t1I6XklE2lZ$@)jjKas++Z*OXclI`Ce1qoPn_!W0M"
-    "+Vl$4{0ddD;+cdHM8hK8i$+~G%l!yRIoLhn)e_)a-VtGCA91GIVxd*7lh$}iIy$}O~dC+vNKwkbb"
-    "EXDZj6bwk54yRx72`zbHs{Qk<b=mE-8Xm!AP$I%0obLnj5!Cb#XIfHhhKRdnrAoORa=jWiGJ`er$"
-    "VD$6(=cAwVhoGOn0R8k(^wSrjpS}qF^u_3>FF`-I|1I>>!_d#=zm0xcL;t|EFGW8+9R2in&`;;0p"
-    "S}$J^a%9Rm!qE^iGF$%`spjsPk$Hv^!LzDUx|KtH2Uc==%@40pOv-?{q$J$(^sLN9*2JVYV_0j=%"
-    "=qiKYcCw>Fdx>UypwJ2K3Y4M?XCt{qzL%(>J1@o{0VdX}i%+PeMOE8U6GW^wS0Cr*A?(U5I|#gMN"
-    "A{`sp8_pZ+2G>6_6{PeVU_3;OBl=%<U&-#_gc=%<U(PtQa@Jq!J`7yWbz`svx|r%TaK&p|&u7ya}"
-    "+^waavPv44udI9?B+t5!hM1Q}u7oneCjDGrd^wUewPnV&e*3nNdML)d^{q%D5(|4esUV(mkCHm<*"
-    "(NCA7pRPbZeHZ%eY5xfQv=9AsCHiSU`so1r>ATTS--CX775eFW(NF&v{q#@JPgkLz4x*pF5B>B{("
-    "N9;SKQnCu{q$<|(;@WJHRz{n(NEuxe)?zVr`MpL4x^ub0R40w`stsepZ*2<>3a0jzeGRXfPP!rzd"
-    "}E~7X9>t=%*h-Km9QJ>0hItegysWZ_rQw7X9?2=%;^&e){+5ryoN<{Ri~Ze?&jM4*k}&Bj~3eM?c"
-    "+&e)<XY(@&zGehU5cpU_V~jeh#i=%<^|Pd|fxdOiB-XVFh@KtKH)`srr$XQcf+`so+YPj5s&-GYA"
-    "lFX*RVL_hr!`sr5m({1RdH=&>2jDC6x`su%-pKeD#-GP2OihfJlo#>~xqMz<UKm9WL=~vKCZ$m#F"
-    "LqEM8{qzp>)32hRehvNfPW02e&`<vj{q*bTr+1^@oc0^&r}v<reiQxlTj;0XMnC-y`ssJkPwz!P{"
-    "de@!|3E*z5B>Ce=%?RDKm7sv>3^c1?nb{U?fvMdKSV$M5&G!^=%){&pYB0F{V(*>arD!@=%){%pH"
-    "85k{uurAC+Md?ML+!+`svTnFVg-3{q$k<(?`%xA4Na?Z}ih&qMts7e)_l^Chpmpnxwx{UP_-(o=u"
-    "-rE~HN>Uqhc(zMMXzd;zU~(MV*TwR^U^#O-y@a?f-ZyJxtIyt7M+XUr@*<*A#JyUJ6S^@{pI!&AG"
-    "%e}yNMaC*YG+dW}R@{Q7YbLK9%?N)cGdyadqd!Bo~`&Rb?_idig%TCYhp3rg4H$>j%RlX~4NBT0F"
-    "wVrkIPfNr+;e#EbdVpx(B#%g3eUy9ZysO-8>PLpS`s8olsb=^v<6-r$iMvgGL658d>e~0Hc_pcNY"
-    "dBB+$KJkI%~Ri%9NM0<kE?G|?H{Peho?4VKRZKx<!v4qSKmyU`^WKx=>1QVN%f0)W?X$gO&sl-n%"
-    "r@7c!#HRzu6Ps?RhgE>UKO(eL$^D{h%?ec1Pg-u9oR~IMWk~nTuu=x2?P1B=k+EEgwIv1u~L50>{"
-    ")bbn2UqTRxpTr?e~eQ<hdxI=P@|*3{{@XhJI}E|#~&Q;X#7<l?dNcFIgS&U1~uYTVWN*Iav@d(z}"
-    "71viPlsc-6=`li0AZ|a-+roO3f`ahli198A0sQ"
+    "c-rmQjdxS!0mtztNt32fnotn&Wq4&3!A)!s>noK2wP6z}g_QCl0@4czwk%B)x5o97R*Bs@hPpX79"
+    "kJ>h>gYD6EnrElHZo<r38Ls$6uOk4Q(%I;WzX{q<frHC57^o1b54`zlY5hUzc;x_lSIE&;%noiE8"
+    "4iXG1|C&lc+hQ)d+Fw^vXfP8nM(gd4ucS8`pXtk=#1KH_JHXT^sOz*>3WeM7+WJsH1MD2%Q*vpQU"
+    "B2Xqq4Fv`r6M+U5q=k4xR5y1y%$nw`y=9t<4pd09l}2S?bvL6dD!Ff{0%plI*1nrwP7(Y)TS)^sH"
+    "sV{$_SLi=y^=Y(_0gN|4Bj0+E%8BAoyY~{gR5wpz<nuXlqXsFN|6#l8$W@L8IwexsEdGPG(D|e{b"
+    "%;3sBE8mPBu-W&khiw=#C)n8G+Sg(-%e``bW3M_AgOj$|!H{iEP)p``gNf(WqaP9v3eh$u_)=Zep"
+    "S3<`W2V^ZOdL6REOC0gds=b9=$o_!i>sGtzKVGZv<jcE%BK!wt}qLe=*o2Buy$pd#Q);(uGL%QRj"
+    "uP0eT+$6uei#jx0q759DiLd(j0Xcn$%IyUHdi*o9k1(MT-leZzyq3nyR-Bma7cYV?_g1-_{F!L-j"
+    "FgLEz$HdP9+YnBKQ2+n-SsiVfE5_xY`%Gn#L6cw~k(X0us^Xffq&z2Ly=7t8@$wmI)?_i8=Tw?=Q"
+    "WTlJVN+p6|2{)~thm`^q*yCdC~tG(DPoUJ1N=!<d<;k0OSN907a<YQvjEMqZoYL*gA25XkNLTncK"
+    "dP_(?T&u9_VXH15S`(p|{o^AJ(~zfEI81|{SRs#te5xEn_d2vLJ@l657}}+`)(R1IjMDqbXHq!w9"
+    "a>cHhhsA|dg$2|c5$k0z>1#unTWMUz5JgNP1_9J@v6;IqmR{_J~ZU^y9~KiQ>X1cLwx<@apL6Zqf"
+    "Q>HT4;*db{Xmgz1uL0Z@l{Zt5<(^IA@oUdiC!%)KQ3RGwP%Mt3xO9<>{6$nsylRJRvuov%}Ea_h-"
+    "f1MP!FD!iL?6>L%NVM&d1XzmD2MxhMX7xwNU<&?9mmn+_YDw!Ma>?SPR!RhRRm*lPq1Chm28dh^H"
+    "~M)h2*iMu&o-L0Fp>#m(@tGf*S_!sJQOSxdT^q1c_>B5QjPpn3VF#XpvPi|yw!d{ek68qS8%;<Ua"
+    "v_9n|o)>x0vrY1VC&WglXx!J>k#`ny?Nd0V&(Pa@%zB%8^7MwnE@Pp7^f^5&Cmp&gsy8{UdXpyq@"
+    "~ol4%o^dS+au1sjP#hbY+TW(7BP9NGjw9IqkfZUD9CX}oX*Cs1r6DuPIKt1q@(U(5zcwvD08ey-7"
+    "UApB-eLD=E%DQ_O21RdB!b9U|S?N_hwsWO`tO}P)@RH0<YB;UX-f^Ua2j-B-a*L*D&OL!+2YaZ84"
+    "{|7AR3Kl*}6JpqypN*+9&kxq8!Jbpl*!m9K80M~3IBg2ZKp+W(Az-6+he5f;BAW>b#YlzJv4)$TQ"
+    "Rb)0|eQ6v4v?o3~##`(9cyXRF_R{2wJT>eEB+L8)iWyR9;V*jGW)!O(H?=@wUv_<o(waO~3VD#1V"
+    "7yGrPRh0|1d#e^yjMOGpYGsRk{=mGY<EoZxf$9p)|G=^eZL)kk-!<OKC6!h8S8Bsk_Zu;i`;<(|i"
+    "znBmu2*kMT^~7jeR7?+QY>3>eqFsqKK1xil9gSJ@lERd-6+Ihaaul+PI+3(v(gnk>UnXq>h!cN3#"
+    "IPp+Tsa+u7@-ASh3kI-w%p2M5CuY?$pD@Hgz2?w#SOI)ta7Ar_&RPIg{<iSL)GxoetBbSIm`<)7-"
+    "yX>#pry(_P!Fbzd$ohs*b(+U5+*&6u0i9J8dHMbta0DY;#JK&)Dobeuo*t1#{nixhf}$=lzNLt4F"
+    "c_8g$qv)A)3ZBc%M&QM-Yt9QztXK9=AV|1o+-8rvXwaBjQ=khG&1zg@oc^chUc>=8tSkGv>pK>0Z"
+    "qdbt0?@-R5o#@X=uiqd2IqBuO=%)vupB{*Q-v0vhbNL|j(-)$j9*lnaBJ|T2qo2M6{q&{i=k~vae"
+    "tHP{x&CG7r#1BVOZ#&4(?iiue;fUD9{TAk&`%FTKYb<o>EY<7N1&g+3jOqV&`*CC{q)u7r$?fnz6"
+    "SktKKirMcA=jhg?{>4^wXo!PhW?Ax&Zz3_2{Q>KtFvW`stg{Pv4Aw`WE!lW6)0*qMyDM{q$J$_f6"
+    "Z4etI1G>G9~NC!n7$LO*>Q`srfy(;oEG6VXq95B>D_(NEuwetHu6={wL*Pewmog8n{fPeDIjihg="
+    "3`sr!tr@iQ>%g|3xM?YPTetHJ_>6z%KXQ7{-jeh!0^wV?DPv3=pdM^62(w>KYdOrH;yU|ZCKtEl9"
+    "ep*LAy%7EMBJ|UX(NEuletHS|>80qW??pddiGI2Y{q!>Q+tdC5`e`5f>1y=Te)Q7;^wamDpS~ac^"
+    "m6pm51^m^A^Pbbp`WfnKOICr{UG}3AETeHMSo`62Kwn0=%+*Ir|Zy9*Q1|)2>tZK=%-hrpAMs+eg"
+    "yq=1N!Nopr8IJ`sqgW(?3H$y$b!dw119%dNum#N6}9|hJN~S^wYmUKmAMe(@&tE{uTP^C(%#;8vX"
+    "Qd&`&>we)?(j)4xSOy$1c(v?J)JpFuy}gns&2^wZCwpMD<w^zYD5zkq)F_vokBqMv>d{q#%dr(Z@"
+    "t{Ri~Z>(Ea(qdz0<Kcb)h6Z+{tqn}=ne)=!yr(Z!o{VMwD7WC7t=%+WJpWcXmdK3ET*U(S5p`YH2"
+    "emaVNOWN(|r(Z`u-GP4k4fNA*qMz<WKOI9q{TBM^E$FBJihlZS^waO4pWcdo`fuo`x1pcjj(&66J"
+    "J3(>L_fU?{q(!&r+1^D-h+PnJ@nIi(NDjRe)<FS)BDg*e~5niBlOdMM?d`!^wVAFH>JHF{q)D^r$"
+    "0eIeE|LRLG;tz=%@dQemahRx(EIAA@tJ;^wWpYPk)Mj`ZM&?|3W|gIr>G~U!b2pf`0la`srinr~i"
+    "$9`b+fF$I(xpkkiEd@1%zGSIP_NlgiWSQ_98kY31wbGs;)eXO%Cc)h`-}%yV{6cbB=n?rH9+?o#&"
+    "@cZqj;S?QFiC8s?N6Y`dO8nWM1KWKRBxA?E}gc43q_-?x=Y)S4YpEYCVoV)IHm%C@UXS!#(XS?ro"
+    "&vD=73BBR;Z1aRpXud)6GQavgc{$vd(X4f^k$+ku<_RC%ENc6Twh!bHiK~xtPlI>4yH)+j5Lci4Z"
+    "HLtY9~L~W{xxy8sxRnq^<Q1v5w)x=wQMDqssGs9PN-$-yOKlOdG2=gO{(pzx_xMBL-unE)K}i-es"
+    "T59q`6NVUx+^XESXflsAtC2_tV6&j)}=Fw}-cQ+V`71;q9JX@lcoJk=hLT;T~5%XiTc#68NZN{bW"
+    "6y=?TTmB~waU*F0nr`i3)>!!KxojO3QUadixx`i2vh&t}dj?@0ZOr4^NrFDjWfaq=CS(27b+<z?x"
+    "_5_vhkbd<cDFjda;U8AlYeO<xzH{9qRH-19VZK8Mdj^5EbdPnc*9lfJ>^p5}2@gI+eEus"
 )
-RUNTIME_SHA256 = "81408fb4abc155f7988ae1311cb615144643b7517e3e89115478cbf9f5f8f05e"
+RUNTIME_SHA256 = "7ef8c073e271d8c1f862ac730a8e4a536568126d93ab2db6064a4e0fca3a4442"
 # <<< BLOBS
 
 TEMPLATES = {k: bytes.fromhex(v) for k, v in TEMPLATE_HEX.items()}
@@ -830,7 +832,7 @@ def resolve(prog: Program):
     return missing
 
 LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "edit.aa",
-             "asm.aa", "asmtab.aa", "mon.aa", "net.aa", "gatcnet.aa", "http.aa"]   # auto-included, in this order
+             "asm.aa", "asmtab.aa", "mon.aa", "net.aa", "gatcnet.aa", "http.aa", "gui.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):
@@ -2217,7 +2219,13 @@ def vbox(args):
     # network card (lib/net.aa drives an Intel 82540EM on NAT), PS/2 mouse, video memory
     vb("modifyvm", name, *(["--nic1", "none"] if args.no_net else
                             ["--nic1", "nat", "--nictype1", "82540EM", "--cableconnected1", "on"]),
-       "--mouse", "ps2", "--vram", "16", check=False)
+       "--mouse", "ps2", "--vram", "32", check=False)
+    # the kernel's `.video W H`: offer exactly that mode in the VM's VESA BIOS, which
+    # lists only a few sizes of its own (the boot loader falls back to 1024 x 768)
+    with open(img, "rb") as f: head = f.read(16)
+    vw, vh = int.from_bytes(head[7:9], "little"), int.from_bytes(head[9:11], "little")
+    if vw:
+        vb("setextradata", name, "CustomVideoMode1", f"{vw}x{vh}x32", check=False)
     if args.serial:
         vb("modifyvm", name, "--uart1", "0x3F8", "4", "--uart-mode1", "file", os.path.abspath(args.serial))
     vb("modifyvm", name, "--boot1", "floppy" if kind == "floppy" else "disk",

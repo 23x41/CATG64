@@ -187,7 +187,7 @@ and the interrupt flag, and the shell reprograms the timer.</p>
 <p>A program can't EXEC another one; there is one program at a time.</p>
 
 <h3 id="pixels">Pixels</h3>
-<p>An OS image built with <code>.video 1024 768</code> (the kernel is) runs on a 32-bit framebuffer, and the console draws its text there in an 8&times;16 font. A disk program can draw too, through <code>lib/gfx.aa</code>. Colours are <code>0x00RRGGBB</code>, everything is clipped to the screen, and on a text-only screen the size is 0&nbsp;&times;&nbsp;0 and drawing does nothing.</p>
+<p>An OS image built with <code>.video W H</code> (the kernel asks for 1920 × 1080, and gets 1024 × 768 where that is all the BIOS has) runs on a 32-bit framebuffer, and the console draws its text there in an 8&times;16 font. A disk program can draw too, through <code>lib/gfx.aa</code>. Colours are <code>0x00RRGGBB</code>, everything is clipped to the screen, and on a text-only screen the size is 0&nbsp;&times;&nbsp;0 and drawing does nothing.</p>
 <div class="tbl"><table>
 <thead><tr><th>word</th><th>stack</th><th>what it does</th></tr></thead>
 <tbody>
@@ -200,6 +200,8 @@ and the interrupt flag, and the shell reprograms the timer.</p>
 <tr><td class="m">BLIT</td><td class="m">( src x y w h -- )</td><td>copy w&times;h pixels from memory, 4 bytes each, row after row</td></tr>
 <tr><td class="m">GTEXT</td><td class="m">( addr x y fg bg -- )</td><td>zero-terminated UTF-8 text at any pixel; <code>bg</code> -1 is see-through</td></tr>
 <tr><td class="m">GMOUSE</td><td class="m">( -- x y buttons )</td><td>the pointer in pixels; buttons 1 left, 2 right, 4 middle</td></tr>
+<tr><td class="m">GTARGET</td><td class="m">( addr -- )</td><td>draw into memory instead: a buffer the size of the screen, 4 bytes a pixel; 0 is the screen again</td></tr>
+<tr><td class="m">GTEXTS</td><td class="m">( addr x y fg bg scale -- )</td><td><code>GTEXT</code> with each font pixel a scale × scale square</td></tr>
 </tbody></table></div>
 <p><code>neon</code> uses all of them: a sky of one-pixel <code>FILLRECT</code>s mixed channel by channel, a sun of rows as wide as an integer square root says, a floor of <code>DRAWLINE</code>s, a <code>GTEXT</code> title and a <code>BLIT</code> sprite. <code>python3 CATG64.py run examples/kernel.aa --disk apps.img --png screen.png</code> gives the emulator a framebuffer and writes it out at the end; <code>tests/gfxtest.py</code> checks the calls pixel by pixel that way.</p>
 

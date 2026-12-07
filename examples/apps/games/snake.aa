@@ -1,0 +1,288 @@
+# snake.aa -- the snake, on the kernel's terminal
+#   catg> games/snake          (or: cd games   then   snake)
+#
+# Arrows or WASD or HJKL turn, p pauses, q or Esc leaves.
+#
+# What it uses from the kernel, all of it through API_TABLE:
+#   EVENT   one key or mouse event, or -1 (lib/term.aa).  POLLC cannot
+#           do this: it reads __KBHOOK, which the terminal fills with
+#           characters only, so an arrow key never reaches a program.
+#   COLS ROWS   the size of the screen in characters
+#   __TICKS __HZ   the timer counter the kernel keeps at 100 Hz, which
+#           is the whole clock here: a step every DELAY ticks, and
+#           WAIT (hlt) in between, so the game idles instead of spinning
+#
+# A cell is two columns wide, so the board looks square.  The snake is
+# a ring buffer of cell numbers (QUE): the head is pushed, the tail is
+# popped, and GRID says what is in each cell (0 empty, 1 snake, 2 food)
+# so hitting yourself is one byte to look at, however long you are.
+.const GRID 0x800000               # a byte per cell: program memory nobody else uses
+.const QUE  0x900000               # a cell number per snake segment
+
+  INIT C
+  "\e[?1049h\e[?25l"               # the alternate screen, no cursor
+  BOARD C
+  HEADER C
+  FOOD C
+  HX F HY F DRAWHEAD C
+  __TICKS F DELAY F A NEXT T
+:LOOP
+  KEYS C
+  BYE F LEFT *
+  DEAD F GAMEOVER *
+  PAUSED F LP_WAIT *
+  __TICKS F NEXT F LT LP_WAIT *
+  STEP C
+  __TICKS F DELAY F A NEXT T
+  LOOP B
+:LP_WAIT
+  WAIT LOOP B
+
+:LEFT
+  LEAVE C
+  "snake: stopped - score " SCORE F PUTN CR R
+:GAMEOVER
+  BANNER C WAITKEY C LEAVE C
+  "snake: game over - score " SCORE F PUTN CR R
+
+# ---------------------------------------------------------------------
+# the board, in cells
+# ---------------------------------------------------------------------
+:INIT
+  COLS K 3 S K 1 > K 40 MIN BW T       # (cols-3)/2 columns of cells
+  ROWS K 5 S K 24 MIN BH T
+  BW F K 10 LT  BH F K 5 LT  O SMALL *
+  BW F BH F M K 1 A CAP T
+  GRID BW F BH F M K 0 FILL
+  BW F K 1 > HX T
+  BH F K 1 > HY T
+  K 1 DX T K 0 DY T
+  K 3 GROW T
+  K 10 DELAY T
+  K 1 HX F HY F AT C STORE8
+  HX F HY F IDX C QPUSH C R
+:SMALL
+  "snake: the screen is too small for a board\n" H
+
+:IDX                               # (x y -- cell)
+  BW F M A R
+:AT                                # (x y -- address in GRID)
+  IDX C GRID A R
+
+# ---------------------------------------------------------------------
+# one step of the snake
+# ---------------------------------------------------------------------
+:STEP
+  K 0 TURNED T
+  HX F DX F A NHX T
+  HY F DY F A NHY T
+  NHX F K 0 LT  NHX F BW F GE  O DIE *
+  NHY F K 0 LT  NHY F BH F GE  O DIE *
+  NHX F NHY F AT C FETCH8 K 2 E EAT *
+  MAYBEDROP C                      # the tail moves out of the way first
+  NHX F NHY F AT C FETCH8 DIE *
+  HEADPUT B
+:EAT
+  SCORE F K 1 A SCORE T
+  HEADPUT C FOOD C SPEEDUP C HEADER B
+:DIE
+  K 1 DEAD T R
+
+:HEADPUT                           # (--)  the head moves to NHX NHY
+  HX F HY F DRAWBODY C
+  K 1 NHX F NHY F AT C STORE8
+  NHX F NHY F IDX C QPUSH C
+  NHX F HX T  NHY F HY T
+  HX F HY F DRAWHEAD C R
+
+:MAYBEDROP                         # (--)  drop the tail unless still growing
+  GROW F MD_GROW *
+  QPOP C                           # ( cell )
+  K 0 U GRID A STORE8
+  D BW F % Z BW F V DRAWBLANK B
+:MD_GROW
+  GROW F K 1 S GROW T R
+
+:SPEEDUP                           # (--)  a little faster every fourth bite
+  SCORE F K 4 % SU_R *
+  DELAY F K 4 LE SU_R *
+  DELAY F K 1 S DELAY T
+:SU_R
+  R
+
+# the snake, as a ring of cell numbers
+:QPUSH                             # (cell --)
+  QH F K 8 M QUE A T
+  QH F K 1 A CAP F % QH T R
+:QPOP                              # (-- cell)
+  QT F K 8 M QUE A F
+  QT F K 1 A CAP F % QT T R
+
+# ---------------------------------------------------------------------
+# food
+# ---------------------------------------------------------------------
+:FOOD                              # (--)  on a random empty cell
+  K 200 FTRIES T
+:FD_TRY
+  BW F RAND  BH F RAND
+  DDUP AT C FETCH8 N FD_PUT *
+  ! !
+  FTRIES F K 1 S D FTRIES T FD_TRY *
+  FD_SCAN B
+:FD_PUT                            # ( x y )
+  FY T FX T
+  K 2 FX F FY F AT C STORE8
+  FX F FY F DRAWFOOD B
+:FD_SCAN                           # a full board: take the first empty cell
+  K 0 SI T
+:FS_L
+  SI F GRID A FETCH8 N FS_GOT *
+  SI F K 1 A D SI T
+  BW F BH F M LT FS_L *
+  R                                # no empty cell at all: no more food
+:FS_GOT
+  SI F D BW F % Z BW F V FD_PUT B
+
+# ---------------------------------------------------------------------
+# keys.  Only one turn per step, and never a reversal onto yourself.
+# ---------------------------------------------------------------------
+:KEYS
+  EVENT
+  D K -1 E KY_DONE *
+  K 0xFFFF P                       # the key code; mouse events are 2000 up
+  D K 1999 GT KY_SKIP *
+  D K 113 E KY_BYE *
+  D K 27 E KY_BYE *
+  D K 112 E KY_PAUSE *
+  TURN C KEYS B
+:KY_SKIP
+  ! KEYS B
+:KY_DONE
+  ! R
+:KY_BYE
+  ! K 1 BYE T R
+:KY_PAUSE
+  ! PAUSED F N PAUSED T HEADER C KEYS B
+
+:TURN                              # (key --)
+  D K 1001 E TU_UP *   D K 119 E TU_UP *   D K 107 E TU_UP *
+  D K 1002 E TU_DOWN * D K 115 E TU_DOWN * D K 106 E TU_DOWN *
+  D K 1003 E TU_RIGHT * D K 100 E TU_RIGHT * D K 108 E TU_RIGHT *
+  D K 1004 E TU_LEFT * D K 97 E TU_LEFT *  D K 104 E TU_LEFT *
+  ! R
+:TU_UP
+  ! TURNED F DY F K 1 E O TU_NO *
+  K 0 DX T K -1 DY T TU_DID B
+:TU_DOWN
+  ! TURNED F DY F K -1 E O TU_NO *
+  K 0 DX T K 1 DY T TU_DID B
+:TU_RIGHT
+  ! TURNED F DX F K -1 E O TU_NO *
+  K 1 DX T K 0 DY T TU_DID B
+:TU_LEFT
+  ! TURNED F DX F K 1 E O TU_NO *
+  K -1 DX T K 0 DY T TU_DID B
+:TU_DID
+  K 1 TURNED T R
+:TU_NO
+  R
+
+# ---------------------------------------------------------------------
+# drawing.  Cell x y is two columns wide: column 2x+3, row y+4.
+# ---------------------------------------------------------------------
+:ATXY                              # (col row --)
+  GY T GX T
+  K 27 PUTC "[" GY F PUTN ";" GX F PUTN "H" R
+:GOTO                              # (x y --)
+  K 4 A Z K 1 < K 3 A Z ATXY B
+
+:DRAWHEAD                          # (x y --)
+  GOTO C "\e[48;5;46m  \e[0m" R
+:DRAWBODY
+  GOTO C "\e[48;5;34m  \e[0m" R
+:DRAWFOOD
+  GOTO C "\e[48;5;196m  \e[0m" R
+:DRAWBLANK
+  GOTO C "\e[0m  " R
+
+:BOARD                             # (--)  clear and frame the board
+  "\e[0m\e[2J"
+  K 3 BROW C
+  BH F K 4 A BROW C
+  K 0 BY T
+:BD_L
+  BY F BH F GE BD_R *
+  K 1 BY F K 4 A ATXY C BEDGE C
+  BW F K 1 < K 3 A BY F K 4 A ATXY C BEDGE C
+  BY F K 1 A BY T BD_L B
+:BD_R
+  R
+:BROW                              # (row --)  a full border row
+  K 1 Z ATXY C
+  "\e[48;5;238m" BW F K 1 < K 4 A SPACES C "\e[0m" R
+:BEDGE
+  "\e[48;5;238m  \e[0m" R
+:SPACES                            # (n --)
+  D N SP_R *
+  K 32 PUTC K 1 S SPACES B
+:SP_R
+  ! R
+
+:HEADER                            # (--)  the top line
+  K 1 K 1 ATXY C
+  "\e[0m\e[K snake   score " SCORE F PUTN
+  PAUSED F HD_PAUSED *
+  "   arrows or WASD turn, p pauses, q quits" R
+:HD_PAUSED
+  "   [paused]" R
+
+:BANNER                            # (--)  over the middle of the board
+  BW F K 1 > K 5 S  BH F K 1 >  GOTO C
+  "\e[48;5;52m\e[1m  game over - any key  \e[0m" R
+
+:WAITKEY                           # (--)  ignore what was typed, then wait
+  __TICKS F K 30 A WKT T
+:WK_P
+  DRAIN C
+  __TICKS F WKT F GE WK_W *
+  WAIT WK_P B
+:WK_W
+  EVENT K -1 NE WK_R *
+  WAIT WK_W B
+:WK_R
+  R
+:DRAIN                             # (--)  throw away every pending event
+  EVENT K -1 NE DRAIN *
+  R
+
+:LEAVE                             # (--)  give the screen back
+  "\e[0m\e[?25h\e[?1049l" R
+
+.align 8
+:BW .quad 0
+:BH .quad 0
+:CAP .quad 0
+:HX .quad 0
+:HY .quad 0
+:NHX .quad 0
+:NHY .quad 0
+:DX .quad 0
+:DY .quad 0
+:QH .quad 0
+:QT .quad 0
+:GROW .quad 0
+:DELAY .quad 0
+:NEXT .quad 0
+:SCORE .quad 0
+:FX .quad 0
+:FY .quad 0
+:FTRIES .quad 0
+:SI .quad 0
+:TURNED .quad 0
+:PAUSED .quad 0
+:DEAD .quad 0
+:BYE .quad 0
+:GX .quad 0
+:GY .quad 0
+:BY .quad 0
+:WKT .quad 0

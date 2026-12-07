@@ -205,6 +205,9 @@ MACROS = {
     # disk (lib/disk.aa)
     "DISKINIT": "__DISK_INIT C", "ATAREAD": "__ATA_READ C", "ATAWRITE": "__ATA_WRITE C",
     "FSFIND": "__FS_FIND C", "FSLOAD": "__FS_LOAD C", "FSSIZE": "__FS_SIZE C", "EXEC": "__EXEC C", "ARGV": "__ARGS F",
+    # the clock and the terminal (lib/std.aa, lib/term.aa).  __TICKS and __HZ
+    # are variables, so they are read the usual way: __TICKS F
+    "EPOCH": "__EPOCH C", "EVENT": "__TERM_EVENT C", "COLS": "__TERM_COLS C", "ROWS": "__TERM_ROWS C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -223,6 +226,8 @@ API_NAMES = [
     "__GATC_RESET", "__GATC_FETCH", "__GATC_STORE", "__GATC_PUTC", "__GATC_PUTN", "__GATC_GETC", "__GATC_IN",
     # more disk routines
     "__FS_SIZE",
+    # the clock, the timer counter and the terminal (lib/std.aa, lib/term.aa)
+    "__EPOCH", "__TICKS", "__HZ", "__TERM_EVENT", "__TERM_COLS", "__TERM_ROWS",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -1738,6 +1743,14 @@ class Emulator:
         port &= 0xFFFF
         if self.ata and (0x1F0 <= port <= 0x1F7 or port == 0x3F6): return self.ata.port_in(port, size)
         if port == 0x3FD:
+            # COM1 line status.  Plain input (a file, a BytesIO) is always
+            # ready and the run ends when it is used up.  An input object
+            # with a waiting(emu) method says when its next byte is due
+            # instead, and until then this reports an idle line, so a
+            # program that waits for a key in its own time -- a game, the
+            # editor -- can be driven on the emulator's clock.
+            wait = getattr(self.inp, "waiting", None)
+            if wait is not None and not wait(self): return 0x60
             if self.eof: raise Stop("input exhausted")
             return 0x61
         if port == 0x3F8 and not self.lcr & 0x80:

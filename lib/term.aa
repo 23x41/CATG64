@@ -35,8 +35,8 @@
   VIDEO_INFO FETCH32 __T_W T
   VIDEO_INFO K 4 A FETCH32 __T_H T
   VIDEO_INFO K 8 A FETCH32 __T_PITCH T
-  __T_W F K 3 > K 160 __MIN C __T_COLS T
-  __T_H F K 4 > K 64 __MIN C __T_ROWS T
+  __T_W F K 3 > K 240 __MIN C __T_COLS T
+  __T_H F K 4 > K 67 __MIN C __T_ROWS T
   __TI_COMMON B
 :__TI_TEXT
   K 80 __T_COLS T  K 25 __T_ROWS T
@@ -270,6 +270,7 @@
 
 :__T_CLEARALL                  # whole screen blank, cursor home
   K 0 __T_ROWS F __T_FILLROWS C
+  __G_EDGES C
   K 0 __T_CX T K 0 __T_CY T K 0 __T_PEND T R
 
 :__T_SCROLL                    # up one line
@@ -964,7 +965,7 @@
 # ---------------------------------------------------------------------
 # data
 # ---------------------------------------------------------------------
-.const TERM_MAIN 0xE20000      # cells of the main screen (160 x 64 x 8 bytes at most)
+.const TERM_MAIN 0xE20000      # cells of the main screen (240 x 67 x 8 = 128640 bytes at most: 1920 x 1080)
 .const TERM_ALT  0xE40000      # ... and of the alternate screen
 .const TERM_EVQ  0xE60000      # 256 input events
 .align 8

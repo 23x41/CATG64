@@ -44,6 +44,20 @@ At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `games/hangman`, `games/bulls`, `games/dice`). See
 [Disk and programs](#disk-and-programs).
 
+**`gui`** opens the desktop: a neon wallpaper, a tile for every program,
+folder, `.aa` source and DNA file in the current folder (and, at `/`, the six
+programs built into the kernel), and a taskbar with a start menu, the folder,
+the free disk space and a clock. One click opens a tile: a folder becomes the
+current folder, anything else runs full-screen as it would from the shell and
+the desktop comes back when it ends. The keyboard works too: arrows and Enter,
+PgUp/PgDn for more pages, Backspace to go up, Tab for the start menu (About,
+Shell, Reboot, Halt), Esc back to `catg>`. It is `lib/gui.aa`, drawn with the
+graphics calls of `lib/gfx.aa` into a buffer and copied to the screen in one
+go; `tests/guitest.py` drives it on the emulator with keys and the mouse.
+
+The screen is 1920 x 1080 (a 240 x 67 character console). `vbox` registers
+that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.
+
 Every disk also has 96 real genes in `/dna`, and three programs read them:
 
 ```
@@ -68,7 +82,7 @@ IDE primary master, and the VM boots from it; the `--disk` disk goes behind it
 as primary slave. An image built with `--floppy` is attached as a floppy and
 the VM boots from that, as before; `vbox` switches a VM either way. Every run also
 gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
-16 MB of video memory. Later runs power it off if it's running, attach the new
+32 MB of video memory, and offers the kernel's `.video` size as a custom VESA mode. Later runs power it off if it's running, attach the new
 image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
 a file), `--name`, `--memory`, `--no-start`, `--no-net`, `--disk X.img` (attach
 a hard disk, see below), `--fresh` (rebuild that disk from `X.img`),
@@ -571,7 +585,7 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 python3 CATG64.py port ../GATC/*.aa -o gatc        # GATC -> CATG64 (already done, in gatc/)
 python3 CATG64.py build examples/kernel.aa -o os.img   # kernel + 6 built-in programs
 python3 CATG64.py disk examples/apps ../ebola.fa ../human.fa -o apps.img
-python3 CATG64.py vbox os.img --disk apps.img      # 1024x768 graphics console
+python3 CATG64.py vbox os.img --disk apps.img      # graphics console
 ```
 
 At `catg>`: `programs`, `shell` (SAK file shell), `dnakit`, `life`, `paint`
@@ -684,8 +698,8 @@ python3 CATG64.py vbox vm/os.img --disk vm/disk.img
 
 **`edit FILE`** is a full-screen editor built into the kernel (`lib/edit.aa`),
 so programs can be written, run and fixed without leaving CATG64 OS. It opens
-a file on the disk, or starts a new one, and uses the whole screen (128 x 48
-on the graphics console). The bottom lines show the file, `line L/N, col C`,
+a file on the disk, or starts a new one, and uses the whole screen (240 x 67
+on the 1920 x 1080 console). The bottom lines show the file, `line L/N, col C`,
 messages and the keys:
 
 | key | |

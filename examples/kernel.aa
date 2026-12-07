@@ -31,7 +31,7 @@
 .builtin "../gatc/hexeditor.aa"
 .builtin "../gatc/netkit.aa"
 
-.video 1024 768                   # graphics console: 128 x 48 characters
+.video 1920 1080                  # graphics console: 240 x 67 characters (1024 x 768 if the BIOS lacks it)
 
   __TERM_INIT C                   # screen, keyboard (IRQ1) and mouse (IRQ12): lib/term.aa
   TIMER_ISR K 32 SETVEC           # IRQ0
@@ -55,7 +55,7 @@
 :BOOT_NOFS
   WARN C "no CATG64FS disk  (CATG64.py vbox os.img --disk apps.img)" CR
 :BOOT_DONE
-  "\n  \e[38;2;255;43;214m\xC2\xBB \e[38;2;240;246;255mtype \e[38;2;0;240;255mhelp\e[38;2;240;246;255m for commands, \e[38;2;0;240;255mls\e[38;2;240;246;255m for the disk\e[0m\n"
+  "\n  \e[38;2;255;43;214m\xC2\xBB \e[38;2;240;246;255mtype \e[38;2;0;240;255mhelp\e[38;2;240;246;255m for commands, \e[38;2;0;240;255mgui\e[38;2;240;246;255m for the desktop\e[0m\n"
 
 # ---------------------------------------------------------------------
 # shell
@@ -119,6 +119,7 @@
   "\e[38;2;0;240;255m  edit FILE        \e[0medit a text file (^S save, ^Q quit, ^R save + run)\n"
   "\e[38;2;0;240;255m  sector N         \e[0mdump disk sector N\n"
   "\n\e[48;2;255;43;214m\e[38;2;10;8;20m PROGRAMS \e[49m\e[38;2;255;43;214m \xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\n"
+  "\e[38;2;0;240;255m  gui              \e[0mthe neon desktop: a tile for every program, click to run it\n"
   "\e[38;2;0;240;255m  programs         \e[0mthe programs built into the kernel\n"
   "\e[38;2;0;240;255m  NAME ARGS        \e[0mrun a program from the disk (or: run NAME ARGS)\n"
   "\e[38;2;0;240;255m  X.aa ARGS        \e[0massemble CATG64 source and run it;  X.fa  run DNA\n"
@@ -132,6 +133,10 @@
   "\n\e[38;2;90;100;140m  \xC2\xBB ls shows the disk \xC2\xB7 games/ holds twelve games\e[0m" R
 
 :CMD_CLEAR  CLS R
+
+:CMD_GUI                          # the desktop (lib/gui.aa): it runs programs the way the shell does
+  RUNPROG __GUI_RUNHOOK T
+  __GUI_MAIN C R
 :CMD_ECHO   ARGS F PUTS R
 
 :CMD_UPTIME
@@ -591,9 +596,10 @@
 .quad S_RUN CMD_RUN     S_CAT CMD_CAT       S_SECTOR CMD_SECTOR S_PROGRAMS CMD_PROGRAMS
 .quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG
 .quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
-.quad S_EDIT CMD_EDIT  S_WGET CMD_WGET
+.quad S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI
 .quad 0 0
 :S_HELP   .string "help"
+:S_GUI    .string "gui"
 :S_CLEAR  .string "clear"
 :S_ECHO   .string "echo"
 :S_UPTIME .string "uptime"

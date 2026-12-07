@@ -20,6 +20,11 @@
 #                                        8x16 font; bg -1 = see-through
 #   __GFX_MOUSE (-- x y buttons)         the pointer in pixels; buttons
 #                                        1 left, 2 right, 4 middle
+#   __GFX_TARGET (addr --)               draw into memory instead: a buffer of
+#                                        GWIDTH x GHEIGHT pixels, 4 bytes each,
+#                                        row after row; 0 = the screen again
+#   __GFX_TEXTS (addr x y fg bg scale --) GTEXT with every font pixel drawn as
+#                                        a scale x scale square
 #
 # Text printed while the program draws (PUTS ...) still goes onto the
 # screen, over the pixels, at the console's cursor.
@@ -31,6 +36,7 @@
 
 :__GFX_BEGIN
   __T_FB F N __GBG_E *
+  K 1 __GFX_USED T
   __T_HIDE C                                   # cursor and pointer off the screen,
   K 1 __GFX_ON T                               # and __TERM_SYNC leaves them off
 :__GBG_E
@@ -38,12 +44,28 @@
 
 :__GFX_END
   __GFX_ON F N __GEN_E *
-  K 0 __GFX_ON T
-  __T_REDRAW C __TERM_SYNC C
+  K 0 __GFX_ON T  K 0 __GFX_DST T
+  __T_REDRAW C
+  __G_EDGES C
+:__GEN_S
+  __TERM_SYNC C
 :__GEN_E
   R
 
 :__GFX_MOUSE  __T_MX F __T_MY F __T_MOLD F R
+
+:__G_EDGES                     # the strips the text cells don't cover (1080 = 67 x 16 + 8)
+  __T_FB F N __GED_E *
+  __GFX_DST F { K 0 __GFX_DST T
+  __T_COLS F K 3 < __T_W F L N __GED_B *
+  __T_COLS F K 3 <  K 0  __T_W F __T_COLS F K 3 < S  __T_H F  __T_PAL FETCH32 __GFX_RECT C
+:__GED_B
+  __T_ROWS F K 4 < __T_H F L N __GED_S *
+  K 0  __T_ROWS F K 4 <  __T_W F  __T_H F __T_ROWS F K 4 < S  __T_PAL FETCH32 __GFX_RECT C
+:__GED_S
+  } __GFX_DST T
+:__GED_E
+  R
 
 # ---------------------------------------------------------------------
 # pixels
@@ -52,7 +74,21 @@
   __T_H F ULT Z __T_W F ULT P __T_FB F N N P R
 
 :__G_AT                        # (x y -- addr)
-  __T_PITCH F M Z K 2 < A __T_FB F A R
+  __G_PIT C M Z K 2 < A __G_BASE C A R
+
+:__G_BASE                      # (-- addr)  where drawing goes: the screen or a buffer
+  __GFX_DST F D __GBA_E *
+  ! __T_FB F
+:__GBA_E
+  R
+:__G_PIT                       # (-- bytes a row)
+  __GFX_DST F __GPI_BUF *
+  __T_PITCH F R
+:__GPI_BUF
+  __T_W F K 2 < R
+
+:__GFX_TARGET                  # (addr --)
+  __GFX_DST T R
 
 :__GFX_PSET                    # (x y rgb --)
   { U U __G_IN C __GPS_GO *
@@ -87,7 +123,7 @@
   ! K 1
 :__GR_RL                       # ( j )
   D __G_H F L N __GR_E0 *
-  __G_P F  U __T_PITCH F M __G_P F A  __G_W F K 2 <  MOVE
+  __G_P F  U __G_PIT C M __G_P F A  __G_W F K 2 <  MOVE
   K 1 A __GR_RL B
 :__GR_E0
   !
@@ -135,6 +171,9 @@
 # text at any pixel
 # ---------------------------------------------------------------------
 :__GFX_TEXT                    # (addr x y fg bg --)
+  K 1 __GFX_TEXTS B
+:__GFX_TEXTS                   # (addr x y fg bg scale --)
+  K 1 __MAX C __G_SC T
   __G_BG T __G_FG T __G_TY T __G_TX T __G_S T
 :__GT_L
   __G_S F FETCH8 D N __GT_E *
@@ -150,7 +189,7 @@
   __G_S F K 1 A __G_S T
 :__GT_CH                       # ( code point )
   __G_GLYPH C
-  __G_TX F K 8 A __G_TX T  __GT_L B
+  __G_TX F __G_SC F K 3 < A __G_TX T  __GT_L B
 :__GT_E
   ! R
 
@@ -163,6 +202,32 @@
   ! K 63 K 1 < __T_FONT K 12 A A FETCH16       # not in the font: ?
 :__GGL_HAVE
   K 4 < __T_FONT K 29196 A A __G_GL T
+  __G_SC F K 1 E N __GGL_SLOW *                # all of it on the screen, at scale 1:
+  __G_TX F K 0 L __GGL_SLOW *                  # straight into memory, no clipping per pixel
+  __G_TY F K 0 L __GGL_SLOW *
+  __G_TX F K 8 A __T_W F G __GGL_SLOW *
+  __G_TY F K 16 A __T_H F G __GGL_SLOW *
+  __T_FB F N __GGL_SLOW *
+  K 0 __G_R T
+:__GGF_ROW
+  __G_R F K 16 L N __GGL_E *
+  __G_TX F __G_TY F __G_R F A __G_AT C __G_P2 T
+  __G_R F __G_GL F A FETCH8 __G_BITS T
+  K 0 __G_K T
+:__GGF_COL
+  __G_K F K 8 L N __GGF_NR *
+  __G_BITS F K 7 __G_K F S > K 1 P __GGF_FG *
+  __G_BG F K 0 L __GGF_NX *
+  __G_BG F __GGF_PUT B
+:__GGF_FG
+  __G_FG F
+:__GGF_PUT
+  __G_K F K 2 < __G_P2 F A STORE32
+:__GGF_NX
+  __G_K F K 1 A __G_K T __GGF_COL B
+:__GGF_NR
+  __G_R F K 1 A __G_R T __GGF_ROW B
+:__GGL_SLOW
   K 0 __G_R T
 :__GGL_ROW
   __G_R F K 16 L N __GGL_E *
@@ -176,7 +241,12 @@
 :__GGL_FG
   __G_FG F
 :__GGL_PUT                     # ( rgb )
-  __G_TX F __G_K F A  __G_TY F __G_R F A  @ __GFX_PSET C
+  __G_SC F K 1 E N __GGL_BIG *
+  __G_TX F __G_K F A  __G_TY F __G_R F A  @ __GFX_PSET C  __GGL_NEXT B
+:__GGL_BIG                     # ( rgb )  a scale x scale square
+  __G_TX F __G_K F __G_SC F M A  Z
+  __G_TY F __G_R F __G_SC F M A  Z
+  __G_SC F Z __G_SC F Z __GFX_RECT C
 :__GGL_NEXT
   __G_K F K 1 A __G_K T __GGL_COL B
 :__GGL_NR
@@ -185,6 +255,9 @@
   R
 
 :__GFX_ON   .quad 0
+:__GFX_USED .quad 0                            # set by GBEGIN, cleared by whoever wants to know
+:__GFX_DST  .quad 0
+:__G_SC     .quad 1
 :__G_X      .quad 0
 :__G_Y      .quad 0
 :__G_X1     .quad 0
@@ -211,3 +284,4 @@
 :__G_R      .quad 0
 :__G_K      .quad 0
 :__G_BITS   .quad 0
+:__G_P2     .quad 0

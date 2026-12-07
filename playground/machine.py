@@ -88,9 +88,9 @@ _RT = {}
 
 # where runtime.asm's 64-bit routines start, as offsets from RT_BASE
 # (tools/runtime_syms.py makes this from nasm's listing; tests/x86debugtest.py checks it)
-RUNTIME_SYMS = {"long_entry": 0x684, "halt_forever": 0x73A, "isr_stubs": 0x750, "isr_common": 0x1750,
-                "isr_return": 0x1787, "isr_default": 0x17A4, "exc_puts": 0x185D, "exc_hex": 0x186A,
-                "exc_putc": 0x188E, "exc_ser": 0x1897}
+RUNTIME_SYMS = {"long_entry": 0x6A4, "halt_forever": 0x75A, "isr_stubs": 0x770, "isr_common": 0x1770,
+                "isr_return": 0x17A7, "isr_default": 0x17C4, "exc_puts": 0x187D, "exc_hex": 0x188A,
+                "exc_putc": 0x18AE, "exc_ser": 0x18B7}
 
 
 def runtime_layout():

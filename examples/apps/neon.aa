@@ -1,0 +1,141 @@
+# neon.aa -- a synthwave sunset in pixels: the graphics calls (lib/gfx.aa)
+#   catg> neon          any key goes back to the shell
+#
+# The sky is one FILLRECT a row, its colour mixed channel by channel from
+# night violet down to hot pink.  The sun is a disc of rows too, each as
+# wide as the square root says, with the slats cut out of its lower half
+# that make it a synthwave sun.  The floor is a grid: lines from the
+# vanishing point fanning out, and cross lines that crowd together toward
+# the horizon (y grows with the square of the step).  Then a title with a
+# shadow, drawn with GTEXT, and a little BLIT sprite in each top corner.
+  GWIDTH SW T  GHEIGHT SH T
+  SW F NOFB J
+  SH F K 3 M K 5 V HZ T                      # the horizon, 3/5 of the way down
+  GBEGIN
+  SKY C STARS C SUN C FLOOR C TITLE C GEMS C
+  GETC !
+  GEND H
+:NOFB
+  "neon draws pixels, and this screen is text only (boot an image with .video)" H
+
+# ---------------------------------------------------------------------
+:SKY                               # violet at the top -> pink at the horizon
+  K 0
+:SKY_L
+  D HZ F L N SKY_E *
+  D K 0 Z SW F K 1                           # ( y  0 y w 1 )
+  K 0x0A0420 K 0xB8287A  K 4 ' HZ F MIX C    # 4 PICK = y
+  FILLRECT
+  K 1 A SKY_L B
+:SKY_E
+  ! R
+
+:STARS                             # 150 of them, in the upper half of the sky
+  K 150
+:ST_L
+  D NOSTARS J
+  SW F RAND  HZ F K 1 > RAND  K 0xF0F6FF PSET
+  K 1 S ST_L B
+:NOSTARS
+  ! R
+
+:SUN
+  SH F K 5 V RAD T
+  HZ F RAD F K 2 M K 3 V S CY T              # mostly above the horizon
+  RAD F ~
+:SUN_L                             # ( dy )
+  D RAD F G SUN_E *
+  D CY F A HZ F L N SUN_E *                   # the horizon cuts it
+  D K 0 G N SUN_ROW *                         # upper half: solid
+  D K 14 % U K 6 M RAD F V L SUN_N *          # lower half: slats, wider further down
+:SUN_ROW
+  RAD F RAD F M U D M S ISQRT C HW T          # half width = sqrt(r^2 - dy^2)
+  SW F K 1 > HW F S  U CY F A  HW F K 2 M  K 1
+  K 0xFFE45E K 0xFF2B8A  K 6 ' RAD F A  RAD F K 2 M  MIX C
+  FILLRECT
+:SUN_N
+  K 1 A SUN_L B
+:SUN_E
+  ! R
+
+:FLOOR
+  K 0 HZ F SW F SH F HZ F S K 0x0A0414 FILLRECT
+  K -16                            # lines from the vanishing point
+:FL_V
+  D K 16 G FL_H *
+  SW F K 1 > HZ F                             # ( i  x0 y0 )
+  SW F K 1 > K 3 ' K 140 M A  SH F            # x1 = middle + i*140, y1 = bottom
+  K 0xC724B1 DRAWLINE
+  K 1 A FL_V B
+:FL_H
+  ! K 1
+:FL_HL                             # ( k )  y = horizon + k*k*3
+  D D M K 3 M HZ F A D SH F L N FL_E *
+  K 0 U SW F U DRAWLINE_H C
+  ! K 1 A FL_HL B
+:FL_E
+  ! !
+  K 0 HZ F SW F HZ F K 0xFF2BD6 DRAWLINE      # the horizon itself, brightest
+  R
+:DRAWLINE_H                        # ( x0 y x1 y -- )
+  K 0x00B8D4 DRAWLINE R
+
+:TITLE
+  &"C A T G 6 4   //   N E O N" SW F K 1 > K 108 S
+  D TX T  HZ F K 3 > D TY T
+  K 2 A Z K 2 A Z K 0x5A1060 K -1 GTEXT       # shadow
+  &"C A T G 6 4   //   N E O N" TX F TY F K 0x00F0FF K -1 GTEXT
+  &"pixels from 64 opcodes - any key returns to the shell" SW F K 1 > K 208 S SH F K 24 S
+  K 0xF0F6FF K 0x0A0414 GTEXT R
+
+:GEMS                              # a 16x16 sprite, BLIT into both top corners
+  K 0
+:GM_L                              # ( i )  pixel i of the sprite: a diamond
+  D K 256 L N GM_DRAW *
+  D K 15 P K 2 M K 15 S ABS  U K 4 > K 2 M K 15 S ABS A   # |2x-15| + |2y-15|
+  D K 16 G GM_OFF *
+  K 0xFF2BD6 Z K 0x00F0FF Z K 16 MIX C GM_PUT B
+:GM_OFF
+  ! K 0x0A0420
+:GM_PUT
+  U K 2 < SPRITE A STORE32
+  K 1 A GM_L B
+:GM_DRAW
+  ! SPRITE K 16 K 16 K 16 K 16 BLIT
+  SPRITE SW F K 32 S K 16 K 16 K 16 BLIT R
+
+# ---------------------------------------------------------------------
+:MIX                               # ( c1 c2 t n -- c )  c1 at t=0, c2 at t=n
+  MXN T MXT T MXB T MXA T
+  K 16 CHAN C K 16 <  K 8 CHAN C K 8 < O  K 0 CHAN C O R
+:CHAN                              # ( shift -- one channel, mixed )
+  D MXA F Z > K 255 P  Z MXB F Z > K 255 P
+  U S MXT F M MXN F V A R
+
+:ISQRT                             # ( n -- floor(sqrt n) )  Newton
+  D K 2 L ISQ_E *
+  D IQN T IQX T
+:ISQ_L
+  IQX F IQN F IQX F V A K 1 >                # y = (x + n/x) / 2
+  D IQX F L N ISQ_D *                         # it stopped going down: x it is
+  IQX T ISQ_L B
+:ISQ_D
+  ! IQX F
+:ISQ_E
+  R
+
+:SW     .quad 0
+:SH     .quad 0
+:HZ     .quad 0
+:RAD    .quad 0
+:CY     .quad 0
+:HW     .quad 0
+:TX     .quad 0
+:TY     .quad 0
+:MXA    .quad 0
+:MXB    .quad 0
+:MXT    .quad 0
+:MXN    .quad 0
+:IQN    .quad 0
+:IQX    .quad 0
+:SPRITE .zero 1024

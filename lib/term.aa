@@ -296,6 +296,7 @@
 
 :__TERM_SYNC                   # put the cursor and pointer where they belong
   __T_ON F N __TSY_E *
+  __GFX_ON F __TSY_E *                         # a program is drawing (lib/gfx.aa): leave its pixels
   __T_FB F N __TSY_TEXT *
   __T_CURON F N __TSY_NOCUR *
   __T_DX F __T_CX F E  __T_DY F __T_CY F E  P __TSY_M *

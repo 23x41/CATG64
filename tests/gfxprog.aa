@@ -1,0 +1,34 @@
+# gfxprog.aa -- draws known shapes with the graphics calls for tests/gfxtest.py,
+# which reads the emulator's framebuffer and checks every pixel of them.
+  "size " GWIDTH PUTN " " GHEIGHT PUTN CR
+  GWIDTH NOFB J
+  GBEGIN
+  K -10 K -10 K 30 K 20 K 0xFF0000 FILLRECT        # clipped at the top left: 20 x 10
+  K 1020 K 760 K 10 K 10 K 0x00FF00 FILLRECT       # clipped at the bottom right: 4 x 8
+  K 50 K 50 K 0 K 9 K 0xFFFFFF FILLRECT            # no width: nothing
+  K 5 K 600 K 0x123456 PSET                       # (below where the text goes: printing would cover it)
+  K -1 K 5 K 0xFFFFFF PSET  K 5 K 768 K 0xFFFFFF PSET    # off the screen: nothing
+  "pget " K 5 K 600 PGET PUTN " " K -1 K 5 PGET PUTN " " K 2000 K 5 PGET PUTN CR
+  K 100 K 200 K 117 K 207 K 0xFFFF00 DRAWLINE      # shallow
+  K 300 K 230 K 290 K 200 K 0x00FFFF DRAWLINE      # steep, backwards
+  K 400 K 200 K 400 K 200 K 0xFF00FF DRAWLINE      # one point
+  K -5 K 250 K 5 K 260 K 0xABCDEF DRAWLINE         # starts off the screen
+  K 0                                              # a 4x3 sprite: pixel i = i*0x111111
+:SP
+  D K 12 L N SPD *
+  D K 0x111111 M U K 2 < SPRITE A STORE32
+  K 1 A SP B
+:SPD
+  ! SPRITE K 600 K 300 K 4 K 3 BLIT
+  SPRITE K 1022 K 300 K 4 K 3 BLIT                 # two columns cut off
+  SPRITE K -1 K 400 K 4 K 3 BLIT                   # one column cut off, on the left
+  K 700 K 500 K 16 K 16 K 0x0000FF FILLRECT
+  &"Ag" K 700 K 500 K 0xFFFFFF K -1 GTEXT          # see-through, over blue
+  &"\xE2\x96\x88x" K 800 K 500 K 0xFF00FF K 0x101010 GTEXT   # a block (UTF-8), then x
+  "mouse " GMOUSE PUTN " " Z PUTN " " PUTN CR
+  "drawn" CR
+  GETC !
+  H
+:NOFB
+  "no framebuffer" H
+:SPRITE .zero 48

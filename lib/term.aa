@@ -24,6 +24,16 @@
 #   __TERM_PUTC (byte --)          __OUTHOOK
 #   __TERM_SYNC (--)               draw the cursor and mouse pointer
 #   __TERM_COLS __TERM_ROWS        size in characters
+#   __TERM_WINDOW (x y cols rows --) the console in a rectangle of the
+#                                  screen (pixels x y): the text is kept,
+#                                  bottom lines first, nothing is drawn
+#   __TERM_FULL (--)               the whole screen again
+#
+# Hooks for a window manager (lib/gui.aa): __T_WMHOOK (--) runs whenever
+# a program asks for input (__TERM_EVENT); while __T_PUP is set,
+# __T_PHOOK (--) runs before the console touches the screen (to take a
+# mouse pointer off it); __T_NOMP 1 = don't draw the console's own
+# pointer.
 # =====================================================================
 
 # ---------------------------------------------------------------------
@@ -35,6 +45,7 @@
   VIDEO_INFO FETCH32 __T_W T
   VIDEO_INFO K 4 A FETCH32 __T_H T
   VIDEO_INFO K 8 A FETCH32 __T_PITCH T
+  __T_FB F __T_ORG T
   __T_W F K 3 > K 240 __MIN C __T_COLS T
   __T_H F K 4 > K 67 __MIN C __T_ROWS T
   __TI_COMMON B
@@ -181,6 +192,9 @@
   __TDR_FG F __TDR_BG F __TDR_FG T __TDR_BG T R
 
 :__T_DRAWFB                    # framebuffer: 8x16 glyph
+  __T_PUP F N __TDF_GO *
+  __T_PHOOK F C
+:__TDF_GO
   __TDR_CP F D K 0x2600 ULT N __TDF_Q *
   K 1 < __T_FONT K 12 A A FETCH16
   D K 0xFFFF E N __TDF_G *
@@ -195,7 +209,7 @@
   __TDR_FGC F K 0xFFFFFF X __TDR_FGC T  __TDR_BGC F K 0xFFFFFF X __TDR_BGC T
 :__TDF_NOMINV
   __TDR_BGC F __TDR_FGC F X __TDR_XC T
-  __TDR_Y F K 4 < __T_PITCH F M __TDR_X F K 5 < A __T_FB F A __TDR_P T
+  __TDR_Y F K 4 < __T_PITCH F M __TDR_X F K 5 < A __T_ORG F A __TDR_P T
   K 0
 :__TDF_ROW                     # ( row )
   D K 16 L __TDF_END J
@@ -240,9 +254,10 @@
 :__TFR_TE
   ! R
 :__TFR_FB                      # framebuffer: one pixel line, then copies of it
+  __T_PCHK C
   __TFR_Y1 F __TFR_Y0 F S N __TFR_DONE *
   __T_BG F K 2 < __T_PAL A FETCH32 __TFR_C T
-  __TFR_Y0 F K 4 < __T_PITCH F M __T_FB F A __TFR_P T
+  __TFR_Y0 F K 4 < __T_PITCH F M __T_ORG F A __TFR_P T
   K 0
 :__TFR_PL
   D __T_COLS F K 3 < L __TFR_PLE J
@@ -277,8 +292,67 @@
   __T_HIDE C
   K 0 K 1 __T_CELL C  K 0 K 0 __T_CELL C  __T_ROWS F K 1 S __T_COLS F M K 3 < MOVE
   __T_FB F N __TSC_TXT *
-  __T_FB F __T_PITCH F K 4 < A  __T_FB F  __T_ROWS F K 1 S K 4 < __T_PITCH F M MOVE
+  __T_PCHK C
+  __T_WIN F __TSC_WIN *
+  __T_ORG F __T_PITCH F K 4 < A  __T_ORG F  __T_ROWS F K 1 S K 4 < __T_PITCH F M MOVE
   __T_ROWS F K 1 S __T_ROWS F __T_FILLROWS C R
+:__TSC_WIN                     # in a window: line by line, the rest of the screen stays
+  K 0
+:__TSC_WL
+  D __T_ROWS F K 1 S K 4 < L N __TSC_WE *
+  D K 16 A __T_PITCH F M __T_ORG F A  U __T_PITCH F M __T_ORG F A  __T_COLS F K 5 < MOVE
+  K 1 A __TSC_WL B
+:__TSC_WE
+  ! __T_ROWS F K 1 S __T_ROWS F __T_FILLROWS C R
+
+:__T_PCHK                      # a window manager's pointer comes off the screen first
+  __T_PUP F N __TPK_E *
+  __T_PHOOK F C
+:__TPK_E
+  R
+
+# ---------------------------------------------------------------------
+# the console in a rectangle (a window), or the whole screen
+# ---------------------------------------------------------------------
+:__TERM_WINDOW                 # (x y cols rows --)
+  K 1 __TW_WIN T __TW_GO B
+:__TERM_FULL
+  K 0 K 0  __T_W F K 3 > K 240 __MIN C  __T_H F K 4 > K 67 __MIN C
+  K 0 __TW_WIN T
+:__TW_GO
+  __TW_R T __TW_C T __TW_Y T __TW_X T
+  __T_FB F N __TW_E *
+  __TW_C F K 1 __MAX C __TW_C T  __TW_R F K 1 __MAX C __TW_R T
+  __T_HIDE C
+  __T_CY F __TW_R F K 1 S S K 0 __MAX C __TW_SH T     # keep the cursor's line on the screen
+  TERM_MAIN __T_REFLOW C  TERM_ALT __T_REFLOW C
+  __T_CY F __TW_SH F S K 0 __MAX C __T_CY T
+  __T_SY F __TW_SH F S K 0 __MAX C __TW_R F K 1 S __MIN C __T_SY T
+  __T_CX F __TW_C F K 1 S __MIN C __T_CX T
+  __T_SX F __TW_C F K 1 S __MIN C __T_SX T
+  __TW_C F __T_COLS T  __TW_R F __T_ROWS T
+  __TW_X F __T_OX T  __TW_Y F __T_OY T  __TW_WIN F __T_WIN T
+  __T_OY F __T_PITCH F M __T_OX F K 2 < A __T_FB F A __T_ORG T
+  K -1 __T_DX T  K -1 __T_MDX T  K 0 __T_MSHOWN T  K 0 __T_PEND T
+:__TW_E
+  R
+
+:__T_REFLOW                    # (buf --)  cells from __T_COLS x __T_ROWS to __TW_C x __TW_R
+  __TW_B T
+  __TW_B F TERM_TMP __T_COLS F __T_ROWS F M K 3 < MOVE
+  K 0
+:__TRF_L                       # ( r )
+  D __TW_R F L N __TRF_E *
+  D __TW_C F M K 3 < __TW_B F A __TW_D T
+  D __TW_SH F A D __T_ROWS F L N __TRF_BLANK *
+  __T_COLS F M K 3 < TERM_TMP A  __TW_D F  __TW_C F __T_COLS F __MIN C D __TW_N T K 3 < MOVE
+  __TW_D F __TW_N F K 3 < A  __TW_C F __TW_N F S  __T_BLANK C __T_FILLCELLS C
+  K 1 A __TRF_L B
+:__TRF_BLANK
+  ! __TW_D F __TW_C F __T_BLANK C __T_FILLCELLS C
+  K 1 A __TRF_L B
+:__TRF_E
+  ! R
 :__TSC_TXT
   K 0xB80A0 K 0xB8000 __T_ROWS F K 1 S K 160 M MOVE
   __T_ROWS F K 1 S __T_ROWS F __T_FILLROWS C R
@@ -311,6 +385,7 @@
   __T_DX F K 0 L __TSY_M *
   __T_DX F __T_DY F K -1 __T_DX T __T_DRAW C
 :__TSY_M                       # mouse pointer (framebuffer only)
+  __T_NOMP F __TSY_E *
   __T_MSEEN F N __TSY_E *
   __T_MX F K 3 > __T_MY F K 4 >                 # ( col row )
   __T_MSHOWN F N __TSY_MNEW *
@@ -639,11 +714,16 @@
   K 18 GETREG Z CLI __T_PUSH C K 18 SETREG R
 
 :__TERM_EVENT                  # (-- event | -1)
+  __T_WMHOOK F D __TE_WM *
+  !
+:__TE_GO
   __T_EVH F __T_EVT F E N __TE_HAVE *
   __T_SERIAL C D K -1 E __TE_NONE *
   R
 :__TE_NONE
   R
+:__TE_WM
+  C __TE_GO B
 :__TE_HAVE
   __T_EVT F K 3 < TERM_EVQ A F
   __T_EVT F K 1 A K 255 P __T_EVT T R
@@ -801,8 +881,8 @@
   __T_MY F Z S K 0 __MAX C __T_H F K 1 S __MIN C __T_MY T
   K 1 __T_MSEEN T
 :__TMP_BTN
-  __T_MX F K 3 > K 1 A __TMP_COL T
-  __T_MY F K 4 > K 1 A __TMP_ROW T
+  __T_MX F __T_OX F S K 3 SAR K 1 A __TMP_COL T     # cells of the console, wherever it is
+  __T_MY F __T_OY F S K 4 SAR K 1 A __TMP_ROW T
   __TMP_B0 F K 7 P __TMP_NOW T
   __T_MTRACK F N __TMP_END *
   K 0 __T_MBTN C  K 1 __T_MBTN C  K 2 __T_MBTN C
@@ -968,9 +1048,27 @@
 .const TERM_MAIN 0xE20000      # cells of the main screen (240 x 67 x 8 = 128640 bytes at most: 1920 x 1080)
 .const TERM_ALT  0xE40000      # ... and of the alternate screen
 .const TERM_EVQ  0xE60000      # 256 input events
+.const TERM_TMP  0xE80000      # cells while the console changes size
 .align 8
 :__T_ON      .quad 0
 :__T_FB      .quad 0
+:__T_ORG     .quad 0           # the console's top left pixel (the screen's, or a window's)
+:__T_OX      .quad 0
+:__T_OY      .quad 0
+:__T_WIN     .quad 0           # 1 = in a window (__TERM_WINDOW)
+:__T_WMHOOK  .quad 0
+:__T_PHOOK   .quad 0
+:__T_PUP     .quad 0
+:__T_NOMP    .quad 0
+:__TW_X      .quad 0
+:__TW_Y      .quad 0
+:__TW_C      .quad 0
+:__TW_R      .quad 0
+:__TW_WIN    .quad 0
+:__TW_SH     .quad 0
+:__TW_B      .quad 0
+:__TW_D      .quad 0
+:__TW_N      .quad 0
 :__T_W       .quad 0
 :__T_H       .quad 0
 :__T_PITCH   .quad 0

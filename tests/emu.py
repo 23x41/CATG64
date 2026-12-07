@@ -49,6 +49,11 @@ def disk_of(*paths):
     return img
 
 
+# the shell prompt is "◈ /folder catg> ": only "catg> " is kept, so the text
+# before the next prompt is what a command printed
+PROMPT = re.compile(r"(?m)^[^\n]*catg> ")
+
+
 def boot(disk, script, max_steps=2_000_000_000, kernel=KERNEL):
     """run the kernel with that disk and that input.  Gives back what it
     printed, raw and with the escape sequences taken out."""
@@ -61,7 +66,7 @@ def boot(disk, script, max_steps=2_000_000_000, kernel=KERNEL):
     if why not in ("halted", "input exhausted"):
         print(raw[-3000:])
         raise SystemExit(f"the kernel stopped: {why}")
-    return raw, ANSI.sub("", raw)
+    return raw, PROMPT.sub("catg> ", ANSI.sub("", raw))
 
 
 def typed(text, cmd):

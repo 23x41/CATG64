@@ -84,7 +84,7 @@ keys = "edit notes.txt\nXYZ" + ctrl("q") + ctrl("q") + "echo back\n"
 text, fs = boot(keys, [("notes.txt", b"keep me\n")])
 check("unsaved changes" in text, "^Q with changes warns")
 check(fs.read("/notes.txt") == b"keep me\n", "^Q ^Q quits without saving")
-check("echo back\nback" in text, "back at the shell")
+check("echo back\nback" in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text), "back at the shell")
 
 # 3. a 3000-line file: go to line 2500, page down and up, edit there
 big = b"".join(b"line %d\n" % n for n in range(1, 3001))

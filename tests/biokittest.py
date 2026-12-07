@@ -40,6 +40,7 @@ emu = C.Emulator(items, out=out, inp=io.BytesIO("".join(c + "\n" for c in cmds).
                  disk=img, bundle=bundle)
 why = emu.run(20_000_000_000)
 text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.getvalue().decode("latin-1")).replace("\r", "")
+text = re.sub(r"(?m)^[^\n]*catg> ", "catg> ", text)          # the prompt: "◈ /folder catg> "
 if why != "input exhausted": print(text[-3000:]); raise SystemExit(f"the kernel stopped: {why}")
 said = {}                                          # command -> what it printed
 for part in text.split("catg> ")[1:]:

@@ -1,0 +1,213 @@
+# =====================================================================
+# gfx.aa  --  CATG64 graphics: pixels on the VBE framebuffer
+#
+# Colours are 0x00RRGGBB.  Everything is clipped to the screen.  With no
+# framebuffer (VGA text mode) the screen is 0 x 0 and drawing does nothing.
+#
+#   __GFX_W (-- w)   __GFX_H (-- h)      the screen in pixels (0 in text mode)
+#   __GFX_BEGIN (--)                     the program owns the pixels: the text
+#                                        cursor and the mouse pointer stay off
+#   __GFX_END (--)                       back to the console, its text drawn
+#                                        again (the shell does this after
+#                                        every program, so a crash is fine)
+#   __GFX_PSET (x y rgb --)              one pixel
+#   __GFX_PGET (x y -- rgb)              read one (0 off the screen)
+#   __GFX_RECT (x y w h rgb --)          a filled rectangle
+#   __GFX_LINE (x0 y0 x1 y1 rgb --)      a line, both ends included
+#   __GFX_BLIT (src x y w h --)          copy w*h pixels from memory, 4 bytes
+#                                        each (0x00RRGGBB), row after row
+#   __GFX_TEXT (addr x y fg bg --)       zero-terminated UTF-8 text in the
+#                                        8x16 font; bg -1 = see-through
+#   __GFX_MOUSE (-- x y buttons)         the pointer in pixels; buttons
+#                                        1 left, 2 right, 4 middle
+#
+# Text printed while the program draws (PUTS ...) still goes onto the
+# screen, over the pixels, at the console's cursor.
+# =====================================================================
+
+:__GFX_W  __T_FB F N __GW_0 * __T_W F R
+:__GW_0   K 0 R
+:__GFX_H  __T_FB F N __GW_0 * __T_H F R
+
+:__GFX_BEGIN
+  __T_FB F N __GBG_E *
+  __T_HIDE C                                   # cursor and pointer off the screen,
+  K 1 __GFX_ON T                               # and __TERM_SYNC leaves them off
+:__GBG_E
+  R
+
+:__GFX_END
+  __GFX_ON F N __GEN_E *
+  K 0 __GFX_ON T
+  __T_REDRAW C __TERM_SYNC C
+:__GEN_E
+  R
+
+:__GFX_MOUSE  __T_MX F __T_MY F __T_MOLD F R
+
+# ---------------------------------------------------------------------
+# pixels
+# ---------------------------------------------------------------------
+:__G_IN                        # (x y -- flag)  on the screen?
+  __T_H F ULT Z __T_W F ULT P __T_FB F N N P R
+
+:__G_AT                        # (x y -- addr)
+  __T_PITCH F M Z K 2 < A __T_FB F A R
+
+:__GFX_PSET                    # (x y rgb --)
+  { U U __G_IN C __GPS_GO *
+  } ! ! ! R
+:__GPS_GO
+  __G_AT C } Z STORE32 R
+
+:__GFX_PGET                    # (x y -- rgb)
+  U U __G_IN C __GPG_GO *
+  ! ! K 0 R
+:__GPG_GO
+  __G_AT C FETCH32 K 0xFFFFFF P R
+
+:__GFX_RECT                    # (x y w h rgb --)
+  __G_C T __G_H T __G_W T __G_Y T __G_X T
+  __T_FB F N __GR_E *
+  __G_X F __G_W F A __T_W F __MIN C __G_X1 T   # the edges, clipped
+  __G_Y F __G_H F A __T_H F __MIN C __G_Y1 T
+  __G_X F K 0 __MAX C __G_X T
+  __G_Y F K 0 __MAX C __G_Y T
+  __G_X1 F __G_X F S __G_W T
+  __G_W F K 1 L __GR_E *
+  __G_Y1 F __G_Y F S __G_H T
+  __G_H F K 1 L __GR_E *
+  __G_X F __G_Y F __G_AT C __G_P T             # the first row pixel by pixel,
+  K 0
+:__GR_PX                       # ( i )
+  D __G_W F L N __GR_ROWS *
+  __G_C F U K 2 < __G_P F A STORE32
+  K 1 A __GR_PX B
+:__GR_ROWS                     # the others copies of it
+  ! K 1
+:__GR_RL                       # ( j )
+  D __G_H F L N __GR_E0 *
+  __G_P F  U __T_PITCH F M __G_P F A  __G_W F K 2 <  MOVE
+  K 1 A __GR_RL B
+:__GR_E0
+  !
+:__GR_E
+  R
+
+:__GFX_LINE                    # (x0 y0 x1 y1 rgb --)  Bresenham, any direction
+  __G_C T __G_Y1 T __G_X1 T __G_Y T __G_X T
+  __G_X1 F __G_X F S __ABS C __G_DX T
+  __G_Y1 F __G_Y F S __ABS C ~ __G_DY T        # dy = -|y1-y0|
+  __G_X F __G_X1 F L K 2 M K 1 S __G_SX T      # +1 or -1
+  __G_Y F __G_Y1 F L K 2 M K 1 S __G_SY T
+  __G_DX F __G_DY F A __G_ERR T
+:__GL_L
+  __G_X F __G_Y F __G_C F __GFX_PSET C
+  __G_X F __G_X1 F E  __G_Y F __G_Y1 F E  P __GL_E *
+  __G_ERR F K 1 < __G_E2 T
+  __G_E2 F __G_DY F L __GL_NOX *               # e2 >= dy: a step in x
+  __G_ERR F __G_DY F A __G_ERR T  __G_X F __G_SX F A __G_X T
+:__GL_NOX
+  __G_E2 F __G_DX F G __GL_L *                 # e2 <= dx: a step in y
+  __G_ERR F __G_DX F A __G_ERR T  __G_Y F __G_SY F A __G_Y T
+  __GL_L B
+:__GL_E
+  R
+
+:__GFX_BLIT                    # (src x y w h --)
+  __G_H T __G_W T __G_Y T __G_X T __G_SRC T
+  __T_FB F N __GB_X *
+  __G_X F K 0 __MAX C __G_CX T                 # first column on the screen
+  __G_X F __G_W F A __T_W F __MIN C __G_CX F S K 2 < __G_N T    # bytes a row
+  __G_N F K 1 L __GB_X *
+  __G_Y F K 0 __MAX C
+:__GB_L                        # ( row )
+  D __G_Y F __G_H F A __T_H F __MIN C L N __GB_E *
+  D __G_Y F S __G_W F M  __G_CX F __G_X F S A  K 2 < __G_SRC F A   # ( row src )
+  U __G_CX F Z __G_AT C  __G_N F MOVE
+  K 1 A __GB_L B
+:__GB_E
+  !
+:__GB_X
+  R
+
+# ---------------------------------------------------------------------
+# text at any pixel
+# ---------------------------------------------------------------------
+:__GFX_TEXT                    # (addr x y fg bg --)
+  __G_BG T __G_FG T __G_TY T __G_TX T __G_S T
+:__GT_L
+  __G_S F FETCH8 D N __GT_E *
+  __G_S F K 1 A __G_S T
+  D K 0x80 L __GT_CH *                         # ASCII
+  D K 0xE0 L __GT_2 *
+  K 15 P K 12 <                                # three bytes (box drawing, blocks)
+  __G_S F FETCH8 K 63 P K 6 < O
+  __G_S F K 1 A FETCH8 K 63 P O
+  __G_S F K 2 A __G_S T  __GT_CH B
+:__GT_2                                        # two bytes
+  K 31 P K 6 <  __G_S F FETCH8 K 63 P O
+  __G_S F K 1 A __G_S T
+:__GT_CH                       # ( code point )
+  __G_GLYPH C
+  __G_TX F K 8 A __G_TX T  __GT_L B
+:__GT_E
+  ! R
+
+:__G_GLYPH                     # ( cp -- )  one character at __G_TX __G_TY
+  D K 0x2600 ULT __GGL_OK *
+  ! K 63
+:__GGL_OK
+  K 1 < __T_FONT K 12 A A FETCH16
+  D K 0xFFFF E N __GGL_HAVE *
+  ! K 63 K 1 < __T_FONT K 12 A A FETCH16       # not in the font: ?
+:__GGL_HAVE
+  K 4 < __T_FONT K 29196 A A __G_GL T
+  K 0 __G_R T
+:__GGL_ROW
+  __G_R F K 16 L N __GGL_E *
+  __G_R F __G_GL F A FETCH8 __G_BITS T
+  K 0 __G_K T
+:__GGL_COL
+  __G_K F K 8 L N __GGL_NR *
+  __G_BITS F K 7 __G_K F S > K 1 P __GGL_FG *
+  __G_BG F K 0 L __GGL_NEXT *                  # see-through background
+  __G_BG F __GGL_PUT B
+:__GGL_FG
+  __G_FG F
+:__GGL_PUT                     # ( rgb )
+  __G_TX F __G_K F A  __G_TY F __G_R F A  @ __GFX_PSET C
+:__GGL_NEXT
+  __G_K F K 1 A __G_K T __GGL_COL B
+:__GGL_NR
+  __G_R F K 1 A __G_R T __GGL_ROW B
+:__GGL_E
+  R
+
+:__GFX_ON   .quad 0
+:__G_X      .quad 0
+:__G_Y      .quad 0
+:__G_X1     .quad 0
+:__G_Y1     .quad 0
+:__G_W      .quad 0
+:__G_H      .quad 0
+:__G_C      .quad 0
+:__G_P      .quad 0
+:__G_DX     .quad 0
+:__G_DY     .quad 0
+:__G_SX     .quad 0
+:__G_SY     .quad 0
+:__G_ERR    .quad 0
+:__G_E2     .quad 0
+:__G_SRC    .quad 0
+:__G_CX     .quad 0
+:__G_N      .quad 0
+:__G_S      .quad 0
+:__G_TX     .quad 0
+:__G_TY     .quad 0
+:__G_FG     .quad 0
+:__G_BG     .quad 0
+:__G_GL     .quad 0
+:__G_R      .quad 0
+:__G_K      .quad 0
+:__G_BITS   .quad 0

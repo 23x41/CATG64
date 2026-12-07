@@ -55,6 +55,7 @@
 # shell
 # ---------------------------------------------------------------------
 :SHELL
+  __GFX_END C                     # a program that drew pixels gives the screen back (lib/gfx.aa)
   K 0x0A SETCOLOR "\ncatg> " K 0x07 SETCOLOR
   LINE K 78 READLINE !
   LINE SPLIT C

@@ -208,6 +208,10 @@ MACROS = {
     # the clock and the terminal (lib/std.aa, lib/term.aa).  __TICKS and __HZ
     # are variables, so they are read the usual way: __TICKS F
     "EPOCH": "__EPOCH C", "EVENT": "__TERM_EVENT C", "COLS": "__TERM_COLS C", "ROWS": "__TERM_ROWS C",
+    # pixels on the framebuffer (lib/gfx.aa)
+    "GWIDTH": "__GFX_W C", "GHEIGHT": "__GFX_H C", "GBEGIN": "__GFX_BEGIN C", "GEND": "__GFX_END C",
+    "PSET": "__GFX_PSET C", "PGET": "__GFX_PGET C", "FILLRECT": "__GFX_RECT C", "DRAWLINE": "__GFX_LINE C",
+    "BLIT": "__GFX_BLIT C", "GTEXT": "__GFX_TEXT C", "GMOUSE": "__GFX_MOUSE C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -228,6 +232,9 @@ API_NAMES = [
     "__FS_SIZE",
     # the clock, the timer counter and the terminal (lib/std.aa, lib/term.aa)
     "__EPOCH", "__TICKS", "__HZ", "__TERM_EVENT", "__TERM_COLS", "__TERM_ROWS",
+    # pixels on the framebuffer (lib/gfx.aa)
+    "__GFX_W", "__GFX_H", "__GFX_BEGIN", "__GFX_END", "__GFX_PSET", "__GFX_PGET",
+    "__GFX_RECT", "__GFX_LINE", "__GFX_BLIT", "__GFX_TEXT", "__GFX_MOUSE",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -822,7 +829,7 @@ def resolve(prog: Program):
         else: missing.setdefault(it.ref, it.where)
     return missing
 
-LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "edit.aa",
+LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "edit.aa",
              "asm.aa", "asmtab.aa", "mon.aa", "net.aa", "gatcnet.aa", "http.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
@@ -1540,6 +1547,7 @@ def make_disk(paths, size_mb=0, keep_src=False, dna=False, default_mb=8):
 EXIT_SENTINEL = 0xFFFFFFFFFFFF0000
 ISR_SENTINEL  = 0xFFFFFFFFFFFF1000
 EMU_MEM = 128 * 1024 * 1024
+EMU_FB = 0x6000000                            # the emulator's framebuffer (run --png, tests)
 ERRCODE_VECTORS = {8, 10, 11, 12, 13, 14, 17, 21, 29, 30}
 
 class Stop(Exception): pass
@@ -1639,7 +1647,7 @@ def _decode_table():
 
 class Emulator:
     def __init__(self, items, out=None, inp=None, timer=0, raw_cr=False, trace=False, base=PROGRAM_BASE, disk=None,
-                 bundle=b""):
+                 bundle=b"", video=None):
         self.out = out or sys.stdout.buffer
         self.inp = inp or sys.stdin.buffer
         self.mem = bytearray(EMU_MEM)
@@ -1682,6 +1690,28 @@ class Emulator:
         e820 = [(0, 0x9FC00, 1), (0x9FC00, 0x400, 2), (0xF0000, 0x10000, 2), (0x100000, EMU_MEM - 0x100000, 1)]
         struct.pack_into("<I", self.mem, 0x504, len(e820))
         for k, (b, l, ty) in enumerate(e820): struct.pack_into("<QQII", self.mem, 0x600 + 24 * k, b, l, ty, 1)
+        # video=(w, h): a 32-bit framebuffer, as the boot loader leaves one after
+        # `.video W H` (lib/term.aa then draws text in pixels, lib/gfx.aa draws)
+        self.video = video
+        if video:
+            w, h = video
+            struct.pack_into("<IIIIQ", self.mem, VIDEO_INFO, w, h, w * 4, 32, EMU_FB)
+
+    def framebuffer(self):
+        """(w, h, the pixels as 0x00RRGGBB dwords, row after row) or None"""
+        if not self.video: return None
+        w, h = self.video
+        return w, h, self.mem[EMU_FB:EMU_FB + w * h * 4]
+
+    def png(self, path):
+        """write the framebuffer to a PNG file"""
+        w, h, px = self.framebuffer()
+        rows = b"".join(b"\0" + bytes(px[i + k] for i in range(y * w * 4, (y + 1) * w * 4, 4) for k in (2, 1, 0))
+                        for y in range(h))
+        def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
 
     # memory
     def chk(self, a, n):
@@ -2346,6 +2376,8 @@ def main(argv=None):
                    help="compile: spell runs of zero bytes out in full, instead of as `zero` items "
                         "(bigger, and with the long poly-A runs a DNA synthesizer refuses)")
     p.add_argument("--app", action="store_true", help="compile/disasm: as a disk program (linked at APP_BASE)")
+    p.add_argument("--png", help="run: give the machine a framebuffer (its .video size, else 1024x768) "
+                                 "and write the screen to this PNG file at the end")
     p.add_argument("--disk", help="run/vbox: attach this disk image (from `disk`) as an ATA hard disk")
     p.add_argument("--src", action="store_true", help="disk: put each .aa source on the disk too, next to its program")
     p.add_argument("--no-dna", action="store_true", help="disk: no /dna folder of real genes")
@@ -2442,8 +2474,11 @@ def main(argv=None):
         if args.command == "run":
             if not args.no_banner: print(BANNER, file=sys.stderr)
             disk = read_disk_image(args.disk) if args.disk else None
-            emu = Emulator(items, timer=args.timer, raw_cr=args.raw_cr, trace=args.trace, disk=disk, bundle=bundle)
+            video = ((meta.video if meta and meta.video[0] else (1024, 768)) if args.png else None)
+            emu = Emulator(items, timer=args.timer, raw_cr=args.raw_cr, trace=args.trace, disk=disk, bundle=bundle,
+                           video=video)
             why = emu.run(args.max_steps)
+            if args.png: emu.png(args.png); print(f"\n[screen written to {args.png}]", file=sys.stderr)
             sys.stdout.flush()
             if args.screen: print("\n----- VGA screen -----\n" + emu.screen() + "\n----------------------")
             if why not in ("halted", "program returned"): print(f"\n[{why}]", file=sys.stderr)

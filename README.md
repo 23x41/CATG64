@@ -305,6 +305,7 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD FSSIZE EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
 | EPOCH | seconds since 1970, from the CMOS clock plus the ticks since (`examples/apps/date.aa`) |
 | EVENT COLS ROWS | one terminal event (keys the arrows included, and the mouse), and the size of the screen (`lib/term.aa`) |
+| GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
 `__NAMES`, and only then.
@@ -490,7 +491,7 @@ not changed.
   driver with a ring buffer, `hlt` idle, shell (`help clear echo uptime mem cpu
   regs tasks codon codons color disk ls run cat edit wget sector reboot halt crash`)
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
-  `fault`, and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
+  `fault`, `neon` (a synthwave sunset in pixels), and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: twelve games sharing `games.inc` (screen, input), `bio.inc` (the

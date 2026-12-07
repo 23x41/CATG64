@@ -89,6 +89,7 @@ R
 <tr><td class="m">date [EPOCH]</td><td>the real-time clock as a date; given a number, that epoch second instead</td></tr>
 <tr><td class="m">guess</td><td>guess the number, with <code>RAND</code> and <code>READNUM</code></td></tr>
 <tr><td class="m">fault</td><td>writes to address 0: the program dies, the OS does not</td></tr>
+<tr><td class="m">neon</td><td>a synthwave sunset drawn in pixels: see <a href="#pixels">pixels</a> below</td></tr>
 <tr><td class="m">gc orf translate</td><td>the DNA three, which share <code>fasta.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
 <tr><td class="m">games/…</td><td>twelve games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -184,6 +185,23 @@ and the interrupt flag, and the shell reprograms the timer.</p>
 <tr><td class="n">-5</td><td>crashed (an exception)</td></tr>
 </tbody></table></div>
 <p>A program can't EXEC another one; there is one program at a time.</p>
+
+<h3 id="pixels">Pixels</h3>
+<p>An OS image built with <code>.video 1024 768</code> (the kernel is) runs on a 32-bit framebuffer, and the console draws its text there in an 8&times;16 font. A disk program can draw too, through <code>lib/gfx.aa</code>. Colours are <code>0x00RRGGBB</code>, everything is clipped to the screen, and on a text-only screen the size is 0&nbsp;&times;&nbsp;0 and drawing does nothing.</p>
+<div class="tbl"><table>
+<thead><tr><th>word</th><th>stack</th><th>what it does</th></tr></thead>
+<tbody>
+<tr><td class="m">GWIDTH GHEIGHT</td><td class="m">( -- n )</td><td>the screen in pixels, 0 in text mode</td></tr>
+<tr><td class="m">GBEGIN</td><td class="m">( -- )</td><td>the program owns the pixels: the text cursor and the mouse pointer stay off</td></tr>
+<tr><td class="m">GEND</td><td class="m">( -- )</td><td>back to the console, its text drawn again. The shell does this after every program, so a program that crashes still gives the screen back</td></tr>
+<tr><td class="m">PSET PGET</td><td class="m">( x y rgb -- ) ( x y -- rgb )</td><td>one pixel</td></tr>
+<tr><td class="m">FILLRECT</td><td class="m">( x y w h rgb -- )</td><td>a filled rectangle</td></tr>
+<tr><td class="m">DRAWLINE</td><td class="m">( x0 y0 x1 y1 rgb -- )</td><td>a line, both ends included (Bresenham)</td></tr>
+<tr><td class="m">BLIT</td><td class="m">( src x y w h -- )</td><td>copy w&times;h pixels from memory, 4 bytes each, row after row</td></tr>
+<tr><td class="m">GTEXT</td><td class="m">( addr x y fg bg -- )</td><td>zero-terminated UTF-8 text at any pixel; <code>bg</code> -1 is see-through</td></tr>
+<tr><td class="m">GMOUSE</td><td class="m">( -- x y buttons )</td><td>the pointer in pixels; buttons 1 left, 2 right, 4 middle</td></tr>
+</tbody></table></div>
+<p><code>neon</code> uses all of them: a sky of one-pixel <code>FILLRECT</code>s mixed channel by channel, a sun of rows as wide as an integer square root says, a floor of <code>DRAWLINE</code>s, a <code>GTEXT</code> title and a <code>BLIT</code> sprite. <code>python3 CATG64.py run examples/kernel.aa --disk apps.img --png screen.png</code> gives the emulator a framebuffer and writes it out at the end; <code>tests/gfxtest.py</code> checks the calls pixel by pixel that way.</p>
 
 <h2>The kernel API</h2>
 <p>The kernel writes the address of each routine a disk program may call into <code>API_TABLE</code> (<code>0xC00</code>), 8 bytes a slot. A disk program calls slot <i>i</i> with

@@ -46,14 +46,23 @@ At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 
 **`gui`** opens the desktop: a neon wallpaper, a tile for every program,
 folder, `.aa` source and DNA file in the current folder (and, at `/`, the six
-programs built into the kernel), and a taskbar with a start menu, the folder,
-the free disk space and a clock. One click opens a tile: a folder becomes the
-current folder, anything else runs full-screen as it would from the shell and
-the desktop comes back when it ends. The keyboard works too: arrows and Enter,
-PgUp/PgDn for more pages, Backspace to go up, Tab for the start menu (About,
-Shell, Reboot, Halt), Esc back to `catg>`. It is `lib/gui.aa`, drawn with the
-graphics calls of `lib/gfx.aa` into a buffer and copied to the screen in one
-go; `tests/guitest.py` drives it on the emulator with keys and the mouse.
+programs built into the kernel), and a taskbar with a start menu, the running
+program, the folder, the free disk space and a clock. One click opens a tile:
+a folder becomes the current folder, anything else runs in a **window** over
+the desktop. A right click (or Shift+Enter) asks for the program's arguments
+first, so `calc 2+3*4` or `primes 500` work from the desktop. The window's
+buttons maximize it or make it smaller again, and close it; closing a program
+that is still running stops it. When the program ends its window stays, with
+what it printed, until you close it (the × or Esc). Text programs print into
+the window and graphics programs draw into it: while the console is in a
+window, `GWIDTH`, `GHEIGHT`, the pixels and `GMOUSE` are the window's. The
+keyboard works too: arrows and Enter, PgUp/PgDn for more pages, Backspace to
+go up, Tab for the start menu (About, Shell, Reboot, Halt), Esc back to
+`catg>`. It is `lib/gui.aa`; `lib/term.aa` keeps the console in the window's
+rectangle (`__TERM_WINDOW`) and calls the desktop back whenever the program
+waits for input, which is when the pointer moves, the clock ticks and the
+buttons work (one program runs at a time). `tests/guitest.py` drives it on
+the emulator with keys and the mouse.
 
 The screen is 1920 x 1080 (a 240 x 67 character console). `vbox` registers
 that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.

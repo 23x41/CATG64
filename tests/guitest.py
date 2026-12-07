@@ -85,6 +85,33 @@ def px(x, y):
 PINK, CYAN, EDGE, NIGHT, WHITE = 0xFF2BD6, 0x00F0FF, 0x3A2A5A, 0x0A0814, 0xF0F6FF
 
 
+TILEH = 0x2A0F45
+
+
+def win(maxed=False):
+    """the window's frame and the console inside it, as lib/gui.aa lays them out"""
+    c1, r1 = (W - 16) // 8, (H - 40 - 30 - 2 - 12) // 16
+    cc, cr = (c1, r1) if maxed else (min(max(min(c1 - 8, 100), 20), c1), min(max(min(r1 - 6, 30), 6), r1))
+    ww, wh = cc * 8 + 16, cr * 16 + 30 + 2 + 12
+    wx, wy = (W - ww) // 2, 0 if maxed else (H - 40 - wh) // 2
+    return wx, wy, ww, wh, wx + 8, wy + 36
+
+
+def move(x, y):
+    poke("__T_MX", x); poke("__T_MY", y)
+
+
+def click(button=1):
+    """press and let go, the desktop (or the window's buttons) seeing both"""
+    global steps
+    poke("__T_MOLD", button)
+    steps += 60_000_000
+    em.run(steps)
+    poke("__T_MOLD", 0)
+    steps += 20_000_000
+    em.run(steps)
+
+
 def tile_xy(slot, cols=6):
     return 32 + (slot % cols) * 144, 96 + (slot // cols) * 128
 
@@ -108,16 +135,23 @@ check(press("\x1b[C", "gui: sel 1"), "Right selects the next tile")
 check("gui: sel 1 hello" in text(), "and it is hello")
 check(px(*tile_xy(1)) == PINK and px(*tile_xy(0)) == EDGE, "the pink border moved with it")
 mark = len(text())
-check(press("\n", "gui: wait"), "Enter runs it")
-check("gui: run hello" in text()[mark:] and "Hello from a program loaded off the disk" in E.ANSI.sub("", text()[mark:]),
-      "hello really ran, on the console")
-check(press("x", "gui: back"), "a key brings the desktop back")
-check(px(*tile_xy(1)) == PINK, "with the same tile selected")
+check(press("\n", "gui: done"), "Enter runs it, in a window")
+check("gui: run hello" in text()[mark:] and "Hello from a program loaded off the disk" in text()[mark:],
+      "hello really ran, on the window's console")
+wx, wy, ww, wh, cx, cy = win()
+check(px(wx + 20, wy + 10) == TILEH and px(wx + ww // 2, wy + wh - 1) == EDGE,
+      "the window: a title bar, a border (grey now that hello has finished)")
+check(px(10, H - 60) != px(wx + 40, wy + wh - 30), "the desktop still shows around it")
+check(any(px(cx + i, cy + j) != NIGHT for i in range(0, 64) for j in range(0, 16)), "hello's text is in the window")
+check(press("\x1b", "gui: shut"), "Esc closes the window")
+check(px(wx + 20, wy + 10) != TILEH, "and it is gone")
+check(px(*tile_xy(1)) == PINK, "hello's tile still selected")
 check(press("\x1b[D", "gui: sel 0") and press("\n", "items\n"), "Left, Enter: into the folder")
 check("gui: /games 13 items" in text(), "/games: the twelve games and a tile to go up")
 check(press("\b", "gui: / 9 items"), "Backspace goes up again")
 
 print("the mouse")
+desk_px = px(10, H - 100)
 nx, ny = tile_xy(2)
 mark = len(text())
 poke("__T_MX", nx + 60); poke("__T_MY", ny + 50)
@@ -125,14 +159,51 @@ check(until("gui: sel 2 neon", 400_000_000, mark), "moving the pointer onto neon
 check(px(nx + 60, ny + 50) == NIGHT and px(nx + 61, ny + 52) == WHITE,
       f"the arrow is drawn at the pointer ({px(nx + 60, ny + 50):06x} {px(nx + 61, ny + 52):06x})")
 mark = len(text())
-poke("__T_MOLD", 1)
+click()
 check(until("gui: run neon", 600_000_000, mark), "a click runs it")
-poke("__T_MOLD", 0)
 steps += 600_000_000                                     # neon draws, then waits for its own key
 em.run(steps)
-check(px(W // 2, 10) != px(W // 2, H - 60), "neon drew its picture")
-check(press("x", "gui: back", 2_000_000_000), "neon's key ends it and the desktop is back")
-check("gui: wait" not in text()[mark:], "a graphics program is not asked for a second key")
+wx, wy, ww, wh, cx, cy = win()
+check(px(cx + (ww - 16) // 2, cy + 300) != NIGHT, "neon drew its picture inside the window")
+check(px(10, H - 100) == desk_px, "and not on the desktop around it")
+
+print("the window's buttons")
+mark = len(text())
+bmx = wx + ww - 40 - 38
+move(bmx + 17, wy + 14); click()
+check(until("gui: max", 600_000_000, mark), "maximize, while neon runs")
+wx, wy, ww, wh, cx, cy = win(True)
+check(wx == 0 and px(20, 10) == TILEH and px(W // 2, wh - 1) == PINK, "the window fills the desktop")
+mark = len(text())
+move(ww - 40 - 38 + 17, 14); click()
+check(until("gui: small", 600_000_000, mark), "and smaller again")
+wx, wy, ww, wh, cx, cy = win()
+check(px(20, 10) != TILEH and px(wx + 20, wy + 10) == TILEH, "back in the middle")
+check(press("x", "gui: done", 2_000_000_000), "neon's key ends it; its window stays")
+check("gui: stop" not in text()[mark:], "(it ended by itself)")
+mark = len(text())
+move(wx + ww - 40 + 17, wy + 14); click()
+check(until("gui: shut", 600_000_000, mark), "the close button closes the finished window")
+
+print("arguments, and stopping a program")
+hx, hy = tile_xy(1)
+mark = len(text())
+move(hx + 60, hy + 50); click(2)
+check(until("gui: ask", 600_000_000, mark), "a right click on hello asks for its arguments")
+check(press("one two three\n", "gui: done"), "typed in the window")
+check("gui: run hello one two three" in text()[mark:] and "arguments: [one two three]" in text()[mark:],
+      "hello got them")
+wx, wy, ww, wh, cx, cy = win()
+mark = len(text())
+move(*tile_xy(2)); click()                                # neon again, from the desktop beside the window
+check(until("gui: run neon", 600_000_000, mark), "a click on another tile runs that one in the window")
+steps += 400_000_000
+em.run(steps)
+mark = len(text())
+move(wx + ww - 40 + 17, wy + 14); click()
+check(until("gui: shut", 600_000_000, mark), "the close button stops a running program")
+check("gui: stop" in text()[mark:] and "gui: done" not in text()[mark:], "(stopped, not ended)")
+check(px(wx + 20, wy + 10) != TILEH, "and its window is gone")
 
 print("the start menu")
 check(press("\t", "gui: menu"), "Tab opens the start menu")

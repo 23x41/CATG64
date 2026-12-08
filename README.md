@@ -703,13 +703,18 @@ rewrites it).
 
 **Two machines on one network.** `CATG64-OS` and its clone `CATG64-OS-2` share
 the VirtualBox NAT Network `catgnet` (10.0.3.0/24, DHCP), so they reach each
-other and the internet. Each needs its own floppy and disk (VirtualBox locks
-media a running VM uses): `vm/os.img` + `vm/disk.vdi` and `vm/os-2.img` + the
-clone's disk. Start them with `VBoxManage startvm` (the `vbox` command resets
-the card to plain NAT). These two boot from floppies, which VirtualBox reads
-straight from the `.img` file, so build their kernel with `--floppy`
-(`build examples/kernel.aa --floppy -o vm/os.img`) and copy `vm/os.img` to
-`vm/os-2.img` after rebuilding it. An idle machine answers pings and ARP: `GETC` runs
+other and the internet. Each needs its own boot image and disk (VirtualBox
+locks media a running VM uses): `vm/os.img` + `vm/disk.img` and `vm/os-2.img` +
+the clone's disk. The OS no longer fits on a 1.44 MB floppy, so both boot from
+hard-disk images; `--keep-net` stops `vbox` from resetting their card to plain NAT:
+
+```sh
+python3 CATG64.py build examples/kernel.aa -o vm/os.img && cp vm/os.img vm/os-2.img
+python3 CATG64.py vbox vm/os.img --disk vm/disk.img --name CATG64-OS --keep-net
+python3 CATG64.py vbox vm/os-2.img --disk "$HOME/VirtualBox VMs/CATG64-OS-2/CATG64-OS-2-disk2.vdi" --name CATG64-OS-2 --keep-net
+```
+
+An idle machine answers pings and ARP: `GETC` runs
 `__IDLEHOOK` (set to `__NET_IDLE`) before each `hlt`.
 
 ## Version 1.4: a text editor and wget

@@ -2224,9 +2224,9 @@ def vbox(args):
             print(f"raising {name!r} memory from {m.group(1)} MB to {args.memory} MB")
             vb("modifyvm", name, "--memory", str(args.memory))
     # network card (lib/net.aa drives an Intel 82540EM on NAT), PS/2 mouse, video memory
-    vb("modifyvm", name, *(["--nic1", "none"] if args.no_net else
-                            ["--nic1", "nat", "--nictype1", "82540EM", "--cableconnected1", "on"]),
-       "--mouse", "ps2", "--vram", "32", check=False)
+    nic = ([] if args.keep_net else ["--nic1", "none"] if args.no_net else
+           ["--nic1", "nat", "--nictype1", "82540EM", "--cableconnected1", "on"])
+    vb("modifyvm", name, *nic, "--mouse", "ps2", "--vram", "32", check=False)
     # the kernel's `.video W H`: offer exactly that mode in the VM's VESA BIOS, which
     # lists only a few sizes of its own (the boot loader falls back to 1024 x 768)
     with open(img, "rb") as f: head = f.read(16)
@@ -2404,6 +2404,8 @@ def main(argv=None):
     p.add_argument("--name", default="CATG64", help="vbox: VM name")
     p.add_argument("--memory", type=int, default=256, help="vbox: RAM in MB (a new VM)")
     p.add_argument("--no-net", action="store_true", help="vbox: no network card")
+    p.add_argument("--keep-net", action="store_true",
+                   help="vbox: leave the VM's network card as it is (a NAT Network such as catgnet)")
     p.add_argument("--serial", help="vbox: write COM1 output to this file")
     p.add_argument("--headless", action="store_true")
     p.add_argument("--no-start", action="store_true")

@@ -24,10 +24,8 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q nasm
       - name: selftest (64 opcode templates vs nasm, the runtime, the OS assembler's tables)
         run: python3 CATG64.py selftest
-      - name: the OS builds, as a hard disk and as a floppy
-        run: |
-          python3 CATG64.py build examples/kernel.aa -o os.img
-          python3 CATG64.py build examples/kernel.aa --floppy -o os-floppy.img
+      - name: the OS builds (a hard-disk image; it has outgrown a 1.44 MB floppy)
+        run: python3 CATG64.py build examples/kernel.aa -o os.img
       - name: a 12 MB kernel builds and runs (emulated)
         run: |
           python3 CATG64.py run tests/bigboot.aa | tee big.log

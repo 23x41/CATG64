@@ -83,7 +83,10 @@
 :__GUI_MAIN
   __T_FB F __GU_GO *
   "gui needs a graphics screen: boot an image built with .video" R
-:__GU_GO
+:__GU_GO                       # the composed desktop sits at GUI_BB: is there RAM there?
+  GUI_BB __T_W F __T_H F M K 4 M A  __AS_RAMTOP C G N __GU_RAMOK *
+  "gui needs more memory (128 MB or more): power off and run  VBoxManage modifyvm VM --memory 256\n" R
+:__GU_RAMOK
   __T_W F __GU_W T  __T_H F __GU_H T
   __GU_W F K 64 S GUI_GAP A  GUI_TW GUI_GAP A V K 1 __MAX C __GU_COLS T
   __GU_H F GUI_TB S GUI_Y0 S K 16 S GUI_GAP A  GUI_TH GUI_GAP A V K 1 __MAX C __GU_ROWS T

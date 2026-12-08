@@ -803,13 +803,17 @@
   __GN_PACKED C __GENOME_GO *
   K 2 __AS_KIND T
   __GN_PLACE C
-  __GN_START C                 # first base after the first ATG
+  __AS_HERE F __GN_CODE0 T
+  __GN_START C D __GN_SB T     # first base after the first ATG
   K 0 __GN_CODONS T  K 0 __GN_D T
+  K 0 __GN_OPS T  K 0 __GN_SUBS T  K 0 __GN_MEMS T  K 0 __GN_ZEROS T  K 0 __GN_DMAX T
+  __GN_HIST K 2048 K 0 FILL
 :__GG_L                        # ( i )
   D K 3 A __GN_N F G __GG_E *
   D __GN_CODON C Z K 3 A Z     # ( i+3 codon )
   __GN_CODONS F K 1 A __GN_CODONS T
   __OPCODON A FETCH8 D __GN_OPB T  # ( i op )
+  D K 3 < __GN_HIST A D F K 1 A Z T
   K 4 < __OPT A K 12 A FETCH8 __GG_IMM *
   __GN_UNIT C __GG_L B
 :__GG_IMM                      # ( i )  LIT / INT: the next codon is the value
@@ -826,6 +830,7 @@
   __OP_START K 0 __GN_ADD C __GN_EMITU C __GG_L B
 :__GG_E
   ! __API_EXIT __AS_CALLAPI C
+  __AS_HERE F __GN_CODE0 F S __GN_BYTES T
   __AS_HERE F APP_BASE S __AS_SIZE T R
 
 :__GN_PLACE                    # a gene that is run gets its code in high memory (E. coli
@@ -881,7 +886,7 @@
   D K 0x23 S K 8 ULT __GNU_MEM *
   K 0 __GN_ADD C __GN_EMITU B
 :__GNU_SAFE                    # ( op list )  dwords: op value, 0 0 at the end
-  Z !
+  Z !  __GN_SUBS F K 1 A __GN_SUBS T
 :__GNUS_L
   D FETCH32 D N __GNUS_E *
   U K 4 A FETCH32 __GN_ADD C
@@ -889,6 +894,7 @@
 :__GNUS_E
   ! ! __GN_EMITU B
 :__GNU_MEM                     # address folded into the 4 KB sandbox
+  __GN_MEMS F K 1 A __GN_MEMS T
   __OP_LIT K 0xFF8 __GN_ADD C
   __OP_AND K 0 __GN_ADD C
   __OP_LIT __GENE_SANDBOX __GN_ADD C
@@ -929,11 +935,13 @@
   ! __GN_SD F __GN_NEED F S __GN_DELTA T
 :__GNE_Z
   __GN_D F __GN_NEED F L N __GNE_CAP *
-  K 0 __AS_LIT C __GN_D F K 1 A __GN_D T __GNE_Z B
+  K 0 __AS_LIT C __GN_D F K 1 A __GN_D T
+  __GN_ZEROS F K 1 A __GN_ZEROS T  __GN_OPS F K 1 A __GN_OPS T  __GNE_Z B
 :__GNE_CAP
   __GN_DELTA F K 0 G N __GNE_EM *
   __GN_D F __GN_DELTA F A K 50000 G N __GNE_EM *
   __OP_DROP __AS_OP C __GN_D F K 1 S __GN_D T
+  __GN_OPS F K 1 A __GN_OPS T
 :__GNE_EM
   K 0
 :__GNE_L
@@ -944,7 +952,9 @@
 :__GNE_LIT
   ! K 8 A F __AS_LIT C K 1 A __GNE_L B
 :__GNE_E
-  ! __GN_D F __GN_DELTA F A __GN_D T R
+  ! __GN_D F __GN_DELTA F A __GN_D T
+  __GN_OPS F __GN_UN F A __GN_OPS T
+  __GN_D F __GN_DMAX F __MAX C __GN_DMAX T R
 
 # ---------------------------------------------------------------------
 # packed genomes (CATG64.py compile): ATG, 6 codons of length, body, TAA
@@ -1134,16 +1144,56 @@
   ! __AS_KIND F K 2 E __ASEF_GENE *
   __APP_RUN B
 :__ASEF_GENE
-  __APP_RUN C __GN_REPORT B
+  __TICKS F __GN_DT T
+  __APP_RUN C
+  __TICKS F __GN_DT F S __GN_DT T
+  __GN_REPORT B
 :__ASEF_NP
   ! K -2 R
 :__ASEF_ERR
   ! K -7 R
 
-:__GN_REPORT                   # (status -- status)  what the gene left on its stack
+:__GN_REPORT                   # (status -- status)  what the gene did, and left on its stack
   D __GNR_R *
-  "\n[gene done: " __GN_CODONS F __PUTN C " codons, stack depth "
-  APP_DSTACK_TOP __APP_CTX K 8 A F S K 3 SAR D __PUTN C
+  "\n\e[38;2;255;43;214m[gene done]\e[0m"
+  &"codons" __GNR_KEY C  __GN_CODONS F __PUTN C
+  __GN_SB F N __GNR_NOATG *
+  " read after the ATG at base " __GN_SB F K 2 S __PUTN C __GNR_EACH B
+:__GNR_NOATG
+  " read from the first base (no ATG)"
+:__GNR_EACH
+  "\n\e[38;2;90;100;140m            a gene has no jumps: each codon ran once, in order\e[0m"
+  &"opcodes" __GNR_KEY C  __GN_OPS F __PUTN C " ran"
+  __GN_SUBS F __GN_MEMS F O __GN_ZEROS F O N __GNR_TOP *
+  " ("  __GN_SUBS F __PUTN C " safe stand-ins, "
+  __GN_MEMS F __PUTN C " memory ops in the sandbox, "
+  __GN_ZEROS F __PUTN C " zeros pushed)"
+:__GNR_TOP
+  &"most run" __GNR_KEY C  K 5 __GNR_K T
+:__GNR_TL                      # the busiest opcode left, then it is taken out
+  __GNR_K F N __GNR_TE *
+  K 0 __GNR_BC T  K 0 __GNR_BI T  K 0
+:__GNR_ML                      # ( i )
+  D K 256 L N __GNR_MD *
+  D K 3 < __GN_HIST A F __GNR_BC F G N __GNR_MN *
+  D __GNR_BI T  D K 3 < __GN_HIST A F __GNR_BC T
+:__GNR_MN
+  K 1 A __GNR_ML B
+:__GNR_MD
+  !  __GNR_BC F N __GNR_TE *
+  __GNR_BI F K 4 < __OPT A __GNR_NB K 8 MOVE  K 0 __GNR_NB K 8 A STORE8
+  K 0 __GNR_BI F K 3 < __GN_HIST A T
+  __GNR_NB __PUTS C "\xC3\x97" __GNR_BC F __PUTN C "  "
+  __GNR_K F K 1 S __GNR_K T __GNR_TL B
+:__GNR_TE
+  &"machine" __GNR_KEY C  __GN_BYTES F __PUTN C " bytes of x86-64, ran in "
+  __GN_DT F K 1000 M __HZ F K 1 __MAX C V D __GNR_MS *
+  ! "under " K 1000 __HZ F K 1 __MAX C V
+:__GNR_MS
+  __PUTN C " ms"
+  &"stack" __GNR_KEY C
+  APP_DSTACK_TOP __APP_CTX K 8 A F S K 3 SAR D __PUTN C " deep at the end ("
+  __GN_DMAX F __PUTN C " at most)"
   D K 1 L __GNR_E *
   ", top:" K 8 __MIN C
   __APP_CTX K 8 A F Z
@@ -1153,11 +1203,20 @@
   K 1 S Z K 8 A Z __GNR_L B
 :__GNR_E0
   ! !
-  "]" R
+  "\n" R
 :__GNR_E
-  ! "]"
+  ! "\n"
 :__GNR_R
   R
+
+:__GNR_KEY                     # ( label -- )  a new line, the label in cyan, padded to 12
+  "\n\e[38;2;0;240;255m  " D __PUTS C
+  K 10 Z __STRLEN C S K 1 __MAX C
+:__GNR_KL
+  D N __GNR_KE *
+  K 32 __PUTC C K 1 S __GNR_KL B
+:__GNR_KE
+  ! "\e[0m" R
 
 :__FS_SAVE                     # (path buf n kind -- errno)  create the file or replace what is in it
   __FSV_KIND T __FSV_N T __FSV_BUF T
@@ -1243,6 +1302,20 @@
 :__GN_T1     .quad 0
 :__GN_HIGH   .quad 0           # 1: build genes to run them now (high memory)
 :__GN_CODONS .quad 0
+:__GN_SB     .quad 0           # the first base read (just after the ATG), 0 if there was none
+:__GN_OPS    .quad 0           # opcodes the gene's code runs
+:__GN_SUBS   .quad 0           # codons swapped for safe stand-ins (jumps, halts, ports ...)
+:__GN_MEMS   .quad 0           # memory reads and writes folded into the sandbox
+:__GN_ZEROS  .quad 0           # zeros pushed for a codon that found the stack empty
+:__GN_DMAX   .quad 0           # the deepest the stack got, between codons
+:__GN_CODE0  .quad 0
+:__GN_BYTES  .quad 0           # machine code made
+:__GN_DT     .quad 0           # timer ticks the run took
+:__GNR_NB    .zero 16
+:__GNR_K     .quad 0
+:__GNR_BC    .quad 0
+:__GNR_BI    .quad 0
+:__GN_HIST   .zero 2048        # codons run, by opcode byte
 :__GN_J      .quad 0
 :__GN_END    .quad 0
 :__GNV_U     .quad 0

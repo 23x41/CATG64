@@ -45,13 +45,14 @@ file on the disk, a <code>.aa</code> source (assembled and run) or DNA (run as a
 </tbody></table></div>
 
 <h2 id="desktop">The desktop</h2>
-<p><code>gui</code> opens the desktop (<code>lib/gui.aa</code>). Every program, folder, <code>.aa</code> source and DNA file in the current folder is a tile; at <code>/</code> the programs built into the kernel are tiles too.
+<p><code>gui</code> opens the desktop (<code>lib/gui.aa</code>). Every program, folder, <code>.aa</code> source, DNA and text file in the current folder is a tile; at <code>/</code> the programs built into the kernel are tiles too, and so is <b>edit</b>, <a href="#editor">the editor</a>.
 The taskbar along the bottom has the start menu, the program in the window, the folder, the free disk space and a clock.</p>
 <div class="tbl"><table>
 <thead><tr><th>to</th><th>mouse</th><th>keys</th></tr></thead>
 <tbody>
 <tr><td>run a program in a window</td><td>click its tile</td><td>arrows, then <kbd>Enter</kbd></td></tr>
 <tr><td>... with arguments</td><td>right click</td><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td></tr>
+<tr><td>edit a file in a window</td><td>click a text file; the <b>edit</b> tile asks for a name</td><td><kbd>e</kbd> on a text, <code>.aa</code> or DNA file</td></tr>
 <tr><td>maximize the window, or make it smaller</td><td>the □ button</td><td></td></tr>
 <tr><td>close the window (stopping its program)</td><td>the × button</td><td><kbd>Esc</kbd> once the program has ended</td></tr>
 <tr><td>open a folder, go up</td><td>its tile, the <b>↑ ..</b> tile</td><td><kbd>Enter</kbd>, <kbd>Backspace</kbd></td></tr>
@@ -75,7 +76,7 @@ Paths work as you'd expect: <code>/dna/small</code>, <code>apps/hello</code>, <c
 <shot name="os-apps" class="os small"><code>ls</code> in <code>/apps</code> on a disk made with <code>--src</code>: each program sits next to its source. Then two programs run: <code>hello a b c</code> prints its arguments, and <code>primes 100</code>.</shot>
 <p>Programs get the rest of the command line in <code>ARGV</code>. <code>hello</code> also prints its own address: it was linked at <code>0x400000</code> (<code>APP_BASE</code>).</p>
 
-<h2>The editor</h2>
+<h2 id="editor">The editor</h2>
 <p><code>edit FILE</code> opens a file on the disk, or starts a new one, in a full-screen editor built into the kernel (<code>lib/edit.aa</code>). Programs can be written, run and fixed without leaving the OS.</p>
 <shot name="os-edit" class="os">Writing <code>hi.aa</code> in the editor. The bottom lines show the file, <code>line 6/6, col 1</code> and the keys.</shot>
 <div class="tbl"><table>

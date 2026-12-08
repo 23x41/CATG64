@@ -55,12 +55,14 @@ At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 [Disk and programs](#disk-and-programs).
 
 **`gui`** opens the desktop: a neon wallpaper, a tile for every program,
-folder, `.aa` source and DNA file in the current folder (and, at `/`, the six
-programs built into the kernel), and a taskbar with a start menu, the running
+folder, `.aa` source, DNA and text file in the current folder (and, at `/`, the six
+programs built into the kernel and **edit**, the text editor), and a taskbar with a start menu, the running
 program, the folder, the free disk space and a clock. One click opens a tile:
 a folder becomes the current folder, anything else runs in a **window** over
 the desktop. A right click (or Shift+Enter) asks for the program's arguments
-first, so `calc 2+3*4` or `primes 500` work from the desktop. The window's
+first, so `calc 2+3*4` or `primes 500` work from the desktop. A text file opens
+in the editor; `e` opens the selected text, `.aa` or DNA file in it, and the
+**edit** tile asks which file to edit (a new name makes a new file). The window's
 buttons maximize it or make it smaller again, and close it; closing a program
 that is still running stops it. When the program ends its window stays, with
 what it printed, until you close it (the × or Esc). Text programs print into

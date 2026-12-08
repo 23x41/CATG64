@@ -107,7 +107,7 @@ OPDEF = [
  ("M",  "MUL",     0x0C, False, "ATA", "(a b -- a*b)"),
  ("V",  "DIV",     0x0D, False, "AGC", "(a b -- a/b) signed, b=0 -> 0"),
  ("%",  "MOD",     0x0E, False, "CCT", "(a b -- a%b) signed, b=0 -> 0"),
- ("",   "UDIVMOD", 0x0F, False, "TAT", "(u1 u2 -- rem quot) unsigned"),
+ ("v",   "UDIVMOD", 0x0F, False, "TAT", "(u1 u2 -- rem quot) unsigned"),
  ("~",  "NEG",     0x10, False, "CCC", "(a -- -a)"),
  # bits
  ("P",  "AND",     0x11, False, "TGG", "(a b -- a&b)"),
@@ -116,12 +116,12 @@ OPDEF = [
  ("\\", "INV",     0x14, False, "GCT", "(a -- ~a)"),
  ("<",  "SHL",     0x15, False, "CAT", "(a n -- a<<n)"),
  (">",  "SHR",     0x16, False, "CAC", "(a n -- a>>n) logical"),
- ("",   "SAR",     0x17, False, "ATC", "(a n -- a>>n) arithmetic"),
+ ("a",   "SAR",     0x17, False, "ATC", "(a n -- a>>n) arithmetic"),
  # compare (true = 1)
  ("E",  "EQ",      0x18, False, "AAC", "(a b -- a==b)"),
  ("L",  "LT",      0x19, False, "TTC", "(a b -- a<b) signed"),
  ("G",  "GT",      0x1A, False, "TTG", "(a b -- a>b) signed"),
- ("",   "ULT",     0x1B, False, "ATT", "(a b -- a<b) unsigned"),
+ ("u",   "ULT",     0x1B, False, "ATT", "(a b -- a<b) unsigned"),
  ("N",  "NOT",     0x1C, False, "AAT", "(a -- a==0)"),
  # control
  ("B",  "JMP",     0x1D, False, "TTA", "(addr --)"),
@@ -133,36 +133,36 @@ OPDEF = [
  # memory
  ("F",  "FETCH",   0x23, False, "TTT", "(addr -- q) 64-bit"),
  ("T",  "STORE",   0x24, False, "CTT", "(q addr --) 64-bit"),
- ("",   "FETCH8",  0x25, False, "GAT", "(addr -- b)"),
- ("",   "STORE8",  0x26, False, "GAC", "(b addr --)"),
- ("",   "FETCH16", 0x27, False, "GAA", "(addr -- w)"),
- ("",   "STORE16", 0x28, False, "GAG", "(w addr --)"),
- ("",   "FETCH32", 0x29, False, "GCC", "(addr -- d)"),
- ("",   "STORE32", 0x2A, False, "GCA", "(d addr --)"),
- ("",   "MOVE",    0x2B, False, "GCG", "(src dst n --) memmove"),
- ("",   "FILL",    0x2C, False, "GTT", "(dst n byte --)"),
+ ("f",   "FETCH8",  0x25, False, "GAT", "(addr -- b)"),
+ ("t",   "STORE8",  0x26, False, "GAC", "(b addr --)"),
+ ("h",   "FETCH16", 0x27, False, "GAA", "(addr -- w)"),
+ ("j",   "STORE16", 0x28, False, "GAG", "(w addr --)"),
+ ("k",   "FETCH32", 0x29, False, "GCC", "(addr -- d)"),
+ ("l",   "STORE32", 0x2A, False, "GCA", "(d addr --)"),
+ ("m",   "MOVE",    0x2B, False, "GCG", "(src dst n --) memmove"),
+ ("z",   "FILL",    0x2C, False, "GTT", "(dst n byte --)"),
  # port I/O
- ("",   "INB",     0x2D, False, "GGT", "(port -- b)"),
- ("",   "OUTB",    0x2E, False, "GGC", "(b port --)"),
- ("",   "INW",     0x2F, False, "GGA", "(port -- w)"),
- ("",   "OUTW",    0x30, False, "GGG", "(w port --)"),
- ("",   "INL",     0x31, False, "GTC", "(port -- d)"),
- ("",   "OUTL",    0x32, False, "AGA", "(d port --)"),
+ ("i",   "INB",     0x2D, False, "GGT", "(port -- b)"),
+ ("o",   "OUTB",    0x2E, False, "GGC", "(b port --)"),
+ ("I",   "INW",     0x2F, False, "GGA", "(port -- w)"),
+ ("p",   "OUTW",    0x30, False, "GGG", "(w port --)"),
+ ("y",   "INL",     0x31, False, "GTC", "(port -- d)"),
+ ("Y",   "OUTL",    0x32, False, "AGA", "(d port --)"),
  # CPU / system
  ("_",  "START",   0x33, False, "ATG", "(--) start codon, no-op"),
- ("",   "WAIT",    0x34, False, "TGA", "(--) stop codon: hlt until interrupt"),
- ("",   "CLI",     0x35, False, "ACT", "(--) interrupts off"),
- ("",   "STI",     0x36, False, "ACC", "(--) interrupts on"),
- ("",   "INT",     0x37, True,  "ACA", "(--) software interrupt n"),
- ("",   "LIDT",    0x38, False, "ACG", "(addr --) load IDTR from 10 bytes"),
- ("",   "LGDT",    0x39, False, "CGG", "(addr --) load GDTR from 10 bytes"),
- ("",   "LTR",     0x3A, False, "CGT", "(selector --) load task register"),
- ("",   "GETREG",  0x3B, False, "CAA", "(sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS"),
- ("",   "SETREG",  0x3C, False, "CAG", "(val sel --)"),
- ("",   "RDMSR",   0x3D, False, "CCG", "(msr -- q)"),
- ("",   "WRMSR",   0x3E, False, "TCG", "(q msr --)"),
- ("",   "CPUID",   0x3F, False, "TCC", "(leaf sub -- eax ebx ecx edx)"),
- ("",   "CTXSW",   0x40, False, "TAC", "(save load --) swap RSP/RBX contexts"),
+ ("w",   "WAIT",    0x34, False, "TGA", "(--) stop codon: hlt until interrupt"),
+ ("c",   "CLI",     0x35, False, "ACT", "(--) interrupts off"),
+ ("e",   "STI",     0x36, False, "ACC", "(--) interrupts on"),
+ ("n",   "INT",     0x37, True,  "ACA", "(--) software interrupt n"),
+ ("d",   "LIDT",    0x38, False, "ACG", "(addr --) load IDTR from 10 bytes"),
+ ("b",   "LGDT",    0x39, False, "CGG", "(addr --) load GDTR from 10 bytes"),
+ ("r",   "LTR",     0x3A, False, "CGT", "(selector --) load task register"),
+ ("g",   "GETREG",  0x3B, False, "CAA", "(sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS"),
+ ("s",   "SETREG",  0x3C, False, "CAG", "(val sel --)"),
+ ("q",   "RDMSR",   0x3D, False, "CCG", "(msr -- q)"),
+ ("W",   "WRMSR",   0x3E, False, "TCG", "(q msr --)"),
+ ("Q",   "CPUID",   0x3F, False, "TCC", "(leaf sub -- eax ebx ecx edx)"),
+ ("x",   "CTXSW",   0x40, False, "TAC", "(save load --) swap RSP/RBX contexts"),
 ]
 OP_NAMES     = [d[1] for d in OPDEF]
 OP_BY_NAME   = {d[1]: d for d in OPDEF}
@@ -241,7 +241,8 @@ API_NAMES = [
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
                  "2SWAP": "TSWP"}
-MACRO_SYMS = {"W": "PUTC", "Y": "PUTN", "?": "GETC", "I": "IN", "Q": "QUIT",
+# one-character symbols are case-sensitive; all 52 letters are opcodes
+MACRO_SYMS = {"?": "GETC",
               "+": "INC", "-": "DEC", "=": "NE", "/": "GE", "^": "LE", "|": "MAX",
               ";": "MIN", ".": "ABS", ",": "DEPTH", "$": "RAND", "&": "NIP",
               "`": "TUCK", "[": "DDUP", "]": "DDROP", "(": "ZERO", ")": "ONE"}
@@ -569,8 +570,8 @@ def tokenize(src, filename="<input>"):
             j = i
             while j < n and src[j] in WORD_CHARS: j += 1
             word = src[i:j]
-            if len(word) == 1 and word.upper() in ALL_SYMS:
-                toks.append(Token("SYM", word.upper(), filename, line, col))
+            if len(word) == 1 and word in ALL_SYMS:        # case-sensitive: d is LIDT, D is DUP
+                toks.append(Token("SYM", word, filename, line, col))
             elif len(word) == 1 and word == "_":
                 toks.append(Token("SYM", "_", filename, line, col))
             else:

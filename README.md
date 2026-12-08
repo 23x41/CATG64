@@ -314,8 +314,10 @@ NAME        a bare name pushes the label's address or the constant's value   (FO
 .zero N              .align N
 ```
 
-Names are case-insensitive. Single characters are opcode symbols, so labels
-and constants need 2 or more characters. A directive takes the rest of its line.
+Names are case-insensitive, but single characters are not: each of the 52
+letters is its own opcode (`D` is DUP, `d` is LIDT), and 12 punctuation marks
+are the rest, so all 64 opcodes have a symbol. Labels and constants need 2 or
+more characters. A directive takes the rest of its line.
 Predefined constants: `PROGRAM_BASE KERNEL_LIMIT BUNDLE_PTR IDT_BASE HANDLERS DSTACK_BASE DSTACK_TOP
 RSTACK_BASE RSTACK_TOP FREE_MEM BOOT_DRIVE E820_COUNT E820_MAP VGA_TEXT COM1
 API_TABLE APP_BASE APP_LIMIT APP_DSTACK_BASE APP_DSTACK_TOP APP_RSTACK_TOP
@@ -543,7 +545,7 @@ not changed.
 ## Porting GATC64 programs
 
 Most code carries over: the letters, labels, strings, `K LABEL B/J/*`, and
-`W Y I ? ,`. Old programs that never touch memory run as they are (`newops.aa`,
+`? ,`. `W Y I Q` are opcodes now: write `PUTC PUTN IN QUIT`. Old programs that never touch memory run as they are (`newops.aa`,
 `selfmul.aa`). The one real change is **memory**. GATC64 had 4096 numbered
 cells, while CATG64 has real byte-addressed RAM. Replace cell numbers with
 variables: `K 0 K 5 T` becomes `K 0 COUNT T` with `:COUNT .quad 0` (see

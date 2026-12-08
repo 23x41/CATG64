@@ -184,7 +184,7 @@
 :__AST_WORD                    # a name, or a one-letter opcode/macro symbol
   ! __AS_RDWORD C
   __AS_TBL F K 1 E N __ASTW_W *
-  __AS_TB FETCH8 D K '_' E __ASTW_SYM *
+  __AS_TC F D K '_' E __ASTW_SYM *
   D K 3 < __ASSYM A F __ASTW_SYM *
   !
 :__ASTW_W
@@ -196,6 +196,7 @@
   K 0 __AS_TBL T
 :__ASRW_L
   __AS_CH C D __AS_ISWC C N __ASRW_E *
+  D __AS_TC T                  # as typed: one-letter symbols are case-sensitive
   __AS_UPPER C __AS_TB __AS_TBL F A STORE8
   __AS_ADV C
   __AS_TBL F K 1 A D __AS_TBL T K 47 G __ASRW_LONG *
@@ -1287,6 +1288,7 @@
 :__ASX_E     .quad 0
 :__ASB_NAME  .quad 0
 :__ASB_ID    .quad 0
+:__AS_TC     .quad 0           # the last character of a name, as typed
 :__ASB_K     .quad 0
 :__ASB_SZ    .quad 0
 :__GN_B      .quad 0

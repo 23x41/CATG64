@@ -59,7 +59,7 @@ def hl_aa(line):
         if k == "s" or k == "ch": out.append(f'<span class="s">{esc(t)}</span>')
         elif k == "c": out.append(f'<span class="c">{esc(t)}</span>')
         elif k == "l" or k == "d": out.append(f'<span class="l">{esc(t)}</span>')
-        elif len(t) == 1 and (t in C.SYM_TO_OP or t in "WY?I+-=/^&`[]()|;.,$Q"): out.append(f'<span class="k">{esc(t)}</span>')
+        elif len(t) == 1 and (t in C.SYM_TO_OP or t in C.MACRO_SYMS): out.append(f'<span class="k">{esc(t)}</span>')
         elif t.upper() in C.OP_BY_NAME or t.upper() in C.MACROS: out.append(f'<span class="k">{esc(t)}</span>')
         else: out.append(esc(t))
     out.append(esc(line[i:]))
@@ -150,9 +150,7 @@ def lib_docs():
     return docs
 
 
-SYMBOL_MACROS = {"W": "PUTC", "Y": "PUTN", "?": "GETC", "I": "IN", "+": "INC", "-": "DEC", "=": "NE", "/": "GE", "^": "LE",
-                 "&": "NIP", "`": "TUCK", "[": "DDUP", "]": "DDROP", "(": "ZERO", ")": "ONE", "|": "MAX", ";": "MIN",
-                 ".": "ABS", ",": "DEPTH", "$": "RAND", "Q": "QUIT"}
+SYMBOL_MACROS = C.MACRO_SYMS
 
 
 def gen_macros():

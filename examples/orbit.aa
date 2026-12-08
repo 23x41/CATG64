@@ -5,8 +5,8 @@
 #     old:  K 0 K 0 T   ...  K 0 F          (cell 0)
 #     new:  K 0 STEPS T ...  STEPS F        (:STEPS .quad 0)
 # Everything else (strings, W Y I, labels, K LABEL B / * / J) is unchanged.
-"HolyGATC orbit" K 10 W "n? " I K 0 STEPS T
-:LOOP D K 1 E K DONE * D Y K 32 W STEPS F + STEPS T D K 2 % K ODD * K 2 V K LOOP B
+"HolyGATC orbit" K 10 PUTC "n? " IN K 0 STEPS T
+:LOOP D K 1 E K DONE * D PUTN K 32 PUTC STEPS F + STEPS T D K 2 % K ODD * K 2 V K LOOP B
 :ODD K 3 M + K LOOP B
-:DONE Y K 10 W "steps=" STEPS F Y K 10 W H
+:DONE PUTN K 10 PUTC "steps=" STEPS F PUTN K 10 PUTC H
 :STEPS .quad 0

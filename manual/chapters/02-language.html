@@ -44,7 +44,7 @@ only matter for comments and directives.</p>
 </tbody></table></div>
 <ul>
 <li>Names are <b>case-insensitive</b>: <code>loop</code>, <code>Loop</code> and <code>LOOP</code> are the same.</li>
-<li>Single characters are opcode symbols, so labels and constants need <b>two or more</b> characters.</li>
+<li>Single characters are <b>case-sensitive</b> opcode symbols: each of the 52 letters is its own opcode (<code>D</code> is DUP, <code>d</code> is LIDT) and 12 punctuation marks are the rest, so every one of the 64 opcodes has a symbol. Labels and constants need <b>two or more</b> characters.</li>
 <li>Strings and characters take the escapes <code>\n</code> <code>\t</code> <code>\r</code> <code>\0</code> <code>\e</code> (Esc) <code>\b</code> (Backspace) <code>\\</code> <code>\"</code> <code>\'</code>.</li>
 <li>A program starts at its first word and is <b>called</b> by the runtime. <code>R</code> at the top level or <code>H</code> (HALT) stops the machine.
 In a disk program, both return to the shell.</li>
@@ -170,6 +170,6 @@ when a UART exists. Input reads the PS/2 keyboard (scancode set 1, with Shift) a
 
 <h2>Porting GATC64 programs</h2>
 <p>CATG64 is the successor of HolyGATC/GATC64, and most code carries over: the letters, labels, strings, <code>K LABEL B/J/*</code>, and
-<code>W Y I ? ,</code>. The one real change is <b>memory</b>. GATC64 had 4,096 numbered cells; CATG64 has real RAM. Replace cell numbers with variables:
+<code>? ,</code> (<code>W Y I Q</code> are opcodes now: write <code>PUTC PUTN IN QUIT</code>). The one real change is <b>memory</b>. GATC64 had 4,096 numbered cells; CATG64 has real RAM. Replace cell numbers with variables:
 <code>K 0 K 5 T</code> becomes <code>K 0 COUNT T</code> with <code>:COUNT .quad 0</code>. <code>CATG64.py port</code> does this for whole programs
 (see <code>examples/orbit.aa</code>). Also, <code>/</code> and <code>%</code> truncate like the CPU, true is 1, and GETC doesn't echo (READLINE does).</p>

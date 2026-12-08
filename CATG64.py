@@ -2216,6 +2216,12 @@ def vbox(args):
                 if 'VMState="poweroff"' in st or 'VMState="aborted"' in st: break
                 time.sleep(0.2)
             time.sleep(1.0)
+        # an older VM may have less RAM than the kernel now uses (gui's desktop sits
+        # at 113 MB): raise it to --memory, never lower it
+        m = re.search(r'^memory=(\d+)$', exists.stdout, re.M)
+        if m and int(m.group(1)) < args.memory:
+            print(f"raising {name!r} memory from {m.group(1)} MB to {args.memory} MB")
+            vb("modifyvm", name, "--memory", str(args.memory))
     # network card (lib/net.aa drives an Intel 82540EM on NAT), PS/2 mouse, video memory
     vb("modifyvm", name, *(["--nic1", "none"] if args.no_net else
                             ["--nic1", "nat", "--nictype1", "82540EM", "--cableconnected1", "on"]),

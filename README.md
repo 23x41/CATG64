@@ -1,3 +1,7 @@
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/orbit.aa -o apps.img
+python3 CATG64.py build examples/kernel.aa -o os.img          
+python3 CATG64.py vbox os.img --disk apps.img --fresh   
+
 # CATG64
 
 **64 codons → 64 opcodes → real x86-64 machine code → boots in VirtualBox.**

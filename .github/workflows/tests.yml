@@ -52,6 +52,8 @@ jobs:
         run: python3 tests/gametest.py
       - name: one symbol per opcode, case-sensitive, the same in the kernel's assembler
         run: python3 tests/symtest.py
+      - name: dna X.aa writes the program as DNA that decodes to the same bytes (shell and desktop)
+        run: python3 tests/dnatest.py
       - name: the graphics calls, pixel by pixel on the emulator's framebuffer
         run: python3 tests/gfxtest.py
       - name: the desktop, driven with keys and the mouse

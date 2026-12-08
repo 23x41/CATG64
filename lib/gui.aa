@@ -316,7 +316,7 @@
   &"\xE2\x97\x88 CATG64" GUI_X0 K 3 A K 27 GC_SHADE K -1 K 2 __GFX_TEXTS C
   &"\xE2\x97\x88 CATG64" GUI_X0 K 24 GC_PINK K -1 K 2 __GFX_TEXTS C
   &"// desktop" GUI_X0 K 160 A K 40 GC_CYAN K -1 __GFX_TEXT C
-  &"click: run \xC2\xB7 right click or Shift+Enter: arguments \xC2\xB7 e: edit \xC2\xB7 arrows + Enter \xC2\xB7 Backspace: up \xC2\xB7 Tab: menu \xC2\xB7 Esc: shell"
+  &"click: run \xC2\xB7 right click or Shift+Enter: arguments \xC2\xB7 e: edit \xC2\xB7 d: to DNA \xC2\xB7 arrows + Enter \xC2\xB7 Backspace: up \xC2\xB7 Tab: menu \xC2\xB7 Esc: shell"
   GUI_X0 K 64 GC_DIM K -1 __GFX_TEXT C R
 
 :__GU_TILES
@@ -623,6 +623,7 @@
   D K 8 E __GU_K_BACK *
   D K 127 E __GU_K_BACK *
   D K 101 E __GU_K_EDIT *
+  D K 100 E __GU_K_DNA *
   D K 1003 E __GU_K_RIGHT *
   D K 1004 E __GU_K_LEFT *
   D K 1001 E __GU_K_UPK *
@@ -669,6 +670,11 @@
   __GU_SEL F __GU_KIND C __GU_KT T
   __GU_KT F GK_TXT E  __GU_KT F GK_SRC E O  __GU_KT F GK_DNA E O  N __GU_CK_NONE0 *
   __GU_SEL F __GU_EDITF B
+:__GU_K_DNA                    # d: the selected source file as DNA (X.aa -> X.fa)
+  ! __GU_N F N __GU_CK_NONE0 *
+  __GU_SEL F __GU_KIND C GK_SRC E N __GU_CK_NONE0 *
+  __GU_SEL F __GU_ITEM C  K 3 __GU_ED T  __GU_RUN C  K 0 __GU_ED T
+  __GU_SCAN C __GU_COMPOSE C R
 :__GU_K_RIGHT  ! K 1 __GU_MOVE B
 :__GU_K_LEFT   ! K -1 __GU_MOVE B
 :__GU_K_UPK    ! __GU_COLS F ~ __GU_MOVE B
@@ -734,7 +740,7 @@
   K 0 __GFX_ON T                                 # the console draws its cursor again
   "\e[0m\e[?25h" __T_CLEARALL C
   __GU_WM __T_WMHOOK T                           # the buttons work while it runs
-  __GU_ED F K 1 E __GU_RN_GO *                  # a file opened to edit: nothing to ask
+  __GU_ED F K 1 E  __GU_ED F K 3 E O  __GU_RN_GO *   # a file to edit or translate: nothing to ask
   __GU_ASK F N __GU_RN_GO *
   "\e[38;2;255;43;214m\xE2\x97\x88 \e[38;2;240;246;255m" GUI_RUNNAME __PUTS C
   " \e[38;2;90;100;140m"  &"file to edit (new or old):" &"arguments:" __GU_ED F __GU_PICK C __PUTS C  "\e[0m "
@@ -752,8 +758,12 @@
   K 0 __GFX_USED T  K 0 __GFX_ON T  K 0 __GFX_DST T  K 0 __G_FULL T
   __GU_ED F __GU_RN_ED *
   GUI_RUNNAME __GUI_RUNHOOK F C __GU_RN_END B
-:__GU_RN_ED                    # 1: the file on the tile, 2: the one just typed
+:__GU_RN_ED                    # 1: the file on the tile, 2: the one just typed, 3: to DNA
+  __GU_ED F K 3 E __GU_RN_DNA *
   GUI_ARGS GUI_RUNNAME __GU_ED F K 2 E __GU_PICK C __EDIT C
+  __GU_RN_END B
+:__GU_RN_DNA
+  GUI_RUNNAME __FS_FIND C GUI_RUNNAME GUI_ARGS __AS_DNA C !
 :__GU_RN_END
   K 0 __T_WMHOOK T  K 1 __G_FULL T  K 1 __GFX_ON T  K 0 __GFX_DST T
   __T_ALT F N __GU_RN_MAIN *

@@ -338,17 +338,21 @@
   &"program too big" __AS_FAIL B
 
 :__AS_EMITB                    # (byte --)
+  K 1 __DW_DAT C
   __AS_HERE F __AS_LIM F L N __AS_BIG *
   __AS_HERE F STORE8 __AS_HERE F K 1 A __AS_HERE T R
 :__AS_EMITQ                    # (q --)
+  K 8 __DW_DAT C
   __AS_HERE F K 8 A __AS_LIM F G __AS_BIG *
   __AS_HERE F T __AS_HERE F K 8 A __AS_HERE T R
 :__AS_EMITZ                    # (n --)  n zero bytes
+  D __DW_ZER C
   D __AS_HERE F A __AS_LIM F G __AS_BIG *
   __AS_HERE F U K 0 FILL
   __AS_HERE F A __AS_HERE T R
 
 :__AS_OP                       # (opcode byte --)  its machine-code template
+  __DW_OP C
   K 4 < __OPT A
   D K 8 A FETCH16 __OPBLOB A
   Z K 10 A FETCH8
@@ -386,10 +390,10 @@
 
 :__AS_REF                      # (slot --)  push a label's address
   D K 56 A FETCH8 K 5 E __ASRF_DEF *
-  K 0 __AS_LIT C
+  K 0 __AS_LIT C __DW_REF C
   __AS_HERE F K 15 S Z K 0 __AS_FIXUP B
 :__ASRF_DEF
-  K 48 A F __AS_LIT B
+  K 48 A F __AS_LIT C __DW_REF B
 
 :__AS_POOLADD                  # (-- offset)  the string __AS_SB in the pool (each text once)
   K 0
@@ -426,7 +430,7 @@
   ! ! ! K 0 R
 
 :__AS_STRREF                   # push the address of the string in __AS_SB
-  __AS_POOLADD C K 0 __AS_LIT C
+  __AS_POOLADD C K 0 __AS_LIT C __DW_REF C
   __AS_HERE F K 15 S Z K 1 __AS_FIXUP B
 
 :__AS_EXPAND                   # (text --)  read a macro's text next
@@ -539,6 +543,7 @@
   &"expected a number" __AS_FAIL B
 
 :__AS_DEFLABEL                 # :NAME
+  K 1 __DW_BRK T                # (for dna: data after a label starts a new item)
   __AS_TBL F K 1 E __ASDL_SHORT *
   __AS_TB __AS_HASH C D K 56 A FETCH8
   D N __ASDL_NEW *
@@ -643,12 +648,12 @@
 :__ASDQ_C
   ! K 48 A F __AS_EMITQ C __ASDQ_L B
 :__ASDQ_DEF
-  ! K 48 A F __AS_EMITQ C __ASDQ_L B
+  ! K 48 A F __AS_EMITQ C __DW_ADR C __ASDQ_L B
 :__ASDQ_NEW
   ! ! K 0 K 6 __AS_TB __AS_PUT C K 6
 :__ASDQ_FWD
   ! K 0 __AS_EMITQ C
-  __AS_HERE F K 8 S Z K 0 __AS_FIXUP C __ASDQ_L B
+  __AS_HERE F K 8 S Z K 0 __AS_FIXUP C __DW_ADR C __ASDQ_L B
 
 :__ASD_STRING
   __AS_ARG C K 2 E N __ASDS_BAD *
@@ -718,6 +723,7 @@
   __AS_HERE F __AS_POOLSZ F A __AS_LIM F G __AS_BIG *
   __AS_POOLT __AS_HERE F __AS_POOLSZ F MOVE
   __AS_HERE F __AS_POOLSZ F A __AS_HERE T
+  __DW_POOL C
   K 0
 :__ASF_L                       # ( i )
   D __AS_NFIX F L N __ASF_E *
@@ -1339,3 +1345,282 @@
 :__AS_GATCRT                   # for programs converted from GATC: .include "gatcrt.aa"
 .incbin "gatcrt.aa"
 .byte 0
+
+# ---------------------------------------------------------------------
+# DNA out.  `dna X.aa` (and d on the desktop) builds the source and
+# writes the program as a genome, X.fa, in the format `CATG64.py
+# compile` writes: ATG, 6 codons of length, the items, TAA.  While
+# __DW_ON is set the assembler records each item it emits (an opcode,
+# a run of data bytes, a run of zeros, a label's address); their values
+# are read back from the finished program, so forward references are
+# already resolved.  The genome is then decoded again and compared with
+# the program byte for byte.  Kernel routines are called through
+# API_TABLE, so the genome runs on CATG64 (as a program), not alone.
+# ---------------------------------------------------------------------
+.const __DW_IT    0x4000000    # items: address; kind | op << 8 | length << 16
+.const __DW_ITMAX 524288
+.const __DW_COPY  0x4800000    # the program, to compare
+.const __DW_CPMAX 0xA00000
+.const __DW_COD   0x5200000    # codon values, a byte each
+.const __DW_CODMAX 4000000
+.const __DW_TXT   0x6200000    # the FASTA text
+.const __DW_END   0x7000000
+# item kinds: 1 opcode, 2 LIT of an address (a label or a string),
+#             3 data bytes, 4 zero bytes, 5 .quad of a label
+
+:__DW_RET
+  R
+:__DW_REC                      # (addr info --)  a new item
+  __DW_N F __DW_ITMAX L N __DWR_FULL *
+  __DW_N F K 4 < __DW_IT A
+  D { K 8 A T } T
+  __DW_N F K 1 A __DW_N T
+  K 0 __DW_BRK T R
+:__DWR_FULL
+  ! ! K 1 __DW_FULL T R
+:__DW_LAST                     # (-- p)  the last item
+  __DW_N F K 1 S K 4 < __DW_IT A R
+
+:__DW_OP                       # (op -- op)  an opcode at __AS_HERE
+  __DW_ON F N __DW_RET *
+  __AS_HERE F U K 8 < K 1 O __DW_REC B
+:__DW_REF                      # the LIT just recorded pushes an address
+  __DW_ON F N __DW_RET *
+  __DW_N F N __DW_RET *
+  __DW_LAST C K 8 A D F K -256 P K 2 O Z T R
+:__DW_DAT                      # (n --)  n data bytes at __AS_HERE
+  __DW_ON F N __DWD_X *
+  __DW_BRK F __DWD_NEW *
+  __DW_N F N __DWD_NEW *
+  __DW_LAST C D K 8 A F __DW_I T  F __DW_A T
+  __DW_I F K 255 P K 3 E N __DWD_NEW *
+  __DW_I F K 16 > __DW_A F A __AS_HERE F E N __DWD_NEW *
+  K 16 < __DW_I F A __DW_LAST C K 8 A T R      # the same run, longer
+:__DWD_NEW
+  K 16 < K 3 O __AS_HERE F Z __DW_REC B
+:__DWD_X
+  ! R
+:__DW_ZER                      # (n --)  n zero bytes at __AS_HERE
+  __DW_ON F N __DWD_X *
+  D N __DWD_X *
+  K 16 < K 4 O __AS_HERE F Z __DW_REC B
+:__DW_ADR                      # the 8 bytes just emitted are a label's address
+  __DW_ON F N __DW_RET *
+  __DW_N F N __DW_RET *
+  __DW_LAST C K 8 A D F K 16 > K 8 S
+  D N __DWA_ONLY *
+  K 16 < K 3 O Z T
+  __AS_HERE F K 8 S K 5 __DW_REC B
+:__DWA_ONLY
+  ! K 5 Z T R
+:__DW_POOL                     # the strings, each an item of its own
+  __DW_ON F N __DW_RET *
+  K 0
+:__DWP_L                       # ( i )
+  D __AS_NPOOL F L N __DWD_X *
+  D K 4 < __AS_PIDXT A D F __AS_PBASE F A Z K 8 A F K 1 A
+  K 16 < K 3 O __DW_REC C
+  K 1 A __DWP_L B
+
+# the items as codon values
+:__DW_PUT                      # (v --)
+  __DW_CP F __DW_COD __DW_CODMAX A L N __DWPU_FULL *
+  __DW_CP F STORE8 __DW_CP F K 1 A __DW_CP T R
+:__DWPU_FULL
+  ! K 1 __DW_FULL T R
+:__DW_VAR                      # (u --)  5 bits a codon, low bits first, 32 = more follows
+  D K 31 P Z K 5 >
+  D N __DWV_LAST *
+  Z K 32 O __DW_PUT C __DW_VAR B
+:__DWV_LAST
+  ! __DW_PUT B
+:__DW_ZZ                       # (v -- u)  zigzag: 0 -1 1 -2 -> 0 1 2 3
+  D K 0 L __DWZZ_NEG *
+  K 1 < R
+:__DWZZ_NEG
+  ~ K 1 < K 1 S R
+:__DW_FIND                     # (addr -- index | -1)  the item that starts there
+  __DW_T T  K 0 __DW_LO T  __DW_N F __DW_HI T
+:__DWF_L
+  __DW_LO F __DW_HI F L N __DWF_END *
+  __DW_LO F __DW_HI F A K 1 > D K 4 < __DW_IT A F
+  D __DW_T F E __DWF_HIT *
+  __DW_T F L __DWF_UP *
+  __DW_HI T __DWF_L B
+:__DWF_UP
+  K 1 A __DW_LO T __DWF_L B
+:__DWF_HIT
+  ! R
+:__DWF_END                     # the end of the program is one past the last item
+  __DW_T F __DW_ENDA F E N __DWF_NO *
+  __DW_N F R
+:__DWF_NO
+  K -1 R
+:__DW_BYTES                    # (addr n --)  3 bytes to 4 codons, zeros past the end
+  D K 0 G N __DWB_E *
+  U FETCH8 K 16 <
+  K 1 PICK K 1 G N __DWB_1 *
+  K 2 PICK K 1 A FETCH8 K 8 < O
+:__DWB_1
+  K 1 PICK K 2 G N __DWB_2 *
+  K 2 PICK K 2 A FETCH8 O
+:__DWB_2
+  D K 18 > K 63 P __DW_PUT C  D K 12 > K 63 P __DW_PUT C
+  D K 6 > K 63 P __DW_PUT C  K 63 P __DW_PUT C
+  K 3 S Z K 3 A Z __DW_BYTES B
+:__DWB_E
+  ! ! R
+:__DW_IMM                      # (op -- address)  where a template's immediate ends
+  K 4 < __OPT A K 10 A FETCH8 __DW_A F A R
+
+:__DW_ITEM                     # (i --)
+  K 4 < __DW_IT A D F __DW_A T K 8 A F __DW_I T
+  __DW_I F K 255 P
+  D K 1 E __DWI_OP *
+  D K 2 E __DWI_REF *
+  D K 3 E __DWI_DATA *
+  D K 4 E __DWI_ZERO *
+  ! __DW_A F F __DW_FIND C D K 0 L __DWI_ANUM *
+  K 14 __DW_PUT C K 4 __DW_VAR C __DW_VAR B
+:__DWI_ANUM                    # not an item's address: 8 bytes of data
+  ! K 14 __DW_PUT C K 1 __DW_VAR C K 8 __DW_VAR C __DW_A F K 8 __DW_BYTES B
+:__DWI_OP
+  ! __DW_I F K 8 > K 255 P
+  D __OP_START E __DWI_START *
+  D __DW_OC A FETCH8 __DW_PUT C
+  D K 4 < __OPT A K 12 A FETCH8 N __DWI_D1 *
+  D __OP_INT E __DWI_INT *
+  __DW_IMM C K 15 S F __DW_ZZ C K 1 < __DW_VAR B
+:__DWI_INT
+  __DW_IMM C K 1 S FETCH8 __DW_ZZ C K 1 < __DW_VAR B
+:__DWI_D1
+  ! R
+:__DWI_START
+  ! K 14 __DW_PUT C K 0 __DW_VAR B
+:__DWI_REF
+  ! __OP_LIT __DW_OC A FETCH8 __DW_PUT C
+  __OP_LIT __DW_IMM C K 15 S F
+  D __DW_FIND C D K 0 L __DWR_NUM *
+  Z ! K 1 < K 1 O __DW_VAR B
+:__DWR_NUM
+  ! __DW_ZZ C K 1 < __DW_VAR B
+:__DWI_DATA
+  ! K 14 __DW_PUT C K 1 __DW_VAR C
+  __DW_I F K 16 > D __DW_VAR C
+  __DW_A F Z __DW_BYTES B
+:__DWI_ZERO
+  ! K 14 __DW_PUT C K 2 __DW_VAR C __DW_I F K 16 > __DW_VAR B
+
+:__DW_GENOME                   # every item -> __DW_COD, the length in front
+  K 0
+:__DWO_L                       # opcode -> codon, from the codon -> opcode table
+  D K 64 L N __DWO_E *
+  D D __OPCODON A FETCH8 __DW_OC A STORE8 K 1 A __DWO_L B
+:__DWO_E
+  ! __DW_COD K 6 A __DW_CP T
+  K 0
+:__DWG_L
+  D __DW_N F L N __DWG_E *
+  D __DW_ITEM C K 1 A __DWG_L B
+:__DWG_E
+  ! __DW_CP F __DW_COD S K 6 S  K 5
+:__DWG_H                       # ( length k )  6 codons, the high bits first
+  D K 0 L __DWB_E *
+  U K 63 P U __DW_COD A STORE8
+  Z K 6 > Z K 1 S __DWG_H B
+
+# the FASTA text
+:__DW_TC                       # (c --)
+  __DW_TP F STORE8 __DW_TP F K 1 A __DW_TP T R
+:__DW_TS                       # (text --)
+  D FETCH8 N __DWD_X *
+  D FETCH8 __DW_TC C K 1 A __DW_TS B
+:__DW_TN                       # (n --)  in decimal
+  D K 9 G N __DWTN_D *
+  D K 10 V __DW_TN C K 10 %
+:__DWTN_D
+  K '0' A __DW_TC B
+:__DW_BASE                     # (b --)  a base; a new line after every 60
+  &"ACGT" A FETCH8 __DW_TC C
+  __DW_COL F K 1 A D __DW_COL T K 60 E N __DW_RET *
+  K 0 __DW_COL T K 10 __DW_TC B
+:__DW_CODON                    # (v --)
+  D K 4 > __DW_BASE C D K 2 > K 3 P __DW_BASE C K 3 P __DW_BASE B
+:__DW_TEXT                     # (-- length)
+  __DW_TXT __DW_TP T  K 0 __DW_COL T
+  &">CATG64 genome from " __DW_TS C  __DW_SNAME F __DW_TS C
+  &" (" __DW_TS C  __DW_CP F __DW_COD S K 2 A __DW_TN C  &" codons)" __DW_TS C  K 10 __DW_TC C
+  K 14 __DW_CODON C
+  __DW_COD
+:__DWT_L                       # ( p )
+  D __DW_CP F L N __DWT_E *
+  D FETCH8 __DW_CODON C K 1 A __DWT_L B
+:__DWT_E
+  ! K 48 __DW_CODON C
+  __DW_COL F N __DWT_NL *
+  K 10 __DW_TC C
+:__DWT_NL
+  K 0 __DW_TP F STORE8
+  __DW_TP F __DW_TXT S R
+
+:__AS_DNA                      # (id name out -- status)  X.aa -> DNA; out "" = X.fa.  0 written
+  __DW_OUT T __DW_SNAME T __DW_SID T
+  __DW_SNAME F __AS_KINDOF C K 1 E N __DWD_NSRC *
+  __AS_RAMTOP C __DW_END L __DWD_RAM *
+  __DW_OUT F FETCH8 __DWD_NAMED *
+  __DW_SNAME F __DW_ONB __FX_SCPY C
+  &".fa" __DW_ONB D __STRLEN C A K 3 S __FX_SCPY C
+  __DW_ONB __DW_OUT T
+:__DWD_NAMED
+  K 0 __DW_N T K 0 __DW_FULL T K 1 __DW_BRK T K 1 __DW_ON T
+  __DW_SID F __DW_SNAME F __AS_BUILD C
+  K 0 __DW_ON T
+  D __DWD_R *                  # the error is printed already
+  ! __DW_FULL F __DWD_BIG *
+  __AS_HERE F __DW_ENDA T  __AS_SIZE F __DW_SZ T
+  __DW_SZ F __DW_CPMAX G __DWD_BIG *
+  APP_BASE __DW_COPY __DW_SZ F MOVE
+  __DW_GENOME C  __DW_FULL F __DWD_BIG *
+  __DW_TEXT C
+  __DW_OUT F __DW_TXT @ K 0 __FS_SAVE C D __DWD_WERR *
+  !
+  "wrote " __DW_OUT F __PUTS C ": "
+  __DW_CP F __DW_COD S K 2 A __PUTN C " codons (" __DW_CP F __DW_COD S K 2 A K 3 M __PUTN C
+  " bases), " __DW_N F __PUTN C " items, from " __DW_SZ F __PUTN C " bytes of machine code"
+  __DW_TXT __DW_OUT F __GENE_TEXT C __DWD_VBAD *
+  __AS_SIZE F __DW_SZ F E N __DWD_VBAD *
+  APP_BASE __DW_COPY __DW_SZ F __AS_MEMEQ C N __DWD_VBAD *
+  "\nchecked: it decodes to the same machine code, byte for byte - type "
+  __DW_OUT F __PUTS C " to run it" K 0 R
+:__DWD_VBAD
+  "\n\e[38;2;255;80;80mcheck failed: the DNA does not decode to the same program\e[0m" K 1 R
+:__DWD_WERR
+  "cannot write " __DW_OUT F __PUTS C ": error " __PUTN C K 1 R
+:__DWD_BIG
+  "program too big to write as DNA" K 1 R
+:__DWD_RAM
+  "dna needs 128 MB of memory or more" K 1 R
+:__DWD_NSRC
+  "dna: not CATG64 source (.aa)" K 1 R
+:__DWD_R
+  R
+
+:__DW_ON    .quad 0
+:__DW_N     .quad 0
+:__DW_BRK   .quad 0
+:__DW_FULL  .quad 0
+:__DW_I     .quad 0
+:__DW_A     .quad 0
+:__DW_T     .quad 0
+:__DW_LO    .quad 0
+:__DW_HI    .quad 0
+:__DW_ENDA  .quad 0
+:__DW_CP    .quad 0
+:__DW_TP    .quad 0
+:__DW_COL   .quad 0
+:__DW_OUT   .quad 0
+:__DW_SNAME .quad 0
+:__DW_SID   .quad 0
+:__DW_SZ    .quad 0
+:__DW_OC    .zero 256                # by opcode byte
+:__DW_ONB   .zero 320

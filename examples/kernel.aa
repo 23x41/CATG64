@@ -124,6 +124,7 @@
   "\e[38;2;0;240;255m  NAME ARGS        \e[0mrun a program from the disk (or: run NAME ARGS)\n"
   "\e[38;2;0;240;255m  X.aa ARGS        \e[0massemble CATG64 source and run it;  X.fa  run DNA\n"
   "\e[38;2;0;240;255m  asm X.aa [N]     \e[0mbuild source or DNA into the program file N\n"
+  "\e[38;2;0;240;255m  dna X.aa [Y.fa]  \e[0mwrite source as DNA (X.fa): a codon for every opcode\n"
   "\e[38;2;0;240;255m  debug NAME       \e[0mrun a program in the monitor (breakpoints, steps)\n"
   "\e[38;2;0;240;255m  mon              \e[0mthe monitor on its own: memory, disassembly\n"
   "\n\e[48;2;255;43;214m\e[38;2;10;8;20m NETWORK \e[49m\e[38;2;255;43;214m \xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\n"
@@ -424,6 +425,20 @@
 :ASM_ERR
   R
 
+:CMD_DNA                          # dna FILE.aa [OUT.fa]
+  ARGS F FETCH8 DNA_GO *
+  "usage: dna FILE.aa [OUT.fa]   writes the program as DNA (FILE.fa if no OUT)" R
+:DNA_GO
+  ARGS F D DNA_IN T SPLIT C
+  __FS_READY C N DNA_NF *
+  DNA_IN F FSFIND D DNA_HAVE *
+  !
+:DNA_NF
+  "no such file: " DNA_IN F PUTS R
+:DNA_HAVE
+  DNA_IN F ARGS F __AS_DNA C ! R
+:DNA_IN  .quad 0
+
 :CMD_DEBUG                        # debug NAME ARGS
   ARGS F FETCH8 DBG_GO *
   "usage: debug NAME ARGS   (a program, X.aa or X.fa)" R
@@ -594,7 +609,7 @@
 .quad S_CODON CMD_CODON S_CODONS CMD_CODONS S_COLOR CMD_COLOR S_REBOOT CMD_REBOOT
 .quad S_HALT CMD_HALT   S_CRASH CMD_CRASH   S_DISK CMD_DISK   S_LS CMD_LS
 .quad S_RUN CMD_RUN     S_CAT CMD_CAT       S_SECTOR CMD_SECTOR S_PROGRAMS CMD_PROGRAMS
-.quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG
+.quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG  S_DNA CMD_DNA
 .quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
 .quad S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI
 .quad 0 0
@@ -622,6 +637,7 @@
 :S_CD     .string "cd"
 :S_PWD    .string "pwd"
 :S_ASM    .string "asm"
+:S_DNA    .string "dna"
 :S_DEBUG  .string "debug"
 :S_MON    .string "mon"
 :S_NET    .string "net"

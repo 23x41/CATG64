@@ -648,6 +648,12 @@ toolchain (`lib/asm.aa`, tables in `lib/asmtab.aa`):
   codons, 15 MB of machine code) runs from high memory.
 * `asm X.aa [NAME]` (or `asm X.fa NAME`) builds the program file NAME, which
   then runs by name.
+* `dna X.aa [Y.fa]` goes the other way: it builds the source and writes it as
+  DNA, a codon for every opcode, in the format `CATG64.py compile --app` uses
+  (`X.fa` unless you name it). It then decodes the DNA again and checks it is
+  the same machine code, byte for byte; `X.fa` runs like `X.aa`. On the
+  desktop, select a source tile and press **d**. Kernel routines (PUTS, ...)
+  are reached through the API table, so the genome runs on CATG64, as a program.
 * `ls` shows `.aa` files as `source` and FASTA as `DNA`.
 
 Files made with the programs run this way: the SAK `shell` (`cat > hello.aa`,

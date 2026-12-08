@@ -4,7 +4,7 @@
     python3 tools/fetchdna.py            # (re)writes examples/dna/*/ and the READMEs
     python3 tools/fetchdna.py large      # just one folder: small, medium or large
 
-96 real sequences in three folders of 32:
+192 real sequences in three folders of 64:
   small    330 to 5,386 bases: short genes, and whole genomes of tiny viruses
   medium   2,000 to 10,000: famous human genes (p53, BRCA1, CFTR ...) and
            whole genomes of HIV, polio, hepatitis C, tobacco mosaic virus ...
@@ -61,6 +61,39 @@ SETS = {
     ("hepatitis-b-virus",      "Hepatitis B virus (whole genome)",             "NC_003977.2"),
     ("phage-ms2",              "Phage MS2 (whole RNA genome, as DNA)",         "NC_001417.2"),
     ("phage-phix174",          "Phage phiX174 (whole genome)",                 "NC_001422.1"),
+    # ---- added later: a wider sweep of biology ----
+    ("human-apoe",                     "Human apolipoprotein E (Alzheimer's risk)",                  "NM_000041.4"),
+    ("human-gapdh",                    "Human GAPDH, biology's standard control gene",               "NM_002046.7"),
+    ("human-actin-beta",               "Human beta-actin",                                           "NM_001101.5"),
+    ("human-interferon-gamma",         "Human interferon gamma",                                     "NM_000619.3"),
+    ("human-growth-hormone",           "Human growth hormone",                                       "NM_000515.5"),
+    ("human-erythropoietin",           "Human erythropoietin (EPO)",                                 "NM_000799.4"),
+    ("coral-dsred",                    "Coral red fluorescent protein (DsRed)",                      "AY679107.1"),
+    ("jellyfish-aequorin",             "Jellyfish aequorin, which glows with calcium",               "L29571.1"),
+    ("sea-pansy-luciferase",           "Sea pansy (Renilla) luciferase",                             "M63501.1"),
+    ("bacteria-luxa",                  "Glowing bacteria: luciferase luxA and luxB",                 "EU185977.1"),
+    ("mushroom-luciferase",            "Glowing mushroom luciferase",                                "LC435379.1"),
+    ("bacteriorhodopsin",              "Bacteriorhodopsin, a light-driven proton pump",              "M11720.1"),
+    ("tardigrade-dsup",                "Tardigrade Dsup, which shields DNA from radiation",          "LC050827.1"),
+    ("fish-antifreeze",                "Fish antifreeze protein",                                    "MH745570.1"),
+    ("spider-silk",                    "Spider dragline silk (major ampullate spidroin 1)",          "MZ501489.1"),
+    ("silkworm-fibroin",               "Silkworm silk fibroin light chain",                          "NM_001044023.1"),
+    ("alpaca-nanobody",                "Alpaca nanobody, a single-domain antibody",                  "LC761095.1"),
+    ("cone-snail-conotoxin",           "Cone snail conotoxin",                                       "PP858519.1"),
+    ("maize-rbcl",                     "Maize RuBisCO large subunit (rbcL)",                         "Z11973.1"),
+    ("cannabis-thca-synthase",         "Cannabis THCA synthase",                                     "OR372636.1"),
+    ("coffee-caffeine-synthase",       "Coffee caffeine synthase",                                   "NM_001426666.1"),
+    ("chilli-capsaicin",               "Chilli Pun1, which makes it hot",                            "GU300812.1"),
+    ("wormwood-artemisinin",           "Sweet wormwood amorphadiene synthase",                       "KR445687.1"),
+    ("arabidopsis-leafy",              "Arabidopsis LEAFY, which turns shoots into flowers",         "NM_001345500.1"),
+    ("beta-lactamase",                 "TEM-1 beta-lactamase (penicillin resistance)",               "NG_050145.1"),
+    ("ecoli-16s-rrna",                 "E. coli 16S ribosomal RNA, the bacterial barcode",           "AY776275.1"),
+    ("nitrogenase-nifh",               "Nitrogenase iron protein, which fixes nitrogen",             "PZ781153.1"),
+    ("deinococcus-reca",               "recA from the radiation-proof Deinococcus",                  "U01876.1"),
+    ("cat-agouti",                     "Cat agouti signalling protein (coat colour)",                "NM_001009190.1"),
+    ("cow-casein",                     "Cow beta-casein, the main protein in milk",                  "M16645.1"),
+    ("honeybee-royal-jelly",           "Honeybee major royal jelly protein 1",                       "NM_001011579.1"),
+    ("zebrafish-mitfa",                "Zebrafish mitfa, which makes pigment cells",                 "NM_130923.3"),
 ],
 "medium": [
     # famous human genes (the full mRNA)
@@ -97,6 +130,39 @@ SETS = {
     ("tobacco-mosaic-virus",   "Tobacco mosaic virus (whole genome)",          "NC_001367.1"),
     ("phage-m13",              "Phage M13 (whole genome)",                     "NC_003287.2"),
     ("phage-qbeta",            "Phage Qbeta (whole genome)",                   "NC_001890.1"),
+    # ---- added later: the lab toolkit, operons, model organisms ----
+    ("human-pax6",                     "Human PAX6, the master gene for eyes",                       "NM_001368894.2"),
+    ("human-sox2",                     "Human SOX2, a stem-cell factor",                             "NM_003106.4"),
+    ("human-prion",                    "Human prion protein",                                        "NM_000311.5"),
+    ("human-sonic-hedgehog",           "Human sonic hedgehog",                                       "NM_000193.4"),
+    ("human-amyloid-precursor",        "Human amyloid precursor protein",                            "NM_000484.4"),
+    ("human-alpha-synuclein",          "Human alpha-synuclein (Parkinson's)",                        "NM_000345.4"),
+    ("human-bdnf",                     "Human BDNF, a brain growth factor",                          "NM_001709.5"),
+    ("human-rb1",                      "Human retinoblastoma protein RB1",                           "NM_000321.3"),
+    ("human-ldl-receptor",             "Human LDL receptor (cholesterol)",                           "NM_000527.5"),
+    ("human-tau",                      "Human tau (MAPT)",                                           "NM_001377265.1"),
+    ("human-pten",                     "Human PTEN tumour suppressor",                               "NM_000314.8"),
+    ("human-aldh2",                    "Human ALDH2, behind the alcohol flush",                      "NM_000690.4"),
+    ("taq-polymerase",                 "Taq DNA polymerase, the enzyme of PCR",                      "J04639.1"),
+    ("pfu-polymerase",                 "Pfu DNA polymerase, which proofreads",                       "D12983.1"),
+    ("ecori",                          "EcoRI restriction enzyme and its methylase",                 "J01675.1"),
+    ("bamhi",                          "BamHI restriction enzyme and its methylases",                "X55285.1"),
+    ("cas9",                           "CRISPR Cas9, the RNA-guided DNA cutter",                     "OQ622069.1"),
+    ("plasmid-puc19",                  "Cloning vector pUC19",                                       "M77789.2"),
+    ("plasmid-pbr322",                 "Cloning vector pBR322",                                      "J01749.1"),
+    ("transposon-tn5",                 "Transposon Tn5, a jumping gene",                             "U00004.1"),
+    ("channelrhodopsin-2",             "Channelrhodopsin, the switch of optogenetics",               "AF461397.1"),
+    ("ecoli-lac-operon",               "E. coli lac operon, the first genetic switch",               "EF136884.1"),
+    ("ecoli-trp-operon",               "E. coli tryptophan operon",                                  "J01714.1"),
+    ("ecoli-rrnb-operon",              "E. coli rrnB, a whole ribosomal RNA operon",                 "J01695.2"),
+    ("violacein-cluster",              "The violacein cluster: five genes, one purple dye",          "GQ266676.1"),
+    ("fruitfly-eyeless",               "Fruit fly eyeless, PAX6's twin",                             "NM_001014693.2"),
+    ("fruitfly-antennapedia",          "Fruit fly Antennapedia, a Hox gene",                         "M20705.1"),
+    ("fruitfly-period",                "Fruit fly period, the body-clock gene",                      "M30114.1"),
+    ("worm-daf-2",                     "C. elegans daf-2, which sets how long it lives",             "NM_001312987.4"),
+    ("maize-ac-transposon",            "Maize Activator (Ac), McClintock's jumping gene",            "X05424.1"),
+    ("bt-toxin-cry1ac",                "Bt toxin Cry1Ac, the insect-resistance gene",                "PP897828.1"),
+    ("yew-taxadiene-synthase",         "Pacific yew taxadiene synthase (taxol)",                     "U48796.1"),
 ],
 "large": [
     # coronaviruses
@@ -136,6 +202,39 @@ SETS = {
     ("human-dystrophin",       "Human dystrophin (muscular dystrophy)",        "NM_004006.3"),
     ("human-brca2",            "Human BRCA2 (breast cancer 2)",                "NM_000059.4"),
     ("human-huntingtin",       "Human huntingtin (Huntington's disease)",      "NM_002111.8"),
+    # ---- added later: more mitochondrial genomes, genes with their introns ----
+    ("chimpanzee-mitochondrion",       "Chimpanzee mitochondrial genome",                            "NC_001643.1"),
+    ("bonobo-mitochondrion",           "Bonobo mitochondrial genome",                                "NC_001644.1"),
+    ("gorilla-mitochondrion",          "Gorilla mitochondrial genome",                               "NC_011120.1"),
+    ("orangutan-mitochondrion",        "Orangutan mitochondrial genome",                             "NC_002083.1"),
+    ("denisovan-mitochondrion",        "Denisovan mitochondrial genome",                             "NC_013993.1"),
+    ("mammoth-mitochondrion",          "Woolly mammoth mitochondrial genome",                        "NC_007596.2"),
+    ("thylacine-mitochondrion",        "Thylacine mitochondrial genome",                             "NC_011944.1"),
+    ("cave-bear-mitochondrion",        "Cave bear mitochondrial genome",                             "NC_011112.1"),
+    ("aurochs-mitochondrion",          "Aurochs mitochondrial genome",                               "NC_013996.1"),
+    ("moa-mitochondrion",              "Giant moa mitochondrial genome",                             "NC_002672.1"),
+    ("quagga-mitochondrion",           "Quagga mitochondrial genome",                                "NC_044858.1"),
+    ("steller-sea-cow-mitochondrion",  "Steller's sea cow mitochondrial genome",                     "NC_040161.1"),
+    ("platypus-mitochondrion",         "Platypus mitochondrial genome",                              "NC_000891.1"),
+    ("coelacanth-mitochondrion",       "Coelacanth mitochondrial genome",                            "NC_001804.1"),
+    ("great-white-shark-mitochondrion","Great white shark mitochondrial genome",                     "NC_022415.1"),
+    ("octopus-mitochondrion",          "Octopus mitochondrial genome",                               "NC_006353.1"),
+    ("genomic-beta-globin",            "Human beta-globin, the gene with its introns",               "NG_059281.1"),
+    ("genomic-apoe",                   "Human APOE, the gene with its introns",                      "NG_007084.2"),
+    ("genomic-mc1r",                   "Human MC1R (red hair), the gene with its introns",           "NG_012026.1"),
+    ("genomic-rhodopsin",              "Human rhodopsin, the gene with its introns",                 "NG_009115.1"),
+    ("genomic-myoglobin",              "Human myoglobin, the gene with its introns",                 "NG_007075.1"),
+    ("genomic-p53",                    "Human p53, the gene with its introns",                       "NG_017013.2"),
+    ("human-apob",                     "Human apolipoprotein B (cholesterol)",                       "NM_000384.3"),
+    ("human-atm",                      "Human ATM, which answers broken DNA",                        "NM_000051.4"),
+    ("human-nf1",                      "Human neurofibromin (NF1)",                                  "NM_001042492.3"),
+    ("human-apc",                      "Human APC (colon cancer)",                                   "NM_000038.6"),
+    ("human-fibrillin-1",              "Human fibrillin 1 (Marfan syndrome)",                        "NM_000138.5"),
+    ("human-ryanodine-receptor-1",     "Human ryanodine receptor 1",                                 "NM_000540.3"),
+    ("human-usher-2a",                 "Human usherin (Usher syndrome)",                             "NM_206933.4"),
+    ("human-nesprin-1",                "Human nesprin-1 (SYNE1)",                                    "NM_182961.4"),
+    ("human-rdna-repeat",              "The human ribosomal DNA repeat",                             "U13369.1"),
+    ("penicillin-cluster",             "The penicillin cluster of Penicillium",                      "EF601124.1"),
 ],
 }
 GENES = [(tier, *g) for tier, gs in SETS.items() for g in gs]   # (folder, file, title, accession[, piece])
@@ -176,7 +275,7 @@ def main():
             time.sleep(0.4)                            # NCBI asks for at most 3 requests a second
         open(os.path.join(d, "README.txt"), "w").write(readme(tier, rows))
     open(os.path.join(OUT, "README.txt"), "w").write("\n".join([
-        "Real DNA from NCBI (GenBank / RefSeq): 96 sequences in three folders.", ""]
+        "Real DNA from NCBI (GenBank / RefSeq): 192 sequences in three folders.", ""]
         + [f"  {t + '/':8s} {len(SETS[t])} files, {TIERS[t]}" for t in SETS]
         + ["", "cd small  (or medium, large), then  cat README.txt  for the list;",
            "type a file's name to run it as a gene, e.g.  human-insulin.fa", ""]))

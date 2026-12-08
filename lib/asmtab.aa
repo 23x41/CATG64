@@ -729,6 +729,9 @@
 .quad 18
 .string "REG_RFLAGS"
 .byte 3
+.quad 19
+.string "REG_RDRAND"
+.byte 3
 .quad 0
 .string "FRAME_RAX"
 .byte 3

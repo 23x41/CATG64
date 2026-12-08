@@ -1,0 +1,737 @@
+# =====================================================================
+# lib/crypto.aa -- the primitives TLS 1.3 needs: SHA-256, HMAC, HKDF,
+# ChaCha20, Poly1305, the AEAD of RFC 8439, and a seeded random source
+#
+#   __SHA256     (buf n out --)        32 bytes at out
+#   __SHA_INIT   (ctx --)              a context is CY_CTXLEN bytes
+#   __SHA_UPDATE (ctx buf n --)        feed it any number of bytes
+#   __SHA_FINAL  (ctx out --)
+#   __HMAC       (key klen msg mlen out --)             32 bytes
+#   __HKDF_EXT   (salt slen ikm ilen out --)            HKDF-Extract
+#   __HKDF_EXP   (prk info ilen len out --)             HKDF-Expand
+#   __HK_EXPL    (secret label llen ctx clen len out --) TLS HKDF-Expand-Label
+#   __HK_DERIVE  (secret label llen msgs mlen out --)   TLS Derive-Secret
+#   __CC_BLOCK   (key nonce counter out --)             one 64-byte block
+#   __CC20       (key nonce counter buf n --)           XOR in place
+#   __PY_INIT    (key --)   __PY_UPD (buf n --)   __PY_FIN (out --)
+#   __POLY1305   (key msg n out --)                     16-byte tag
+#   __AEAD_SEAL  (key nonce aad alen buf n tag --)      encrypt in place
+#   __AEAD_OPEN  (key nonce aad alen buf n tag -- ok)   1 = tag matched
+#   __RNG_SEED   (--)       gather entropy (once; __RNG_BYTES does it)
+#   __RNG_BYTES  (buf n --) random bytes
+#   __RNG_HW     (-- ok)    1 = the CPU has RDRAND and we are using it
+#
+# Words are 32-bit values held in 64-bit cells, masked after every add.
+# SHA-256 reads and writes big-endian, ChaCha20 and Poly1305 little.
+#
+# THIS IS HOBBY CRYPTOGRAPHY.  It is written against the test vectors in
+# tests/cryptotest.py and nothing more: no side-channel hardening, no
+# review, no guarantees.  Do not trust it with anything that matters.
+# =====================================================================
+.const CY_MEM     0x2900000      # scratch, 1 MB, clear of net (0x2800000-0x2811FFF)
+.const CY_W       0x2900000      # SHA-256 message schedule, 64 cells
+.const CY_ST      0x2900200      # SHA-256 contexts and HMAC blocks
+.const CY_CTXA    0x2900200
+.const CY_CTXB    0x2900400
+.const CY_HKEY    0x2900600      # HMAC: the key padded to 64 bytes
+.const CY_IPAD    0x2900700
+.const CY_OPAD    0x2900800
+.const CY_INNER   0x2900900      # the inner SHA-256 of HMAC
+.const CY_XBUF    0x2900A00      # HKDF-Expand working block
+.const CY_XTP     0x2900C00      # HKDF T(i)
+.const CY_LBUF    0x2900D00      # HkdfLabel
+.const CY_CSTATE  0x2900E00      # ChaCha20 state, 16 cells
+.const CY_CWORK   0x2900F00      # ChaCha20 working state, 16 cells
+.const CY_KS      0x2901000      # one 64-byte keystream block
+.const CY_PBUF    0x2901100      # Poly1305 partial block
+.const CY_PAD16   0x2901200      # 16 zero bytes
+.const CY_LENB    0x2901300      # the AEAD length block
+.const CY_RKEY    0x2901400      # the random generator's key and counter
+.const CY_SEEDB   0x2901500      # entropy gathered before hashing
+.const CY_DHASH   0x2901600      # Derive-Secret's hash of the transcript
+.const CY_CTXLEN  144            # 8 words of state, count, buffered, 64-byte buffer
+
+# ---------------------------------------------------------------------
+# reading and writing 32-bit words
+# ---------------------------------------------------------------------
+:__CY_BE32                     # (addr -- word)  big-endian
+  D f K 24 <
+  U K 1 A f K 16 < O
+  U K 2 A f K 8 < O
+  Z K 3 A f O R
+
+:__CY_PB32                     # (v addr --)  big-endian
+  __CY_SA T __CY_SV T
+  __CY_SV F K 24 > K 255 P        __CY_SA F t
+  __CY_SV F K 16 > K 255 P        __CY_SA F K 1 A t
+  __CY_SV F K 8  > K 255 P        __CY_SA F K 2 A t
+  __CY_SV F        K 255 P        __CY_SA F K 3 A t R
+
+:__CY_LE32                     # (addr -- word)  little-endian
+  D f
+  U K 1 A f K 8  < O
+  U K 2 A f K 16 < O
+  Z K 3 A f K 24 < O R
+
+:__CY_PL32                     # (v addr --)  little-endian
+  __CY_SA T __CY_SV T
+  __CY_SV F        K 255 P        __CY_SA F t
+  __CY_SV F K 8  > K 255 P        __CY_SA F K 1 A t
+  __CY_SV F K 16 > K 255 P        __CY_SA F K 2 A t
+  __CY_SV F K 24 > K 255 P        __CY_SA F K 3 A t R
+
+:__CY_RR                       # (x n -- x rotated right as 32 bits)
+  __CY_RN T __CY_RX T
+  __CY_RX F __CY_RN F >
+  __CY_RX F K 32 __CY_RN F S < K 0xFFFFFFFF P
+  O R
+
+:__CY_RL                       # (x n -- x rotated left as 32 bits)
+  K 32 Z S __CY_RR C R
+
+# ---------------------------------------------------------------------
+# SHA-256
+# ---------------------------------------------------------------------
+:__CY_S0  D K 7  __CY_RR C  U K 18 __CY_RR C X  Z K 3  > X R
+:__CY_S1  D K 17 __CY_RR C  U K 19 __CY_RR C X  Z K 10 > X R
+:__CY_E0  D K 2  __CY_RR C  U K 13 __CY_RR C X  Z K 22 __CY_RR C X R
+:__CY_E1  D K 6  __CY_RR C  U K 11 __CY_RR C X  Z K 25 __CY_RR C X R
+
+:__CY_WA  K 8 M CY_W A R       # (i -- address of W[i])
+
+:__SHA_BLOCK                   # (ctx block --)  compress one 64-byte block
+  __CY_BP T __CY_CP T
+  K 0 __CY_I T
+:__SH_W1                       # the first sixteen words, big-endian
+  __CY_I F K 16 L N __SH_W1E *
+  __CY_BP F __CY_I F K 4 M A __CY_BE32 C   __CY_I F __CY_WA C T
+  __CY_I F K 1 A __CY_I T __SH_W1 B
+:__SH_W1E
+  K 16 __CY_I T
+:__SH_W2                       # and the other forty-eight
+  __CY_I F K 64 L N __SH_W2E *
+  __CY_I F K 15 S __CY_WA C F __CY_S0 C
+  __CY_I F K 2  S __CY_WA C F __CY_S1 C A
+  __CY_I F K 7  S __CY_WA C F A
+  __CY_I F K 16 S __CY_WA C F A
+  K 0xFFFFFFFF P  __CY_I F __CY_WA C T
+  __CY_I F K 1 A __CY_I T __SH_W2 B
+:__SH_W2E
+  __CY_CP F        F __CY_AA T
+  __CY_CP F K 8  A F __CY_BB T
+  __CY_CP F K 16 A F __CY_CC T
+  __CY_CP F K 24 A F __CY_DD T
+  __CY_CP F K 32 A F __CY_EE T
+  __CY_CP F K 40 A F __CY_FF T
+  __CY_CP F K 48 A F __CY_GG T
+  __CY_CP F K 56 A F __CY_HH T
+  K 0 __CY_I T
+:__SH_R
+  __CY_I F K 64 L N __SH_RE *
+  __CY_HH F
+  __CY_EE F __CY_E1 C A
+  __CY_EE F __CY_FF F P  __CY_EE F \ __CY_GG F P  X  A        # Ch(e,f,g)
+  __CY_KT __CY_I F K 8 M A F A
+  __CY_I F __CY_WA C F A
+  K 0xFFFFFFFF P __CY_T1 T
+  __CY_AA F __CY_E0 C
+  __CY_AA F __CY_BB F P  __CY_AA F __CY_CC F P X  __CY_BB F __CY_CC F P X  A   # Maj(a,b,c)
+  K 0xFFFFFFFF P __CY_T2 T
+  __CY_GG F __CY_HH T
+  __CY_FF F __CY_GG T
+  __CY_EE F __CY_FF T
+  __CY_DD F __CY_T1 F A K 0xFFFFFFFF P __CY_EE T
+  __CY_CC F __CY_DD T
+  __CY_BB F __CY_CC T
+  __CY_AA F __CY_BB T
+  __CY_T1 F __CY_T2 F A K 0xFFFFFFFF P __CY_AA T
+  __CY_I F K 1 A __CY_I T __SH_R B
+:__SH_RE
+  __CY_CP F        F __CY_AA F A K 0xFFFFFFFF P __CY_CP F        T
+  __CY_CP F K 8  A F __CY_BB F A K 0xFFFFFFFF P __CY_CP F K 8  A T
+  __CY_CP F K 16 A F __CY_CC F A K 0xFFFFFFFF P __CY_CP F K 16 A T
+  __CY_CP F K 24 A F __CY_DD F A K 0xFFFFFFFF P __CY_CP F K 24 A T
+  __CY_CP F K 32 A F __CY_EE F A K 0xFFFFFFFF P __CY_CP F K 32 A T
+  __CY_CP F K 40 A F __CY_FF F A K 0xFFFFFFFF P __CY_CP F K 40 A T
+  __CY_CP F K 48 A F __CY_GG F A K 0xFFFFFFFF P __CY_CP F K 48 A T
+  __CY_CP F K 56 A F __CY_HH F A K 0xFFFFFFFF P __CY_CP F K 56 A T R
+
+:__SHA_INIT                    # (ctx --)
+  __CY_CQ T
+  K 0 __CY_J T
+:__SH_IL
+  __CY_J F K 8 L N __SH_ILE *
+  __CY_H0 __CY_J F K 8 M A F   __CY_CQ F __CY_J F K 8 M A T
+  __CY_J F K 1 A __CY_J T __SH_IL B
+:__SH_ILE
+  K 0 __CY_CQ F K 64 A T
+  K 0 __CY_CQ F K 72 A T R
+
+:__SHA_UPDATE                  # (ctx buf n --)
+  __CY_UN T __CY_UB T __CY_CQ T
+  __CY_CQ F K 64 A F __CY_UN F A  __CY_CQ F K 64 A T       # count += n
+:__SH_UL
+  __CY_UN F N __SH_ULE *
+  __CY_UB F f   __CY_CQ F K 80 A __CY_CQ F K 72 A F A t
+  __CY_UB F K 1 A __CY_UB T
+  __CY_CQ F K 72 A F K 1 A __CY_CQ F K 72 A T
+  __CY_CQ F K 72 A F K 64 E N __SH_UL2 *
+  __CY_CQ F __CY_CQ F K 80 A __SHA_BLOCK C
+  K 0 __CY_CQ F K 72 A T
+:__SH_UL2
+  __CY_UN F K 1 S __CY_UN T __SH_UL B
+:__SH_ULE
+  R
+
+:__SHA_FINAL                   # (ctx out --)
+  __CY_UO T __CY_CQ T
+  __CY_CQ F K 64 A F K 8 M __CY_BL T                       # the length in bits
+  K 0x80 __CY_FB t  __CY_CQ F __CY_FB K 1 __SHA_UPDATE C
+:__SH_FP
+  __CY_CQ F K 72 A F K 56 E __SH_FPE *
+  K 0 __CY_FB t  __CY_CQ F __CY_FB K 1 __SHA_UPDATE C
+  __SH_FP B
+:__SH_FPE
+  __CY_BL F K 32 >               __CY_CQ F K 80 A K 56 A __CY_PB32 C
+  __CY_BL F K 0xFFFFFFFF P       __CY_CQ F K 80 A K 60 A __CY_PB32 C
+  __CY_CQ F __CY_CQ F K 80 A __SHA_BLOCK C
+  K 0 __CY_J T
+:__SH_FO
+  __CY_J F K 8 L N __SH_FOE *
+  __CY_CQ F __CY_J F K 8 M A F   __CY_UO F __CY_J F K 4 M A __CY_PB32 C
+  __CY_J F K 1 A __CY_J T __SH_FO B
+:__SH_FOE
+  R
+
+:__SHA256                      # (buf n out --)
+  __CY_OO T __CY_ON T __CY_OB T
+  CY_CTXA __SHA_INIT C
+  CY_CTXA __CY_OB F __CY_ON F __SHA_UPDATE C
+  CY_CTXA __CY_OO F __SHA_FINAL C R
+
+# ---------------------------------------------------------------------
+# HMAC-SHA256 and HKDF (RFC 2104, RFC 5869, RFC 8446 section 7.1)
+# ---------------------------------------------------------------------
+:__HMAC                        # (key klen msg mlen out --)
+  __CY_HO T __CY_HML T __CY_HM T __CY_HKL T __CY_HKP T
+  CY_HKEY K 64 K 0 z
+  __CY_HKL F K 64 G N __HM_SHORT *
+  __CY_HKP F __CY_HKL F CY_HKEY __SHA256 C  __HM_PAD B
+:__HM_SHORT
+  __CY_HKP F CY_HKEY __CY_HKL F m
+:__HM_PAD
+  K 0 __CY_HI T
+:__HM_IL
+  __CY_HI F K 64 L N __HM_ILE *
+  CY_HKEY __CY_HI F A f K 0x36 X   CY_IPAD __CY_HI F A t
+  CY_HKEY __CY_HI F A f K 0x5C X   CY_OPAD __CY_HI F A t
+  __CY_HI F K 1 A __CY_HI T __HM_IL B
+:__HM_ILE
+  CY_CTXB __SHA_INIT C
+  CY_CTXB CY_IPAD K 64 __SHA_UPDATE C
+  CY_CTXB __CY_HM F __CY_HML F __SHA_UPDATE C
+  CY_CTXB CY_INNER __SHA_FINAL C
+  CY_CTXB __SHA_INIT C
+  CY_CTXB CY_OPAD K 64 __SHA_UPDATE C
+  CY_CTXB CY_INNER K 32 __SHA_UPDATE C
+  CY_CTXB __CY_HO F __SHA_FINAL C R
+
+:__HKDF_EXT                    # (salt slen ikm ilen out --)  HKDF-Extract
+  __HMAC C R
+
+:__HKDF_EXP                    # (prk info ilen len out --)  HKDF-Expand
+  __CY_XO T __CY_XL T __CY_XIL T __CY_XI T __CY_XP T
+  K 0 __CY_XD T  K 1 __CY_XC T  K 0 __CY_XT T
+:__HX_L
+  __CY_XD F __CY_XL F u N __HX_LE *
+  CY_XTP CY_XBUF __CY_XT F m
+  __CY_XI F  CY_XBUF __CY_XT F A  __CY_XIL F m
+  __CY_XC F  CY_XBUF __CY_XT F A __CY_XIL F A  t
+  __CY_XP F K 32  CY_XBUF  __CY_XT F __CY_XIL F A K 1 A  CY_XTP  __HMAC C
+  K 32 __CY_XT T
+  K 32 __CY_XL F __CY_XD F S __MIN C __CY_XN2 T
+  CY_XTP  __CY_XO F __CY_XD F A  __CY_XN2 F m
+  __CY_XD F __CY_XN2 F A __CY_XD T
+  __CY_XC F K 1 A __CY_XC T
+  __HX_L B
+:__HX_LE
+  R
+
+:__HK_EXPL                     # (secret label llen ctx clen len out --)
+  __CY_LO T __CY_LN T __CY_LCL T __CY_LCP T __CY_LLL T __CY_LLP T __CY_LSE T
+  __CY_LN F K 8 > K 255 P   CY_LBUF t
+  __CY_LN F K 255 P         CY_LBUF K 1 A t
+  __CY_LLL F K 6 A          CY_LBUF K 2 A t
+  &"tls13 " CY_LBUF K 3 A K 6 m
+  __CY_LLP F CY_LBUF K 9 A __CY_LLL F m
+  __CY_LCL F CY_LBUF K 9 A __CY_LLL F A t
+  __CY_LCP F CY_LBUF K 10 A __CY_LLL F A __CY_LCL F m
+  __CY_LSE F  CY_LBUF  K 10 __CY_LLL F A __CY_LCL F A  __CY_LN F  __CY_LO F  __HKDF_EXP C R
+
+:__HK_DERIVE                   # (secret label llen msgs mlen out --)
+  __CY_DO T __CY_DML T __CY_DM T __CY_DLL T __CY_DLP T __CY_DSE T
+  __CY_DM F __CY_DML F CY_DHASH __SHA256 C
+  __CY_DSE F __CY_DLP F __CY_DLL F  CY_DHASH K 32  K 32  __CY_DO F  __HK_EXPL C R
+
+# ---------------------------------------------------------------------
+# ChaCha20 (RFC 8439)
+# ---------------------------------------------------------------------
+:__CC_V   K 8 M CY_CWORK A F R      # (i -- working[i])
+:__CC_S   K 8 M CY_CWORK A T R      # (v i --)
+:__CC_IS  K 8 M CY_CSTATE A T R     # (v i --)
+
+:__CC_QR                       # (a b c d --)  a quarter round on the working state
+  __CY_QD T __CY_QC T __CY_QB T __CY_QA T
+  __CY_QA F __CC_V C __CY_QB F __CC_V C A K 0xFFFFFFFF P  __CY_QA F __CC_S C
+  __CY_QD F __CC_V C __CY_QA F __CC_V C X K 16 __CY_RL C  __CY_QD F __CC_S C
+  __CY_QC F __CC_V C __CY_QD F __CC_V C A K 0xFFFFFFFF P  __CY_QC F __CC_S C
+  __CY_QB F __CC_V C __CY_QC F __CC_V C X K 12 __CY_RL C  __CY_QB F __CC_S C
+  __CY_QA F __CC_V C __CY_QB F __CC_V C A K 0xFFFFFFFF P  __CY_QA F __CC_S C
+  __CY_QD F __CC_V C __CY_QA F __CC_V C X K 8  __CY_RL C  __CY_QD F __CC_S C
+  __CY_QC F __CC_V C __CY_QD F __CC_V C A K 0xFFFFFFFF P  __CY_QC F __CC_S C
+  __CY_QB F __CC_V C __CY_QC F __CC_V C X K 7  __CY_RL C  __CY_QB F __CC_S C R
+
+:__CC_BLOCK                    # (key nonce counter out --)  64 bytes at out
+  __CY_CO T __CY_CTR T __CY_NP T __CY_KP T
+  K 0x61707865 K 0 __CC_IS C
+  K 0x3320646E K 1 __CC_IS C
+  K 0x79622D32 K 2 __CC_IS C
+  K 0x6B206574 K 3 __CC_IS C
+  K 0 __CY_CI T
+:__CC_KL
+  __CY_CI F K 8 L N __CC_KLE *
+  __CY_KP F __CY_CI F K 4 M A __CY_LE32 C  __CY_CI F K 4 A __CC_IS C
+  __CY_CI F K 1 A __CY_CI T __CC_KL B
+:__CC_KLE
+  __CY_CTR F K 0xFFFFFFFF P K 12 __CC_IS C
+  K 0 __CY_CI T
+:__CC_NL
+  __CY_CI F K 3 L N __CC_NLE *
+  __CY_NP F __CY_CI F K 4 M A __CY_LE32 C  __CY_CI F K 13 A __CC_IS C
+  __CY_CI F K 1 A __CY_CI T __CC_NL B
+:__CC_NLE
+  CY_CSTATE CY_CWORK K 128 m
+  K 0 __CY_CI T
+:__CC_RND
+  __CY_CI F K 10 L N __CC_RNE *
+  K 0 K 4 K  8 K 12 __CC_QR C
+  K 1 K 5 K  9 K 13 __CC_QR C
+  K 2 K 6 K 10 K 14 __CC_QR C
+  K 3 K 7 K 11 K 15 __CC_QR C
+  K 0 K 5 K 10 K 15 __CC_QR C
+  K 1 K 6 K 11 K 12 __CC_QR C
+  K 2 K 7 K  8 K 13 __CC_QR C
+  K 3 K 4 K  9 K 14 __CC_QR C
+  __CY_CI F K 1 A __CY_CI T __CC_RND B
+:__CC_RNE
+  K 0 __CY_CI T
+:__CC_OL
+  __CY_CI F K 16 L N __CC_OLE *
+  __CY_CI F __CC_V C  CY_CSTATE __CY_CI F K 8 M A F  A K 0xFFFFFFFF P
+  __CY_CO F __CY_CI F K 4 M A __CY_PL32 C
+  __CY_CI F K 1 A __CY_CI T __CC_OL B
+:__CC_OLE
+  R
+
+:__CC20                        # (key nonce counter buf n --)  XOR the keystream in
+  __CY_SN T __CY_SBF T __CY_SCT T __CY_SNO T __CY_SKY T
+:__CC_SL
+  __CY_SN F N __CC_SLE *
+  __CY_SKY F __CY_SNO F __CY_SCT F CY_KS __CC_BLOCK C
+  K 64 __CY_SN F __MIN C __CY_SCH T
+  K 0 __CY_SJ T
+:__CC_SX
+  __CY_SJ F __CY_SCH F L N __CC_SXE *
+  __CY_SBF F __CY_SJ F A f   CY_KS __CY_SJ F A f  X   __CY_SBF F __CY_SJ F A t
+  __CY_SJ F K 1 A __CY_SJ T __CC_SX B
+:__CC_SXE
+  __CY_SBF F __CY_SCH F A __CY_SBF T
+  __CY_SN F __CY_SCH F S __CY_SN T
+  __CY_SCT F K 1 A __CY_SCT T
+  __CC_SL B
+:__CC_SLE
+  R
+
+# ---------------------------------------------------------------------
+# Poly1305 (RFC 8439): the accumulator is five limbs of 26 bits
+# ---------------------------------------------------------------------
+:__PY_INIT                     # (key --)
+  __CY_PK T
+  __CY_PK F        __CY_LE32 C __CY_PT0 T
+  __CY_PK F K 4  A __CY_LE32 C __CY_PT1 T
+  __CY_PK F K 8  A __CY_LE32 C __CY_PT2 T
+  __CY_PK F K 12 A __CY_LE32 C __CY_PT3 T
+  __CY_PT0 F                           K 0x3FFFFFF P __CY_R0 T
+  __CY_PT0 F K 26 > __CY_PT1 F K 6  < O K 0x3FFFF03 P __CY_R1 T
+  __CY_PT1 F K 20 > __CY_PT2 F K 12 < O K 0x3FFC0FF P __CY_R2 T
+  __CY_PT2 F K 14 > __CY_PT3 F K 18 < O K 0x3F03FFF P __CY_R3 T
+  __CY_PT3 F K 8  >                    K 0x00FFFFF P __CY_R4 T
+  __CY_R1 F K 5 M __CY_RS1 T
+  __CY_R2 F K 5 M __CY_RS2 T
+  __CY_R3 F K 5 M __CY_RS3 T
+  __CY_R4 F K 5 M __CY_RS4 T
+  K 0 __CY_PH0 T K 0 __CY_PH1 T K 0 __CY_PH2 T K 0 __CY_PH3 T K 0 __CY_PH4 T
+  __CY_PK F K 16 A __CY_LE32 C __CY_PS0 T
+  __CY_PK F K 20 A __CY_LE32 C __CY_PS1 T
+  __CY_PK F K 24 A __CY_LE32 C __CY_PS2 T
+  __CY_PK F K 28 A __CY_LE32 C __CY_PS3 T
+  K 0 __CY_PLEFT T R
+
+:__PY_BLK                      # (addr hibit --)  one 16-byte block
+  __CY_PHI T __CY_PA T
+  __CY_PA F        __CY_LE32 C __CY_PT0 T
+  __CY_PA F K 4  A __CY_LE32 C __CY_PT1 T
+  __CY_PA F K 8  A __CY_LE32 C __CY_PT2 T
+  __CY_PA F K 12 A __CY_LE32 C __CY_PT3 T
+  __CY_PH0 F __CY_PT0 F                           K 0x3FFFFFF P A __CY_PH0 T
+  __CY_PH1 F __CY_PT0 F K 26 > __CY_PT1 F K 6  < O K 0x3FFFFFF P A __CY_PH1 T
+  __CY_PH2 F __CY_PT1 F K 20 > __CY_PT2 F K 12 < O K 0x3FFFFFF P A __CY_PH2 T
+  __CY_PH3 F __CY_PT2 F K 14 > __CY_PT3 F K 18 < O K 0x3FFFFFF P A __CY_PH3 T
+  __CY_PH4 F __CY_PT3 F K 8 >  __CY_PHI F O                      A __CY_PH4 T
+  __CY_PH0 F __CY_R0 F M  __CY_PH1 F __CY_RS4 F M A  __CY_PH2 F __CY_RS3 F M A  __CY_PH3 F __CY_RS2 F M A  __CY_PH4 F __CY_RS1 F M A  __CY_D0 T
+  __CY_PH0 F __CY_R1 F M  __CY_PH1 F __CY_R0  F M A  __CY_PH2 F __CY_RS4 F M A  __CY_PH3 F __CY_RS3 F M A  __CY_PH4 F __CY_RS2 F M A  __CY_D1 T
+  __CY_PH0 F __CY_R2 F M  __CY_PH1 F __CY_R1  F M A  __CY_PH2 F __CY_R0  F M A  __CY_PH3 F __CY_RS4 F M A  __CY_PH4 F __CY_RS3 F M A  __CY_D2 T
+  __CY_PH0 F __CY_R3 F M  __CY_PH1 F __CY_R2  F M A  __CY_PH2 F __CY_R1  F M A  __CY_PH3 F __CY_R0  F M A  __CY_PH4 F __CY_RS4 F M A  __CY_D3 T
+  __CY_PH0 F __CY_R4 F M  __CY_PH1 F __CY_R3  F M A  __CY_PH2 F __CY_R2  F M A  __CY_PH3 F __CY_R1  F M A  __CY_PH4 F __CY_R0  F M A  __CY_D4 T
+  __CY_D0 F K 26 > __CY_PC T                      __CY_D0 F K 0x3FFFFFF P __CY_PH0 T
+  __CY_D1 F __CY_PC F A __CY_D1 T  __CY_D1 F K 26 > __CY_PC T  __CY_D1 F K 0x3FFFFFF P __CY_PH1 T
+  __CY_D2 F __CY_PC F A __CY_D2 T  __CY_D2 F K 26 > __CY_PC T  __CY_D2 F K 0x3FFFFFF P __CY_PH2 T
+  __CY_D3 F __CY_PC F A __CY_D3 T  __CY_D3 F K 26 > __CY_PC T  __CY_D3 F K 0x3FFFFFF P __CY_PH3 T
+  __CY_D4 F __CY_PC F A __CY_D4 T  __CY_D4 F K 26 > __CY_PC T  __CY_D4 F K 0x3FFFFFF P __CY_PH4 T
+  __CY_PH0 F __CY_PC F K 5 M A __CY_PH0 T
+  __CY_PH0 F K 26 > __CY_PC T  __CY_PH0 F K 0x3FFFFFF P __CY_PH0 T
+  __CY_PH1 F __CY_PC F A __CY_PH1 T R
+
+:__PY_UPD                      # (buf n --)
+  __CY_PUN T __CY_PUB T
+:__PU_L
+  __CY_PUN F N __PU_LE *
+  __CY_PUB F f  CY_PBUF __CY_PLEFT F A t
+  __CY_PUB F K 1 A __CY_PUB T
+  __CY_PLEFT F K 1 A __CY_PLEFT T
+  __CY_PUN F K 1 S __CY_PUN T
+  __CY_PLEFT F K 16 E N __PU_L *
+  CY_PBUF K 0x1000000 __PY_BLK C
+  K 0 __CY_PLEFT T
+  __PU_L B
+:__PU_LE
+  R
+
+:__PY_FIN                      # (out --)  the 16-byte tag
+  __CY_PO T
+  __CY_PLEFT F N __PF_NOPAD *
+  K 1 CY_PBUF __CY_PLEFT F A t
+  __CY_PLEFT F K 1 A __CY_PI T
+:__PF_ZL
+  __CY_PI F K 16 L N __PF_ZLE *
+  K 0 CY_PBUF __CY_PI F A t
+  __CY_PI F K 1 A __CY_PI T __PF_ZL B
+:__PF_ZLE
+  CY_PBUF K 0 __PY_BLK C
+  K 0 __CY_PLEFT T
+:__PF_NOPAD
+  __CY_PH1 F K 26 > __CY_PC T  __CY_PH1 F K 0x3FFFFFF P __CY_PH1 T
+  __CY_PH2 F __CY_PC F A __CY_PH2 T  __CY_PH2 F K 26 > __CY_PC T  __CY_PH2 F K 0x3FFFFFF P __CY_PH2 T
+  __CY_PH3 F __CY_PC F A __CY_PH3 T  __CY_PH3 F K 26 > __CY_PC T  __CY_PH3 F K 0x3FFFFFF P __CY_PH3 T
+  __CY_PH4 F __CY_PC F A __CY_PH4 T  __CY_PH4 F K 26 > __CY_PC T  __CY_PH4 F K 0x3FFFFFF P __CY_PH4 T
+  __CY_PH0 F __CY_PC F K 5 M A __CY_PH0 T
+  __CY_PH0 F K 26 > __CY_PC T  __CY_PH0 F K 0x3FFFFFF P __CY_PH0 T
+  __CY_PH1 F __CY_PC F A __CY_PH1 T
+  __CY_PH0 F K 5 A __CY_PG0 T       __CY_PG0 F K 26 > __CY_PC T  __CY_PG0 F K 0x3FFFFFF P __CY_PG0 T
+  __CY_PH1 F __CY_PC F A __CY_PG1 T __CY_PG1 F K 26 > __CY_PC T  __CY_PG1 F K 0x3FFFFFF P __CY_PG1 T
+  __CY_PH2 F __CY_PC F A __CY_PG2 T __CY_PG2 F K 26 > __CY_PC T  __CY_PG2 F K 0x3FFFFFF P __CY_PG2 T
+  __CY_PH3 F __CY_PC F A __CY_PG3 T __CY_PG3 F K 26 > __CY_PC T  __CY_PG3 F K 0x3FFFFFF P __CY_PG3 T
+  __CY_PH4 F __CY_PC F A K 0x4000000 S __CY_PG4 T
+  __CY_PG4 F K 63 a __CY_PM T                      # all ones: h is already the answer
+  __CY_PH0 F __CY_PM F P  __CY_PG0 F __CY_PM F \ P O __CY_PH0 T
+  __CY_PH1 F __CY_PM F P  __CY_PG1 F __CY_PM F \ P O __CY_PH1 T
+  __CY_PH2 F __CY_PM F P  __CY_PG2 F __CY_PM F \ P O __CY_PH2 T
+  __CY_PH3 F __CY_PM F P  __CY_PG3 F __CY_PM F \ P O __CY_PH3 T
+  __CY_PH4 F __CY_PM F P  __CY_PG4 F __CY_PM F \ P O __CY_PH4 T
+  __CY_PH0 F         __CY_PH1 F K 26 < O K 0xFFFFFFFF P __CY_PH0 T
+  __CY_PH1 F K 6  >  __CY_PH2 F K 20 < O K 0xFFFFFFFF P __CY_PH1 T
+  __CY_PH2 F K 12 >  __CY_PH3 F K 14 < O K 0xFFFFFFFF P __CY_PH2 T
+  __CY_PH3 F K 18 >  __CY_PH4 F K 8  < O K 0xFFFFFFFF P __CY_PH3 T
+  __CY_PH0 F __CY_PS0 F A __CY_PF T
+  __CY_PF F K 0xFFFFFFFF P __CY_PO F        __CY_PL32 C
+  __CY_PH1 F __CY_PS1 F A __CY_PF F K 32 > A __CY_PF T
+  __CY_PF F K 0xFFFFFFFF P __CY_PO F K 4  A __CY_PL32 C
+  __CY_PH2 F __CY_PS2 F A __CY_PF F K 32 > A __CY_PF T
+  __CY_PF F K 0xFFFFFFFF P __CY_PO F K 8  A __CY_PL32 C
+  __CY_PH3 F __CY_PS3 F A __CY_PF F K 32 > A __CY_PF T
+  __CY_PF F K 0xFFFFFFFF P __CY_PO F K 12 A __CY_PL32 C R
+
+:__POLY1305                    # (key msg n out --)
+  __CY_PO2 T __CY_PN2 T __CY_PM2 T __CY_PK2 T
+  __CY_PK2 F __PY_INIT C
+  __CY_PM2 F __CY_PN2 F __PY_UPD C
+  __CY_PO2 F __PY_FIN C R
+
+# ---------------------------------------------------------------------
+# ChaCha20-Poly1305 AEAD (RFC 8439 section 2.8)
+# ---------------------------------------------------------------------
+:__CY_PL64                     # (v addr --)  64-bit little-endian
+  __CY_SB T __CY_SW T
+  __CY_SW F K 0xFFFFFFFF P __CY_SB F        __CY_PL32 C
+  __CY_SW F K 32 >         __CY_SB F K 4 A  __CY_PL32 C R
+
+:__CY_PADN                     # (n --)  feed Poly1305 the zeros that pad n to 16
+  K 16 Z K 16 % S K 16 %
+  D N __PD_E *
+  __CY_Z16 Z __PY_UPD C R
+:__PD_E
+  ! R
+
+:__CY_CTEQ                     # (a b n -- equal)  no early exit
+  __CY_QN T __CY_QBB T __CY_QAA T
+  K 0 __CY_QDF T
+:__CT_L
+  __CY_QN F N __CT_LE *
+  __CY_QAA F f __CY_QBB F f X __CY_QDF F O __CY_QDF T
+  __CY_QAA F K 1 A __CY_QAA T
+  __CY_QBB F K 1 A __CY_QBB T
+  __CY_QN F K 1 S __CY_QN T __CT_L B
+:__CT_LE
+  __CY_QDF F N R
+
+:__CY_AMAC                     # (--)  the MAC over aad || pad || ct || pad || lengths
+  __CY_AAD F __CY_AAL F __PY_UPD C
+  __CY_AAL F __CY_PADN C
+  __CY_ABF F __CY_ANN F __PY_UPD C
+  __CY_ANN F __CY_PADN C
+  __CY_AAL F CY_LENB        __CY_PL64 C
+  __CY_ANN F CY_LENB K 8 A  __CY_PL64 C
+  CY_LENB K 16 __PY_UPD C R
+
+:__AEAD_SEAL                   # (key nonce aad alen buf n tag --)
+  __CY_AT T __CY_ANN T __CY_ABF T __CY_AAL T __CY_AAD T __CY_ANO T __CY_AKY T
+  __CY_AKY F __CY_ANO F K 0 CY_KS __CC_BLOCK C
+  CY_KS __PY_INIT C
+  __CY_AKY F __CY_ANO F K 1 __CY_ABF F __CY_ANN F __CC20 C
+  __CY_AMAC C
+  __CY_AT F __PY_FIN C R
+
+:__AEAD_OPEN                   # (key nonce aad alen buf n tag -- ok)
+  __CY_AT T __CY_ANN T __CY_ABF T __CY_AAL T __CY_AAD T __CY_ANO T __CY_AKY T
+  __CY_AKY F __CY_ANO F K 0 CY_KS __CC_BLOCK C
+  CY_KS __PY_INIT C
+  __CY_AMAC C
+  __CY_ATAG __PY_FIN C
+  __CY_ATAG __CY_AT F K 16 __CY_CTEQ C
+  D N __AO_BAD *
+  __CY_AKY F __CY_ANO F K 1 __CY_ABF F __CY_ANN F __CC20 C
+:__AO_BAD
+  R
+
+# ---------------------------------------------------------------------
+# random bytes: RDRAND when the CPU has it, otherwise a pool of TSC
+# readings.  Both are hashed; ChaCha20 stretches the result.
+# ---------------------------------------------------------------------
+:__RNG_HW  __CY_HWOK F R       # (-- ok)
+
+:__RNG_SEED                    # (--)
+  K 1 K 0 Q                    # CPUID leaf 1: ECX bit 30 is RDRAND
+  ! __CY_CPUC T ! !
+  __CY_CPUC F K 30 > K 1 P __CY_HWOK T
+  K 0 __CY_RI T
+:__RS_L
+  __CY_RI F K 64 L N __RS_LE *
+  __CY_HWOK F N __RS_TSC *
+  K 19 g  CY_SEEDB __CY_RI F K 8 M A T  __RS_NX B
+:__RS_TSC
+  K 0x10 q  CY_SEEDB __CY_RI F K 8 M A T
+  K 0x10 q K 63 P __CY_SP T
+:__RS_SP
+  __CY_SP F N __RS_SPE *
+  __CY_SP F K 1 S __CY_SP T __RS_SP B
+:__RS_SPE
+:__RS_NX
+  __CY_RI F K 1 A __CY_RI T __RS_L B
+:__RS_LE
+  CY_SEEDB K 512 CY_RKEY __SHA256 C
+  K 0 CY_RKEY K 32 A T
+  K 1 __CY_SEEDED T R
+
+:__RNG_BYTES                   # (buf n --)
+  __CY_RN2 T __CY_RB T
+  __CY_SEEDED F __RB_OK *
+  __RNG_SEED C
+:__RB_OK
+  __CY_RN2 F N __RB_LE *
+:__RB_L
+  __CY_RN2 F N __RB_LE *
+  CY_RKEY __CY_RNON CY_RKEY K 32 A F CY_KS __CC_BLOCK C
+  CY_RKEY K 32 A F K 1 A CY_RKEY K 32 A T
+  K 64 __CY_RN2 F __MIN C __CY_RC T
+  CY_KS __CY_RB F __CY_RC F m
+  __CY_RB F __CY_RC F A __CY_RB T
+  __CY_RN2 F __CY_RC F S __CY_RN2 T
+  __RB_L B
+:__RB_LE
+  R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:__CY_SA   .quad 0
+:__CY_SV   .quad 0
+:__CY_RX   .quad 0
+:__CY_RN   .quad 0
+:__CY_CP   .quad 0
+:__CY_BP   .quad 0
+:__CY_CQ   .quad 0
+:__CY_UB   .quad 0
+:__CY_UN   .quad 0
+:__CY_UO   .quad 0
+:__CY_BL   .quad 0
+:__CY_OB   .quad 0
+:__CY_ON   .quad 0
+:__CY_OO   .quad 0
+:__CY_I    .quad 0
+:__CY_J    .quad 0
+:__CY_AA   .quad 0
+:__CY_BB   .quad 0
+:__CY_CC   .quad 0
+:__CY_DD   .quad 0
+:__CY_EE   .quad 0
+:__CY_FF   .quad 0
+:__CY_GG   .quad 0
+:__CY_HH   .quad 0
+:__CY_T1   .quad 0
+:__CY_T2   .quad 0
+:__CY_FB   .zero 8
+:__CY_PK   .quad 0
+:__CY_PT0  .quad 0
+:__CY_PT1  .quad 0
+:__CY_PT2  .quad 0
+:__CY_PT3  .quad 0
+:__CY_R0   .quad 0
+:__CY_R1   .quad 0
+:__CY_R2   .quad 0
+:__CY_R3   .quad 0
+:__CY_R4   .quad 0
+:__CY_RS1  .quad 0
+:__CY_RS2  .quad 0
+:__CY_RS3  .quad 0
+:__CY_RS4  .quad 0
+:__CY_PH0  .quad 0
+:__CY_PH1  .quad 0
+:__CY_PH2  .quad 0
+:__CY_PH3  .quad 0
+:__CY_PH4  .quad 0
+:__CY_PS0  .quad 0
+:__CY_PS1  .quad 0
+:__CY_PS2  .quad 0
+:__CY_PS3  .quad 0
+:__CY_PLEFT .quad 0
+:__CY_PA   .quad 0
+:__CY_PHI  .quad 0
+:__CY_D0   .quad 0
+:__CY_D1   .quad 0
+:__CY_D2   .quad 0
+:__CY_D3   .quad 0
+:__CY_D4   .quad 0
+:__CY_PC   .quad 0
+:__CY_PG0  .quad 0
+:__CY_PG1  .quad 0
+:__CY_PG2  .quad 0
+:__CY_PG3  .quad 0
+:__CY_PG4  .quad 0
+:__CY_PM   .quad 0
+:__CY_PF   .quad 0
+:__CY_PI   .quad 0
+:__CY_PO   .quad 0
+:__CY_PUB  .quad 0
+:__CY_PUN  .quad 0
+:__CY_PK2  .quad 0
+:__CY_PM2  .quad 0
+:__CY_PN2  .quad 0
+:__CY_PO2  .quad 0
+:__CY_SB   .quad 0
+:__CY_SW   .quad 0
+:__CY_QAA  .quad 0
+:__CY_QBB  .quad 0
+:__CY_QN   .quad 0
+:__CY_QDF  .quad 0
+:__CY_AKY  .quad 0
+:__CY_ANO  .quad 0
+:__CY_AAD  .quad 0
+:__CY_AAL  .quad 0
+:__CY_ABF  .quad 0
+:__CY_ANN  .quad 0
+:__CY_AT   .quad 0
+:__CY_HWOK .quad 0
+:__CY_CPUC .quad 0
+:__CY_SEEDED .quad 0
+:__CY_RI   .quad 0
+:__CY_SP   .quad 0
+:__CY_RB   .quad 0
+:__CY_RN2  .quad 0
+:__CY_RC   .quad 0
+:__CY_Z16  .zero 16
+:__CY_ATAG .zero 16
+:__CY_RNON .zero 16
+:__CY_HKP  .quad 0
+:__CY_HKL  .quad 0
+:__CY_HM   .quad 0
+:__CY_HML  .quad 0
+:__CY_HO   .quad 0
+:__CY_HI   .quad 0
+:__CY_XP   .quad 0
+:__CY_XI   .quad 0
+:__CY_XIL  .quad 0
+:__CY_XL   .quad 0
+:__CY_XO   .quad 0
+:__CY_XD   .quad 0
+:__CY_XC   .quad 0
+:__CY_XT   .quad 0
+:__CY_XN2  .quad 0
+:__CY_LSE  .quad 0
+:__CY_LLP  .quad 0
+:__CY_LLL  .quad 0
+:__CY_LCP  .quad 0
+:__CY_LCL  .quad 0
+:__CY_LN   .quad 0
+:__CY_LO   .quad 0
+:__CY_DSE  .quad 0
+:__CY_DLP  .quad 0
+:__CY_DLL  .quad 0
+:__CY_DM   .quad 0
+:__CY_DML  .quad 0
+:__CY_DO   .quad 0
+:__CY_QA   .quad 0
+:__CY_QB   .quad 0
+:__CY_QC   .quad 0
+:__CY_QD   .quad 0
+:__CY_KP   .quad 0
+:__CY_NP   .quad 0
+:__CY_CTR  .quad 0
+:__CY_CO   .quad 0
+:__CY_CI   .quad 0
+:__CY_SKY  .quad 0
+:__CY_SNO  .quad 0
+:__CY_SCT  .quad 0
+:__CY_SBF  .quad 0
+:__CY_SN   .quad 0
+:__CY_SCH  .quad 0
+:__CY_SJ   .quad 0
+:__CY_H0
+  .quad 0x6A09E667 0xBB67AE85 0x3C6EF372 0xA54FF53A
+  .quad 0x510E527F 0x9B05688C 0x1F83D9AB 0x5BE0CD19
+:__CY_KT
+  .quad 0x428A2F98 0x71374491 0xB5C0FBCF 0xE9B5DBA5
+  .quad 0x3956C25B 0x59F111F1 0x923F82A4 0xAB1C5ED5
+  .quad 0xD807AA98 0x12835B01 0x243185BE 0x550C7DC3
+  .quad 0x72BE5D74 0x80DEB1FE 0x9BDC06A7 0xC19BF174
+  .quad 0xE49B69C1 0xEFBE4786 0x0FC19DC6 0x240CA1CC
+  .quad 0x2DE92C6F 0x4A7484AA 0x5CB0A9DC 0x76F988DA
+  .quad 0x983E5152 0xA831C66D 0xB00327C8 0xBF597FC7
+  .quad 0xC6E00BF3 0xD5A79147 0x06CA6351 0x14292967
+  .quad 0x27B70A85 0x2E1B2138 0x4D2C6DFC 0x53380D13
+  .quad 0x650A7354 0x766A0ABB 0x81C2C92E 0x92722C85
+  .quad 0xA2BFE8A1 0xA81A664B 0xC24B8B70 0xC76C51A3
+  .quad 0xD192E819 0xD6990624 0xF40E3585 0x106AA070
+  .quad 0x19A4C116 0x1E376C08 0x2748774C 0x34B0BCB5
+  .quad 0x391C0CB3 0x4ED8AA4A 0x5B9CCA4F 0x682E6FF3
+  .quad 0x748F82EE 0x78A5636F 0x84C87814 0x8CC70208
+  .quad 0x90BEFFFA 0xA4506CEB 0xBEF9A3F7 0xC67178F2

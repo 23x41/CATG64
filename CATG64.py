@@ -78,7 +78,7 @@ PREDEFINED = {
     "TRUE": 1, "FALSE": 0,
     # GETREG / SETREG selectors
     "REG_CR0": 0, "REG_CR2": 2, "REG_CR3": 3, "REG_CR4": 4, "REG_CR8": 8,
-    "REG_RSP": 16, "REG_DSP": 17, "REG_RFLAGS": 18,
+    "REG_RSP": 16, "REG_DSP": 17, "REG_RFLAGS": 18, "REG_RDRAND": 19,
     # interrupt frame offsets (handler gets ( frame vector -- ))
     "FRAME_RAX": 0, "FRAME_RBX": 8, "FRAME_RCX": 16, "FRAME_RDX": 24,
     "FRAME_RSI": 32, "FRAME_RDI": 40, "FRAME_RBP": 48,
@@ -157,7 +157,7 @@ OPDEF = [
  ("d",   "LIDT",    0x38, False, "ACG", "(addr --) load IDTR from 10 bytes"),
  ("b",   "LGDT",    0x39, False, "CGG", "(addr --) load GDTR from 10 bytes"),
  ("r",   "LTR",     0x3A, False, "CGT", "(selector --) load task register"),
- ("g",   "GETREG",  0x3B, False, "CAA", "(sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS"),
+ ("g",   "GETREG",  0x3B, False, "CAA", "(sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS, 19 RDRAND"),
  ("s",   "SETREG",  0x3C, False, "CAG", "(val sel --)"),
  ("q",   "RDMSR",   0x3D, False, "CCG", "(msr -- q)"),
  ("W",   "WRMSR",   0x3E, False, "TCG", "(q msr --)"),
@@ -334,7 +334,8 @@ TEMPLATE_ASM = {
             ".n8:\ncmp rcx,8\njne .n16\nmov rax,cr8\njmp .st\n"
             ".n16:\ncmp rcx,16\njne .n17\nmov rax,rsp\njmp .st\n"
             ".n17:\ncmp rcx,17\njne .n18\nlea rax,[rbx+8]\njmp .st\n"
-            ".n18:\ncmp rcx,18\njne .zero\npushfq\npop rax\njmp .st\n"
+            ".n18:\ncmp rcx,18\njne .n19\npushfq\npop rax\njmp .st\n"
+            ".n19:\ncmp rcx,19\njne .zero\nmov ecx,16\n.rdl:\nrdrand rax\njc .st\ndec ecx\njnz .rdl\n"
             ".zero:\nxor eax,eax\n.st:\nmov [rbx],rax"),
  "SETREG": ("mov rcx,[rbx]\nmov rax,[rbx+8]\nadd rbx,16\n"
             "cmp rcx,0\njne .n2\nmov cr0,rax\njmp .done\n"
@@ -414,7 +415,7 @@ TEMPLATE_HEX = {
     "LIDT": "488b034883c3080f0118",
     "LGDT": "488b034883c3080f0110",
     "LTR": "488b034883c3080f00d8",
-    "GETREG": "488b0b4883f90075050f20c0eb504883f90275050f20d0eb454883f90375050f20d8eb3a4883f90475050f20e0eb2f4883f9087506440f20c0eb234883f91075054889e0eb184883f9117506488d4308eb0c4883f91275049c58eb0231c0488903",
+    "GETREG": "488b0b4883f90075050f20c0eb654883f90275050f20d0eb5a4883f90375050f20d8eb4f4883f90475050f20e0eb444883f9087506440f20c0eb384883f91075054889e0eb2d4883f9117506488d4308eb214883f91275049c58eb174883f913750fb910000000480fc7f07206ffc975f631c0488903",
     "SETREG": "488b0b488b43084883c3104883f90075050f22c0eb4b4883f90275050f22d0eb404883f90375050f22d8eb354883f90475050f22e0eb2a4883f9087506440f22c0eb1e4883f91075054889c4eb134883f91175054889c3eb084883f9127502509d",
     "RDMSR": "488b0b0f3248c1e2204809d0488903",
     "WRMSR": "488b0b488b43084883c3104889c248c1ea200f30",
@@ -833,7 +834,7 @@ def resolve(prog: Program):
     return missing
 
 LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "edit.aa",
-             "asm.aa", "asmtab.aa", "mon.aa", "net.aa", "gatcnet.aa", "http.aa", "gui.aa"]   # auto-included, in this order
+             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "net.aa", "gatcnet.aa", "http.aa", "gui.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):
@@ -2003,7 +2004,9 @@ class Emulator:
         elif sel == 16: v = self.rsp
         elif sel == 17: v = self.rbx + 8
         elif sel == 18: v = self.flags()
-        else: v = 0
+        else: v = 0                                # 19 (RDRAND) reads 0 here: no
+                                                   # hardware source in the emulator,
+                                                   # so lib/crypto.aa uses its pool
         self.wr(self.rbx, 8, v)
     def op_SETREG(self, _):
         sel = self.pop(); v = self.pop()

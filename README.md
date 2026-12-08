@@ -290,7 +290,7 @@ Cells are 64-bit and true is 1. Branch and call targets come from the stack:
 | ACG |  | LIDT | 10 | (addr --) load IDTR from 10 bytes |
 | CGG |  | LGDT | 10 | (addr --) load GDTR from 10 bytes |
 | CGT |  | LTR | 10 | (selector --) load task register |
-| CAA |  | GETREG | 97 | (sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS |
+| CAA |  | GETREG | 118 | (sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS, 19 RDRAND |
 | CAG |  | SETREG | 97 | (val sel --) |
 | CCG |  | RDMSR | 15 | (msr -- q) |
 | TCG |  | WRMSR | 20 | (q msr --) |
@@ -562,6 +562,8 @@ python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.i
 python3 tests/apptest.py         # calc, date and games/snake, in the emulator
 python3 tests/gametest.py        # the twelve games, judged by Python: nim-sum,
                                  # negamax, the genetic code, a flood fill of the maze
+python3 tests/cryptotest.py      # SHA-256, HMAC, HKDF, ChaCha20, Poly1305 and the
+                                 # AEAD against the vectors in RFC 8439, 5869 and 8446
 python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
 python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
 python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless
@@ -782,6 +784,45 @@ screen (14 checks). `wget` needs a network card, so it was tested in
 VirtualBox against a local server: plain and redirected downloads, a 3 MB
 binary byte for byte, a body with no Content-Length, 404, https, and
 `http://example.com/`.
+
+## Cryptography: lib/crypto.aa
+
+The primitives a TLS 1.3 client needs, written in codon assembly and
+checked against published test vectors by `python3 tests/cryptotest.py`
+(55 checks, about three minutes on the emulator):
+
+| routine | what it is |
+| --- | --- |
+| `__SHA256 (buf n out --)` | SHA-256; also `__SHA_INIT`, `__SHA_UPDATE`, `__SHA_FINAL` for data that arrives in pieces |
+| `__HMAC (key klen msg mlen out --)` | HMAC-SHA256 (RFC 2104) |
+| `__HKDF_EXT` / `__HKDF_EXP` | HKDF-Extract and HKDF-Expand (RFC 5869) |
+| `__HK_EXPL` / `__HK_DERIVE` | TLS 1.3 HKDF-Expand-Label and Derive-Secret (RFC 8446 7.1) |
+| `__CC_BLOCK` / `__CC20` | ChaCha20, one block or a whole stream XORed in place (RFC 8439) |
+| `__PY_INIT` / `__PY_UPD` / `__PY_FIN`, `__POLY1305` | Poly1305, incrementally or in one call |
+| `__AEAD_SEAL` / `__AEAD_OPEN` | ChaCha20-Poly1305 AEAD; opening reports 0 and leaves the buffer encrypted if the tag is wrong |
+| `__RNG_BYTES (buf n --)` | random bytes; `__RNG_HW (-- ok)` says whether the CPU's own generator is behind them |
+
+ChaCha20 and Poly1305 were chosen over AES-GCM because they are only
+adds, XORs and shifts: no lookup tables, and no carryless multiply,
+which this machine cannot do. A 32-bit word lives in a 64-bit cell and
+is masked after every add. Poly1305 keeps its accumulator in five limbs
+of 26 bits so that every partial product stays inside 64 bits, since
+`MUL` gives the low half only.
+
+**Where the randomness comes from.** `GETREG` selector 19 is the CPU's
+`RDRAND` (`REG_RDRAND`), added for this; ask `CPUID` leaf 1 first,
+because it is only there if bit 30 of ECX is set, and both emulators
+answer 0 on purpose. When there is no `RDRAND`, `lib/crypto.aa` falls
+back to a pool of timestamp-counter readings taken across a jittery
+loop. That fallback is weak, and on a quiet virtual machine it may be
+very weak.
+
+> **This is hobby cryptography.** It is written against the test vectors
+> and nothing more: no side-channel hardening (the big-number code
+> branches and its timing depends on its inputs), no independent review,
+> and one author who is also its only reviewer. It is here because
+> building a TLS client out of 64 codons is a good problem, not because
+> it is safe. Don't protect anything real with it.
 
 ## Real genes from NCBI: /dna on every disk
 

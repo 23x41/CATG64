@@ -183,6 +183,7 @@ function decode(m, rip) {
     if (o2 >= 0x80 && o2 <= 0x8F) { d.k = "jcc"; d.cc = o2 & 15; const r = simm(4); d.end = p; d.t = (BigInt(p) + r) & M64; d.len = p - rip; return d; }
     if (o2 >= 0x90 && o2 <= 0x9F) { d.k = "setcc"; d.cc = o2 & 15; d.sz = 1; d.e = modrm(); return fin(); }
     if (o2 === 0xA2) { d.k = "cpuid"; return fin(); }
+    if (o2 === 0xC7) { d.e = modrm(); if (d.e.rx !== 6 || d.e.mod !== 3) throw new Unsupported(rip, op); d.k = "rdrand"; return fin(); }
     if (o2 === 0xAF) { d.k = "imul2"; d.e = modrm(); return fin(); }
     if (o2 === 0xB6 || o2 === 0xB7 || o2 === 0xBE || o2 === 0xBF) { d.k = o2 < 0xBE ? "movzx" : "movsx"; d.ssz = o2 & 1 ? 2 : 1; d.e = modrm(); return fin(); }
     throw new Unsupported(rip, 0x0F00 | o2);
@@ -223,6 +224,7 @@ function text(d) {
     case "jcc": return `j${CC[d.cc]} ${hx(d.t)}`;
     case "cmov": return `cmov${CC[d.cc]} ${G()}, ${E()}`;
     case "setcc": return `set${CC[d.cc]} ${E(1)}`;
+    case "rdrand": return `rdrand ${E()}`;
     case "test": return `test ${E()}, ${G()}`;
     case "testi": return `test ${E()}, ${immText(d.imm)}`;
     case "xchg": return `xchg ${E()}, ${G()}`;
@@ -638,6 +640,9 @@ class Machine {
       }
       case "jcc": if (this.cond(d.cc)) this.jump(d.t); return;
       case "setcc": this.setE(d, this.cond(d.cc) ? 1n : 0n, 1); return;
+      // no hardware random here, as in the Python emulator: return 0 with CF clear,
+      // which is how lib/crypto.aa is told to fall back to its own entropy pool
+      case "rdrand": this.setE(d, 0n, sz); this.f &= ~CF; return;
       case "cmov": { const v = this.getE(d); if (this.cond(d.cc)) this.setR(d.e.reg, sz, v, d.rex); else if (sz === 4) this.setR(d.e.reg, 4, this.getR(d.e.reg, 4, d.rex), d.rex); return; }
       case "jmp": this.jump(d.t); return;
       case "jmpm": this.jump(this.getE(d, 8)); return;

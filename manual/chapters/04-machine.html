@@ -66,6 +66,7 @@ stack, and in the OS that is the return stack's memory, so keep your stack effec
 <tr><td class="n">16</td><td class="m">REG_RSP</td><td>the return stack pointer</td></tr>
 <tr><td class="n">17</td><td class="m">REG_DSP</td><td>the data stack pointer (RBX)</td></tr>
 <tr><td class="n">18</td><td class="m">REG_RFLAGS</td><td>the flags</td></tr>
+<tr><td class="n">19</td><td class="m">REG_RDRAND</td><td>a random 64-bit number from the CPU (<code>RDRAND</code>), or 0 if the processor has none. Ask <code>CPUID</code> leaf 1 first: bit 30 of ECX. The emulators always answer 0, so code that needs randomness must have a fallback, as <code>lib/crypto.aa</code> does</td></tr>
 </tbody></table></div>
 <p>Also <code>RDMSR</code>/<code>WRMSR</code> for model-specific registers (EFER is <code>0xC0000080</code>), <code>CPUID</code>, <code>LIDT</code>, <code>LGDT</code> and <code>LTR</code>,
 and port I/O with <code>INB</code>/<code>OUTB</code>, <code>INW</code>/<code>OUTW</code> and <code>INL</code>/<code>OUTL</code>. The kernel's <code>regs</code> and <code>cpu</code> commands show some of these:</p>

@@ -54,7 +54,7 @@ At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `games/hangman`, `games/bulls`, `games/dice`). See
 [Disk and programs](#disk-and-programs).
 
-**`gui`** opens the desktop: a neon wallpaper, a tile for every program,
+**`gui`** opens the desktop: a DNA wallpaper (two double helices with colour-coded base pairs over a rain of A, T, G and C), a tile for every program,
 folder, `.aa` source, DNA and text file in the current folder (and, at `/`, the six
 programs built into the kernel and **edit**, the text editor), and a taskbar with a start menu, the running
 program, the folder, the free disk space and a clock. One click opens a tile:

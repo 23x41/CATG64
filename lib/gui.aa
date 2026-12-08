@@ -223,65 +223,156 @@
 # ---------------------------------------------------------------------
 # drawing: the wallpaper (once), then the screen in the buffer
 # ---------------------------------------------------------------------
-:__GU_WALL
+:__GU_WALL                     # DNA: a dark lab, letters raining, two double helices
   GUI_WP __GFX_TARGET C
-  __GU_H F K 62 M K 100 V __GU_HZ T
+  __GU_H F K 55 M K 100 V __GUV_MID T
+  K 0 __GUV_Y T
+:__GUW_BG                      # dark at the edges, a teal glow across the middle
+  __GUV_Y F __GU_H F L N __GUW_BGE *
+  __GUV_Y F __GUV_MID F L N __GUW_BG2 *
+  K 0x020309 K 0x082431 __GUV_Y F __GUV_MID F __GU_MIX C __GUW_BGR B
+:__GUW_BG2
+  K 0x082431 K 0x010206 __GUV_Y F __GUV_MID F S __GU_H F __GUV_MID F S __GU_MIX C
+:__GUW_BGR                     # ( c )
+  __GUV_C T
+  K 0 __GUV_Y F __GU_W F K 1 __GUV_C F __GFX_RECT C
+  __GUV_Y F K 1 A __GUV_Y T __GUW_BG B
+:__GUW_BGE
   K 0
-:__GU_WS                       # sky, row by row: night violet into plum
-  D __GU_HZ F L N __GU_WSE *
-  D K 0 Z __GU_W F K 1
-  K 0x07031A K 0x45104F  K 4 ' __GU_HZ F __GU_MIX C
-  __GFX_RECT C
-  K 1 A __GU_WS B
-:__GU_WSE
+:__GUW_GV                      # a lab grid
+  D __GU_W F L N __GUW_GVE *
+  D K 0 U __GU_H F K 0x0A1A24 __GFX_LINE C
+  K 48 A __GUW_GV B
+:__GUW_GVE
+  ! K 0
+:__GUW_GH
+  D __GU_H F L N __GUW_GHE *
+  K 0 U __GU_W F U K 0x0A1A24 __GFX_LINE C
+  K 48 A __GUW_GH B
+:__GUW_GHE
   !
-  K 220                        # stars
-:__GU_WST
-  D __GU_WSF J
-  __GU_W F __RAND C  __GU_HZ F K 3 M K 4 V __RAND C
-  K 3 __RAND C D N __GU_WS1 *
-  ! K 0x8A90B8 __GFX_PSET C K 1 S __GU_WST B
-:__GU_WS1
-  ! K 0xF0F6FF __GFX_PSET C K 1 S __GU_WST B
-:__GU_WSF
-  !
-  &"CATG64" __GU_W F K 1 > K 288 S  __GU_HZ F K 250 S  K 0x5A1C70 K -1 K 12 __GFX_TEXTS C   # a watermark
-  __GU_W F K 2 V  __GU_HZ F  __GU_H F K 6 V  K 0xE0507E K 0x6A1458 __GU_DISC C    # a low sun, in front of it
-  K 0 __GU_HZ F __GU_W F __GU_H F __GU_HZ F S K 0x07030F __GFX_RECT C        # the floor
-  K -24
-:__GU_WFV                      # lines from the vanishing point
-  D K 24 G __GU_WFH *
-  __GU_W F K 1 > __GU_HZ F
-  __GU_W F K 1 > K 3 ' __GU_W F K 10 V M A  __GU_H F
-  K 0x4A1660 __GFX_LINE C
-  K 1 A __GU_WFV B
-:__GU_WFH
-  ! K 1
-:__GU_WFL                      # cross lines, crowding toward the horizon
-  D D M K 3 M __GU_HZ F A D __GU_H F L N __GU_WFE *
-  K 0 U __GU_W F U K 0x123A52 __GFX_LINE C
-  ! K 1 A __GU_WFL B
-:__GU_WFE
-  ! !
-  K 0 __GU_HZ F __GU_W F __GU_HZ F K 0xB0309A __GFX_LINE C
+  __GU_W F K 40 V __GUV_K T
+:__GUW_RN                      # streams of bases, brightest at the bottom
+  __GUV_K F N __GUW_RNE *
+  __GU_W F K 3 > __RAND C K 3 < __GUV_X T
+  __GU_H F K 4 > __RAND C K 4 < __GUV_Y T
+  K 14 __RAND C K 6 A __GUV_N T
+  K 0 __GUV_I T
+:__GUW_RL
+  __GUV_I F __GUV_N F L N __GUW_RLE *
+  &"ATGC" K 4 __RAND C A FETCH8 __GUV_CH STORE8
+  K 0x03101A K 0x137266 __GUV_I F __GUV_N F __GU_MIX C __GUV_C T
+  K 3 __RAND C __GUW_RC1 *
+  K 0x03101A K 0x0E4E60 __GUV_I F __GUV_N F __GU_MIX C __GUV_C T
+:__GUW_RC1
+  __GUV_I F K 1 A __GUV_N F E N __GUW_RC2 *
+  K 0x4CD8C0 __GUV_C T
+:__GUW_RC2
+  __GUV_CH __GUV_X F __GUV_Y F __GUV_I F K 4 < A __GUV_C F K -1 __GFX_TEXT C
+  __GUV_I F K 1 A __GUV_I T __GUW_RL B
+:__GUW_RLE
+  __GUV_K F K 1 S __GUV_K T __GUW_RN B
+:__GUW_RNE
+  __GU_W F K 160 V __GUV_K T                                     # a watermark, under the helices
+  &"CATG64" __GU_W F __GUV_K F K 48 M S K 24 S  __GU_H F __GUV_K F K 4 < S K 76 S  K 0x0A2A34 K -1 __GUV_K F __GFX_TEXTS C
+  K -40 __GU_H F K 40 M K 100 V  __GU_W F K 40 A  __GU_H F K 20 M K 100 V    # a thin one, far away
+  __GU_H F K 26 V  __GU_W F K 9 M K 100 V  K 1 __GUW_HELIX C
+  K -40 __GU_H F K 84 M K 100 V  __GU_W F K 40 A  __GU_H F K 46 M K 100 V    # a big one, near
+  __GU_H F K 6 V  __GU_W F K 24 M K 100 V  K 0 __GUW_HELIX C
+  &"5'-ATG GCC ATT GTA ATG GGC CGC TGA AAG GGT GCC CGA TAG-3'"
+  __GU_W F K 456 S  __GU_H F K 68 S  K 0x1C6A70 K -1 __GFX_TEXT C
   K 0 __GFX_TARGET C R
 
-:__GU_DISC                     # ( cx cy r c1 c2 -- )  the upper half of a disc, c1 at the top
-  __GU_DC2 T __GU_DC1 T __GU_DR T __GU_DCY T __GU_DCX T
-  __GU_DR F ~
-:__GU_DL                       # ( dy )
-  D K 0 G N __GU_DGO *
+# a double helix from (x0,y0) to (x1,y1): radius amp, a turn every per
+# pixels, ten base pairs a turn, the second strand 150 degrees behind the
+# first (DNA's major and minor grooves); dim 1 = further away
+:__GUW_HELIX                   # ( x0 y0 x1 y1 amp per dim -- )
+  __GUV_DIM T __GUV_PER T __GUV_AMP T __GUV_Y1 T __GUV_X1 T __GUV_Y0 T __GUV_X0 T
+  __GUV_X1 F __GUV_X0 F S __GUV_L T
+  __GUV_DIM F K 4 M K 6 A __GUV_C T
+  K 0x05141C K 0x00F0FF K 1 __GUV_C F __GU_MIX C __GUV_HA T
+  K 0x05141C K 0xFF2BD6 K 1 __GUV_C F __GU_MIX C __GUV_HB T
+  K 0
+:__GUW_HL                      # the glow round the strands in front
+  D __GUV_L F L N __GUW_HLE *
+  D __GUW_PT C
+  __GUV_DA F K 0 G N __GUW_HL1 *
+  __GUV_CX F K 6 S __GUV_YA F K 6 S K 12 K 12 __GUV_HA F __GFX_RECT C
+:__GUW_HL1
+  __GUV_DB F K 0 G N __GUW_HL2 *
+  __GUV_CX F K 6 S __GUV_YB F K 6 S K 12 K 12 __GUV_HB F __GFX_RECT C
+:__GUW_HL2
+  K 2 A __GUW_HL B
+:__GUW_HLE
+  ! K 0
+:__GUW_RG                      # the base pairs
+  D __GUV_L F L N __GUW_RGE *
+  D __GUV_PER F K 10 V % K 2 L N __GUW_RG1 *
+  D __GUW_PT C
+  K 4 __RAND C K 4 < GUI_PAIRS A __GUV_P T
+  __GUV_YA F __GUV_YB F A K 1 a __GUV_M T
+  __GUV_YA F __GUV_P F F __GUW_RUNG C
+  __GUV_YB F __GUV_P F K 8 A F __GUW_RUNG C
+:__GUW_RG1
+  K 2 A __GUW_RG B
+:__GUW_RGE
+  ! K 0 __GUW_PT C
+  __GUV_YA F __GUV_PA T __GUV_YB F __GUV_PB T
+  K 0
+:__GUW_SL                      # the strands, the one behind first
+  D __GUV_L F L N __GUW_SLE *
+  D __GUW_PT C
+  __GUV_DA F __GUV_DB F L N __GUW_SL1 *
+  __GUW_SA C __GUW_SB C __GUW_SL2 B
+:__GUW_SL1
+  __GUW_SB C __GUW_SA C
+:__GUW_SL2
+  __GUV_YA F __GUV_PA T __GUV_YB F __GUV_PB T
+  K 2 A __GUW_SL B
+:__GUW_SLE
   ! R
-:__GU_DGO
-  D ~ __GU_DR F K 1 > L N __GU_DSOLID *            # the lower half has slats
-  D K 9 % K -2 G __GU_DSKIP *
-:__GU_DSOLID
-  __GU_DR F D M U D M S __GU_SQRT C __GU_T1 T
-  __GU_DCX F __GU_T1 F S  U __GU_DCY F A  __GU_T1 F K 1 <  K 1
-  __GU_DC1 F __GU_DC2 F  K 6 ' __GU_DR F A  __GU_DR F  __GU_MIX C
-  __GFX_RECT C
-:__GU_DSKIP
-  K 1 A __GU_DL B
+
+:__GUW_RUNG                    # ( y rgb -- )  half a base pair, from y to the middle
+  K 0x05141C Z K 2 K 3 __GUV_DIM F K 1 < A __GU_MIX C __GUV_C T
+  D __GUV_M F __MIN C Z __GUV_M F S __ABS C __GUV_N T
+  __GUV_CX F K 1 S Z K 3 __GUV_N F __GUV_C F __GFX_RECT C R
+
+:__GUW_SA  __GUV_YA F __GUV_PA F __GUV_DA F K 0x00F0FF __GUW_STRAND B
+:__GUW_SB  __GUV_YB F __GUV_PB F __GUV_DB F K 0xFF2BD6 __GUW_STRAND B
+
+:__GUW_STRAND                  # ( y ylast depth rgb -- )  thicker and brighter in front
+  __GUV_SC T __GUV_SD T __GUV_SP T __GUV_SY T
+  __GUV_SD F K 1024 A K 4 __GUV_DIM F K 1 < S M K 11 a K 4 A __GUV_SZ T
+  K 0x05141C __GUV_SC F K 1 K 2 __GU_MIX C  __GUV_SC F  __GUV_SD F K 1024 A  K 2048 __GU_MIX C
+  __GUV_DIM F N __GUW_ST1 *
+  K 0x05141C Z K 1 K 2 __GU_MIX C
+:__GUW_ST1
+  __GUV_C T
+  __GUV_CX F __GUV_SZ F K 1 a S __GUV_X T
+  __GUV_X F  __GUV_SY F __GUV_SP F __MIN C __GUV_SZ F K 1 a S  K 2
+  __GUV_SY F __GUV_SP F S __ABS C __GUV_SZ F A  __GUV_C F __GFX_RECT C
+  __GUV_X F K 2 A  __GUV_SY F __GUV_SZ F K 1 a S  __GUV_SZ F K 2 S  __GUV_SZ F  __GUV_C F __GFX_RECT C
+  __GUV_DIM F __GUW_ST2 *
+  __GUV_SD F K 500 G N __GUW_ST2 *
+  __GUV_CX F K 1 S __GUV_SY F K 1 S K 2 K 2  __GUV_SC F K 0xFFFFFF K 1 K 2 __GU_MIX C  __GFX_RECT C
+:__GUW_ST2
+  R
+
+:__GUW_PT                      # ( x -- )  where the strands are at x
+  D K 360 M __GUV_PER F V __GUV_T T
+  D __GUV_X0 F A __GUV_CX T
+  __GUV_Y1 F __GUV_Y0 F S M __GUV_L F V __GUV_Y0 F A __GUV_CY T
+  __GUV_T F __GUW_SIN C __GUV_AMP F M K 10 a __GUV_CY F A __GUV_YA T
+  __GUV_T F K 90 A __GUW_SIN C __GUV_DA T
+  __GUV_T F K 150 A __GUW_SIN C __GUV_AMP F M K 10 a __GUV_CY F A __GUV_YB T
+  __GUV_T F K 240 A __GUW_SIN C __GUV_DB T R
+
+:__GUW_SIN                     # ( degrees -- 1024 sin )  Bhaskara's
+  K 360 % D K 180 L __GUW_SP *
+  K 180 S __GUW_SP C ~ R
+:__GUW_SP                      # ( 0..179 -- )
+  D K 180 Z S M
+  D K 4096 M Z K 40500 Z S V R
 
 :__GU_COMPOSE                  # everything into the buffer, then onto the screen
   GUI_WP GUI_BB __GU_W F __GU_H F M K 2 < MOVE
@@ -1052,18 +1143,6 @@
   D __GU_XA F Z > K 255 P  Z __GU_XB F Z > K 255 P
   U S __GU_XT F M __GU_XN F V A R
 
-:__GU_SQRT                     # ( n -- floor(sqrt n) )
-  D K 2 L __GU_SQE *
-  D __GU_QN T __GU_QX T
-:__GU_SQL
-  __GU_QX F __GU_QN F __GU_QX F V A K 1 >
-  D __GU_QX F L N __GU_SQD *
-  __GU_QX T __GU_SQL B
-:__GU_SQD
-  ! __GU_QX F
-:__GU_SQE
-  R
-
 # ---------------------------------------------------------------------
 # data
 # ---------------------------------------------------------------------
@@ -1120,7 +1199,6 @@
 :__GU_PX    .quad 0
 :__GU_PY    .quad 0
 :__GU_PB    .quad 0
-:__GU_HZ    .quad 0
 :__GU_SC_DIRS .quad 0
 :__GU_T1    .quad 0
 :__GU_T2    .quad 0
@@ -1145,13 +1223,41 @@
 :__GU_XB    .quad 0
 :__GU_XT    .quad 0
 :__GU_XN    .quad 0
-:__GU_QN    .quad 0
-:__GU_QX    .quad 0
-:__GU_DCX   .quad 0
-:__GU_DCY   .quad 0
-:__GU_DR    .quad 0
-:__GU_DC1   .quad 0
-:__GU_DC2   .quad 0
+:__GUV_MID   .quad 0
+:__GUV_Y     .quad 0
+:__GUV_C     .quad 0
+:__GUV_K     .quad 0
+:__GUV_X     .quad 0
+:__GUV_N     .quad 0
+:__GUV_I     .quad 0
+:__GUV_DIM   .quad 0
+:__GUV_PER   .quad 0
+:__GUV_AMP   .quad 0
+:__GUV_Y1    .quad 0
+:__GUV_X1    .quad 0
+:__GUV_Y0    .quad 0
+:__GUV_X0    .quad 0
+:__GUV_L     .quad 0
+:__GUV_HA    .quad 0
+:__GUV_HB    .quad 0
+:__GUV_P     .quad 0
+:__GUV_M     .quad 0
+:__GUV_PA    .quad 0
+:__GUV_PB    .quad 0
+:__GUV_DA    .quad 0
+:__GUV_DB    .quad 0
+:__GUV_YA    .quad 0
+:__GUV_YB    .quad 0
+:__GUV_CX    .quad 0
+:__GUV_CY    .quad 0
+:__GUV_T     .quad 0
+:__GUV_SC    .quad 0
+:__GUV_SD    .quad 0
+:__GUV_SP    .quad 0
+:__GUV_SY    .quad 0
+:__GUV_SZ    .quad 0
+:__GUV_CH    .zero 8
+:GUI_PAIRS   .quad 0x39FF14 0xFF2B5E 0xFF2B5E 0x39FF14 0xFFC400 0x2E9BFF 0x2E9BFF 0xFFC400   # A-T, T-A, G-C, C-G
 :__GU_LETTER .zero 8
 :GUI_LBL    .zero 16
 :GUI_NUMB   .zero 24

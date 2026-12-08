@@ -119,14 +119,14 @@ def tile_xy(slot, cols=6):
 # ---------------------------------------------------------------------
 print("the desktop")
 until("catg> ", 3_000_000_000)
-# at /: the games folder first, then hello and neon, then the 6 programs inside the kernel
+# at /: the games folder first, then hello and neon, then the 6 programs inside the kernel, then edit
 check(press("gui\n", "items\n"), "gui starts and lists the folder")
-check("gui: / 9 items" in text(), "9 tiles at /: a folder, two programs, six built in")
+check("gui: / 10 items" in text(), "10 tiles at /: a folder, two programs, six built in, the editor")
 check(px(500, H - 40) == PINK, "the taskbar's pink edge")
 x, y = tile_xy(0)
 check(px(x, y) == PINK, "the first tile is selected (pink border)")
-check(all(px(*tile_xy(i)) == EDGE for i in range(1, 9)) and px(*tile_xy(9)) != EDGE,
-      "a tile for each of the other eight, and no tenth")
+check(all(px(*tile_xy(i)) == EDGE for i in range(1, 10)) and px(*tile_xy(10)) != EDGE,
+      "a tile for each of the other nine, and no eleventh")
 x, y = tile_xy(0)
 check(px(x + 40, y + 50) == 0xFFE45E, "the folder tile draws a folder")
 
@@ -147,8 +147,8 @@ check(press("\x1b", "gui: shut"), "Esc closes the window")
 check(px(wx + 20, wy + 10) != TILEH, "and it is gone")
 check(px(*tile_xy(1)) == PINK, "hello's tile still selected")
 check(press("\x1b[D", "gui: sel 0") and press("\n", "items\n"), "Left, Enter: into the folder")
-check("gui: /games 13 items" in text(), "/games: the twelve games and a tile to go up")
-check(press("\b", "gui: / 9 items"), "Backspace goes up again")
+check("gui: /games 17 items" in text(), "/games: the twelve games, four text files and a tile to go up")
+check(press("\b", "gui: / 10 items"), "Backspace goes up again")
 
 print("the mouse")
 desk_px = px(10, H - 100)

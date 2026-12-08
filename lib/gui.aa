@@ -79,6 +79,8 @@
 .const GK_SRC 3
 .const GK_DNA 4
 .const GK_SYS 5
+.const GK_TXT 6               # any other file: opens in the editor
+.const GK_EDIT 7              # the editor itself, at /
 
 :__GUI_MAIN
   __T_FB F __GU_GO *
@@ -174,6 +176,7 @@
   K 1 A __GU_SC_BL B
 :__GU_SC_BE
   !
+  &"edit" GK_EDIT __GU_ADD C
 :__GU_SC_END
   &"gui: " __GU_SER C  __FS_CWD __GU_SER C  &" " __GU_SER C
   __GU_N F __GU_NUM C __GU_SER C  &" items\n" __GU_SER C
@@ -192,7 +195,7 @@
   __FS_E __AS_KINDOF C D N __GU_SC_NX0 *
   K 2 A __FS_E Z __GU_ADD C __GU_SC_NX B          # 1 source -> GK_SRC, 2 DNA -> GK_DNA
 :__GU_SC_NX0
-  ! __GU_SC_NX B
+  ! __FS_E GK_TXT __GU_ADD C __GU_SC_NX B
 :__GU_SC_DIR
   __FS_E GK_DIR __GU_ADD C __GU_SC_NX B
 :__GU_SC_PROG
@@ -313,7 +316,7 @@
   &"\xE2\x97\x88 CATG64" GUI_X0 K 3 A K 27 GC_SHADE K -1 K 2 __GFX_TEXTS C
   &"\xE2\x97\x88 CATG64" GUI_X0 K 24 GC_PINK K -1 K 2 __GFX_TEXTS C
   &"// desktop" GUI_X0 K 160 A K 40 GC_CYAN K -1 __GFX_TEXT C
-  &"click: run \xC2\xB7 right click or Shift+Enter: with arguments \xC2\xB7 arrows + Enter \xC2\xB7 Backspace goes up \xC2\xB7 Tab: menu \xC2\xB7 Esc: close, shell"
+  &"click: run \xC2\xB7 right click or Shift+Enter: arguments \xC2\xB7 e: edit \xC2\xB7 arrows + Enter \xC2\xB7 Backspace: up \xC2\xB7 Tab: menu \xC2\xB7 Esc: shell"
   GUI_X0 K 64 GC_DIM K -1 __GFX_TEXT C R
 
 :__GU_TILES
@@ -351,7 +354,10 @@
   __GU_TK F GK_PROG E __GU_TCP *
   __GU_TK F GK_SYS E __GU_TCS *
   __GU_TK F GK_SRC E __GU_TCA *
+  __GU_TK F GK_TXT E __GU_TCT *
+  __GU_TK F GK_EDIT E __GU_TCS *
   GC_AMBER &"dna" __GU_TBIG B
+:__GU_TCT  GC_WHITE &"txt" __GU_TBIG B
 :__GU_TCP  GC_CYAN &"app" __GU_TBIG B
 :__GU_TCS  GC_PINK &"sys" __GU_TBIG B
 :__GU_TCA  GC_GREEN &".aa" __GU_TBIG B
@@ -616,6 +622,7 @@
   D K 13 E __GU_K_ENTER *
   D K 8 E __GU_K_BACK *
   D K 127 E __GU_K_BACK *
+  D K 101 E __GU_K_EDIT *
   D K 1003 E __GU_K_RIGHT *
   D K 1004 E __GU_K_LEFT *
   D K 1001 E __GU_K_UPK *
@@ -657,6 +664,11 @@
   R
 :__GU_K_BACK
   ! __GU_UPDIR B
+:__GU_K_EDIT                   # e: the selected file in the editor (text, source, DNA)
+  ! __GU_N F N __GU_CK_NONE0 *
+  __GU_SEL F __GU_KIND C __GU_KT T
+  __GU_KT F GK_TXT E  __GU_KT F GK_SRC E O  __GU_KT F GK_DNA E O  N __GU_CK_NONE0 *
+  __GU_SEL F __GU_EDITF B
 :__GU_K_RIGHT  ! K 1 __GU_MOVE B
 :__GU_K_LEFT   ! K -1 __GU_MOVE B
 :__GU_K_UPK    ! __GU_COLS F ~ __GU_MOVE B
@@ -689,7 +701,17 @@
 :__GU_OPEN                     # ( index -- )
   D __GU_KIND C D GK_UP E __GU_OP_UP *
   D GK_DIR E __GU_OP_DIR *
+  D GK_TXT E __GU_OP_TXT *
+  D GK_EDIT E __GU_OP_NEW *
   ! __GU_ITEM C __GU_RUN B
+:__GU_OP_TXT
+  ! __GU_EDITF B
+:__GU_OP_NEW                   # the editor tile: which file?
+  ! __GU_ITEM C  K 2 __GU_ED T  K 1 __GU_ASK T
+  __GU_RUN C  K 0 __GU_ED T  K 0 __GU_ASK T R
+
+:__GU_EDITF                    # ( index -- )  that file in the editor, in a window
+  __GU_ITEM C  K 1 __GU_ED T  __GU_RUN C  K 0 __GU_ED T R
 :__GU_OP_UP
   ! ! __GU_UPDIR B
 :__GU_OP_DIR
@@ -712,9 +734,10 @@
   K 0 __GFX_ON T                                 # the console draws its cursor again
   "\e[0m\e[?25h" __T_CLEARALL C
   __GU_WM __T_WMHOOK T                           # the buttons work while it runs
+  __GU_ED F K 1 E __GU_RN_GO *                  # a file opened to edit: nothing to ask
   __GU_ASK F N __GU_RN_GO *
   "\e[38;2;255;43;214m\xE2\x97\x88 \e[38;2;240;246;255m" GUI_RUNNAME __PUTS C
-  " \e[38;2;90;100;140marguments:\e[0m "
+  " \e[38;2;90;100;140m"  &"file to edit (new or old):" &"arguments:" __GU_ED F __GU_PICK C __PUTS C  "\e[0m "
   &"gui: ask\n" __GU_SER C
   GUI_ARGS GUI_ARGMAX READLINE !
   __GU_WKILL F __GU_RN_END *                     # closed instead
@@ -727,7 +750,10 @@
   &"\n" __GU_SER C
   GUI_ARGS __NOARGS GUI_ARGS FETCH8 __GU_PICK C __ARGS T
   K 0 __GFX_USED T  K 0 __GFX_ON T  K 0 __GFX_DST T  K 0 __G_FULL T
-  GUI_RUNNAME __GUI_RUNHOOK F C
+  __GU_ED F __GU_RN_ED *
+  GUI_RUNNAME __GUI_RUNHOOK F C __GU_RN_END B
+:__GU_RN_ED                    # 1: the file on the tile, 2: the one just typed
+  GUI_ARGS GUI_RUNNAME __GU_ED F K 2 E __GU_PICK C __EDIT C
 :__GU_RN_END
   K 0 __T_WMHOOK T  K 1 __G_FULL T  K 1 __GFX_ON T  K 0 __GFX_DST T
   __T_ALT F N __GU_RN_MAIN *
@@ -1073,6 +1099,8 @@
 :__GU_PAGE  .quad 0
 :__GU_QUIT  .quad 0
 :__GU_MENU  .quad 0
+:__GU_ED    .quad 0          # 1 edit the tile's file, 2 ask which file to edit
+:__GU_KT    .quad 0
 :__GU_MHOV  .quad 0
 :__GU_ABOUT .quad 0
 :__GU_SEC   .quad 0

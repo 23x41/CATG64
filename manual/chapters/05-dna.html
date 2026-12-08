@@ -79,7 +79,9 @@ and goes codon by codon to the end of the sequence. Each codon is the opcode the
 a PICK index is masked to what is below it, and past 50,000 items the top is dropped before a push.</li>
 </ul>
 <p>The run ends with a report: <code>[gene done: 132 codons, stack depth 0]</code>. The host (<code>CATG64.py run</code>), the playground and the OS all
-translate genes the same way.</p>
+translate genes the same way. The OS's report says more: how many codons it read and from which base, how many opcodes ran (a gene has no jumps, so every codon runs once,
+in order) and how many of them were safe stand-ins, sandboxed memory accesses or zeros pushed for an empty stack, the five opcodes it ran most,
+the size of the machine code and how long it ran, and the stack at the end.</p>
 <term lang="sh">
 $ python3 CATG64.py run examples/dna/small/human-insulin.fa
 </term>

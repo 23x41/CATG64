@@ -217,12 +217,11 @@
   __JS_RESET C
 :__JSRN_GO
   __JS_ENTER C
-  __JS_RUNSRC __JS_PROTECT C
-  __JS_LEAVE C
-  N __JSRN_R *
+  __JS_RUNSRC __JS_PROTECT C N __JSRN_OK *
   __JS_UNCAUGHT C
-:__JSRN_R
-  R
+:__JSRN_OK
+  __JX_DRAIN C                               # lib/jsnet.aa: what promises queued
+  __JS_LEAVE B
 :__JSRN_NO
   ! R
 
@@ -753,7 +752,10 @@
 :__JSTS_SELF
   ! R
 :__JSTS_INT
-  K 1 a __JS_NBUF __NK_ITOA C __JS_NBUF __JS_CSTR B
+  K 1 a D K 0 L __JSTS_NEG *
+  __JS_NBUF __NK_ITOA C __JS_NBUF __JS_CSTR B
+:__JSTS_NEG                    # __NK_ITOA knows no minus sign
+  K 45 __JS_NBUF STORE8 K 0 Z S __JS_NBUF K 1 A __NK_ITOA C __JS_NBUF __JS_CSTR B
 :__JSTS_ARR
   ! __JS_S_COMMA F __JS_AJOIN B
 :__JSTS_FN
@@ -1976,4 +1978,10 @@
 :__JS_EVPROTO .quad 0
 :__JS_CUREV   .quad 0
 :__JS_DV1     .quad 0
+# lib/jsnet.aa: promises, JSON, fetch
+:__JS_JOBS    .quad 0
+:__JS_PPROTO  .quad 0
+:__JS_RPROTO  .quad 0
+:__JS_LPROMISE .quad 0
+:__JS_LJSON   .quad 0
 :__JS_ROOTEND .quad 0

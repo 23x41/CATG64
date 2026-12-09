@@ -4,7 +4,8 @@
     python3 tests/jstest.py
 
 The expected outputs are what node prints for the same lines, except where
-this JavaScript differs on purpose (strings are bytes, so "\u00e9".length is 2).
+this JavaScript differs on purpose (strings are bytes, so "\u00e9".length is 2;
+numbers are integers, so JSON.parse("3.75") is 3).
 """
 import io, os, sys
 
@@ -109,6 +110,8 @@ CASES = [
      "Uncaught SyntaxError: line 1: unexpected ;\n"),
     ("console.log(1)\nfoo(",
      "Uncaught SyntaxError: line 2: unexpected end of input\n"),
+    ("console.log(String(-2), -15 + \"\", [3, -40].join(), (-7).toString(), `${-1}`)",
+     "-2 -15 3,-40 -7 -1\n"),
     ("throw 5",
      "Uncaught 5\n"),
     # the collector: ~130 KB strings made and dropped, far more than the 16 MB heap holds
@@ -118,6 +121,49 @@ CASES = [
      "[ 'v0', 'v40', 'v80', 'v120', 'v160' ]\n"),
     ("let s=\"z\"; for(let i=0;i<17;i++) s=s+s; let m={}; for(let i=0;i<250;i++){ let junk=s+i; m[\"k\"+i]=i*2 } console.log(Object.keys(m).length, m.k0, m.k123, m.k249)",
      "250 0 246 498\n"),
+    # lib/jsnet.aa: JSON, promises (their callbacks run after the script), fetch
+    ('console.log(JSON.stringify({a:1, b:"two", c:[1,2,{d:null}], e:true, f:false}))',
+     '{"a":1,"b":"two","c":[1,2,{"d":null}],"e":true,"f":false}\n'),
+    ('console.log(JSON.stringify([undefined, function(){}, 3]), JSON.stringify({u:undefined, f:function(){}, x:1}), JSON.stringify(undefined), JSON.stringify("q\\"\\\\\\n\\t\\u0001"))',
+     '[null,null,3] {"x":1} undefined "q\\"\\\\\\n\\t\\u0001"\n'),
+    ('console.log(JSON.stringify({a:[1,2], b:{}, c:[]}, null, 2))',
+     '{\n  "a": [\n    1,\n    2\n  ],\n  "b": {},\n  "c": []\n}\n'),
+    ('console.log(JSON.stringify([1,[2,{x:3}]], null, "--"))',
+     '[\n--1,\n--[\n----2,\n----{\n------"x": 3\n----}\n--]\n]\n'),
+    ('console.log(JSON.stringify(-42), JSON.stringify(null), JSON.stringify([]), JSON.stringify({}))',
+     '-42 null [] {}\n'),
+    ('var o = JSON.parse(\' { "a" : [1, -2, 3.75, 4e2, true, false, null], "b": {"c": "x\\\\ny\\\\u0041\\\\u00e9"} } \'); console.log(o.a.join(","), o.b.c, o.b.c.length)',
+     '1,-2,3,400,true,false, x\nyAé 6\n'),
+    ('console.log(JSON.parse("[]").length, JSON.parse("{}"), JSON.parse(\'"\\\\ud83d\\\\ude00"\').length, JSON.parse(" 7 "))',
+     '0 {} 4 7\n'),
+    ('for (const t of ["{", "[1,]", "{\\"a\\" 1}", "tru", "\\"abc", "01x", ""]) { try { JSON.parse(t); console.log("parsed", t) } catch (e) { console.log(e.name) } }',
+     'SyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\n'),
+    ('var s = JSON.stringify({list:[1,2,3], name:"n", deep:{a:{b:{c:[true]}}}}); console.log(s === JSON.stringify(JSON.parse(s)), s)',
+     'true {"list":[1,2,3],"name":"n","deep":{"a":{"b":{"c":[true]}}}}\n'),
+    ('var a = {}; a.self = a; try { JSON.stringify(a) } catch (e) { console.log(e.name) }',
+     'TypeError\n'),
+    ('console.log("start"); Promise.resolve(5).then(function(v){ console.log("then", v); return v * 2 }).then(function(v){ console.log("then2", v) }); console.log("end")',
+     'start\nend\nthen 5\nthen2 10\n'),
+    ('new Promise(function(res, rej){ console.log("executor"); res("ok") }).then(function(v){ console.log("got", v) }); console.log("after")',
+     'executor\nafter\ngot ok\n'),
+    ('new Promise(function(res, rej){ rej(new Error("bad")) }).then(function(){ console.log("no") }).catch(function(e){ console.log("caught", e.message); return 1 }).then(function(v){ console.log("then", v) })',
+     'caught bad\nthen 1\n'),
+    ('new Promise(function(){ throw new TypeError("thrown") }).catch(function(e){ console.log(e.name, e.message) })',
+     'TypeError thrown\n'),
+    ('Promise.reject(3).finally(function(){ console.log("finally") }).catch(function(v){ console.log("still", v) }); Promise.resolve(4).finally(function(){ return 9 }).then(function(v){ console.log("kept", v) })',
+     'finally\nstill 3\nkept 4\n'),
+    ('Promise.all([1, Promise.resolve(2), new Promise(function(r){ r(3) })]).then(function(v){ console.log(v) }); Promise.all([]).then(function(v){ console.log("empty", v.length) }); Promise.all([Promise.reject("no"), 1]).catch(function(e){ console.log("all failed", e) })',
+     'empty 0\n[ 1, 2, 3 ]\nall failed no\n'),
+    ('Promise.resolve(1).then(function(){ return Promise.resolve(2).then(function(v){ return v + 10 }) }).then(function(v){ console.log("chained", v) })',
+     'chained 12\n'),
+    ('var p = Promise.resolve(1); console.log(p instanceof Promise, typeof p.then, Promise.resolve(p) === p); p.then(function(){ throw new Error("in then") }).then(null, function(e){ console.log("second arg", e.message) })',
+     'true function true\nsecond arg in then\n'),
+    ('var order = []; Promise.resolve().then(function(){ order.push(1) }); Promise.resolve().then(function(){ order.push(2) }).then(function(){ order.push(4); console.log(order.join(",")) }); Promise.resolve().then(function(){ order.push(3) })',
+     '1,2,3,4\n'),
+    ('try { new Promise(5) } catch (e) { console.log(e.name) }',
+     'TypeError\n'),
+    ('fetch("nothing.json").then(function(r){ console.log("no") }, function(e){ console.log(e.name, e.message) }); console.log(typeof fetch)',
+     'function\nTypeError Failed to fetch\n'),
 ]
 
 

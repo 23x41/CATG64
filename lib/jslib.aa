@@ -42,7 +42,8 @@
   __JS_GENV F &"Function" __JSN_NOFN __JS_DEFN C __JS_FPROTO F __JS_MKCTOR C !
   &"TypeError" __JS_ERRCTOR C  &"RangeError" __JS_ERRCTOR C  &"SyntaxError" __JS_ERRCTOR C
   &"ReferenceError" __JS_ERRCTOR C  &"Error" __JS_ERRCTOR C
-  JS_NATIVES __JS_DEFTAB B
+  JS_NATIVES __JS_DEFTAB C
+  __JX_INIT B                                # lib/jsnet.aa: JSON, Promise, fetch
 
 :__JS_ERRCTOR                  # (cstr --)  a global Error constructor whose objects are named cstr
   D __JS_GENV F Z __JSN_ERROR __JS_DEFN C

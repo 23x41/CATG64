@@ -50,7 +50,7 @@
 # becomes the browser's message line (and still goes to COM1).  When a
 # script changed the tree, the page is laid out again from it, after
 # what the user typed into forms is written back into the tree.
-# Not done: external scripts (src=), document.write, JSON, fetch.
+# <script src=...> is fetched by lib/jsnet.aa (as fetch() is). Not done: document.write.
 # =====================================================================
 .const JSD_SCR    0x5F00000      # building text (in the top of lib/js.aa's scratch area)
 .const JSD_SCREND 0x5FFF000
@@ -136,6 +136,9 @@
 :__JSDIN_R
   __JS_ENTER B
 :__JSD_OUT                     # out again: a new layout if the page changed
+  __JSD_DEPTH F K 1 E N __JSDOU_0 *
+  __JX_DRAIN C                                   # lib/jsnet.aa: what promises queued
+:__JSDOU_0
   __JS_LEAVE C
   __JSD_DEPTH F K 1 S D __JSD_DEPTH T __JSDOU_R *
   __JSD_HOOKED F N __JSDOU_R *
@@ -189,23 +192,21 @@
 :__JSDRA_E
   ! R
 
-:__JSD_ISSCRIPT                # (node -- flag)  a script we run: no src=, JavaScript if it says
+:__JSD_ISSCRIPT                # (node -- flag)  a script we run: JavaScript if it says
   D __DM_ISEL C N __JSDIS_NO *
   D K 32 A F &"script" __STREQ C N __JSDIS_NO *
-  D &"src" __DM_GETATTR C __JSDIS_SRC *
   &"type" __DM_GETATTR C D N __JSDIS_Y *
   K 16 A F D N __JSDIS_Y *
   D FETCH8 N __JSDIS_Y *
   &"javascript" __NK_FIND C N N R
 :__JSDIS_Y
   ! K 1 R
-:__JSDIS_SRC
-  "  (a script from elsewhere was not loaded)" CR
 :__JSDIS_NO
   ! K 0 R
 
 :__JSD_RUNSCRIPT               # (node --)  its text, run
-  JSD_SCR __JSD_SP T
+  D &"src" __DM_GETATTR C D __JSDRS_SRC *
+  ! JSD_SCR __JSD_SP T
   K 16 A F
 :__JSDRS_L
   D N __JSDRS_GO *
@@ -216,11 +217,22 @@
 :__JSDRS_GO
   ! K 0 __JSD_SP F STORE8
   JSD_SCR __JS_SRCCOPY C
+:__JSDRS_RUN                   # ( src )
   __JSD_IN C
   __JS_RUNSRC __JS_PROTECT C N __JSDRS_OK *
   __JS_UNCAUGHT C
 :__JSDRS_OK
   __JSD_OUT B
+:__JSDRS_SRC                   # ( node attr )  <script src=...>: fetched (lib/jsnet.aa), then run
+  Z ! D K 16 A F Z K 24 A F K 1000 __MIN C       # ( p n )
+  D { JX_T2 Z MOVE } JX_T2 A K 0 Z STORE8
+  JX_T2 __JX_LOADC C D K 0 L __JSDRS_BAD *
+  ! __JX_FST F K 400 L N __JSDRS_BAD0 *
+  JX_FBUF __JS_SRCCOPY C __JSDRS_RUN B
+:__JSDRS_BAD
+  !
+:__JSDRS_BAD0
+  "  (a script could not be loaded: " JX_URL PUTS ")" CR R
 
 # ---------------------------------------------------------------------
 # objects for nodes

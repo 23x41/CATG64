@@ -1,6 +1,7 @@
 # =====================================================================
 # lib/crypto.aa -- the primitives TLS 1.3 needs: SHA-256, HMAC, HKDF,
-# ChaCha20, Poly1305, the AEAD of RFC 8439, and a seeded random source
+# ChaCha20, Poly1305, the AEAD of RFC 8439, X25519, and a seeded random
+# source
 #
 #   __SHA256     (buf n out --)        32 bytes at out
 #   __SHA_INIT   (ctx --)              a context is CY_CTXLEN bytes
@@ -17,6 +18,9 @@
 #   __POLY1305   (key msg n out --)                     16-byte tag
 #   __AEAD_SEAL  (key nonce aad alen buf n tag --)      encrypt in place
 #   __AEAD_OPEN  (key nonce aad alen buf n tag -- ok)   1 = tag matched
+#   __X25519     (scalar u out --)    RFC 7748, 32 bytes each
+#   __X25519B    (scalar out --)      scalar times the base point 9
+#   __X25519K    (priv pub --)        a fresh random key pair
 #   __RNG_SEED   (--)       gather entropy (once; __RNG_BYTES does it)
 #   __RNG_BYTES  (buf n --) random bytes
 #   __RNG_HW     (-- ok)    1 = the CPU has RDRAND and we are using it
@@ -49,6 +53,18 @@
 .const CY_RKEY    0x2901400      # the random generator's key and counter
 .const CY_SEEDB   0x2901500      # entropy gathered before hashing
 .const CY_DHASH   0x2901600      # Derive-Secret's hash of the transcript
+.const X2_FA      0x2902000      # X25519: the ladder's six numbers, 16 cells each
+.const X2_FB      0x2902100
+.const X2_FC      0x2902200
+.const X2_FD      0x2902300
+.const X2_FE      0x2902400
+.const X2_FF      0x2902500
+.const X2_FX      0x2902600      # the u coordinate we were given
+.const X2_FT      0x2902700      # a product before folding, 32 cells
+.const X2_FI      0x2902800      # the inversion's running power
+.const X2_FM      0x2902900      # pack: t - p
+.const X2_FP      0x2902A00      # pack: t
+.const X2_SC      0x2902B00      # the clamped scalar, 32 bytes
 .const CY_CTXLEN  144            # 8 words of state, count, buffered, 64-byte buffer
 
 # ---------------------------------------------------------------------
@@ -571,6 +587,204 @@
   R
 
 # ---------------------------------------------------------------------
+# X25519 (RFC 7748).  A number mod p = 2^255 - 19 is sixteen signed
+# 64-bit cells of 16 bits each, the layout TweetNaCl uses: a product is
+# 256 multiplies into 31 cells, folded back with 2^256 = 38 (mod p).
+# Signed cells let a subtraction go negative until the next carry.
+# ---------------------------------------------------------------------
+:__FE_ADD                      # (o a b --)  o = a + b, cell by cell
+  __X2_AB T __X2_AA T __X2_AO T
+  K 0 __X2_AI T
+:__FEA_L
+  __X2_AI F K 128 L N __FEA_E *
+  __X2_AA F __X2_AI F A F  __X2_AB F __X2_AI F A F A  __X2_AO F __X2_AI F A T
+  __X2_AI F K 8 A __X2_AI T __FEA_L B
+:__FEA_E
+  R
+
+:__FE_SUB                      # (o a b --)  o = a - b, cell by cell
+  __X2_SB T __X2_SA T __X2_SO T
+  K 0 __X2_SI T
+:__FES_L
+  __X2_SI F K 128 L N __FES_E *
+  __X2_SA F __X2_SI F A F  __X2_SB F __X2_SI F A F S  __X2_SO F __X2_SI F A T
+  __X2_SI F K 8 A __X2_SI T __FES_L B
+:__FES_E
+  R
+
+:__FE_CAR                      # (o --)  carry every cell down to 16 bits
+  __X2_CO T K 0 __X2_CI T
+:__FEC_L
+  __X2_CI F K 128 L N __FEC_E *
+  __X2_CO F __X2_CI F A __X2_CP T
+  __X2_CP F F K 16 a __X2_CC T              # arithmetic: a negative cell borrows
+  __X2_CP F F K 0xFFFF P __X2_CP F T
+  __X2_CI F K 120 L N __FEC_TOP *
+  __X2_CP F K 8 A F __X2_CC F A __X2_CP F K 8 A T  __FEC_NX B
+:__FEC_TOP                     # out of the top cell: 2^256 is 38
+  __X2_CO F F __X2_CC F K 38 M A __X2_CO F T
+:__FEC_NX
+  __X2_CI F K 8 A __X2_CI T __FEC_L B
+:__FEC_E
+  R
+
+:__FE_MUL                      # (o a b --)  o = a * b  (o may be a or b)
+  __X2_MB T __X2_MA T __X2_MO T
+  X2_FT K 256 K 0 z
+  K 0 __X2_MI T
+:__FEM_I
+  __X2_MI F K 128 L N __FEM_IE *
+  __X2_MA F __X2_MI F A F __X2_MV T
+  X2_FT __X2_MI F A __X2_MT T
+                               # t[i+j] += a[i] * b[j], j unrolled
+  __X2_MT F          D F  __X2_MV F __X2_MB F          F M A  Z T
+  __X2_MT F K 8 A    D F  __X2_MV F __X2_MB F K 8 A    F M A  Z T
+  __X2_MT F K 16 A   D F  __X2_MV F __X2_MB F K 16 A   F M A  Z T
+  __X2_MT F K 24 A   D F  __X2_MV F __X2_MB F K 24 A   F M A  Z T
+  __X2_MT F K 32 A   D F  __X2_MV F __X2_MB F K 32 A   F M A  Z T
+  __X2_MT F K 40 A   D F  __X2_MV F __X2_MB F K 40 A   F M A  Z T
+  __X2_MT F K 48 A   D F  __X2_MV F __X2_MB F K 48 A   F M A  Z T
+  __X2_MT F K 56 A   D F  __X2_MV F __X2_MB F K 56 A   F M A  Z T
+  __X2_MT F K 64 A   D F  __X2_MV F __X2_MB F K 64 A   F M A  Z T
+  __X2_MT F K 72 A   D F  __X2_MV F __X2_MB F K 72 A   F M A  Z T
+  __X2_MT F K 80 A   D F  __X2_MV F __X2_MB F K 80 A   F M A  Z T
+  __X2_MT F K 88 A   D F  __X2_MV F __X2_MB F K 88 A   F M A  Z T
+  __X2_MT F K 96 A   D F  __X2_MV F __X2_MB F K 96 A   F M A  Z T
+  __X2_MT F K 104 A  D F  __X2_MV F __X2_MB F K 104 A  F M A  Z T
+  __X2_MT F K 112 A  D F  __X2_MV F __X2_MB F K 112 A  F M A  Z T
+  __X2_MT F K 120 A  D F  __X2_MV F __X2_MB F K 120 A  F M A  Z T
+  __X2_MI F K 8 A __X2_MI T __FEM_I B
+:__FEM_IE
+  K 0 __X2_MI T
+:__FEM_F                       # o[i] = t[i] + 38 * t[i+16]  (t[31] is zero)
+  __X2_MI F K 128 L N __FEM_FE *
+  X2_FT __X2_MI F A F  X2_FT __X2_MI F A K 128 A F K 38 M A  __X2_MO F __X2_MI F A T
+  __X2_MI F K 8 A __X2_MI T __FEM_F B
+:__FEM_FE
+  __X2_MO F __FE_CAR C  __X2_MO F __FE_CAR C R
+
+:__FE_SEL                      # (p q bit --)  swap p and q when bit is 1, with no branch
+  ~ __X2_LM T __X2_LQ T __X2_LP T
+  K 0 __X2_LI T
+:__FEL_L
+  __X2_LI F K 128 L N __FEL_E *
+  __X2_LP F __X2_LI F A F  __X2_LQ F __X2_LI F A F X  __X2_LM F P __X2_LT T
+  __X2_LP F __X2_LI F A F __X2_LT F X  __X2_LP F __X2_LI F A T
+  __X2_LQ F __X2_LI F A F __X2_LT F X  __X2_LQ F __X2_LI F A T
+  __X2_LI F K 8 A __X2_LI T __FEL_L B
+:__FEL_E
+  R
+
+:__FE_INV                      # (o i --)  o = i^(p-2) = 1/i  (o may be i)
+  __X2_VI T __X2_VO T
+  __X2_VI F X2_FI K 128 m
+  K 253 __X2_VK T
+:__FEV_L
+  __X2_VK F K 0 L __FEV_E *
+  X2_FI X2_FI X2_FI __FE_MUL C
+  __X2_VK F K 2 E __FEV_NX *               # p-2 has 0 bits at 2 and 4 only
+  __X2_VK F K 4 E __FEV_NX *
+  X2_FI X2_FI __X2_VI F __FE_MUL C
+:__FEV_NX
+  __X2_VK F K 1 S __X2_VK T __FEV_L B
+:__FEV_E
+  X2_FI __X2_VO F K 128 m R
+
+:__FE_UNPACK                   # (o bytes --)  32 little-endian bytes, the top bit dropped
+  __X2_UN T __X2_UO T
+  K 0 __X2_UI T
+:__FEU_L
+  __X2_UI F K 16 L N __FEU_E *
+  __X2_UN F __X2_UI F K 2 M A f
+  __X2_UN F __X2_UI F K 2 M A K 1 A f K 8 < O
+  __X2_UO F __X2_UI F K 8 M A T
+  __X2_UI F K 1 A __X2_UI T __FEU_L B
+:__FEU_E
+  __X2_UO F K 120 A F K 0x7FFF P __X2_UO F K 120 A T R
+
+:__FE_PACK                     # (bytes n --)  the 32 bytes of n, fully reduced
+  __X2_KN T __X2_KO T
+  __X2_KN F X2_FP K 128 m
+  X2_FP __FE_CAR C  X2_FP __FE_CAR C  X2_FP __FE_CAR C
+  K 2 __X2_KJ T
+:__FEK_J                       # twice: m = t - p; keep m unless it borrowed
+  __X2_KJ F N __FEK_OUT *
+  X2_FP F K 0xFFED S X2_FM T
+  K 1 __X2_KI T
+:__FEK_I
+  __X2_KI F K 15 L N __FEK_IE *
+  X2_FP __X2_KI F K 8 M A F K 0xFFFF S
+  X2_FM __X2_KI F K 8 M A K 8 S F K 16 a K 1 P S
+  X2_FM __X2_KI F K 8 M A T
+  X2_FM __X2_KI F K 8 M A K 8 S  D F K 0xFFFF P Z T
+  __X2_KI F K 1 A __X2_KI T __FEK_I B
+:__FEK_IE
+  X2_FP K 120 A F K 0x7FFF S  X2_FM K 112 A F K 16 a K 1 P S  X2_FM K 120 A T
+  X2_FM K 120 A F K 16 a K 1 P __X2_KB T
+  X2_FM K 112 A  D F K 0xFFFF P Z T
+  X2_FP X2_FM K 1 __X2_KB F S __FE_SEL C
+  __X2_KJ F K 1 S __X2_KJ T __FEK_J B
+:__FEK_OUT
+  K 0 __X2_KI T
+:__FEK_O
+  __X2_KI F K 16 L N __FEK_OE *
+  X2_FP __X2_KI F K 8 M A F  D K 255 P  __X2_KO F __X2_KI F K 2 M A t
+  K 8 > K 255 P  __X2_KO F __X2_KI F K 2 M A K 1 A t
+  __X2_KI F K 1 A __X2_KI T __FEK_O B
+:__FEK_OE
+  R
+
+:__X25519                      # (scalar u out --)  out = X25519(scalar, u), 32 bytes each
+  __X2_XO T __X2_XU T __X2_XS T
+  __X2_XS F X2_SC K 32 m                    # clamp a copy of the scalar
+  X2_SC f K 248 P X2_SC t
+  X2_SC K 31 A f K 127 P K 64 O X2_SC K 31 A t
+  X2_FX __X2_XU F __FE_UNPACK C
+  X2_FA K 128 K 0 z  X2_FC K 128 K 0 z  X2_FD K 128 K 0 z
+  X2_FX X2_FB K 128 m
+  K 1 X2_FA T  K 1 X2_FD T
+  K 254 __X2_XN T
+:__X2_LOOP                     # the Montgomery ladder, bit 254 down to bit 0
+  __X2_XN F K 0 L __X2_DONE *
+  X2_SC __X2_XN F K 3 > A f  __X2_XN F K 7 P >  K 1 P __X2_XR T
+  X2_FA X2_FB __X2_XR F __FE_SEL C
+  X2_FC X2_FD __X2_XR F __FE_SEL C
+  X2_FE X2_FA X2_FC __FE_ADD C
+  X2_FA X2_FA X2_FC __FE_SUB C
+  X2_FC X2_FB X2_FD __FE_ADD C
+  X2_FB X2_FB X2_FD __FE_SUB C
+  X2_FD X2_FE X2_FE __FE_MUL C
+  X2_FF X2_FA X2_FA __FE_MUL C
+  X2_FA X2_FC X2_FA __FE_MUL C
+  X2_FC X2_FB X2_FE __FE_MUL C
+  X2_FE X2_FA X2_FC __FE_ADD C
+  X2_FA X2_FA X2_FC __FE_SUB C
+  X2_FB X2_FA X2_FA __FE_MUL C
+  X2_FC X2_FD X2_FF __FE_SUB C
+  X2_FA X2_FC __X2_121 __FE_MUL C
+  X2_FA X2_FA X2_FD __FE_ADD C
+  X2_FC X2_FC X2_FA __FE_MUL C              # z2 = E (AA + a24 E)
+  X2_FA X2_FD X2_FF __FE_MUL C              # x2 = AA BB
+  X2_FD X2_FB X2_FX __FE_MUL C              # z3 = u (CB - DA)^2
+  X2_FB X2_FE X2_FE __FE_MUL C              # x3 = (DA + CB)^2
+  X2_FA X2_FB __X2_XR F __FE_SEL C
+  X2_FC X2_FD __X2_XR F __FE_SEL C
+  __X2_XN F K 1 S __X2_XN T __X2_LOOP B
+:__X2_DONE
+  X2_FC X2_FC __FE_INV C
+  X2_FA X2_FA X2_FC __FE_MUL C
+  __X2_XO F X2_FA __FE_PACK C R
+
+:__X25519B                     # (scalar out --)  the public key: scalar times the base point 9
+  __X2_BO T __X2_BS T
+  __X2_BS F __X2_NINE __X2_BO F __X25519 C R
+
+:__X25519K                     # (priv pub --)  a fresh key pair: 32 random bytes and their public key
+  __X2_GP T __X2_GK T
+  __X2_GK F K 32 __RNG_BYTES C
+  __X2_GK F __X2_GP F __X25519B C R
+
+# ---------------------------------------------------------------------
 # data
 # ---------------------------------------------------------------------
 :__CY_SA   .quad 0
@@ -715,6 +929,52 @@
 :__CY_SN   .quad 0
 :__CY_SCH  .quad 0
 :__CY_SJ   .quad 0
+:__X2_AA   .quad 0
+:__X2_AB   .quad 0
+:__X2_AO   .quad 0
+:__X2_AI   .quad 0
+:__X2_SA   .quad 0
+:__X2_SB   .quad 0
+:__X2_SO   .quad 0
+:__X2_SI   .quad 0
+:__X2_CO   .quad 0
+:__X2_CI   .quad 0
+:__X2_CP   .quad 0
+:__X2_CC   .quad 0
+:__X2_MA   .quad 0
+:__X2_MB   .quad 0
+:__X2_MO   .quad 0
+:__X2_MI   .quad 0
+:__X2_MV   .quad 0
+:__X2_MT   .quad 0
+:__X2_LP   .quad 0
+:__X2_LQ   .quad 0
+:__X2_LM   .quad 0
+:__X2_LT   .quad 0
+:__X2_LI   .quad 0
+:__X2_VI   .quad 0
+:__X2_VO   .quad 0
+:__X2_VK   .quad 0
+:__X2_UN   .quad 0
+:__X2_UO   .quad 0
+:__X2_UI   .quad 0
+:__X2_KN   .quad 0
+:__X2_KO   .quad 0
+:__X2_KJ   .quad 0
+:__X2_KI   .quad 0
+:__X2_KB   .quad 0
+:__X2_XO   .quad 0
+:__X2_XU   .quad 0
+:__X2_XS   .quad 0
+:__X2_XN   .quad 0
+:__X2_XR   .quad 0
+:__X2_BO   .quad 0
+:__X2_BS   .quad 0
+:__X2_GP   .quad 0
+:__X2_GK   .quad 0
+:__X2_121  .quad 0xDB41 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0   # 121665, the curve's (A-2)/4
+:__X2_NINE .byte 9
+  .zero 31
 :__CY_H0
   .quad 0x6A09E667 0xBB67AE85 0x3C6EF372 0xA54FF53A
   .quad 0x510E527F 0x9B05688C 0x1F83D9AB 0x5BE0CD19

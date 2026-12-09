@@ -562,8 +562,8 @@ python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.i
 python3 tests/apptest.py         # calc, date and games/snake, in the emulator
 python3 tests/gametest.py        # the twelve games, judged by Python: nim-sum,
                                  # negamax, the genetic code, a flood fill of the maze
-python3 tests/cryptotest.py      # SHA-256, HMAC, HKDF, ChaCha20, Poly1305 and the
-                                 # AEAD against the vectors in RFC 8439, 5869 and 8446
+python3 tests/cryptotest.py      # SHA-256, HMAC, HKDF, ChaCha20, Poly1305, the AEAD
+                                 # and X25519 against RFC 8439, 5869, 8446 and 7748
 python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
 python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
 python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless
@@ -789,7 +789,7 @@ binary byte for byte, a body with no Content-Length, 404, https, and
 
 The primitives a TLS 1.3 client needs, written in codon assembly and
 checked against published test vectors by `python3 tests/cryptotest.py`
-(55 checks, about three minutes on the emulator):
+(65 checks, about nine minutes on the emulator, most of it X25519):
 
 | routine | what it is |
 | --- | --- |
@@ -800,6 +800,7 @@ checked against published test vectors by `python3 tests/cryptotest.py`
 | `__CC_BLOCK` / `__CC20` | ChaCha20, one block or a whole stream XORed in place (RFC 8439) |
 | `__PY_INIT` / `__PY_UPD` / `__PY_FIN`, `__POLY1305` | Poly1305, incrementally or in one call |
 | `__AEAD_SEAL` / `__AEAD_OPEN` | ChaCha20-Poly1305 AEAD; opening reports 0 and leaves the buffer encrypted if the tag is wrong |
+| `__X25519 (scalar u out --)` | X25519 key agreement (RFC 7748); `__X25519B` multiplies by the base point, `__X25519K (priv pub --)` makes a random key pair |
 | `__RNG_BYTES (buf n --)` | random bytes; `__RNG_HW (-- ok)` says whether the CPU's own generator is behind them |
 
 ChaCha20 and Poly1305 were chosen over AES-GCM because they are only
@@ -808,6 +809,14 @@ which this machine cannot do. A 32-bit word lives in a 64-bit cell and
 is masked after every add. Poly1305 keeps its accumulator in five limbs
 of 26 bits so that every partial product stays inside 64 bits, since
 `MUL` gives the low half only.
+
+X25519 does its arithmetic mod 2^255 - 19 in sixteen signed 64-bit
+cells of 16 bits each, the layout TweetNaCl uses: a product is 256
+multiplies whose sum is folded back using 2^256 = 38 (mod p), and every
+partial sum stays far inside 64 bits. The ladder swaps its two points
+with a mask rather than a branch, and its loop counts do not depend on
+the key. One X25519 takes about 40 seconds on the Python emulator and a
+small fraction of a second on a real CPU.
 
 **Where the randomness comes from.** `GETREG` selector 19 is the CPU's
 `RDRAND` (`REG_RDRAND`), added for this; ask `CPUID` leaf 1 first,

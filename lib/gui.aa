@@ -81,6 +81,7 @@
 .const GK_SYS 5
 .const GK_TXT 6               # any other file: opens in the editor
 .const GK_EDIT 7              # the editor itself, at /
+.const GK_WEB 8               # the web browser (lib/browse.aa), at /
 
 :__GUI_MAIN
   __T_FB F __GU_GO *
@@ -177,6 +178,7 @@
 :__GU_SC_BE
   !
   &"edit" GK_EDIT __GU_ADD C
+  &"web" GK_WEB __GU_ADD C
 :__GU_SC_END
   &"gui: " __GU_SER C  __FS_CWD __GU_SER C  &" " __GU_SER C
   __GU_N F __GU_NUM C __GU_SER C  &" items\n" __GU_SER C
@@ -447,10 +449,12 @@
   __GU_TK F GK_SRC E __GU_TCA *
   __GU_TK F GK_TXT E __GU_TCT *
   __GU_TK F GK_EDIT E __GU_TCS *
+  __GU_TK F GK_WEB E __GU_TCW *
   GC_AMBER &"dna" __GU_TBIG B
 :__GU_TCT  GC_WHITE &"txt" __GU_TBIG B
 :__GU_TCP  GC_CYAN &"app" __GU_TBIG B
 :__GU_TCS  GC_PINK &"sys" __GU_TBIG B
+:__GU_TCW  GC_CYAN &"web" __GU_TBIG B
 :__GU_TCA  GC_GREEN &".aa" __GU_TBIG B
 :__GU_TBIG                     # ( colour badge )  a big letter with a shadow, a badge in the corner
   Z __GU_TCOL T
@@ -800,7 +804,11 @@
   D GK_DIR E __GU_OP_DIR *
   D GK_TXT E __GU_OP_TXT *
   D GK_EDIT E __GU_OP_NEW *
+  D GK_WEB E __GU_OP_WEB *
   ! __GU_ITEM C __GU_RUN B
+:__GU_OP_WEB                   # the browser tile: which address?
+  ! __GU_ITEM C  K 4 __GU_ED T  K 1 __GU_ASK T
+  __GU_RUN C  K 0 __GU_ED T  K 0 __GU_ASK T R
 :__GU_OP_TXT
   ! __GU_EDITF B
 :__GU_OP_NEW                   # the editor tile: which file?
@@ -834,7 +842,8 @@
   __GU_ED F K 1 E  __GU_ED F K 3 E O  __GU_RN_GO *   # a file to edit or translate: nothing to ask
   __GU_ASK F N __GU_RN_GO *
   "\e[38;2;255;43;214m\xE2\x97\x88 \e[38;2;240;246;255m" GUI_RUNNAME __PUTS C
-  " \e[38;2;90;100;140m"  &"file to edit (new or old):" &"arguments:" __GU_ED F __GU_PICK C __PUTS C  "\e[0m "
+  " \e[38;2;90;100;140m"  &"file to edit (new or old):" &"arguments:" __GU_ED F __GU_PICK C
+  &"address (example.com, https://..., page.html):" Z __GU_ED F K 4 E __GU_PICK C __PUTS C  "\e[0m "
   &"gui: ask\n" __GU_SER C
   GUI_ARGS GUI_ARGMAX READLINE !
   __GU_WKILL F __GU_RN_END *                     # closed instead
@@ -851,8 +860,11 @@
   GUI_RUNNAME __GUI_RUNHOOK F C __GU_RN_END B
 :__GU_RN_ED                    # 1: the file on the tile, 2: the one just typed, 3: to DNA
   __GU_ED F K 3 E __GU_RN_DNA *
+  __GU_ED F K 4 E __GU_RN_WEB *
   GUI_ARGS GUI_RUNNAME __GU_ED F K 2 E __GU_PICK C __EDIT C
   __GU_RN_END B
+:__GU_RN_WEB                   # 4: the browser (no address: example.com)
+  GUI_ARGS &"example.com" GUI_ARGS FETCH8 __GU_PICK C __BROWSE C __GU_RN_END B
 :__GU_RN_DNA
   GUI_RUNNAME __FS_FIND C GUI_RUNNAME GUI_ARGS __AS_DNA C !
 :__GU_RN_END
@@ -1188,7 +1200,7 @@
 :__GU_PAGE  .quad 0
 :__GU_QUIT  .quad 0
 :__GU_MENU  .quad 0
-:__GU_ED    .quad 0          # 1 edit the tile's file, 2 ask which file to edit
+:__GU_ED    .quad 0          # 1 edit the tile's file, 2 ask which file to edit, 3 to DNA, 4 the browser
 :__GU_KT    .quad 0
 :__GU_MHOV  .quad 0
 :__GU_ABOUT .quad 0

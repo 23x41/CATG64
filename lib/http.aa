@@ -2,8 +2,14 @@
 # lib/http.aa -- wget: download a file over HTTP onto the disk
 #
 #   __WGET (url file --)   file "" = named after the URL, "-" = the screen
+#   __HTTP_GET (url buf max -- n | -1)   the body into memory (the browser,
+#                          lib/browse.aa): any status, n bytes kept (at most
+#                          max), -1 = nothing came.  Afterwards __HG_URL is
+#                          the URL after redirects, __HG_STATUS the status
+#                          and __HG_CT the content type (lower case)
 #
-# HTTP/1.0 GET (so the body is never chunked), up to 5 redirects; http://
+# HTTP/1.0 GET, up to 5 redirects; a chunked body (some servers send one
+# even to HTTP/1.0: github.com) is de-chunked on the way.  http://
 # and https:// (TLS 1.3 in lib/tls.aa: the server's certificate must
 # lead to one of Mozilla's roots and name the host).  The body goes to the file
 # as it arrives, half a megabyte at a time, so a file can be bigger than
@@ -28,6 +34,19 @@
   __HG_BASENAME C __HGW_AGAIN B
 :__HGW_NAMED
   __HG_OUT F __HG_FNAME __FX_SCPY C
+  __HGW_AGAIN B
+
+:__HTTP_GET                    # (url buf max -- n | -1)
+  __HG_MMAX T __HG_MBUF T __HG_URL __FX_SCPY C
+  K 0 __HG_HOPS T K 0 __HG_WERR T K -1 __HG_ID T K 0 __HG_MN T
+  K 1 __HG_TOSCR T K 1 __HG_TOMEM T K -1 __HG_GOT T
+  K 0 __HG_CT STORE8 K 0 __HG_STATUS T
+  __HGW_AGAIN C
+  K 0 __HG_TOMEM T
+  __HG_GOT F K 0 L __HGG_NONE *
+  __HG_MN F R
+:__HGG_NONE
+  K -1 R
 :__HGW_AGAIN
   __HG_PARSE C N __HGW_R *
   "connecting to " __HG_HOSTP F __PUTS C ":" __HG_PORT F __PUTN C " ... "
@@ -97,9 +116,33 @@
 :__HGW_NOLEN
   !
 :__HGW_LEN
+  K 0 __HG_CHUNK T K 0 __HG_CST T K 0 __HG_CSZ T
+  __HG_HDR &"\ntransfer-encoding:" __NK_FIND C N __HGW_NOCH *
+  __HG_HDR &"chunked" __NK_FIND C N __HGW_NOCH *
+  K 1 __HG_CHUNK T "  chunked" CR
+:__HGW_NOCH
+  K 0 __HG_CT STORE8
+  __HG_HDR &"\ncontent-type:" __NK_FIND C D N __HGW_NOCT0 *
+  K 14 A __HG_CTP T K 0 __HG_CTN T
+:__HGW_CTSP                    # past the spaces
+  __HG_CTP F FETCH8 K 32 E N __HGW_CTL *
+  __HG_CTP F K 1 A __HG_CTP T __HGW_CTSP B
+:__HGW_CTL                     # the value, to the end of the line
+  __HG_CTN F K 63 L N __HGW_CTE *
+  __HG_CTP F FETCH8 D K 32 L __HGW_CTE0 *
+  __HG_CT __HG_CTN F A STORE8
+  __HG_CTN F K 1 A __HG_CTN T  __HG_CTP F K 1 A __HG_CTP T  __HGW_CTL B
+:__HGW_CTE0
+  !
+:__HGW_CTE
+  K 0 __HG_CT __HG_CTN F A STORE8 __HGW_NOCT B
+:__HGW_NOCT0
+  !
+:__HGW_NOCT
   __HG_STATUS F K 301 E __HG_STATUS F K 302 E O __HG_STATUS F K 303 E O
   __HG_STATUS F K 307 E O __HG_STATUS F K 308 E O __HGW_REDIR *
   __HG_STATUS F K 200 E __HGW_200 *
+  __HG_TOMEM F __HGW_200 *                                 # the browser shows any page
   __TCP_CLOSE C K 0 __TQ_RXN T
   "wget: the server answered " __HG_STATUS F __PUTN C ", nothing saved" CR R
 
@@ -214,10 +257,13 @@
 :__HGPR_R
   R
 
-:__HG_PUT                      # (buf n --)  the next n bytes of the body
+:__HG_PUT                      # (buf n --)  the next n bytes of the body, as sent
+  __HG_CHUNK F __HG_DECH *
+:__HG_PUT2                     # (buf n --)  ... and de-chunked
   __HG_PN T __HG_PB T
   __HG_PN F N __HGU_R *
   __HG_WERR F __HGU_R *
+  __HG_TOMEM F __HGU_MEM *
   __HG_TOSCR F __HGU_SCR *
   __HG_ID F __HG_GOT F __HG_PB F __HG_PN F __FS_WRITE C __HG_PN F E N __HGU_ERR *
 :__HGU_ADD
@@ -226,6 +272,9 @@
   R
 :__HGU_ERR
   K 1 __HG_WERR T R
+:__HGU_MEM                     # into memory, as much as fits
+  __HG_PB F  __HG_MBUF F __HG_MN F A  __HG_PN F __HG_MMAX F __HG_MN F S __MIN C
+  D __HG_MN F A __HG_MN T  MOVE __HGU_ADD B
 :__HGU_SCR
   __HG_PB F __HG_PN F
 :__HGU_SL                      # ( p n )
@@ -233,6 +282,59 @@
   U FETCH8 __PUTC C K 1 S Z K 1 A Z __HGU_SL B
 :__HGU_SE
   ! ! __HGU_ADD B
+
+# ---------------------------------------------------------------------
+# Transfer-Encoding: chunked.  Each chunk is a line with its length in
+# hex (maybe ";extensions"), the bytes, and CR LF; length 0 ends it.
+#   __HG_CST  0 the length   1 the rest of the length line
+#             2 inside a chunk (__HG_CSZ bytes to go)
+#             3 the CR LF after a chunk   4 the end (trailers ignored)
+# ---------------------------------------------------------------------
+:__HG_DECH                     # (buf n --)
+  __HG_DN T __HG_DP T
+:__HGD_L
+  __HG_DN F N __HGD_R *
+  __HG_CST F K 2 E __HGD_DATA *
+  __HG_CST F K 4 E __HGD_R *
+  __HG_DP F FETCH8
+  __HG_DP F K 1 A __HG_DP T  __HG_DN F K 1 S __HG_DN T
+  __HG_CST F N __HGD_SIZE *
+  K 10 E N __HGD_L *                           # 1 and 3: to the end of the line
+  __HG_CST F K 3 E __HGD_NEXT *
+:__HGD_EOL                     # the length line is over
+  __HG_CSZ F __HGD_TODATA *
+  K 4 __HG_CST T __HGD_L B
+:__HGD_TODATA
+  K 2 __HG_CST T __HGD_L B
+:__HGD_NEXT
+  K 0 __HG_CST T K 0 __HG_CSZ T __HGD_L B
+:__HGD_SIZE                    # ( c )
+  D K 10 E __HGD_LF *
+  __HG_HEXV C D K 0 L __HGD_NH *
+  __HG_CSZ F K 4 < A __HG_CSZ T __HGD_L B
+:__HGD_NH
+  ! K 1 __HG_CST T __HGD_L B
+:__HGD_LF
+  ! __HGD_EOL B
+:__HGD_DATA
+  __HG_CSZ F __HG_DN F __MIN C __HG_DK T
+  __HG_DP F __HG_DK F __HG_PUT2 C
+  __HG_DP F __HG_DK F A __HG_DP T
+  __HG_DN F __HG_DK F S __HG_DN T
+  __HG_CSZ F __HG_DK F S __HG_CSZ T
+  __HG_CSZ F __HGD_L *
+  K 3 __HG_CST T __HGD_L B
+:__HGD_R
+  R
+
+:__HG_HEXV                     # (c -- 0..15 | -1)
+  D K 48 S D K 10 ULT __HGX_D *
+  ! K 32 O K 97 S D K 6 ULT __HGX_A *
+  ! K -1 R
+:__HGX_D
+  Z ! R
+:__HGX_A
+  K 10 A R
 
 # ---------------------------------------------------------------------
 # URLs
@@ -319,6 +421,19 @@
 :__HG_PN      .quad 0
 :__HG_PB      .quad 0
 :__HG_LAST    .quad 0
+:__HG_TOMEM   .quad 0
+:__HG_MBUF    .quad 0
+:__HG_MMAX    .quad 0
+:__HG_MN      .quad 0
+:__HG_CHUNK   .quad 0
+:__HG_CST     .quad 0
+:__HG_CSZ     .quad 0
+:__HG_DP      .quad 0
+:__HG_DN      .quad 0
+:__HG_DK      .quad 0
+:__HG_CTP     .quad 0
+:__HG_CTN     .quad 0
+:__HG_CT      .zero 64
 :__HG_URL     .zero 512
 :__HG_U       .zero 512
 :__HG_PATH    .zero 512

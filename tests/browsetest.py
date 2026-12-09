@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Checks the web browser (lib/browse.aa) and what it added to lib/http.aa:
+
+    python3 tests/browsetest.py
+
+First, on their own: links resolved against a page's address (relative,
+/absolute, //host, ?query, ../, file: pages) and Transfer-Encoding:
+chunked taken apart however the bytes are cut.  Then the whole thing:
+examples/kernel.aa boots in the emulator with a 1024x768 screen and a disk
+of pages from tests/browse/, `browse page.html` lays one out, and the
+runs it made (BR_RUNS: text, place, style, colour, link) are checked
+against what the page says, with some pixels; then the keys: Tab, Enter
+to follow a link, Backspace to go back, PgDn/End on a long page, a plain
+text file, and q.  The network part (wget's code fetching into memory,
+TLS) is checked by tests/tlstest.py and by hand in VirtualBox.
+"""
+import io, os, random, struct, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import emu as E  # noqa: E402
+import CATG64 as C  # noqa: E402
+
+bad = 0
+
+
+def ok(cond, what):
+    global bad
+    print(("  ok    " if cond else "  FAIL  ") + what)
+    if not cond: bad += 1
+
+
+def program(body, data=""):
+    """assemble body against the libraries; gives (emulator, label address)"""
+    prog = C.assemble("MAIN B\n" + data + "\n:MAIN\n" + body + "\nH\n", "<browsetest>")
+    em = C.Emulator(prog.items, out=io.BytesIO(), inp=io.BytesIO())
+    _, addrs = C.codegen(prog.items, C.PROGRAM_BASE)
+    return em, (lambda n: addrs[prog.labels[n]])
+
+
+def cstr(mem, a): return bytes(mem[a:mem.index(0, a)]).decode("utf-8", "replace")
+
+
+def sdata(name, s): return f":{name} .byte " + " ".join(str(b) for b in s.encode()) + " 0\n"
+
+
+# ---------------------------------------------------------------------
+print("links, resolved against the page's address")
+CASES = [
+    ("https://example.com/a/b.html", "c.html", "https://example.com/a/c.html"),
+    ("https://example.com/a/b.html", "/x/y", "https://example.com/x/y"),
+    ("https://example.com/a/b.html", "//other.org/p", "https://other.org/p"),
+    ("http://example.com/a/b.html?q=1", "?q=2", "http://example.com/a/b.html?q=2"),
+    ("https://example.com/a/b/c.html", "../d.html", "https://example.com/a/d.html"),
+    ("https://example.com/a/b/c.html", "./e/../f.html", "https://example.com/a/b/f.html"),
+    ("https://example.com", "page", "https://example.com/page"),
+    ("https://example.com/a/", "HTTP://Elsewhere.net/", "HTTP://Elsewhere.net/"),
+    ("https://example.com/a/", "mailto:someone@example.com", None),
+    ("page.html", "page2.html", "file:page2.html"),
+    ("file:docs/a.html", "b.html", "file:docs/b.html"),
+    ("file:docs/a.html", "/top.html", "file:/top.html"),
+]
+data = "".join(sdata(f"BU{i}", b) + sdata(f"HR{i}", h) for i, (b, h, _) in enumerate(CASES))
+data += "".join(f":OUT{i} .zero 600\n:OK{i} .quad 0\n" for i in range(len(CASES)))
+body = "".join(f"BU{i} __BR_URL __FX_SCPY C HR{i} __BR_RESOLVE C OK{i} T __BR_TGT OUT{i} __FX_SCPY C\n"
+               for i in range(len(CASES)))
+em, at = program(body, data)
+why = em.run(400_000_000)
+ok(why == "halted", f"the program ran ({why})")
+for i, (b, h, want) in enumerate(CASES):
+    got_ok = struct.unpack_from("<q", em.mem, at(f"OK{i}"))[0]
+    got = cstr(em.mem, at(f"OUT{i}")) if got_ok else None
+    ok(got == want, f"{h!r} on {b!r} -> {got!r}")
+
+# ---------------------------------------------------------------------
+print("Transfer-Encoding: chunked, cut anywhere")
+rnd = random.Random(7230)
+payload = bytes(rnd.randrange(256) for _ in range(3000))
+chunks, at_ = [], 0
+for size in (1, 15, 16, 255, 700, 2013):
+    piece = payload[at_:at_ + size]; at_ += size
+    ext = b";name=value" if size == 255 else b""
+    chunks.append(b"%x" % size + ext + b"\r\n" + piece + b"\r\n")
+wire = b"".join(chunks) + b"0\r\nX-Trailer: yes\r\n\r\n"
+for cuts in ([len(wire)], [1] * len(wire), [3, 7, 100, 5, 2000, 999999]):
+    pieces, p = [], 0
+    for c in cuts:
+        if p >= len(wire): break
+        pieces.append(wire[p:p + c]); p += c
+    if p < len(wire): pieces.append(wire[p:])
+    data = ":WIRE .byte " + " ".join(str(b) for b in wire) + "\n:MB .zero 4000\n"
+    body = "K 1 __HG_TOMEM T MB __HG_MBUF T K 4000 __HG_MMAX T K 0 __HG_MN T K 0 __HG_GOT T\n"
+    body += "K 0 __HG_CST T K 0 __HG_CSZ T K 1 __HG_CHUNK T\n"
+    off = 0
+    for pc in pieces:
+        body += f"WIRE K {off} A K {len(pc)} __HG_PUT C\n"; off += len(pc)
+    em, at = program(body, data)
+    why = em.run(2_000_000_000)
+    mn = struct.unpack_from("<q", em.mem, at("__HG_MN"))[0]
+    cst = struct.unpack_from("<q", em.mem, at("__HG_CST"))[0]
+    got = bytes(em.mem[at("MB"):at("MB") + mn])
+    ok(why == "halted" and got == payload and cst == 4,
+       f"{len(pieces)} piece(s): {mn} bytes back, {'the same' if got == payload else 'DIFFERENT'}, at the end: {cst == 4}")
+
+# ---------------------------------------------------------------------
+print("the browser in the OS (1024x768, pages on a disk)")
+W, H = 1024, 768
+DISK = E.disk_of("tests/browse/page.html", "tests/browse/page2.html", "tests/browse/long.html",
+                 "tests/browse/notes.txt")
+items, _, _ = C.load_program(E.KERNEL)
+meta = C.load_program.meta
+bundle = C.build_bundle(meta.builtins)
+
+
+class Feed:
+    def __init__(self): self.buf = b""
+    def waiting(self, emu): return bool(self.buf)
+    def read(self, n=1):
+        b, self.buf = self.buf[:n], self.buf[n:]
+        return b
+
+
+feed, out = Feed(), io.BytesIO()
+em = C.Emulator(items, out=out, inp=feed, timer=5000, disk=DISK, bundle=bundle, video=(W, H))
+steps = 0
+
+
+def text(): return E.ANSI.sub("", out.getvalue().decode("latin-1").replace("\r", ""))
+
+
+def until(marker, budget=4_000_000_000, after=0):
+    global steps
+    end = steps + budget
+    while marker not in text()[after:] and steps < end:
+        steps += 5_000_000
+        why = em.run(steps)
+        if not why.startswith("step limit"): raise SystemExit(f"the kernel stopped: {why}\n{text()[-2000:]}")
+    return marker in text()[after:]
+
+
+def press(keys, marker, budget=4_000_000_000):
+    mark = len(text())
+    feed.buf += keys.encode("latin-1")
+    return until(marker, budget, mark)
+
+
+def lab(n): return em.addrs[meta.labels[n]]
+def q(a): return struct.unpack_from("<q", em.mem, a)[0]
+
+
+def runs():
+    out = []
+    for i in range(q(lab("__BR_NRUN"))):
+        x, y, t, st, col, ln = struct.unpack_from("<6q", em.mem, 0x7D80000 + 48 * i)
+        out.append(dict(x=x, y=y, st=st & 0xFFFF, n=st >> 16, col=col, link=ln,
+                        text=None if st & 4 else cstr(em.mem, t), w=t if st & 4 else None))
+    return out
+
+
+def px(x, y):
+    return struct.unpack_from("<I", em.framebuffer()[2], (y * W + x) * 4)[0] & 0xFFFFFF
+
+
+def find(rs, s): return next((r for r in rs if r["text"] == s), None)
+
+
+until("catg> ")
+ok(press("browse page.html\n", "browse: drawn"), "browse page.html draws a page")
+rs = runs()
+ok(cstr(em.mem, lab("__BR_TITLE")) == "The Test & Page", "the title: spaces folded, &amp; decoded")
+h1 = find(rs, "Big Title")
+ok(h1 and h1["st"] == 0x201 and h1["col"] == 0xFF2BD6, "<h1>: twice the size, bold, pink")
+ok(rs and rs[0]["text"] == "Big Title", "<script>, <style> and the comment show nothing")
+b = find(rs, "bold")
+ok(b and b["st"] & 1 and b["y"] == find(rs, "Plain words,")["y"], "<b> is bold, on the same line")
+ok(find(rs, "slanted") and find(rs, "slanted")["col"] == 0xC8A2FF, "<i> has its own colour")
+ok(find(rs, "x = 1") and find(rs, "x = 1")["col"] == 0x9CFFB0, "<code> too, spaces kept inside")
+ok(find(rs, ". Entities: <tag> & — A — © &bogus; AT&T."),
+   "entities: &lt; &gt; &amp; &#8212; &#x41; &mdash; &copy; (and &bogus; and a bare & left alone)")
+l1, l2 = find(rs, "first link"), find(rs, "a second link")
+ok(l1 and l1["link"] == 1 and l1["st"] & 2 and l1["col"] == 0x00F0FF, "a link: cyan, underlined, link 1")
+ok(l2 and l2["link"] == 2, "a link across a line break of the source is one run, link 2")
+ok(find(rs, ", and no link.") and find(rs, ", and no link.")["link"] == 0, "<a name> is no link")
+links = [cstr(em.mem, q(0x7E80000 + 8 * i)) for i in range(q(lab("__BR_NLK")))]
+ok(links == ["page2.html", "sub/../page2.html?a=1&b=2"], f"the links' addresses, &amp; decoded: {links}")
+one, inner = find(rs, "• one"), find(rs, "• inner")
+ok(one and inner and inner["x"] == one["x"] + 32, "lists: bullets, the inner list further in")
+ok(find(rs, "1. first") and find(rs, "2. second"), "<ol> numbers its items (an </li> left out too)")
+ok(find(rs, "  two  spaces") and find(rs, "    tab"), "<pre> keeps spaces, a tab is four")
+ok(find(rs, "[a picture]") and find(rs, "[a picture]")["col"] == 0x7A84A8, "<img>: its alt text, dim; none without one")
+rule = next((r for r in rs if r["st"] & 4), None)
+ok(rule and rule["w"] == W - 32, "<hr>: a rule across")
+ok(find(rs, "Quoted text") and find(rs, "Quoted text")["x"] == 48, "<blockquote> is indented")
+ok(find(rs, "Emoji ? here, café and café."), "UTF-8 kept, &eacute; decoded, past U+FFFF a ?")
+ok(not any(r["text"] and "hidden" in r["text"] for r in rs), "<svg> shows nothing")
+ok(px(4, 4) == 0x1C1036 and px(4, H - 4) == 0x1C1036, "the bars at the top and the bottom")
+ok(px(l1["x"] + 3, 24 + l1["y"] + 15) == 0x00F0FF, "the link's underline is drawn")
+
+ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 1, "Tab: the first link has the focus")
+ok(px(l1["x"] - 1, 24 + l1["y"] + 2) == 0x3A2A80, "it is lit up")
+ok(press("\n", "browse: page file:page2.html") and press("", "browse: drawn"), "Enter follows it: file:page2.html")
+ok(find(runs(), "Page two") and q(lab("__BR_NH")) == 1, "the second page is shown, one page on the history")
+ok(press("\x7f", "browse: page page.html") and press("", "browse: drawn"), "Backspace: back to page.html")
+ok(q(lab("__BR_NH")) == 0 and find(runs(), "Big Title"), "the history is empty again")
+press("\x7f", "browse: drawn")
+ok("this is the first page" in cstr(em.mem, q(lab("__BR_MSG"))), "Backspace on the first page: says so")
+ok(press("q", "browse: bye") and until("catg> ", after=len(text()) - 200), "q: back to the shell")
+
+ok(press("browse long.html\n", "browse: drawn"), "a long page")
+top0 = q(lab("__BR_TOP"))
+press("\x1b[6~", "browse: drawn")
+top1 = q(lab("__BR_TOP"))
+ok(top0 == 0 and top1 == H - 48 - 36, f"PgDn scrolls one screen less two lines ({top1})")
+press("\x1b[F", "browse: drawn")
+top2, doch = q(lab("__BR_TOP")), q(lab("__BR_DOCH"))
+ok(top2 == doch - (H - 48) + 18, f"End: to the bottom ({top2} of {doch})")
+ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 1, "Tab at the bottom: the link in view")
+press("q", "browse: bye")
+
+ok(press("browse notes.txt\n", "browse: drawn"), "a text file")
+ok(find(runs(), "plain <b>text</b> &amp;") and find(runs(), "  indented line"), "shown as it is, no tags")
+press("q", "browse: bye")
+ok(press("browse\n", "usage: browse"), "no address: how to use it")
+
+print(f"failures: {bad}")
+sys.exit(1 if bad else 0)

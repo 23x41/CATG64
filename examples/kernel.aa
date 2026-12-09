@@ -14,9 +14,10 @@
 #   * 100 Hz timer on IRQ0 (uptime), idle with hlt between interrupts
 #   * IRQ1 keyboard driver -> 64-byte ring buffer -> std console input
 #   * a shell: help clear echo uptime mem cpu regs tasks codon codons
-#              color disk ls run cat edit wget sector reboot halt crash
+#              color disk ls run cat edit wget browse sector reboot halt crash
 #   * edit FILE: a full-screen text editor (lib/edit.aa)
 #   * wget URL [FILE]: download over HTTP or HTTPS onto the disk (lib/http.aa, lib/tls.aa)
+#   * browse URL|FILE: a web browser, styled text without pictures (lib/browse.aa)
 #   * `tasks` runs a second task and switches to it and back with CTXSW
 #   * ATA disk driver (lib/disk.aa): ls, cat, sector, and programs loaded
 #     from the disk and run on their own stacks (type a program's name)
@@ -131,6 +132,7 @@
   "\e[38;2;0;240;255m  net              \e[0mthe network: bring it up / show it\n"
   "\e[38;2;0;240;255m  ping HOST [N]    \e[0mhost NAME   dig NAME [TYPE] [@SERVER]   (or run netkit)\n"
   "\e[38;2;0;240;255m  wget URL [FILE]  \e[0mdownload over HTTP(S) to a file (FILE - = the screen)\n"
+  "\e[38;2;0;240;255m  browse URL|FILE  \e[0ma web browser: styled text, links, history (no pictures)\n"
   "\n\e[38;2;90;100;140m  \xC2\xBB ls shows the disk \xC2\xB7 games/ holds twelve games\e[0m" R
 
 :CMD_CLEAR  CLS R
@@ -504,6 +506,9 @@
   NET_NEED C N PING_R *
   NET_W1 F NET_W2 F __WGET C R
 
+:CMD_BROWSE                       # browse URL|FILE  (lib/browse.aa)
+  NET_ARGS C NET_W1 F __BROWSE C R
+
 :CMD_CAT
   __FS_READY C N CAT_NF0 *
   ARGS F FSFIND D CAT_GO *
@@ -611,7 +616,7 @@
 .quad S_RUN CMD_RUN     S_CAT CMD_CAT       S_SECTOR CMD_SECTOR S_PROGRAMS CMD_PROGRAMS
 .quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG  S_DNA CMD_DNA
 .quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
-.quad S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI
+.quad S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI  S_BROWSE CMD_BROWSE
 .quad 0 0
 :S_HELP   .string "help"
 :S_GUI    .string "gui"
@@ -646,6 +651,7 @@
 :S_DIG    .string "dig"
 :S_EDIT   .string "edit"
 :S_WGET   .string "wget"
+:S_BROWSE .string "browse"
 :S_PM     .string "primary master (0x1F0)"
 :S_PS     .string "primary slave (0x1F0)"
 :S_SM     .string "secondary master (0x170)"

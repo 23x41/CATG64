@@ -562,9 +562,10 @@ python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.i
 python3 tests/apptest.py         # calc, date and games/snake, in the emulator
 python3 tests/gametest.py        # the twelve games, judged by Python: nim-sum,
                                  # negamax, the genetic code, a flood fill of the maze
-python3 tests/cryptotest.py      # SHA-256, HMAC, HKDF, ChaCha20, Poly1305, the AEAD,
+python3 tests/cryptotest.py      # SHA-2, HMAC, HKDF, ChaCha20, Poly1305, the AEAD,
                                  # X25519 and RSA against RFC 8439, 5869, 8446, 7748
                                  # and signatures made by OpenSSL
+python3 tests/x509test.py        # certificates: parsing, host names, dates, chains
 python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
 python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
 python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless
@@ -790,11 +791,12 @@ binary byte for byte, a body with no Content-Length, 404, https, and
 
 The primitives a TLS 1.3 client needs, written in codon assembly and
 checked against published test vectors by `python3 tests/cryptotest.py`
-(82 checks, about fifteen minutes on the emulator, most of it X25519 and RSA):
+(93 checks, about fifteen minutes on the emulator, most of it X25519 and RSA):
 
 | routine | what it is |
 | --- | --- |
 | `__SHA256 (buf n out --)` | SHA-256; also `__SHA_INIT`, `__SHA_UPDATE`, `__SHA_FINAL` for data that arrives in pieces |
+| `__SHA512` / `__SHA384 (buf n out --)` | SHA-512 and SHA-384 of a message already in memory, for certificates signed with them |
 | `__HMAC (key klen msg mlen out --)` | HMAC-SHA256 (RFC 2104) |
 | `__HKDF_EXT` / `__HKDF_EXP` | HKDF-Extract and HKDF-Expand (RFC 5869) |
 | `__HK_EXPL` / `__HK_DERIVE` | TLS 1.3 HKDF-Expand-Label and Derive-Secret (RFC 8446 7.1) |
@@ -802,7 +804,7 @@ checked against published test vectors by `python3 tests/cryptotest.py`
 | `__PY_INIT` / `__PY_UPD` / `__PY_FIN`, `__POLY1305` | Poly1305, incrementally or in one call |
 | `__AEAD_SEAL` / `__AEAD_OPEN` | ChaCha20-Poly1305 AEAD; opening reports 0 and leaves the buffer encrypted if the tag is wrong |
 | `__X25519 (scalar u out --)` | X25519 key agreement (RFC 7748); `__X25519B` multiplies by the base point, `__X25519K (priv pub --)` makes a random key pair |
-| `__RSA_V15` / `__RSA_PSS (sig slen mod mlen exp elen hash -- ok)` | RSA signature checks with SHA-256 (RFC 8017), PKCS#1 v1.5 and PSS, moduli up to 4096 bits; `__RSA_PUB` gives the raw `sig^exp mod n` |
+| `__RSA_V15` / `__RSA_PSS (sig slen mod mlen exp elen hash -- ok)` | RSA signature checks with SHA-256 (RFC 8017), PKCS#1 v1.5 and PSS, moduli up to 4096 bits; `__RSA_V15X` takes SHA-384 and SHA-512 too; `__RSA_PUB` gives the raw `sig^exp mod n` |
 | `__RNG_BYTES (buf n --)` | random bytes; `__RNG_HW (-- ok)` says whether the CPU's own generator is behind them |
 
 ChaCha20 and Poly1305 were chosen over AES-GCM because they are only
@@ -834,6 +836,36 @@ answer 0 on purpose. When there is no `RDRAND`, `lib/crypto.aa` falls
 back to a pool of timestamp-counter readings taken across a jittery
 loop. That fallback is weak, and on a quiet virtual machine it may be
 very weak.
+
+### Certificates: lib/x509.aa and lib/roots.aa
+
+`__X509_CHECK (list n host hlen now -- result)` takes the certificates a
+server sent (pairs of address and length, the server's own first), the
+host name and the time as `YYYYMMDDHHMMSS` (`__X5_CIVIL` turns Unix
+seconds into that), and answers 1 when the chain is good. Otherwise it says why:
+0 a certificate it cannot read, 2 a signature that does not check, 3 no
+way to a trusted root, 4 outside its dates, 5 not issued for this host,
+6 an algorithm it does not have yet, 7 an issuer that is not a CA.
+
+It reads DER itself (`__DER_RD`) and fills a record per certificate with
+its signature, names, dates, key, subjectAltName and basicConstraints
+(`__X5_PARSE`). Host names are matched against the dNSNames only, with
+`*.` standing for exactly one label. Intermediates may arrive in any
+order. Issuers are matched to subjects byte for byte.
+
+The trusted roots are Mozilla's, taken from curl's `cacert.pem` by
+`python3 tools/mkroots.py cacert.pem`, which writes `lib/roots.aa`: 113
+roots, 74 RSA and 39 elliptic-curve (the certificate data is under the
+Mozilla Public License 2.0). `tests/x509test.py` checks the parser field
+by field against the reader in `tools/mkroots.py`, checks host names and
+dates, and checks whole chains: a test chain made with openssl, plus
+the chains example.com and github.com sent on 2026-12-09.
+
+Not there yet: ECDSA. A certificate signed with it gets answer 6, and
+sites that only have ECDSA certificates (wikipedia.org, letsencrypt.org
+and news.ycombinator.com among them) won't verify. Also not checked:
+revocation, name constraints, key usage, path lengths, and critical
+extensions it doesn't know.
 
 > **This is hobby cryptography.** It is written against the test vectors
 > and nothing more: no side-channel hardening (the big-number code

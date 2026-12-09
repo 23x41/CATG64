@@ -7,6 +7,7 @@
 #   __SHA_INIT   (ctx --)              a context is CY_CTXLEN bytes
 #   __SHA_UPDATE (ctx buf n --)        feed it any number of bytes
 #   __SHA_FINAL  (ctx out --)
+#   __SHA512     (buf n out --)        64 bytes; __SHA384 the same, 48 bytes
 #   __HMAC       (key klen msg mlen out --)             32 bytes
 #   __HKDF_EXT   (salt slen ikm ilen out --)            HKDF-Extract
 #   __HKDF_EXP   (prk info ilen len out --)             HKDF-Expand
@@ -23,6 +24,7 @@
 #   __X25519K    (priv pub --)        a fresh random key pair
 #   __RSA_PUB    (sig slen mod mlen exp elen out -- ok)  sig^exp mod mod
 #   __RSA_V15    (sig slen mod mlen exp elen hash -- ok) PKCS#1 v1.5, SHA-256
+#   __RSA_V15X   (sig slen mod mlen exp elen hash hid -- ok)  hid 0/1/2: SHA-256/384/512
 #   __RSA_PSS    (sig slen mod mlen exp elen hash -- ok) RSASSA-PSS, SHA-256
 #   __RNG_SEED   (--)       gather entropy (once; __RNG_BYTES does it)
 #   __RNG_BYTES  (buf n --) random bytes
@@ -82,6 +84,9 @@
 .const RS_MG      0x2908000      # MGF1: seed and counter
 .const RS_MH      0x2908100      # MGF1: one block of mask
 .const RS_HB      0x2908200      # PSS: H'
+.const CY_S5W     0x2908400      # SHA-512: the message schedule, 80 cells
+.const CY_S5ST    0x2908700      # SHA-512: the state, 8 cells
+.const CY_S5BUF   0x2908800      # SHA-512: the last one or two blocks
 .const CY_CTXLEN  144            # 8 words of state, count, buffered, 64-byte buffer
 
 # ---------------------------------------------------------------------
@@ -241,6 +246,124 @@
   CY_CTXA __SHA_INIT C
   CY_CTXA __CY_OB F __CY_ON F __SHA_UPDATE C
   CY_CTXA __CY_OO F __SHA_FINAL C R
+
+# ---------------------------------------------------------------------
+# SHA-512 and SHA-384 (FIPS 180-4), for certificates signed with them.
+# Their words are 64 bits, so a cell holds one and adds wrap by
+# themselves.  One call hashes a message already in memory.
+# ---------------------------------------------------------------------
+:__S5_RR                       # (x n -- x rotated right as 64 bits)
+  __S5_RN T __S5_RX T
+  __S5_RX F __S5_RN F >  __S5_RX F K 64 __S5_RN F S <  O R
+:__S5_S0  D K 1  __S5_RR C  U K 8  __S5_RR C X  Z K 7  > X R
+:__S5_S1  D K 19 __S5_RR C  U K 61 __S5_RR C X  Z K 6  > X R
+:__S5_E0  D K 28 __S5_RR C  U K 34 __S5_RR C X  Z K 39 __S5_RR C X R
+:__S5_E1  D K 14 __S5_RR C  U K 18 __S5_RR C X  Z K 41 __S5_RR C X R
+:__S5_WA  K 8 M CY_S5W A R     # (i -- address of W[i])
+
+:__S5_BE64                     # (addr -- word)  big-endian
+  __S5_BA T K 0 __S5_BV T K 0 __S5_BI T
+:__S5B_L
+  __S5_BI F K 8 L N __S5B_E *
+  __S5_BV F K 8 <  __S5_BA F __S5_BI F A f O __S5_BV T
+  __S5_BI F K 1 A __S5_BI T __S5B_L B
+:__S5B_E
+  __S5_BV F R
+
+:__S5_PB64                     # (v addr --)  big-endian
+  __S5_PA T __S5_PV T K 0 __S5_PI T
+:__S5P_L
+  __S5_PI F K 8 L N __S5P_E *
+  __S5_PV F K 56 __S5_PI F K 8 M S > K 255 P  __S5_PA F __S5_PI F A t
+  __S5_PI F K 1 A __S5_PI T __S5P_L B
+:__S5P_E
+  R
+
+:__S5_BLOCK                    # (block --)  compress 128 bytes into CY_S5ST
+  __S5_BP T
+  K 0 __S5_I T
+:__S5_W1
+  __S5_I F K 16 L N __S5_W1E *
+  __S5_BP F __S5_I F K 8 M A __S5_BE64 C  __S5_I F __S5_WA C T
+  __S5_I F K 1 A __S5_I T __S5_W1 B
+:__S5_W1E
+  K 16 __S5_I T
+:__S5_W2
+  __S5_I F K 80 L N __S5_W2E *
+  __S5_I F K 15 S __S5_WA C F __S5_S0 C
+  __S5_I F K 2  S __S5_WA C F __S5_S1 C A
+  __S5_I F K 7  S __S5_WA C F A
+  __S5_I F K 16 S __S5_WA C F A  __S5_I F __S5_WA C T
+  __S5_I F K 1 A __S5_I T __S5_W2 B
+:__S5_W2E
+  CY_S5ST        F __S5_AA T
+  CY_S5ST K 8  A F __S5_BB T
+  CY_S5ST K 16 A F __S5_CC T
+  CY_S5ST K 24 A F __S5_DD T
+  CY_S5ST K 32 A F __S5_EE T
+  CY_S5ST K 40 A F __S5_FF T
+  CY_S5ST K 48 A F __S5_GG T
+  CY_S5ST K 56 A F __S5_HH T
+  K 0 __S5_I T
+:__S5_R
+  __S5_I F K 80 L N __S5_RE *
+  __S5_HH F
+  __S5_EE F __S5_E1 C A
+  __S5_EE F __S5_FF F P  __S5_EE F \ __S5_GG F P  X  A
+  __S5_KT __S5_I F K 8 M A F A
+  __S5_I F __S5_WA C F A  __S5_T1 T
+  __S5_AA F __S5_E0 C
+  __S5_AA F __S5_BB F P  __S5_AA F __S5_CC F P X  __S5_BB F __S5_CC F P X  A  __S5_T2 T
+  __S5_GG F __S5_HH T
+  __S5_FF F __S5_GG T
+  __S5_EE F __S5_FF T
+  __S5_DD F __S5_T1 F A __S5_EE T
+  __S5_CC F __S5_DD T
+  __S5_BB F __S5_CC T
+  __S5_AA F __S5_BB T
+  __S5_T1 F __S5_T2 F A __S5_AA T
+  __S5_I F K 1 A __S5_I T __S5_R B
+:__S5_RE
+  CY_S5ST        F __S5_AA F A CY_S5ST        T
+  CY_S5ST K 8  A F __S5_BB F A CY_S5ST K 8  A T
+  CY_S5ST K 16 A F __S5_CC F A CY_S5ST K 16 A T
+  CY_S5ST K 24 A F __S5_DD F A CY_S5ST K 24 A T
+  CY_S5ST K 32 A F __S5_EE F A CY_S5ST K 32 A T
+  CY_S5ST K 40 A F __S5_FF F A CY_S5ST K 40 A T
+  CY_S5ST K 48 A F __S5_GG F A CY_S5ST K 48 A T
+  CY_S5ST K 56 A F __S5_HH F A CY_S5ST K 56 A T R
+
+:__SHA512X                     # (buf n out olen init --)  the SHA-512 family in one call
+  __S5_XI T __S5_XL T __S5_XO T __S5_XN T __S5_XB T
+  __S5_XN F __S5_XLEN T
+  __S5_XI F CY_S5ST K 64 m
+:__S5X_L                       # every whole block straight from the message
+  __S5_XN F K 128 L __S5X_T *
+  __S5_XB F __S5_BLOCK C
+  __S5_XB F K 128 A __S5_XB T  __S5_XN F K 128 S __S5_XN T __S5X_L B
+:__S5X_T                       # the rest, 0x80, zeros and the length in bits
+  CY_S5BUF K 256 K 0 z
+  __S5_XB F CY_S5BUF __S5_XN F m
+  K 0x80 CY_S5BUF __S5_XN F A t
+  K 128 __S5_XT T
+  __S5_XN F K 112 L __S5X_ONE *
+  K 256 __S5_XT T
+:__S5X_ONE
+  __S5_XLEN F K 8 M  CY_S5BUF __S5_XT F A K 8 S __S5_PB64 C
+  CY_S5BUF __S5_BLOCK C
+  __S5_XT F K 256 E N __S5X_OUT *
+  CY_S5BUF K 128 A __S5_BLOCK C
+:__S5X_OUT
+  K 0 __S5_I T
+:__S5X_O
+  __S5_I F K 8 M __S5_XL F L N __S5X_OE *
+  CY_S5ST __S5_I F K 8 M A F  CY_S5BUF __S5_I F K 8 M A __S5_PB64 C
+  __S5_I F K 1 A __S5_I T __S5X_O B
+:__S5X_OE
+  CY_S5BUF __S5_XO F __S5_XL F m R
+
+:__SHA512  K 64 __S5_H512 __SHA512X C R      # (buf n out --)  64 bytes
+:__SHA384  K 48 __S5_H384 __SHA512X C R      # (buf n out --)  48 bytes
 
 # ---------------------------------------------------------------------
 # HMAC-SHA256 and HKDF (RFC 2104, RFC 5869, RFC 8446 section 7.1)
@@ -990,15 +1113,20 @@
   __RS_QX F N R
 
 :__RSA_V15                     # (sig slen mod mlen exp elen hash -- ok)  PKCS#1 v1.5, SHA-256
+  K 0 __RSA_V15X C R
+
+:__RSA_V15X                    # (sig slen mod mlen exp elen hash hid -- ok)
+  D K 19 M __RS_DI A __RS_VDI T             # hid 0 SHA-256, 1 SHA-384, 2 SHA-512
+  K 8 M __RS_HLN A F __RS_VHL T
   __RS_VH T
   RS_EM __RSA_PUB C N __RSV_BAD *
-  __RS_EMLEN F K 62 L __RSV_BAD *           # 00 01, eight 0xFF at least, 00, DigestInfo, hash
+  __RS_VHL F K 30 A __RS_EMLEN F G __RSV_BAD *    # 00 01, eight 0xFF at least, 00, DigestInfo, hash
   K 0 RS_DB t  K 1 RS_DB K 1 A t
-  RS_DB K 2 A  __RS_EMLEN F K 54 S  K 255 z
-  RS_DB __RS_EMLEN F A K 52 S __RS_VP T
+  RS_DB K 2 A  __RS_EMLEN F K 22 S __RS_VHL F S  K 255 z
+  RS_DB __RS_EMLEN F A __RS_VHL F S K 20 S __RS_VP T
   K 0 __RS_VP F t
-  __RS_DI __RS_VP F K 1 A K 19 m
-  __RS_VH F __RS_VP F K 20 A K 32 m
+  __RS_VDI F __RS_VP F K 1 A K 19 m
+  __RS_VH F __RS_VP F K 20 A __RS_VHL F m
   RS_EM RS_DB __RS_EMLEN F __RS_EQ C R
 :__RSV_BAD
   K 0 R
@@ -1311,7 +1439,66 @@
 :__RS_XZ    .quad 0
 :__RS_XI    .quad 0
 :__RS_XS    .quad 0
-:__RS_DI    .byte 0x30 0x31 0x30 0x0D 0x06 0x09 0x60 0x86 0x48 0x01 0x65 0x03 0x04 0x02 0x01 0x05 0x00 0x04 0x20   # DigestInfo for SHA-256
+:__RS_DI    .byte 0x30 0x31 0x30 0x0D 0x06 0x09 0x60 0x86 0x48 0x01 0x65 0x03 0x04 0x02 0x01 0x05 0x00 0x04 0x20   # DigestInfo: SHA-256
+  .byte 0x30 0x41 0x30 0x0D 0x06 0x09 0x60 0x86 0x48 0x01 0x65 0x03 0x04 0x02 0x02 0x05 0x00 0x04 0x30   # SHA-384
+  .byte 0x30 0x51 0x30 0x0D 0x06 0x09 0x60 0x86 0x48 0x01 0x65 0x03 0x04 0x02 0x03 0x05 0x00 0x04 0x40   # SHA-512
+:__RS_HLN   .quad 32 48 64
+:__RS_VDI   .quad 0
+:__RS_VHL   .quad 0
+:__S5_RN    .quad 0
+:__S5_RX    .quad 0
+:__S5_BA    .quad 0
+:__S5_BV    .quad 0
+:__S5_BI    .quad 0
+:__S5_PA    .quad 0
+:__S5_PV    .quad 0
+:__S5_PI    .quad 0
+:__S5_BP    .quad 0
+:__S5_I     .quad 0
+:__S5_AA    .quad 0
+:__S5_BB    .quad 0
+:__S5_CC    .quad 0
+:__S5_DD    .quad 0
+:__S5_EE    .quad 0
+:__S5_FF    .quad 0
+:__S5_GG    .quad 0
+:__S5_HH    .quad 0
+:__S5_T1    .quad 0
+:__S5_T2    .quad 0
+:__S5_XI    .quad 0
+:__S5_XL    .quad 0
+:__S5_XO    .quad 0
+:__S5_XN    .quad 0
+:__S5_XB    .quad 0
+:__S5_XT    .quad 0
+:__S5_XLEN  .quad 0
+:__S5_H512
+  .quad 0x6A09E667F3BCC908 0xBB67AE8584CAA73B 0x3C6EF372FE94F82B 0xA54FF53A5F1D36F1
+  .quad 0x510E527FADE682D1 0x9B05688C2B3E6C1F 0x1F83D9ABFB41BD6B 0x5BE0CD19137E2179
+:__S5_H384
+  .quad 0xCBBB9D5DC1059ED8 0x629A292A367CD507 0x9159015A3070DD17 0x152FECD8F70E5939
+  .quad 0x67332667FFC00B31 0x8EB44A8768581511 0xDB0C2E0D64F98FA7 0x47B5481DBEFA4FA4
+:__S5_KT
+  .quad 0x428A2F98D728AE22 0x7137449123EF65CD 0xB5C0FBCFEC4D3B2F 0xE9B5DBA58189DBBC
+  .quad 0x3956C25BF348B538 0x59F111F1B605D019 0x923F82A4AF194F9B 0xAB1C5ED5DA6D8118
+  .quad 0xD807AA98A3030242 0x12835B0145706FBE 0x243185BE4EE4B28C 0x550C7DC3D5FFB4E2
+  .quad 0x72BE5D74F27B896F 0x80DEB1FE3B1696B1 0x9BDC06A725C71235 0xC19BF174CF692694
+  .quad 0xE49B69C19EF14AD2 0xEFBE4786384F25E3 0x0FC19DC68B8CD5B5 0x240CA1CC77AC9C65
+  .quad 0x2DE92C6F592B0275 0x4A7484AA6EA6E483 0x5CB0A9DCBD41FBD4 0x76F988DA831153B5
+  .quad 0x983E5152EE66DFAB 0xA831C66D2DB43210 0xB00327C898FB213F 0xBF597FC7BEEF0EE4
+  .quad 0xC6E00BF33DA88FC2 0xD5A79147930AA725 0x06CA6351E003826F 0x142929670A0E6E70
+  .quad 0x27B70A8546D22FFC 0x2E1B21385C26C926 0x4D2C6DFC5AC42AED 0x53380D139D95B3DF
+  .quad 0x650A73548BAF63DE 0x766A0ABB3C77B2A8 0x81C2C92E47EDAEE6 0x92722C851482353B
+  .quad 0xA2BFE8A14CF10364 0xA81A664BBC423001 0xC24B8B70D0F89791 0xC76C51A30654BE30
+  .quad 0xD192E819D6EF5218 0xD69906245565A910 0xF40E35855771202A 0x106AA07032BBD1B8
+  .quad 0x19A4C116B8D2D0C8 0x1E376C085141AB53 0x2748774CDF8EEB99 0x34B0BCB5E19B48A8
+  .quad 0x391C0CB3C5C95A63 0x4ED8AA4AE3418ACB 0x5B9CCA4F7763E373 0x682E6FF3D6B2B8A3
+  .quad 0x748F82EE5DEFB2FC 0x78A5636F43172F60 0x84C87814A1F0AB72 0x8CC702081A6439EC
+  .quad 0x90BEFFFA23631E28 0xA4506CEBDE82BDE9 0xBEF9A3F7B2C67915 0xC67178F2E372532B
+  .quad 0xCA273ECEEA26619C 0xD186B8C721C0C207 0xEADA7DD6CDE0EB1E 0xF57D4F7FEE6ED178
+  .quad 0x06F067AA72176FBA 0x0A637DC5A2C898A6 0x113F9804BEF90DAE 0x1B710B35131C471B
+  .quad 0x28DB77F523047D84 0x32CAAB7B40C72493 0x3C9EBE0A15C9BEBC 0x431D67C49C100D4C
+  .quad 0x4CC5D4BECB3E42B6 0x597F299CFC657E2A 0x5FCB6FAB3AD6FAEC 0x6C44198C4A475817
 :__CY_H0
   .quad 0x6A09E667 0xBB67AE85 0x3C6EF372 0xA54FF53A
   .quad 0x510E527F 0x9B05688C 0x1F83D9AB 0x5BE0CD19

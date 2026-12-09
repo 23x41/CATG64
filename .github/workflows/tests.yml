@@ -93,8 +93,19 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: the crypto primitives against the vectors in RFC 8439, 5869, 8446 and 7748
+      - name: the crypto primitives against RFC 8439, 5869, 8446, 7748, FIPS 180-4 and OpenSSL's RSA signatures
         run: python3 tests/cryptotest.py
+  certificates:
+    name: the certificates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: X.509 parsing, host names, dates and whole chains (lib/x509.aa, lib/roots.aa)
+        run: python3 tests/x509test.py
   graphics:
     name: DNA output and the graphics calls
     runs-on: ubuntu-latest

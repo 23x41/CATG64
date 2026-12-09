@@ -3,7 +3,8 @@
 
     python3 tests/cryptotest.py
 
-SHA-256 and HMAC are compared with Python's hashlib and hmac; HKDF,
+SHA-256, SHA-384, SHA-512 and HMAC are compared with Python's hashlib
+and hmac; HKDF,
 HKDF-Expand-Label and Derive-Secret with a short reference written here
 from RFC 5869 and RFC 8446; ChaCha20, Poly1305 and the AEAD with the
 vectors printed in RFC 8439 as well as a reference implementation; X25519
@@ -56,6 +57,14 @@ msg = bytes(range(200))
 get = run("CTX __SHA_INIT C  CTX MSG K 7 __SHA_UPDATE C  CTX MSG K 7 A K 193 __SHA_UPDATE C"
           "  CTX DIG __SHA_FINAL C", [("CTX", 144), ("DIG", 32)], [("MSG", msg)])
 ok(get("DIG", 32) == hashlib.sha256(msg).digest(), "fed in two pieces, same digest")
+
+# ---- SHA-512 and SHA-384 -------------------------------------------
+print("SHA-512 and SHA-384")
+for n in (0, 3, 111, 112, 127, 128, 129, 300):
+    m = bytes((i * 13 + 1) & 255 for i in range(n))
+    get = run(f"MSG K {n} D5 __SHA512 C  MSG K {n} D3 __SHA384 C", [("D5", 64), ("D3", 48)], [("MSG", m)])
+    ok(get("D5", 64) == hashlib.sha512(m).digest() and get("D3", 48) == hashlib.sha384(m).digest(),
+       f"both over {n} bytes")
 
 # ---- HMAC ----------------------------------------------------------
 print("HMAC-SHA256")
@@ -353,6 +362,22 @@ omh = hashlib.sha256(b"CATG64 checks an RSA signature made by OpenSSL").digest()
 r = rsa_run([("__RSA_V15", OSSL_V15, OSSL_N, E3, omh), ("__RSA_PSS", OSSL_PSS, OSSL_N, E3, omh)])
 ok(r[0][0] == 1, "OpenSSL's PKCS#1 v1.5 signature passes")
 ok(r[1][0] == 1, "OpenSSL's PSS signature passes")
+
+# v1.5 with SHA-384 and SHA-512, as certificates use (hid 1 and 2)
+def sign_v15x(key, mhash, di):
+    n, e, d = key; k = (n.bit_length() + 7) // 8
+    em = b"\0\1" + b"\xff" * (k - 3 - len(di) - len(mhash)) + b"\0" + di + mhash
+    return be(pow(int.from_bytes(em, "big"), d, n), k)
+DI384 = h("3041300d060960864801650304020205000430")
+DI512 = h("3051300d060960864801650304020305000440")
+m384, m512 = hashlib.sha384(b"a message").digest(), hashlib.sha512(b"a message").digest()
+blobs = [("SA", sign_v15x(k1024, m384, DI384)), ("SB", sign_v15x(k1024, m512, DI512)),
+         ("NN", n1), ("EX", E3), ("HA", m384), ("HB", m512)]
+get = run("SA K 128 NN K 128 EX K 3 HA K 1 __RSA_V15X C OA T  SB K 128 NN K 128 EX K 3 HB K 2 __RSA_V15X C OB T"
+          "  SA K 128 NN K 128 EX K 3 HA K 2 __RSA_V15X C OC T", [("OA", 8), ("OB", 8), ("OC", 8)], blobs)
+ok(struct.unpack("<Q", get("OA", 8))[0] == 1, "v1.5 with SHA-384")
+ok(struct.unpack("<Q", get("OB", 8))[0] == 1, "v1.5 with SHA-512")
+ok(struct.unpack("<Q", get("OC", 8))[0] == 0, "   a SHA-384 signature is not taken as SHA-512")
 
 k4096 = rsa_key(4096)
 r = rsa_run([("__RSA_V15", sign_v15(k4096, mh), be(k4096[0], 512), E3, mh)])

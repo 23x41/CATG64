@@ -562,8 +562,9 @@ python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.i
 python3 tests/apptest.py         # calc, date and games/snake, in the emulator
 python3 tests/gametest.py        # the twelve games, judged by Python: nim-sum,
                                  # negamax, the genetic code, a flood fill of the maze
-python3 tests/cryptotest.py      # SHA-256, HMAC, HKDF, ChaCha20, Poly1305, the AEAD
-                                 # and X25519 against RFC 8439, 5869, 8446 and 7748
+python3 tests/cryptotest.py      # SHA-256, HMAC, HKDF, ChaCha20, Poly1305, the AEAD,
+                                 # X25519 and RSA against RFC 8439, 5869, 8446, 7748
+                                 # and signatures made by OpenSSL
 python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
 python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
 python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless
@@ -789,7 +790,7 @@ binary byte for byte, a body with no Content-Length, 404, https, and
 
 The primitives a TLS 1.3 client needs, written in codon assembly and
 checked against published test vectors by `python3 tests/cryptotest.py`
-(65 checks, about nine minutes on the emulator, most of it X25519):
+(82 checks, about fifteen minutes on the emulator, most of it X25519 and RSA):
 
 | routine | what it is |
 | --- | --- |
@@ -801,6 +802,7 @@ checked against published test vectors by `python3 tests/cryptotest.py`
 | `__PY_INIT` / `__PY_UPD` / `__PY_FIN`, `__POLY1305` | Poly1305, incrementally or in one call |
 | `__AEAD_SEAL` / `__AEAD_OPEN` | ChaCha20-Poly1305 AEAD; opening reports 0 and leaves the buffer encrypted if the tag is wrong |
 | `__X25519 (scalar u out --)` | X25519 key agreement (RFC 7748); `__X25519B` multiplies by the base point, `__X25519K (priv pub --)` makes a random key pair |
+| `__RSA_V15` / `__RSA_PSS (sig slen mod mlen exp elen hash -- ok)` | RSA signature checks with SHA-256 (RFC 8017), PKCS#1 v1.5 and PSS, moduli up to 4096 bits; `__RSA_PUB` gives the raw `sig^exp mod n` |
 | `__RNG_BYTES (buf n --)` | random bytes; `__RNG_HW (-- ok)` says whether the CPU's own generator is behind them |
 
 ChaCha20 and Poly1305 were chosen over AES-GCM because they are only
@@ -817,6 +819,13 @@ partial sum stays far inside 64 bits. The ladder swaps its two points
 with a mask rather than a branch, and its loop counts do not depend on
 the key. One X25519 takes about 40 seconds on the Python emulator and a
 small fraction of a second on a real CPU.
+
+RSA keeps a number as cells of 32 bits, so one cell times another plus
+two carries still fits the 64 bits `MUL` returns, and takes its powers
+with Montgomery multiplication. The modulus may arrive with the leading
+zero byte of a DER INTEGER. A 2048-bit check with e = 65537 takes about
+20 seconds on the emulator. Only verification is here: a TLS client
+with no certificate of its own never signs anything.
 
 **Where the randomness comes from.** `GETREG` selector 19 is the CPU's
 `RDRAND` (`REG_RDRAND`), added for this; ask `CPUID` leaf 1 first,

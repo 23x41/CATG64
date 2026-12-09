@@ -7,12 +7,13 @@ SHA-256 and HMAC are compared with Python's hashlib and hmac; HKDF,
 HKDF-Expand-Label and Derive-Secret with a short reference written here
 from RFC 5869 and RFC 8446; ChaCha20, Poly1305 and the AEAD with the
 vectors printed in RFC 8439 as well as a reference implementation; X25519
-with the vectors in RFC 7748 and the ladder written out from its section 5.
+with the vectors in RFC 7748 and the ladder written out from its section 5;
+RSA with keys and signatures made here and two made by OpenSSL.
 
 Every routine is assembled into a tiny program, run on the emulator, and
 its answer read straight out of the machine's memory.
 """
-import hashlib, hmac, io, os, struct, sys
+import hashlib, hmac, io, os, random, struct, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -240,6 +241,122 @@ get = run("K1 UB RB __X25519 C  PK PB __X25519K C",
 ok(get("RB", 32) == x25519(k1, big), "a u that is not reduced (p + 5) is taken mod p")
 pk = get("PK", 32)
 ok(pk != bytes(32) and get("PB", 32) == x25519(pk, nine), "__X25519K: random key, matching public key")
+
+# ---- RSA -----------------------------------------------------------
+print("RSA signatures (RFC 8017: PKCS#1 v1.5 and PSS with SHA-256)")
+rnd = random.Random(8017)
+def prime(bits):
+    while True:
+        p = rnd.getrandbits(bits) | (3 << (bits - 2)) | 1
+        if all(pow(a, p - 1, p) == 1 for a in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)): return p
+def rsa_key(bits, e=65537):
+    while True:
+        p, q = prime(bits // 2), prime(bits - bits // 2)
+        n, phi = p * q, (p - 1) * (q - 1)
+        if n.bit_length() == bits and phi % e: return n, e, pow(e, -1, phi)
+def be(x, n): return x.to_bytes(n, "big")
+DI256 = h("3031300d060960864801650304020105000420")
+def mgf1(seed, n):
+    return b"".join(hashlib.sha256(seed + struct.pack(">I", c)).digest() for c in range((n + 31) // 32))[:n]
+def sign_v15(key, mhash):
+    n, e, d = key; k = (n.bit_length() + 7) // 8
+    em = b"\0\1" + b"\xff" * (k - 3 - len(DI256) - 32) + b"\0" + DI256 + mhash
+    return be(pow(int.from_bytes(em, "big"), d, n), k)
+def sign_pss(key, mhash, slen=32):
+    n, e, d = key; k = (n.bit_length() + 7) // 8
+    embits = n.bit_length() - 1; emlen = (embits + 7) // 8
+    salt = bytes(rnd.getrandbits(8) for _ in range(slen))
+    hh = hashlib.sha256(bytes(8) + mhash + salt).digest()
+    db = bytes(emlen - slen - 34) + b"\1" + salt
+    mdb = bytearray(a ^ b for a, b in zip(db, mgf1(hh, len(db))))
+    mdb[0] &= 0xff >> (8 * emlen - embits)
+    return be(pow(int.from_bytes(bytes(mdb) + hh + b"\xbc", "big"), d, n), k)
+def rsa_run(cases):
+    """each case: (routine, sig, modulus bytes, exponent bytes, hash or output length)"""
+    body, blobs, bufs = "", [], []
+    for i, (fn, sig, mod, ex, hs) in enumerate(cases):
+        blobs += [(f"SG{i}", sig), (f"NN{i}", mod), (f"EX{i}", ex)]
+        last = f"OUT{i}" if fn == "__RSA_PUB" else f"HS{i}"
+        if fn == "__RSA_PUB": bufs.append((last, hs))
+        else: blobs.append((last, hs))
+        bufs.append((f"OK{i}", 8))
+        body += f"SG{i} K {len(sig)} NN{i} K {len(mod)} EX{i} K {len(ex)} {last} {fn} C OK{i} T\n"
+    get = run(body, bufs, blobs)
+    return [(struct.unpack("<Q", get(f"OK{i}", 8))[0],
+             get(f"OUT{i}", c[4]) if c[0] == "__RSA_PUB" else None) for i, c in enumerate(cases)]
+
+E3 = be(65537, 3)
+mh = hashlib.sha256(b"a message").digest()
+other = hashlib.sha256(b"another message").digest()
+k1024, k2048 = rsa_key(1024), rsa_key(2048)
+n1, n2 = be(k1024[0], 128), be(k2048[0], 256)
+s = rnd.randrange(k2048[0])
+v15, pss = sign_v15(k2048, mh), sign_pss(k2048, mh)
+flipped = bytearray(v15); flipped[100] ^= 4
+r = rsa_run([("__RSA_PUB", be(s, 256), b"\0" + n2, E3, 256),
+             ("__RSA_V15", v15, n2, E3, mh), ("__RSA_V15", v15, n2, E3, other),
+             ("__RSA_V15", bytes(flipped), n2, E3, mh),
+             ("__RSA_PSS", pss, n2, E3, mh), ("__RSA_PSS", pss, n2, E3, other),
+             ("__RSA_PSS", v15, n2, E3, mh)])
+ok(r[0] == (1, be(pow(s, 65537, k2048[0]), 256)), "2048 bits: sig^e mod n, modulus with a DER leading zero")
+ok(r[1][0] == 1, "PKCS#1 v1.5: a good signature passes")
+ok(r[2][0] == 0, "   checked against the wrong hash, it fails")
+ok(r[3][0] == 0, "   with one bit of the signature flipped, it fails")
+ok(r[4][0] == 1, "PSS: a good signature passes")
+ok(r[5][0] == 0, "   checked against the wrong hash, it fails")
+ok(r[6][0] == 0, "   a v1.5 signature is not taken for PSS")
+
+# moduli whose length is not a whole number of bytes, and 1024 bits
+k1025, k1031 = rsa_key(1025), rsa_key(1031)
+r = rsa_run([("__RSA_PSS", sign_pss(k1025, mh), be(k1025[0], 129), E3, mh),
+             ("__RSA_PSS", sign_pss(k1031, mh, 0), be(k1031[0], 129), E3, mh),
+             ("__RSA_V15", sign_v15(k1031, mh), be(k1031[0], 129), E3, mh),
+             ("__RSA_V15", sign_v15(k1024, mh), n1, E3, mh),
+             ("__RSA_PUB", be(k1024[0] + 1, 128), n1, E3, 128),
+             ("__RSA_PUB", b"\1" * 127, n1, E3, 127),
+             ("__RSA_PUB", b"\1" * 128, n1[:-1] + bytes([n1[-1] & 0xfe]), E3, 128)])
+ok(r[0][0] == 1, "PSS, 1025-bit modulus (EM is a byte shorter than n)")
+ok(r[1][0] == 1, "PSS, 1031-bit modulus and an empty salt")
+ok(r[2][0] == 1, "v1.5, 1031-bit modulus")
+ok(r[3][0] == 1, "v1.5, 1024-bit modulus")
+ok(r[4][0] == 0, "a signature at or above n is refused")
+ok(r[5][0] == 0, "a signature shorter than n is refused")
+ok(r[6][0] == 0, "an even modulus is refused")
+
+# signatures made by OpenSSL, so the encodings are not only checked
+# against this file's own idea of them (openssl genpkey 2048, dgst -sha256)
+OSSL_N = h(
+    "d746cd6eadce779450f72f3e2c0d5d94ea66fb2ef3d4c4ba2a04b7a99b8f588dd2e1c67ac1df04b85eba3a697a16c961"
+    "7c5b77aed0c4ffe37fa809fd1b30ce3199b879995f5c185634df72d9f3447c74869791a9ed752786c63a30249704f4f3"
+    "42444bd2036c6cb9f83b5522652f4a216dcb919e233f3b2739faedac8e104b4e1ebdb851e0d2a8a132330c02e68f42a6"
+    "76183659f0c9d19c948babbb3fa0d5f0799351dbda86528dfcc48a85840b039de1daca064ac3ad9a67a1ac73d5b6a7d5"
+    "a7c0d9ca495f2763d4932db3a2afdccf755e391f2c063757c165aa7fc68d2cea37a981454c4cd8955a276dd3a0bfadc5"
+    "3a44b8b25996da8c01c0e862e7ce65bf"
+)
+OSSL_V15 = h(
+    "7132b24677e20cb704061e40601638f9d6ff5dafa9b6b603d731c50d50c806bdfa41b309461a97573932be380238bc12"
+    "2b2069c74c04be322d28aaca0835a4bd04720feb2a5e6469642509ccae47407f8018491ce00261442ecddcbca59ceaab"
+    "546b5f007824ce956bb7e0224ad6e0552c0ea703e54a963dd197efd336beb9e91c6f5b0ff0deb2342df6d9990d956f44"
+    "95fee41dddf9677b39e1d31bf468c690b5bcd8ae49207f3d9b78dae7c7ab8c370d06f93e233c337140e833bdc795d980"
+    "2f5a7cc863b1551f3d5c0df31e66621d9046c3d00f41c5970439070a7f22df325ae993a622eb1aa254f64d7cfce5cc13"
+    "bea90d8659d2583c28d04c5e1bb0fe60"
+)
+OSSL_PSS = h(
+    "413b9736061f381ebe13be4475a7976c73cb775fe1f3f23f35efb49f2ea246007da22d0b0cc7ff48462e4917698a368a"
+    "27969277dbb161a39c9009acbb659d0755d251a323b232b30ade188c68d53c541fa1d2006dccd50284ee077506a36a82"
+    "c3068903b101ee69eb5a49588a91b17f877f4a0071a75b02db3d5c79f3f47131800e0583159a4eb09cbf45d2c45a09e7"
+    "d8a4fbceecff88bb7030e4ffadf02816f3f73295b3708c7a03555ca9720a48ccb4b37ebdcf36e6744da85d0b766d842d"
+    "8b416540cd50d929170639c79852bb6bc8de6726d822b41e11e940718d6ac6fbdd59b63b8237a76f3f180a993b88db0e"
+    "b70fef51035608b1e2acc785546a3672"
+)
+omh = hashlib.sha256(b"CATG64 checks an RSA signature made by OpenSSL").digest()
+r = rsa_run([("__RSA_V15", OSSL_V15, OSSL_N, E3, omh), ("__RSA_PSS", OSSL_PSS, OSSL_N, E3, omh)])
+ok(r[0][0] == 1, "OpenSSL's PKCS#1 v1.5 signature passes")
+ok(r[1][0] == 1, "OpenSSL's PSS signature passes")
+
+k4096 = rsa_key(4096)
+r = rsa_run([("__RSA_V15", sign_v15(k4096, mh), be(k4096[0], 512), E3, mh)])
+ok(r[0][0] == 1, "v1.5, 4096 bits, the largest modulus taken")
 
 # ---- random bytes --------------------------------------------------
 print("random bytes")

@@ -1,7 +1,7 @@
 # =====================================================================
 # lib/crypto.aa -- the primitives TLS 1.3 needs: SHA-256, HMAC, HKDF,
-# ChaCha20, Poly1305, the AEAD of RFC 8439, X25519, and a seeded random
-# source
+# ChaCha20, Poly1305, the AEAD of RFC 8439, X25519, RSA signature checks,
+# and a seeded random source
 #
 #   __SHA256     (buf n out --)        32 bytes at out
 #   __SHA_INIT   (ctx --)              a context is CY_CTXLEN bytes
@@ -21,6 +21,9 @@
 #   __X25519     (scalar u out --)    RFC 7748, 32 bytes each
 #   __X25519B    (scalar out --)      scalar times the base point 9
 #   __X25519K    (priv pub --)        a fresh random key pair
+#   __RSA_PUB    (sig slen mod mlen exp elen out -- ok)  sig^exp mod mod
+#   __RSA_V15    (sig slen mod mlen exp elen hash -- ok) PKCS#1 v1.5, SHA-256
+#   __RSA_PSS    (sig slen mod mlen exp elen hash -- ok) RSASSA-PSS, SHA-256
 #   __RNG_SEED   (--)       gather entropy (once; __RNG_BYTES does it)
 #   __RNG_BYTES  (buf n --) random bytes
 #   __RNG_HW     (-- ok)    1 = the CPU has RDRAND and we are using it
@@ -65,6 +68,20 @@
 .const X2_FM      0x2902900      # pack: t - p
 .const X2_FP      0x2902A00      # pack: t
 .const X2_SC      0x2902B00      # the clamped scalar, 32 bytes
+.const RS_N       0x2903000      # RSA: the modulus, up to 128 cells and two spare
+.const RS_S       0x2903800      # the signature as a number
+.const RS_A       0x2904000      # the signature in Montgomery form
+.const RS_X       0x2904800      # the running power
+.const RS_T       0x2905000      # a Montgomery product being built
+.const RS_B       0x2905800      # x - n, kept if it did not borrow
+.const RS_R2      0x2906000      # R^2 mod n
+.const RS_ONE     0x2906800      # the number 1
+.const RS_EM      0x2907000      # the encoded message, up to 512 bytes
+.const RS_DB      0x2907400      # v1.5: the block expected; PSS: DB
+.const RS_MP      0x2907800      # PSS: M'
+.const RS_MG      0x2908000      # MGF1: seed and counter
+.const RS_MH      0x2908100      # MGF1: one block of mask
+.const RS_HB      0x2908200      # PSS: H'
 .const CY_CTXLEN  144            # 8 words of state, count, buffered, 64-byte buffer
 
 # ---------------------------------------------------------------------
@@ -785,6 +802,260 @@
   __X2_GK F __X2_GP F __X25519B C R
 
 # ---------------------------------------------------------------------
+# RSA signature checks (RFC 8017): PKCS#1 v1.5 and PSS, with SHA-256.
+# A number is k cells of 32 bits, least significant first.  MUL keeps
+# the low 64 bits, which hold a 32x32 product plus two 32-bit carries
+# exactly.  Powers use Montgomery multiplication (CIOS); moduli up to
+# 4096 bits.  Everything here is public, so it may branch freely.
+# ---------------------------------------------------------------------
+:__BN_LOAD                     # (o buf n --)  n big-endian bytes into k+2 cells
+  __RS_LN T __RS_LB T __RS_LO T
+  __RS_LO F __RS_KB F K 16 A K 0 z
+  K 0 __RS_LI T
+:__BNL_L
+  __RS_LI F __RS_LN F L N __BNL_E *
+  __RS_LB F __RS_LN F A K 1 S __RS_LI F S f
+  __RS_LI F K 3 P K 8 M <
+  __RS_LO F __RS_LI F K 2 > K 8 M A __RS_LA T
+  __RS_LA F F O __RS_LA F T
+  __RS_LI F K 1 A __RS_LI T __BNL_L B
+:__BNL_E
+  R
+
+:__BN_STORE                    # (buf n a --)  the number at a as n big-endian bytes
+  __RS_SA T __RS_SN T __RS_SB T
+  K 0 __RS_SI T
+:__BNS_L
+  __RS_SI F __RS_SN F L N __BNS_E *
+  __RS_SA F __RS_SI F K 2 > K 8 M A F  __RS_SI F K 3 P K 8 M >  K 255 P
+  __RS_SB F __RS_SN F A K 1 S __RS_SI F S t
+  __RS_SI F K 1 A __RS_SI T __BNS_L B
+:__BNS_E
+  R
+
+:__BN_CSUB                     # (x --)  x has k+1 cells: if x >= n, x = x - n
+  __RS_CX T
+  K 0 __RS_CC T K 0 __RS_CJ T
+:__BNC_L
+  __RS_CJ F __RS_KB F L N __BNC_E *
+  __RS_CX F __RS_CJ F A F  RS_N __RS_CJ F A F S  __RS_CC F S
+  D K 63 > __RS_CC T  K 0xFFFFFFFF P  RS_B __RS_CJ F A T
+  __RS_CJ F K 8 A __RS_CJ T __BNC_L B
+:__BNC_E
+  __RS_CX F __RS_KB F A F __RS_CC F S K 0 L __BNC_KEEP *
+  RS_B __RS_CX F __RS_KB F m
+  K 0 __RS_CX F __RS_KB F A T
+:__BNC_KEEP
+  R
+
+:__BN_MM                       # (o a b --)  o = a b / 2^(32k) mod n  (o may be a or b)
+  __RS_MB T __RS_MA T __RS_MO T
+  RS_T __RS_KB F K 16 A K 0 z
+  K 0 __RS_MI T
+:__BNM_I
+  __RS_MI F __RS_KB F L N __BNM_IE *
+  __RS_MB F __RS_MI F A F __RS_BI T
+  K 0 __RS_MC T  K 0 __RS_MJ T
+:__BNM_J1                      # t = t + a b[i]
+  __RS_MJ F __RS_KB F L N __BNM_J1E *
+  RS_T __RS_MJ F A  D F  __RS_MA F __RS_MJ F A F __RS_BI F M A  __RS_MC F A
+  D K 32 > __RS_MC T  K 0xFFFFFFFF P Z T
+  __RS_MJ F K 8 A __RS_MJ T __BNM_J1 B
+:__BNM_J1E
+  RS_T __RS_KB F A  D F __RS_MC F A  D K 32 > RS_T __RS_KB F A K 8 A T  K 0xFFFFFFFF P Z T
+  RS_T F __RS_N0 F M K 0xFFFFFFFF P __RS_MM T
+  RS_T F  __RS_MM F RS_N F M A  K 32 > __RS_MC T
+  K 8 __RS_MJ T
+:__BNM_J2                      # t = (t + m n) / 2^32
+  __RS_MJ F __RS_KB F L N __BNM_J2E *
+  RS_T __RS_MJ F A F  __RS_MM F RS_N __RS_MJ F A F M A  __RS_MC F A
+  D K 32 > __RS_MC T  K 0xFFFFFFFF P  RS_T __RS_MJ F A K 8 S T
+  __RS_MJ F K 8 A __RS_MJ T __BNM_J2 B
+:__BNM_J2E
+  RS_T __RS_KB F A F __RS_MC F A  D K 32 > __RS_MC T  K 0xFFFFFFFF P  RS_T __RS_KB F A K 8 S T
+  RS_T __RS_KB F A K 8 A F __RS_MC F A  RS_T __RS_KB F A T
+  __RS_MI F K 8 A __RS_MI T __BNM_I B
+:__BNM_IE
+  RS_T __BN_CSUB C
+  RS_T __RS_MO F __RS_KB F m R
+
+:__BN_DBL                      # (x --)  x = 2x mod n  (x < n to start with)
+  __RS_DX T  K 0 __RS_DC T K 0 __RS_DJ T
+:__BND_L
+  __RS_DJ F __RS_KB F L N __BND_E *
+  __RS_DX F __RS_DJ F A F K 1 < __RS_DC F A
+  D K 32 > __RS_DC T  K 0xFFFFFFFF P  __RS_DX F __RS_DJ F A T
+  __RS_DJ F K 8 A __RS_DJ T __BND_L B
+:__BND_E
+  __RS_DC F __RS_DX F __RS_KB F A T
+  __RS_DX F __BN_CSUB C R
+
+:__BN_LTN                      # (a -- flag)  1 if a < n
+  __RS_TA T  __RS_KB F K 8 S __RS_TJ T
+:__BNT_L
+  __RS_TJ F K 0 L __BNT_NO *
+  __RS_TA F __RS_TJ F A F  RS_N __RS_TJ F A F  L __BNT_YES *
+  __RS_TA F __RS_TJ F A F  RS_N __RS_TJ F A F  G __BNT_NO *
+  __RS_TJ F K 8 S __RS_TJ T __BNT_L B
+:__BNT_YES
+  K 1 R
+:__BNT_NO
+  K 0 R
+
+:__BN_EXP                      # (exp elen --)  RS_X = RS_S ^ exp mod n
+  __RS_EL T __RS_EP T
+  RS_A RS_S RS_R2 __BN_MM C                 # the base in Montgomery form
+  RS_ONE __RS_KB F K 16 A K 0 z  K 1 RS_ONE T
+  RS_X RS_ONE RS_R2 __BN_MM C               # and 1
+  K 0 __RS_EI T
+:__BNE_BY
+  __RS_EI F __RS_EL F L N __BNE_E *
+  __RS_EP F __RS_EI F A f __RS_EV T
+  K 7 __RS_EB T
+:__BNE_BI                      # left to right, square and multiply
+  __RS_EB F K 0 L __BNE_BN *
+  RS_X RS_X RS_X __BN_MM C
+  __RS_EV F __RS_EB F > K 1 P N __BNE_NX *
+  RS_X RS_X RS_A __BN_MM C
+:__BNE_NX
+  __RS_EB F K 1 S __RS_EB T __BNE_BI B
+:__BNE_BN
+  __RS_EI F K 1 A __RS_EI T __BNE_BY B
+:__BNE_E
+  RS_X RS_X RS_ONE __BN_MM C R
+
+:__RSA_PUB                     # (sig slen mod mlen exp elen out -- ok)  out = sig^exp mod mod
+  __RS_PO T __RS_PEL T __RS_PE T __RS_PML T __RS_PM T __RS_PSL T __RS_PS T
+:__RSP_Z                       # a DER INTEGER may carry leading zero bytes
+  __RS_PML F N __RSP_BAD *
+  __RS_PM F f __RSP_ZE *
+  __RS_PM F K 1 A __RS_PM T  __RS_PML F K 1 S __RS_PML T __RSP_Z B
+:__RSP_ZE
+  __RS_PML F K 512 G __RSP_BAD *
+  __RS_PSL F __RS_PML F E N __RSP_BAD *     # the signature is exactly as long as n
+  __RS_PML F __RS_EMLEN T
+  __RS_PML F K 3 A K 2 > D __RS_K T K 8 M __RS_KB T
+  RS_N __RS_PM F __RS_PML F __BN_LOAD C
+  RS_N F K 1 P N __RSP_BAD *               # an even modulus is not RSA
+  RS_N F __RS_IV T  K 5 __RS_PI T
+:__RSP_NW                      # 1/n mod 2^32 by Newton: each step doubles the good bits
+  __RS_PI F N __RSP_NWE *
+  __RS_IV F  K 2 RS_N F __RS_IV F M S  M K 0xFFFFFFFF P __RS_IV T
+  __RS_PI F K 1 S __RS_PI T __RSP_NW B
+:__RSP_NWE
+  __RS_IV F ~ K 0xFFFFFFFF P __RS_N0 T
+  RS_N __RS_KB F A K 8 S F __RS_PV T
+  __RS_K F K 1 S K 32 M __RS_BITS T
+:__RSP_BL                      # n's length in bits
+  __RS_PV F N __RSP_BLE *
+  __RS_PV F K 1 > __RS_PV T  __RS_BITS F K 1 A __RS_BITS T __RSP_BL B
+:__RSP_BLE
+  __RS_BITS F K 2 L __RSP_BAD *
+  RS_S __RS_PS F __RS_PSL F __BN_LOAD C
+  RS_S __BN_LTN C N __RSP_BAD *             # a signature >= n is invalid
+  # R^2 mod n, R = 2^(32k): start at 2^(bits-1), which is below n, and
+  # double up to 2^(32k+u) = 2^u R; then square sq times in Montgomery
+  # form, 2^u R -> 2^(2u) R, until u 2^sq = 32k
+  __RS_K F K 32 M __RS_PU T  K 0 __RS_PQ T
+:__RSP_U
+  __RS_PU F K 64 G N __RSP_UE *
+  __RS_PU F K 1 P __RSP_UE *
+  __RS_PU F K 1 > __RS_PU T  __RS_PQ F K 1 A __RS_PQ T __RSP_U B
+:__RSP_UE
+  RS_R2 __RS_KB F K 16 A K 0 z
+  K 1 __RS_BITS F K 1 S K 31 P <  RS_R2 __RS_BITS F K 1 S K 5 > K 8 M A T
+  __RS_K F K 32 M __RS_PU F A __RS_BITS F S K 1 A __RS_PI T
+:__RSP_DB
+  __RS_PI F N __RSP_DBE *
+  RS_R2 __BN_DBL C
+  __RS_PI F K 1 S __RS_PI T __RSP_DB B
+:__RSP_DBE
+  __RS_PQ F N __RSP_SQE *
+  RS_R2 RS_R2 RS_R2 __BN_MM C
+  __RS_PQ F K 1 S __RS_PQ T __RSP_DBE B
+:__RSP_SQE
+  __RS_PE F __RS_PEL F __BN_EXP C
+  __RS_PO F __RS_PML F RS_X __BN_STORE C
+  K 1 R
+:__RSP_BAD
+  K 0 R
+
+:__RS_EQ                       # (a b n -- eq)  1 if the n bytes match
+  __RS_QN T __RS_QB T __RS_QA T  K 0 __RS_QX T  K 0 __RS_QI T
+:__RSQ_L
+  __RS_QI F __RS_QN F L N __RSQ_E *
+  __RS_QA F __RS_QI F A f  __RS_QB F __RS_QI F A f X  __RS_QX F O __RS_QX T
+  __RS_QI F K 1 A __RS_QI T __RSQ_L B
+:__RSQ_E
+  __RS_QX F N R
+
+:__RSA_V15                     # (sig slen mod mlen exp elen hash -- ok)  PKCS#1 v1.5, SHA-256
+  __RS_VH T
+  RS_EM __RSA_PUB C N __RSV_BAD *
+  __RS_EMLEN F K 62 L __RSV_BAD *           # 00 01, eight 0xFF at least, 00, DigestInfo, hash
+  K 0 RS_DB t  K 1 RS_DB K 1 A t
+  RS_DB K 2 A  __RS_EMLEN F K 54 S  K 255 z
+  RS_DB __RS_EMLEN F A K 52 S __RS_VP T
+  K 0 __RS_VP F t
+  __RS_DI __RS_VP F K 1 A K 19 m
+  __RS_VH F __RS_VP F K 20 A K 32 m
+  RS_EM RS_DB __RS_EMLEN F __RS_EQ C R
+:__RSV_BAD
+  K 0 R
+
+:__RS_MGF                      # (out n --)  MGF1 with SHA-256, seeded by 32 bytes at __RS_HP
+  __RS_GN T __RS_GO T  K 0 __RS_GC T
+:__RSG_L
+  __RS_GN F K 0 G N __RSG_E *
+  __RS_HP F RS_MG K 32 m
+  __RS_GC F RS_MG K 32 A __CY_PB32 C
+  RS_MG K 36 RS_MH __SHA256 C
+  RS_MH __RS_GO F  __RS_GN F K 32 __MIN C  m
+  __RS_GO F K 32 A __RS_GO T  __RS_GN F K 32 S __RS_GN T
+  __RS_GC F K 1 A __RS_GC T __RSG_L B
+:__RSG_E
+  R
+
+:__RSA_PSS                     # (sig slen mod mlen exp elen hash -- ok)  RSASSA-PSS, SHA-256, MGF1
+  __RS_VH T
+  RS_EM __RSA_PUB C N __RSS_BAD *
+  __RS_BITS F K 1 S __RS_XB T               # emBits
+  __RS_XB F K 7 A K 3 > __RS_XL T           # emLen
+  __RS_XL F K 34 L __RSS_BAD *
+  RS_EM __RS_EMLEN F A __RS_XL F S __RS_XE T
+  __RS_EMLEN F __RS_XL F E __RSS_LZ *
+  RS_EM f __RSS_BAD *                       # a byte more than emLen: it must be zero
+:__RSS_LZ
+  __RS_XE F __RS_XL F A K 1 S f K 0xBC E N __RSS_BAD *
+  __RS_XL F K 33 S __RS_XD T                # the length of DB
+  __RS_XE F __RS_XD F A __RS_HP T           # H follows it
+  K 8 __RS_XL F M __RS_XB F S __RS_XZ T     # the top bits of EM that must be zero
+  __RS_XE F f  K 255 K 8 __RS_XZ F S < K 255 P  P __RSS_BAD *
+  RS_DB __RS_XD F __RS_MGF C
+  K 0 __RS_XI T
+:__RSS_X                       # DB = maskedDB xor MGF1(H)
+  __RS_XI F __RS_XD F L N __RSS_XE *
+  RS_DB __RS_XI F A f  __RS_XE F __RS_XI F A f X  RS_DB __RS_XI F A t
+  __RS_XI F K 1 A __RS_XI T __RSS_X B
+:__RSS_XE
+  RS_DB f K 255 __RS_XZ F > P RS_DB t
+  K 0 __RS_XI T
+:__RSS_P                       # DB is zeros, 0x01, then the salt
+  __RS_XI F __RS_XD F L N __RSS_BAD *
+  RS_DB __RS_XI F A f __RSS_PE *
+  __RS_XI F K 1 A __RS_XI T __RSS_P B
+:__RSS_PE
+  RS_DB __RS_XI F A f K 1 E N __RSS_BAD *
+  __RS_XD F __RS_XI F S K 1 S __RS_XS T
+  RS_MP K 8 K 0 z                           # M' = eight zeros, the hash, the salt
+  __RS_VH F RS_MP K 8 A K 32 m
+  RS_DB __RS_XI F A K 1 A  RS_MP K 40 A  __RS_XS F m
+  RS_MP __RS_XS F K 40 A RS_HB __SHA256 C
+  RS_HB __RS_HP F K 32 __RS_EQ C R
+:__RSS_BAD
+  K 0 R
+
+# ---------------------------------------------------------------------
 # data
 # ---------------------------------------------------------------------
 :__CY_SA   .quad 0
@@ -975,6 +1246,72 @@
 :__X2_121  .quad 0xDB41 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0   # 121665, the curve's (A-2)/4
 :__X2_NINE .byte 9
   .zero 31
+:__RS_LN    .quad 0
+:__RS_LB    .quad 0
+:__RS_LO    .quad 0
+:__RS_LI    .quad 0
+:__RS_LA    .quad 0
+:__RS_SA    .quad 0
+:__RS_SN    .quad 0
+:__RS_SB    .quad 0
+:__RS_SI    .quad 0
+:__RS_CX    .quad 0
+:__RS_CC    .quad 0
+:__RS_CJ    .quad 0
+:__RS_MA    .quad 0
+:__RS_MB    .quad 0
+:__RS_MO    .quad 0
+:__RS_MI    .quad 0
+:__RS_MJ    .quad 0
+:__RS_MC    .quad 0
+:__RS_MM    .quad 0
+:__RS_BI    .quad 0
+:__RS_DX    .quad 0
+:__RS_DC    .quad 0
+:__RS_DJ    .quad 0
+:__RS_TA    .quad 0
+:__RS_TJ    .quad 0
+:__RS_EL    .quad 0
+:__RS_EP    .quad 0
+:__RS_EI    .quad 0
+:__RS_EV    .quad 0
+:__RS_EB    .quad 0
+:__RS_PO    .quad 0
+:__RS_PEL   .quad 0
+:__RS_PE    .quad 0
+:__RS_PML   .quad 0
+:__RS_PM    .quad 0
+:__RS_PSL   .quad 0
+:__RS_PS    .quad 0
+:__RS_PI    .quad 0
+:__RS_PV    .quad 0
+:__RS_PU    .quad 0
+:__RS_PQ    .quad 0
+:__RS_IV    .quad 0
+:__RS_N0    .quad 0
+:__RS_K     .quad 0
+:__RS_KB    .quad 0
+:__RS_BITS  .quad 0
+:__RS_EMLEN .quad 0
+:__RS_QN    .quad 0
+:__RS_QB    .quad 0
+:__RS_QA    .quad 0
+:__RS_QX    .quad 0
+:__RS_QI    .quad 0
+:__RS_VH    .quad 0
+:__RS_VP    .quad 0
+:__RS_GN    .quad 0
+:__RS_GO    .quad 0
+:__RS_GC    .quad 0
+:__RS_HP    .quad 0
+:__RS_XB    .quad 0
+:__RS_XL    .quad 0
+:__RS_XE    .quad 0
+:__RS_XD    .quad 0
+:__RS_XZ    .quad 0
+:__RS_XI    .quad 0
+:__RS_XS    .quad 0
+:__RS_DI    .byte 0x30 0x31 0x30 0x0D 0x06 0x09 0x60 0x86 0x48 0x01 0x65 0x03 0x04 0x02 0x01 0x05 0x00 0x04 0x20   # DigestInfo for SHA-256
 :__CY_H0
   .quad 0x6A09E667 0xBB67AE85 0x3C6EF372 0xA54FF53A
   .quad 0x510E527F 0x9B05688C 0x1F83D9AB 0x5BE0CD19

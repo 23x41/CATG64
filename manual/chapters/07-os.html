@@ -151,7 +151,7 @@ address read in the monitor is caught.</p></div>
 (one connection at a time, with retransmission), in <code>lib/net.aa</code> and <code>lib/gatcnet.aa</code>. <code>net</code> brings it up.</p>
 <shot name="os-net" class="os small"><code>net</code> gets an address by DHCP, <code>host</code> resolves a name, <code>ping</code> reaches the NAT gateway, and <code>dig</code> asks for MX records.</shot>
 <p><code>netkit</code> has more tools, with output that matches GATCnux's NetKit: ping, dig, whois (following referrals), nc, listen, http (HEAD), tcp port checks, resolve and rev.
-<code>https://</code> and <code>nc … tls</code> speak TLS 1.3 (<code>lib/tls.aa</code>): ChaCha20-Poly1305 and X25519, with the server's RSA certificate chain checked against Mozilla's roots. To reach <code>listen</code> from your computer, forward a NAT port:</p>
+<code>https://</code> and <code>nc … tls</code> speak TLS 1.3 (<code>lib/tls.aa</code>): ChaCha20-Poly1305 or AES-128-GCM with X25519 or P-256, with the server's RSA or ECDSA certificate chain checked against Mozilla's roots. To reach <code>listen</code> from your computer, forward a NAT port:</p>
 <term lang="sh">
 $ VBoxManage controlvm CATG64 natpf1 "nc,tcp,127.0.0.1,5555,,7777"
 </term>

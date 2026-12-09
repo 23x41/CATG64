@@ -17,6 +17,7 @@
 #   __TCP_CONNECT (ip port ms -- 1 ok | 0 timed out | -1 refused | -2 no route)
 #   __TCP_LISTEN (port ms -- ok)  __TCP_SEND (buf n -- ok)  __TCP_CLOSE (--)
 #   received TCP bytes collect at __TQ_RX (__TQ_RXN of them); __TQ_FIN = peer closed
+#   (with TLS on, lib/tls.aa opens the records and puts the plaintext there)
 #
 # IP addresses are numbers with the first byte highest (10.0.2.15 = 0x0A00020F).
 # Rule: what the receive path sends (ARP/echo replies, ACKs) is built in
@@ -253,6 +254,7 @@
   K 1 S __NPO_L B
 :__NPO_E
   !
+  __TLS_RECV C                 # open whatever TLS records came in (lib/tls.aa)
 :__NPO_R
   R
 
@@ -908,9 +910,11 @@
 :__TQI_DATA
   __TQI_DL F N __TQI_FIN *
   __TQI_SEQ F __TQ_RCV F E N __TQI_DUP *
+  __TL_ON F __TQI_TLS *
   __TQ_RXMAX __TQ_RXN F S __TQI_DL F __MIN C __TQI_N T
   __TQI_D F __TQ_RX __TQ_RXN F A __TQI_N F MOVE
   __TQ_RXN F __TQI_N F A __TQ_RXN T
+:__TQI_TAKEN
   __TQ_RCV F __TQI_N F __TQ_ADD C __TQ_RCV T
   __TQI_N F __TQI_DL F E N __TQ_ACKNOW *
 :__TQI_FIN
@@ -927,6 +931,8 @@
   R
 :__TQI_DUP
   __TQ_ACKNOW B
+:__TQI_TLS                     # TLS is on: the bytes are records for lib/tls.aa
+  __TQI_D F __TQI_DL F __TL_IN C __TQI_N T __TQI_TAKEN B
 :__TQI_R
   R
 
@@ -997,6 +1003,7 @@
   ! ! K 0 R
 
 :__TCP_CLOSE                   # FIN, and wait a little for the other side
+  __TLS_CLOSE C                # close_notify first, if TLS is on
   __TQ_ST F K 2 E __TQX_FIN *
   __TQ_ST F K 5 E __TQX_LAST *
   K 0 __TQ_ST T R

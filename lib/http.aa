@@ -3,8 +3,9 @@
 #
 #   __WGET (url file --)   file "" = named after the URL, "-" = the screen
 #
-# HTTP/1.0 GET (so the body is never chunked), up to 5 redirects, plain
-# TCP only: https:// says that there is no TLS.  The body goes to the file
+# HTTP/1.0 GET (so the body is never chunked), up to 5 redirects; http://
+# and https:// (TLS 1.3 in lib/tls.aa: the server's certificate must
+# lead to one of Mozilla's roots and name the host).  The body goes to the file
 # as it arrives, half a megabyte at a time, so a file can be bigger than
 # the 1 MB TCP receive buffer (lib/net.aa).  Ctrl-C or Esc stops it and
 # keeps what has arrived.
@@ -31,7 +32,7 @@
   __HG_PARSE C N __HGW_R *
   "connecting to " __HG_HOSTP F __PUTS C ":" __HG_PORT F __PUTN C " ... "
   __TCP_CLOSE C K 0 __TQ_RXN T
-  __HG_HOSTP F __HG_PORT F K 10 __NK_OPEN C D K 1 E __HGW_CON *
+  __HG_HOSTP F __HG_PORT F K 10 __NK_OPEN C D K 1 E __HGW_CON0 *
   K -1 E __HGW_NORES *
   "failed: " __NKO_WHY F __PUTS C CR R
 :__HGW_NORES
@@ -40,15 +41,26 @@
   "wget: no disk with a CATG64FS file system (or use: wget URL -)" CR
 :__HGW_R
   R
-:__HGW_CON
+:__HGW_CON0
   ! __NKO_IP F __N_PIP C CR
+  __HG_TLS F N __HGW_CON *
+  "  TLS 1.3 handshake ... "
+  __HG_HOSTP F __TLS_START C __HGW_TLSOK *
+  "failed: " __TL_WHY F __PUTS C
+  __TL_ALERTN F N __HGW_NOAL *
+  " (alert " __TL_ALERTN F __PUTN C ")"
+:__HGW_NOAL
+  CR __TCP_CLOSE C K 0 __TQ_RXN T R
+:__HGW_TLSOK
+  "ok" CR
+:__HGW_CON
   __HG_REQ __HG_Q T
   &"GET " __HG_QS C __HG_PATH __HG_QS C &" HTTP/1.0\r\nHost: " __HG_QS C __HG_HOSTP F __HG_QS C
-  __HG_PORT F K 80 E __HGW_H80 *
+  __HG_PORT F __HG_DPORT C E __HGW_H80 *
   &":" __HG_QS C __HG_PORT F __HG_NUM __NK_ITOA C __HG_NUM __HG_QS C
 :__HGW_H80
   &"\r\nUser-Agent: CATG64-wget/1.0\r\nAccept: */*\r\nConnection: close\r\n\r\n" __HG_QS C
-  __HG_REQ __HG_Q F __HG_REQ S __TCP_SEND C N __HGW_LOST *
+  __HG_REQ __HG_Q F __HG_REQ S __NET_SEND C N __HGW_LOST *
   __TICKS F K 1500 A __HG_END T
 :__HGW_HEAD                    # until the blank line after the headers (15 s at most)
   __NET_POLL C
@@ -112,8 +124,11 @@
   ! K 0 __HG_LOC __HG_N F A STORE8
   __HG_LOC FETCH8 K '/' E N __HGR_ABS *
   &"http://" __HG_URL __FX_SCPY C
+  __HG_TLS F N __HGR_S *
+  &"https://" __HG_URL __FX_SCPY C
+:__HGR_S
   __HG_HOSTP F __HG_URL __HG_CAT C
-  __HG_PORT F K 80 E __HGR_P80 *
+  __HG_PORT F __HG_DPORT C E __HGR_P80 *
   &":" __HG_URL __HG_CAT C __HG_PORT F __HG_NUM __NK_ITOA C __HG_NUM __HG_URL __HG_CAT C
 :__HGR_P80
   __HG_LOC __HG_URL __HG_CAT C __HGR_GO B
@@ -227,18 +242,20 @@
   __HG_U &"://" __NK_FIND C D N __HGP_NOS *
   D K 0 Z STORE8 K 3 A __HG_HOSTP T
   __HG_U __NK_LOWER C
+  K 0 __HG_TLS T
   __HG_U &"http" __STREQ C __HGP_HOST *
-  __HG_U &"https" __STREQ C __HGP_TLS *
-  "wget: only http:// URLs: " __HG_URL __PUTS C CR K 0 R
+  K 1 __HG_TLS T
+  __HG_U &"https" __STREQ C __HGP_HOST *
+  "wget: only http:// and https:// URLs: " __HG_URL __PUTS C CR K 0 R
 :__HGP_NOS
-  ! __HG_U __HG_HOSTP T
+  ! __HG_U __HG_HOSTP T K 0 __HG_TLS T
 :__HGP_HOST
   __HG_HOSTP F K '/' __AS_STRCHR C D N __HGP_NOPATH *
   D __HG_PATH __FX_SCPY C K 0 Z STORE8 __HGP_PORT B
 :__HGP_NOPATH
   ! &"/" __HG_PATH __FX_SCPY C
 :__HGP_PORT
-  K 80 __HG_PORT T
+  __HG_DPORT C __HG_PORT T
   __HG_HOSTP F K ':' __AS_STRCHR C D N __HGP_NP *
   K 0 U STORE8 K 1 A __ATOI C D __NK_BADPORT C __HGP_BADP *
   __HG_PORT T __HGP_OK B
@@ -251,10 +268,8 @@
   !
 :__HGP_BAD
   "wget: bad URL: " __HG_URL __PUTS C CR K 0 R
-:__HGP_TLS
-  "wget: " __HG_URL __PUTS C CR
-  "  https needs TLS, which CATG64 OS does not have: use an http:// address" CR
-  "  (from VirtualBox the host is http://10.0.2.2:PORT/)" CR K 0 R
+:__HG_DPORT                    # (-- port)  80, or 443 for https
+  __HG_TLS F N N K 363 M K 80 A R
 
 :__HG_BASENAME                 # the last part of __HG_PATH -> __HG_FNAME ("index.html" if none)
   __HG_PATH __HG_LAST T __HG_PATH
@@ -285,6 +300,7 @@
 .align 8
 :__HG_OUT     .quad 0
 :__HG_TOSCR   .quad 0
+:__HG_TLS     .quad 0
 :__HG_HOPS    .quad 0
 :__HG_HOSTP   .quad 0
 :__HG_PORT    .quad 80

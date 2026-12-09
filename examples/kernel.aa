@@ -16,7 +16,7 @@
 #   * a shell: help clear echo uptime mem cpu regs tasks codon codons
 #              color disk ls run cat edit wget sector reboot halt crash
 #   * edit FILE: a full-screen text editor (lib/edit.aa)
-#   * wget URL [FILE]: download over HTTP onto the disk (lib/http.aa)
+#   * wget URL [FILE]: download over HTTP or HTTPS onto the disk (lib/http.aa, lib/tls.aa)
 #   * `tasks` runs a second task and switches to it and back with CTXSW
 #   * ATA disk driver (lib/disk.aa): ls, cat, sector, and programs loaded
 #     from the disk and run on their own stacks (type a program's name)
@@ -130,7 +130,7 @@
   "\n\e[48;2;255;43;214m\e[38;2;10;8;20m NETWORK \e[49m\e[38;2;255;43;214m \xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\n"
   "\e[38;2;0;240;255m  net              \e[0mthe network: bring it up / show it\n"
   "\e[38;2;0;240;255m  ping HOST [N]    \e[0mhost NAME   dig NAME [TYPE] [@SERVER]   (or run netkit)\n"
-  "\e[38;2;0;240;255m  wget URL [FILE]  \e[0mdownload over HTTP to a file (FILE - = the screen)\n"
+  "\e[38;2;0;240;255m  wget URL [FILE]  \e[0mdownload over HTTP(S) to a file (FILE - = the screen)\n"
   "\n\e[38;2;90;100;140m  \xC2\xBB ls shows the disk \xC2\xB7 games/ holds twelve games\e[0m" R
 
 :CMD_CLEAR  CLS R

@@ -38,7 +38,7 @@ file on the disk, a <code>.aa</code> source (assembled and run) or DNA (run as a
 <tr><td class="m">debug NAME ARGS, mon</td><td>run a program in the monitor; the monitor on its own</td></tr>
 <tr><td class="m">edit FILE</td><td>the full-screen editor</td></tr>
 <tr><td class="m">net, ping HOST [N], host NAME, dig NAME [TYPE] [@SERVER]</td><td>the network (and <code>netkit</code> for more)</td></tr>
-<tr><td class="m">wget URL [FILE]</td><td>download over HTTP to a file (<code>-</code> = the screen)</td></tr>
+<tr><td class="m">wget URL [FILE]</td><td>download over HTTP or HTTPS to a file (<code>-</code> = the screen)</td></tr>
 <tr><td class="m">sector N</td><td>hex dump of disk sector N</td></tr>
 <tr><td class="m">reboot, halt</td><td>restart or stop the machine</td></tr>
 <tr><td class="m">crash</td><td>touch unmapped memory, to see the exception report</td></tr>
@@ -151,15 +151,21 @@ address read in the monitor is caught.</p></div>
 (one connection at a time, with retransmission), in <code>lib/net.aa</code> and <code>lib/gatcnet.aa</code>. <code>net</code> brings it up.</p>
 <shot name="os-net" class="os small"><code>net</code> gets an address by DHCP, <code>host</code> resolves a name, <code>ping</code> reaches the NAT gateway, and <code>dig</code> asks for MX records.</shot>
 <p><code>netkit</code> has more tools, with output that matches GATCnux's NetKit: ping, dig, whois (following referrals), nc, listen, http (HEAD), tcp port checks, resolve and rev.
-There is no TLS: <code>https://</code> and <code>nc … tls</code> say so. To reach <code>listen</code> from your computer, forward a NAT port:</p>
+<code>https://</code> and <code>nc … tls</code> speak TLS 1.3 (<code>lib/tls.aa</code>): ChaCha20-Poly1305 and X25519, with the server's RSA certificate chain checked against Mozilla's roots. To reach <code>listen</code> from your computer, forward a NAT port:</p>
 <term lang="sh">
 $ VBoxManage controlvm CATG64 natpf1 "nc,tcp,127.0.0.1,5555,,7777"
 </term>
 
 <h3>wget</h3>
-<p><code>wget URL [FILE]</code> downloads over HTTP into a file. With no FILE the name comes from the URL (<code>index.html</code> if it has none), and <code>-</code> shows the body on
+<p><code>wget URL [FILE]</code> downloads over HTTP or HTTPS into a file. With no FILE the name comes from the URL (<code>index.html</code> if it has none), and <code>-</code> shows the body on
 the screen. It follows up to 5 redirects and shows progress, and <kbd>Ctrl</kbd>+<kbd>C</kbd> keeps what has arrived. The body goes to the disk as it comes, so files can be much
 bigger than the 1 MB TCP buffer (3 MB arrives in about 1.6 s).</p>
+<p>An <code>https://</code> URL goes through TLS 1.3, written in codons like the rest (<code>lib/crypto.aa</code>, <code>lib/x509.aa</code>, <code>lib/tls.aa</code>). Nothing is fetched unless the server's
+certificate chain leads to one of Mozilla's 113 roots, is in date and names the host, and the server proves it holds the certificate's key. When one of those fails, wget says which.
+It is hobby cryptography, checked against test vectors and a test server, and not to be trusted with anything that matters.</p>
+<term lang="catg">
+catg> wget https://example.com/ -
+</term>
 <shot name="os-wget" class="os"><code>wget http://example.com/ -</code>: a real web page, fetched by a TCP stack written in codons.</shot>
 <p>This is the way to move files from your computer into the OS. In VirtualBox's NAT, your computer is <code>10.0.2.2</code>:</p>
 <term lang="sh">

@@ -1,0 +1,15 @@
+# =====================================================================
+# SHR   symbol >   codon CAC   byte 0x16   (a n -- a>>n) logical
+# =====================================================================
+# Logical shift right: ( a n -- a>>n ). Zeros come in from the left, so
+# it is unsigned division by a power of two and the way to move a field
+# down before masking it.
+#
+# Example: Take a 32-bit value apart
+# Shift each byte down to the bottom and mask it.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0x12345678 24 > PUTHEX CR             # 12
+0x12345678 8 > 0xFF P PUTHEX CR       # 56
+-1 60 > PUTN CR H                     # 15: zeros came in

@@ -1,0 +1,14 @@
+# =====================================================================
+# JNZ   symbol *   codon CGC   byte 0x1F   (flag addr --) jump if flag!=0
+# =====================================================================
+# Jumps if the flag is not zero: ( flag addr -- ). It is the bottom of
+# most loops: compute the "go again" condition, name the top, *.
+#
+# Example: Count down
+# Repeat while the counter is not zero.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+5
+:LP D PUTN " " 1 S D LP *
+! "lift-off" CR H

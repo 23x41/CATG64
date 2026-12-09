@@ -1,0 +1,20 @@
+# =====================================================================
+# ADD   symbol A   codon AAG   byte 0x0A   (a b -- a+b)
+# =====================================================================
+# Adds the top two values: ( a b -- a+b ). It is 64-bit two's complement
+# arithmetic, so it wraps silently on overflow, and the same opcode adds
+# signed and unsigned numbers.
+#
+# ADD also does address arithmetic: BUF 3 A is the address of the fourth
+# byte of BUF.
+#
+# Example: Sum 1 to 100
+# A running total under a counter; the loop ends when the counter passes
+# 100.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0 1                     # ( sum i )
+:LOOP D { A } 1 A       # sum += i, i += 1
+D 101 L LOOP *          # while i < 101
+! PUTN CR H             # 5050

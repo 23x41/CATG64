@@ -1,0 +1,20 @@
+# =====================================================================
+# STI   symbol e   codon ACC   byte 0x36   (--) interrupts on
+# =====================================================================
+# Turns interrupts on (sets RFLAGS.IF). Install the handler and unmask
+# its IRQ first, then STI.
+#
+# Example: Start counting ticks
+# Nothing is counted until e.
+#
+# On the host it needs:  python3 CATG64.py run 54-sti.aa --timer 5000
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+TICK 0x20 SETVEC 0 IRQON
+"before e: " TICKS F PUTN CR
+e
+:LP TICKS F 1 L LP *
+"after e: ticking" CR H
+:TICK TICKS F 1 A TICKS T EOI R
+:TICKS .quad 0

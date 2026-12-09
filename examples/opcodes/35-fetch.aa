@@ -1,0 +1,14 @@
+# =====================================================================
+# FETCH   symbol F   codon TTT   byte 0x23   (addr -- q) 64-bit
+# =====================================================================
+# Reads 64 bits from memory: ( addr -- value ). A label is an address,
+# so COUNT F reads the variable COUNT defined with :COUNT .quad 0.
+#
+# Example: Variables
+# Two variables, read and combined.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+WIDTH F HEIGHT F M PUTN " pixels" CR H
+:WIDTH  .quad 1920
+:HEIGHT .quad 1080

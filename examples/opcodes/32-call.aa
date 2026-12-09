@@ -1,0 +1,15 @@
+# =====================================================================
+# CALL   symbol C   codon TGT   byte 0x20   (addr --)
+# =====================================================================
+# Calls the routine whose address is on the stack: ( addr -- ). The
+# return address goes on the return stack and the routine ends with R.
+# Arguments and results are simply what is on the data stack.
+#
+# Example: A routine with arguments and a result
+# CUBE takes one number and leaves its cube.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+3 CUBE C PUTN CR
+-4 CUBE C PUTN CR H
+:CUBE D D M M R

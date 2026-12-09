@@ -1,0 +1,19 @@
+# =====================================================================
+# JMP   symbol B   codon TTA   byte 0x1D   (addr --)
+# =====================================================================
+# Jumps to the address on the stack: ( addr -- ). A label name pushes
+# its address, so LOOP B is "go to LOOP". The address is a real 64-bit
+# pointer, so you can also jump through a table or to a computed
+# address.
+#
+# Example: A loop with its test in the middle
+# Print until the counter reaches 5; B goes back to the top every time
+# round.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+1
+:TOP D PUTN " "
+D 5 E OUT *
+1 A TOP B
+:OUT ! CR H

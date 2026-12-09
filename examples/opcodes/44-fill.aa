@@ -1,0 +1,16 @@
+# =====================================================================
+# FILL   symbol z   codon GTT   byte 0x2C   (dst n byte --)
+# =====================================================================
+# Sets a block of bytes to one value: ( dst n byte -- ), like C's
+# memset. Clearing a buffer, drawing a line of characters, resetting a
+# table.
+#
+# Example: A ruler of dashes
+# Fill 20 bytes with '-', and a zero after them ends the string.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+LINE 20 '-' z
+0 LINE 20 A t
+LINE PUTS CR H
+:LINE .zero 32

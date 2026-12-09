@@ -1,0 +1,23 @@
+# =====================================================================
+# XOR   symbol X   codon CTA   byte 0x13   (a b -- a^b)
+# =====================================================================
+# Bitwise exclusive or: ( a b -- a^b ). A result bit is 1 where the
+# inputs differ. XOR with a mask flips those bits, and doing it twice
+# gives the original back, which makes it the classic toggle and the
+# simplest cipher.
+#
+# Example: Scramble and unscramble a word
+# XOR every byte with a key, print it, then XOR again to get the word
+# back.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+.const KK 0x2A
+"CATG" CR
+0
+:LP D WORD A D f KK X Z t 1 A D 4 L LP *  !
+WORD PUTS CR             # scrambled
+0
+:MP D WORD A D f KK X Z t 1 A D 4 L MP *  !
+WORD PUTS CR H           # back again
+:WORD .string "CATG"

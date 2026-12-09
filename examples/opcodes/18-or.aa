@@ -1,0 +1,19 @@
+# =====================================================================
+# OR   symbol O   codon TGC   byte 0x12   (a b -- a|b)
+# =====================================================================
+# Bitwise OR: ( a b -- a|b ). Each result bit is 1 where either input
+# has a 1, so OR sets bits: flags in a status word, fields packed into
+# one number.
+#
+# With 0/1 flags it is the logical "or".
+#
+# Example: Build a colour from its parts
+# Red, green and blue shifted into place and ORed into one 24-bit RGB
+# value.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0xFF 16 <               # red
+0x2B 8 < O              # green
+0xD6 O                  # blue
+PUTHEX CR H             # FF2BD6: neon pink

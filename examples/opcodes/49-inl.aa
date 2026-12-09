@@ -1,0 +1,14 @@
+# =====================================================================
+# INL   symbol y   codon GTC   byte 0x31   (port -- d)
+# =====================================================================
+# Reads 32 bits from an I/O port: ( port -- d ). PCI configuration space
+# is read 32 bits at a time through port 0xCFC.
+#
+# Example: Device and vendor ID in one read
+# The first register of PCI device 00:00.0: device ID in the high half,
+# vendor in the low.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0x80000000 0xCF8 Y
+0xCFC y PUTHEX CR H       # 1237 8086: Intel 440FX

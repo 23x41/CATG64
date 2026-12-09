@@ -1,0 +1,16 @@
+# =====================================================================
+# RET   symbol R   codon TAG   byte 0x21   (--) stop codon
+# =====================================================================
+# Returns to the caller (the address CALL left on the return stack). At
+# the top level of a program, R ends the program. RET is also the stop
+# codon TAG.
+#
+# Example: Leave a routine early
+# Return as soon as the answer is known.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+95 GRADE C CR 80 GRADE C CR 10 GRADE C CR H
+:GRADE D 90 L N A_ * D 75 L N B_ * ! "C" R
+:A_ ! "A" R
+:B_ ! "B" R

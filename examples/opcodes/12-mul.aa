@@ -1,0 +1,16 @@
+# =====================================================================
+# MUL   symbol M   codon ATA   byte 0x0C   (a b -- a*b)
+# =====================================================================
+# Multiplies the top two values: ( a b -- a*b ), keeping the low 64 bits
+# of the product (x86 imul). The low 64 bits are the same for signed and
+# unsigned numbers, so one opcode serves both.
+#
+# Example: 10 factorial
+# Multiply a running product by a counter that steps down to 1.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+1 10                    # ( product n )
+:LOOP D { M } 1 S       # product *= n, n -= 1
+D LOOP *                # until n = 0
+! PUTN CR H             # 3628800

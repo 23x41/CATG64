@@ -1,0 +1,18 @@
+# =====================================================================
+# MOD   symbol %   codon CCT   byte 0x0E   (a b -- a%b) signed, b=0 -> 0
+# =====================================================================
+# Signed remainder: ( a b -- a%b ). It takes the sign of the dividend,
+# like C: -7 3 % is -1. A remainder by 0 or by -1 is 0, never a fault.
+#
+# MOD is the opcode of cycles and divisibility: even or odd, every n-th
+# time round a loop, wrapping an index around a buffer.
+#
+# Example: Is it a leap year?
+# Divisible by 4, and not by 100 unless also by 400.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+2024 D 4 % N            # ( y  y%4==0 )
+U 100 % 0 E N P         # and y%100 != 0
+Z 400 % N O             # or y%400 == 0
+PUTN CR H               # 1: a leap year

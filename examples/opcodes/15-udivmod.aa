@@ -1,0 +1,19 @@
+# =====================================================================
+# UDIVMOD   symbol v   codon TAT   byte 0x0F   (u1 u2 -- rem quot) unsigned
+# =====================================================================
+# Unsigned division that gives both results: ( u1 u2 -- rem quot ), the
+# quotient on top. The x86 div instruction computes both at once, so
+# this is the cheapest way to split a number into parts.
+#
+# Both values are read as unsigned 64-bit numbers, so it also divides
+# addresses and hashes that have the top bit set. Dividing by 0 gives 0
+# and 0 instead of a fault.
+#
+# Example: Seconds into minutes and seconds
+# One opcode gives the minutes (quotient) and the leftover seconds
+# (remainder).
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+3725 60 v               # ( rem quot )
+PUTN " min " PUTN " s" CR H

@@ -1,0 +1,15 @@
+# =====================================================================
+# STORE16   symbol j   codon GAG   byte 0x28   (w addr --)
+# =====================================================================
+# Writes the low 16 bits of a value: ( w addr -- ).
+#
+# Example: Fill in a 10-byte descriptor pointer
+# LGDT and LIDT read a 16-bit limit and a 64-bit base; STORE16 writes
+# the limit.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+4095 PTR j
+0x100000 PTR 2 A T
+PTR h PUTN " " PTR 2 A F PUTHEX CR H
+:PTR .zero 10

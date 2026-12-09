@@ -1,0 +1,29 @@
+# =====================================================================
+# LTR   symbol r   codon CGT   byte 0x3A   (selector --) load task register
+# =====================================================================
+# Loads the task register with a selector: ( selector -- ). The TSS it
+# names gives the CPU the stacks to switch to on an interrupt from user
+# mode. The CPU marks the TSS descriptor busy, and loading a busy one
+# faults, so a kernel does it once.
+#
+# Example: Build a TSS descriptor and load it
+# A GDT with a 16-byte TSS descriptor at 0x28; after LTR the type field
+# changes from 9 (available) to 11 (busy).
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0x00AF9A000000FFFF GDT 8 A T  0x00CF92000000FFFF GDT 16 A T
+0x00CFF2000000FFFF GDT 24 A T  0x00AFFA000000FFFF GDT 32 A T
+TSS 0xFFFF P 16 <  103 O            # limit, base 0-15
+TSS 16 > 0xFF P 32 < O              # base 16-23
+0x89 40 < O                         # present, type 9
+TSS 24 > 0xFF P 56 < O  GDT 40 A T
+TSS 32 > GDT 48 A T
+55 GDTR j  GDT GDTR 2 A T  GDTR b
+"type " GDT 45 A f 15 P PUTN
+0x28 r
+" -> " GDT 45 A f 15 P PUTN CR H
+:GDTR .zero 10
+.align 8
+:GDT .zero 56
+:TSS .zero 104

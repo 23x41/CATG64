@@ -79,6 +79,12 @@ the emulator with keys and the mouse.
 The screen is 1920 x 1080 (a 240 x 67 character console). `vbox` registers
 that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.
 
+Every disk also has `/examples`: the coder's manual's 64 opcode examples,
+one `.aa` file per opcode (`01-lit.aa` to `64-ctxsw.aa`, each starting with
+a comment on what the opcode does; `examples/README.txt` lists them). They
+come from `tools/coders_ops.py` through `tools/mkopexamples.py`, which
+writes `examples/opcodes/`; `--no-examples` leaves them off a disk.
+
 Every disk also has 96 real genes in `/dna`, and three programs read them:
 
 ```
@@ -514,8 +520,8 @@ and attaches it as IDE primary master.
   `python3 CATG64.py pull apps.img -o saved` (or `pull apps.img notes.txt work`
   for some paths). It reads the VM's `apps.img.vdi` directly, so VirtualBox
   isn't needed for it, but shut the VM down first so its writes are on the
-  disk. The genes every disk comes with in `/dna` are left out unless you
-  changed or added one. `pull` also reads raw images.
+  disk. What every disk comes with in `/dna` and `/examples` is left out
+  unless you changed or added a file. `pull` also reads raw images.
 
 A `.vdi`, `.vmdk` or `.vhd` given to `--disk` is attached as it is. `run --disk` (a raw image or a `.vdi`) gives
 the emulator the same disk. Writes there stay in memory and the image file is

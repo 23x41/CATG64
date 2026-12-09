@@ -1,0 +1,16 @@
+# =====================================================================
+# STORE   symbol T   codon CTT   byte 0x24   (q addr --) 64-bit
+# =====================================================================
+# Writes 64 bits to memory: ( value addr -- ). The value goes first and
+# the address on top, so 0 COUNT T reads "0 into COUNT".
+#
+# Example: A counter variable
+# Increment a variable in a loop. (PSTO, D F 1 A Z T, is the same in one
+# word.)
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0 N_ T
+:LP N_ F 1 A N_ T N_ F 10 L LP *
+N_ F PUTN CR H
+:N_ .quad 0

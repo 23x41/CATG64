@@ -1,0 +1,15 @@
+# =====================================================================
+# OUTW   symbol p   codon GGG   byte 0x30   (w port --)
+# =====================================================================
+# Writes 16 bits to an I/O port: ( w port -- ). Some devices take an
+# index and a value in one 16-bit write: the VGA CRT controller reads
+# the low byte as a register number and the high byte as its value.
+#
+# Example: Hide the text-mode cursor
+# CRTC register 0x0A (cursor start) with bit 5 set turns the cursor off,
+# in one write.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0x200A 0x3D4 p
+"cursor off" CR H

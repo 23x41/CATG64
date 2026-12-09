@@ -1,0 +1,16 @@
+# =====================================================================
+# HALT   symbol H   codon TAA   byte 0x22   (--) stop codon: cli; hlt forever
+# =====================================================================
+# Stops the program. On bare metal it is cli; hlt in a loop, the machine
+# is done; in a disk program the shell catches it and you are back at
+# catg>. HALT is the stop codon TAA.
+#
+# Example: Stop on an error
+# HALT as the way out when there is nothing sensible left to do.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+10 0
+D N FAIL *
+V PUTN CR H
+:FAIL "cannot divide by zero, stopping" CR H

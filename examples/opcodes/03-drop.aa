@@ -1,0 +1,19 @@
+# =====================================================================
+# DROP   symbol !   codon CCA   byte 0x03   (a --)
+# =====================================================================
+# Removes the top of the stack. Use it to throw away a result you do not
+# need: one half of a two-result opcode like UDIVMOD, a flag you have
+# already acted on, or a loop counter when the loop is over.
+#
+# In x86 it is a single add rbx,8: the value is not erased, the stack
+# pointer just moves past it.
+#
+# Example: Keep only the remainder
+# UDIVMOD leaves remainder and quotient; drop the quotient.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+100 7 v                 # ( rem quot )
+!                       # forget the quotient
+PUTN CR                 # 100 mod 7
+H

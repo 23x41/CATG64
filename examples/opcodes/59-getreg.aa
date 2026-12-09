@@ -1,0 +1,16 @@
+# =====================================================================
+# GETREG   symbol g   codon CAA   byte 0x3B   (sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS, 19 RDRAND
+# =====================================================================
+# Reads a CPU register by number: ( sel -- value ). 0, 2, 3, 4 and 8 are
+# the control registers CR0 to CR8; 16 is RSP (the return stack), 17 the
+# data stack pointer as it was before GETREG, 18 RFLAGS. Any other
+# number gives 0.
+#
+# Example: Are interrupts on? Is paging on?
+# RFLAGS bit 9 is IF; CR0 bit 31 is PG.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+18 g 9 > 1 P "interrupts on: " PUTN CR
+e 18 g 9 > 1 P "after e:       " PUTN CR c
+0 g 31 > 1 P "paging on:     " PUTN CR H

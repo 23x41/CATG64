@@ -1,0 +1,15 @@
+# =====================================================================
+# SAR   symbol a   codon ATC   byte 0x17   (a n -- a>>n) arithmetic
+# =====================================================================
+# Arithmetic shift right: ( a n -- a>>n ). Copies of the sign bit come
+# in from the left, so a negative number stays negative. It divides by a
+# power of two rounding toward minus infinity.
+#
+# Example: Halve a negative number
+# SHR and SAR agree on positive numbers and part ways on negative ones.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+-20 2 a PUTN CR          # -5
+-20 2 > PUTHEX CR        # SHR: a huge positive number
+-7 1 a PUTN CR H         # -4: rounds down, DIV gives -3

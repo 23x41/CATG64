@@ -1,0 +1,17 @@
+# =====================================================================
+# SHL   symbol <   codon CAT   byte 0x15   (a n -- a<<n)
+# =====================================================================
+# Shifts left: ( a n -- a<<n ). Each step doubles the value; bits
+# shifted past bit 63 are lost and zeros come in from the right. The
+# count is taken modulo 64 by the CPU.
+#
+# It builds masks (1 n <) and multiplies by powers of two.
+#
+# Example: Powers of two and a mask
+# 1 shifted by 10 is 1024; 1 shifted by 12, minus 1, is a 12-bit mask.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+1 10 < PUTN CR              # 1024
+1 12 < 1 S PUTHEX CR        # FFF
+3 3 < PUTN CR H             # 3*8 = 24

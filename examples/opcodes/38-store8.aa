@@ -1,0 +1,18 @@
+# =====================================================================
+# STORE8   symbol t   codon GAC   byte 0x26   (b addr --)
+# =====================================================================
+# Writes the low byte of a value: ( b addr -- ). The other 56 bits are
+# ignored.
+#
+# Example: Uppercase a string in place
+# Clear bit 5 of every lowercase letter.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+TEXT
+:LP D f D N END *          # ( p c ), stop at the 0
+D 'a' S 26 u N SKIP *      # not a lowercase letter: leave it
+0x20 X U t 0               # flip bit 5 and store it back
+:SKIP ! 1 A LP B
+:END ! ! TEXT PUTS CR H
+:TEXT .string "codon to opcode"

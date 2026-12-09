@@ -1,0 +1,18 @@
+# =====================================================================
+# AND   symbol P   codon TGG   byte 0x11   (a b -- a&b)
+# =====================================================================
+# Bitwise AND of the top two values: ( a b -- a&b ). Each result bit is
+# 1 only where both inputs have a 1, so AND with a mask keeps the bits
+# you want and clears the rest.
+#
+# Comparisons give exactly 0 or 1, so AND also works as a logical "and"
+# of two flags.
+#
+# Example: Pull fields out of a packed value
+# The low byte, then the low nibble, of 0xCAFE.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0xCAFE 0xFF P PUTHEX CR     # FE
+0xCAFE 0xF P PUTHEX CR      # E
+7 1 P PUTN CR H             # 1: 7 is odd

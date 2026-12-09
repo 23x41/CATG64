@@ -1,0 +1,18 @@
+# =====================================================================
+# ULT   symbol u   codon ATT   byte 0x1B   (a b -- a<b) unsigned
+# =====================================================================
+# Unsigned less-than: ( a b -- flag ). Both values are read as unsigned,
+# so a negative number counts as a huge positive one. That makes the
+# classic one-compare range check work: x - lo is below hi - lo only
+# when lo <= x < hi.
+#
+# Example: Is it a lowercase letter? One comparison
+# Subtract 'a'; anything below 'a' wraps to a huge number and fails the
+# test.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+'q' LOWER C PUTN CR      # 1
+'Q' LOWER C PUTN CR      # 0
+'{' LOWER C PUTN CR H    # 0
+:LOWER 'a' S 26 u R

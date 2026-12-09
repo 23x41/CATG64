@@ -1,0 +1,18 @@
+# =====================================================================
+# EQ   symbol E   codon AAC   byte 0x18   (a b -- a==b)
+# =====================================================================
+# Compares the top two values: ( a b -- flag ), 1 if they are equal and
+# 0 if not. Every CATG64 comparison gives exactly 1 or 0, so flags can
+# be added, ANDed and stored like any other number.
+#
+# Example: Count the spaces in a sentence
+# Walk the string a byte at a time; EQ against ' ' gives 1 or 0, and
+# adding the flags counts.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0 TEXT                       # ( count p )
+:LP D f D N END *             # stop at the 0 byte
+' ' E @ A Z 1 A LP B          # count += (c == ' ')
+:END ! ! PUTN CR H
+:TEXT .string "sixty four codons make sixty four opcodes"

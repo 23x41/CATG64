@@ -1,0 +1,293 @@
+# =====================================================================
+# jsrx.aa  --  the regular expression matcher for lib/js.aa's JavaScript
+#
+#   __rxexec(prog, str, start, sticky)    (a native, for lib/jsprelude.js)
+#       the slots of the first match at or after start (sticky: only at
+#       start), as an array of byte offsets (-1: a group that took no
+#       part), or null
+#
+# lib/jsprelude.js compiles a pattern (RegExp) into prog, an array of
+# numbers: prog[0] how many slots, then the code.  Slots 2n and 2n+1 are
+# where group n starts and ends (group 0 the whole match); the slots
+# after the groups belong to loops.  Jumps name an index in prog.
+#
+#   0 MATCH                  9 WORDB          (\b)
+#   1 CHAR byte             10 NWORDB         (\B)
+#   2 ANY      (. not \n)   11 SPLIT x y      try x, then y
+#   3 ANYNL    (. with s)   12 JMP x
+#   4 CLASS neg n lo hi..   13 SAVE slot
+#   5 BOL      (^)          14 BACKREF n      15 BACKREFI n (i flag)
+#   6 EOL      ($)          16 LOOK neg len   (?= ) (?! ): the len words after it
+#   7 MBOL     (^ with m)   17 LOOKB neg len  (?<= ) (?<! )
+#   8 MEOL     ($ with m)   18 ENDAT          a look-behind reached where it began
+#                           19 LSTART slot    a loop's turn begins here
+#                           20 LCHECK slot x  jump to x, unless the turn matched nothing
+#
+# Strings are UTF-8 bytes: ., classes and \w step over a whole character
+# (classes compare code points).  It backtracks, with its choices on a
+# stack (an array of raw words: x pos 0 a choice, slot old 1 an undo);
+# after 20 million steps it gives up (no match) rather than hang.
+# =====================================================================
+
+:__JSN_RXEXEC                  # __rxexec(prog, str, start, sticky)
+  Z ! D K 0 __JS_AGET C __RX_PA T
+  D K 1 __JS_AGET C D __JS_TYPE C K 1 E N __JZRX_BAD *
+  __RX_STR T
+  D K 2 __JS_AGET C __JS_TOINT C __RX_ST T
+  K 3 __JS_AGET C __JS_TOBOOL C __RX_STK T
+  __RX_PA F K 16 A F K 16 A __RX_P T
+  __RX_STR F K 16 A __RX_S T  __RX_STR F K 8 A F __RX_N T
+  K 0 __RX_ARGAT C __RX_NS T
+  __JS_NEWARR C __RX_CA T  __JS_NEWARR C __RX_B T
+  K 0
+:__JZRX_C                      # the slots, all -1
+  D __RX_NS F L N __JZRX_C1 *
+  __RX_CA F K -1 __JS_APUSH C K 1 A __JZRX_C B
+:__JZRX_C1
+  ! __RX_CA F K 16 A F K 16 A __RX_CB T
+  K 0 __RX_STEPS T
+  __RX_ST F K 0 L __JZRX_NO *
+:__JZRX_L                      # each start in turn
+  __RX_ST F __RX_N F G __JZRX_NO *
+  __RX_RESET C
+  K 1 __RX_ST F __RX_RUN C __JZRX_YES *
+  __RX_STEPS F K 20000000 G __JZRX_NO *
+  __RX_STK F __JZRX_NO *
+  __RX_ST F K 1 A __RX_ST T __JZRX_L B
+:__JZRX_YES                    # slots 0 and 1: where the match began and ended
+  __RX_ST F __RX_CB F T  __RX_POS F __RX_CB F K 8 A T
+  __JS_NEWARR C K 0
+:__JZRX_Y
+  D __RX_NS F L N __JZRX_YE *
+  U U K 3 < __RX_CB F A F __JS_INT C __JS_APUSH C K 1 A __JZRX_Y B
+:__JZRX_YE
+  ! __RX_DONE B
+:__JZRX_NO
+  JV_NULL
+:__RX_DONE                     # nothing kept: the collector may free them
+  K 0 __RX_PA T K 0 __RX_STR T K 0 __RX_CA T K 0 __RX_B T R
+:__JZRX_BAD
+  ! ! JV_NULL R
+
+:__RX_RESET                    # slots -1, the stack empty
+  K 0
+:__RXRS_L
+  D __RX_NS F L N __RXRS_E *
+  K -1 U K 3 < __RX_CB F A T K 1 A __RXRS_L B
+:__RXRS_E
+  ! K 0 __RX_B F K 24 A T R
+
+:__RX_ARGAT                    # (i -- v)  prog[i]
+  K 3 < __RX_P F A F K 1 a R
+:__RX_ARG                      # (k -- v)  the k-th word after the op
+  __RX_PC F A __RX_ARGAT B
+
+:__RX_PUSH3                    # (a b c --)
+  @ __RX_B F Z __JS_APUSH C
+  Z __RX_B F Z __JS_APUSH C
+  __RX_B F Z __JS_APUSH B
+:__RX_POP                      # (-- v)
+  __RX_B F K 24 A D F K 1 S D { Z T }
+  K 3 < __RX_B F K 16 A F K 16 A A F R
+
+:__RX_U8LEN                    # (lead byte -- n)  the bytes of the character it begins
+  D K 0xE0 L __RXU_2 *
+  K 0xF0 L N N K 4 Z S R
+:__RXU_2
+  K 0xC0 L N K 1 A R
+:__RX_STEP                     # (n --)  pos past n bytes, no further than the end
+  __RX_POS F A __RX_N F __MIN C __RX_POS T R
+
+:__RX_CP                       # (-- cp len)  the character at pos
+  __RX_S F __RX_POS F A D FETCH8
+  D K 0x80 L __RXCP_1 *
+  D K 0xE0 L __RXCP_2 *
+  D K 0xF0 L __RXCP_3 *
+  K 7 P U K 1 A FETCH8 K 63 P Z K 6 < O
+  U K 2 A FETCH8 K 63 P Z K 6 < O Z K 3 A FETCH8 K 63 P Z K 6 < O K 4 R
+:__RXCP_3
+  K 15 P U K 1 A FETCH8 K 63 P Z K 6 < O Z K 2 A FETCH8 K 63 P Z K 6 < O K 3 R
+:__RXCP_2
+  D K 0xC0 L __RXCP_1 *
+  K 31 P Z K 1 A FETCH8 K 63 P Z K 6 < O K 2 R
+:__RXCP_1
+  Z ! K 1 R
+
+:__RX_ISW                      # (i -- flag)  a word character (A-Z a-z 0-9 _) at byte i
+  D K 0 L __RXIW_NO *
+  D __RX_N F L N __RXIW_NO *
+  __RX_S F A FETCH8
+  D K '_' E __RXIW_Y *
+  D __JS_ISDIG C __RXIW_Y *
+  K 32 O K 97 S K 26 ULT R
+:__RXIW_Y
+  ! K 1 R
+:__RXIW_NO
+  ! K 0 R
+
+# ---------------------------------------------------------------------
+# the machine
+# ---------------------------------------------------------------------
+:__RX_RUN                      # (pc pos -- flag)  1: a match, ending at __RX_POS
+  __RX_POS T __RX_PC T
+  __RX_B F K 24 A F                              # ( base ): its own choices are above it
+:__RXR_L
+  __RX_STEPS F K 1 A D __RX_STEPS T K 20000000 G __RXR_GIVE *
+  K 0 __RX_ARG C D K 20 G __RXR_GIVE0 *
+  K 3 < RX_OPS A F B
+:__RXR_GIVE0
+  !
+:__RXR_GIVE
+  __RX_B F K 24 A T K 0 R
+:__RXR_ADV                     # ( base k )  on to the op k words ahead
+  __RX_PC F A __RX_PC T __RXR_L B
+
+:__RXR_FAIL                    # ( base )  back to the last choice
+  __RX_B F K 24 A F U G N __RXR_NONE *
+  __RX_POP C N __RXR_BT *
+  __RX_POP C __RX_POP C K 3 < __RX_CB F A T __RXR_FAIL B
+:__RXR_BT
+  __RX_POP C __RX_POS T __RX_POP C __RX_PC T __RXR_L B
+:__RXR_NONE
+  ! K 0 R
+
+:__RXO_MATCH
+  __RX_B F K 24 A T K 1 R
+:__RXO_CHAR
+  __RX_POS F __RX_N F L N __RXR_FAIL *
+  __RX_S F __RX_POS F A FETCH8 K 1 __RX_ARG C E N __RXR_FAIL *
+  __RX_POS F K 1 A __RX_POS T K 2 __RXR_ADV B
+:__RXO_ANY
+  __RX_POS F __RX_N F L N __RXR_FAIL *
+  __RX_S F __RX_POS F A FETCH8 D K 10 E U K 13 E O __RXOA_F *
+  __RX_U8LEN C __RX_STEP C K 1 __RXR_ADV B
+:__RXOA_F
+  ! __RXR_FAIL B
+:__RXO_ANYNL
+  __RX_POS F __RX_N F L N __RXR_FAIL *
+  __RX_S F __RX_POS F A FETCH8 __RX_U8LEN C __RX_STEP C K 1 __RXR_ADV B
+:__RXO_CLASS                   # neg n (lo hi)*n: the character's code point in one of them
+  __RX_POS F __RX_N F L N __RXR_FAIL *
+  __RX_CP C Z K 0                                # ( base len cp j )
+:__RXCL_L
+  D K 2 __RX_ARG C L N __RXCL_NO *
+  D K 1 < K 3 A __RX_ARG C K 2 ' Z L __RXCL_NX *
+  D K 1 < K 4 A __RX_ARG C K 2 ' L __RXCL_NX *
+  ! ! K 1 __RXCL_D B
+:__RXCL_NX
+  K 1 A __RXCL_L B
+:__RXCL_NO
+  ! ! K 0
+:__RXCL_D                      # ( base len found )
+  K 1 __RX_ARG C X N __RXCL_F *
+  __RX_STEP C K 2 __RX_ARG C K 1 < K 3 A __RXR_ADV B
+:__RXCL_F
+  ! __RXR_FAIL B
+:__RXO_BOL
+  __RX_POS F __RXR_FAIL *
+  K 1 __RXR_ADV B
+:__RXO_EOL
+  __RX_POS F __RX_N F E N __RXR_FAIL *
+  K 1 __RXR_ADV B
+:__RXO_MBOL
+  __RX_POS F N __RXOB_Y *
+  __RX_S F __RX_POS F A K 1 S FETCH8 K 10 E N __RXR_FAIL *
+:__RXOB_Y
+  K 1 __RXR_ADV B
+:__RXO_MEOL
+  __RX_POS F __RX_N F E __RXOB_Y *
+  __RX_S F __RX_POS F A FETCH8 K 10 E N __RXR_FAIL *
+  K 1 __RXR_ADV B
+:__RXO_WORDB
+  __RX_POS F K 1 S __RX_ISW C __RX_POS F __RX_ISW C X N __RXR_FAIL *
+  K 1 __RXR_ADV B
+:__RXO_NWORDB
+  __RX_POS F K 1 S __RX_ISW C __RX_POS F __RX_ISW C X __RXR_FAIL *
+  K 1 __RXR_ADV B
+:__RXO_SPLIT
+  K 2 __RX_ARG C __RX_POS F K 0 __RX_PUSH3 C
+  K 1 __RX_ARG C __RX_PC T __RXR_L B
+:__RXO_JMP
+  K 1 __RX_ARG C __RX_PC T __RXR_L B
+:__RXO_SAVE                    # also LSTART
+  K 1 __RX_ARG C D K 3 < __RX_CB F A F K 1 __RX_PUSH3 C
+  __RX_POS F K 1 __RX_ARG C K 3 < __RX_CB F A T K 2 __RXR_ADV B
+:__RXO_LCHECK
+  K 1 __RX_ARG C K 3 < __RX_CB F A F __RX_POS F E N __RXO_JMP2 *
+  K 3 __RXR_ADV B
+:__RXO_JMP2
+  K 2 __RX_ARG C __RX_PC T __RXR_L B
+:__RXO_ENDAT
+  __RX_POS F __RX_LBT F E N __RXR_FAIL *
+  K 1 __RXR_ADV B
+:__RXO_BREF                    # \n: the text group n matched, again
+  K 0 __RXOB_GO B
+:__RXO_BREFI
+  K 1
+:__RXOB_GO                     # ( base fold )
+  K 1 __RX_ARG C K 4 < __RX_CB F A D F Z K 8 A F # ( base fold start end )
+  U K 0 L U K 0 L O __RXBR_EMPTY *
+  U S                                            # ( base fold start len )
+  D __RX_POS F A __RX_N F G __RXBR_F3 *
+  K 0                                            # ( base fold start len i )
+:__RXBR_L
+  D K 2 ' L N __RXBR_OK *
+  K 2 ' U A __RX_S F A FETCH8
+  __RX_POS F K 2 ' A __RX_S F A FETCH8           # ( ... a b )
+  K 5 ' N __RXBR_CMP *
+  __RX_LOW C Z __RX_LOW C
+:__RXBR_CMP
+  E N __RXBR_F *
+  K 1 A __RXBR_L B
+:__RXBR_OK
+  ! Z ! Z ! __RX_POS F A __RX_POS T K 2 __RXR_ADV B
+:__RXBR_EMPTY
+  ! ! ! K 2 __RXR_ADV B
+:__RXBR_F
+  !
+:__RXBR_F3
+  ! ! ! __RXR_FAIL B
+:__RX_LOW                      # (byte -- byte)  A-Z as a-z
+  D K 65 S K 26 ULT N __RXLW_R *
+  K 32 O
+:__RXLW_R
+  R
+
+:__RXO_LOOK                    # neg len: the code after it, from here, must (not) match
+  __RX_PC F __RX_POS F
+  U K 3 A U __RX_RUN C
+  Z __RX_POS T Z __RX_PC T
+:__RXLK_D                      # ( base matched )
+  K 1 __RX_ARG C X N __RXR_FAIL *
+  K 2 __RX_ARG C K 3 A __RXR_ADV B
+:__RXO_LOOKB                   # neg len: ... must (not) match, ending here (tried from each start back)
+  __RX_LBT F { __RX_POS F D __RX_LBT T
+  __RX_PC F Z                                    # ( base pc k )
+:__RXLB_L
+  D K 0 L __RXLB_NO *
+  U K 3 A U __RX_RUN C __RXLB_YES *
+  K 1 S __RXLB_L B
+:__RXLB_YES
+  ! K 1 __RXLB_E B
+:__RXLB_NO
+  ! K 0
+:__RXLB_E                      # ( base pc matched )
+  Z __RX_PC T __RX_LBT F __RX_POS T } __RX_LBT T __RXLK_D B
+
+.align 8
+:RX_OPS
+.quad __RXO_MATCH __RXO_CHAR __RXO_ANY __RXO_ANYNL __RXO_CLASS __RXO_BOL __RXO_EOL __RXO_MBOL
+.quad __RXO_MEOL __RXO_WORDB __RXO_NWORDB __RXO_SPLIT __RXO_JMP __RXO_SAVE __RXO_BREF __RXO_BREFI
+.quad __RXO_LOOK __RXO_LOOKB __RXO_ENDAT __RXO_SAVE __RXO_LCHECK
+
+:__RX_P     .quad 0
+:__RX_S     .quad 0
+:__RX_N     .quad 0
+:__RX_NS    .quad 0
+:__RX_CB    .quad 0
+:__RX_ST    .quad 0
+:__RX_STK   .quad 0
+:__RX_PC    .quad 0
+:__RX_POS   .quad 0
+:__RX_LBT   .quad 0
+:__RX_STEPS .quad 0

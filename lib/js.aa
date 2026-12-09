@@ -21,7 +21,8 @@
 #   2 object     +8 prototype  +16 properties (a buffer of key, value
 #                pairs; keys are interned strings)  +24 how many
 #                +32 host data  +40 host class (lib/jsdom.aa)
-#   3 array      +16 elements (a buffer)  +24 length
+#   3 array      +16 elements (a buffer)  +24 length  +32 its other
+#                properties (an object, made when needed)
 #   4 function   +8 its AST node  +16 the scope it closes over
 #                +24 its properties (an object, made when needed)
 #   5 native     +8 the routine (this args -- value)  +16 name
@@ -710,7 +711,12 @@
 :__JS_NEWENV                   # (parent -- scope)
   K 32 JT_ENV __JS_ALLOC C D { K 8 A T } R
 :__JS_NEWARR                   # (-- array)
-  K 32 JT_ARR __JS_ALLOC B
+  K 48 JT_ARR __JS_ALLOC B
+:__JS_APROPS                   # (array -- object)  its named properties (m.index ...), made when needed
+  D K 32 A F D __JSAQ_R *
+  ! __JS_APROTO F __JS_NEWOBJ C D { Z K 32 A T } R
+:__JSAQ_R
+  Z ! R
 
 :__JS_COPYENV                  # (scope -- scope)  a new one with the same names and values
   D K 8 A F __JS_NEWENV C Z
@@ -1003,7 +1009,10 @@
 :__JSGP_ARR
   ! D __JS_ISINT C __JSGP_AI *
   __JS_TOKEY C D __JS_S_LENGTH F E __JSGP_AL *
-  Z ! __JS_APROTO F Z __JS_OGET B
+  U K 32 A F D __JSGP_AP *
+  ! Z ! __JS_APROTO F Z __JS_OGET B
+:__JSGP_AP
+  @ ! Z __JS_OGET B
 :__JSGP_AI
   K 1 a __JS_AGET B
 :__JSGP_AL
@@ -1072,10 +1081,14 @@
   ! ! JV_UNDEF R
 :__JSOG_HY
   Z ! Z ! Z ! R
-:__JSOG_U                      # ( receiver key o )  not found: lib/jsprelude.js may add it
-  ! __JS_PRELD F __JSOG_UU *
-  D JS_LAZYP __JS_INLIST C N __JSOG_UU *
+:__JSOG_U                      # ( receiver key o )  not found: lib/jsprelude.js or jsregex.js may add it
+  ! __JS_PRELD2 F __JSOG_UU *
+  __JS_PRELD F __JSOG_U2 *
+  D JS_LAZYP __JS_INLIST C N __JSOG_U2 *
   __JS_LOADPRE C __JS_OGET B
+:__JSOG_U2
+  D JS_LAZYP2 __JS_INLIST C N __JSOG_UU *
+  __JS_LOADPRE2 C __JS_OGET B
 :__JSOG_UU
   ! ! JV_UNDEF R
 
@@ -1152,7 +1165,7 @@
 :__JSSP_ARR
   ! U __JS_ISINT C __JSSP_AI *
   U __JS_S_LENGTH F E __JSSP_AL *
-  ! ! ! R
+  @ __JS_APROPS C @ @ Z __JS_TOKEY C Z __JS_PSET B
 :__JSSP_AI
   Z K 1 a Z __JS_ASET B
 :__JSSP_AL                     # length = n: cut, or grown with undefined
@@ -1302,10 +1315,14 @@
   ! D __JS_LAZY C __JSEI_L *
   __JS_REFERR B
 
-:__JS_LAZY                     # (name -- flag)  one of lib/jsprelude.js's globals: it is run (once), 1
-  __JS_PRELD F __JSLZ_NO *
-  JS_LAZYN __JS_INLIST C N __JSLZ_R0 *
-  __JS_LOADPRE C K 1 R
+:__JS_LAZY                     # (name -- flag)  one of lib/jsprelude.js's or jsregex.js's globals: it is run (once), 1
+  __JS_PRELD2 F __JSLZ_NO *
+  __JS_PRELD F __JSLZ_2 *
+  D JS_LAZYN __JS_INLIST C N __JSLZ_2 *
+  ! __JS_LOADPRE C K 1 R
+:__JSLZ_2
+  JS_LAZYN2 __JS_INLIST C N __JSLZ_R0 *
+  __JS_LOADPRE2 C K 1 R
 :__JSLZ_NO
   !
 :__JSLZ_R0
@@ -1321,12 +1338,20 @@
   ! ! K 0 R
 :__JSINL_Y
   ! ! K 1 R
+:__JS_LOADPRE2                 # lib/jsregex.js (and lib/jsprelude.js first)
+  __JS_PRELD2 F __JSLP_R *
+  __JS_LOADPRE C
+  K 1 __JS_PRELD2 T JS_PRELUDE2 __JSLP_GO B
 :__JS_LOADPRE                  # lib/jsprelude.js run in the global scope
-  K 1 __JS_PRELD T
+  __JS_PRELD F __JSLP_R *
+  K 1 __JS_PRELD T JS_PRELUDE
+:__JSLP_GO
   __JS_ENV F { __JS_LASTV F { __JS_CT F {
   __JS_GENV F __JS_ENV T
-  JS_PRELUDE __JS_PARSE C __JS_EXECPROG C
-  } __JS_CT T } __JS_LASTV T } __JS_ENV T R
+  __JS_PARSE C __JS_EXECPROG C
+  } __JS_CT T } __JS_LASTV T } __JS_ENV T
+:__JSLP_R
+  R
 
 :__JSE_THIS
   ! __JS_S_THIS F __JS_LOOKUP C D N __JSET_U *
@@ -1379,9 +1404,14 @@
   D __JS_TYPE C K 3 E __JSIA_R *
   D __JS_TYPE C K 1 E N __JSIA_OB *
   __JS_NEWARR C K 0                              # ( s a i )
-:__JSIA_SL
+:__JSIA_SL                     # a string: its characters (a UTF-8 sequence each)
   D K 3 ' K 8 A F L N __JSIA_SE *
-  U K 3 ' K 16 A K 2 ' A FETCH8 __JS_CHR C __JS_APUSH C
+  K 2 ' K 16 A U A D FETCH8                      # ( s a i addr b )
+  D K 0x80 L __JSIA_1 *
+  __RX_U8LEN C K 4 ' K 8 A F K 3 ' S __MIN C
+  D { __JS_NEWSTR C K 2 ' Z __JS_APUSH C } A __JSIA_SL B
+:__JSIA_1
+  Z ! __JS_CHR C K 2 ' Z __JS_APUSH C
   K 1 A __JSIA_SL B
 :__JSIA_SE
   ! Z ! R
@@ -2238,7 +2268,9 @@
 :__JSKY_S
   K 8 A F __JSKY_N B
 :__JSKY_A
-  K 24 A F
+  D K 32 A F { K 24 A F __JSKY_N C }
+  D N __JSKY_E *
+  __JSKY_O B
 :__JSKY_N                      # ( arr n )  "0" .. "n-1"
   K 0
 :__JSKY_NL
@@ -2360,8 +2392,20 @@
 :__JSSH_A1
   K 2 ' U __JS_AGET C K 2 ' K 1 A __JS_SHOW C
   K 1 A __JSSH_AL B
-:__JSSH_AE
-  ! ! ! &" ]" __PUTS B
+:__JSSH_AE                     # ( a depth i )  then its named properties
+  K 2 ' K 32 A F D N __JSSH_AE0 *
+  D K 24 A F Z K 16 A F K 16 A Z                  # ( a depth i p n )
+:__JSSH_AP
+  D N __JSSH_AP0 *
+  U F K 16 A FETCH8 K 35 E __JSSH_APN *
+  &", " __PUTS C U F K 16 A __PUTS C &": " __PUTS C
+  U K 8 A F K 4 ' K 1 A __JS_SHOW C
+:__JSSH_APN
+  K 1 S Z K 16 A Z __JSSH_AP B
+:__JSSH_AP0
+  ! ! K 0
+:__JSSH_AE0
+  ! ! ! ! &" ]" __PUTS B
 :__JSSH_EA
   ! ! &"[]" __PUTS B
 :__JSSH_DEEPA
@@ -2370,6 +2414,9 @@
   ! U __JS_ISERR C __JSSH_ERR *
   U __JS_COLLKIND C D __JSSH_COLL *
   !
+  U K 8 A F JV_NULL E N __JSSH_NP *              # Object.create(null)
+  &"[Object: null prototype] " __PUTS C
+:__JSSH_NP
   U __JS_CLSNAME C D N __JSSH_NN *               # made by a class or constructor: its name first
   K 16 A __PUTS C K 32 __PUTC C K 0
 :__JSSH_NN
@@ -2395,13 +2442,16 @@
   ! ! ! ! ! &" }" __PUTS B
 :__JSSH_OE0
   ! ! ! ! ! &"}" __PUTS B
-:__JS_COLLKIND                 # (o -- 0 | 1 a Map | 2 a Set)  lib/jsprelude.js's
+:__JS_COLLKIND                 # (o -- 0 | 1 a Map | 2 a Set | 3 a RegExp)  lib/jsprelude.js's
+  D __JS_S_HC F __JS_PFIND C __JSCK_RX *
   D __JS_S_HK F __JS_PFIND C N __JSCK_NO *
   __JS_CLSNAME C
   D __JS_S_MAPN F E __JSCK_M *
   __JS_S_SETN F E K 2 M R
 :__JSCK_M
   ! K 1 R
+:__JSCK_RX
+  ! K 3 R
 :__JSCK_NO
   ! K 0 R
 :__JS_GONE                     # (v -- flag)  a deleted entry's mark
@@ -2409,7 +2459,8 @@
   F E R
 :__JSGO_NO
   ! ! K 0 R
-:__JSSH_COLL                   # ( o depth kind )  Map(1) { 'a' => 1 }, Set(1) { 'x' }
+:__JSSH_COLL                   # ( o depth kind )  Map(1) { 'a' => 1 }, Set(1) { 'x' }, /re/g
+  D K 3 E __JSSO_CRX *
   D K 1 E __JSSO_CM *
   &"Set(" __JSSO_CH B
 :__JSSO_CM
@@ -2435,6 +2486,8 @@
   Z K 1 A Z __JSSO_CL B
 :__JSSO_CE
   ! ! ! ! ! ! ! &" }" __PUTS B
+:__JSSO_CRX
+  ! ! __JS_TOSTR C K 16 A __PUTS B
 :__JSSO_CEMPTY
   ! ! ! &"{}" __PUTS B
 
@@ -2518,7 +2571,7 @@
 .quad __JS_S_ASYNC S_JS_ASYNC  __JS_S_SYMBOL S_JS_SYMBOL  __JS_S_DESC S_JS_DESC  __JS_S_NEXT S_JS_NEXT
 .quad __JS_S_DONE S_JS_DONE  __JS_S_VALUE S_JS_VALUE  __JS_S_HA S_JS_HA  __JS_S_HP S_JS_HP
 .quad __JS_S_HK S_JS_HK  __JS_S_HV S_JS_HV  __JS_S_HN S_JS_HN  __JS_S_MAPN S_JS_MAPN  __JS_S_SETN S_JS_SETN
-.quad __JS_S_GONE S_JS_GONE  __JS_S_AWAIT S_JS_AWAIT
+.quad __JS_S_GONE S_JS_GONE  __JS_S_AWAIT S_JS_AWAIT  __JS_S_HC S_JS_HC
 .quad 0 0
 :S_JS_LENGTH    .string "length"
 :S_JS_PROTOTYPE .string "prototype"
@@ -2565,6 +2618,7 @@
 :S_JS_SETN      .string "Set"
 :S_JS_GONE      .string "__gone"
 :S_JS_AWAIT     .string "await"
+:S_JS_HC        .string "#c"
 :JS_LAZYN                      # the globals lib/jsprelude.js makes
 .string "Map" .string "Set" .string "WeakMap" .string "WeakSet" .string "WeakRef" .string "queueMicrotask"
 .string "globalThis" .string "structuredClone" .string "encodeURIComponent" .string "decodeURIComponent"
@@ -2580,8 +2634,17 @@
 .string "propertyIsEnumerable" .string "toLocaleString" .string "codePointAt" .string "normalize"
 .string "localeCompare" .string "fromCodePoint" .string "#@iterator"
 .byte 0
+:JS_LAZYN2                     # lib/jsregex.js's
+.string "RegExp" .string "__regexp"
+.byte 0
+:JS_LAZYP2
+.string "match" .string "matchAll" .string "search"
+.byte 0
 :JS_PRELUDE
 .incbin "jsprelude.js"
+.byte 0
+:JS_PRELUDE2
+.incbin "jsregex.js"
 .byte 0
 
 .align 8
@@ -2703,12 +2766,18 @@
 :__JS_S_SETN      .quad 0
 :__JS_S_GONE      .quad 0
 :__JS_S_AWAIT     .quad 0
+:__JS_S_HC        .quad 0
 :__JS_PRELD       .quad 0
+:__JS_PRELD2      .quad 0
 :__JS_SYMN        .quad 0
 :__JS_SYMITER     .quad 0
 :__JS_SYMREG      .quad 0
 :__JS_LSYMBOL     .quad 0
 :__JS_AWAITHOOK   .quad 0
+:__RX_PA          .quad 0
+:__RX_STR         .quad 0
+:__RX_CA          .quad 0
+:__RX_B           .quad 0
 :__JS_LIBV   .zero 256
 :__JS_FRAMES .zero 2048
 :__JS_FL     .zero 1040

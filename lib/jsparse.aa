@@ -40,6 +40,7 @@
   D K '}' E __JS_TDEP F N N P __JSLX_RB *
   D __JS_ISIDS C __JSLX_ID *
   D K '#' E __JSLX_PRIV *
+  D K '/' E __JS_RXOK C P __JSLX_RX *
 :__JSLX_P
   ! __JS_LEXPUNCT C __JSLX_L B
 :__JSLX_EOF
@@ -269,6 +270,52 @@
   D K 6 > K 63 P K 0x80 O __JS_SPUT C K 63 P K 0x80 O __JS_SPUT B
 :__JSSC_2
   D K 6 > K 0xC0 O __JS_SPUT C K 63 P K 0x80 O __JS_SPUT B
+
+# /regex/flags, where no value comes just before it: the tokens __regexp("regex", "flags")
+# (lib/jsprelude.js makes and caches the RegExp)
+:__JS_RXOK                     # (-- flag)
+  __JS_NTOK F N __JSRK_Y *
+  __JS_NTOK F K 1 S K 5 < JS_TOK A D F
+  D K 5 E __JSRK_P *
+  D K 4 E __JSRK_K *
+  ! ! K 0 R
+:__JSRK_P
+  ! K 8 A F D K ')' E Z K ']' E O N R
+:__JSRK_K
+  ! K 8 A F D JK_THIS E U JK_SUPER E O U JK_NULL E O U JK_TRUE E O Z JK_FALSE E O N R
+:__JSRK_Y
+  K 1 R
+:__JSLX_RX
+  ! K 3 &"__regexp" __JS_NAME C __JS_EMIT C K 5 K '(' __JS_EMIT C
+  __JS_LP F K 1 A __JS_LP T JS_SCR __JS_SQ T K 0 __JS_RXCL T
+:__JSLR_L
+  __JS_LP F FETCH8
+  D N __JSLR_ERR *
+  D K 10 E __JSLR_ERR *
+  D K 92 E __JSLR_ESC *
+  D K '[' E __JSLR_OPEN *
+  D K ']' E __JSLR_CLOSE *
+  D K '/' E __JS_RXCL F N P __JSLR_END *
+:__JSLR_PUT
+  __JS_SPUT C __JS_LP F K 1 A __JS_LP T __JSLR_L B
+:__JSLR_ESC                    # \ and what follows, as they are
+  __JS_SPUT C __JS_LP F K 1 A D __JS_LP T FETCH8 D N __JSLR_ERR *
+  D K 10 E __JSLR_ERR *
+  __JSLR_PUT B
+:__JSLR_OPEN
+  K 1 __JS_RXCL T __JSLR_PUT B
+:__JSLR_CLOSE
+  K 0 __JS_RXCL T __JSLR_PUT B
+:__JSLR_END
+  ! __JS_LP F K 1 A __JS_LP T __JS_SEMIT C K 5 K ',' __JS_EMIT C
+  JS_SCR __JS_SQ T
+:__JSLR_FL
+  __JS_LP F FETCH8 D __JS_ISIDC C N __JSLR_FE *
+  __JS_SPUT C __JS_LP F K 1 A __JS_LP T __JSLR_FL B
+:__JSLR_FE
+  ! __JS_SEMIT C K 5 K ')' __JS_EMIT C __JSLX_L B
+:__JSLR_ERR
+  ! &"unterminated regular expression" __JS_LXERR B
 
 :__JSLX_PRIV                   # ( c )  #name, a private field: the name with its # (a plain property)
   ! JS_SCR __JS_SQ T K '#' __JS_SPUT C __JS_LP F K 1 A __JS_LP T __JSLI_L B
@@ -1242,6 +1289,7 @@
 :__JS_PREST  .quad 0
 :__JS_KID    .quad 0
 :__JS_PASYNC .quad 0
+:__JS_RXCL   .quad 0
 :__JS_AQ     .quad 0
 :__JS_AD     .quad 0
 :__JS_AV     .quad 0

@@ -236,6 +236,20 @@ CASES = [
      'a%20b%26c%3D%C3%A9%2F a b&c=é/ aGVsbG8gd29ybGQ= hello world http://x.y/a%20b?q=1#h { a: [ 1, { b: 2 } ], m: Map(1) { 1 => 2 } } object -1\n'),
     ('Promise.allSettled([1, Promise.reject("x")]).then(r => Promise.any([Promise.reject(1), Promise.resolve(2)]).then(v => console.log(JSON.stringify(r), v)))',
      '[{"status":"fulfilled","value":1},{"status":"rejected","reason":"x"}] 2\n'),
+    ('console.log("The Quick brown fox".match(/quick\\s(\\w+)/i).slice(), "a,b;c d".split(/[,; ]/), "aaa".replace(/a*?/g, "-"), "x".replace(/(?:)/g, "_"), /a(b+)c/.exec("xxabbbcd").index)',
+     "[ 'Quick brown', 'brown' ] [ 'a', 'b', 'c', 'd' ] -a-a-a- _x_ 2\n"),
+    ('console.log("2020-03-04".replace(/(?<y>\\d{4})-(?<m>\\d\\d)-(?<d>\\d\\d)/, "$<d>/$<m>/$<y>"), "john smith".replace(/(\\w+)\\s(\\w+)/, "$2, $1"), "abc".replace(/b/, m => m.toUpperCase()), "a-b-c".replaceAll("-", "+"), "a.b.c".replaceAll(/\\./g, (m, i) => i))',
+     '04/03/2020 smith, john aBc a+b+c a1b3c\n'),
+    ('console.log([..."a1b2c3".matchAll(/[a-z](\\d)/g)].map(m => m[1] + "@" + m.index), "hello world".search(/o\\b/), /^\\d{3}-\\d{4}$/.test("555-1234"), /colou?r/.test("color"), /(a|ab)(c|bcd)(d*)/.exec("abcd").slice(0, 4))',
+     "[ '1@0', '2@2', '3@4' ] 4 true true [ 'abcd', 'a', 'bcd', '' ]\n"),
+    ('console.log("line1\\nline2\\nline3".match(/^line\\d$/gm), "tab\\there".split(/\\s/), /(\\w)\\1/.exec("hello")[0], /(?<=\\$)\\d+/.exec("cost $42")[0], /\\d+(?!px)/.exec("12px 34em")[0], /^.*$/.test("a\\nb"), /^.*$/s.test("a\\nb"))',
+     "[ 'line1', 'line2', 'line3' ] [ 'tab', 'here' ] ll 42 1 false true\n"),
+    ('console.log("aBc".replace(/b/i, "X"), "café latte".match(/\\w+/g), /[à-ü]/.test("é"), "€100".match(/./)[0], String(/a\\/b/g), /a/g.flags, new RegExp("a+", "g").source, /a+/g, [..."héllo"])',
+     "aXc [ 'caf', 'latte' ] true € /a\\/b/g g a+ /a+/g [ 'h', 'é', 'l', 'l', 'o' ]\n"),
+    ('const re = /o/g; let m, pos = []; while ((m = re.exec("foo boo")) !== null) pos.push(m.index); console.log(pos, re.lastIndex, "a1b2".replace(/\\d/g, d => d * 2), "one  two   three".split(/\\s+/), "abc".split(/(b)/), "x1y2".match(/(?<l>[a-z])(?<d>\\d)/).groups)',
+     "[ 1, 2, 5, 6 ] 0 a2b4 [ 'one', 'two', 'three' ] [ 'a', 'b', 'c' ] [Object: null prototype] { l: 'x', d: '1' }\n"),
+    ('console.log(/[\\d.]+/.exec("v1.25x")[0], "AbC".match(/[A-Z]/g), /\\bfoo\\b/.test("a foo b"), /x{2,3}/.exec("xxxxx")[0], /x{2,}?/.exec("xxxx")[0], /[\\w-]+@[\\w.]+/.exec("mail me: a-b@c.org now")[0], (() => { try { new RegExp("a(") } catch (e) { return e.name } })())',
+     "1.25 [ 'A', 'C' ] true xxx xx a-b@c.org SyntaxError\n"),
 ]
 
 

@@ -872,6 +872,21 @@
 :__JZFB_E
   ! ! JS_SCR __JS_SQ F JS_SCR S __JS_NEWSTR B
 
+:__JSN_NOW                     # __now(): milliseconds since 1970 (Date.now)
+  ! ! __EPOCH C ! __EP_BASE F K 1000 M
+  __TICKS F __EP_T0 F S K 1000 M __HZ F V A __JS_INT B
+:__JSN_UPTIME                  # __uptime(): milliseconds since the machine started (performance.now)
+  ! ! __TICKS F K 1000 M __HZ F V __JS_INT B
+:__JSN_KEEP                    # __keep(s): s kept where a new page's JavaScript finds it (localStorage)
+  Z ! K 0 __JS_AGET C __JS_TOSTR C
+  D K 8 A F JSL_KEEPN K 1 S ULT N __JZKP_BIG *
+  D K 8 A F __JSL_KEPT T
+  K 16 A JSL_KEEP __JSL_KEPT F MOVE JV_TRUE R
+:__JZKP_BIG
+  ! JV_FALSE R
+:__JSN_KEPT                    # __kept(): what __keep was given ("" at first)
+  ! ! JSL_KEEP __JSL_KEPT F __JS_NEWSTR B
+
 :__JSN_GETPROTO                # Object.getPrototypeOf(o)
   Z ! K 0 __JS_AGET C D __JS_TYPE C
   D K 2 E __JZGP_O *
@@ -1228,6 +1243,18 @@
 .quad __JS_GENV __JSN_RXEXEC
 .string "__rxexec"
 .align 8
+.quad __JS_GENV __JSN_NOW
+.string "__now"
+.align 8
+.quad __JS_GENV __JSN_UPTIME
+.string "__uptime"
+.align 8
+.quad __JS_GENV __JSN_KEEP
+.string "__keep"
+.align 8
+.quad __JS_GENV __JSN_KEPT
+.string "__kept"
+.align 8
 .quad __JS_LOBJECT __JSN_GETPROTO
 .string "getPrototypeOf"
 .align 8
@@ -1245,6 +1272,9 @@
 .align 8
 .quad __JS_OPROTO __JSN_HASOWN
 .string "hasOwnProperty"
+.align 8
+.quad __JS_OPROTO __JSN_SELF
+.string "valueOf"
 .align 8
 .quad __JS_OPROTO __JSN_OTOSTR
 .string "toString"
@@ -1427,3 +1457,8 @@
 :__JS_T2       .quad 0
 :__JS_T3       .quad 0
 :__JS_T4       .quad 0
+
+.const JSL_KEEPN 65536
+:__JSL_KEPT .quad 0
+.align 8
+:JSL_KEEP   .zero 65536                    # __keep's text: outside the heap, so a new page keeps it

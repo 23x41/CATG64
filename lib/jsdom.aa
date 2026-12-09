@@ -1039,6 +1039,7 @@
   D K 4 E __JSDG_CL *
   D K 6 E __JSDG_LOC *
   D K 7 E __JSDG_WIN *
+  D K 11 E __JSDG_DS *
 :__JSDG_NO0
   !
 :__JSD_NO
@@ -1097,6 +1098,15 @@
   __JS_LOCO F __JSD_PKEY F __JS_PFIND C __JSD_NO *
   __JS_S_EMPTY F K 1 R
 
+:__JSD_DSNAME                  # (--)  the key, fooBar, as data-foo-bar in JSD_SB2
+  __JSD_PKEY F __JSD_KEBAB C &"data-" JSD_SB2 __FX_SCPY C JSD_SB JSD_SB2 __HG_CAT B
+:__JSDG_DS                     # dataset.fooBar: data-foo-bar (undefined without it)
+  ! __JSD_PKEY F F K 16 A FETCH8 K 35 E __JSD_NO *
+  __JSD_DSNAME C __JSD_N F JSD_SB2 __JSD_ATTRS C
+  D JV_NULL E N __JSD_YES *
+  ! JV_UNDEF K 1 R
+:__JSDS_DS
+  ! __JSD_DSNAME C __JSD_N F JSD_SB2 __JSD_V F __JSD_SETATTRV C __JSD_TOUCH C K 1 R
 :__JSDG_WIN                    # window: the global of that name
   ! __JS_GENV F __JSD_PKEY F __JS_PFIND C D N __JSD_NO0 *
   F K 1 R
@@ -1167,6 +1177,9 @@
 :__JSDE_STYLE
   __JSD_N F __DM_ISEL C N __JSD_NO *
   __JSD_N F __JS_STYPROTO F K 3 __JSD_NEWHOST C K 1 R
+:__JSDE_DSET                   # el.dataset: data-* attributes (host class 11)
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F __JS_OPROTO F K 11 __JSD_NEWHOST C K 1 R
 :__JSDE_CLIST
   __JSD_N F __DM_ISEL C N __JSD_NO *
   __JSD_N F __JS_CLPROTO F K 4 __JSD_NEWHOST C K 1 R
@@ -1231,6 +1244,7 @@
   D K 3 E __JSDS_STY *
   D K 6 E __JSDS_LOC *
   D K 7 E __JSDS_WIN *
+  D K 11 E __JSDS_DS *
   ! K 0 R
 
 :__JSDS_EL
@@ -1405,6 +1419,8 @@
   ! ! K 0 R
 
 :__JSD_FIRE1                   # (0 --)
+  ! K 1 __JSD_BUB T
+  __JSD_GIVEN F D __JSDF1_G *
   ! __JS_EVPROTO F __JS_NEWOBJ C __JS_CUREV T
   __JS_CUREV F __JSD_S_TYPE F __JSD_FT F __JS_PSET C
   __JS_CUREV F __JSD_S_TARGET F __JSD_FN F __JSD_THISV C __JS_PSET C
@@ -1416,11 +1432,17 @@
 :__JSDF1_L                     # ( node )
   D __JSD_FIREAT C
   __JSD_STOP F __JSDF1_E *
+  __JSD_BUB F N __JSDF1_E *
   D K 1 E __JSDF1_E *
   K 8 A F D __JSDF1_L *
   ! K 1 __JSDF1_L B
 :__JSDF1_E
   ! R
+:__JSDF1_G                     # ( ev )  dispatchEvent's: it goes around only if it bubbles
+  K 0 __JSD_GIVEN T D __JS_CUREV T
+  &"bubbles" __JS_NAME C __JS_GETPROP C __JS_TOBOOL C __JSD_BUB T
+  __JS_CUREV F __JSD_S_TARGET F __JSD_FN F __JSD_THISV C __JS_PSET C
+  __JSDF1_NK B
 
 :__JSD_FIREAT                  # (node --)  its listeners (an on...= attribute first made one)
   D __JSD_FA T
@@ -1718,7 +1740,24 @@
   ! ! JV_UNDEF R
 
 :__JSDN_PREVENT                # event.preventDefault()
-  ! ! K 1 __JSD_PREV T JV_UNDEF R
+  ! K 1 __JSD_PREV T
+  D __JS_ISOBJ C N __JSDPV_R *
+  &"defaultPrevented" __JS_NAME C JV_TRUE __JS_PSET C JV_UNDEF R
+:__JSDPV_R
+  ! JV_UNDEF R
+:__JSDN_DISPATCH               # dispatchEvent(event): to its listeners, around (if it bubbles); false if one prevented it
+  Z __JSD_NODEOF C D N __JSDDE_BAD *
+  Z K 0 __JS_AGET C D __JS_ISOBJ C N __JSDDE_BAD0 *
+  D __JSD_GIVEN T __JSD_S_TYPE F __JS_GETPROP C __JS_TOSTR C __JS_INTERN C
+  __JSD_FIRE C K 0 __JSD_GIVEN T N __JS_BOOL B
+:__JSDDE_BAD0
+  !
+:__JSDDE_BAD
+  ! &"dispatchEvent needs an event" __JS_TYPEERR B
+:__JSDN_EVPROTO                # __evproto(): what events inherit (lib/jsweb.js's Event)
+  ! ! __JS_EVPROTO F R
+:__JSDN_ELPROTO                # __elproto(): what elements inherit (HTMLElement.prototype)
+  ! ! __JS_ELPROTO F R
 :__JSDN_STOP
   ! ! K 1 __JSD_STOP T JV_UNDEF R
 
@@ -1941,19 +1980,19 @@
 .quad __JSDE_PARENT __JSDE_PEL __JSDE_CHILD __JSDE_CNODES __JSDE_FIRST __JSDE_LAST __JSDE_NEXT __JSDE_PREV
 .quad __JSDE_FEL __JSDE_NEL __JSDE_VALUE __JSDE_CHECKED __JSDE_STYLE __JSDE_CLIST __JSDE_REFL __JSDE_REFL
 .quad __JSDE_REFL __JSDE_REFL __JSDE_BOOL __JSDE_BOOL __JSDE_TEXT __JSDE_TEXT __JSDE_REFL __JSDE_REFL
-.quad __JSDE_LEL __JSDE_PEL2 __JSDE_REFL __JSDE_REFL __JSDE_REFL __JSDE_TEXT
+.quad __JSDE_LEL __JSDE_PEL2 __JSDE_REFL __JSDE_REFL __JSDE_REFL __JSDE_TEXT __JSDE_DSET
 :JSD_ESET
 .quad __JSDT_TEXT __JSDT_TEXT __JSDT_HTML __JSDT_REFL __JSDT_REFL 0 0 0
 .quad 0 0 0 0 0 0 0 0
 .quad 0 0 __JSDT_VALUE __JSDT_CHECKED __JSDT_STYLE 0 __JSDT_REFL __JSDT_REFL
 .quad __JSDT_REFL __JSDT_REFL __JSDT_BOOL __JSDT_BOOL __JSDT_TEXT __JSDT_TEXT __JSDT_REFL __JSDT_REFL
-.quad 0 0 __JSDT_REFL __JSDT_REFL __JSDT_REFL __JSDT_TEXT
+.quad 0 0 __JSDT_REFL __JSDT_REFL __JSDT_REFL __JSDT_TEXT 0
 :JSD_EATTR
 .quad 0 0 0 JSDA_ID JSDA_CLASS 0 0 0
 .quad 0 0 0 0 0 0 0 0
 .quad 0 0 0 0 0 0 JSDA_HREF JSDA_SRC
 .quad JSDA_NAME JSDA_TYPE JSDA_HIDDEN JSDA_DIS 0 0 JSDA_TITLE JSDA_PH
-.quad 0 0 JSDA_ACTION JSDA_ALT JSDA_FOR 0
+.quad 0 0 JSDA_ACTION JSDA_ALT JSDA_FOR 0 0
 :JSD_EIDS
 :JSDI_0 .quad 0
 :JSDI_1 .quad 0
@@ -1993,6 +2032,7 @@
 :JSDI_35 .quad 0
 :JSDI_36 .quad 0
 :JSDI_37 .quad 0
+:JSDI_38 .quad 0
 .quad 0
 :JSD_DGET
 .quad __JSDD_BODY __JSDD_HEAD __JSDD_HTML __JSDD_TITLE __JSDD_READY __JSDD_EMPTY __JSDD_VIEW __JSDD_URL
@@ -2122,6 +2162,9 @@
 .quad JSDI_37
 .string "wholeText"
 .align 8
+.quad JSDI_38
+.string "dataset"
+.align 8
 .quad JSDJ_0
 .string "body"
 .align 8
@@ -2217,6 +2260,18 @@
 .align 8
 .quad __JS_WINPROTO __JSDN_ADDEV
 .string "addEventListener"
+.align 8
+.quad __JS_WINPROTO __JSDN_DISPATCH
+.string "dispatchEvent"
+.align 8
+.quad __JS_ELPROTO __JSDN_DISPATCH
+.string "dispatchEvent"
+.align 8
+.quad __JS_GENV __JSDN_EVPROTO
+.string "__evproto"
+.align 8
+.quad __JS_GENV __JSDN_ELPROTO
+.string "__elproto"
 .align 8
 .quad __JS_WINPROTO __JSDN_REMEV
 .string "removeEventListener"
@@ -2382,6 +2437,8 @@
 :__JSD_AWB     .quad 0
 :__JSD_AWD     .quad 0
 :__JSD_EV      .quad 0
+:__JSD_GIVEN   .quad 0
+:__JSD_BUB     .quad 0
 :__JSD_CLM     .quad 0
 :__JSD_RES     .quad 0
 :__JSD_S_TYPE    .quad 0

@@ -1,0 +1,514 @@
+# =====================================================================
+# lib/x509.aa -- reading certificates and checking a chain of them
+#
+#   __X509_CHECK (list n host hlen now -- result)
+#       list: n pairs of cells (address, length), one DER certificate
+#       each, the server's first as TLS sends them (n at most 8).
+#       now: the time as the number YYYYMMDDHHMMSS (__X5_CIVIL makes it).
+#       result: 1 good, 0 a certificate we cannot read, 2 a signature
+#       that does not check, 3 no way to a trusted root, 4 outside its
+#       dates, 5 not issued for this host, 6 an algorithm we do not
+#       have yet (ECDSA), 7 an issuer that is not a CA.
+#   __X5_CIVIL   (unix-seconds -- YYYYMMDDHHMMSS)
+#   __X5_PARSE   (cert len rec -- ok)   fill a 256-byte record (below)
+#   __X5_HOST    (rec host hlen -- ok)  1 if a dNSName in it fits the host
+#   __X5_VERIFY  (rec key -- result)    rec's signature under key's public key
+#   __DER_RD     (p end -- ok)          one element: __DR_TAG __DR_VAL __DR_LEN __DR_NXT
+#
+# A record, offsets in bytes:
+#     0 tbsCertificate address    8 its length (the whole element)
+#    16 signature algorithm: 1 RSA SHA-256, 2 RSA SHA-384, 3 RSA SHA-512,
+#       5 ECDSA SHA-256, 6 ECDSA SHA-384, 0 another
+#    24 signature address        32 its length
+#    40 issuer Name address      48 its length (the whole element)
+#    56 subject Name address     64 its length
+#    72 notBefore                80 notAfter      (YYYYMMDDHHMMSS)
+#    88 key type: 1 RSA, 2 EC P-256, 3 EC P-384, 0 another
+#    96 modulus or EC point     104 its length
+#   112 RSA exponent            120 its length
+#   128 subjectAltName names    136 their length
+#   144 1 if basicConstraints says it is a CA
+#
+# Trusted roots are in lib/roots.aa (__ROOTS); set __X5_RTS to the
+# address of another list in the same form to trust that instead.
+#
+# What is NOT checked: revocation, name constraints, key usage, policy,
+# path length, critical extensions we do not know.  Names are compared
+# byte for byte.  THIS IS HOBBY CRYPTOGRAPHY: see lib/crypto.aa.
+# =====================================================================
+.const X5_RECS    0x2909000      # eight records of 256 bytes
+.const X5_USED    0x2909800      # which certificates the chain has used
+.const X5_RREC    0x2909900      # a root's key, laid out as a record
+.const X5_HASH    0x2909A00      # the hash of a tbsCertificate
+
+# ---------------------------------------------------------------------
+# DER
+# ---------------------------------------------------------------------
+:__DER_RD                      # (p end -- ok)
+  __DR_END T __DR_P T
+  __DR_P F K 2 A __DR_END F G __DRR_BAD *
+  __DR_P F f __DR_TAG T
+  __DR_P F K 1 A f __DR_L0 T
+  __DR_P F K 2 A __DR_VAL T
+  __DR_L0 F K 128 L __DRR_LEN *            # short form
+  __DR_L0 F K 127 P __DR_NB T              # long form: 1 to 3 more bytes
+  __DR_NB F K 1 L __DRR_BAD *
+  __DR_NB F K 3 G __DRR_BAD *
+  K 0 __DR_L0 T
+:__DRR_LB
+  __DR_NB F N __DRR_LEN *
+  __DR_L0 F K 8 <  __DR_VAL F f O __DR_L0 T
+  __DR_VAL F K 1 A __DR_VAL T
+  __DR_NB F K 1 S __DR_NB T __DRR_LB B
+:__DRR_LEN
+  __DR_L0 F __DR_LEN T
+  __DR_VAL F __DR_LEN F A __DR_NXT T
+  __DR_NXT F __DR_END F G __DRR_BAD *
+  K 1 R
+:__DRR_BAD
+  K 0 R
+
+:__DER_EX                      # (p end tag -- ok)  read an element and insist on its tag
+  __DR_WANT T __DER_RD C N __DRE_BAD *
+  __DR_TAG F __DR_WANT F E R
+:__DRE_BAD
+  K 0 R
+
+:__X5_OIDEQ                    # (p n q qn -- eq)
+  __X5_ON T __X5_OQ T __X5_OL T __X5_OP T
+  __X5_OL F __X5_ON F E N __X5O_NO *
+  __X5_OP F __X5_OQ F __X5_ON F __RS_EQ C R
+:__X5O_NO
+  K 0 R
+
+:__X5_DIGITS                   # (p n -- value)  n decimal digits
+  __X5_GN T __X5_GP T K 0 __X5_GV T
+:__X5G_L
+  __X5_GN F N __X5G_E *
+  __X5_GV F K 10 M  __X5_GP F f K 48 S A __X5_GV T
+  __X5_GP F K 1 A __X5_GP T  __X5_GN F K 1 S __X5_GN T __X5G_L B
+:__X5G_E
+  __X5_GV F R
+
+:__X5_TIME                     # (p end -- YYYYMMDDHHMMSS or 0)
+  __DER_RD C N __X5T_BAD *
+  __DR_TAG F K 0x17 E __X5T_UTC *
+  __DR_TAG F K 0x18 E N __X5T_BAD *
+  __DR_LEN F K 15 E N __X5T_BAD *
+  __DR_VAL F K 14 __X5_DIGITS C R
+:__X5T_UTC                     # YYMMDDHHMMSSZ: 50-99 are 19xx
+  __DR_LEN F K 13 E N __X5T_BAD *
+  __DR_VAL F K 12 __X5_DIGITS C __X5_TV T
+  __X5_TV F K 500000000000 L N __X5T_19 *
+  __X5_TV F K 20000000000000 A R
+:__X5T_19
+  __X5_TV F K 19000000000000 A R
+:__X5T_BAD
+  K 0 R
+
+:__X5_CIVIL                    # (seconds since 1970 -- YYYYMMDDHHMMSS)
+  D K 86400 % __X5_CS T  K 86400 V K 719468 A __X5_CZ T
+  __X5_CZ F K 146097 V __X5_CE T
+  __X5_CZ F __X5_CE F K 146097 M S __X5_CD T                       # day of the era
+  __X5_CD F  __X5_CD F K 1460 V S  __X5_CD F K 36524 V A  __X5_CD F K 146096 V S  K 365 V __X5_CY T
+  __X5_CD F  __X5_CY F K 365 M  __X5_CY F K 4 V A  __X5_CY F K 100 V S  S __X5_CDY T
+  __X5_CDY F K 5 M K 2 A K 153 V __X5_CMP T
+  __X5_CDY F  __X5_CMP F K 153 M K 2 A K 5 V S K 1 A __X5_CDD T
+  __X5_CMP F K 3 A __X5_CM T
+  __X5_CM F K 12 G N __X5CV_M *
+  __X5_CM F K 12 S __X5_CM T
+:__X5CV_M
+  __X5_CY F __X5_CE F K 400 M A  __X5_CM F K 3 L A __X5_CY T
+  __X5_CY F K 10000000000 M
+  __X5_CM F K 100000000 M A
+  __X5_CDD F K 1000000 M A
+  __X5_CS F K 3600 V K 10000 M A
+  __X5_CS F K 3600 % K 60 V K 100 M A
+  __X5_CS F K 60 % A R
+
+# ---------------------------------------------------------------------
+# a certificate
+# ---------------------------------------------------------------------
+:__X5_SIGOID                   # (p n -- algorithm code)
+  __X5_SN T __X5_SP T
+  __X5_SP F __X5_SN F __X5_OID_S256 K 9 __X5_OIDEQ C __X5S_1 *
+  __X5_SP F __X5_SN F __X5_OID_S384 K 9 __X5_OIDEQ C __X5S_2 *
+  __X5_SP F __X5_SN F __X5_OID_S512 K 9 __X5_OIDEQ C __X5S_3 *
+  __X5_SP F __X5_SN F __X5_OID_E256 K 8 __X5_OIDEQ C __X5S_5 *
+  __X5_SP F __X5_SN F __X5_OID_E384 K 8 __X5_OIDEQ C __X5S_6 *
+  K 0 R
+:__X5S_1  K 1 R
+:__X5S_2  K 2 R
+:__X5S_3  K 3 R
+:__X5S_5  K 5 R
+:__X5S_6  K 6 R
+
+:__X5_SPKI                     # (p end -- ok)  the inside of subjectPublicKeyInfo
+  __X5_KE T __X5_KP T
+  __X5_KP F __X5_KE F K 0x30 __DER_EX C N __X5K_BAD *
+  __DR_NXT F __X5_KB T                       # the BIT STRING comes after
+  __DR_NXT F __X5_KAE T
+  __DR_VAL F __X5_KAE F K 6 __DER_EX C N __X5K_BAD *
+  __DR_NXT F __X5_KQ T                       # and the parameters after the OID
+  __DR_VAL F __DR_LEN F __X5_OID_RSA K 9 __X5_OIDEQ C __X5K_RSA *
+  __DR_VAL F __DR_LEN F __X5_OID_EC  K 7 __X5_OIDEQ C N __X5K_UNK *
+  __X5_KQ F __X5_KAE F K 6 __DER_EX C N __X5K_BAD *
+  __DR_VAL F __DR_LEN F __X5_OID_P256 K 8 __X5_OIDEQ C N __X5K_E3 *
+  K 2 __X5_R F K 88 A T  __X5K_PT B
+:__X5K_E3
+  __DR_VAL F __DR_LEN F __X5_OID_P384 K 5 __X5_OIDEQ C N __X5K_UNK *
+  K 3 __X5_R F K 88 A T
+:__X5K_PT                      # an EC key: the point, after the unused-bits byte
+  __X5_KB F __X5_KE F K 3 __DER_EX C N __X5K_BAD *
+  __DR_VAL F K 1 A __X5_R F K 96 A T   __DR_LEN F K 1 S __X5_R F K 104 A T
+  K 1 R
+:__X5K_RSA                     # BIT STRING { SEQUENCE { INTEGER n, INTEGER e } }
+  K 1 __X5_R F K 88 A T
+  __X5_KB F __X5_KE F K 3 __DER_EX C N __X5K_BAD *
+  __DR_VAL F f __X5K_BAD *
+  __DR_VAL F K 1 A __DR_NXT F K 0x30 __DER_EX C N __X5K_BAD *
+  __DR_NXT F __X5_KZ T
+  __DR_VAL F __X5_KZ F K 2 __DER_EX C N __X5K_BAD *
+  __DR_VAL F __X5_R F K 96 A T   __DR_LEN F __X5_R F K 104 A T
+  __DR_NXT F __X5_KZ F K 2 __DER_EX C N __X5K_BAD *
+  __DR_VAL F __X5_R F K 112 A T  __DR_LEN F __X5_R F K 120 A T
+  K 1 R
+:__X5K_UNK                     # a kind of key we do not know: type 0
+  K 1 R
+:__X5K_BAD
+  K 0 R
+
+:__X5_EXTS                     # (p end -- ok)  the inside of [3]: subjectAltName, basicConstraints
+  __X5_XE T __X5_XP T
+  __X5_XP F __X5_XE F K 0x30 __DER_EX C N __X5X_BAD *
+  __DR_VAL F __X5_XP T  __DR_NXT F __X5_XE T
+:__X5X_L
+  __X5_XP F __X5_XE F L N __X5X_OK *
+  __X5_XP F __X5_XE F K 0x30 __DER_EX C N __X5X_BAD *
+  __DR_NXT F __X5_XP T  __DR_NXT F __X5_XZ T
+  __DR_VAL F __X5_XZ F K 6 __DER_EX C N __X5X_BAD *
+  __DR_VAL F __X5_XO T  __DR_LEN F __X5_XOL T
+  __DR_NXT F __X5_XZ F __DER_RD C N __X5X_BAD *
+  __DR_TAG F K 1 E N __X5X_NC *              # skip "critical"
+  __DR_NXT F __X5_XZ F __DER_RD C N __X5X_BAD *
+:__X5X_NC
+  __DR_TAG F K 4 E N __X5X_BAD *             # extnValue, an OCTET STRING
+  __X5_XO F __X5_XOL F __X5_OID_SAN K 3 __X5_OIDEQ C N __X5X_NS *
+  __DR_VAL F __DR_NXT F K 0x30 __DER_EX C N __X5X_BAD *
+  __DR_VAL F __X5_R F K 128 A T  __DR_LEN F __X5_R F K 136 A T
+  __X5X_L B
+:__X5X_NS
+  __X5_XO F __X5_XOL F __X5_OID_BC K 3 __X5_OIDEQ C N __X5X_L *
+  __DR_VAL F __DR_NXT F K 0x30 __DER_EX C N __X5X_BAD *
+  __DR_LEN F N __X5X_L *
+  __DR_VAL F __DR_NXT F __DER_RD C N __X5X_BAD *
+  __DR_TAG F K 1 E N __X5X_L *
+  __DR_VAL F f N __X5X_L *
+  K 1 __X5_R F K 144 A T
+  __X5X_L B
+:__X5X_OK
+  K 1 R
+:__X5X_BAD
+  K 0 R
+
+:__X5_PARSE                    # (cert len rec -- ok)
+  __X5_R T __X5_CL T __X5_C T
+  __X5_R F K 256 K 0 z
+  __X5_C F __X5_C F __X5_CL F A K 0x30 __DER_EX C N __X5P_BAD *
+  __DR_VAL F __X5_P T  __DR_NXT F __X5_E T
+  __X5_P F __X5_E F K 0x30 __DER_EX C N __X5P_BAD *       # tbsCertificate
+  __X5_P F __X5_R F T  __DR_NXT F __X5_P F S __X5_R F K 8 A T
+  __DR_NXT F __X5_Q T
+  __DR_VAL F __X5_P T  __DR_NXT F __X5_TE T
+  __X5_Q F __X5_E F K 0x30 __DER_EX C N __X5P_BAD *       # signatureAlgorithm
+  __DR_NXT F __X5_Q T
+  __DR_VAL F __DR_NXT F K 6 __DER_EX C N __X5P_BAD *
+  __DR_VAL F __DR_LEN F __X5_SIGOID C __X5_R F K 16 A T
+  __X5_Q F __X5_E F K 3 __DER_EX C N __X5P_BAD *          # signatureValue
+  __DR_VAL F f __X5P_BAD *
+  __DR_VAL F K 1 A __X5_R F K 24 A T  __DR_LEN F K 1 S __X5_R F K 32 A T
+  __X5_P F __X5_TE F __DER_RD C N __X5P_BAD *             # [0] version, if there
+  __DR_TAG F K 0xA0 E N __X5P_NOV *
+  __DR_NXT F __X5_P T
+:__X5P_NOV
+  __X5_P F __X5_TE F K 2 __DER_EX C N __X5P_BAD *         # serialNumber
+  __DR_NXT F __X5_P T
+  __X5_P F __X5_TE F K 0x30 __DER_EX C N __X5P_BAD *      # signature (again)
+  __DR_NXT F __X5_P T
+  __X5_P F __X5_TE F K 0x30 __DER_EX C N __X5P_BAD *      # issuer
+  __X5_P F __X5_R F K 40 A T  __DR_NXT F __X5_P F S __X5_R F K 48 A T
+  __DR_NXT F __X5_P T
+  __X5_P F __X5_TE F K 0x30 __DER_EX C N __X5P_BAD *      # validity
+  __DR_NXT F __X5_P T  __DR_NXT F __X5_Q T
+  __DR_VAL F __X5_Q F __X5_TIME C __X5_TV2 T
+  __X5_TV2 F N __X5P_BAD *  __X5_TV2 F __X5_R F K 72 A T
+  __DR_NXT F __X5_Q F __X5_TIME C __X5_TV2 T
+  __X5_TV2 F N __X5P_BAD *  __X5_TV2 F __X5_R F K 80 A T
+  __X5_P F __X5_TE F K 0x30 __DER_EX C N __X5P_BAD *      # subject
+  __X5_P F __X5_R F K 56 A T  __DR_NXT F __X5_P F S __X5_R F K 64 A T
+  __DR_NXT F __X5_P T
+  __X5_P F __X5_TE F K 0x30 __DER_EX C N __X5P_BAD *      # subjectPublicKeyInfo
+  __DR_NXT F __X5_P T
+  __DR_VAL F __DR_NXT F __X5_SPKI C N __X5P_BAD *
+:__X5P_OPT                     # issuerUniqueID, subjectUniqueID, extensions
+  __X5_P F __X5_TE F L N __X5P_OK *
+  __X5_P F __X5_TE F __DER_RD C N __X5P_BAD *
+  __DR_NXT F __X5_P T
+  __DR_TAG F K 0xA3 E N __X5P_OPT *
+  __DR_VAL F __DR_NXT F __X5_EXTS C N __X5P_BAD *
+  __X5P_OPT B
+:__X5P_OK
+  K 1 R
+:__X5P_BAD
+  K 0 R
+
+# ---------------------------------------------------------------------
+# host names
+# ---------------------------------------------------------------------
+:__X5_LOW                      # (c -- c in lower case)
+  D K 65 L __X5W_R *
+  D K 90 G __X5W_R *
+  K 32 A
+:__X5W_R
+  R
+
+:__X5_CIEQ                     # (a b n -- eq)  the same, ignoring case
+  __X5_QN T __X5_QB T __X5_QA T K 0 __X5_QI T
+:__X5C_L
+  __X5_QI F __X5_QN F L N __X5C_YES *
+  __X5_QA F __X5_QI F A f __X5_LOW C  __X5_QB F __X5_QI F A f __X5_LOW C  E N __X5C_NO *
+  __X5_QI F K 1 A __X5_QI T __X5C_L B
+:__X5C_YES
+  K 1 R
+:__X5C_NO
+  K 0 R
+
+:__X5_NAMEQ                    # (pattern plen -- eq)  against the host in __X5_HH/__X5_HL
+  __X5_NL T __X5_NP T
+  __X5_NL F K 2 L __X5N_EX *
+  __X5_NP F f K 42 E N __X5N_EX *           # "*."
+  __X5_NP F K 1 A f K 46 E N __X5N_EX *
+  __X5_HL F __X5_NL F K 1 S G N __X5N_NO *  # the * stands for at least one byte
+  __X5_HH F __X5_HL F A __X5_NL F K 1 S S  __X5_NP F K 1 A  __X5_NL F K 1 S __X5_CIEQ C N __X5N_NO *
+  K 0 __X5_NI T
+:__X5N_DL                      # and for exactly one label: no dot in it
+  __X5_NI F __X5_HL F __X5_NL F K 1 S S L N __X5N_YES *
+  __X5_HH F __X5_NI F A f K 46 E __X5N_NO *
+  __X5_NI F K 1 A __X5_NI T __X5N_DL B
+:__X5N_EX
+  __X5_HL F __X5_NL F E N __X5N_NO *
+  __X5_HH F __X5_NP F __X5_HL F __X5_CIEQ C R
+:__X5N_YES
+  K 1 R
+:__X5N_NO
+  K 0 R
+
+:__X5_HOST                     # (rec host hlen -- ok)  the subjectAltName dNSNames only
+  __X5_HL T __X5_HH T __X5_HR T
+  __X5_HR F K 128 A F __X5_HP T
+  __X5_HP F __X5_HR F K 136 A F A __X5_HE T
+:__X5H_L
+  __X5_HP F __X5_HE F L N __X5H_NO *
+  __X5_HP F __X5_HE F __DER_RD C N __X5H_NO *
+  __DR_NXT F __X5_HP T
+  __DR_TAG F K 0x82 E N __X5H_L *
+  __DR_VAL F __DR_LEN F __X5_NAMEQ C N __X5H_L *
+  K 1 R
+:__X5H_NO
+  K 0 R
+
+# ---------------------------------------------------------------------
+# signatures, roots and the chain
+# ---------------------------------------------------------------------
+:__X5_VERIFY                   # (rec key -- result)  1 good, 2 bad, 6 not supported
+  __X5_VK T __X5_VR T
+  __X5_VK F K 88 A F K 1 E N __X5V_UNS *
+  __X5_VR F K 16 A F __X5_VA T
+  __X5_VA F K 1 L __X5V_UNS *
+  __X5_VA F K 3 G __X5V_UNS *
+  __X5_VR F F  __X5_VR F K 8 A F  X5_HASH
+  __X5_VA F K 1 E N __X5V_H2 *
+  __SHA256 C __X5V_HD B
+:__X5V_H2
+  __X5_VA F K 2 E N __X5V_H3 *
+  __SHA384 C __X5V_HD B
+:__X5V_H3
+  __SHA512 C
+:__X5V_HD
+  __X5_VR F K 24 A F   __X5_VR F K 32 A F
+  __X5_VK F K 96 A F   __X5_VK F K 104 A F
+  __X5_VK F K 112 A F  __X5_VK F K 120 A F
+  X5_HASH  __X5_VA F K 1 S  __RSA_V15X C N __X5V_BAD *
+  K 1 R
+:__X5V_BAD
+  K 2 R
+:__X5V_UNS
+  K 6 R
+
+:__X5_ROOT                     # (name nlen -- found)  a trusted root with this subject: key in X5_RREC
+  __X5_TNL T __X5_TN T
+  __X5_RTS F __X5_TP T
+  __X5_TP F __X5RT_L *
+  __ROOTS __X5_TP T
+:__X5RT_L
+  __X5_TP F f N __X5RT_NO *
+  __X5_TP F K 1 A f K 8 <  __X5_TP F K 2 A f O __X5_TL T
+  __X5_TP F K 3 A __X5_TQ T
+  __X5_TQ F __X5_TL F A __X5_TK T
+  __X5_TK F f K 8 <  __X5_TK F K 1 A f O __X5_TKL T
+  __X5_TK F K 2 A __X5_TKP T
+  __X5_TKP F __X5_TKL F A __X5_TEX T
+  __X5_TL F __X5_TNL F E N __X5RT_NX *
+  __X5_TQ F __X5_TN F __X5_TL F __RS_EQ C N __X5RT_NX *
+  __X5_TP F f  X5_RREC K 88 A T
+  __X5_TKP F   X5_RREC K 96 A T   __X5_TKL F X5_RREC K 104 A T
+  __X5_TEX F K 1 A X5_RREC K 112 A T   __X5_TEX F f X5_RREC K 120 A T
+  K 1 R
+:__X5RT_NX
+  __X5_TEX F K 1 A __X5_TEX F f A __X5_TP T __X5RT_L B
+:__X5RT_NO
+  K 0 R
+
+:__X509_CHECK                  # (list n host hlen now -- result)
+  __X5_NOW T __X5_HHL T __X5_HHP T __X5_CN T __X5_CLS T
+  __X5_CN F K 1 L __X5CH_E0 *
+  __X5_CN F K 8 G __X5CH_E0 *
+  K 0 __X5_CJ T
+:__X5CH_P                      # read every certificate first
+  __X5_CJ F __X5_CN F L N __X5CH_PE *
+  __X5_CLS F __X5_CJ F K 16 M A F  __X5_CLS F __X5_CJ F K 16 M A K 8 A F
+  X5_RECS __X5_CJ F K 256 M A __X5_PARSE C N __X5CH_E0 *
+  K 0 X5_USED __X5_CJ F K 8 M A T
+  __X5_CJ F K 1 A __X5_CJ T __X5CH_P B
+:__X5CH_PE
+  X5_RECS __X5_HHP F __X5_HHL F __X5_HOST C N __X5CH_E5 *
+  X5_RECS __X5_CUR T
+:__X5CH_L                      # cur is trusted so far; who vouches for it?
+  __X5_CUR F K 72 A F __X5_NOW F G __X5CH_E4 *
+  __X5_CUR F K 80 A F __X5_NOW F L __X5CH_E4 *
+  __X5_CUR F K 40 A F __X5_CUR F K 48 A F __X5_ROOT C N __X5CH_IM *
+  __X5_CUR F X5_RREC __X5_VERIFY C R          # a root: its answer is the answer
+:__X5CH_IM                     # otherwise an unused certificate from the list
+  K 1 __X5_CJ T
+:__X5CH_F
+  __X5_CJ F __X5_CN F L N __X5CH_E3 *
+  X5_USED __X5_CJ F K 8 M A F __X5CH_FN *
+  X5_RECS __X5_CJ F K 256 M A __X5_CAND T
+  __X5_CAND F K 64 A F __X5_CUR F K 48 A F E N __X5CH_FN *
+  __X5_CAND F K 56 A F __X5_CUR F K 40 A F __X5_CAND F K 64 A F __RS_EQ C N __X5CH_FN *
+  __X5_CAND F K 144 A F N __X5CH_E7 *
+  __X5_CUR F __X5_CAND F __X5_VERIFY C __X5_VRES T
+  __X5_VRES F K 1 E N __X5CH_VR *
+  K 1 X5_USED __X5_CJ F K 8 M A T
+  __X5_CAND F __X5_CUR T
+  __X5CH_L B
+:__X5CH_FN
+  __X5_CJ F K 1 A __X5_CJ T __X5CH_F B
+:__X5CH_VR
+  __X5_VRES F R
+:__X5CH_E0
+  K 0 R
+:__X5CH_E3
+  K 3 R
+:__X5CH_E4
+  K 4 R
+:__X5CH_E5
+  K 5 R
+:__X5CH_E7
+  K 7 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:__X5_OID_RSA   .byte 0x2A 0x86 0x48 0x86 0xF7 0x0D 0x01 0x01 0x01
+:__X5_OID_S256  .byte 0x2A 0x86 0x48 0x86 0xF7 0x0D 0x01 0x01 0x0B
+:__X5_OID_S384  .byte 0x2A 0x86 0x48 0x86 0xF7 0x0D 0x01 0x01 0x0C
+:__X5_OID_S512  .byte 0x2A 0x86 0x48 0x86 0xF7 0x0D 0x01 0x01 0x0D
+:__X5_OID_EC    .byte 0x2A 0x86 0x48 0xCE 0x3D 0x02 0x01
+:__X5_OID_E256  .byte 0x2A 0x86 0x48 0xCE 0x3D 0x04 0x03 0x02
+:__X5_OID_E384  .byte 0x2A 0x86 0x48 0xCE 0x3D 0x04 0x03 0x03
+:__X5_OID_P256  .byte 0x2A 0x86 0x48 0xCE 0x3D 0x03 0x01 0x07
+:__X5_OID_P384  .byte 0x2B 0x81 0x04 0x00 0x22
+:__X5_OID_SAN   .byte 0x55 0x1D 0x11
+:__X5_OID_BC    .byte 0x55 0x1D 0x13
+:__X5_RTS   .quad 0
+:__DR_END   .quad 0
+:__DR_P     .quad 0
+:__DR_TAG   .quad 0
+:__DR_L0    .quad 0
+:__DR_VAL   .quad 0
+:__DR_NB    .quad 0
+:__DR_LEN   .quad 0
+:__DR_NXT   .quad 0
+:__DR_WANT  .quad 0
+:__X5_ON    .quad 0
+:__X5_OQ    .quad 0
+:__X5_OL    .quad 0
+:__X5_OP    .quad 0
+:__X5_GN    .quad 0
+:__X5_GP    .quad 0
+:__X5_GV    .quad 0
+:__X5_TV    .quad 0
+:__X5_TV2   .quad 0
+:__X5_CS    .quad 0
+:__X5_CZ    .quad 0
+:__X5_CE    .quad 0
+:__X5_CD    .quad 0
+:__X5_CY    .quad 0
+:__X5_CDY   .quad 0
+:__X5_CMP   .quad 0
+:__X5_CDD   .quad 0
+:__X5_CM    .quad 0
+:__X5_SN    .quad 0
+:__X5_SP    .quad 0
+:__X5_KE    .quad 0
+:__X5_KP    .quad 0
+:__X5_KB    .quad 0
+:__X5_KAE   .quad 0
+:__X5_KQ    .quad 0
+:__X5_KZ    .quad 0
+:__X5_XE    .quad 0
+:__X5_XP    .quad 0
+:__X5_XZ    .quad 0
+:__X5_XO    .quad 0
+:__X5_XOL   .quad 0
+:__X5_R     .quad 0
+:__X5_CL    .quad 0
+:__X5_C     .quad 0
+:__X5_P     .quad 0
+:__X5_E     .quad 0
+:__X5_Q     .quad 0
+:__X5_TE    .quad 0
+:__X5_QN    .quad 0
+:__X5_QB    .quad 0
+:__X5_QA    .quad 0
+:__X5_QI    .quad 0
+:__X5_NL    .quad 0
+:__X5_NP    .quad 0
+:__X5_NI    .quad 0
+:__X5_HL    .quad 0
+:__X5_HH    .quad 0
+:__X5_HR    .quad 0
+:__X5_HP    .quad 0
+:__X5_HE    .quad 0
+:__X5_VK    .quad 0
+:__X5_VR    .quad 0
+:__X5_VA    .quad 0
+:__X5_TNL   .quad 0
+:__X5_TN    .quad 0
+:__X5_TP    .quad 0
+:__X5_TL    .quad 0
+:__X5_TQ    .quad 0
+:__X5_TK    .quad 0
+:__X5_TKL   .quad 0
+:__X5_TKP   .quad 0
+:__X5_TEX   .quad 0
+:__X5_NOW   .quad 0
+:__X5_HHL   .quad 0
+:__X5_HHP   .quad 0
+:__X5_CN    .quad 0
+:__X5_CLS   .quad 0
+:__X5_CJ    .quad 0
+:__X5_CUR   .quad 0
+:__X5_CAND  .quad 0
+:__X5_VRES  .quad 0

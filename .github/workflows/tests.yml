@@ -119,11 +119,11 @@ jobs:
           python-version: "3.13"
       - name: TLS 1.3 handshakes and fetches against a server in Python (ChaCha20 + RSA, AES-GCM + ECDSA), and six servers that misbehave
         run: python3 tests/tlstest.py
-      - name: the browser's page tree (lib/dom.aa): nesting, implied ends, stray end tags, raw script text, attributes
+      - name: "the browser's page tree (lib/dom.aa): nesting, implied ends, stray end tags, raw script text, attributes"
         run: python3 tests/domtest.py
-      - name: JavaScript (lib/js.aa): the language, built-ins, errors and the garbage collector, against node's output
+      - name: "JavaScript (lib/js.aa): the language, built-ins, errors and the garbage collector, against node's output"
         run: python3 tests/jstest.py
-      - name: JavaScript in the browser (lib/jsdom.aa): the DOM from scripts, events, clicks, relayout and timers
+      - name: "JavaScript in the browser (lib/jsdom.aa): the DOM from scripts, events, clicks, relayout and timers"
         run: python3 tests/jsdomtest.py
   graphics:
     name: DNA output and the graphics calls

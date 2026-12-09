@@ -11,7 +11,9 @@ what it prints is compared with what a browser prints.  Then the whole
 thing: examples/kernel.aa boots in the emulator, `browse js.html` runs the
 page's scripts before laying it out, a link's onclick (Tab, Enter) and a
 mouse click on an element change the page and it is laid out again, and a
-setTimeout fires while the browser waits for keys.
+setTimeout fires while the browser waits for keys; a text box's input and
+submit listeners run.  Last (lib/jsnet.aa), `browse net.html` loads a
+<script src>, fetches JSON from the disk, and fetches again on a click.
 """
 import io, os, struct, sys
 
@@ -95,7 +97,8 @@ for js, want in CASES:
 # ---------------------------------------------------------------------
 print("scripts in the browser, in the OS (1024x768)")
 W, H = 1024, 768
-DISK = E.disk_of("tests/browse/js.html", "tests/browse/page2.html")
+DISK = E.disk_of("tests/browse/js.html", "tests/browse/page2.html", "tests/browse/net.html",
+                 "tests/browse/lib.js", "tests/browse/data.json")
 items, _, _ = C.load_program(E.KERNEL)
 meta = C.load_program.meta
 bundle = C.build_bundle(meta.builtins)
@@ -172,6 +175,17 @@ press("h", "browse: drawn"); ok(press("i", "browse: drawn") and find("typed hi")
 ok(press("\n", "browse: drawn") and find("kept hi") and q(lab("__BR_NH")) == 0,
    "Enter: the submit listener ran and preventDefault kept the page")
 ok(press("\x1b", "browse: drawn") and press("q", "browse: bye"), "Escape, q: back to the shell")
+
+ok(press("browse net.html\n", "browse: drawn"), "browse net.html: a page that fetches")
+ok(find("Hello, page, the library ran"), "<script src=lib.js> was loaded from the disk and ran first")
+ok(find("Fetched title") and find('items 3 {"ok":true}'), "fetch(data.json).then(r => r.json()): the page was laid out with it")
+ok(find("status 404 ok false"), "fetch of a file that is not there: status 404, ok false")
+box = find("Fetch again")
+poke("__T_MX", box["x"] + 5); poke("__T_MY", box["y"] + 24 + 6); poke("__T_MSEEN", 1)
+n = len(open("tests/browse/data.json", "rb").read())
+ok(press("\x1b[<0;1;1M\x1b[<0;1;1m", "browse: drawn") and find(f"got {n} bytes"),
+   "fetch in a click handler: its promise ran before the page was laid out again")
+ok(press("q", "browse: bye"), "q: back to the shell")
 
 print(f"failures: {bad}")
 sys.exit(1 if bad else 0)

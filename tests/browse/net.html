@@ -1,0 +1,22 @@
+<html><head><title>Fetch page</title>
+<script src="lib.js"></script>
+</head><body>
+<h1 id="h">waiting</h1>
+<p id="lib">no library</p>
+<p id="count">no items</p>
+<p id="miss">not tried</p>
+<p><span id="again">Fetch again</span></p>
+<script>
+document.getElementById("lib").textContent = greet("page") + ", " + fromLib;
+fetch("data.json").then(function(r) { return r.json() }).then(function(d) {
+  document.getElementById("h").textContent = d.title;
+  document.getElementById("count").textContent = "items " + d.items.length + " " + JSON.stringify(d.nested);
+});
+fetch("nothing.json").then(function(r) { document.getElementById("miss").textContent = "status " + r.status + " ok " + r.ok });
+document.getElementById("again").addEventListener("click", function() {
+  fetch("data.json").then(function(r) { return r.text() }).then(function(t) {
+    document.getElementById("again").textContent = "got " + t.length + " bytes";
+  });
+});
+</script>
+</body></html>

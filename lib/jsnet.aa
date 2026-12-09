@@ -1,0 +1,766 @@
+# =====================================================================
+# jsnet.aa  --  JSON, promises and fetch for lib/js.aa's JavaScript
+#
+#   JSON.parse(text)                numbers are integers: 1.5 is 1, 2e3 2000
+#   JSON.stringify(v, _, space)     space: a number of spaces or a string
+#   new Promise(function(resolve, reject) { ... })
+#     .then(ok, fail) .catch(fail) .finally(f)
+#   Promise.resolve(v) Promise.reject(e) Promise.all(list)
+#   fetch(url, {body})              a Promise of a Response: ok status url,
+#                                   text() and json() (Promises too)
+#
+# The jobs that promises queue (their callbacks) run when the script
+# that queued them has finished: __JX_DRAIN, called by __JS_RUN and, in
+# the browser, when a script, an event handler or a timer is done.
+# fetch waits for the whole answer before it returns (nothing else runs
+# meanwhile); with a body it POSTs it as a form's data would be sent.
+# In the browser its URL is taken relative to the page; file: names,
+# and names with no ://, come from the disk (status 404 if there is no
+# such file).  lib/jsdom.aa runs <script src=...> through the same code.
+#
+# Objects: a promise is an object whose host class (+40) is 8 and whose
+# +32 is a record, an array [state, value, reactions]: state 0 pending,
+# 1 fulfilled, 2 rejected.  A reaction is [kind, a, b, promise]: kind 0
+# then (a, b the callbacks), 1 finally (a), 2 one of Promise.all's (a
+# [results, how many to come], b its index), 3 follow (the promise takes
+# the same state).  A Response has host class 9 and its body (a string)
+# at +32.
+#
+# Memory (only while a script runs): 0x6000000 a JSON text being built
+# or a string being read (1 MB), 0x6100000 what fetch brought (14 MB);
+# lib/edit.aa uses the same, but never at the same time.
+# =====================================================================
+.const JX_SB    0x6000000
+.const JX_SBEND 0x60FFF00
+.const JX_FBUF  0x6100000
+.const JX_FMAX  0xDFFF00
+.const JX_NEED  0x6F00000
+
+:__JX_INIT                     # from __JS_LIBINIT
+  __JS_NEWARR C __JS_JOBS T K 0 __JX_JH T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_PPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_RPROTO T
+  __JS_GENV F &"Promise" __JXN_PROMISE __JS_DEFN C __JS_PPROTO F __JS_MKCTOR C __JS_LPROMISE T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_LJSON T
+  __JS_GENV F &"JSON" __JS_NAME C __JS_LJSON F __JS_PSET C
+  __JS_GENV F &"fetch" __JXN_FETCH __JS_DEFN C !
+  JX_NATIVES __JS_DEFTAB B
+
+:__JX_RAMOK                    # (--)  or a RangeError
+  __AS_RAMTOP C JX_NEED L N __JXRM_R *
+  &"needs 112 MB of RAM" &"RangeError" __JS_ERRTHROW B
+:__JXRM_R
+  R
+
+# ---------------------------------------------------------------------
+# building text at JX_SB
+# ---------------------------------------------------------------------
+:__JX_PUTB                     # (byte --)
+  __JX_W F D JX_SBEND ULT N __JXPB_FULL *
+  D { STORE8 } K 1 A __JX_W T R
+:__JXPB_FULL
+  ! ! K 1 __JX_OVF T R
+:__JX_PUTS                     # (cstr --)
+  D FETCH8 D N __JXPS2_E *
+  __JX_PUTB C K 1 A __JX_PUTS B
+:__JXPS2_E
+  ! ! R
+:__JX_PUTN                     # (n --)  in decimal
+  D K 0 L N __JXPN_POS *
+  K 45 __JX_PUTB C K 0 Z S
+:__JXPN_POS
+  D K 10 L __JXPN_ONE *
+  D K 10 V __JX_PUTN C K 10 %
+:__JXPN_ONE
+  K 48 A __JX_PUTB B
+:__JX_BUILT                    # (-- string)
+  JX_SB __JX_W F JX_SB S __JS_NEWSTR B
+
+# ---------------------------------------------------------------------
+# JSON.stringify
+# ---------------------------------------------------------------------
+:__JXN_STRINGIFY               # (this args -- v)
+  Z ! __JX_RAMOK C
+  K 0 __JX_DEP T K 0 __JX_IND T K 0 __JX_OVF T JX_SB __JX_W T
+  D K 2 __JS_AGET C __JX_SETIND C
+  K 0 __JS_AGET C
+  D __JX_SKIPV C __JXST_UNDEF *
+  __JX_STR1 C
+  __JX_OVF F __JXST_BIG *
+  __JX_BUILT B
+:__JXST_UNDEF
+  ! JV_UNDEF R
+:__JXST_BIG
+  &"JSON text too long" &"RangeError" __JS_ERRTHROW B
+
+:__JX_SETIND                   # (space --)  the indent unit, at most 10 characters
+  D __JS_ISINT C __JXSI_N *
+  D __JS_ISSTR C N __JXSI_NO *
+  D K 8 A F K 10 __MIN C D __JX_IND T
+  Z K 16 A JX_UNIT @ MOVE R
+:__JXSI_N
+  K 1 a K 10 __MIN C D K 0 G N __JXSI_NO *
+  D __JX_IND T JX_UNIT Z K 32 z R
+:__JXSI_NO
+  ! R
+
+:__JX_SKIPV                    # (v -- flag)  undefined or a function: left out
+  D JV_UNDEF E __JXSK_Y *
+  __JS_TYPE C D K 4 E Z K 5 E O R
+:__JXSK_Y
+  ! K 1 R
+
+:__JX_NL                       # a new line and the indent, when there is one
+  __JX_IND F N __JXNL_R *
+  K 10 __JX_PUTB C __JX_DEP F
+:__JXNL_L
+  D N __JXNL_E *
+  K 0
+:__JXNL_U                      # ( d i )
+  D __JX_IND F L N __JXNL_UE *
+  D JX_UNIT A FETCH8 __JX_PUTB C K 1 A __JXNL_U B
+:__JXNL_UE
+  ! K 1 S __JXNL_L B
+:__JXNL_E
+  !
+:__JXNL_R
+  R
+
+:__JX_DEEPER
+  __JX_DEP F K 1 A D __JX_DEP T K 100 G N __JXNL_R *
+  &"cyclic object value" &"TypeError" __JS_ERRTHROW B
+:__JX_SHALLOW
+  __JX_DEP F K 1 S __JX_DEP T R
+
+:__JX_STR1                     # (v --)  v as JSON
+  D __JS_ISINT C __JXS_INT *
+  D JV_NULL E __JXS_NULL *
+  D JV_TRUE E __JXS_TRUE *
+  D JV_FALSE E __JXS_FALSE *
+  D __JS_TYPE C
+  D K 1 E __JXS_STR *
+  D K 3 E __JXS_ARR *
+  K 2 E __JXS_OBJ *
+:__JXS_NULL
+  ! &"null" __JX_PUTS B
+:__JXS_INT
+  K 1 a __JX_PUTN B
+:__JXS_TRUE
+  ! &"true" __JX_PUTS B
+:__JXS_FALSE
+  ! &"false" __JX_PUTS B
+:__JXS_STR
+  ! __JX_QUOTE B
+
+:__JXS_ARR                     # ( a type )
+  ! __JX_DEEPER C K 91 __JX_PUTB C K 0
+:__JXSA_L                      # ( a i )
+  D K 2 ' K 24 A F L N __JXSA_E *
+  D N __JXSA_1 *
+  K 44 __JX_PUTB C
+:__JXSA_1
+  __JX_NL C
+  U U __JS_AGET C
+  D __JX_SKIPV C N __JXSA_V *
+  ! JV_NULL
+:__JXSA_V
+  __JX_STR1 C
+  K 1 A __JXSA_L B
+:__JXSA_E
+  Z K 24 A F Z ! K 93 __JXS_CLOSE B
+
+:__JXS_OBJ                     # ( o )
+  __JX_DEEPER C K 123 __JX_PUTB C
+  D K 16 A F K 16 A Z K 24 A F K 0                # ( p n written )
+:__JXSO_L
+  U N __JXSO_E *
+  K 2 ' K 8 A F __JX_SKIPV C __JXSO_N *
+  D N __JXSO_1 *
+  K 44 __JX_PUTB C
+:__JXSO_1
+  K 1 A __JX_NL C
+  K 2 ' F __JX_QUOTE C
+  K 58 __JX_PUTB C __JX_IND F N __JXSO_2 *
+  K 32 __JX_PUTB C
+:__JXSO_2
+  K 2 ' K 8 A F __JX_STR1 C
+:__JXSO_N                      # ( p n written )
+  @ K 16 A @ K 1 S @ __JXSO_L B
+:__JXSO_E
+  Z ! Z ! K 125
+:__JXS_CLOSE                   # (written bracket --)
+  __JX_SHALLOW C Z N __JXSC_0 *
+  __JX_NL C
+:__JXSC_0
+  __JX_PUTB B
+
+:__JX_QUOTE                    # (s --)  a string, quoted
+  K 34 __JX_PUTB C
+  D K 16 A Z K 8 A F                             # ( p n )
+:__JXQ_L
+  D N __JXQ_E *
+  U FETCH8 __JX_QCH C
+  K 1 S Z K 1 A Z __JXQ_L B
+:__JXQ_E
+  ! ! K 34 __JX_PUTB B
+:__JX_QCH                      # (byte --)
+  D K 34 E __JXQ_ESC *
+  D K 92 E __JXQ_ESC *
+  D K 10 E __JXQ_N *
+  D K 13 E __JXQ_R *
+  D K 9 E __JXQ_T *
+  D K 8 E __JXQ_B *
+  D K 12 E __JXQ_F *
+  D K 32 L __JXQ_U *
+  __JX_PUTB B
+:__JXQ_ESC
+  K 92 __JX_PUTB C __JX_PUTB B
+:__JXQ_N
+  ! K 110 __JXQ_E2 B
+:__JXQ_R
+  ! K 114 __JXQ_E2 B
+:__JXQ_T
+  ! K 116 __JXQ_E2 B
+:__JXQ_B
+  ! K 98 __JXQ_E2 B
+:__JXQ_F
+  ! K 102
+:__JXQ_E2
+  K 92 __JX_PUTB C __JX_PUTB B
+:__JXQ_U                       # \u00XX
+  K 92 __JX_PUTB C K 117 __JX_PUTB C K 48 __JX_PUTB C K 48 __JX_PUTB C
+  D K 4 > __JX_HEX1 C K 15 P
+:__JX_HEX1                     # (0..15 --)
+  D K 10 L __JXH_D *
+  K 87 A __JX_PUTB B
+:__JXH_D
+  K 48 A __JX_PUTB B
+
+# ---------------------------------------------------------------------
+# JSON.parse
+# ---------------------------------------------------------------------
+:__JXN_PARSE                   # (this args -- v)
+  Z ! K 0 __JS_AGET C __JS_TOSTR C __JX_RAMOK C
+:__JX_PARSES                   # (s -- v)
+  D K 16 A __JX_P T D K 8 A F __JX_P F A __JX_PE T
+  K 0 __JX_DEP T
+  __JX_VAL C
+  __JX_WS C __JX_P F __JX_PE F ULT __JXP_BAD *
+  Z ! R
+:__JXP_BAD
+  __JX_P F __JX_PE F ULT N __JXP_END *
+  &"Unexpected token in JSON" &"SyntaxError" __JS_ERRTHROW B
+:__JXP_END
+  &"Unexpected end of JSON input" &"SyntaxError" __JS_ERRTHROW B
+:__JXP_DEEP
+  &"JSON nested too deeply" &"RangeError" __JS_ERRTHROW B
+
+:__JX_PK                       # (-- c | 0 at the end)
+  __JX_P F D __JX_PE F ULT N __JXPK_E *
+  FETCH8 R
+:__JXPK_E
+  ! K 0 R
+:__JX_ADV
+  __JX_P F K 1 A __JX_P T R
+:__JX_WS                       # past spaces, tabs and line ends
+  __JX_PK C D K 32 E U K 9 E O U K 10 E O Z K 13 E O N __JXWS_R *
+  __JX_ADV C __JX_WS B
+:__JXWS_R
+  R
+:__JX_DIG                      # (-- flag)  a digit is next
+  __JX_PK C D K 48 L N Z K 57 G N P R
+
+:__JX_VAL                      # (-- v)
+  __JX_DEP F K 1 A D __JX_DEP T K 200 G __JXP_DEEP *
+  __JX_VAL1 C __JX_DEP F K 1 S __JX_DEP T R
+:__JX_VAL1
+  __JX_WS C __JX_PK C
+  D K 123 E __JXV_OBJ *
+  D K 91 E __JXV_ARR *
+  D K 34 E __JXV_STR *
+  D K 116 E __JXV_T *
+  D K 102 E __JXV_F *
+  D K 110 E __JXV_NULL *
+  D K 45 E __JXV_NUM *
+  D K 48 L N U K 57 G N P __JXV_NUM *
+  __JXP_BAD B
+:__JXV_T
+  ! &"true" JV_TRUE __JX_LIT B
+:__JXV_F
+  ! &"false" JV_FALSE __JX_LIT B
+:__JXV_NULL
+  ! &"null" JV_NULL
+:__JX_LIT                      # (cstr v -- v)  the word is next
+  Z D __STRLEN C                                 # ( v cstr n )
+  D __JX_P F A __JX_PE F G __JXP_BAD *
+  D { __JX_P F @ @ __JS_MEMEQ C N __JXP_BAD *
+  } __JX_P F A __JX_P T R
+:__JXV_STR
+  ! __JX_PSTR B
+
+:__JXV_NUM                     # ( c )
+  ! K 0 __JX_N T K 1 __JX_SG T
+  __JX_PK C K 45 E N __JXN_D0 *
+  K -1 __JX_SG T __JX_ADV C
+:__JXN_D0
+  __JX_DIG C N __JXP_BAD *
+:__JXN_DL
+  __JX_DIG C N __JXN_DE *
+  __JX_N F K 10 M __JX_PK C K 48 S A __JX_N T __JX_ADV C __JXN_DL B
+:__JXN_DE
+  __JX_PK C K 46 E N __JXN_EXP *
+  __JX_ADV C
+:__JXN_FR
+  __JX_DIG C N __JXN_EXP *
+  __JX_ADV C __JXN_FR B
+:__JXN_EXP
+  __JX_PK C D K 101 E Z K 69 E O N __JXN_END *
+  __JX_ADV C K 1 __JX_ES T K 0 __JX_E T
+  __JX_PK C D K 45 E N __JXN_E1 *
+  ! K -1 __JX_ES T __JX_ADV C __JXN_EL B
+:__JXN_E1
+  K 43 E N __JXN_EL *
+  __JX_ADV C
+:__JXN_EL
+  __JX_DIG C N __JXN_EA *
+  __JX_E F K 10 M __JX_PK C K 48 S A K 40 __MIN C __JX_E T __JX_ADV C __JXN_EL B
+:__JXN_EA                      # times ten (or a tenth) for each of the exponent
+  __JX_E F N __JXN_END *
+  __JX_E F K 1 S __JX_E T
+  __JX_ES F K 0 G __JXN_EM *
+  __JX_N F K 10 V __JX_N T __JXN_EA B
+:__JXN_EM
+  __JX_N F K 10 M __JX_N T __JXN_EA B
+:__JXN_END
+  __JX_N F __JX_SG F M __JS_INT B
+
+:__JX_PSTR                     # (-- s)  at its "
+  __JX_ADV C JX_SB __JX_W T K 0 __JX_OVF T
+:__JXPS_L
+  __JX_P F __JX_PE F ULT N __JXP_END *
+  __JX_PK C __JX_ADV C
+  D K 34 E __JXPS_E *
+  D K 92 E __JXPS_ESC *
+  D K 32 L __JXP_BAD0 *
+  __JX_PUTB C __JXPS_L B
+:__JXP_BAD0
+  ! __JXP_BAD B
+:__JXPS_E
+  ! __JX_OVF F __JXST_BIG *
+  __JX_BUILT B
+:__JXPS_ESC
+  ! __JX_P F __JX_PE F ULT N __JXP_END *
+  __JX_PK C __JX_ADV C
+  D K 110 E __JXPS_N *
+  D K 116 E __JXPS_T *
+  D K 114 E __JXPS_R *
+  D K 98 E __JXPS_B *
+  D K 102 E __JXPS_F *
+  D K 117 E __JXPS_U *
+  D K 34 E U K 92 E O U K 47 E O N __JXP_BAD0 *
+  __JX_PUTB C __JXPS_L B
+:__JXPS_N
+  ! K 10 __JX_PUTB C __JXPS_L B
+:__JXPS_T
+  ! K 9 __JX_PUTB C __JXPS_L B
+:__JXPS_R
+  ! K 13 __JX_PUTB C __JXPS_L B
+:__JXPS_B
+  ! K 8 __JX_PUTB C __JXPS_L B
+:__JXPS_F
+  ! K 12 __JX_PUTB C __JXPS_L B
+:__JXPS_U                      # \uXXXX, and a surrogate pair as one character
+  ! __JX_HEX4 C
+  D K 0xFC00 P K 0xD800 E N __JXPS_UE *
+  __JX_PK C K 92 E N __JXPS_UE *
+  __JX_P F K 1 A __JX_PE F ULT N __JXPS_UE *
+  __JX_P F K 1 A FETCH8 K 117 E N __JXPS_UE *
+  __JX_ADV C __JX_ADV C __JX_HEX4 C
+  K 0xDC00 S Z K 0xD800 S K 10 < A K 0x10000 A
+:__JXPS_UE
+  __JX_UTF8 C __JXPS_L B
+:__JX_HEX4                     # (-- n)  four hex digits
+  K 0 K 4
+:__JXH4_L
+  D N __JXH4_E *
+  K 1 S Z K 4 < __JX_HEXD C O Z __JXH4_L B
+:__JXH4_E
+  ! R
+:__JX_HEXD                     # (-- 0..15)
+  __JX_P F __JX_PE F ULT N __JXP_END *
+  __JX_PK C __JX_ADV C __HG_HEXV C D K 0 L __JXP_BAD0 * R
+:__JX_UTF8                     # (code point --)  as UTF-8
+  D K 0x80 L __JXU_1 *
+  D K 0x800 L __JXU_2 *
+  D K 0x10000 L __JXU_3 *
+  D K 18 > K 0xF0 O __JX_PUTB C
+  D K 12 > K 63 P K 0x80 O __JX_PUTB C
+:__JXU_3B
+  D K 6 > K 63 P K 0x80 O __JX_PUTB C
+:__JXU_1B
+  K 63 P K 0x80 O __JX_PUTB B
+:__JXU_1
+  __JX_PUTB B
+:__JXU_2
+  D K 6 > K 0xC0 O __JX_PUTB C __JXU_1B B
+:__JXU_3
+  D K 12 > K 0xE0 O __JX_PUTB C __JXU_3B B
+
+:__JXV_ARR
+  ! __JX_ADV C __JS_NEWARR C
+  __JX_WS C __JX_PK C K 93 E __JXVA_END *
+:__JXVA_L                      # ( a )
+  D __JX_VAL C __JS_APUSH C
+  __JX_WS C __JX_PK C
+  D K 44 E __JXVA_C *
+  K 93 E N __JXP_BAD *
+:__JXVA_END
+  __JX_ADV C R
+:__JXVA_C
+  ! __JX_ADV C __JXVA_L B
+
+:__JXV_OBJ
+  ! __JX_ADV C __JS_OPROTO F __JS_NEWOBJ C
+  __JX_WS C __JX_PK C K 125 E __JXVA_END *
+:__JXVO_L                      # ( o )
+  __JX_WS C __JX_PK C K 34 E N __JXP_BAD *
+  __JX_PSTR C __JS_TOKEY C                       # ( o key )
+  __JX_WS C __JX_PK C K 58 E N __JXP_BAD *
+  __JX_ADV C
+  U Z __JX_VAL C __JS_PSET C
+  __JX_WS C __JX_PK C
+  D K 44 E __JXVO_C *
+  K 125 E N __JXP_BAD *
+  __JX_ADV C R
+:__JXVO_C
+  ! __JX_ADV C __JXVO_L B
+
+# ---------------------------------------------------------------------
+# promises
+# ---------------------------------------------------------------------
+:__JX_NEWP                     # (-- promise)  pending
+  __JS_PPROTO F __JS_NEWOBJ C
+  __JS_NEWARR C
+  D K 0 __JS_APUSH C  D JV_UNDEF __JS_APUSH C  D __JS_NEWARR C __JS_APUSH C
+  U K 32 A T K 8 U K 40 A T R
+
+:__JX_ISP                      # (v -- flag)  a promise
+  D __JS_TYPE C K 2 E N __JXIP_NO *
+  K 40 A F K 8 E R
+:__JXIP_NO
+  ! K 0 R
+
+:__JX_PROMOF                   # (v -- record)  or a TypeError
+  D __JX_ISP C N __JXPO_BAD *
+  K 32 A F R
+:__JXPO_BAD
+  ! &"not a promise" &"TypeError" __JS_ERRTHROW B
+
+:__JX_TOP                      # (v -- promise)  v if it is one, else one fulfilled with v
+  D __JX_ISP C __JXTP_R *
+  __JX_NEWP C D @ __JX_RESOLVE C
+:__JXTP_R
+  R
+
+:__JX_SETTLE                   # (p state v --)  fulfilled (1) or rejected (2), once
+  Z __JX_ST T Z K 32 A F                         # ( v rec )
+  D K 0 __JS_AGET C __JXSE_NO *
+  D K 0 __JX_ST F __JS_ASET C
+  D K 1 K 3 ' __JS_ASET C
+  D K 2 __JS_AGET C K 0                          # ( v rec reactions i )
+:__JXSE_L
+  D K 2 ' K 24 A F L N __JXSE_E *
+  U U __JS_AGET C K 4 ' __JX_ENQ C
+  K 1 A __JXSE_L B
+:__JXSE_E
+  ! K 0 Z K 24 A T
+:__JXSE_NO
+  ! ! R
+
+:__JX_RESOLVE                  # (p v --)  a promise v: p follows it; anything else: p fulfilled with v
+  D __JX_ISP C N __JXRS_V *
+  U U E __JXRS_SELF *
+  K 32 A F JV_UNDEF JV_UNDEF K 3 K 4 ' __JX_REACT2 C ! ! R
+:__JXRS_V
+  K 1 Z __JX_SETTLE B
+:__JXRS_SELF
+  ! &"TypeError" __JS_CSTR C &"a promise cannot follow itself" __JS_CSTR C __JS_ERRMAKE C
+  K 2 Z __JX_SETTLE B
+
+:__JX_ENQ                      # (reaction v --)  a job, with the state in __JX_ST
+  __JS_NEWARR C
+  D K 3 ' __JS_APUSH C
+  D __JX_ST F __JS_APUSH C
+  D K 2 ' __JS_APUSH C
+  __JS_JOBS F Z __JS_APUSH C ! ! R
+
+:__JX_REACT                    # (record a b kind -- promise)  a reaction, and the promise it settles
+  __JX_NEWP C
+:__JX_REACT2                   # (record a b kind p -- p)
+  __JS_NEWARR C                                  # ( rec a b kind p r )
+  D K 3 ' __JS_APUSH C
+  D K 5 ' __JS_APUSH C
+  D K 4 ' __JS_APUSH C
+  D K 2 ' __JS_APUSH C
+  K 5 ' K 0 __JS_AGET C D __JX_ST T __JXR_NOW *
+  K 5 ' K 2 __JS_AGET C Z __JS_APUSH C
+:__JXR_E                       # ( rec a b kind p )
+  { ! ! ! ! } R
+:__JXR_NOW                     # settled already: its job now
+  K 5 ' K 1 __JS_AGET C __JX_ENQ C __JXR_E B
+
+:__JX_DRAIN                    # the queued jobs, until there are none
+  __JS_JOBS F N __JXDR_R *
+:__JXDR_L
+  __JS_JOBS F K 24 A F __JX_JH F G N __JXDR_E *
+  __JS_JOBS F __JX_JH F __JS_AGET C
+  __JX_JH F K 1 A __JX_JH T
+  __JX_RUNJOB C __JXDR_L B
+:__JXDR_E
+  K 0 __JX_JH T K 0 __JS_JOBS F K 24 A T
+:__JXDR_R
+  R
+
+:__JX_CALLH                    # (f v -- result threw)  f(v), an exception caught
+  __JS_NEWARR C D K 3 ' __JS_APUSH C D K 2 ' __JS_APUSH C
+  Z ! Z !
+  __JX_CALLR __JS_PROTECT C
+  D __JXCH_T *
+  __JX_RES F Z R
+:__JXCH_T
+  __JS_EXC F Z R
+:__JX_CALLR                    # ([f v] --)
+  D K 0 __JS_AGET C JV_UNDEF K 2 ' K 1 __JS_AGET C __JS_CALL1 C __JX_RES T ! R
+
+:__JX_RUNJOB                   # ([reaction state v] --)
+  D K 1 __JS_AGET C __JX_ST T
+  D K 2 __JS_AGET C Z K 0 __JS_AGET C            # ( v reaction )
+  D K 0 __JS_AGET C
+  D N __JXJ_THEN *
+  D K 1 E __JXJ_FIN *
+  D K 2 E __JXJ_ALL *
+  !
+:__JXJ_FOLLOW                  # ( v reaction )  its promise: the same state and value
+  K 3 __JS_AGET C Z __JX_ST F Z __JX_SETTLE B
+:__JXJ_THEN                    # ( v reaction kind )
+  ! D __JX_ST F __JS_AGET C                      # ( v reaction callback )
+  D __JS_ISFN C N __JXJ_PASS *
+  K 2 ' __JX_CALLH C                             # ( v reaction result threw )
+  @ K 3 __JS_AGET C Z __JXJ_REJ *                # ( v result p )
+  Z __JX_RESOLVE C ! R
+:__JXJ_REJ
+  Z K 2 Z __JX_SETTLE C ! R
+:__JXJ_PASS                    # no callback for it: passed on
+  ! __JXJ_FOLLOW B
+:__JXJ_FIN                     # ( v reaction kind )  f(), then the same state (or its exception)
+  ! __JX_ST F Z                                  # ( v state reaction )
+  D K 1 __JS_AGET C JV_UNDEF __JX_CALLH C        # ( v state reaction result threw )
+  @ K 3 __JS_AGET C Z __JXJF_T *                 # ( v state result p )
+  Z ! @ @ Z __JX_SETTLE B
+:__JXJF_T
+  Z K 2 Z __JX_SETTLE C ! ! R
+:__JXJ_ALL                     # ( v reaction kind )  one of Promise.all's
+  ! __JX_ST F K 2 E __JXJA_REJ *
+  D K 1 __JS_AGET C                              # ( v reaction agg )
+  D K 0 __JS_AGET C K 2 ' K 2 __JS_AGET C K 4 ' __JS_ASET C
+  D D K 1 __JS_AGET C K 1 S D { K 1 Z __JS_ASET C } __JXJA_R0 *
+  K 0 __JS_AGET C Z K 3 __JS_AGET C Z __JX_RESOLVE C ! R
+:__JXJA_R0
+  ! ! ! R
+:__JXJA_REJ
+  K 3 __JS_AGET C Z K 2 Z __JX_SETTLE B
+
+# ---- the natives -----------------------------------------------------
+:__JXN_PROMISE                 # new Promise(executor)
+  Z ! K 0 __JS_AGET C D __JS_ISFN C N __JXPR_NOFN *
+  __JX_NEWP C                                    # ( ex p )
+  D K 0 __JX_RESFN C  U K 1 __JX_RESFN C         # ( ex p res rej )
+  __JS_NEWARR C D K 5 ' __JS_APUSH C D K 3 ' __JS_APUSH C D K 2 ' __JS_APUSH C
+  __JX_EXECR __JS_PROTECT C
+  N __JXPR_OK *
+  ! ! D K 2 __JS_EXC F __JX_SETTLE C Z ! R
+:__JXPR_OK
+  ! ! Z ! R
+:__JXPR_NOFN
+  ! &"Promise resolver is not a function" &"TypeError" __JS_ERRTHROW B
+:__JX_EXECR                    # ([executor resolve reject] --)
+  D K 0 __JS_AGET C JV_UNDEF K 2 ' K 1 __JS_AGET C K 3 ' K 2 __JS_AGET C __JS_CALL2 C ! ! R
+
+:__JX_RESFN                    # (p reject? -- f)  a resolve or reject function for p
+  K 48 JT_NAT __JS_ALLOC C                       # ( p kind f )
+  Z __JXRF_REJ *
+  __JXN_RES U K 8 A T __JXRF_E B
+:__JXRF_REJ
+  __JXN_REJ U K 8 A T
+:__JXRF_E
+  __JS_S_EMPTY F U K 16 A T
+  Z U K 32 A T R
+:__JXN_RES
+  Z ! __JS_CALLEE F K 32 A F Z K 0 __JS_AGET C __JX_RESOLVE C JV_UNDEF R
+:__JXN_REJ
+  Z ! __JS_CALLEE F K 32 A F Z K 0 __JS_AGET C K 2 Z __JX_SETTLE C JV_UNDEF R
+
+:__JXN_THEN                    # p.then(ok, fail)
+  Z __JX_PROMOF C Z D K 0 __JS_AGET C Z K 1 __JS_AGET C K 0 __JX_REACT B
+:__JXN_CATCH                   # p.catch(fail)
+  Z __JX_PROMOF C Z JV_UNDEF Z K 0 __JS_AGET C K 0 __JX_REACT B
+:__JXN_FINALLY                 # p.finally(f)
+  Z __JX_PROMOF C Z K 0 __JS_AGET C JV_UNDEF K 1 __JX_REACT B
+
+:__JXN_PRES                    # Promise.resolve(v)
+  Z ! K 0 __JS_AGET C __JX_TOP B
+:__JXN_PREJ                    # Promise.reject(e)
+  Z ! K 0 __JS_AGET C __JX_NEWP C D K 2 K 3 ' __JX_SETTLE C Z ! R
+:__JXN_PALL                    # Promise.all(list)
+  Z ! K 0 __JS_AGET C __JS_ITERARR C             # ( a )
+  __JX_NEWP C                                    # ( a p )
+  __JS_NEWARR C D __JS_NEWARR C __JS_APUSH C     # ( a p agg )  [results, to come]
+  D K 3 ' K 24 A F __JS_APUSH C
+  K 2 ' K 24 A F N __JXAL_EMPTY *
+  K 0
+:__JXAL_L                      # ( a p agg i )
+  D K 4 ' K 24 A F L N __JXAL_E *
+  K 3 ' U __JS_AGET C __JX_TOP C                 # ( a p agg i q )
+  K 32 A F K 2 ' K 2 ' K 2 K 6 ' __JX_REACT2 C !
+  K 1 A __JXAL_L B
+:__JXAL_E
+  ! ! Z ! R
+:__JXAL_EMPTY
+  K 0 __JS_AGET C U Z __JX_RESOLVE C Z ! R
+
+# ---------------------------------------------------------------------
+# fetch
+# ---------------------------------------------------------------------
+:__JXN_FETCH                   # fetch(url, {body})
+  Z ! __JX_RAMOK C
+  D K 0 __JS_AGET C __JS_TOSTR C                 # ( args url )
+  Z K 1 __JS_AGET C K 0 __JX_FPOST T
+  D __JS_ISOBJ C N __JXF_GO0 *
+  &"body" __JS_NAME C __JS_GETPROP C             # ( url body )
+  D __JS_NULLISH C __JXF_GO *
+  __JS_TOSTR C D __JX_FBODY T K 1 __JX_FPOST T __JXF_GO B
+:__JXF_GO0
+  ! JV_UNDEF
+:__JXF_GO                      # ( url body )
+  U K 16 A __JX_LOADC C                          # ( url body n )
+  D K 0 L __JXF_FAIL *
+  JX_FBUF Z __JS_NEWSTR C                        # ( url body s )
+  __JS_RPROTO F __JS_NEWOBJ C
+  Z U K 32 A T K 9 U K 40 A T                    # ( url body r )
+  D &"status" __JS_NAME C __JX_FST F __JS_INT C __JS_PSET C
+  D &"ok" __JS_NAME C __JX_FST F K 200 L N __JX_FST F K 300 L P __JS_BOOL C __JS_PSET C
+  D &"url" __JS_NAME C JX_URL __JS_CSTR C __JS_PSET C
+  __JX_TOP C Z ! Z ! R
+:__JXF_FAIL
+  ! ! ! &"TypeError" __JS_CSTR C &"Failed to fetch" __JS_CSTR C __JS_ERRMAKE C
+  __JX_NEWP C D K 2 K 3 ' __JX_SETTLE C Z ! R
+
+:__JX_BODYOF                   # (response -- string)
+  D __JS_TYPE C K 2 E N __JXBO_BAD *
+  D K 40 A F K 9 E N __JXBO_BAD *
+  K 32 A F R
+:__JXBO_BAD
+  ! &"not a Response" &"TypeError" __JS_ERRTHROW B
+:__JXN_TEXT                    # response.text()
+  Z __JX_BODYOF C Z ! __JX_TOP B
+:__JXN_JSON                    # response.json()
+  Z __JX_BODYOF C Z !
+  __JX_NEWP C Z
+  __JX_JSONR __JS_PROTECT C
+  N __JXJS_OK *
+  D K 2 __JS_EXC F __JX_SETTLE C R
+:__JXJS_OK
+  D __JX_RES F __JX_RESOLVE C R
+:__JX_JSONR                    # (s --)
+  __JX_PARSES C __JX_RES T R
+
+:__JX_LOADC                    # (cstr -- n | -1)  to JX_FBUF, a 0 after it; status in __JX_FST
+  JX_URL K 1000 __JSD_SCPYN C
+  K 200 __JX_FST T
+  __JSD_ON F N __JXL_ABS *                       # in the browser: relative to the page
+  JX_URL __BR_RESOLVE C N __JXL_ABS *
+  __BR_TGT JX_URL K 1000 __JSD_SCPYN C
+:__JXL_ABS
+  JX_URL &"file:" __BR_PFX C __JXL_FILE *
+  JX_URL &"://" __NK_FIND C N __JXL_DISK *
+  __NET_UP C N __JXL_FAIL *
+  __JX_FPOST F __JXL_POST *
+  JX_URL JX_FBUF JX_FMAX __HTTP_GET C
+:__JXL_GOT
+  D K 0 L __JXL_FAIL0 *
+  __HG_STATUS F __JX_FST T
+  __HG_URL JX_URL K 1000 __JSD_SCPYN C
+:__JXL_END                     # ( n )
+  K 0 U JX_FBUF A STORE8 R
+:__JXL_POST
+  JX_URL __JX_FBODY F D K 16 A Z K 8 A F JX_FBUF JX_FMAX __HTTP_POST C __JXL_GOT B
+:__JXL_FILE
+  JX_URL K 5 A JX_T2 K 1000 __JSD_SCPYN C  JX_T2 JX_URL K 1000 __JSD_SCPYN C
+:__JXL_DISK
+  __FS_READY C N __JXL_FAIL *
+  JX_URL __FS_FIND C D N __JXL_404 *
+  K 0 JX_FBUF JX_FMAX __FS_READ C D K 0 L __JXL_FAIL0 *
+  __JXL_END B
+:__JXL_404
+  ! K 404 __JX_FST T K 0 __JXL_END B
+:__JXL_FAIL0
+  !
+:__JXL_FAIL
+  K -1 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:JX_NATIVES                    # holder variable, routine, name
+.quad __JS_LJSON __JXN_PARSE
+.string "parse"
+.align 8
+.quad __JS_LJSON __JXN_STRINGIFY
+.string "stringify"
+.align 8
+.quad __JS_PPROTO __JXN_THEN
+.string "then"
+.align 8
+.quad __JS_PPROTO __JXN_CATCH
+.string "catch"
+.align 8
+.quad __JS_PPROTO __JXN_FINALLY
+.string "finally"
+.align 8
+.quad __JS_LPROMISE __JXN_PRES
+.string "resolve"
+.align 8
+.quad __JS_LPROMISE __JXN_PREJ
+.string "reject"
+.align 8
+.quad __JS_LPROMISE __JXN_PALL
+.string "all"
+.align 8
+.quad __JS_RPROTO __JXN_TEXT
+.string "text"
+.align 8
+.quad __JS_RPROTO __JXN_JSON
+.string "json"
+.align 8
+.quad 0 0
+
+:__JX_W      .quad 0
+:__JX_OVF    .quad 0
+:__JX_DEP    .quad 0
+:__JX_IND    .quad 0
+:__JX_P      .quad 0
+:__JX_PE     .quad 0
+:__JX_N      .quad 0
+:__JX_SG     .quad 0
+:__JX_E      .quad 0
+:__JX_ES     .quad 0
+:__JX_ST     .quad 0
+:__JX_JH     .quad 0
+:__JX_RES    .quad 0
+:__JX_FST    .quad 0
+:__JX_FPOST  .quad 0
+:__JX_FBODY  .quad 0
+:JX_UNIT     .zero 16
+:JX_URL      .zero 1024
+:JX_T2       .zero 1024

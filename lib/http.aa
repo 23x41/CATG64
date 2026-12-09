@@ -7,8 +7,12 @@
 #                          max), -1 = nothing came.  Afterwards __HG_URL is
 #                          the URL after redirects, __HG_STATUS the status
 #                          and __HG_CT the content type (lower case)
+#   __HTTP_POST (url body blen buf max -- n | -1)   the same, sending body
+#                          as an HTML form's data (application/x-www-form-
+#                          urlencoded); a 301, 302 or 303 after it is
+#                          followed with a GET, as browsers do
 #
-# HTTP/1.0 GET, up to 5 redirects; a chunked body (some servers send one
+# HTTP/1.0 GET (or POST), up to 5 redirects; a chunked body (some servers send one
 # even to HTTP/1.0: github.com) is de-chunked on the way.  http://
 # and https:// (TLS 1.3 in lib/tls.aa: the server's certificate must
 # lead to one of Mozilla's roots and name the host).  The body goes to the file
@@ -24,6 +28,7 @@
 .const __HG_HDR   0x2811000      # the response head, in lower case (16 KB)
 
 :__WGET                        # (url file --)
+  K 0 __HG_POST T
   __HG_OUT T __HG_URL __FX_SCPY C
   K 0 __HG_HOPS T K 0 __HG_WERR T K -1 __HG_ID T
   __HG_OUT F &"-" __STREQ C __HG_TOSCR T
@@ -36,8 +41,13 @@
   __HG_OUT F __HG_FNAME __FX_SCPY C
   __HGW_AGAIN B
 
+:__HTTP_POST                   # (url body blen buf max -- n | -1)
+  __HG_MMAX T __HG_MBUF T __HG_PLEN T __HG_PBODY T
+  K 1 __HG_POST T __HGG_GO B
 :__HTTP_GET                    # (url buf max -- n | -1)
-  __HG_MMAX T __HG_MBUF T __HG_URL __FX_SCPY C
+  __HG_MMAX T __HG_MBUF T K 0 __HG_POST T
+:__HGG_GO
+  __HG_URL __FX_SCPY C
   K 0 __HG_HOPS T K 0 __HG_WERR T K -1 __HG_ID T K 0 __HG_MN T
   K 1 __HG_TOSCR T K 1 __HG_TOMEM T K -1 __HG_GOT T
   K 0 __HG_CT STORE8 K 0 __HG_STATUS T
@@ -74,12 +84,24 @@
   "ok" CR
 :__HGW_CON
   __HG_REQ __HG_Q T
-  &"GET " __HG_QS C __HG_PATH __HG_QS C &" HTTP/1.0\r\nHost: " __HG_QS C __HG_HOSTP F __HG_QS C
+  &"GET " __HG_POST F N __HGW_GET *
+  ! &"POST "
+:__HGW_GET
+  __HG_QS C __HG_PATH __HG_QS C &" HTTP/1.0\r\nHost: " __HG_QS C __HG_HOSTP F __HG_QS C
   __HG_PORT F __HG_DPORT C E __HGW_H80 *
   &":" __HG_QS C __HG_PORT F __HG_NUM __NK_ITOA C __HG_NUM __HG_QS C
 :__HGW_H80
-  &"\r\nUser-Agent: CATG64-wget/1.0\r\nAccept: */*\r\nConnection: close\r\n\r\n" __HG_QS C
+  &"\r\nUser-Agent: CATG64-wget/1.0\r\nAccept: */*\r\nConnection: close\r\n" __HG_QS C
+  __HG_POST F N __HGW_NOB *
+  &"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " __HG_QS C
+  __HG_PLEN F __HG_NUM __NK_ITOA C __HG_NUM __HG_QS C &"\r\n" __HG_QS C
+:__HGW_NOB
+  &"\r\n" __HG_QS C
   __HG_REQ __HG_Q F __HG_REQ S __NET_SEND C N __HGW_LOST *
+  __HG_POST F N __HGW_SENT *
+  __HG_PLEN F N __HGW_SENT *
+  __HG_PBODY F __HG_PLEN F __NET_SEND C N __HGW_LOST *       # the form's data
+:__HGW_SENT
   __TICKS F K 1500 A __HG_END T
 :__HGW_HEAD                    # until the blank line after the headers (15 s at most)
   __NET_POLL C
@@ -178,6 +200,9 @@
 :__HGR_ABS
   __HG_LOC __HG_URL __FX_SCPY C
 :__HGR_GO
+  __HG_STATUS F K 304 L N __HGR_KEEP *
+  K 0 __HG_POST T                                # 301 302 303: on with a GET
+:__HGR_KEEP
   __TCP_CLOSE C K 0 __TQ_RXN T
   "redirected to " __HG_URL __PUTS C CR
   __HG_HOPS F K 1 A __HG_HOPS T __HGW_AGAIN B
@@ -424,6 +449,9 @@
 :__HG_TOMEM   .quad 0
 :__HG_MBUF    .quad 0
 :__HG_MMAX    .quad 0
+:__HG_POST    .quad 0
+:__HG_PBODY   .quad 0
+:__HG_PLEN    .quad 0
 :__HG_MN      .quad 0
 :__HG_CHUNK   .quad 0
 :__HG_CST     .quad 0

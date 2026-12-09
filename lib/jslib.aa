@@ -1,0 +1,987 @@
+# =====================================================================
+# jslib.aa  --  the built-in objects of lib/js.aa's JavaScript
+#
+#   console.log/error/warn/info    Math (floor ceil round trunc abs max
+#   min pow sqrt sign random)      parseInt parseFloat isNaN isFinite
+#   String Number Boolean Object (keys values entries assign create
+#   freeze) Array (isArray from)   Error TypeError RangeError
+#   SyntaxError ReferenceError     String.fromCharCode
+#   strings: charAt charCodeAt indexOf lastIndexOf includes startsWith
+#     endsWith slice substring substr toUpperCase toLowerCase trim
+#     trimStart trimEnd split replace replaceAll repeat padStart padEnd
+#     concat toString
+#   arrays: push pop shift unshift indexOf includes join slice splice
+#     concat reverse forEach map filter reduce some every find findIndex
+#     sort toString
+#   functions: call apply bind      numbers: toString(radix) toFixed
+#   objects: hasOwnProperty toString
+#
+# A native routine is (this args -- value): args is an array.  The
+# function object called is in __JS_CALLEE, until the routine calls
+# anything else.  Numbers are integers, so Math.random() is always 0.
+# =====================================================================
+
+:__JS_LIBINIT
+  JV_NULL __JS_NEWOBJ C __JS_OPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_APROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_SPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_NPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_FPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_EPROTO T
+  __JS_EPROTO F __JS_S_NAME F &"Error" __JS_CSTR C __JS_PSET C
+  __JS_EPROTO F __JS_S_MSG F __JS_S_EMPTY F __JS_PSET C
+  __JS_GENV F __JS_S_UNDEF F JV_UNDEF __JS_PSET C
+  __JS_OPROTO F __JS_NEWOBJ C __JS_LCONSOLE T
+  __JS_GENV F &"console" __JS_NAME C __JS_LCONSOLE F __JS_PSET C
+  __JS_OPROTO F __JS_NEWOBJ C __JS_LMATH T
+  __JS_GENV F &"Math" __JS_NAME C __JS_LMATH F __JS_PSET C
+  __JS_GENV F &"Object" __JSN_OBJECT __JS_DEFN C __JS_OPROTO F __JS_MKCTOR C __JS_LOBJECT T
+  __JS_GENV F &"Array" __JSN_ARRAY __JS_DEFN C D __JS_AREF T __JS_APROTO F __JS_MKCTOR C __JS_LARRAY T
+  __JS_GENV F &"String" __JSN_STRING __JS_DEFN C __JS_SPROTO F __JS_MKCTOR C __JS_LSTRING T
+  __JS_GENV F &"Number" __JSN_INT1 __JS_DEFN C __JS_NPROTO F __JS_MKCTOR C !
+  __JS_GENV F &"Function" __JSN_NOFN __JS_DEFN C __JS_FPROTO F __JS_MKCTOR C !
+  &"TypeError" __JS_ERRCTOR C  &"RangeError" __JS_ERRCTOR C  &"SyntaxError" __JS_ERRCTOR C
+  &"ReferenceError" __JS_ERRCTOR C  &"Error" __JS_ERRCTOR C
+  JS_NATIVES __JS_DEFTAB B
+
+:__JS_ERRCTOR                  # (cstr --)  a global Error constructor whose objects are named cstr
+  D __JS_GENV F Z __JSN_ERROR __JS_DEFN C
+  Z __JS_NAME C U K 32 A T
+  __JS_EPROTO F __JS_MKCTOR C ! R
+
+:__JS_DEFN                     # (holder cstr routine -- native)  holder.name = a native function
+  { __JS_NAME C
+  K 48 JT_NAT __JS_ALLOC C
+  } U K 8 A T
+  U U K 16 A T
+  D { __JS_PSET C } R
+
+:__JS_MKCTOR                   # (native proto -- its properties)  .prototype and .constructor
+  U __JS_FPROPS C
+  D __JS_S_PROTOTYPE F K 3 ' __JS_PSET C
+  U __JS_S_CTOR F K 4 ' __JS_PSET C
+  Z ! Z ! R
+
+:__JS_DEFTAB                   # (table --)  records: holder variable, routine, name (aligned)
+  D F D N __JZDT_E *
+  F K 1 ' K 16 A K 2 ' K 8 A F __JS_DEFN C !
+  K 16 A D __STRLEN C A K 8 A K -8 P __JS_DEFTAB B
+:__JZDT_E
+  ! ! R
+
+# ---------------------------------------------------------------------
+# console, globals, Math
+# ---------------------------------------------------------------------
+:__JSN_LOG                     # its arguments, strings as they are, the rest as node shows them
+  Z ! K 0
+:__JZLG_L
+  D K 2 ' K 24 A F L N __JZLG_E *
+  D N __JZLG_1 *
+  K 32 __PUTC C
+:__JZLG_1
+  U U __JS_AGET C D __JS_ISSTR C N __JZLG_V *
+  K 16 A __PUTS C __JZLG_N B
+:__JZLG_V
+  K 0 __JS_SHOW C
+:__JZLG_N
+  K 1 A __JZLG_L B
+:__JZLG_E
+  ! ! CR JV_UNDEF R
+
+:__JSN_INT1                    # Number(x), Math.floor ... (integers already)
+  Z ! K 0 __JS_AGET C __JS_TONUM B
+:__JSN_ABS
+  __JSN_INT1 C D K 0 L N __JZAB_R *
+  K 2 Z S
+:__JZAB_R
+  R
+:__JSN_SIGN
+  __JSN_INT1 C K 1 a D K 0 G Z K 0 L S __JS_INT B
+:__JSN_MAX
+  K 1 __JZMM_GO B
+:__JSN_MIN
+  K 0
+:__JZMM_GO                     # ( this args max? )
+  __JS_NMODE T Z ! D K 0 __JS_AGET C __JS_TONUM C K 1
+:__JZMM_L                      # ( args acc i )
+  D K 3 ' K 24 A F L N __JZMM_E *
+  K 2 ' U __JS_AGET C __JS_TONUM C
+  @ __JS_NMODE F __JZMM_X *
+  __MIN C __JZMM_N B
+:__JZMM_X
+  __MAX C
+:__JZMM_N
+  Z K 1 A __JZMM_L B
+:__JZMM_E
+  ! Z ! R
+:__JSN_POW
+  Z ! D K 0 __JS_AGET C Z K 1 __JS_AGET C JP_POW __JS_OP B
+:__JSN_SQRT                    # the integer square root (Newton)
+  __JSN_INT1 C K 1 a D K 1 G N __JZSQ_R *
+  D D K 1 A K 1 >
+:__JZSQ_L                      # ( n x y )
+  D K 2 ' L N __JZSQ_E *
+  Z ! D K 2 ' U V A K 1 > __JZSQ_L B
+:__JZSQ_E
+  ! Z !
+:__JZSQ_R
+  K 0 __MAX C __JS_INT B
+:__JSN_ZERO
+  ! ! K 1 R
+:__JSN_FALSE
+  ! ! JV_FALSE R
+:__JSN_TRUE
+  ! ! JV_TRUE R
+:__JSN_SELF                    # toString of a string, valueOf ...: this
+  ! R
+:__JSN_NOFN
+  ! ! &"cannot make functions from text" __JS_TYPEERR B
+
+:__JSN_STRING                  # String(x)
+  Z ! D K 24 A F N __JZST_E *
+  K 0 __JS_AGET C __JS_TOSTR B
+:__JZST_E
+  ! __JS_S_EMPTY F R
+:__JSN_BOOLEAN
+  Z ! K 0 __JS_AGET C __JS_TOBOOL C __JS_BOOL B
+:__JSN_PARSEINT
+  Z ! K 0 __JS_AGET C __JS_TOSTR C __JS_TONUM B
+
+:__JSN_ERROR                   # Error(message), and its kinds (their name is the native's data)
+  Z ! __JS_CALLEE F K 32 A F Z K 0 __JS_AGET C
+  D JV_UNDEF E __JZER_0 *
+  __JS_TOSTR C __JS_ERRMAKE B
+:__JZER_0
+  ! __JS_S_EMPTY F __JS_ERRMAKE B
+:__JSN_ERRSTR                  # Error.prototype.toString: "Name: message"
+  ! D __JS_S_NAME F __JS_GETPROP C __JS_TOSTR C
+  Z __JS_S_MSG F __JS_GETPROP C __JS_TOSTR C
+  D K 8 A F N __JZES_NM *
+  Z &": " __JS_CSTR C __JS_CONCAT C Z __JS_CONCAT B
+:__JZES_NM
+  ! R
+
+# ---------------------------------------------------------------------
+# Object
+# ---------------------------------------------------------------------
+:__JSN_OBJECT                  # Object(x): x if it is an object, else {}
+  Z ! K 0 __JS_AGET C D __JS_ISOBJ C __JZOB_R *
+  ! __JS_OPROTO F __JS_NEWOBJ C
+:__JZOB_R
+  R
+:__JSN_OKEYS
+  Z ! K 0 __JS_AGET C __JS_KEYS B
+:__JSN_OVALUES
+  Z ! K 0 __JS_AGET C D __JS_KEYS C __JS_NEWARR C K 0
+:__JZOV_L                      # ( o keys res i )
+  D K 3 ' K 24 A F L N __JZOV_E *
+  U K 4 ' K 4 ' K 3 ' __JS_AGET C __JS_GETPROP C __JS_APUSH C
+  K 1 A __JZOV_L B
+:__JZOV_E
+  ! Z ! Z ! R
+:__JSN_OENTRIES
+  Z ! K 0 __JS_AGET C D __JS_KEYS C __JS_NEWARR C K 0
+:__JZOE_L
+  D K 3 ' K 24 A F L N __JZOV_E *
+  __JS_NEWARR C
+  D K 4 ' K 3 ' __JS_AGET C __JS_APUSH C
+  D K 5 ' K 5 ' K 4 ' __JS_AGET C __JS_GETPROP C __JS_APUSH C
+  K 2 ' Z __JS_APUSH C
+  K 1 A __JZOE_L B
+:__JSN_OASSIGN
+  Z ! D K 0 __JS_AGET C Z K 1
+:__JZOA_L                      # ( target args i )
+  D K 2 ' K 24 A F L N __JZOA_E *
+  K 2 ' K 2 ' K 2 ' __JS_AGET C __JS_COPYPROPS C K 1 A __JZOA_L B
+:__JZOA_E
+  ! ! R
+:__JSN_OCREATE
+  Z ! K 0 __JS_AGET C __JS_NEWOBJ B
+:__JSN_OFREEZE
+  Z ! K 0 __JS_AGET C R
+:__JSN_HASOWN                  # o.hasOwnProperty(key)
+  K 0 __JS_AGET C U __JS_TYPE C K 3 E __JZHO_A *
+  __JS_TOKEY C U __JS_TYPE C K 2 E N __JZHO_NO *
+  __JS_PFIND C N N __JS_BOOL B
+:__JZHO_NO
+  ! ! JV_FALSE R
+:__JZHO_A
+  __JS_HAS C __JS_BOOL B
+:__JSN_OTOSTR
+  ! ! __JS_S_OBJOBJ F R
+
+# ---------------------------------------------------------------------
+# Array
+# ---------------------------------------------------------------------
+:__JSN_ARRAY                   # Array(n): n empty places; Array(a, b ...): [a, b ...]
+  Z ! D K 24 A F K 1 E N __JZAR_R *
+  D K 0 __JS_AGET C D __JS_ISINT C N __JZAR_R0 *
+  Z ! K 1 a __JS_NEWARR C Z
+  D K 1 L __JZAR_E *
+  U Z K 1 S JV_UNDEF __JS_ASET C R
+:__JZAR_E
+  ! R
+:__JZAR_R0
+  !
+:__JZAR_R
+  R
+:__JSN_ISARRAY
+  Z ! K 0 __JS_AGET C __JS_TYPE C K 3 E __JS_BOOL B
+:__JSN_AFROM
+  Z ! K 0 __JS_AGET C __JS_ITERARR C __JS_NEWARR C D { Z __JS_AAPPEND C } R
+
+:__JSN_PUSH
+  U Z __JS_AAPPEND C K 24 A F __JS_INT B
+:__JSN_POP
+  ! D K 24 A F D N __JZPO_U *
+  K 1 S U U __JS_AGET C Z @ K 24 A T R
+:__JZPO_U
+  ! ! JV_UNDEF R
+:__JSN_SHIFT
+  ! D K 24 A F N __JZPO_U0 *
+  D K 0 __JS_AGET C Z
+  D K 16 A F K 16 A D K 8 A Z K 2 ' K 24 A F K 1 S K 3 < MOVE
+  K 24 A D F K 1 S Z T R
+:__JZPO_U0
+  ! JV_UNDEF R
+:__JSN_UNSHIFT
+  D K 2 ' __JS_AAPPEND C
+  D K 16 A F K 2 ' K 16 A T
+  K 24 A F U K 24 A T K 24 A F __JS_INT B
+:__JSN_AINDEXOF
+  K 0 __JS_AGET C K 0
+:__JZIO_L                      # ( arr v i )
+  D K 3 ' K 24 A F L N __JZIO_NO *
+  K 2 ' U __JS_AGET C K 2 ' __JS_STRICTEQ C __JZIO_Y *
+  K 1 A __JZIO_L B
+:__JZIO_Y
+  Z ! Z ! __JS_INT B
+:__JZIO_NO
+  ! ! ! K -1 R
+:__JSN_AINCLUDES
+  __JSN_AINDEXOF C K -1 E N __JS_BOOL B
+:__JSN_JOIN
+  K 0 __JS_AGET C D JV_UNDEF E __JZJN_D *
+  __JS_TOSTR C __JS_AJOIN B
+:__JZJN_D
+  ! __JS_S_COMMA F __JS_AJOIN B
+:__JSN_ATOSTR
+  ! __JS_S_COMMA F __JS_AJOIN B
+
+:__JS_SLARGS                   # (len args -- a b)  slice's arguments, made indexes
+  D K 0 __JS_AGET C __JS_TONUM C K 1 a K 2 ' __JS_CLIP C
+  Z K 1 __JS_AGET C D JV_UNDEF E __JZSA_E *
+  __JS_TONUM C K 1 a K 2 ' __JS_CLIP C @ ! R
+:__JZSA_E
+  ! K 1 ' @ ! R
+:__JSN_ASLICE
+  U K 24 A F Z __JS_SLARGS C __JS_ASLICE B
+
+:__JSN_SPLICE                  # (start, deleteCount, ...items): what was taken out
+  U K 24 A F
+  U K 0 __JS_AGET C __JS_TONUM C K 1 a K 1 ' __JS_CLIP C
+  K 2 ' K 24 A F K 2 L __JZSP_ALL *
+  K 2 ' K 1 __JS_AGET C __JS_TONUM C K 1 a K 0 __MAX C
+  K 2 ' K 2 ' S __MIN C __JZSP_GO B
+:__JZSP_ALL
+  K 1 ' K 1 ' S
+:__JZSP_GO                     # ( arr args len s d )
+  K 4 ' K 2 ' D K 3 ' A __JS_ASLICE C
+  K 5 ' K 3 ' K 3 ' A K 5 ' __JS_ASLICE C
+  K 3 ' K 7 ' K 24 A T
+  K 6 ' K 6 ' K 2 K 1 ' K 24 A F __JS_ASLICE C __JS_AAPPEND C
+  K 6 ' Z __JS_AAPPEND C
+  { ! ! ! ! ! } R
+
+:__JSN_ACONCAT
+  __JS_NEWARR C D K 3 ' __JS_AAPPEND C Z K 0
+:__JZCC_L                      # ( arr res args i )
+  D K 2 ' K 24 A F L N __JZCC_E *
+  K 1 ' K 1 ' __JS_AGET C
+  D __JS_TYPE C K 3 E __JZCC_A *
+  K 3 ' Z __JS_APUSH C K 1 A __JZCC_L B
+:__JZCC_A
+  K 3 ' Z __JS_AAPPEND C K 1 A __JZCC_L B
+:__JZCC_E
+  ! ! Z ! R
+
+:__JS_AXCH                     # (array i j --)  two elements swapped
+  __JS_T3 T __JS_T2 T K 16 A F K 16 A __JS_T1 T
+  __JS_T1 F __JS_T2 F K 3 < A  __JS_T1 F __JS_T3 F K 3 < A
+  U F U F K 3 ' T Z T ! K 0 __JS_T1 T R
+:__JSN_REVERSE
+  ! D K 24 A F K 1 S K 0 Z
+:__JZRV_L                      # ( arr i j )
+  U U L N __JZRV_E *
+  K 2 ' K 2 ' K 2 ' __JS_AXCH C
+  Z K 1 A Z K 1 S __JZRV_L B
+:__JZRV_E
+  ! ! R
+
+:__JS_CB3                      # (arr fn i -- arr fn i r)  fn(arr[i], i, arr)
+  U JV_UNDEF K 4 ' K 3 ' __JS_AGET C K 3 ' __JS_INT C K 6 ' __JS_CALL3 B
+:__JSN_FOREACH
+  K 0 __JS_AGET C K 0
+:__JZFE_L
+  D K 3 ' K 24 A F L N __JZFE_E *
+  __JS_CB3 C ! K 1 A __JZFE_L B
+:__JZFE_E
+  ! ! ! JV_UNDEF R
+:__JSN_MAP
+  K 0 __JS_AGET C __JS_NEWARR C @ @ K 0
+:__JZMP_L                      # ( res arr fn i )
+  D K 3 ' K 24 A F L N __JZMP_E *
+  __JS_CB3 C K 4 ' Z __JS_APUSH C K 1 A __JZMP_L B
+:__JZMP_E
+  ! ! ! R
+:__JSN_FILTER
+  K 0 __JS_AGET C __JS_NEWARR C @ @ K 0
+:__JZFI_L
+  D K 3 ' K 24 A F L N __JZMP_E *
+  __JS_CB3 C __JS_TOBOOL C N __JZFI_N *
+  K 3 ' K 3 ' K 2 ' __JS_AGET C __JS_APUSH C
+:__JZFI_N
+  K 1 A __JZFI_L B
+:__JSN_SOME
+  K 1 __JZSE_GO B
+:__JSN_EVERY
+  K 0 __JZSE_GO B
+:__JSN_FIND
+  K 2 __JZSE_GO B
+:__JSN_FINDIDX
+  K 3
+:__JZSE_GO                     # ( arr args mode )  0 every  1 some  2 find  3 findIndex
+  __JS_NMODE T K 0 __JS_AGET C __JS_NMODE F @ @ K 0   # ( mode arr fn i )
+:__JZSE_L
+  D K 3 ' K 24 A F L N __JZSE_E *
+  __JS_CB3 C __JS_TOBOOL C
+  K 4 ' N __JZSE_EV *
+  __JZSE_HIT *
+  K 1 A __JZSE_L B
+:__JZSE_EV                     # every: a false one ends it
+  N __JZSE_HIT *
+  K 1 A __JZSE_L B
+:__JZSE_HIT                    # ( mode arr fn i )
+  K 3 ' D N __JZSE_F *
+  D K 1 E __JZSE_T *
+  K 2 E __JZSE_V *
+  { ! ! ! } __JS_INT B
+:__JZSE_V
+  Z ! __JS_AGET C Z ! R
+:__JZSE_T
+  ! ! ! ! ! JV_TRUE R
+:__JZSE_F
+  ! ! ! ! ! JV_FALSE R
+:__JZSE_E                      # none hit
+  ! ! !
+  D N __JZSE_ET *
+  D K 1 E __JZSE_EF *
+  K 2 E __JZSE_EU *
+  K -1 R
+:__JZSE_ET
+  ! JV_TRUE R
+:__JZSE_EF
+  ! JV_FALSE R
+:__JZSE_EU
+  JV_UNDEF R
+
+:__JSN_REDUCE                  # reduce(fn, initial)
+  D K 0 __JS_AGET C Z
+  D K 24 A F K 2 L __JZRD_NI *
+  K 1 __JS_AGET C K 0 __JZRD_L B
+:__JZRD_NI
+  ! U K 0 __JS_AGET C K 1
+:__JZRD_L                      # ( arr fn acc i )
+  D K 4 ' K 24 A F L N __JZRD_E *
+  K 2 ' JV_UNDEF __JS_NEWARR C
+  D K 5 ' __JS_APUSH C
+  D K 7 ' K 5 ' __JS_AGET C __JS_APUSH C
+  D K 4 ' __JS_INT C __JS_APUSH C
+  D K 7 ' __JS_APUSH C
+  __JS_CALLV C
+  Z @ ! K 1 A __JZRD_L B
+:__JZRD_E
+  ! Z ! Z ! R
+
+:__JSN_SORT                    # in place: insertion sort, by cmp or as strings
+  K 0 __JS_AGET C K 1
+:__JZSO_L                      # ( arr cmp i )
+  D K 3 ' K 24 A F L N __JZSO_E *
+  D
+:__JZSO_J                      # ( arr cmp i j )
+  D N __JZSO_N *
+  K 3 ' D K 2 ' K 1 S __JS_AGET C Z K 2 ' __JS_AGET C
+  K 4 ' __JS_SORTCMP C
+  K 0 G N __JZSO_N *
+  K 3 ' K 1 ' D K 1 S Z __JS_AXCH C
+  K 1 S __JZSO_J B
+:__JZSO_N
+  ! K 1 A __JZSO_L B
+:__JZSO_E
+  ! ! R
+:__JS_SORTCMP                  # (x y cmp -- n)  > 0: x goes after y
+  D __JS_ISFN C N __JZSC_D *
+  @ @ { { JV_UNDEF } } __JS_CALL2 C __JS_TONUM C K 1 a R
+:__JZSC_D
+  ! __JS_TOSTR C Z __JS_TOSTR C Z __JS_CMP B
+
+# ---------------------------------------------------------------------
+# String
+# ---------------------------------------------------------------------
+:__JSN_THISS                   # (this args -- s args)
+  Z __JS_TOSTR C Z R
+
+:__JS_SFIND                    # (s sub from -- i | -1)
+  __JS_T3 T __JS_T2 T __JS_T1 T
+:__JZSF_L
+  __JS_T3 F __JS_T2 F K 8 A F A __JS_T1 F K 8 A F G __JZSF_NO *
+  __JS_T1 F K 16 A __JS_T3 F A __JS_T2 F K 16 A __JS_T2 F K 8 A F __JS_MEMEQ C __JZSF_Y *
+  __JS_T3 F K 1 A __JS_T3 T __JZSF_L B
+:__JZSF_Y
+  __JS_T3 F __JZSF_CLR B
+:__JZSF_NO
+  K -1
+:__JZSF_CLR
+  K 0 __JS_T1 T K 0 __JS_T2 T R
+
+:__JS_SUBSTR                   # (s a b -- string)  bytes a..b
+  U U L N __JZSS_E *
+  U S Z K 2 ' K 16 A A Z __JS_NEWSTR C Z ! R
+:__JZSS_E
+  ! ! ! __JS_S_EMPTY F R
+
+:__JSN_CHARAT
+  __JSN_THISS C K 0 __JS_AGET C __JS_TONUM C K 1 a __JS_CHARAT C
+  D JV_UNDEF E N __JZCA_R *
+  ! __JS_S_EMPTY F
+:__JZCA_R
+  R
+:__JSN_CHARCODE
+  __JSN_THISS C K 0 __JS_AGET C __JS_TONUM C K 1 a
+  U K 8 A F U Z ULT N __JZCC2_U *
+  Z K 16 A A FETCH8 __JS_INT B
+:__JZCC2_U
+  ! ! JV_UNDEF R
+:__JSN_SINDEXOF
+  __JSN_THISS C D K 0 __JS_AGET C __JS_TOSTR C Z K 1 __JS_AGET C __JS_TONUM C K 1 a K 0 __MAX C
+  __JS_SFIND C __JS_INT B
+:__JSN_SINCLUDES
+  __JSN_SINDEXOF C K -1 E N __JS_BOOL B
+:__JSN_SLASTIDX
+  __JSN_THISS C K 0 __JS_AGET C __JS_TOSTR C
+  __JS_T2 T __JS_T1 T __JS_T1 F K 8 A F __JS_T2 F K 8 A F S __JS_T3 T
+:__JZLI_L
+  __JS_T3 F K 0 L __JZLI_NO *
+  __JS_T1 F K 16 A __JS_T3 F A __JS_T2 F K 16 A __JS_T2 F K 8 A F __JS_MEMEQ C __JZLI_Y *
+  __JS_T3 F K 1 S __JS_T3 T __JZLI_L B
+:__JZLI_Y
+  __JS_T3 F __JZLI_R B
+:__JZLI_NO
+  K -1
+:__JZLI_R
+  K 0 __JS_T1 T K 0 __JS_T2 T __JS_INT B
+:__JSN_STARTS
+  __JSN_THISS C K 0 __JS_AGET C __JS_TOSTR C K 0 __JZSW_GO B
+:__JSN_ENDS
+  __JSN_THISS C K 0 __JS_AGET C __JS_TOSTR C K 1
+:__JZSW_GO                     # ( s sub end? )
+  __JS_T3 T __JS_T2 T __JS_T1 T
+  __JS_T2 F K 8 A F __JS_T1 F K 8 A F G __JZSW_NO *
+  __JS_T1 F K 16 A __JS_T3 F N __JZSW_A *
+  __JS_T1 F K 8 A F __JS_T2 F K 8 A F S A
+:__JZSW_A
+  __JS_T2 F K 16 A __JS_T2 F K 8 A F __JS_MEMEQ C __JS_BOOL C __JZSW_R B
+:__JZSW_NO
+  JV_FALSE
+:__JZSW_R
+  K 0 __JS_T1 T K 0 __JS_T2 T R
+:__JSN_SSLICE
+  __JSN_THISS C U K 8 A F Z __JS_SLARGS C __JS_SUBSTR B
+:__JSN_SUBSTRING
+  __JSN_THISS C U K 8 A F Z
+  D K 0 __JS_AGET C __JS_TONUM C K 1 a K 0 __MAX C K 2 ' __MIN C
+  Z K 1 __JS_AGET C D JV_UNDEF E __JZSB_E *
+  __JS_TONUM C K 1 a K 0 __MAX C K 2 ' __MIN C __JZSB_G B
+:__JZSB_E
+  ! K 1 '
+:__JZSB_G                      # ( s len a b )
+  @ ! U U G N __JS_SUBSTR *
+  Z __JS_SUBSTR B
+:__JSN_SUBSTR
+  __JSN_THISS C U K 8 A F Z
+  D K 0 __JS_AGET C __JS_TONUM C K 1 a K 2 ' __JS_CLIP C
+  Z K 1 __JS_AGET C D JV_UNDEF E __JZSU_E *
+  __JS_TONUM C K 1 a K 0 __MAX C K 1 ' A K 2 ' __MIN C __JZSU_G B
+:__JZSU_E
+  ! K 1 '
+:__JZSU_G
+  @ ! __JS_SUBSTR B
+
+:__JSN_UPPER
+  __JSN_THISS C ! K 0 __JZCS_GO B
+:__JSN_LOWER
+  __JSN_THISS C ! K 1
+:__JZCS_GO                     # ( s lower? )  a copy, ASCII letters changed
+  Z D K 16 A U K 8 A F __JS_NEWSTR C Z !
+  D K 16 A U K 8 A F                             # ( mode new p n )
+:__JZCS_L
+  D N __JZCS_E *
+  U FETCH8 K 4 ' __JZCS_LOW *
+  D K 97 S K 26 ULT N __JZCS_N *
+  K 32 S __JZCS_PUT B
+:__JZCS_LOW
+  D K 65 S K 26 ULT N __JZCS_N *
+  K 32 A
+:__JZCS_PUT
+  K 2 ' STORE8 __JZCS_NX B
+:__JZCS_N
+  !
+:__JZCS_NX
+  K 1 S Z K 1 A Z __JZCS_L B
+:__JZCS_E
+  ! ! Z ! R
+
+:__JSN_TRIM
+  __JSN_THISS C ! K 3 __JZTR_GO B
+:__JSN_TRIMS
+  __JSN_THISS C ! K 1 __JZTR_GO B
+:__JSN_TRIME
+  __JSN_THISS C ! K 2
+:__JZTR_GO                     # ( s mode )  1 the start, 2 the end
+  K 0 K 2 ' K 8 A F
+  K 2 ' K 1 P N __JZTR_E0 *
+:__JZTR_SL                     # ( s mode a b )
+  U U L N __JZTR_E0 *
+  K 3 ' K 16 A K 2 ' A FETCH8 K 33 L N __JZTR_E0 *
+  Z K 1 A Z __JZTR_SL B
+:__JZTR_E0
+  K 2 ' K 2 P N __JZTR_G *
+:__JZTR_EL
+  U U L N __JZTR_G *
+  K 3 ' K 16 A U A K 1 S FETCH8 K 33 L N __JZTR_G *
+  K 1 S __JZTR_EL B
+:__JZTR_G
+  @ ! __JS_SUBSTR B
+
+:__JSN_SPLIT
+  __JSN_THISS C K 0 __JS_AGET C
+  D JV_UNDEF E __JZSP_ONE *
+  __JS_TOSTR C __JS_NEWARR C K 0                 # ( s sep arr start )
+  K 2 ' K 8 A F N __JZSP_CH *
+:__JZSP_L
+  K 3 ' K 3 ' K 2 ' __JS_SFIND C
+  D K 0 L __JZSP_LAST *
+  K 4 ' K 2 ' K 2 ' __JS_SUBSTR C K 3 ' Z __JS_APUSH C
+  K 3 ' K 8 A F A Z ! __JZSP_L B
+:__JZSP_LAST
+  ! K 3 ' Z K 4 ' K 8 A F __JS_SUBSTR C K 1 ' Z __JS_APUSH C
+  Z ! Z ! R
+:__JZSP_CH                     # split(""): the characters
+  ! ! ! __JS_ITERARR B
+:__JZSP_ONE
+  ! __JS_NEWARR C D { Z __JS_APUSH C } R
+
+:__JSN_REPLACE
+  K 0 __JZRP_GO B
+:__JSN_REPLALL
+  K 1
+:__JZRP_GO                     # ( this args all? )  the pattern is a string; the replacement a string or a function
+  { __JSN_THISS C D K 0 __JS_AGET C __JS_TOSTR C Z K 1 __JS_AGET C }
+  __JS_S_EMPTY F K 0                             # ( s pat rep all acc start )
+:__JZRP_L
+  K 5 ' K 5 ' K 2 ' __JS_SFIND C
+  D K 0 L __JZRP_END *
+  K 6 ' K 2 ' K 2 ' __JS_SUBSTR C
+  K 3 ' Z __JS_CONCAT C
+  K 5 ' D __JS_ISFN C N __JZRP_S *
+  JV_UNDEF K 8 ' __JS_CALL1 C
+:__JZRP_S
+  __JS_TOSTR C __JS_CONCAT C
+  Z K 6 ' K 8 A F A
+  { { ! ! } }
+  K 2 ' N __JZRP_FIN *
+  K 4 ' K 8 A F N __JZRP_FIN *
+  __JZRP_L B
+:__JZRP_END
+  !
+:__JZRP_FIN                    # ( s pat rep all acc start )
+  K 5 ' Z K 6 ' K 8 A F __JS_SUBSTR C __JS_CONCAT C
+  { ! ! ! ! } R
+
+:__JSN_REPEAT
+  __JSN_THISS C K 0 __JS_AGET C __JS_TONUM C K 1 a __JS_S_EMPTY F Z
+:__JZRE_L                      # ( s acc n )
+  D K 1 L __JZRE_E *
+  Z K 2 ' __JS_CONCAT C Z K 1 S __JZRE_L B
+:__JZRE_E
+  ! Z ! R
+
+:__JSN_PADSTART
+  K 0 __JZPD_GO B
+:__JSN_PADEND
+  K 1
+:__JZPD_GO
+  { __JSN_THISS C D K 0 __JS_AGET C __JS_TONUM C K 1 a Z K 1 __JS_AGET C
+  D JV_UNDEF E N __JZPD_F *
+  ! &" " __JS_CSTR C
+:__JZPD_F
+  __JS_TOSTR C }                                 # ( s n fill end? )
+  K 2 ' K 4 ' K 8 A F S
+  D K 1 L __JZPD_NO *
+  K 2 ' K 8 A F N __JZPD_NO *
+  __JS_S_EMPTY F
+:__JZPD_L                      # ( s n fill end? need pad )
+  D K 8 A F K 2 ' L N __JZPD_C *
+  K 3 ' __JS_CONCAT C __JZPD_L B
+:__JZPD_C
+  Z K 0 Z __JS_SUBSTR C
+  Z __JZPD_END *
+  K 3 ' __JS_CONCAT C __JZPD_R B
+:__JZPD_END
+  K 3 ' Z __JS_CONCAT C
+:__JZPD_R
+  { ! ! ! } R
+:__JZPD_NO
+  ! ! ! ! R
+
+:__JSN_SCONCAT
+  __JSN_THISS C K 0
+:__JZSC2_L                     # ( s args i )
+  D K 2 ' K 24 A F L N __JZSC2_E *
+  K 2 ' K 2 ' K 2 ' __JS_AGET C __JS_TOSTR C __JS_CONCAT C
+  { @ ! } @ @ K 1 A __JZSC2_L B
+:__JZSC2_E
+  ! ! R
+
+:__JSN_FROMCC                  # String.fromCharCode(...codes), as UTF-8
+  Z ! JS_SCR __JS_SQ T K 0
+:__JZFC_L
+  D K 2 ' K 24 A F L N __JZFC_E *
+  U U __JS_AGET C __JS_TONUM C K 1 a __JS_SPUTCP C K 1 A __JZFC_L B
+:__JZFC_E
+  ! ! JS_SCR __JS_SQ F JS_SCR S __JS_NEWSTR B
+
+# ---------------------------------------------------------------------
+# numbers and functions
+# ---------------------------------------------------------------------
+:__JSN_NTOSTR                  # n.toString(radix)
+  K 0 __JS_AGET C D JV_UNDEF E __JZNT_D *
+  __JS_TONUM C K 1 a D K 2 L __JZNT_D0 *
+  D K 36 G __JZNT_D0 *
+  Z __JS_TONUM C K 1 a Z
+  __JS_T2 T D K 0 L __JS_T4 T D K 0 L N __JZNT_P *
+  ~
+:__JZNT_P
+  __JS_T1 T
+  JS_SCR K 100 A __JS_T3 T K 0 __JS_T3 F STORE8
+:__JZNT_L
+  __JS_T3 F K 1 S __JS_T3 T
+  __JS_T1 F __JS_T2 F % D K 10 L __JZNT_DG *
+  K 87 A __JZNT_PUT B
+:__JZNT_DG
+  K 48 A
+:__JZNT_PUT
+  __JS_T3 F STORE8
+  __JS_T1 F __JS_T2 F V D __JS_T1 T __JZNT_L *
+  __JS_T4 F N __JZNT_S *
+  __JS_T3 F K 1 S D __JS_T3 T K '-' Z STORE8
+:__JZNT_S
+  __JS_T3 F __JS_CSTR B
+:__JZNT_D0
+  !
+:__JZNT_D
+  ! __JS_TOSTR B
+:__JSN_TOFIXED                 # n.toFixed(d): the integer, then d zeros
+  K 0 __JS_AGET C __JS_TONUM C K 1 a Z __JS_TOSTR C Z
+  D K 1 L __JZTF_E *
+  Z &"." __JS_CSTR C __JS_CONCAT C Z
+:__JZTF_L
+  D K 1 L __JZTF_E *
+  Z &"0" __JS_CSTR C __JS_CONCAT C Z K 1 S __JZTF_L B
+:__JZTF_E
+  ! R
+
+:__JSN_CALL                    # f.call(this, ...args)
+  D K 0 __JS_AGET C Z K 1 U K 24 A F __JS_ASLICE C __JS_CALLV B
+:__JSN_APPLY                   # f.apply(this, array)
+  D K 0 __JS_AGET C Z K 1 __JS_AGET C D __JS_TYPE C K 3 E __JZAP_A *
+  ! __JS_NEWARR C __JS_CALLV B
+:__JZAP_A
+  __JS_NEWARR C D { Z __JS_AAPPEND C } __JS_CALLV B
+:__JSN_BIND                    # f.bind(this, ...args): a native holding [f, this, args ...]
+  __JS_NEWARR C D K 3 ' __JS_APUSH C
+  D K 2 ' __JS_AAPPEND C
+  K 48 JT_NAT __JS_ALLOC C
+  __JSN_BOUND U K 8 A T
+  D { K 32 A T } { ! ! } R
+:__JSN_BOUND
+  Z ! __JS_CALLEE F K 32 A F
+  D K 0 __JS_AGET C Z
+  D K 1 __JS_AGET C Z
+  K 2 U K 24 A F __JS_ASLICE C
+  D K 4 ' __JS_AAPPEND C
+  { @ ! } __JS_CALLV B
+
+# ---------------------------------------------------------------------
+# data: holder variable, routine, name
+# ---------------------------------------------------------------------
+.align 8
+:JS_NATIVES
+.quad __JS_LCONSOLE __JSN_LOG
+.string "log"
+.align 8
+.quad __JS_LCONSOLE __JSN_LOG
+.string "error"
+.align 8
+.quad __JS_LCONSOLE __JSN_LOG
+.string "warn"
+.align 8
+.quad __JS_LCONSOLE __JSN_LOG
+.string "info"
+.align 8
+.quad __JS_LMATH __JSN_INT1
+.string "floor"
+.align 8
+.quad __JS_LMATH __JSN_INT1
+.string "ceil"
+.align 8
+.quad __JS_LMATH __JSN_INT1
+.string "round"
+.align 8
+.quad __JS_LMATH __JSN_INT1
+.string "trunc"
+.align 8
+.quad __JS_LMATH __JSN_ABS
+.string "abs"
+.align 8
+.quad __JS_LMATH __JSN_SIGN
+.string "sign"
+.align 8
+.quad __JS_LMATH __JSN_MAX
+.string "max"
+.align 8
+.quad __JS_LMATH __JSN_MIN
+.string "min"
+.align 8
+.quad __JS_LMATH __JSN_POW
+.string "pow"
+.align 8
+.quad __JS_LMATH __JSN_SQRT
+.string "sqrt"
+.align 8
+.quad __JS_LMATH __JSN_ZERO
+.string "random"
+.align 8
+.quad __JS_GENV __JSN_PARSEINT
+.string "parseInt"
+.align 8
+.quad __JS_GENV __JSN_PARSEINT
+.string "parseFloat"
+.align 8
+.quad __JS_GENV __JSN_FALSE
+.string "isNaN"
+.align 8
+.quad __JS_GENV __JSN_TRUE
+.string "isFinite"
+.align 8
+.quad __JS_GENV __JSN_BOOLEAN
+.string "Boolean"
+.align 8
+.quad __JS_LOBJECT __JSN_OKEYS
+.string "keys"
+.align 8
+.quad __JS_LOBJECT __JSN_OVALUES
+.string "values"
+.align 8
+.quad __JS_LOBJECT __JSN_OENTRIES
+.string "entries"
+.align 8
+.quad __JS_LOBJECT __JSN_OASSIGN
+.string "assign"
+.align 8
+.quad __JS_LOBJECT __JSN_OCREATE
+.string "create"
+.align 8
+.quad __JS_LOBJECT __JSN_OFREEZE
+.string "freeze"
+.align 8
+.quad __JS_OPROTO __JSN_HASOWN
+.string "hasOwnProperty"
+.align 8
+.quad __JS_OPROTO __JSN_OTOSTR
+.string "toString"
+.align 8
+.quad __JS_EPROTO __JSN_ERRSTR
+.string "toString"
+.align 8
+.quad __JS_LARRAY __JSN_ISARRAY
+.string "isArray"
+.align 8
+.quad __JS_LARRAY __JSN_AFROM
+.string "from"
+.align 8
+.quad __JS_APROTO __JSN_PUSH
+.string "push"
+.align 8
+.quad __JS_APROTO __JSN_POP
+.string "pop"
+.align 8
+.quad __JS_APROTO __JSN_SHIFT
+.string "shift"
+.align 8
+.quad __JS_APROTO __JSN_UNSHIFT
+.string "unshift"
+.align 8
+.quad __JS_APROTO __JSN_AINDEXOF
+.string "indexOf"
+.align 8
+.quad __JS_APROTO __JSN_AINCLUDES
+.string "includes"
+.align 8
+.quad __JS_APROTO __JSN_JOIN
+.string "join"
+.align 8
+.quad __JS_APROTO __JSN_ASLICE
+.string "slice"
+.align 8
+.quad __JS_APROTO __JSN_SPLICE
+.string "splice"
+.align 8
+.quad __JS_APROTO __JSN_ACONCAT
+.string "concat"
+.align 8
+.quad __JS_APROTO __JSN_REVERSE
+.string "reverse"
+.align 8
+.quad __JS_APROTO __JSN_FOREACH
+.string "forEach"
+.align 8
+.quad __JS_APROTO __JSN_MAP
+.string "map"
+.align 8
+.quad __JS_APROTO __JSN_FILTER
+.string "filter"
+.align 8
+.quad __JS_APROTO __JSN_REDUCE
+.string "reduce"
+.align 8
+.quad __JS_APROTO __JSN_SOME
+.string "some"
+.align 8
+.quad __JS_APROTO __JSN_EVERY
+.string "every"
+.align 8
+.quad __JS_APROTO __JSN_FIND
+.string "find"
+.align 8
+.quad __JS_APROTO __JSN_FINDIDX
+.string "findIndex"
+.align 8
+.quad __JS_APROTO __JSN_SORT
+.string "sort"
+.align 8
+.quad __JS_APROTO __JSN_ATOSTR
+.string "toString"
+.align 8
+.quad __JS_LSTRING __JSN_FROMCC
+.string "fromCharCode"
+.align 8
+.quad __JS_SPROTO __JSN_CHARAT
+.string "charAt"
+.align 8
+.quad __JS_SPROTO __JSN_CHARCODE
+.string "charCodeAt"
+.align 8
+.quad __JS_SPROTO __JSN_SINDEXOF
+.string "indexOf"
+.align 8
+.quad __JS_SPROTO __JSN_SLASTIDX
+.string "lastIndexOf"
+.align 8
+.quad __JS_SPROTO __JSN_SINCLUDES
+.string "includes"
+.align 8
+.quad __JS_SPROTO __JSN_STARTS
+.string "startsWith"
+.align 8
+.quad __JS_SPROTO __JSN_ENDS
+.string "endsWith"
+.align 8
+.quad __JS_SPROTO __JSN_SSLICE
+.string "slice"
+.align 8
+.quad __JS_SPROTO __JSN_SUBSTRING
+.string "substring"
+.align 8
+.quad __JS_SPROTO __JSN_SUBSTR
+.string "substr"
+.align 8
+.quad __JS_SPROTO __JSN_UPPER
+.string "toUpperCase"
+.align 8
+.quad __JS_SPROTO __JSN_LOWER
+.string "toLowerCase"
+.align 8
+.quad __JS_SPROTO __JSN_TRIM
+.string "trim"
+.align 8
+.quad __JS_SPROTO __JSN_TRIMS
+.string "trimStart"
+.align 8
+.quad __JS_SPROTO __JSN_TRIME
+.string "trimEnd"
+.align 8
+.quad __JS_SPROTO __JSN_SPLIT
+.string "split"
+.align 8
+.quad __JS_SPROTO __JSN_REPLACE
+.string "replace"
+.align 8
+.quad __JS_SPROTO __JSN_REPLALL
+.string "replaceAll"
+.align 8
+.quad __JS_SPROTO __JSN_REPEAT
+.string "repeat"
+.align 8
+.quad __JS_SPROTO __JSN_PADSTART
+.string "padStart"
+.align 8
+.quad __JS_SPROTO __JSN_PADEND
+.string "padEnd"
+.align 8
+.quad __JS_SPROTO __JSN_SCONCAT
+.string "concat"
+.align 8
+.quad __JS_SPROTO __JSN_SELF
+.string "toString"
+.align 8
+.quad __JS_SPROTO __JSN_SELF
+.string "valueOf"
+.align 8
+.quad __JS_NPROTO __JSN_NTOSTR
+.string "toString"
+.align 8
+.quad __JS_NPROTO __JSN_TOFIXED
+.string "toFixed"
+.align 8
+.quad __JS_FPROTO __JSN_CALL
+.string "call"
+.align 8
+.quad __JS_FPROTO __JSN_APPLY
+.string "apply"
+.align 8
+.quad __JS_FPROTO __JSN_BIND
+.string "bind"
+.align 8
+.quad 0 0
+
+:__JS_NMODE  .quad 0
+:__JS_LCONSOLE .quad 0
+:__JS_LMATH    .quad 0
+:__JS_LOBJECT  .quad 0
+:__JS_LARRAY   .quad 0
+:__JS_LSTRING  .quad 0
+:__JS_T1       .quad 0
+:__JS_T2       .quad 0
+:__JS_T3       .quad 0
+:__JS_T4       .quad 0

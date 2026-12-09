@@ -108,11 +108,16 @@ CASES = [
     ("let x = ;",
      "Uncaught SyntaxError: line 1: unexpected ;\n"),
     ("console.log(1)\nfoo(",
-     "1\nUncaught SyntaxError: line 2: unexpected end of input\n"),
+     "Uncaught SyntaxError: line 2: unexpected end of input\n"),
     ("throw 5",
      "Uncaught 5\n"),
-    ("let keep=[]; for(let i=0;i<200000;i++){ let o={a:i, s:\"x\"+i, arr:[i,i]}; if(i%1000==0) keep.push(o) } console.log(keep.length, keep[199].s, keep[57].arr)",
-     "200 x199000 [ 57000, 57000 ]\n"),
+    # the collector: ~130 KB strings made and dropped, far more than the 16 MB heap holds
+    ("let s=\"x\"; for(let i=0;i<17;i++) s=s+s; let keep=[], objs=[]; for(let i=0;i<300;i++){ let t=s+i; if(i%50==0){ keep.push(t.slice(-4)); objs.push({n:i, a:[i,\"q\"+i]}) } } console.log(s.length, keep, objs[5].a[1], objs.length)",
+     "131072 [ 'xxx0', 'xx50', 'x100', 'x150', 'x200', 'x250' ] q250 6\n"),
+    ("let s=\"y\"; for(let i=0;i<17;i++) s=s+s; function mk(n){ let v=\"v\"+n; return ()=>v } let fs=[]; for(let i=0;i<200;i++){ let junk=s+i; if(i%40==0) fs.push(mk(i)) } console.log(fs.map(f=>f()))",
+     "[ 'v0', 'v40', 'v80', 'v120', 'v160' ]\n"),
+    ("let s=\"z\"; for(let i=0;i<17;i++) s=s+s; let m={}; for(let i=0;i<250;i++){ let junk=s+i; m[\"k\"+i]=i*2 } console.log(Object.keys(m).length, m.k0, m.k123, m.k249)",
+     "250 0 246 498\n"),
 ]
 
 

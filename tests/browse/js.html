@@ -4,6 +4,7 @@ var n = 0;
 function bump() { n++; document.getElementById("count").textContent = "Clicked " + n; return false; }
 </script></head><body>
 <h1 id="h">Before</h1>
+<noscript><p>You need to enable JavaScript to run this app.</p></noscript>
 <p id="hid" style="display:none">Secret line</p>
 <p><a id="lnk" href="page2.html" onclick="return bump()">click me</a></p>
 <p id="count">Clicked 0</p>

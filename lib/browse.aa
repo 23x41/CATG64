@@ -1335,6 +1335,7 @@
 .quad __BT_ADDRESS __BH_IO __BH_IC  __BT_HGROUP __BH_B0 __BH_B0   __BT_OPTION __FO_OPTO __FO_OPTC
 .quad __BT_SCRIPT __BH_SKIP 0       __BT_STYLE __BH_SKIP 0        __BT_SVG __BH_SKIP 0
 .quad __BT_TEMPLATE __BH_SKIP 0     __BT_SELECT __FO_SELO __FO_SELC       __BT_MATH __BH_SKIP 0
+.quad __BT_NOSCRIPT __BH_SKIP 0     # scripts run here, so <noscript> shows nothing
 .quad 0 0 0
 :__BT_P        .string "p"
 :__BT_DIV      .string "div"
@@ -1404,6 +1405,7 @@
 :__BT_TEMPLATE .string "template"
 :__BT_SELECT   .string "select"
 :__BT_MATH     .string "math"
+:__BT_NOSCRIPT .string "noscript"
 
 :BR_ENTS                       # name, 0, the code point (2 bytes, little end first)
 .string "amp"    .byte 38 0

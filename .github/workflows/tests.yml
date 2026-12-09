@@ -48,6 +48,8 @@ jobs:
         run: python3 tests/apptest.py
       - name: the twelve games, judged by a nim-sum, a negamax and the genetic code
         run: python3 tests/gametest.py
+      - name: the crypto primitives against the vectors in RFC 8439, 5869 and 8446
+        run: python3 tests/cryptotest.py
       - name: one symbol per opcode, case-sensitive, the same in the kernel's assembler
         run: python3 tests/symtest.py
       - name: dna X.aa writes the program as DNA that decodes to the same bytes (shell and desktop)

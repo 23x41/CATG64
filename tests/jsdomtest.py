@@ -67,6 +67,7 @@ CASES = [
  ('var m=document.getElementById("main"); console.log(m.contains(document.querySelector("b")), document.querySelector("b").closest(".box").id, document.querySelector("li").matches("ul > .a"), m.matches("p"))', 'true main true false'),
  ('document.getElementById("h").append("x", document.createElement("hr")); console.log(document.getElementById("h").innerHTML)', 'Hello <b>world</b>x<hr>'),
  ('try { document.getElementById("h").appendChild({}) } catch(e) { console.log(e.name) }', 'TypeError'),
+ ('(async () => { await new Promise(r => setTimeout(r, 5000)); document.title = "waited"; console.log("after", document.title) })()', 'after waited'),
  ('document.getElementById("h").addEventListener("click", function(){ throw new Error("boom") }); document.getElementById("h").addEventListener("click", function(){ console.log("second still runs") }); document.getElementById("h").click()', 'Uncaught Error: boom\nsecond still runs'),
 ]
 

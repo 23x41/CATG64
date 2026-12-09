@@ -178,6 +178,7 @@
   D K 16 A F K 16 A Z K 24 A F K 0                # ( p n written )
 :__JXSO_L
   U N __JXSO_E *
+  K 2 ' F K 16 A FETCH8 K 35 E __JXSO_N *          # #hidden names: left out
   K 2 ' K 8 A F __JX_SKIPV C __JXSO_N *
   D N __JXSO_1 *
   K 44 __JX_PUTB C

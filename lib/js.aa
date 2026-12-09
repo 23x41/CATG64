@@ -32,6 +32,9 @@
 #                infinities, -0 and whole numbers from 2^53 up
 #   9 accessor   +8 getter  +16 setter: the value of a property made
 #                with get / set (__JS_OGET and __JS_SETPROP call them)
+#  10 symbol     +8 the property name it stands for ("#@..."; names that
+#                start with # are hidden)  +16 "Symbol(...)"  +24 its
+#                description
 #
 # The collector marks from the root variables (everything between
 # __JS_ROOTS and __JS_ROOTEND), the data stack and the return stack, all
@@ -78,6 +81,7 @@
 .const JT_BUF     7
 .const JT_NUM     8
 .const JT_ACC     9
+.const JT_SYM     10
 
 # AST node types (lib/jsparse.aa makes them; 64 bytes: +0 type +8 line +16 ...)
 .const JN_NUM     1
@@ -886,6 +890,7 @@
   D K 2 E __JSTS_OBJ *
   D K 4 E U K 5 E O __JSTS_FN *
   D K 8 E __JSTS_DBL *
+  D K 10 E __JSTS_SYM *
   !
   D JV_UNDEF E __JSTS_U *
   D JV_NULL E __JSTS_N *
@@ -899,6 +904,8 @@
   ! __JS_S_TRUE F R
 :__JSTS_SELF
   ! R
+:__JSTS_SYM
+  ! K 16 A F R
 :__JSTS_INT
   K 1 a D K 0 L __JSTS_NEG *
   __JS_NBUF __NK_ITOA C __JS_NBUF __JS_CSTR B
@@ -944,7 +951,10 @@
 
 :__JS_TOKEY                    # (v -- interned string)
   D __JS_TYPE C K 1 E __JS_INTERN *
+  D __JS_TYPE C K 10 E __JSTK_SYM *
   __JS_TOSTR C __JS_INTERN B
+:__JSTK_SYM
+  K 8 A F R
 
 :__JS_TYPEOF                   # (v -- string)
   D __JS_ISINT C __JSTY_NUM *
@@ -955,6 +965,7 @@
   D K 1 E __JSTY_S *
   D K 8 E __JSTY_NUM *
   D K 4 E U K 5 E O __JSTY_F *
+  D K 10 E __JSTY_SYM *
 :__JSTY_O
   ! __JS_S_OBJECT F R
 :__JSTY_NUM
@@ -967,6 +978,8 @@
   ! __JS_S_STRING F R
 :__JSTY_F
   ! __JS_S_FUNCTION F R
+:__JSTY_SYM
+  ! __JS_S_SYMBOL F R
 
 # ---------------------------------------------------------------------
 # properties
@@ -978,6 +991,7 @@
   D K 1 E __JSGP_STR *
   D K 4 E U K 5 E O __JSGP_FUN *
   D K 8 E __JSGP_N8 *
+  D K 10 E __JSGP_SYM *
   ! U __JS_ISINT C __JSGP_NUM *
   U __JS_NULLISH C __JSGP_ERR *
   ! ! JV_UNDEF R
@@ -1002,6 +1016,11 @@
   K 1 a __JS_CHARAT B
 :__JSGP_SL
   ! K 8 A F __JS_INT B
+:__JSGP_SYM                    # sym.description
+  ! __JS_TOKEY C __JS_S_DESC F E N __JSGP_SU *
+  K 24 A F R
+:__JSGP_SU
+  ! JV_UNDEF R
 :__JSGP_N8
   !
 :__JSGP_NUM
@@ -1053,8 +1072,12 @@
   ! ! JV_UNDEF R
 :__JSOG_HY
   Z ! Z ! Z ! R
-:__JSOG_U
-  ! ! ! JV_UNDEF R
+:__JSOG_U                      # ( receiver key o )  not found: lib/jsprelude.js may add it
+  ! __JS_PRELD F __JSOG_UU *
+  D JS_LAZYP __JS_INLIST C N __JSOG_UU *
+  __JS_LOADPRE C __JS_OGET B
+:__JSOG_UU
+  ! ! JV_UNDEF R
 
 :__JS_FINDACC                  # (obj key -- accessor | 0)  the accessor that key would set, on obj or up its prototypes
   Z
@@ -1155,6 +1178,8 @@
   ! __JS_CALLJS B
 
 :__JS_CALLJS                   # (f this args -- v)  a function written in JavaScript
+  K 2 ' K 8 A F K 40 A F K 32 P __JSCJ_ASYNC *
+:__JS_CALLJS0
   __JS_DEPTH F K 180 G __JSCJ_DEEP *
   __JS_DEPTH F K 1 A __JS_DEPTH T
   __JS_ENV F {
@@ -1211,6 +1236,19 @@
 :__JSCJ_DEEP
   &"too much recursion" &"RangeError" __JS_ERRTHROW B
 
+:__JSCJ_ASYNC                  # ( f this args )  async: the body run now, under a catch; a promise of its result
+  __JS_NEWARR C
+  D K 4 ' __JS_APUSH C  D K 3 ' __JS_APUSH C  D K 2 ' __JS_APUSH C
+  { ! ! ! }
+  D __JS_ASYNC1 __JS_PROTECT C
+  __JX_NEWP C Z __JSCJ_AREJ *
+  D @ K 3 __JS_AGET C __JX_RESOLVE C R
+:__JSCJ_AREJ
+  Z ! D K 2 __JS_EXC F __JX_SETTLE C R
+:__JS_ASYNC1                   # ([f this args] --)  its result put after them
+  D K 0 __JS_AGET C U K 1 __JS_AGET C K 2 ' K 2 __JS_AGET C __JS_CALLJS0 C
+  K 3 Z __JS_ASET B
+
 :__JS_CONSTRUCT                # (ctor args -- object)  new
   U __JS_TYPE C K 4 E __JSCO_JS *
   JV_UNDEF Z __JS_CALLV B
@@ -1256,10 +1294,39 @@
   K 16 A F R
 
 :__JSE_IDENT
-  K 16 A F D __JS_LOOKUP C D N __JSEI_NO *
+  K 16 A F
+:__JSEI_L
+  D __JS_LOOKUP C D N __JSEI_NO *
   Z ! F R
 :__JSEI_NO
-  ! __JS_REFERR B
+  ! D __JS_LAZY C __JSEI_L *
+  __JS_REFERR B
+
+:__JS_LAZY                     # (name -- flag)  one of lib/jsprelude.js's globals: it is run (once), 1
+  __JS_PRELD F __JSLZ_NO *
+  JS_LAZYN __JS_INLIST C N __JSLZ_R0 *
+  __JS_LOADPRE C K 1 R
+:__JSLZ_NO
+  !
+:__JSLZ_R0
+  K 0 R
+:__JS_INLIST                   # (name list -- flag)  name's text one of the list's (C strings, then a 0)
+:__JSINL_L
+  D FETCH8 N __JSINL_NO *
+  D FETCH8 K 2 ' K 16 A FETCH8 E N __JSINL_N *
+  U K 16 A U __STREQ C __JSINL_Y *
+:__JSINL_N
+  D __STRLEN C A K 1 A __JSINL_L B
+:__JSINL_NO
+  ! ! K 0 R
+:__JSINL_Y
+  ! ! K 1 R
+:__JS_LOADPRE                  # lib/jsprelude.js run in the global scope
+  K 1 __JS_PRELD T
+  __JS_ENV F { __JS_LASTV F { __JS_CT F {
+  __JS_GENV F __JS_ENV T
+  JS_PRELUDE __JS_PARSE C __JS_EXECPROG C
+  } __JS_CT T } __JS_LASTV T } __JS_ENV T R
 
 :__JSE_THIS
   ! __JS_S_THIS F __JS_LOOKUP C D N __JSET_U *
@@ -1310,7 +1377,7 @@
 
 :__JS_ITERARR                  # (v -- array)  what for-of and ... go through
   D __JS_TYPE C K 3 E __JSIA_R *
-  D __JS_TYPE C K 1 E N __JSIA_NO *
+  D __JS_TYPE C K 1 E N __JSIA_OB *
   __JS_NEWARR C K 0                              # ( s a i )
 :__JSIA_SL
   D K 3 ' K 8 A F L N __JSIA_SE *
@@ -1318,6 +1385,26 @@
   K 1 A __JSIA_SL B
 :__JSIA_SE
   ! Z ! R
+:__JSIA_OB                     # an object with [Symbol.iterator]: next() until done
+  D __JS_ISOBJ C N __JSIA_NO *
+  D __JS_SYMITER F K 8 A F __JS_GETPROP C D __JS_ISFN C N __JSIA_NO1 *
+  Z __JS_CALL0 C
+  D __JS_TYPE C K 3 E __JSIA_R *
+  D __JS_TYPE C K 2 E N __JSIA_NO *
+  D __JS_S_HA F __JS_PFIND C __JSIA_LIST *       # one of lib/jsprelude.js's: its list
+  __JS_NEWARR C Z D __JS_S_NEXT F __JS_GETPROP C  # ( arr it next )
+:__JSIA_GL
+  D K 2 ' __JS_CALL0 C
+  D __JS_S_DONE F __JS_GETPROP C __JS_TOBOOL C __JSIA_GE *
+  __JS_S_VALUE F __JS_GETPROP C K 3 ' Z __JS_APUSH C __JSIA_GL B
+:__JSIA_GE
+  ! ! ! R
+:__JSIA_LIST                   # ( it )  the rest of its list, and it is used up
+  D __JS_S_HA F __JS_GETPROP C U __JS_S_HP F __JS_GETPROP C K 1 a  # ( it a p )
+  U K 24 A F D { __MIN C } __JS_ASLICE C
+  Z __JS_S_HP F K 0x40000000 __JS_INT C __JS_PSET C R
+:__JSIA_NO1
+  !
 :__JSIA_NO
   &" is not iterable" &"TypeError" __JS_ERR2 B
 :__JSIA_R
@@ -1350,7 +1437,9 @@
   K 16 A Z                                       # ( dst src p n )
 :__JSCP_L
   D N __JSCP_NO2 *
+  U F K 16 A FETCH8 K 35 E __JSCP_SK *          # #hidden: not copied
   K 3 ' K 2 ' F K 3 ' K 8 A F __JS_SETPROP C
+:__JSCP_SK
   K 1 S Z K 16 A Z __JSCP_L B
 :__JSCP_NO2
   ! !
@@ -1374,14 +1463,20 @@
   D K '-' E __JSEU_NEG *
   D K '+' E __JSEU_POS *
   D K '~' E __JSEU_INV *
+  D K 'w' E __JSEU_AWAIT *
   ! ! JV_UNDEF R
+:__JSEU_AWAIT
+  ! __JS_AWAIT B
 :__JSEU_NOT
   ! __JS_TOBOOL C N __JS_BOOL B
 :__JSEU_NEG
   ! __JS_TONUM C D K 1 P __JSEU_NI *
   K 8 A F K 1 K 63 < X __JS_NUMV B
 :__JSEU_NI
+  D K 1 E __JSEU_NZ *
   K 2 Z S R
+:__JSEU_NZ                     # -0
+  ! K 1 K 63 < __JS_BOXD B
 :__JSEU_POS
   ! __JS_TONUM B
 :__JSEU_INV
@@ -1392,6 +1487,7 @@
 :__JSEU_T1
   __JS_EVAL C __JS_TYPEOF B
 :__JSEU_TU
+  D K 16 A F __JS_LAZY C __JSEU_T1 *
   ! __JS_S_UNDEF F R
 :__JSEU_DEL
   K 24 A F D F D JN_MEMBER E Z JN_INDEX E O N __JSEU_DT *
@@ -1816,6 +1912,36 @@
 :__JSCE_BAD
   ! ! } __JS_ENV T &"Class extends value is not a constructor or null" __JS_TYPEERR B
 
+:__JS_AWAIT                    # (v -- v)  a promise: jobs run until it is settled; its value, or its reason thrown
+  D __JX_ISP C N __JSAW_R *
+  __JX_DRAIN C
+:__JSAW_L
+  D K 32 A F K 0 __JS_AGET C
+  D N __JSAW_P *
+  K 1 E __JSAW_OK *
+  K 32 A F K 1 __JS_AGET C __JS_THROW B
+:__JSAW_OK
+  K 32 A F K 1 __JS_AGET C
+:__JSAW_R
+  R
+:__JSAW_P                      # still pending: the browser runs its soonest timer, if there is one
+  ! __JS_AWAITHOOK F D N __JSAW_U *
+  C N __JSAW_U0 *
+  __JX_DRAIN C __JSAW_L B
+:__JSAW_U
+  !
+:__JSAW_U0
+  ! JV_UNDEF R
+
+:__JS_MKSYM                    # (description key -- symbol)  description: a string or undefined
+  __JS_INTERN C K 32 JT_SYM __JS_ALLOC C D { K 8 A T }
+  U U K 24 A T
+  Z D JV_UNDEF E N __JSMS_1 *
+  ! __JS_S_EMPTY F
+:__JSMS_1
+  &"Symbol(" __JS_CSTR C Z __JS_CONCAT C &")" __JS_CSTR C __JS_CONCAT C
+  U K 16 A T R
+
 :__JSE_SUPER                   # super.x: x from the parent's prototype
   ! __JS_S_SUPP F __JS_LOOKUP C D N __JSSU_NO *
   F R
@@ -1983,7 +2109,11 @@
   K 0
 :__JSXN_L
   D K 2 ' K 24 A F L N __JSXN_E *
-  U U __JS_AGET C K 3 ' __JS_FORBIND C
+  U U __JS_AGET C
+  K 3 ' K 56 A F N __JSXN_NA *                   # for await
+  __JS_AWAIT C
+:__JSXN_NA
+  K 3 ' __JS_FORBIND C
   K 2 ' K 40 A F __JS_EXEC C
   __JS_LOOPCT C __JSXN_E *
   K 1 A __JSXN_L B
@@ -2198,7 +2328,12 @@
   D K 2 E __JSSH_OBJ *
   D K 4 E U K 5 E O __JSSH_FN *
   D K 9 E __JSSH_ACC *
+  D K 8 E __JSSH_D *
+:__JSSH_TS
   ! ! __JS_TOSTR C K 16 A __PUTS B
+:__JSSH_D                      # -0 shown as -0
+  K 2 ' K 8 A F K 1 K 63 < E N __JSSH_TS *
+  ! ! ! &"-0" __PUTS B
 :__JSSH_ACC                    # a property made with get / set
   ! ! D K 8 A F N N Z K 16 A F N N K 1 < O
   D K 1 E __JSSH_GET *
@@ -2233,6 +2368,8 @@
   ! ! &"[Array]" __PUTS B
 :__JSSH_OBJ
   ! U __JS_ISERR C __JSSH_ERR *
+  U __JS_COLLKIND C D __JSSH_COLL *
+  !
   U __JS_CLSNAME C D N __JSSH_NN *               # made by a class or constructor: its name first
   K 16 A __PUTS C K 32 __PUTC C K 0
 :__JSSH_NN
@@ -2258,6 +2395,49 @@
   ! ! ! ! ! &" }" __PUTS B
 :__JSSH_OE0
   ! ! ! ! ! &"}" __PUTS B
+:__JS_COLLKIND                 # (o -- 0 | 1 a Map | 2 a Set)  lib/jsprelude.js's
+  D __JS_S_HK F __JS_PFIND C N __JSCK_NO *
+  __JS_CLSNAME C
+  D __JS_S_MAPN F E __JSCK_M *
+  __JS_S_SETN F E K 2 M R
+:__JSCK_M
+  ! K 1 R
+:__JSCK_NO
+  ! K 0 R
+:__JS_GONE                     # (v -- flag)  a deleted entry's mark
+  __JS_GENV F __JS_S_GONE F __JS_PFIND C D N __JSGO_NO *
+  F E R
+:__JSGO_NO
+  ! ! K 0 R
+:__JSSH_COLL                   # ( o depth kind )  Map(1) { 'a' => 1 }, Set(1) { 'x' }
+  D K 1 E __JSSO_CM *
+  &"Set(" __JSSO_CH B
+:__JSSO_CM
+  &"Map("
+:__JSSO_CH
+  __PUTS C
+  K 2 ' __JS_S_HN F __JS_GETPROP C K 1 a D __PUTN C &") " __PUTS C
+  N __JSSO_CEMPTY *
+  &"{ " __PUTS C
+  K 2 ' __JS_S_HK F __JS_GETPROP C K 3 ' __JS_S_HV F __JS_GETPROP C K 0 K 0   # ( o depth kind ks vs i shown )
+:__JSSO_CL
+  U K 4 ' K 24 A F L N __JSSO_CE *
+  K 3 ' K 2 ' __JS_AGET C __JS_GONE C __JSSO_CN *
+  D N __JSSO_C1 *
+  &", " __PUTS C
+:__JSSO_C1
+  K 3 ' K 2 ' __JS_AGET C K 6 ' K 1 A __JS_SHOW C
+  K 4 ' K 1 E N __JSSO_C2 *
+  &" => " __PUTS C K 2 ' K 2 ' __JS_AGET C K 6 ' K 1 A __JS_SHOW C
+:__JSSO_C2
+  K 1 A
+:__JSSO_CN
+  Z K 1 A Z __JSSO_CL B
+:__JSSO_CE
+  ! ! ! ! ! ! ! &" }" __PUTS B
+:__JSSO_CEMPTY
+  ! ! ! &"{}" __PUTS B
+
 :__JS_CLSNAME                  # (object -- name | 0)  its prototype's own constructor's name
   K 8 A F D __JS_OPROTO F E __JSCN_NO *
   D __JS_TYPE C K 2 E N __JSCN_NO *
@@ -2335,7 +2515,10 @@
 .quad __JS_S_OBJECT S_JS_OBJECT  __JS_S_FUNCTION S_JS_FUNCTION  __JS_S_OF S_JS_OF  __JS_S_OOM S_JS_OOM
 .quad __JS_S_SUPC S_JS_SUPC  __JS_S_SUPP S_JS_SUPP  __JS_S_CLS S_JS_CLS  __JS_S_E2 S_JS_E2
 .quad __JS_S_EXTENDS S_JS_EXTENDS  __JS_S_STATIC S_JS_STATIC  __JS_S_GET S_JS_GET  __JS_S_SET S_JS_SET
-.quad __JS_S_ASYNC S_JS_ASYNC
+.quad __JS_S_ASYNC S_JS_ASYNC  __JS_S_SYMBOL S_JS_SYMBOL  __JS_S_DESC S_JS_DESC  __JS_S_NEXT S_JS_NEXT
+.quad __JS_S_DONE S_JS_DONE  __JS_S_VALUE S_JS_VALUE  __JS_S_HA S_JS_HA  __JS_S_HP S_JS_HP
+.quad __JS_S_HK S_JS_HK  __JS_S_HV S_JS_HV  __JS_S_HN S_JS_HN  __JS_S_MAPN S_JS_MAPN  __JS_S_SETN S_JS_SETN
+.quad __JS_S_GONE S_JS_GONE  __JS_S_AWAIT S_JS_AWAIT
 .quad 0 0
 :S_JS_LENGTH    .string "length"
 :S_JS_PROTOTYPE .string "prototype"
@@ -2368,6 +2551,38 @@
 :S_JS_GET       .string "get"
 :S_JS_SET       .string "set"
 :S_JS_ASYNC     .string "async"
+:S_JS_SYMBOL    .string "symbol"
+:S_JS_DESC      .string "description"
+:S_JS_NEXT      .string "next"
+:S_JS_DONE      .string "done"
+:S_JS_VALUE     .string "value"
+:S_JS_HA        .string "#a"
+:S_JS_HP        .string "#p"
+:S_JS_HK        .string "#k"
+:S_JS_HV        .string "#v"
+:S_JS_HN        .string "#n"
+:S_JS_MAPN      .string "Map"
+:S_JS_SETN      .string "Set"
+:S_JS_GONE      .string "__gone"
+:S_JS_AWAIT     .string "await"
+:JS_LAZYN                      # the globals lib/jsprelude.js makes
+.string "Map" .string "Set" .string "WeakMap" .string "WeakSet" .string "WeakRef" .string "queueMicrotask"
+.string "globalThis" .string "structuredClone" .string "encodeURIComponent" .string "decodeURIComponent"
+.string "encodeURI" .string "decodeURI" .string "atob" .string "btoa"
+.byte 0
+:JS_LAZYP                      # and the methods it adds to the built-in objects
+.string "at" .string "flat" .string "flatMap" .string "findLast" .string "findLastIndex" .string "entries"
+.string "keys" .string "values" .string "fill" .string "reduceRight" .string "lastIndexOf" .string "copyWithin"
+.string "toSorted" .string "toReversed" .string "toSpliced" .string "with" .string "of" .string "fromEntries"
+.string "defineProperties" .string "is" .string "isFrozen" .string "isSealed" .string "seal" .string "groupBy"
+.string "preventExtensions" .string "isExtensible"
+.string "allSettled" .string "race" .string "any" .string "withResolvers" .string "valueOf" .string "isPrototypeOf"
+.string "propertyIsEnumerable" .string "toLocaleString" .string "codePointAt" .string "normalize"
+.string "localeCompare" .string "fromCodePoint" .string "#@iterator"
+.byte 0
+:JS_PRELUDE
+.incbin "jsprelude.js"
+.byte 0
 
 .align 8
 :__JS_READY  .quad 0
@@ -2474,6 +2689,26 @@
 :__JS_S_SET       .quad 0
 :__JS_S_ASYNC     .quad 0
 :__JS_NACC        .quad 0
+:__JS_S_SYMBOL    .quad 0
+:__JS_S_DESC      .quad 0
+:__JS_S_NEXT      .quad 0
+:__JS_S_DONE      .quad 0
+:__JS_S_VALUE     .quad 0
+:__JS_S_HA        .quad 0
+:__JS_S_HP        .quad 0
+:__JS_S_HK        .quad 0
+:__JS_S_HV        .quad 0
+:__JS_S_HN        .quad 0
+:__JS_S_MAPN      .quad 0
+:__JS_S_SETN      .quad 0
+:__JS_S_GONE      .quad 0
+:__JS_S_AWAIT     .quad 0
+:__JS_PRELD       .quad 0
+:__JS_SYMN        .quad 0
+:__JS_SYMITER     .quad 0
+:__JS_SYMREG      .quad 0
+:__JS_LSYMBOL     .quad 0
+:__JS_AWAITHOOK   .quad 0
 :__JS_LIBV   .zero 256
 :__JS_FRAMES .zero 2048
 :__JS_FL     .zero 1040

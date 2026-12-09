@@ -30,6 +30,8 @@
 #   7 buffer     +8 capacity in slots  +16 the slots
 #   8 number     +8 an IEEE double (lib/float.aa): fractions, NaN,
 #                infinities, -0 and whole numbers from 2^53 up
+#   9 accessor   +8 getter  +16 setter: the value of a property made
+#                with get / set (__JS_OGET and __JS_SETPROP call them)
 #
 # The collector marks from the root variables (everything between
 # __JS_ROOTS and __JS_ROOTEND), the data stack and the return stack, all
@@ -75,6 +77,7 @@
 .const JT_ENV     6
 .const JT_BUF     7
 .const JT_NUM     8
+.const JT_ACC     9
 
 # AST node types (lib/jsparse.aa makes them; 64 bytes: +0 type +8 line +16 ...)
 .const JN_NUM     1
@@ -98,6 +101,8 @@
 .const JN_SEQ     19
 .const JN_SPREAD  20
 .const JN_PROP    21
+.const JN_CLASS   22
+.const JN_SUPER   23
 .const JN_VAR     30
 .const JN_EXPR    31
 .const JN_BLOCK   32
@@ -183,6 +188,7 @@
 .const JK_DEFAULT  28
 .const JK_VOID     29
 .const JK_CLASS    30
+.const JK_SUPER    31
 
 # ---------------------------------------------------------------------
 # starting
@@ -1025,21 +1031,54 @@
 :__JSFP_R
   Z ! R
 
-:__JS_OGET                     # (obj key -- v)  own, then up the prototypes
-  U N __JSOG_U *
-  U __JS_TYPE C K 2 E N __JSOG_U *
-  U K 40 A F N __JSOG_OWN *
+:__JS_OGET                     # (obj key -- v)  own, then up the prototypes; a getter called on obj
+  U                                              # ( receiver key o )
+:__JSOG_L
+  D N __JSOG_U *
+  D __JS_TYPE C K 2 E N __JSOG_U *
+  D K 40 A F N __JSOG_OWN *
   __JS_HOOKGET F N __JSOG_OWN *
-  U U __JS_HOOKGET F C __JSOG_HY *
+  D K 2 ' __JS_HOOKGET F C __JSOG_HY *
 :__JSOG_OWN
-  U U __JS_PFIND C D __JSOG_Y *
-  ! Z K 8 A F Z __JS_OGET B
-:__JSOG_Y
-  Z ! Z ! F R
-:__JSOG_HY
-  Z ! Z ! R
-:__JSOG_U
+  D K 2 ' __JS_PFIND C D __JSOG_Y *
+  ! K 8 A F __JSOG_L B
+:__JSOG_Y                      # ( receiver key o slot )
+  Z ! Z ! F
+  D __JS_TYPE C K 9 E __JSOG_ACC *
+  Z ! R
+:__JSOG_ACC                    # ( receiver accessor )
+  K 8 A F D N __JSOG_NG *
+  Z __JS_CALL0 B
+:__JSOG_NG
   ! ! JV_UNDEF R
+:__JSOG_HY
+  Z ! Z ! Z ! R
+:__JSOG_U
+  ! ! ! JV_UNDEF R
+
+:__JS_FINDACC                  # (obj key -- accessor | 0)  the accessor that key would set, on obj or up its prototypes
+  Z
+:__JSFA_L                      # ( key o )
+  D __JS_TYPE C K 2 E N __JSFA_NO *
+  D K 2 ' __JS_PFIND C D __JSFA_F *
+  ! K 8 A F __JSFA_L B
+:__JSFA_F
+  F Z ! Z ! D __JS_TYPE C K 9 E N __JSFA_NO0 *
+  R
+:__JSFA_NO0
+  ! K 0 R
+:__JSFA_NO
+  ! ! K 0 R
+
+:__JS_DEFACC                   # (holder key function kind --)  kind 1 the getter, 2 the setter
+  { { U U __JS_PFIND C D N __JSDA_NEW *
+  F D __JS_TYPE C K 9 E N __JSDA_NEW *
+  Z ! Z ! __JSDA_PUT B
+:__JSDA_NEW
+  ! K 32 JT_ACC __JS_ALLOC C D { __JS_PSET C }
+  __JS_NACC F K 1 A __JS_NACC T
+:__JSDA_PUT                    # ( accessor )
+  } } K 3 < @ A T R
 
 :__JS_HAS                      # (obj key -- flag)  the in operator
   U __JS_TYPE C K 3 E __JSHA_A *
@@ -1078,7 +1117,15 @@
   K 2 ' K 2 ' K 2 ' __JS_HOOKSET F C N __JSSP_O1 *
   ! ! ! R
 :__JSSP_O1
-  Z __JS_TOKEY C Z __JS_PSET B
+  Z __JS_TOKEY C Z
+  __JS_NACC F N __JS_PSET *                      # no accessor was ever made
+  K 2 ' K 2 ' __JS_FINDACC C D N __JSSP_NA *
+  K 16 A F D N __JSSP_NS *
+  Z { Z ! Z } __JS_CALL1 C ! R
+:__JSSP_NA
+  ! __JS_PSET B
+:__JSSP_NS
+  ! ! ! ! R
 :__JSSP_ARR
   ! U __JS_ISINT C __JSSP_AI *
   U __JS_S_LENGTH F E __JSSP_AL *
@@ -1128,11 +1175,11 @@
 :__JSCJ_PU
   ! JV_UNDEF
 :__JSCJ_PV                     # ( f args params i v )
-  __JS_ENV F K 3 ' K 8 A F @ __JS_PSET C
+  K 2 ' K 8 A F K 2 __JS_BIND C
   K 1 A Z F Z __JSCJ_P B
 :__JSCJ_REST                   # ...rest: the arguments from here on
   K 2 ' U K 1 ' K 24 A F __JS_ASLICE C
-  __JS_ENV F K 3 ' K 8 A F @ __JS_PSET C
+  K 2 ' K 8 A F K 2 __JS_BIND C
 :__JSCJ_PE
   ! ! !
   D K 8 A F K 16 A F D N __JSCJ_NN *             # a named function expression sees its own name
@@ -1143,6 +1190,13 @@
 :__JSCJ_NN0
   D K 8 A F K 48 A F __JS_HOISTVARS C
   K 8 A F
+  D K 40 A F K 4 P N __JSCJ_GO *                 # a class's constructor: its fields first
+  D K 40 A F K 8 P __JSCJ_DER *
+  __JS_S_THIS F __JS_LOOKUP C F __JS_INITFIELDS C __JSCJ_GO B
+:__JSCJ_DER                    # one that extends something and was not written: super(...arguments)
+  D K 40 A F K 16 P N __JSCJ_GO *
+  __JS_S_ARGS F __JS_LOOKUP C F __JS_SUPERCALL C !
+:__JSCJ_GO
   D K 40 A F K 2 P __JSCJ_EXPR *
   K 32 A F __JS_EXECBODY C
   __JS_CT F K 1 E N __JSCJ_U *
@@ -1278,8 +1332,12 @@
   D K 32 A F __JSEO_COMP *
   D K 16 A F
 :__JSEO_SET                    # ( obj cell prop key )
+  U K 40 A F __JSEO_ACC *
   Z K 24 A F __JS_EVAL C
   K 3 ' @ @ __JS_SETPROP C F __JSEO_L B
+:__JSEO_ACC                    # get x() {}, set x(v) {}
+  Z D K 24 A F __JS_EVAL C Z K 40 A F
+  { { K 2 ' Z } } __JS_DEFACC C F __JSEO_L B
 :__JSEO_COMP
   D K 16 A F __JS_EVAL C __JS_TOKEY C __JSEO_SET B
 :__JSEO_SPR
@@ -1550,6 +1608,7 @@
   Z ! R
 
 :__JSE_ASSIGN
+  D K 40 A F __JSAS_DS *
   D K 24 A F __JS_EVREF C
   K 2 ' K 16 A F D K 1 E __JSAS_SIMPLE *
   D JP_AND E U JP_OR E O U JP_NULL2 E O __JSAS_LOG *
@@ -1575,6 +1634,9 @@
   { ! ! ! } R
 :__JSAL_DO
   ! K 2 ' K 32 A F __JS_EVAL C __JSAS_PUT B
+
+:__JSAS_DS                     # [a, b] = v, {a, b} = v
+  D K 32 A F __JS_EVAL C D { Z K 24 A F K 0 __JS_BIND C } R
 
 :__JS_EVREF                    # (node -- base key)  what can be assigned to; base 0: a name
   D F JN_IDENT E __JSRF_ID *
@@ -1616,7 +1678,8 @@
   D K 16 A F __JS_EVAL C ! K 24 A F __JS_EVAL B
 
 :__JSE_CALL
-  D K 16 A F D F JN_MEMBER E U F JN_INDEX E O __JSEC_M *
+  D K 16 A F D F JN_SUPER E __JSEC_SUP *
+  D F JN_MEMBER E U F JN_INDEX E O __JSEC_M *
   __JS_EVAL C JV_UNDEF
 :__JSEC_GO                     # ( node f this )  f?.(): nothing called if f is null or undefined
   K 2 ' K 32 A F N __JSEC_G2 *
@@ -1626,7 +1689,138 @@
 :__JSEC_U
   ! ! ! JV_UNDEF R
 :__JSEC_M
+  D K 16 A F F JN_SUPER E __JSEC_SM *
   __JS_EVREF C U Z __JS_GETPROP C Z __JSEC_GO B
+:__JSEC_SM                     # super.m(...): m from the parent, called on this
+  __JS_EVREF C __JS_GETPROP C
+  __JS_S_THIS F __JS_LOOKUP C D N __JSEC_SMU *
+  F __JSEC_GO B
+:__JSEC_SMU
+  ! JV_UNDEF __JSEC_GO B
+:__JSEC_SUP                    # super(...)
+  ! K 24 A F __JS_EVARGS C __JS_SUPERCALL B
+
+# ---- classes -------------------------------------------------------------
+# A class is its constructor, a closure over a scope of its own that holds
+# %sc the class it extends, %sp where super.x looks (the parent's prototype;
+# for static methods, a scope below with the parent itself), %cls the AST
+# node (its fields are set on each new object) and the class's own name.
+:__JS_SUPERCALL                # (args -- undefined)  the parent's constructor run on this
+  __JS_S_SUPC F __JS_LOOKUP C D N __JSSC_NO *
+  F D JV_UNDEF E __JSSC_NO *
+  __JS_S_THIS F __JS_LOOKUP C D N __JSSC_NO *
+  F @                                            # ( parent this args )
+  K 2 ' __JS_TYPE C K 4 E __JSSC_JS *
+  U { __JS_CALLV C } D { Z __JS_COPYPROPS C }    # a built-in (Error ...): what it makes, copied
+  __JS_INITFIELDS C JV_UNDEF R
+:__JSSC_JS
+  U { __JS_CALLJS C ! } __JS_INITFIELDS C JV_UNDEF R
+:__JSSC_NO
+  ! &"super() outside a class that extends another" &"SyntaxError" __JS_ERRTHROW B
+
+:__JS_INITFIELDS               # (this --)  the fields of the class whose constructor runs
+  __JS_S_CLS F __JS_LOOKUP C D N __JSIF_NO *
+  F K 1 a K 40 A F
+:__JSIF_L                      # ( this cell )
+  D N __JSIF_NO *
+  D K 8 A F
+  D K 40 A F K 4 E N __JSIF_N *
+  D K 48 A F __JSIF_N *
+  K 2 ' U __JS_MKEY C
+  @ K 24 A F K 4 ' __JS_FINIT C
+  __JS_SETPROP C F __JSIF_L B
+:__JSIF_N
+  ! F __JSIF_L B
+:__JSIF_NO
+  ! ! R
+
+:__JS_MKEY                     # (member -- key)
+  D K 32 A F N __JSMK_N *
+  K 16 A F __JS_EVAL C __JS_TOKEY B
+:__JSMK_N
+  K 16 A F R
+
+:__JS_FINIT                    # (expr this -- v)  a field's value, this bound
+  __JS_ENV F { __JS_ENV F __JS_NEWENV C __JS_ENV T
+  __JS_ENV F __JS_S_THIS F @ __JS_PSET C
+  __JS_EVAL C } __JS_ENV T R
+
+:__JS_MFUNC                    # (member -- function)  static ones close over the scope below
+  D K 48 A F N __JSMF_I *
+  __JS_ENV F { __JS_ENV F __JS_S_E2 F __JS_PFIND C F __JS_ENV T
+  K 24 A F __JSE_FUNC C } __JS_ENV T R
+:__JSMF_I
+  K 24 A F __JSE_FUNC B
+
+:__JSE_CLASS                   # (node -- constructor)
+  __JS_ENV F {
+  __JS_ENV F __JS_NEWENV C __JS_ENV T
+  D K 24 A F D N __JSCE_NOS *
+  __JS_EVAL C
+  D JV_NULL E __JSCE_NULL *
+  D __JS_ISFN C N __JSCE_BAD *
+  D __JS_S_PROTOTYPE F __JS_GETPROP C __JSCE_S B
+:__JSCE_NOS
+  ! JV_UNDEF __JS_OPROTO F __JSCE_S B
+:__JSCE_NULL
+  ! JV_UNDEF JV_NULL
+:__JSCE_S                      # ( node parent parentproto )
+  __JS_ENV F __JS_S_SUPC F K 3 ' __JS_PSET C
+  __JS_ENV F __JS_S_SUPP F K 2 ' __JS_PSET C
+  __JS_ENV F __JS_NEWENV C D __JS_S_SUPP F K 4 ' __JS_PSET C
+  __JS_ENV F __JS_S_E2 F @ __JS_PSET C
+  __JS_ENV F __JS_S_CLS F K 4 ' K 1 < K 1 O __JS_PSET C
+  __JS_NEWOBJ C                                  # ( node parent proto )
+  K 2 ' K 32 A F __JSE_FUNC C                    # ( node parent proto ctor )
+  D __JS_FPROPS C __JS_S_PROTOTYPE F K 3 ' __JS_PSET C
+  U __JS_S_CTOR F K 2 ' __JS_PSET C
+  K 2 ' __JS_ISFN C N __JSCE_NI *                # statics inherited
+  D __JS_FPROPS C K 3 ' __JS_FPROPS C Z K 8 A T
+:__JSCE_NI
+  K 3 ' K 16 A F D N __JSCE_NN *
+  __JS_ENV F Z K 2 ' __JS_PSET C __JSCE_NN0 B
+:__JSCE_NN
+  !
+:__JSCE_NN0
+  @ ! K 2 ' K 40 A F                             # ( node proto ctor cell )
+:__JSCE_ML
+  D N __JSCE_MD *
+  D K 8 A F
+  D K 40 A F K 4 E __JSCE_FLD *
+  D K 40 A F K 5 E __JSCE_BLK *
+  D K 48 A F N __JSCE_H1 *
+  K 2 ' __JS_FPROPS C __JSCE_H2 B
+:__JSCE_H1
+  K 3 '
+:__JSCE_H2                     # ( node proto ctor cell m holder )
+  U __JS_MKEY C
+  K 2 ' __JS_MFUNC C
+  K 3 ' K 40 A F
+  D N __JSCE_PL *
+  __JS_DEFACC C ! __JSCE_NX B
+:__JSCE_PL
+  ! __JS_PSET C !
+:__JSCE_NX
+  F __JSCE_ML B
+:__JSCE_FLD                    # static x = v: set now, with this the class
+  D K 48 A F N __JSCE_FX *
+  K 2 ' __JS_FPROPS C U __JS_MKEY C
+  K 2 ' K 24 A F K 5 ' __JS_FINIT C
+  __JS_PSET C ! __JSCE_NX B
+:__JSCE_FX
+  ! __JSCE_NX B
+:__JSCE_BLK                    # static { ... }
+  D __JS_MFUNC C K 3 ' __JS_CALL0 C ! ! __JSCE_NX B
+:__JSCE_MD
+  ! Z ! Z ! } __JS_ENV T R
+:__JSCE_BAD
+  ! ! } __JS_ENV T &"Class extends value is not a constructor or null" __JS_TYPEERR B
+
+:__JSE_SUPER                   # super.x: x from the parent's prototype
+  ! __JS_S_SUPP F __JS_LOOKUP C D N __JSSU_NO *
+  F R
+:__JSSU_NO
+  ! JV_UNDEF R
 
 :__JSE_NEW
   D K 16 A F __JS_EVAL C Z K 24 A F __JS_EVARGS C __JS_CONSTRUCT B
@@ -1691,11 +1885,8 @@
   D K 16 A F D N __JSXV_NI *
   __JS_EVAL C
 :__JSXV_SET                    # ( kind cell v )
-  K 2 ' K 1 E __JSXV_VAR *
-  __JS_ENV F K 2 ' K 8 A F @ __JS_PSET C
+  U K 8 A F K 3 ' K 1 E N K 1 A __JS_BIND C
   F __JSXV_L B
-:__JSXV_VAR
-  K 0 K 2 ' K 8 A F @ __JS_PUTREF C F __JSXV_L B
 :__JSXV_NI
   ! K 1 ' K 1 E __JSXV_SKIP *
   JV_UNDEF __JSXV_SET B
@@ -1804,11 +1995,95 @@
   D F JN_VAR E N __JSFB_EXPR *
   D K 16 A F K 1 E __JSFB_VAR *
   __JS_ENV F __JS_COPYENV C __JS_ENV T
-  K 24 A F K 8 A F __JS_ENV F Z @ __JS_PSET B
+  K 24 A F K 8 A F K 2 __JS_BIND B
 :__JSFB_VAR
-  K 24 A F K 8 A F K 0 Z @ __JS_PUTREF B
+  K 24 A F K 8 A F K 1 __JS_BIND B
 :__JSFB_EXPR
-  K 16 A F __JS_EVREF C @ __JS_PUTREF B
+  K 16 A F K 0 __JS_BIND B
+
+# ---- destructuring -------------------------------------------------------
+:__JS_BIND                     # (v target mode --)  target: a name or a pattern (an AST node)
+                               # mode 0 assignment, 1 var, 2 let, const and parameters
+  U __JS_ISNODE C __JSBD_PAT *
+  D K 2 E __JSBD_LET *
+  ! K 0 Z @ __JS_PUTREF B
+:__JSBD_LET
+  ! __JS_ENV F Z @ __JS_PSET B
+:__JSBD_PAT                    # ( v node mode )
+  U F
+  D JN_IDENT E __JSBD_ID *
+  D JN_ASSIGN E __JSBD_DEF *
+  D JN_ARRAY E __JSBD_ARR *
+  D JN_OBJECT E __JSBD_OBJ *
+  ! ! __JS_EVREF C @ __JS_PUTREF B
+:__JSBD_ID
+  ! Z K 16 A F Z __JS_BIND B
+:__JSBD_DEF                    # target = default: the default when v is undefined
+  ! @ D JV_UNDEF E N __JSBD_D1 *
+  ! U K 32 A F __JS_EVAL C
+:__JSBD_D1
+  @ K 24 A F @ __JS_BIND B
+:__JSBD_ARR
+  ! { Z __JS_ITERARR C Z K 16 A F K 0              # ( arr cell i )
+:__JSBA_L
+  U N __JSBA_E *
+  U K 8 A F D N __JSBA_H *
+  D F JN_SPREAD E __JSBA_REST *
+  K 3 ' K 2 ' __JS_AGET C Z } D { __JS_BIND C
+:__JSBA_NX
+  K 1 A Z F Z __JSBA_L B
+:__JSBA_H
+  ! __JSBA_NX B
+:__JSBA_REST                   # ( arr cell i el )
+  K 3 ' D K 24 A F K 3 ' U __MIN C Z __JS_ASLICE C
+  Z K 16 A F } D { __JS_BIND C __JSBA_NX B
+:__JSBA_E
+  ! ! ! } ! R
+:__JSBD_OBJ
+  ! { K 16 A F D                                 # ( v head cell )
+:__JSBJ_L
+  D N __JSBJ_E *
+  D K 8 A F
+  D K 32 A F K 2 E __JSBJ_REST *
+  D K 32 A F N __JSBJ_K *
+  D K 16 A F __JS_EVAL C __JS_TOKEY C __JSBJ_G B
+:__JSBJ_K
+  D K 16 A F
+:__JSBJ_G                      # ( v head cell p key )
+  K 4 ' Z __JS_GETPROP C
+  Z K 24 A F } D { __JS_BIND C
+  F __JSBJ_L B
+:__JSBJ_E
+  ! ! ! } ! R
+:__JSBJ_REST                   # ( v head cell p )  ...rest: the properties not named before it
+  K 3 ' K 3 ' __JS_RESTOBJ C
+  Z K 24 A F } D { __JS_BIND C
+  F __JSBJ_L B
+:__JS_RESTOBJ                  # (src pattern-list -- object)  src's own properties the pattern does not name
+  __JS_OPROTO F __JS_NEWOBJ C
+  K 2 ' __JS_TYPE C K 2 E N __JSRO_X *
+  K 2 ' D K 24 A F Z K 16 A F K 16 A Z           # ( src list o p n )
+:__JSRO_L
+  D N __JSRO_E *
+  U F K 4 ' __JS_PATHAS C __JSRO_N *
+  K 2 ' K 2 ' F K 3 ' K 8 A F __JS_PSET C
+:__JSRO_N
+  K 1 S Z K 16 A Z __JSRO_L B
+:__JSRO_E
+  ! !
+:__JSRO_X
+  Z ! Z ! R
+:__JS_PATHAS                   # (key list -- flag)  named in an object pattern
+  D N __JSPH_NO *
+  D K 8 A F D K 32 A F __JSPH_N *
+  K 16 A F K 2 ' E __JSPH_Y *
+  F __JS_PATHAS B
+:__JSPH_N
+  ! F __JS_PATHAS B
+:__JSPH_Y
+  ! ! K 1 R
+:__JSPH_NO
+  ! ! K 0 R
 
 :__JS_KEYS                     # (v -- array)  own enumerable keys, as strings
   __JS_NEWARR C Z
@@ -1822,7 +2097,9 @@
   K 16 A Z                                       # ( arr v p n )
 :__JSKY_L
   D N __JSKY_E2 *
+  U F K 16 A FETCH8 K 35 E __JSKY_SK *          # #private fields are not listed
   K 3 ' K 2 ' F __JS_APUSH C
+:__JSKY_SK
   K 1 S Z K 16 A Z __JSKY_L B
 :__JSKY_E2
   ! !
@@ -1877,7 +2154,7 @@
   __JS_ENV F {
   __JS_ENV F __JS_NEWENV C __JS_ENV T
   D K 24 A F D N __JSCR_NP *
-  __JS_ENV F Z __JS_EXC F __JS_PSET C __JSCR_GO B
+  __JS_EXC F Z K 2 __JS_BIND C __JSCR_GO B
 :__JSCR_NP
   !
 :__JSCR_GO
@@ -1920,7 +2197,17 @@
   D K 3 E __JSSH_ARR *
   D K 2 E __JSSH_OBJ *
   D K 4 E U K 5 E O __JSSH_FN *
+  D K 9 E __JSSH_ACC *
   ! ! __JS_TOSTR C K 16 A __PUTS B
+:__JSSH_ACC                    # a property made with get / set
+  ! ! D K 8 A F N N Z K 16 A F N N K 1 < O
+  D K 1 E __JSSH_GET *
+  K 2 E __JSSH_SETR *
+  &"[Getter/Setter]" __PUTS B
+:__JSSH_GET
+  ! &"[Getter]" __PUTS B
+:__JSSH_SETR
+  &"[Setter]" __PUTS B
 :__JSSH_INT
   ! K 1 a __PUTN B
 :__JSSH_STR
@@ -1946,19 +2233,41 @@
   ! ! &"[Array]" __PUTS B
 :__JSSH_OBJ
   ! U __JS_ISERR C __JSSH_ERR *
+  U __JS_CLSNAME C D N __JSSH_NN *               # made by a class or constructor: its name first
+  K 16 A __PUTS C K 32 __PUTC C K 0
+:__JSSH_NN
+  !
   D K 2 G __JSSH_DEEPO *
   U K 24 A F N __JSSH_EO *
-  &"{ " __PUTS C
-  U K 16 A F K 16 A K 2 ' K 24 A F               # ( o depth p n )
+  K 123 __PUTC C
+  U K 16 A F K 16 A K 2 ' K 24 A F K 0           # ( o depth p n shown )
 :__JSSH_OL
-  D N __JSSH_OE *
-  U F K 16 A __PUTS C &": " __PUTS C
-  U K 8 A F K 3 ' K 1 A __JS_SHOW C
-  K 1 S Z K 16 A Z
-  D N __JSSH_OL *
-  &", " __PUTS C __JSSH_OL B
+  U N __JSSH_OE *
+  K 2 ' F K 16 A FETCH8 K 35 E __JSSH_OS *       # #private: not shown
+  D N __JSSH_O1 *
+  K 44 __PUTC C
+:__JSSH_O1
+  K 32 __PUTC C
+  K 2 ' F K 16 A __PUTS C &": " __PUTS C
+  K 2 ' K 8 A F K 4 ' K 1 A __JS_SHOW C
+  K 1 A
+:__JSSH_OS
+  { K 1 S Z K 16 A Z } __JSSH_OL B
 :__JSSH_OE
-  ! ! ! ! &" }" __PUTS B
+  D N __JSSH_OE0 *
+  ! ! ! ! ! &" }" __PUTS B
+:__JSSH_OE0
+  ! ! ! ! ! &"}" __PUTS B
+:__JS_CLSNAME                  # (object -- name | 0)  its prototype's own constructor's name
+  K 8 A F D __JS_OPROTO F E __JSCN_NO *
+  D __JS_TYPE C K 2 E N __JSCN_NO *
+  __JS_S_CTOR F __JS_PFIND C D N __JSCN_R *
+  F D __JS_TYPE C K 4 E N __JSCN_NO *
+  K 8 A F K 16 A F R
+:__JSCN_NO
+  ! K 0
+:__JSCN_R
+  R
 :__JSSH_EO
   ! ! &"{}" __PUTS B
 :__JSSH_DEEPO
@@ -2011,7 +2320,7 @@
 :JS_ETAB                       # evaluator routines by node type
 .quad __JSEV_U __JSE_LIT __JSE_LIT __JSE_IDENT __JSE_THIS __JSE_LIT __JSE_ARRAY __JSE_OBJECT
 .quad __JSE_FUNC __JSE_UNARY __JSE_UPDATE __JSE_BINARY __JSE_LOGICAL __JSE_ASSIGN __JSE_COND __JSE_CALL
-.quad __JSE_NEW __JSE_MEMBER __JSE_INDEX __JSE_SEQ __JSE_SPREAD __JSEV_U __JSEV_U __JSEV_U
+.quad __JSE_NEW __JSE_MEMBER __JSE_INDEX __JSE_SEQ __JSE_SPREAD __JSEV_U __JSE_CLASS __JSE_SUPER
 .quad __JSEV_U __JSEV_U __JSEV_U __JSEV_U __JSEV_U __JSEV_U
 .quad __JSX_VAR __JSX_EXPR __JSX_BLOCK __JSX_IF __JSX_FOR __JSX_FORIN __JSX_WHILE __JSX_DO
 .quad __JSX_RETURN __JSX_BREAK __JSX_CONT __JSX_THROW __JSX_TRY __JSX_NOP __JSX_SWITCH __JSX_NOP
@@ -2024,6 +2333,9 @@
 .quad __JS_S_FALSE S_JS_FALSE  __JS_S_EMPTY S_JS_EMPTY  __JS_S_COMMA S_JS_COMMA  __JS_S_OBJOBJ S_JS_OBJOBJ
 .quad __JS_S_NUMBER S_JS_NUMBER  __JS_S_STRING S_JS_STRING  __JS_S_BOOLEAN S_JS_BOOLEAN
 .quad __JS_S_OBJECT S_JS_OBJECT  __JS_S_FUNCTION S_JS_FUNCTION  __JS_S_OF S_JS_OF  __JS_S_OOM S_JS_OOM
+.quad __JS_S_SUPC S_JS_SUPC  __JS_S_SUPP S_JS_SUPP  __JS_S_CLS S_JS_CLS  __JS_S_E2 S_JS_E2
+.quad __JS_S_EXTENDS S_JS_EXTENDS  __JS_S_STATIC S_JS_STATIC  __JS_S_GET S_JS_GET  __JS_S_SET S_JS_SET
+.quad __JS_S_ASYNC S_JS_ASYNC
 .quad 0 0
 :S_JS_LENGTH    .string "length"
 :S_JS_PROTOTYPE .string "prototype"
@@ -2047,6 +2359,15 @@
 :S_JS_FUNCTION  .string "function"
 :S_JS_OF        .string "of"
 :S_JS_OOM       .string "out of memory"
+:S_JS_SUPC      .string "%sc"
+:S_JS_SUPP      .string "%sp"
+:S_JS_CLS       .string "%cls"
+:S_JS_E2        .string "%e2"
+:S_JS_EXTENDS   .string "extends"
+:S_JS_STATIC    .string "static"
+:S_JS_GET       .string "get"
+:S_JS_SET       .string "set"
+:S_JS_ASYNC     .string "async"
 
 .align 8
 :__JS_READY  .quad 0
@@ -2143,6 +2464,16 @@
 :__JS_S_FUNCTION  .quad 0
 :__JS_S_OF        .quad 0
 :__JS_S_OOM       .quad 0
+:__JS_S_SUPC      .quad 0
+:__JS_S_SUPP      .quad 0
+:__JS_S_CLS       .quad 0
+:__JS_S_E2        .quad 0
+:__JS_S_EXTENDS   .quad 0
+:__JS_S_STATIC    .quad 0
+:__JS_S_GET       .quad 0
+:__JS_S_SET       .quad 0
+:__JS_S_ASYNC     .quad 0
+:__JS_NACC        .quad 0
 :__JS_LIBV   .zero 256
 :__JS_FRAMES .zero 2048
 :__JS_FL     .zero 1040

@@ -143,6 +143,24 @@ def press(keys, marker, budget=4_000_000_000):
     return until(marker, budget, mark)
 
 
+def press2(keys, m1, m2):
+    """keys, then m1 and after it m2 (however quickly they come)"""
+    mark = len(text())
+    feed.buf += keys.encode("latin-1")
+    if not until(m1, after=mark): return False
+    return until(m2, after=text().index(m1, mark))
+
+
+def typed(keys):
+    """feed keys, run until all are read, then until the screen is drawn after that"""
+    global steps
+    feed.buf += keys.encode("latin-1")
+    while feed.buf:
+        steps += 1_000_000
+        em.run(steps)
+    return until("browse: drawn", after=len(text()))
+
+
 def lab(n): return em.addrs[meta.labels[n]]
 def q(a): return struct.unpack_from("<q", em.mem, a)[0]
 
@@ -211,6 +229,19 @@ ok(press("\x7f", "browse: page page.html") and press("", "browse: drawn"), "Back
 ok(q(lab("__BR_NH")) == 0 and find(runs(), "Big Title"), "the history is empty again")
 press("\x7f", "browse: drawn")
 ok("this is the first page" in cstr(em.mem, q(lab("__BR_MSG"))), "Backspace on the first page: says so")
+url = cstr(em.mem, lab("__BR_URL"))
+ok(press2("g", "browse: address", "browse: drawn") and q(lab("__BR_UE")) == 1
+   and cstr(em.mem, lab("__BR_IN")) == url, f"g: the address bar holds this page's address ({url})")
+ok(px(3, 12) == 0x00F0FF and px(W // 2, 12) == 0x06040E, "the address box is drawn across the top bar")
+ok(press("\x1b", "browse: address closed") and q(lab("__BR_UE")) == 0 and find(runs(), "Big Title"),
+   "Esc: the bar goes back, the page stays")
+ok(press2("\x0c", "browse: address", "browse: drawn"), "Ctrl+L: the address bar too")
+ok(typed("pagex2.html") and cstr(em.mem, lab("__BR_IN")) == "pagex2.html", "the first key typed replaces it all")
+ok(typed("\x1b[H\x1b[C\x1b[C\x1b[C\x1b[C\x1b[3~") and cstr(em.mem, lab("__BR_IN")) == "page2.html" and q(lab("__BR_UC")) == 4,
+   f"Home, Right x4, Delete: {cstr(em.mem, lab('__BR_IN'))!r}")
+ok(press2("\n", "browse: page", "browse: drawn") and find(runs(), "Page two")
+   and q(lab("__BR_NH")) == 1 and q(lab("__BR_UE")) == 0, "Enter opens the typed address, the last page on the history")
+press("\x7f", "browse: drawn")
 ok(press("q", "browse: bye") and until("catg> ", after=len(text()) - 200), "q: back to the shell")
 
 ok(press("browse long.html\n", "browse: drawn"), "a long page")

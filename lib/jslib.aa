@@ -43,6 +43,12 @@
   __JS_GENV F &"Function" __JSN_NOFN __JS_DEFN C __JS_FPROTO F __JS_MKCTOR C !
   &"TypeError" __JS_ERRCTOR C  &"RangeError" __JS_ERRCTOR C  &"SyntaxError" __JS_ERRCTOR C
   &"ReferenceError" __JS_ERRCTOR C  &"Error" __JS_ERRCTOR C
+  __JS_GENV F &"Symbol" __JSN_SYMBOL __JS_DEFN C __JS_FPROPS C __JS_LSYMBOL T
+  JV_NULL __JS_NEWOBJ C __JS_SYMREG T
+  &"Symbol.iterator" __JS_CSTR C &"#@iterator" __JS_CSTR C __JS_MKSYM C D __JS_SYMITER T
+  __JS_LSYMBOL F Z &"iterator" __JS_NAME C Z __JS_PSET C
+  &"Symbol.asyncIterator" __JS_CSTR C &"#@asyncIterator" __JS_CSTR C __JS_MKSYM C
+  __JS_LSYMBOL F Z &"asyncIterator" __JS_NAME C Z __JS_PSET C
   JS_NATIVES __JS_DEFTAB C
   JS_NUMCONST                                # constants: Math.PI, Number.EPSILON, NaN ...
 :__JZNC_L
@@ -367,6 +373,21 @@
   K 2 ' K 2 ' K 2 ' __JS_AGET C __JS_COPYPROPS C K 1 A __JZOA_L B
 :__JZOA_E
   ! ! R
+:__JSN_SYMBOL                  # Symbol(description): a new one
+  Z ! K 0 __JS_AGET C D JV_UNDEF E __JZSY_U *
+  __JS_TOSTR C
+:__JZSY_U
+  __JS_SYMN F K 1 A D __JS_SYMN T __JS_INT C __JS_TOSTR C
+  &"#@" __JS_CSTR C Z __JS_CONCAT C
+  __JS_MKSYM B
+:__JSN_SYMFOR                  # Symbol.for(name): the same one for the same name
+  Z ! K 0 __JS_AGET C __JS_TOSTR C
+  __JS_SYMREG F U __JS_TOKEY C __JS_PFIND C D __JZSF_HAS *
+  ! D D &"#@for:" __JS_CSTR C Z __JS_CONCAT C __JS_MKSYM C
+  __JS_SYMREG F K 2 ' __JS_TOKEY C K 2 ' __JS_PSET C
+  Z ! R
+:__JZSF_HAS
+  F Z ! R
 :__JSN_OCREATE
   Z ! K 0 __JS_AGET C __JS_NEWOBJ B
 :__JSN_OFREEZE
@@ -827,6 +848,56 @@
 :__JZSC2_E
   ! ! R
 
+:__JSN_FROMBYTES               # __bytes(list): a string of those bytes (lib/jsprelude.js's atob ...)
+  Z ! K 0 __JS_AGET C JS_SCR __JS_SQ T K 0
+:__JZFB_L
+  D K 2 ' K 24 A F L N __JZFB_E *
+  U U __JS_AGET C __JS_TOINT C __JS_SPUT C K 1 A __JZFB_L B
+:__JZFB_E
+  ! ! JS_SCR __JS_SQ F JS_SCR S __JS_NEWSTR B
+
+:__JSN_GETPROTO                # Object.getPrototypeOf(o)
+  Z ! K 0 __JS_AGET C D __JS_TYPE C
+  D K 2 E __JZGP_O *
+  D K 3 E __JZGP_A *
+  D K 1 E __JZGP_S *
+  D K 4 E U K 5 E O __JZGP_F *
+  ! __JS_ISNUM C N __JZGP_N *
+  __JS_NPROTO F R
+:__JZGP_O
+  ! K 8 A F R
+:__JZGP_A
+  ! ! __JS_APROTO F R
+:__JZGP_S
+  ! ! __JS_SPROTO F R
+:__JZGP_F
+  ! ! __JS_FPROTO F R
+:__JZGP_N
+  JV_NULL R
+:__JSN_SETPROTO                # Object.setPrototypeOf(o, proto)
+  Z ! D K 0 __JS_AGET C Z K 1 __JS_AGET C
+  U __JS_TYPE C K 2 E N __JZSP_R *
+  U K 8 A T R
+:__JZSP_R
+  ! R
+:__JSN_DEFPROP                 # Object.defineProperty(o, key, {value | get, set})
+  Z ! D K 0 __JS_AGET C U K 1 __JS_AGET C __JS_TOKEY C @ K 2 __JS_AGET C   # ( o key d )
+  K 0 Z                                          # ( o key made d )
+  D __JS_S_GET F __JS_GETPROP C D __JS_ISFN C N __JZDP_1 *
+  K 4 ' K 4 ' @ K 1 __JS_DEFACC C Z ! K 1 Z __JZDP_2 B
+:__JZDP_1
+  !
+:__JZDP_2
+  D __JS_S_SET F __JS_GETPROP C D __JS_ISFN C N __JZDP_3 *
+  K 4 ' K 4 ' @ K 2 __JS_DEFACC C Z ! K 1 Z __JZDP_4 B
+:__JZDP_3
+  !
+:__JZDP_4
+  Z __JZDP_DONE *
+  __JS_S_VALUE F __JS_GETPROP C { { D } } __JS_SETPROP C R
+:__JZDP_DONE
+  ! ! R
+
 :__JSN_FROMCC                  # String.fromCharCode(...codes), as UTF-8
   Z ! JS_SCR __JS_SQ T K 0
 :__JZFC_L
@@ -1131,6 +1202,24 @@
 .align 8
 .quad __JS_LOBJECT __JSN_OCREATE
 .string "create"
+.align 8
+.quad __JS_LSYMBOL __JSN_SYMFOR
+.string "for"
+.align 8
+.quad __JS_GENV __JSN_FROMBYTES
+.string "__bytes"
+.align 8
+.quad __JS_LOBJECT __JSN_GETPROTO
+.string "getPrototypeOf"
+.align 8
+.quad __JS_LOBJECT __JSN_SETPROTO
+.string "setPrototypeOf"
+.align 8
+.quad __JS_LOBJECT __JSN_DEFPROP
+.string "defineProperty"
+.align 8
+.quad __JS_LOBJECT __JSN_OKEYS
+.string "getOwnPropertyNames"
 .align 8
 .quad __JS_LOBJECT __JSN_OFREEZE
 .string "freeze"

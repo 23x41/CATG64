@@ -286,29 +286,28 @@
 
 :__JS_KWFIND                   # (cstr -- keyword | 0)
   JS_KWS K 1
-:__JSKF_L                      # ( s p n )
+:__JSKF_L                      # ( s p n )  16 bytes a keyword
   U FETCH8 N __JSKF_NO *
+  U FETCH8 K 3 ' FETCH8 E N __JSKF_NX *
   K 2 ' K 2 ' __STREQ C __JSKF_Y *
-  Z D __STRLEN C A K 1 A Z K 1 A __JSKF_L B
+:__JSKF_NX
+  Z K 16 A Z K 1 A __JSKF_L B
 :__JSKF_Y
   Z ! Z ! R
 :__JSKF_NO
   ! ! ! K 0 R
 
 :__JS_KWNAME                   # (keyword -- interned name)  for obj.default, x.new ...
-  JS_KWS Z
-:__JSKN_L
-  K 1 S D N __JSKN_E *
-  Z D __STRLEN C A K 1 A Z __JSKN_L B
-:__JSKN_E
-  ! __JS_NAME B
+  K 1 S K 4 < JS_KWS A __JS_NAME B
 
 :__JS_LEXPUNCT                 # the longest punctuator here
   JS_PUNCTS
-:__JSLP_L
+:__JSLP_L                      # 8 bytes a punctuator
   D FETCH8 N __JSLP_ONE *
+  D FETCH8 __JS_LP F FETCH8 E N __JSLP_NX *
   D __JS_LP F Z __BR_PFX C __JSLP_GOT *
-  D __STRLEN C A K 1 A __JSLP_L B
+:__JSLP_NX
+  K 8 A __JSLP_L B
 :__JSLP_GOT
   D __STRLEN C __JS_LP F A __JS_LP T
   __JS_PACK C K 5 Z __JS_EMIT B
@@ -471,9 +470,12 @@
   __JS_TT C K 4 E __JSST_KW *
   K '{' __JS_ISP C __JS_PBLOCK *
   K ';' __JS_EATP C __JSST_EMPTY *
+  __JS_ISASYNCFN C __JSST_AFN *
   __JS_TT C K 3 E N __JSST_EXPR *
   __JS_TP F K 32 A D F K 5 E Z K 8 A F K ':' E P N __JSST_EXPR *
   __JS_NEXT C __JS_NEXT C __JS_PSTMT B           # label: skipped
+:__JSST_AFN                    # async function f() {}
+  __JS_NEXT C K 1 __JS_PASYNC T JK_FUNCTION __JSST_FUN B
 :__JSST_EMPTY
   JN_EMPTY __JS_NODE B
 :__JSST_EXPR
@@ -576,7 +578,10 @@
   ! K 24 __JS_SETF C R
 
 :__JSST_FOR
-  ! __JS_NEXT C K '(' __JS_NEEDP C JN_FOR __JS_NODE C
+  ! __JS_NEXT C __JS_S_AWAIT F __JS_ISNAME C D N __JSFR_0 *
+  __JS_NEXT C                                    # for await (... of ...): +56 1
+:__JSFR_0
+  K '(' __JS_NEEDP C JN_FOR __JS_NODE C Z K 56 __JS_SETF C
   K ';' __JS_EATP C __JSFR_T *
   K 1 __JS_NOIN T
   __JS_ISDECL C __JSFR_D *
@@ -629,6 +634,8 @@
   R
 
 :__JS_PASSIGN
+  __JS_S_ASYNC F __JS_ISNAME C __JSPA_ASY *
+:__JSPA_N
   __JS_ISARROW C __JS_PARROW *
   __JS_PCOND C
   __JS_ASSIGNOP C D N __JSPA_NO *
@@ -639,6 +646,38 @@
   __JS_PASSIGN C K 32 __JS_SETF C R
 :__JSPA_NO
   ! R
+
+:__JSPA_ASY                    # async function () {}, async x => ..., async (x) => ...
+  __JS_ISASYNCFN C __JSPA_AF *
+  __JS_TP F __JS_NEXT C __JS_ISARROW C __JSPA_AA *
+  __JS_TP T __JSPA_N B
+:__JSPA_AA
+  ! K 1 __JS_PASYNC T __JS_PARROW B
+:__JSPA_AF
+  __JS_NEXT C K 1 __JS_PASYNC T __JS_PFUNC B
+
+:__JS_ISASYNCFN                # (-- flag)  async function, on one line
+  __JS_S_ASYNC F __JS_ISNAME C N __JSIP_NO0 *
+  __JS_TP F K 32 A D F K 4 E N __JSAF_N *
+  D K 24 A F __JSAF_N *
+  K 8 A F JK_FUNCTION E R
+:__JSAF_N
+  ! K 0 R
+
+:__JS_TAKEASYNC                # (func -- func)  marked async (+40 32) if async came before it
+  __JS_PASYNC F N __JSTA_R *
+  K 0 __JS_PASYNC T D K 40 A D F K 32 O Z T
+:__JSTA_R
+  R
+
+:__JS_ISAWAIT                  # (-- flag)  what follows await can begin an operand
+  __JS_TP F K 32 A D F D N __JSIW0 *
+  K 5 E N __JSIW1 *
+  K 8 A F D K '(' E U K '[' E O U K '{' E O U K '!' E O U K '-' E O U K '+' E O Z K '~' E O R
+:__JSIW1
+  ! K 1 R
+:__JSIW0
+  ! ! K 0 R
 
 :__JS_ASSIGNOP                 # (-- op | 0)  = gives 1, += gives +, ... (taken)
   __JS_TT C K 5 E N __JSIP_NO0 *
@@ -672,7 +711,7 @@
   __JS_AQ F K 32 A __JS_AQ T __JSIA_L B
 
 :__JS_PARROW                   # (-- func)
-  JN_FUNC __JS_NODE C K 1 K 40 __JS_SETF C
+  JN_FUNC __JS_NODE C K 1 K 40 __JS_SETF C __JS_TAKEASYNC C
   __JS_TT C K 3 E N __JSAR_P *
   K 0 K 0 __JS_PNAME C __JS_LADD C !
   __JSAR_B B
@@ -717,7 +756,7 @@
 :__JSPF_A
   __JS_PFUNCREST C Z K 16 __JS_SETF C R
 :__JS_PFUNCREST                # (-- func)  (params) { body }
-  JN_FUNC __JS_NODE C
+  JN_FUNC __JS_NODE C __JS_TAKEASYNC C
   K '(' __JS_NEEDP C __JS_PPARAMS C K 24 __JS_SETF C
   __JS_PFBODY B
 
@@ -764,7 +803,11 @@
 :__JSBO_Y
   D K 16 A F __JS_BKIND T  D F __JS_BOP T  K 8 A F R
 
-:__JS_PUNARY                   # ! - + ~ typeof void delete ++ --
+:__JS_PUNARY                   # ! - + ~ typeof void delete ++ -- await
+  __JS_S_AWAIT F __JS_ISNAME C N __JPPU_0 *
+  __JS_ISAWAIT C N __JPPU_0 *
+  K 'w' __JPPU_MK B
+:__JPPU_0
   __JS_TT C K 5 E __JPPU_P *
   __JS_TT C K 4 E N __JS_PPOSTFIX *
   __JS_TV C D JK_TYPEOF E U JK_VOID E O Z JK_DELETE E O N __JS_PPOSTFIX *
@@ -1012,8 +1055,10 @@
   __JS_S_ASYNC F __JS_ISNAME C K 3 M A
   D N __JSAC_N *
   __JS_MODOK C N __JSAC_N *
-  __JS_NEXT C D K 3 E __JSAC_N *
+  __JS_NEXT C D K 3 E __JSAC_AS *
   K 40 __JS_SETF C R
+:__JSAC_AS
+  ! K 1 __JS_PASYNC T R
 :__JSAC_N
   ! R
 
@@ -1090,21 +1135,76 @@
 # ---------------------------------------------------------------------
 # data
 # ---------------------------------------------------------------------
-:JS_KWS
-.string "var" .string "let" .string "const" .string "function" .string "return" .string "if"
-.string "else" .string "for" .string "while" .string "do" .string "break" .string "continue"
-.string "new" .string "delete" .string "typeof" .string "instanceof" .string "in" .string "this"
-.string "null" .string "true" .string "false" .string "throw" .string "try" .string "catch"
-.string "finally" .string "switch" .string "case" .string "default" .string "void" .string "class"
-.string "super"
+.align 16
+:JS_KWS                         # 16 bytes each
+.string "var" .align 16
+.string "let" .align 16
+.string "const" .align 16
+.string "function" .align 16
+.string "return" .align 16
+.string "if" .align 16
+.string "else" .align 16
+.string "for" .align 16
+.string "while" .align 16
+.string "do" .align 16
+.string "break" .align 16
+.string "continue" .align 16
+.string "new" .align 16
+.string "delete" .align 16
+.string "typeof" .align 16
+.string "instanceof" .align 16
+.string "in" .align 16
+.string "this" .align 16
+.string "null" .align 16
+.string "true" .align 16
+.string "false" .align 16
+.string "throw" .align 16
+.string "try" .align 16
+.string "catch" .align 16
+.string "finally" .align 16
+.string "switch" .align 16
+.string "case" .align 16
+.string "default" .align 16
+.string "void" .align 16
+.string "class" .align 16
+.string "super" .align 16
 .byte 0
 
-:JS_PUNCTS                     # longest first
-.string ">>>=" .string "===" .string "!==" .string "**=" .string "<<=" .string ">>=" .string ">>>"
-.string "..." .string "&&=" .string "||=" .string "??="
-.string "=>" .string "==" .string "!=" .string "<=" .string ">=" .string "&&" .string "||" .string "??"
-.string "?." .string "++" .string "--" .string "+=" .string "-=" .string "*=" .string "/=" .string "%="
-.string "&=" .string "|=" .string "^=" .string "<<" .string ">>" .string "**"
+.align 8
+:JS_PUNCTS                     # longest first, 8 bytes each
+.string ">>>=" .align 8
+.string "===" .align 8
+.string "!==" .align 8
+.string "**=" .align 8
+.string "<<=" .align 8
+.string ">>=" .align 8
+.string ">>>" .align 8
+.string "..." .align 8
+.string "&&=" .align 8
+.string "||=" .align 8
+.string "??=" .align 8
+.string "=>" .align 8
+.string "==" .align 8
+.string "!=" .align 8
+.string "<=" .align 8
+.string ">=" .align 8
+.string "&&" .align 8
+.string "||" .align 8
+.string "??" .align 8
+.string "?." .align 8
+.string "++" .align 8
+.string "--" .align 8
+.string "+=" .align 8
+.string "-=" .align 8
+.string "*=" .align 8
+.string "/=" .align 8
+.string "%=" .align 8
+.string "&=" .align 8
+.string "|=" .align 8
+.string "^=" .align 8
+.string "<<" .align 8
+.string ">>" .align 8
+.string "**" .align 8
 .byte 0
 
 .align 8
@@ -1141,6 +1241,7 @@
 :__JS_BKIND  .quad 0
 :__JS_PREST  .quad 0
 :__JS_KID    .quad 0
+:__JS_PASYNC .quad 0
 :__JS_AQ     .quad 0
 :__JS_AD     .quad 0
 :__JS_AV     .quad 0

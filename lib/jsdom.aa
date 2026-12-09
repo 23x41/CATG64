@@ -94,7 +94,7 @@
   R
 
 :__JSD_INIT
-  __JSD_GET __JS_HOOKGET T  __JSD_SET __JS_HOOKSET T
+  __JSD_GET __JS_HOOKGET T  __JSD_SET __JS_HOOKSET T  __JSD_AWAITT __JS_AWAITHOOK T
   __JS_NEWARR C __JS_WRAPS T  __JS_NEWARR C __JS_LIS T  __JS_NEWARR C __JS_TIMERS T
   K 0 __JSD_TID T K 0 __JSD_DIRTY T K 0 __JSD_DEPTH T JSD_MSTK __JSD_MF T
   JSD_NAMES __JSD_INTERN C
@@ -1640,6 +1640,34 @@
 :__JSDTC_E
   ! ! __JS_TIMERS T R
 
+:__JSD_AWAITT                  # (-- flag)  an await nothing settles yet: the soonest timer is run now
+  K -1 __JSD_AWB T K 0
+:__JSDAW_L                     # ( i )
+  D __JS_TIMERS F K 24 A F L N __JSDAW_E *
+  __JS_TIMERS F U __JS_AGET C
+  D K 1 __JS_AGET C JV_UNDEF E __JSDAW_N *
+  K 0 __JS_AGET C
+  __JSD_AWB F K 0 L __JSDAW_T *
+  D __JSD_AWD F L N __JSDAW_N *
+:__JSDAW_T                     # ( i due )  the soonest so far
+  __JSD_AWD T D __JSD_AWB T K 1 A __JSDAW_L B
+:__JSDAW_N
+  ! K 1 A __JSDAW_L B
+:__JSDAW_E
+  ! __JSD_AWB F D K 0 L __JSDAW_NO *
+  __JS_TIMERS F Z __JS_AGET C
+  D K 2 __JS_AGET C K 1 a D N __JSDAW_1 *
+  __TICKS F A __JS_INT C U Z K 0 Z __JS_ASET C __JSDAW_GO B
+:__JSDAW_1
+  !
+:__JSDAW_GO
+  __JSD_CALLT __JS_PROTECT C N __JSDAW_OK *
+  __JS_UNCAUGHT C
+:__JSDAW_OK
+  K 1 R
+:__JSDAW_NO
+  ! K 0 R
+
 :__JSD_SETT                    # (args every? -- id)  setTimeout / setInterval
   __JSD_EV T
   D K 0 __JS_AGET C D __JS_ISFN C N __JSDST2_NO *
@@ -2351,6 +2379,8 @@
 :__JSD_EKC     .quad 0
 :__JSD_TCNT    .quad 0
 :__JSD_TID     .quad 0
+:__JSD_AWB     .quad 0
+:__JSD_AWD     .quad 0
 :__JSD_EV      .quad 0
 :__JSD_CLM     .quad 0
 :__JSD_RES     .quad 0

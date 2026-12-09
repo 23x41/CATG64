@@ -597,10 +597,13 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   can be up to about 12 MB.
 * only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
 * one program at a time, and a program can't EXEC another one
-* `wget` speaks plain HTTP only (no TLS, so no `https://`); the editor holds up
-  to 15 MB and has no undo
+* `https://` works only with servers that offer an RSA certificate chain and
+  ChaCha20-Poly1305 (most do; ECDSA-only sites such as wikipedia.org don't
+  work yet); wget doesn't undo chunked transfer encoding yet, which a few
+  servers (github.com) send even to its HTTP/1.0 requests; the editor holds
+  up to 15 MB and has no undo
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection
-  at a time, no TLS
+  at a time
 * the emulator models the CPU, COM1, the PIC masks, a timer (`--timer`), a PCI
   host bridge, the VGA CRTC registers and one ATA disk. It has no keyboard IRQ
   and no network card: its console input arrives over COM1 from your terminal.
@@ -702,8 +705,8 @@ with retransmission). The receive path sends replies from its own buffer and
 never polls. The kernel commands are `net`, `ping HOST [N]`, `host NAME` and
 `dig NAME [TYPE] [@SERVER]`, and `netkit` has all 12 of its tools: ping, dig,
 whois (following referrals), nc, listen, http (HEAD), tcp port checks, resolve
-and rev. Their output matches GATCnux's NetKit. TLS is not available: `nc ...
-tls` and `https://` say so. To reach `listen` from the host, forward a NAT
+and rev. Their output matches GATCnux's NetKit. `nc ... tls` and `https://`
+speak TLS 1.3 (`lib/tls.aa`, below). To reach `listen` from the host, forward a NAT
 port: `VBoxManage controlvm CATG64-OS natpf1 "nc,tcp,127.0.0.1,5555,,7777"`.
 
 Tests: `python3 CATG64.py disk --src examples/apps/*.aa gatc/*.aa examples/orbit.aa -o t.img`
@@ -759,7 +762,9 @@ FILE the name comes from the URL (`index.html` if it has none), and `-` shows
 the body on the screen instead. It follows up to 5 redirects, shows progress,
 and Ctrl-C keeps what has arrived. The body goes to the disk as it comes, so
 files can be much bigger than the 1 MB TCP buffer (3 MB arrives in about
-1.6 s in VirtualBox). `https://` is refused with a message: there is no TLS.
+1.6 s in VirtualBox). `https://` URLs go through TLS 1.3 (`lib/tls.aa`): the
+server's certificate chain must lead to one of Mozilla's roots and name the
+host, or nothing is fetched and wget says why.
 
 The practical use is moving files from your computer into CATG64 OS. In
 VirtualBox (NAT) the host is `10.0.2.2`:
@@ -866,6 +871,31 @@ sites that only have ECDSA certificates (wikipedia.org, letsencrypt.org
 and news.ycombinator.com among them) won't verify. Also not checked:
 revocation, name constraints, key usage, path lengths, and critical
 extensions it doesn't know.
+
+### TLS 1.3: lib/tls.aa
+
+`__TLS_START (host -- ok)` turns a connected TCP socket into a TLS 1.3
+connection (RFC 8446): one cipher suite, `TLS_CHACHA20_POLY1305_SHA256`,
+one key exchange, X25519, and servers that sign with RSA-PSS. Before
+it says yes it checks the certificate chain with `__X509_CHECK`, checks
+that the server holds the certificate's key (CertificateVerify), and
+checks both Finished messages. If anything fails it says why in
+`__TL_WHY`. After that, `lib/net.aa` passes received TCP bytes to the TLS layer,
+which decrypts them into `__TQ_RX` as before, so wget and netkit read
+them unchanged. Sending goes through `__NET_SEND`, and `__TCP_CLOSE`
+sends close_notify first. There is no session resumption, no 0-RTT, no
+client certificates and no HelloRetryRequest.
+
+`tests/tlstest.py` runs the client on the emulator against a TLS 1.3
+server written in Python in the same file: one full fetch, then six
+servers that misbehave on purpose (an alert, TLS 1.2 only, the wrong
+host, an untrusted root, a bad CertificateVerify, a bad Finished).
+Each must be refused with the right reason. `python3 tests/tlstest.py
+--live example.com` runs the emulated handshake against the real server. It
+takes about 5 minutes, and most servers give up before answering the request.
+
+On real hardware the handshake takes a fraction of a second. On the
+Python emulator it takes minutes, mostly X25519 and the RSA checks.
 
 > **This is hobby cryptography.** It is written against the test vectors
 > and nothing more: no side-channel hardening (the big-number code

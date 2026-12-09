@@ -1,0 +1,515 @@
+# =====================================================================
+# lib/tls.aa -- a TLS 1.3 client (RFC 8446) over lib/net.aa's TCP
+#
+#   __TLS_START (host -- ok)   on a connected TCP socket: the handshake.
+#                              0 = failed, and __TL_WHY says why (a
+#                              string); __TL_ALERTN is the server's alert
+#   __NET_SEND  (buf n -- ok)  send: through TLS when it is on, else TCP
+#   __TLS_CLOSE (--)           close_notify, and TLS off (__TCP_CLOSE calls it)
+#   __TL_NOW                   0 = the clock; else YYYYMMDDHHMMSS to use
+#
+# Received data still arrives at __TQ_RX (__TQ_RXN bytes), decrypted:
+# while TLS is on, lib/net.aa hands TCP bytes to __TL_IN, and every
+# __NET_POLL ends in __TLS_RECV, which opens whole records.
+#
+# One cipher suite, TLS_CHACHA20_POLY1305_SHA256; one group, X25519;
+# the server proves itself with RSA-PSS (rsa_pss_rsae_sha256) and a
+# certificate chain to one of Mozilla's roots (lib/x509.aa), and must
+# have the name we asked for.  No resumption, no 0-RTT, no client
+# certificates, no HelloRetryRequest.
+#
+# THIS IS HOBBY CRYPTOGRAPHY: see lib/crypto.aa.  It is checked against
+# a TLS 1.3 server written in Python and against real servers, and
+# nothing more.
+# =====================================================================
+.const TL_TR      0x2A00000      # the transcript: every handshake message (64 KB)
+.const TL_HS      0x2A10000      # handshake bytes not yet taken apart (64 KB)
+.const TL_CT      0x2A20000      # TCP bytes not yet a whole record (256 KB)
+.const TL_CTMAX   0x40000
+.const TL_OUT     0x2A60000      # one record going out
+.const TL_MSG     0x2A68000      # our Finished
+
+# ---------------------------------------------------------------------
+# bytes
+# ---------------------------------------------------------------------
+:__TL_G16  D f K 8 < Z K 1 A f O R              # (addr -- v)  big-endian
+:__TL_G24  D __TL_G16 C K 8 < Z K 2 A f O R
+:__TL_P16  U K 8 > U t K 1 A t R                # (v addr --)
+:__TL_P24  U K 16 > U t K 1 A __TL_P16 B
+:__TL_B1   __TL_W F t  __TL_W F K 1 A __TL_W T R  # (v --)  at __TL_W, which moves on
+:__TL_B2   D K 8 > __TL_B1 C K 255 P __TL_B1 B
+:__TL_B3   D K 16 > __TL_B1 C  D K 8 > K 255 P __TL_B1 C  K 255 P __TL_B1 B
+:__TL_BN   D { __TL_W F Z m } __TL_W F A __TL_W T R   # (src n --)
+
+:__TL_NON                      # (iv seq --)  the record nonce: iv xor the sequence number
+  __TL_NS T  __TL_NONCE K 12 m
+  K 0 __TL_NI T
+:__TLN_L
+  __TL_NI F K 8 L N __TLN_E *
+  __TL_NONCE K 4 A __TL_NI F A D f  __TL_NS F K 56 __TL_NI F K 8 M S > K 255 P X  Z t
+  __TL_NI F K 1 A __TL_NI T __TLN_L B
+:__TLN_E
+  R
+
+:__TL_KEYS                     # (secret key iv --)  traffic secret -> key and IV
+  __TL_KIV T __TL_KK T __TL_KS T
+  __TL_KS F &"key" K 3 __TL_Z32 K 0 K 32 __TL_KK F __HK_EXPL C
+  __TL_KS F &"iv"  K 2 __TL_Z32 K 0 K 12 __TL_KIV F __HK_EXPL C R
+
+# ---------------------------------------------------------------------
+# records out
+# ---------------------------------------------------------------------
+:__TL_SENDREC                  # (buf n type -- ok)  one encrypted record, n <= 16384
+  __TL_SY T __TL_SN T __TL_SB T
+  __TL_SB F TL_OUT K 5 A __TL_SN F m
+  __TL_SY F TL_OUT K 5 A __TL_SN F A t
+  K 23 TL_OUT t  K 3 TL_OUT K 1 A t  K 3 TL_OUT K 2 A t
+  __TL_SN F K 17 A TL_OUT K 3 A __TL_P16 C
+  __TL_WIV __TL_WSEQ F __TL_NON C
+  __TL_WK __TL_NONCE TL_OUT K 5  TL_OUT K 5 A __TL_SN F K 1 A  TL_OUT K 6 A __TL_SN F A  __AEAD_SEAL C
+  __TL_WSEQ F K 1 A __TL_WSEQ T
+  TL_OUT __TL_SN F K 22 A __TCP_SEND C R
+
+:__TLS_SEND                    # (buf n -- ok)  application data
+  __TL_DN T __TL_DB T
+:__TLD_L
+  __TL_DN F N __TLD_OK *
+  __TL_DN F K 16384 __MIN C __TL_DC T
+  __TL_DB F __TL_DC F K 23 __TL_SENDREC C N __TLD_NO *
+  __TL_DB F __TL_DC F A __TL_DB T  __TL_DN F __TL_DC F S __TL_DN T __TLD_L B
+:__TLD_OK
+  K 1 R
+:__TLD_NO
+  K 0 R
+
+:__NET_SEND                    # (buf n -- ok)
+  __TL_ON F __TLS_SEND *
+  __TCP_SEND B
+
+:__TLS_CLOSE                   # (--)
+  __TL_ON F N __TLX_OFF *
+  K 0 __TL_ON T
+  __TL_ST F K 2 E N __TLX_OFF *
+  K 1 __TL_AB t  K 0 __TL_AB K 1 A t         # alert: warning, close_notify
+  __TL_AB K 2 K 21 __TL_SENDREC C !
+:__TLX_OFF
+  K 0 __TL_ON T K 0 __TL_ST T R
+
+# ---------------------------------------------------------------------
+# records in
+# ---------------------------------------------------------------------
+:__TL_IN                       # (buf n -- taken)  receive path: TCP bytes while TLS is on
+  TL_CTMAX __TL_CTN F S __MIN C __TL_IT T
+  TL_CT __TL_CTN F A __TL_IT F m
+  __TL_CTN F __TL_IT F A __TL_CTN T  __TL_IT F R
+
+:__TL_HSADD                    # (p n --)  handshake bytes, to be taken apart later
+  __TL_HN2 T __TL_HP2 T
+  __TL_HSN F __TL_HN2 F A K 65536 G __TLH_OV *
+  __TL_HP2 F TL_HS __TL_HSN F A __TL_HN2 F m
+  __TL_HSN F __TL_HN2 F A __TL_HSN T R
+:__TLH_OV
+  K 3 __TL_ST T R
+
+:__TL_HSPEND                   # (-- flag)  a whole handshake message is waiting
+  __TL_HSN F K 4 L __TLHP_NO *
+  TL_HS K 1 A __TL_G24 C K 4 A __TL_HSN F G __TLHP_NO *
+  K 1 R
+:__TLHP_NO
+  K 0 R
+
+:__TL_HSDROP                   # (n --)  forget the first n handshake bytes
+  __TL_DRN T
+  TL_HS __TL_DRN F A  TL_HS  __TL_HSN F __TL_DRN F S  m
+  __TL_HSN F __TL_DRN F S __TL_HSN T R
+
+:__TL_POSTHS                   # after the handshake: tickets (ignored), KeyUpdate
+  __TL_HSPEND C N __TLPH_R *
+  TL_HS f K 24 E N __TLPH_DROP *
+  __TL_SAP &"traffic upd" K 11 __TL_Z32 K 0 K 32 __TL_TMP __HK_EXPL C
+  __TL_TMP __TL_SAP K 32 m
+  __TL_SAP __TL_RK __TL_RIV __TL_KEYS C  K 0 __TL_RSEQ T
+:__TLPH_DROP
+  TL_HS K 1 A __TL_G24 C K 4 A __TL_HSDROP C __TL_POSTHS B
+:__TLPH_R
+  R
+
+:__TLS_RECV                    # (--)  open every whole record that has come in
+  __TL_ON F N __TLR_R *
+:__TLR_L
+  __TL_CTN F K 5 L __TLR_R *
+  TL_CT K 3 A __TL_G16 C __TL_RL T
+  __TL_RL F K 16640 G __TLR_BAD *
+  __TL_CTN F __TL_RL F K 5 A L __TLR_R *     # not all of it yet
+  TL_CT f __TL_RT T
+  __TL_RT F K 20 E __TLR_DROP *              # change_cipher_spec: nothing to do
+  __TL_RT F K 23 E __TLR_ENC *
+  __TL_RON F __TLR_BAD *                     # nothing else in the clear once keys are set
+  __TL_RT F K 22 E __TLR_PHS *
+  __TL_RT F K 21 E __TLR_ALERT *
+  __TLR_BAD B
+:__TLR_PHS                     # the ServerHello
+  TL_CT K 5 A __TL_RL F __TL_HSADD C __TLR_DROP B
+:__TLR_ENC
+  __TL_ST F K 2 E __TLR_ENC2 *
+  __TL_HSPEND C __TLR_R *                    # the handshake must take a message first:
+:__TLR_ENC2                    # it may change the keys
+  __TL_RON F N __TLR_R *
+  __TL_RL F K 17 L __TLR_BAD *
+  __TL_RIV __TL_RSEQ F __TL_NON C
+  __TL_RK __TL_NONCE TL_CT K 5  TL_CT K 5 A __TL_RL F K 16 S  TL_CT K 5 A __TL_RL F A K 16 S
+  __AEAD_OPEN C N __TLR_BADMAC *
+  __TL_RSEQ F K 1 A __TL_RSEQ T
+  __TL_RL F K 16 S __TL_PL T
+:__TLR_Z                       # zeros pad the end; the last other byte is the real type
+  __TL_PL F N __TLR_BAD *
+  TL_CT K 4 A __TL_PL F A f __TLR_ZE *
+  __TL_PL F K 1 S __TL_PL T __TLR_Z B
+:__TLR_ZE
+  TL_CT K 4 A __TL_PL F A f __TL_RT T
+  __TL_PL F K 1 S __TL_PL T
+  __TL_RT F K 22 E __TLR_EHS *
+  __TL_RT F K 23 E __TLR_APP *
+  __TL_RT F K 21 E __TLR_ALERT *
+  __TLR_BAD B
+:__TLR_EHS
+  TL_CT K 5 A __TL_PL F __TL_HSADD C
+  __TL_ST F K 2 E N __TLR_DROP *
+  __TL_POSTHS C __TLR_DROP B
+:__TLR_APP
+  __TL_ST F K 2 E N __TLR_BAD *
+  TL_CT K 5 A  __TQ_RX __TQ_RXN F A  __TQ_RXMAX __TQ_RXN F S __TL_PL F __MIN C D __TL_PT T  m
+  __TQ_RXN F __TL_PT F A __TQ_RXN T
+  __TLR_DROP B
+:__TLR_ALERT                   # level, description: 0 is close_notify
+  TL_CT K 6 A f __TL_ALD T
+  K 1 __TL_CLOSED T K 1 __TQ_FIN T
+  __TL_ALD F N __TLR_DROP *
+  __TL_ALD F __TL_ALERTN T K 3 __TL_ST T
+:__TLR_DROP                    # this record is done: move the rest down
+  TL_CT __TL_RL F K 5 A A  TL_CT  __TL_CTN F __TL_RL F K 5 A S  m
+  __TL_CTN F __TL_RL F K 5 A S __TL_CTN T
+  __TLR_L B
+:__TLR_BADMAC
+  K 20 __TL_ALERTN T
+:__TLR_BAD
+  K 3 __TL_ST T K 0 __TL_CTN T K 1 __TQ_FIN T
+:__TLR_R
+  R
+
+# ---------------------------------------------------------------------
+# the handshake
+# ---------------------------------------------------------------------
+:__TL_HELLO                    # the ClientHello, as the first bytes of the transcript
+  TL_TR __TL_W T
+  K 1 __TL_B1 C  K 0 __TL_B3 C
+  K 0x0303 __TL_B2 C
+  __TL_RAND K 32 __TL_BN C
+  K 32 __TL_B1 C  __TL_RAND K 32 A K 32 __TL_BN C      # a session id, for middleboxes
+  K 2 __TL_B2 C  K 0x1303 __TL_B2 C                     # TLS_CHACHA20_POLY1305_SHA256
+  K 1 __TL_B1 C  K 0 __TL_B1 C
+  __TL_W F __TL_XLP T  K 0 __TL_B2 C
+  K 0 __TL_B2 C  __TL_HL F K 5 A __TL_B2 C  __TL_HL F K 3 A __TL_B2 C   # server_name
+  K 0 __TL_B1 C  __TL_HL F __TL_B2 C  __TL_HOST F __TL_HL F __TL_BN C
+  __TL_EXTS K 39 __TL_BN C
+  __TL_PUB K 32 __TL_BN C
+  __TL_W F __TL_XLP F S K 2 S  __TL_XLP F __TL_P16 C
+  __TL_W F TL_TR S __TL_TRN T
+  __TL_TRN F K 4 S  TL_TR K 1 A __TL_P24 C R
+
+:__TL_NEXTMSG                  # (-- ok)  the next message into the transcript: __TL_MT __TL_MB __TL_ML
+  TL_HS f __TL_MT T
+  TL_HS K 1 A __TL_G24 C __TL_ML T
+  __TL_TRN F K 4 A __TL_ML F A K 65536 G __TLM_OV *
+  TL_TR __TL_TRN F __TL_TH __SHA256 C                  # the transcript before it
+  TL_HS  TL_TR __TL_TRN F A  K 4 __TL_ML F A  m
+  TL_TR __TL_TRN F A K 4 A __TL_MB T
+  __TL_TRN F K 4 A __TL_ML F A __TL_TRN T
+  K 4 __TL_ML F A __TL_HSDROP C  K 1 R
+:__TLM_OV
+  &"the handshake is too big" __TL_WHY T K 0 R
+
+:__TL_ONEMSG                   # (-- ok)
+  __TL_NEXTMSG C N __TLO_NO *
+  __TL_STEP F N __TL_SH *
+  __TL_STEP F K 1 E __TL_EE *
+  __TL_STEP F K 2 E __TL_CERT *
+  __TL_STEP F K 3 E __TL_CV *
+  __TL_FIN B
+:__TLO_NO
+  K 0 R
+
+:__TL_SH                       # ServerHello: TLS 1.3, our suite, its X25519 key
+  __TL_MT F K 2 E N __TLE_UNEXP *
+  __TL_MB F __TL_P T
+  __TL_P F __TL_G16 C K 0x0303 E N __TLE_PROTO *
+  __TL_P F K 2 A __TL_HRR K 32 __RS_EQ C __TLE_HRR *
+  __TL_P F K 34 A __TL_P T
+  __TL_P F f K 1 A __TL_P F A __TL_P T
+  __TL_P F __TL_G16 C K 0x1303 E N __TLE_SUITE *
+  __TL_P F K 3 A __TL_P T
+  __TL_P F __TL_G16 C __TL_P F K 2 A A __TL_XE T
+  __TL_P F K 2 A __TL_P T
+  K 0 __TL_GOTV T K 0 __TL_GOTK T
+:__TLSH_X
+  __TL_P F K 4 A __TL_XE F G __TLSH_XE *
+  __TL_P F __TL_G16 C __TL_XT T
+  __TL_P F K 2 A __TL_G16 C __TL_XL T
+  __TL_P F K 4 A __TL_XD T
+  __TL_XT F K 0x2B E N __TLSH_NV *
+  __TL_XD F __TL_G16 C K 0x0304 E __TL_GOTV T
+:__TLSH_NV
+  __TL_XT F K 0x33 E N __TLSH_NX *
+  __TL_XD F __TL_G16 C K 0x1D E N __TLE_PROTO *
+  __TL_XD F K 2 A __TL_G16 C K 32 E N __TLE_PROTO *
+  __TL_XD F K 4 A __TL_SPUB K 32 m  K 1 __TL_GOTK T
+:__TLSH_NX
+  __TL_XD F __TL_XL F A __TL_P T __TLSH_X B
+:__TLSH_XE
+  __TL_GOTV F N __TLE_V12 *
+  __TL_GOTK F N __TLE_PROTO *
+  __TL_PRIV __TL_SPUB __TL_SHR __X25519 C
+  __TL_SHR __TL_Z32 K 32 __RS_EQ C __TLE_PROTO *
+  __TL_Z32 K 32 __TL_Z32 K 32 __TL_ES __HKDF_EXT C                       # early secret
+  __TL_ES &"derived" K 7 __TL_Z32 K 0 __TL_DV __HK_DERIVE C
+  __TL_DV K 32 __TL_SHR K 32 __TL_HSS __HKDF_EXT C                       # handshake secret
+  __TL_HSS &"c hs traffic" K 12 TL_TR __TL_TRN F __TL_CHS __HK_DERIVE C
+  __TL_HSS &"s hs traffic" K 12 TL_TR __TL_TRN F __TL_SHS __HK_DERIVE C
+  __TL_HSS &"derived" K 7 __TL_Z32 K 0 __TL_DV __HK_DERIVE C
+  __TL_DV K 32 __TL_Z32 K 32 __TL_MS __HKDF_EXT C                        # master secret
+  __TL_SHS __TL_RK __TL_RIV __TL_KEYS C
+  __TL_CHS __TL_WK __TL_WIV __TL_KEYS C
+  K 0 __TL_RSEQ T K 0 __TL_WSEQ T K 1 __TL_RON T
+  K 1 __TL_STEP T K 1 R
+
+:__TL_EE                       # EncryptedExtensions: nothing we need
+  __TL_MT F K 8 E N __TLE_UNEXP *
+  K 2 __TL_STEP T K 1 R
+
+:__TL_CERT                     # Certificate: the chain, checked here
+  __TL_MT F K 13 E __TLE_CREQ *
+  __TL_MT F K 11 E N __TLE_UNEXP *
+  __TL_MB F __TL_P T  __TL_MB F __TL_ML F A __TL_PE T
+  __TL_P F f K 1 A __TL_P F A __TL_P T
+  __TL_P F K 3 A __TL_P T
+  K 0 __TL_CN T
+:__TLC_L
+  __TL_P F K 3 A __TL_PE F G __TLC_E *
+  __TL_CN F K 8 E __TLC_E *
+  __TL_P F __TL_G24 C __TL_CL T
+  __TL_P F K 3 A  __TL_CHAIN __TL_CN F K 16 M A T
+  __TL_CL F  __TL_CHAIN __TL_CN F K 16 M A K 8 A T
+  __TL_P F K 3 A __TL_CL F A __TL_P T
+  __TL_P F __TL_G16 C K 2 A __TL_P F A __TL_P T
+  __TL_P F __TL_PE F G __TLE_PROTO *
+  __TL_CN F K 1 A __TL_CN T __TLC_L B
+:__TLC_E
+  __TL_CN F N __TLE_PROTO *
+  __TL_NOW F D N N __TLC_NOW *
+  ! __EPOCH C __X5_CIVIL C
+:__TLC_NOW
+  __TL_NOWV T
+  __TL_CHAIN __TL_CN F __TL_HOST F __TL_HL F __TL_NOWV F __X509_CHECK C __TL_XR T
+  __TL_XR F K 1 E N __TLE_CERT *
+  K 3 __TL_STEP T K 1 R
+
+:__TL_CV                       # CertificateVerify: the server holds the key in the certificate
+  __TL_MT F K 15 E N __TLE_UNEXP *
+  __TL_MB F __TL_G16 C __TL_SA T
+  __TL_MB F K 2 A __TL_G16 C __TL_SL T
+  __TL_SL F K 4 A __TL_ML F G __TLE_PROTO *
+  __TL_SA F K 0x0804 E N __TLE_SIGALG *
+  X5_RECS K 88 A F K 1 E N __TLE_SIGALG *
+  __TL_CVB K 64 K 32 z
+  __TL_CVS __TL_CVB K 64 A K 33 m
+  K 0 __TL_CVB K 97 A t
+  __TL_TH __TL_CVB K 98 A K 32 m
+  __TL_CVB K 130 __TL_CVH __SHA256 C
+  __TL_MB F K 4 A __TL_SL F
+  X5_RECS K 96 A F  X5_RECS K 104 A F  X5_RECS K 112 A F  X5_RECS K 120 A F
+  __TL_CVH __RSA_PSS C N __TLE_CVBAD *
+  K 4 __TL_STEP T K 1 R
+
+:__TL_FIN                      # the server's Finished, then the application keys
+  __TL_MT F K 20 E N __TLE_UNEXP *
+  __TL_ML F K 32 E N __TLE_PROTO *
+  __TL_SHS &"finished" K 8 __TL_Z32 K 0 K 32 __TL_FK __HK_EXPL C
+  __TL_FK K 32 __TL_TH K 32 __TL_VD __HMAC C
+  __TL_VD __TL_MB F K 32 __RS_EQ C N __TLE_FIN *
+  __TL_MS &"c ap traffic" K 12 TL_TR __TL_TRN F __TL_CAP __HK_DERIVE C
+  __TL_MS &"s ap traffic" K 12 TL_TR __TL_TRN F __TL_SAP __HK_DERIVE C
+  __TL_SAP __TL_RK __TL_RIV __TL_KEYS C  K 0 __TL_RSEQ T
+  K 5 __TL_STEP T K 1 R
+
+:__TLE_UNEXP  &"the server sent a message out of order" __TL_WHY T K 0 R
+:__TLE_PROTO  &"the server's handshake makes no sense" __TL_WHY T K 0 R
+:__TLE_HRR    &"the server wants a key exchange other than X25519" __TL_WHY T K 0 R
+:__TLE_SUITE  &"the server chose a cipher we did not offer" __TL_WHY T K 0 R
+:__TLE_V12    &"the server does not speak TLS 1.3" __TL_WHY T K 0 R
+:__TLE_CREQ   &"the server wants a client certificate" __TL_WHY T K 0 R
+:__TLE_SIGALG &"the server's key is not RSA (ECDSA is not supported yet)" __TL_WHY T K 0 R
+:__TLE_CVBAD  &"the server could not prove it holds its certificate's key" __TL_WHY T K 0 R
+:__TLE_FIN    &"the handshake was tampered with (Finished does not match)" __TL_WHY T K 0 R
+:__TLE_CERT
+  __TL_XR F K 8 M __TL_XWHY A F __TL_WHY T K 0 R
+
+:__TLS_START                   # (host -- ok)
+  __TL_HOST T
+  K 0 __TL_CTN T K 0 __TL_HSN T K 0 __TL_TRN T K 0 __TL_RON T
+  K 0 __TL_RSEQ T K 0 __TL_WSEQ T K 0 __TL_CLOSED T K 0 __TL_ALERTN T
+  &"" __TL_WHY T
+  K 1 __TL_ST T K 1 __TL_ON T
+  __TL_HOST F __STRLEN C __TL_HL T
+  __TL_HL F K 1 L __TLS_FHOST *
+  __TL_HL F K 255 G __TLS_FHOST *
+  __TL_PRIV __TL_PUB __X25519K C
+  __TL_RAND K 64 __RNG_BYTES C
+  __TL_HELLO C
+  TL_OUT __TL_W T
+  K 22 __TL_B1 C  K 0x0301 __TL_B2 C  __TL_TRN F __TL_B2 C  TL_TR __TL_TRN F __TL_BN C
+  TL_OUT __TL_W F TL_OUT S __TCP_SEND C N __TLS_FLOST *
+  K 0 __TL_STEP T
+  __TICKS F K 1500 A __TL_END T
+:__TLS_W
+  __TL_ST F K 3 E __TLS_FALERT *
+  __TL_HSPEND C __TLS_MSG *
+  __TL_CLOSED F __TLS_FCLOSED *
+  __TQ_FIN F __TQ_RST F O __TLS_FCLOSED *
+  __N_CANCEL C __TLS_FCAN *
+  __TICKS F __TL_END F L N __TLS_FTIME *
+  __NET_POLL C __TLS_W B
+:__TLS_MSG
+  __TL_ONEMSG C N __TLS_FAIL *
+  __TICKS F K 1500 A __TL_END T
+  __TL_STEP F K 5 E __TLS_DONE *
+  __TLS_RECV C __TLS_W B                     # the keys may have changed: read on
+:__TLS_DONE                    # our Finished, and then the application keys
+  TL_TR __TL_TRN F __TL_TH __SHA256 C
+  __TL_CHS &"finished" K 8 __TL_Z32 K 0 K 32 __TL_FK __HK_EXPL C
+  __TL_FK K 32 __TL_TH K 32 TL_MSG K 4 A __HMAC C
+  K 20 TL_MSG t  K 0 TL_MSG K 1 A t  K 0 TL_MSG K 2 A t  K 32 TL_MSG K 3 A t
+  __TL_CCS K 6 __TCP_SEND C N __TLS_FLOST *
+  TL_MSG K 36 K 22 __TL_SENDREC C N __TLS_FLOST *
+  __TL_CAP __TL_WK __TL_WIV __TL_KEYS C  K 0 __TL_WSEQ T
+  K 2 __TL_ST T
+  __TL_POSTHS C __TLS_RECV C
+  K 1 R
+:__TLS_FHOST    &"bad host name" __TL_WHY T __TLS_FAIL B
+:__TLS_FLOST    &"connection lost" __TL_WHY T __TLS_FAIL B
+:__TLS_FALERT   &"the server refused the connection" __TL_WHY T
+  __TL_ALERTN F K 40 E N __TLS_FAIL *       # handshake_failure: usually nothing in common
+  &"the server refused: it wants AES-GCM or an ECDSA certificate (CATG64 has ChaCha20 and RSA)" __TL_WHY T
+  __TLS_FAIL B
+:__TLS_FCLOSED  &"the server closed the connection" __TL_WHY T __TLS_FAIL B
+:__TLS_FCAN     &"interrupted" __TL_WHY T __TLS_FAIL B
+:__TLS_FTIME    &"no answer for 15 s" __TL_WHY T
+:__TLS_FAIL
+  K 0 __TL_ON T K 3 __TL_ST T K 0 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:__TL_EXTS                     # supported_groups x25519; signature_algorithms; versions 1.3; key_share
+  .byte 0 10 0 4 0 2 0 29
+  .byte 0 13 0 10 0 8 8 4 4 1 5 1 6 1
+  .byte 0 43 0 3 2 3 4
+  .byte 0 51 0 38 0 36 0 29 0 32
+:__TL_CCS  .byte 20 3 3 0 1 1
+:__TL_HRR                      # a ServerHello with this random is a HelloRetryRequest
+  .byte 0xCF 0x21 0xAD 0x74 0xE5 0x9A 0x61 0x11 0xBE 0x1D 0x8C 0x02 0x1E 0x65 0xB8 0x91
+  .byte 0xC2 0xA2 0x11 0x16 0x7A 0xBB 0x8C 0x5E 0x07 0x9E 0x09 0xE2 0xC8 0xA8 0x33 0x9C
+:__TL_CVS  .byte 84 76 83 32 49 46 51 44 32 115 101 114 118 101 114 32 67 101 114 116 105 102 105 99 97 116 101 86 101 114 105 102 121
+.align 8
+:__TL_XWHY                     # __X509_CHECK's answers, as words
+  .quad __TLW_0 __TLW_1 __TLW_2 __TLW_3 __TLW_4 __TLW_5 __TLW_6 __TLW_7
+:__TLW_0  .string "a certificate could not be read"
+:__TLW_1  .string "?"
+:__TLW_2  .string "a certificate's signature does not check"
+:__TLW_3  .string "the certificate is not from a CA we trust"
+:__TLW_4  .string "a certificate has expired or is not valid yet"
+:__TLW_5  .string "the certificate is for another host name"
+:__TLW_6  .string "the certificate chain uses ECDSA, which is not supported yet"
+:__TLW_7  .string "a certificate was issued by one that is not a CA"
+.align 8
+:__TL_ON     .quad 0
+:__TL_ST     .quad 0
+:__TL_NOW    .quad 0
+:__TL_WHY    .quad 0
+:__TL_ALERTN .quad 0
+:__TL_CLOSED .quad 0
+:__TL_HOST   .quad 0
+:__TL_HL     .quad 0
+:__TL_W      .quad 0
+:__TL_NS     .quad 0
+:__TL_NI     .quad 0
+:__TL_KIV    .quad 0
+:__TL_KK     .quad 0
+:__TL_KS     .quad 0
+:__TL_SY     .quad 0
+:__TL_SN     .quad 0
+:__TL_SB     .quad 0
+:__TL_WSEQ   .quad 0
+:__TL_RSEQ   .quad 0
+:__TL_RON    .quad 0
+:__TL_DN     .quad 0
+:__TL_DB     .quad 0
+:__TL_DC     .quad 0
+:__TL_IT     .quad 0
+:__TL_CTN    .quad 0
+:__TL_HSN    .quad 0
+:__TL_HN2    .quad 0
+:__TL_HP2    .quad 0
+:__TL_DRN    .quad 0
+:__TL_RL     .quad 0
+:__TL_RT     .quad 0
+:__TL_PL     .quad 0
+:__TL_PT     .quad 0
+:__TL_ALD    .quad 0
+:__TL_XLP    .quad 0
+:__TL_TRN    .quad 0
+:__TL_MT     .quad 0
+:__TL_MB     .quad 0
+:__TL_ML     .quad 0
+:__TL_STEP   .quad 0
+:__TL_P      .quad 0
+:__TL_PE     .quad 0
+:__TL_XE     .quad 0
+:__TL_XT     .quad 0
+:__TL_XL     .quad 0
+:__TL_XD     .quad 0
+:__TL_GOTV   .quad 0
+:__TL_GOTK   .quad 0
+:__TL_CN     .quad 0
+:__TL_CL     .quad 0
+:__TL_NOWV   .quad 0
+:__TL_XR     .quad 0
+:__TL_SA     .quad 0
+:__TL_SL     .quad 0
+:__TL_END    .quad 0
+:__TL_AB     .zero 8
+:__TL_Z32    .zero 32
+:__TL_PRIV   .zero 32
+:__TL_PUB    .zero 32
+:__TL_SPUB   .zero 32
+:__TL_SHR    .zero 32
+:__TL_RAND   .zero 64
+:__TL_ES     .zero 32
+:__TL_DV     .zero 32
+:__TL_HSS    .zero 32
+:__TL_CHS    .zero 32
+:__TL_SHS    .zero 32
+:__TL_MS     .zero 32
+:__TL_CAP    .zero 32
+:__TL_SAP    .zero 32
+:__TL_TMP    .zero 32
+:__TL_TH     .zero 32
+:__TL_FK     .zero 32
+:__TL_VD     .zero 32
+:__TL_CVH    .zero 32
+:__TL_RK     .zero 32
+:__TL_WK     .zero 32
+:__TL_RIV    .zero 16
+:__TL_WIV    .zero 16
+:__TL_NONCE  .zero 16
+:__TL_CVB    .zero 136
+:__TL_CHAIN  .zero 128

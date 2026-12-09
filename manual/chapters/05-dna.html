@@ -169,7 +169,7 @@ listed, reference transcript first. The browser asks NCBI E-utilities directly, 
 <li>What you load stays in the list ("Loaded from NCBI", the last 20), and share links name the record: <code>#ex=ncbi:NM_000518.5&amp;edits=70T&amp;tab=bio</code>.</li>
 </ul>
 <shot name="pg-ncbi">Searching NCBI for <code>HBB</code> loads NM_000518.5, human β-globin, straight into the editor and the Biology tab.</shot>
-<p>To bring a gene into CATG64 OS, download it on your computer (NCBI is HTTPS only, and the OS has no TLS), then <code>wget</code> it over plain HTTP or put it on a disk:</p>
+<p>To bring a gene into CATG64 OS, download it on your computer (NCBI is HTTPS only, and its servers don't offer ChaCha20-Poly1305, the one cipher the OS's TLS speaks), then <code>wget</code> it over plain HTTP or put it on a disk:</p>
 <term lang="sh">
 $ curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&amp;id=NM_000207&amp;rettype=fasta&amp;retmode=text"
 $ python3 -m http.server 8000           # then in the OS: wget http://10.0.2.2:8000/insulin.fa

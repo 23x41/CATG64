@@ -1,7 +1,7 @@
 # =====================================================================
 # lib/gatcnet.aa -- network tools on lib/net.aa: the netkit bridge (GATC
 # control cells 4112..4120) and the commands behind it.  The output is the
-# same as GATCnux.py's NetKit.  TLS is not available: plain TCP only.
+# same as GATCnux.py's NetKit.  connect ... tls speaks TLS 1.3 (lib/tls.aa).
 #
 #   __NET_BRIDGE (--)              at boot: give netkit the network if there is a card
 #   __GX_NET (cmd --)              netkit stored a command in cell 4112
@@ -778,7 +778,6 @@
   __NK_UNBR C D __NK_OKHOST C N __NKP_BADH *
   D __NKC_H T
   __NKC_P F __NK_BADPORT C __NKC_BADP *
-  __NKC_TLS F __NKC_NOTLS *
   __NKC_S F D K 1 L N __NKC_S1 *
   ! K 5
 :__NKC_S1
@@ -792,16 +791,20 @@
 :__NKC_OK
   ! "connected to " __NKC_H F __PUTS C " (" __NKO_IP F __N_PIP C ") port " __NKC_P F __PUTN C
   " in " __NKO_MS F __NK_MS0 C " ms" CR
+  __NKC_TLS F N __NKC_DONE *
+  "TLS 1.3 handshake ... "
+  __NKC_H F __TLS_START C __NKC_TLSOK *
+  "failed: " __TL_WHY F __PUTS C CR __TCP_CLOSE C K 0 __TQ_RXN T K 0 K 0 K 0 R
+:__NKC_TLSOK
+  "ok, the certificate checks out" CR
+:__NKC_DONE
   K 1 __NKO_MS F K 1000 V K 0 R
 :__NKC_BADP
   ! "error: port must be 1-65535" CR K 0 K 0 K 0 R
-:__NKC_NOTLS
-  ! "connect to " __NKC_H F __PUTS C " port " __NKC_P F __PUTN C
-  " failed: TLS is not available in CATG64 OS (plain TCP only)" CR K 0 K 0 K 0 R
 
 :__NK_SENDB                    # (buf n -- status n 0)
   __TCP_OPEN C N __NKS_NC *
-  D { __TCP_SEND C N __NKS_FAIL *
+  D { __NET_SEND C N __NKS_FAIL *
   K 1 } K 0 R
 :__NKS_FAIL
   } ! "send failed: connection lost" CR __TCP_CLOSE C K 0 K 0 K 0 R
@@ -941,7 +944,6 @@
   __NKH_PORT F __NKH_HH __STRLEN C __NKH_HH A __NK_ITOA C
 :__NKH_7
   "HEAD " __NKH_U __PUTS C "://" __NKH_HH __PUTS C __NKH_PATH __PUTS C CR
-  __NKH_TLS F __NKH_NOTLS *
   __TCP_CLOSE C K 0 __TQ_RXN T
   __NKH_HOST F __NKH_PORT F K 8 __NK_OPEN C D K 1 E __NKH_CON *
   "failed: " K -1 E N __NKH_W *
@@ -951,11 +953,18 @@
 :__NKH_CON
   ! "connected to " __NKO_IP F __N_PIP C " port " __NKH_PORT F __PUTN C " in "
   __NKO_MS F __NK_MS0 C " ms" CR
+  __NKH_TLS F N __NKH_PLAIN *
+  "TLS 1.3 handshake ... "
+  __NKH_HOST F __TLS_START C __NKH_TLSOK *
+  "failed: " __TL_WHY F __PUTS C CR __TCP_CLOSE C K 0 __TQ_RXN T K 0 K 0 K 0 R
+:__NKH_TLSOK
+  "ok" CR
+:__NKH_PLAIN
   __NKH_REQ __NKH_Q T
   &"HEAD " __NKH_QS C __NKH_PATH __NKH_QS C &" HTTP/1.1\r\nHost: " __NKH_QS C __NKH_HH __NKH_QS C
   &"\r\nUser-Agent: GATC-netkit/1.0\r\nAccept: */*\r\nConnection: close\r\n\r\n" __NKH_QS C
   __NKO_T0 F __NKH_T0 T K 0 __NKH_FIRST T
-  __NKH_REQ __NKH_Q F __NKH_REQ S __TCP_SEND C N __NKH_LOST *
+  __NKH_REQ __NKH_Q F __NKH_REQ S __NET_SEND C N __NKH_LOST *
   __TICKS F K 800 A __NKH_END T
 :__NKH_RW                      # until the blank line after the headers, the end, or 8 s
   __NET_POLL C
@@ -984,8 +993,6 @@
   ! "no response" CR K 0 __TQ_RXN T K 0 K 0 K 0 R
 :__NKH_LOST
   __TCP_CLOSE C "failed: connection lost" CR K 0 K 0 K 0 R
-:__NKH_NOTLS
-  "failed: TLS is not available in CATG64 OS (plain TCP only)" CR K 0 K 0 K 0 R
 :__NKH_BADU0
   !
 :__NKH_BADU

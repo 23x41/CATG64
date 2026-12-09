@@ -6,13 +6,15 @@
 The certificates are in tests/x509/: test-*.der is a chain made with
 openssl for these checks (root, an intermediate signed with SHA-384,
 leaves signed with SHA-256 and SHA-512, a certificate that is not a CA
-pretending to issue one, an ECDSA intermediate), and example-*.der and
-github-*.der are the chains those servers sent on 2026-12-09.
+pretending to issue one, an ECDSA intermediate), and example-*.der,
+github-*.der and wikipedia-*.der are the chains those servers sent on
+2026-12-09 (wikipedia's is ECDSA all the way: a P-256 leaf under P-384
+intermediates and ISRG Root X2).
 
 The OS's parser is compared field by field with the reader in
 tools/mkroots.py; host names, dates and whole chains are checked for the
 answers they should give.  Each RSA signature takes 20 to 80 seconds on
-the emulator, so the whole file is several minutes.
+the emulator and each ECDSA one longer, so the whole file is several minutes.
 """
 import datetime, io, os, struct, sys
 
@@ -121,18 +123,21 @@ for i, (h, want) in enumerate(hosts):
     ok(q(get(f"HR{i}", 8), 0) == want, f"{h or '(empty)'!r} {'fits' if want else 'does not fit'}")
 
 # ---- chains --------------------------------------------------------
-print("chains (1 good, 2 bad signature, 3 no root, 4 dates, 5 host, 6 ECDSA, 7 not a CA)")
+print("chains (1 good, 2 bad signature, 3 no root, 4 dates, 5 host, 6 unsupported, 7 not a CA)")
 def root_entry(name):
     f = mkroots.parse(der(name))
     return (bytes([f["type"]]) + len(f["subject"]).to_bytes(2, "big") + f["subject"] +
             len(f["n"]).to_bytes(2, "big") + f["n"] + bytes([len(f["e"])]) + f["e"])
 TESTROOTS = root_entry("test-root") + b"\0"
 tampered = bytearray(der("test-leaf")); tampered[400] ^= 1          # inside the public key
+ectampered = bytearray(der("test-ecleaf")); ectampered[-1] ^= 1     # the last byte of s
 certs = {n: der(n) for n in ["test-leaf", "test-inter", "test-root", "test-leaf512", "test-leaf3",
                               "test-notca", "test-ecinter", "test-ecleaf",
                               "example-1", "example-2", "example-3", "example-4",
-                              "github-1", "github-2", "github-3"]}
+                              "github-1", "github-2", "github-3",
+                              "wikipedia-1", "wikipedia-2", "wikipedia-3", "wikipedia-4"]}
 certs["tampered"] = bytes(tampered)
+certs["ectampered"] = bytes(ectampered)
 label = {n: "CE" + str(i) for i, n in enumerate(certs)}
 NOW, LATE, EARLY = 20261209010000, 20280101000000, 20260501000000
 cases = [  # (what, chain, host, now, own roots?, answer)
@@ -147,13 +152,16 @@ cases = [  # (what, chain, host, now, own roots?, answer)
     ("after the leaf expired", ["test-leaf", "test-inter"], "test.catg64.example", LATE, 1, 4),
     ("before the leaf was valid", ["test-leaf", "test-inter"], "test.catg64.example", EARLY, 1, 4),
     ("the wrong host", ["test-leaf", "test-inter"], "www.catg64.example", NOW, 1, 5),
-    ("an ECDSA intermediate", ["test-ecleaf", "test-ecinter"], "test.catg64.example", NOW, 1, 6),
+    ("an ECDSA intermediate (P-256, SHA-256)", ["test-ecleaf", "test-ecinter"], "test.catg64.example", NOW, 1, 1),
+    ("   its leaf's signature changed", ["ectampered", "test-ecinter"], "test.catg64.example", NOW, 1, 2),
     ("issued by a certificate that is not a CA", ["test-leaf3", "test-notca", "test-inter"],
      "other.catg64.example", NOW, 1, 7),
     ("example.com as its server sent it, Mozilla's roots", ["example-1", "example-2", "example-3", "example-4"],
      "example.com", NOW, 0, 1),
     ("github.com (SHA-384 up the chain), Mozilla's roots", ["github-1", "github-2", "github-3"],
      "github.com", NOW, 0, 1),
+    ("en.wikipedia.org (ECDSA P-256 and P-384, SHA-384), Mozilla's roots",
+     ["wikipedia-1", "wikipedia-2", "wikipedia-3", "wikipedia-4"], "en.wikipedia.org", NOW, 0, 1),
 ]
 extra = "".join(f":{label[n]} .byte " + " ".join(str(x) for x in d) + "\n" for n, d in certs.items())
 extra += ":TROOTS .byte " + " ".join(str(x) for x in TESTROOTS) + "\n"

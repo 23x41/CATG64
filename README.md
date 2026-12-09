@@ -597,10 +597,10 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   can be up to about 12 MB.
 * only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
 * one program at a time, and a program can't EXEC another one
-* `https://` works only with servers that offer an RSA certificate chain and
-  ChaCha20-Poly1305 (most do; ECDSA-only sites such as wikipedia.org don't
-  work yet); wget doesn't undo chunked transfer encoding yet, which a few
-  servers (github.com) send even to its HTTP/1.0 requests; the editor holds
+* `https://` needs a server that takes X25519 and ChaCha20-Poly1305 or
+  AES-128-GCM, with an RSA, ECDSA P-256 or ECDSA P-384 certificate chain
+  (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and
+  servers that insist on another key exchange don't work); the editor holds
   up to 15 MB and has no undo
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection
   at a time
@@ -808,14 +808,16 @@ checked against published test vectors by `python3 tests/cryptotest.py`
 | `__CC_BLOCK` / `__CC20` | ChaCha20, one block or a whole stream XORed in place (RFC 8439) |
 | `__PY_INIT` / `__PY_UPD` / `__PY_FIN`, `__POLY1305` | Poly1305, incrementally or in one call |
 | `__AEAD_SEAL` / `__AEAD_OPEN` | ChaCha20-Poly1305 AEAD; opening reports 0 and leaves the buffer encrypted if the tag is wrong |
+| `__GCM_SEAL` / `__GCM_OPEN` | AES-128-GCM with the same arguments and the same answers; `__AES_KEY (key --)` and `__AES_ENC (in out --)` are the block cipher alone |
 | `__X25519 (scalar u out --)` | X25519 key agreement (RFC 7748); `__X25519B` multiplies by the base point, `__X25519K (priv pub --)` makes a random key pair |
 | `__RSA_V15` / `__RSA_PSS (sig slen mod mlen exp elen hash -- ok)` | RSA signature checks with SHA-256 (RFC 8017), PKCS#1 v1.5 and PSS, moduli up to 4096 bits; `__RSA_V15X` takes SHA-384 and SHA-512 too; `__RSA_PUB` gives the raw `sig^exp mod n` |
+| `__ECDSA_DER (sig slen point plen hash hlen -- ok)` | ECDSA signature checks on P-256 and P-384 (FIPS 186-4): the DER signature X.509 and TLS carry, the key as an uncompressed point (65 or 97 bytes, which also picks the curve) |
 | `__RNG_BYTES (buf n --)` | random bytes; `__RNG_HW (-- ok)` says whether the CPU's own generator is behind them |
 
-ChaCha20 and Poly1305 were chosen over AES-GCM because they are only
-adds, XORs and shifts: no lookup tables, and no carryless multiply,
-which this machine cannot do. A 32-bit word lives in a 64-bit cell and
-is masked after every add. Poly1305 keeps its accumulator in five limbs
+ChaCha20 and Poly1305 came first because they are only adds, XORs and
+shifts: no lookup tables, and no carryless multiply, which this machine
+cannot do. A 32-bit word lives in a 64-bit cell and is masked after every
+add. Poly1305 keeps its accumulator in five limbs
 of 26 bits so that every partial product stays inside 64 bits, since
 `MUL` gives the low half only.
 
@@ -833,6 +835,21 @@ with Montgomery multiplication. The modulus may arrive with the leading
 zero byte of a DER INTEGER. A 2048-bit check with e = 65537 takes about
 20 seconds on the emulator. Only verification is here: a TLS client
 with no certificate of its own never signs anything.
+
+AES-128-GCM came later, because many servers (NCBI among them) offer
+nothing else. AES is the usual table version: the S-box is worked out
+once at first use, along with four tables of 32-bit words, so a round is
+sixteen look-ups. GCM's multiply in GF(2^128) is done four bits at a
+time from sixteen multiples of H (Shoup's method), in two 64-bit cells,
+since there is no carryless multiply instruction to lean on. Look-ups
+indexed by secret bytes leak through the cache, so this half is weaker
+against a local attacker than ChaCha20; the client offers ChaCha20 first.
+
+ECDSA reuses the RSA code's cells and Montgomery multiply, switching the
+modulus between the curve's prime and its order (`__BN_SETMOD`). Points
+are Jacobian, the two scalar multiplications are one pass (Shamir's
+trick), and the public key is checked to be on the curve. One P-256
+check takes about a minute on the emulator, a P-384 one about three.
 
 **Where the randomness comes from.** `GETREG` selector 19 is the CPU's
 `RDRAND` (`REG_RDRAND`), added for this; ask `CPUID` leaf 1 first,
@@ -863,20 +880,21 @@ The trusted roots are Mozilla's, taken from curl's `cacert.pem` by
 roots, 74 RSA and 39 elliptic-curve (the certificate data is under the
 Mozilla Public License 2.0). `tests/x509test.py` checks the parser field
 by field against the reader in `tools/mkroots.py`, checks host names and
-dates, and checks whole chains: a test chain made with openssl, plus
-the chains example.com and github.com sent on 2026-12-09.
+dates, and checks whole chains: test chains made with openssl, plus
+the chains example.com, github.com and en.wikipedia.org sent on 2026-12-09
+(wikipedia's is ECDSA from the leaf to the root).
 
-Not there yet: ECDSA. A certificate signed with it gets answer 6, and
-sites that only have ECDSA certificates (wikipedia.org, letsencrypt.org
-and news.ycombinator.com among them) won't verify. Also not checked:
-revocation, name constraints, key usage, path lengths, and critical
-extensions it doesn't know.
+Signatures may be RSA (SHA-256, -384 or -512) or ECDSA on P-256 or P-384
+(SHA-256 or -384). Answer 6 is left for the rest: P-521, Ed25519, RSA
+with SHA-1. Not checked: revocation, name constraints, key usage, path
+lengths, and critical extensions it doesn't know.
 
 ### TLS 1.3: lib/tls.aa
 
 `__TLS_START (host -- ok)` turns a connected TCP socket into a TLS 1.3
-connection (RFC 8446): one cipher suite, `TLS_CHACHA20_POLY1305_SHA256`,
-one key exchange, X25519, and servers that sign with RSA-PSS. Before
+connection (RFC 8446): two cipher suites, `TLS_CHACHA20_POLY1305_SHA256`
+and `TLS_AES_128_GCM_SHA256`, one key exchange, X25519, and servers that
+sign with RSA-PSS or ECDSA (P-256 with SHA-256, P-384 with SHA-384). Before
 it says yes it checks the certificate chain with `__X509_CHECK`, checks
 that the server holds the certificate's key (CertificateVerify), and
 checks both Finished messages. If anything fails it says why in
@@ -887,7 +905,8 @@ sends close_notify first. There is no session resumption, no 0-RTT, no
 client certificates and no HelloRetryRequest.
 
 `tests/tlstest.py` runs the client on the emulator against a TLS 1.3
-server written in Python in the same file: one full fetch, then six
+server written in Python in the same file: one full fetch, one more
+with AES-128-GCM records and an ECDSA certificate, then six
 servers that misbehave on purpose (an alert, TLS 1.2 only, the wrong
 host, an untrusted root, a bad CertificateVerify, a bad Finished).
 Each must be refused with the right reason. `python3 tests/tlstest.py
@@ -895,7 +914,7 @@ Each must be refused with the right reason. `python3 tests/tlstest.py
 takes about 5 minutes, and most servers give up before answering the request.
 
 On real hardware the handshake takes a fraction of a second. On the
-Python emulator it takes minutes, mostly X25519 and the RSA checks.
+Python emulator it takes minutes, mostly X25519 and the signature checks.
 
 > **This is hobby cryptography.** It is written against the test vectors
 > and nothing more: no side-channel hardening (the big-number code

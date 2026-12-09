@@ -26,7 +26,7 @@ lede: The pages to keep open: what to do when something goes wrong, what the wor
 <tr><td>new files from a rebuilt disk don't appear</td><td>The VM keeps its own <code>.vdi</code>. Use <code>--fresh</code> (after <code>pull</code>ing anything you saved).</td></tr>
 <tr><td>the disk is full</td><td><code>vbox … --disk apps.img --disk-size 1024</code> grows it, keeping every file.</td></tr>
 <tr><td>no network: <code>net</code> finds no card</td><td>The VM was made with <code>--no-net</code>, or its card isn't an Intel E1000 (the only one CATG64 drives).</td></tr>
-<tr><td><code>wget https://…</code> fails in the TLS handshake</td><td>CATG64's TLS speaks X25519 with ChaCha20-Poly1305 or AES-128-GCM, and takes RSA, ECDSA P-256 and ECDSA P-384 certificates; wget says what didn't fit. A site with a P-521 or Ed25519 certificate, or one that wants AES-256 or another key exchange, can't be reached. Serve the file over plain HTTP from your computer instead: <code>python3 -m http.server</code>, then <code>wget http://10.0.2.2:8000/FILE</code>.</td></tr>
+<tr><td><code>wget https://…</code> fails in the TLS handshake</td><td>CATG64's TLS speaks X25519 or P-256 with ChaCha20-Poly1305 or AES-128-GCM, and takes RSA, ECDSA P-256 and ECDSA P-384 certificates; wget says what didn't fit. A site with a P-521 or Ed25519 certificate, or one that wants AES-256 or a key exchange other than X25519 and P-256, can't be reached. Serve the file over plain HTTP from your computer instead: <code>python3 -m http.server</code>, then <code>wget http://10.0.2.2:8000/FILE</code>.</td></tr>
 <tr><td><code>pull</code> misses a file you just saved</td><td>Shut the VM down first, so its writes are on the disk.</td></tr>
 </tbody></table></div>
 <h3>The playground</h3>
@@ -108,7 +108,7 @@ lede: The pages to keep open: what to do when something goes wrong, what the wor
 <li>The kernel and its built-in programs can be up to 16 MB together (about 1.35 MB is used now). Disk programs can be up to about 12 MB.</li>
 <li>Only ATA/IDE disks: no AHCI/SATA, NVMe or CD-ROM.</li>
 <li>One program at a time, and a program can't EXEC another.</li>
-<li>Networking: one Intel e1000 card, IPv4 only, one TCP connection at a time. TLS 1.3 with X25519, ChaCha20-Poly1305 or AES-128-GCM, and RSA or ECDSA (P-256, P-384) certificates: no AES-256, no P-521 or Ed25519.</li>
+<li>Networking: one Intel e1000 card, IPv4 only, one TCP connection at a time. TLS 1.3 with X25519 or P-256, ChaCha20-Poly1305 or AES-128-GCM, and RSA or ECDSA (P-256, P-384) certificates: no AES-256, no P-521 or Ed25519.</li>
 <li>The editor holds up to 15 MB and has no undo.</li>
 <li>The host emulator has no keyboard IRQ and no network card; its console is COM1.</li>
 </ul>

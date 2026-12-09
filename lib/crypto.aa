@@ -1,7 +1,7 @@
 # =====================================================================
 # lib/crypto.aa -- the primitives TLS 1.3 needs: SHA-256, HMAC, HKDF,
 # ChaCha20, Poly1305, the AEAD of RFC 8439, AES-128-GCM, X25519, RSA and
-# ECDSA signature checks, and a seeded random source
+# ECDSA signature checks, P-256 key exchange, and a seeded random source
 #
 #   __SHA256     (buf n out --)        32 bytes at out
 #   __SHA_INIT   (ctx --)              a context is CY_CTXLEN bytes
@@ -30,6 +30,8 @@
 #   __GCM_SEAL   (key nonce aad alen buf n tag --)      AES-128-GCM, in place
 #   __GCM_OPEN   (key nonce aad alen buf n tag -- ok)   1 = tag matched
 #   __ECDSA_DER  (sig slen point plen hash hlen -- ok)  P-256 or P-384
+#   __P256_KEY   (priv pub -- ok)     a fresh key pair: 32 bytes, 04 X Y (65)
+#   __P256_DH    (priv peer out -- ok) ECDH: out = x of priv peer (32 bytes)
 #   __RNG_SEED   (--)       gather entropy (once; __RNG_BYTES does it)
 #   __RNG_BYTES  (buf n --) random bytes
 #   __RNG_HW     (-- ok)    1 = the CPU has RDRAND and we are using it
@@ -126,6 +128,7 @@
 .const EC_RB      0x290E000      # r and s as L bytes
 .const EC_SB      0x290E040
 .const EC_EXB     0x290E080      # p - 2 or n - 2 as L bytes
+.const EC_PO      0x290E100      # ECDH: the point worked out, 04 X Y (65 bytes)
 .const CY_CTXLEN  144            # 8 words of state, count, buffered, 64-byte buffer
 
 # ---------------------------------------------------------------------
@@ -1841,6 +1844,35 @@
 #       TLS carry; point: 04 X Y, 65 bytes for P-256, 97 for P-384;
 #       hash: any length, cut to the curve's size if longer.
 # ---------------------------------------------------------------------
+:__EC_GRP                      # (-- ok)  modulo p: EC_N1, EC_ONE, EC_B, and G in slot 1
+  __EC_CV F __EC_L F __BN_SETMOD C N __ECGR_BAD *
+  EC_N1 __RS_KB F K 16 A K 0 z  K 1 EC_N1 T
+  EC_ONE EC_N1 RS_R2 __BN_MM C
+  EC_B __EC_CV F __EC_L F K 2 M A __EC_LDM C
+  EC_TB K 0x300 A  __EC_CV F __EC_L F K 3 M A __EC_LDM C
+  EC_TB K 0x400 A  __EC_CV F __EC_L F K 4 M A __EC_LDM C
+  EC_ONE EC_TB K 0x500 A __RS_KB F m
+  K 1 R
+:__ECGR_BAD
+  K 0 R
+
+:__EC_LDQ                      # (-- ok)  the point at __EC_PT (after its 04) into slot 2, if on the curve
+  EC_TB K 0x600 A  __EC_PT F K 1 A  __EC_L F __BN_LOAD C
+  EC_TB K 0x600 A __BN_LTN C N __ECGR_BAD *
+  EC_TB K 0x700 A  __EC_PT F K 1 A __EC_L F A  __EC_L F __BN_LOAD C
+  EC_TB K 0x700 A __BN_LTN C N __ECGR_BAD *
+  EC_TB K 0x600 A D RS_R2 __BN_MM C
+  EC_TB K 0x700 A D RS_R2 __BN_MM C
+  EC_ONE EC_TB K 0x800 A __RS_KB F m
+  EC_T1 EC_TB K 0x700 A D __BN_MM C        # y^2 = x^3 - 3x + b
+  EC_T2 EC_TB K 0x600 A D __BN_MM C
+  EC_T2 EC_T2 EC_TB K 0x600 A __BN_MM C
+  EC_T3 EC_TB K 0x600 A D __EC_ADD C
+  EC_T3 EC_T3 EC_TB K 0x600 A __EC_ADD C
+  EC_T2 EC_T2 EC_T3 __EC_SUB C
+  EC_T2 EC_T2 EC_B __EC_ADD C
+  EC_T1 EC_T2 __RS_KB F __RS_EQ C R
+
 :__EC_ISZ                      # (a -- flag)  1 if the k cells at a are all zero
   __EC_ZA T K 0 __EC_ZV T K 0 __EC_ZJ T
 :__ECZ_L
@@ -2016,28 +2048,8 @@
   EC_U1 EC_E RS_X __BN_MM C  EC_U1 EC_U1 RS_R2 __BN_MM C
   EC_U2 EC_R RS_X __BN_MM C  EC_U2 EC_U2 RS_R2 __BN_MM C
   # the points, modulo p
-  __EC_CV F __EC_L F __BN_SETMOD C N __ECV_BAD *
-  EC_N1 __RS_KB F K 16 A K 0 z  K 1 EC_N1 T
-  EC_ONE EC_N1 RS_R2 __BN_MM C
-  EC_B __EC_CV F __EC_L F K 2 M A __EC_LDM C
-  EC_TB K 0x300 A  __EC_CV F __EC_L F K 3 M A __EC_LDM C      # slot 1: G
-  EC_TB K 0x400 A  __EC_CV F __EC_L F K 4 M A __EC_LDM C
-  EC_ONE EC_TB K 0x500 A __RS_KB F m
-  EC_TB K 0x600 A  __EC_PT F K 1 A  __EC_L F __BN_LOAD C       # slot 2: Q
-  EC_TB K 0x600 A __BN_LTN C N __ECV_BAD *
-  EC_TB K 0x700 A  __EC_PT F K 1 A __EC_L F A  __EC_L F __BN_LOAD C
-  EC_TB K 0x700 A __BN_LTN C N __ECV_BAD *
-  EC_TB K 0x600 A D RS_R2 __BN_MM C
-  EC_TB K 0x700 A D RS_R2 __BN_MM C
-  EC_ONE EC_TB K 0x800 A __RS_KB F m
-  EC_T1 EC_TB K 0x700 A D __BN_MM C                            # Q on the curve:
-  EC_T2 EC_TB K 0x600 A D __BN_MM C                            # y^2 = x^3 - 3x + b
-  EC_T2 EC_T2 EC_TB K 0x600 A __BN_MM C
-  EC_T3 EC_TB K 0x600 A D __EC_ADD C
-  EC_T3 EC_T3 EC_TB K 0x600 A __EC_ADD C
-  EC_T2 EC_T2 EC_T3 __EC_SUB C
-  EC_T2 EC_T2 EC_B __EC_ADD C
-  EC_T1 EC_T2 __RS_KB F __RS_EQ C N __ECV_BAD *
+  __EC_GRP C N __ECV_BAD *
+  __EC_LDQ C N __ECV_BAD *
   EC_TB K 0x600 A EC_AX K 0x300 m                              # slot 3: G + Q
   EC_TB K 0x300 A __EC_PADD C
   EC_AX EC_TB K 0x900 A K 0x300 m
@@ -2095,6 +2107,85 @@
 :__EC_BN   .quad 0
 :__EC_KI   .quad 0
 :__EC_PP   .quad 0
+# ---------------------------------------------------------------------
+# P-256 key exchange (ECDH, SP 800-56A / SEC 1) for TLS's secp256r1.
+# The same point arithmetic as above, double-and-add over the scalar's
+# bits.  Unlike the signature checks this works with a secret: the
+# branches on its bits leak its weight through timing.  Hobby
+# cryptography; a one-shot key per connection limits what that gives.
+#
+#   __P256_KEY (priv pub -- ok)    priv: 32 random bytes, 0 < priv < n;
+#                                  pub: 04 X Y, 65 bytes
+#   __P256_DH  (priv peer out -- ok)   peer: 04 X Y, checked on the curve;
+#                                  out: the shared point's x, 32 bytes
+# ---------------------------------------------------------------------
+:__EC_MULQ                     # (--)  ACC = EC_U1 Q, Q in slot 2
+  EC_AZ __RS_KB F K 0 z
+  __EC_L F K 8 M K 1 S __EC_BN T
+:__ECMQ_L
+  __EC_BN F K 0 L __ECMQ_E *
+  __EC_DBL C
+  EC_U1 __EC_BN F __EC_BIT C N __ECMQ_NX *
+  EC_TB K 0x600 A __EC_PADD C
+:__ECMQ_NX
+  __EC_BN F K 1 S __EC_BN T __ECMQ_L B
+:__ECMQ_E
+  R
+
+:__EC_AFF                      # (out -- ok)  ACC as 04 X Y, L bytes each; 0 if it is nothing
+  __EC_AO T
+  EC_AZ __EC_ISZ C __ECAF_BAD *
+  RS_S __RS_KB F K 16 A K 0 z
+  RS_S EC_AZ EC_N1 __BN_MM C               # Z, plain
+  __EC_CV F __EC_EXP2 C                    # RS_X = 1/Z
+  EC_T1 RS_X RS_R2 __BN_MM C               # 1/Z
+  EC_T2 EC_T1 D __BN_MM C                  # 1/Z^2
+  EC_T1 EC_T1 EC_T2 __BN_MM C              # 1/Z^3
+  EC_T2 EC_AX EC_T2 __BN_MM C
+  EC_X __RS_KB F K 16 A K 0 z
+  EC_X EC_T2 EC_N1 __BN_MM C               # x = X / Z^2, plain
+  __EC_AO F K 1 A __EC_L F EC_X __BN_STORE C
+  EC_T1 EC_AY EC_T1 __BN_MM C
+  EC_X __RS_KB F K 16 A K 0 z
+  EC_X EC_T1 EC_N1 __BN_MM C               # y = Y / Z^3, plain
+  __EC_AO F K 1 A __EC_L F A __EC_L F EC_X __BN_STORE C
+  K 4 __EC_AO F t  K 1 R
+:__ECAF_BAD
+  K 0 R
+
+:__EC_SCAL                     # (priv -- ok)  P-256, modulo n: the scalar into EC_U1, 0 < priv < n
+  __EC_QK T
+  __EC_P256 __EC_CV T K 32 __EC_L T
+  __EC_CV F __EC_L F A __EC_L F __BN_SETMOD C N __ECAF_BAD *
+  EC_U1 __EC_QK F __EC_L F __BN_LOAD C
+  EC_U1 __EC_ISZ C __ECAF_BAD *
+  EC_U1 __BN_LTN C R
+
+:__P256_KEY                    # (priv pub -- ok)
+  __EC_QO T __EC_QP T
+:__P2K_L                       # a number below n: the first try nearly always is
+  __EC_QP F K 32 __RNG_BYTES C
+  __EC_QP F __EC_SCAL C N __P2K_L *
+  __EC_GRP C N __ECAF_BAD *
+  EC_TB K 0x300 A EC_TB K 0x600 A K 0x300 m      # Q = G
+  __EC_MULQ C
+  __EC_QO F __EC_AFF C R
+
+:__P256_DH                     # (priv peer out -- ok)
+  __EC_QO T __EC_PT T
+  __EC_SCAL C N __ECAF_BAD *
+  __EC_PT F f K 4 E N __ECAF_BAD *         # an uncompressed point
+  __EC_GRP C N __ECAF_BAD *
+  __EC_LDQ C N __ECAF_BAD *
+  __EC_MULQ C
+  EC_PO __EC_AFF C N __ECAF_BAD *
+  EC_PO K 1 A __EC_QO F K 32 m  K 1 R
+
+:__EC_AO   .quad 0
+:__EC_QK   .quad 0
+:__EC_QO   .quad 0
+:__EC_QP   .quad 0
+
 :__EC_P256                    # P-256: p, n, b, Gx, Gy, 32 bytes each, big-endian
   .byte 255 255 255 255 0 0 0 1 0 0 0 0 0 0 0 0
   .byte 0 0 0 0 255 255 255 255 255 255 255 255 255 255 255 255

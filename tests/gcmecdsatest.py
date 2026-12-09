@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks AES-128-GCM and ECDSA in lib/crypto.aa:
+"""Checks AES-128-GCM, ECDSA and P-256 ECDH in lib/crypto.aa:
 
     python3 tests/gcmecdsatest.py
 
@@ -9,7 +9,8 @@ cases 1 to 4 of the GCM specification (McGrew and Viega, the ones SP
 against the AES and GHASH written out here; ECDSA on P-256 and P-384
 against signatures made here with Python's integers (FIPS 186-4), with
 good ones, a wrong hash, and malformed ones that must be refused before
-any arithmetic.  Every check is a program run on the emulator; one
+any arithmetic; P-256 key exchange (what TLS calls secp256r1) against
+the same Python arithmetic, with peer points that must be refused.  Every check is a program run on the emulator; one
 P-256 signature takes about a minute there and one P-384 about three.
 """
 import hashlib, io, os, random, struct, sys
@@ -206,6 +207,38 @@ get = run(body, bufs, blobs, steps=60_000_000_000)
 for i, (what, sig, pt, dg, want) in enumerate(ecases):
     got = struct.unpack("<q", get(f"R{i}", 8))[0]
     ok(got == want, f"{what}: {got}" + ("" if got == want else f" (wanted {want})"))
+
+
+# ---- P-256 key exchange --------------------------------------------
+print("P-256 key exchange (ECDH)")
+da, qa = keypair(256)
+db, qb = keypair(256)
+shared = ec_mul(256, da, ec_mul(256, db, CURVES[256][2]))[0].to_bytes(32, "big")
+p256 = CURVES[256][0]
+gx, gy = CURVES[256][2]
+xbig = b"\x04" + p256.to_bytes(32, "big") + gy.to_bytes(32, "big")     # x = p: not a field element
+dcases = [  # (what, priv, peer, ok)
+    ("a's key and b's point give the shared x", da.to_bytes(32, "big"), qb, 1),
+    ("the point not on the curve is refused", da.to_bytes(32, "big"), offcurve, 0),
+    ("a compressed point (02 X) is refused", da.to_bytes(32, "big"), b"\x02" + qb[1:], 0),
+    ("x = p is refused", da.to_bytes(32, "big"), xbig, 0),
+    ("the scalar 0 is refused", bytes(32), qb, 0),
+    ("the scalar n is refused", n256.to_bytes(32, "big"), qb, 0),
+]
+body = "KP KPUB __P256_KEY C KOK T\n"
+bufs, blobs = [("KP", 32), ("KPUB", 65), ("KOK", 8)], []
+for i, (what, d, pt, _) in enumerate(dcases):
+    body += f"D{i} Q{i} X{i} __P256_DH C R{i} T\n"
+    bufs += [(f"X{i}", 32), (f"R{i}", 8)]; blobs += [(f"D{i}", d), (f"Q{i}", pt)]
+get = run(body, bufs, blobs, steps=60_000_000_000)
+kp, kpub = int.from_bytes(get("KP", 32), "big"), get("KPUB", 65)
+ok(struct.unpack("<q", get("KOK", 8))[0] == 1 and 0 < kp < n256 and
+   kpub == b"\x04" + b"".join(v.to_bytes(32, "big") for v in ec_mul(256, kp, CURVES[256][2])),
+   "a fresh key pair: the public point is priv G")
+for i, (what, d, pt, want) in enumerate(dcases):
+    got = struct.unpack("<q", get(f"R{i}", 8))[0]
+    good = got == want and (not want or get(f"X{i}", 32) == shared)
+    ok(good, f"{what}: {got}" + ("" if good else f" (wanted {want})"))
 
 print(f"failures: {bad}")
 sys.exit(1 if bad else 0)

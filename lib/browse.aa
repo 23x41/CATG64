@@ -21,8 +21,12 @@
 #              links are cyan and underlined, the focused one lit up
 #
 # Keys: arrows, PgUp/PgDn/Space, Home/End scroll; Tab picks the next
-# link or form field and Enter follows it; Backspace goes back; g opens
-# another address; r loads the page again; q or Esc leaves.
+# link or form field and Enter follows it; Backspace goes back; r loads
+# the page again; q or Esc leaves.
+# The address bar: a click on the top bar, g, o or Ctrl+L puts the
+# address in a box to type in (the first key typed replaces it all);
+# Left/Right/Home/End move, Backspace/Delete rub out, Ctrl+U clears,
+# Enter opens what was typed and Esc puts the bar back as it was.
 # Forms (lib/brform.aa): text boxes, textareas, checkboxes, radio
 # buttons, drop-down lists and buttons; Enter or a button sends the form
 # with GET or POST.  While a box has the focus the keys type in it; Esc
@@ -68,6 +72,7 @@
 .const BRC_TRACK  0x140C28
 .const BRC_THUMB  0x5A3AB0
 .const BRC_THUMBH 0x00F0FF
+.const BRC_UBOX   0x06040E      # the address box
 
 # ---------------------------------------------------------------------
 # the command
@@ -75,7 +80,7 @@
 :__BROWSE                      # (url --)
   D FETCH8 N __BRW_USAGE *
   __GFX_W C N __BRW_NOGFX *
-  K 0 __BR_NH T K 0 __BR_QUIT T K 0 __BR_NRUN T K 0 __BR_URL STORE8
+  K 0 __BR_NH T K 0 __BR_QUIT T K 0 __BR_NRUN T K 0 __BR_URL STORE8 K 0 __BR_UE T
   __BR_LOAD C N __BRW_R *
   __BR_VIEW C
   &"browse: bye\n" __BR_SER C
@@ -368,6 +373,9 @@
   __BR_K F K 2000 L N __BRK_NM *
   K 0 __BR_MSG T K 1 __BR_DIRTY T              # a key: the message goes
 :__BRK_NM
+  __BR_UE F __BR_UKEY *                          # typing in the address bar
+  __BR_K F K 12 E __BR_UOPEN *                   # Ctrl+L: the address bar
+:__BRK_NUE
   __BR_K F K 2000 L N __BRK_NJ *
   __JSD_KEY C __BRK_RET *                        # a script took it (preventDefault)
 :__BRK_NJ
@@ -386,7 +394,7 @@
   __BR_K F K 9 E __BR_TAB *
   __BR_K F K 10 E __BR_FOLLOW *
   __BR_K F K 8 E __BR_BACK *
-  __BR_K F K 'g' E __BR_K F K 'o' E O __BR_ASK *
+  __BR_K F K 'g' E __BR_K F K 'o' E O __BR_UOPEN *
   __BR_K F K 'r' E __BRK_RL *
   __BR_K F K 'q' E __BR_K F K 27 E O __BRK_Q *
   __BR_K F K 2001 E __BRK_REL *
@@ -456,13 +464,75 @@
 :__BR_VIS                      # (y -- flag)  a line at page y is in view
   D __BR_TOP F L N Z K 40 A __BR_TOP F __BR_CH C A G N P R
 
-:__BR_ASK                      # g: another address, typed on the console
-  __GFX_END C
-  "\e[0m\n\e[38;2;0;240;255mopen: \e[38;2;240;246;255m"
-  __BR_IN K 480 READLINE ! "\e[0m"
-  __GFX_BEGIN C K 1 __BR_DIRTY T
-  __BR_IN FETCH8 N __BRG_R *
+# ---------------------------------------------------------------------
+# the address bar: typed in on the page's own screen
+# ---------------------------------------------------------------------
+:__BR_UOPEN                    # (--)  the address goes into the box, all of it picked
+  __BR_URL __BR_IN __FX_SCPY C
+  __BR_IN __STRLEN C __BR_UC T K 0 __BR_UV T
+  K 1 __BR_UE T K 1 __BR_UFR T K 1 __BR_DIRTY T
+  &"browse: address\n" __BR_SER C R
+
+:__BR_UKEY                     # a key or a click while the address is typed
+  K 1 __BR_DIRTY T
+  __BR_K F K 2000 L N __BRU_MOUSE *
+  __BR_K F K 27 E __BRU_ESC *
+  __BR_K F K 10 E __BRU_GO *
+  __BR_K F K 1004 E __BRU_LEFT *
+  __BR_K F K 1003 E __BRU_RIGHT *
+  __BR_K F K 1005 E __BR_K F K 1 E O __BRU_HOME *      # Home, Ctrl+A
+  __BR_K F K 1006 E __BR_K F K 5 E O __BRU_END *       # End, Ctrl+E
+  __BR_K F K 8 E __BR_K F K 127 E O __BRU_BS *
+  __BR_K F K 1009 E __BRU_DEL *
+  __BR_K F K 21 E __BRU_CLR *                          # Ctrl+U
+  __BR_K F K 32 L __BRU_R *
+  __BR_K F K 126 G __BRU_R *
+  __BR_UFR F N __BRU_INS *
+  K 0 __BR_IN STORE8 K 0 __BR_UC T               # the first key typed replaces it all
+:__BRU_INS
+  K 0 __BR_UFR T
+  __BR_IN __STRLEN C K 500 L N __BRU_R *
+  __BR_IN __BR_UC F A D K 1 A U __STRLEN C K 1 A MOVE   # the rest one along
+  __BR_K F __BR_IN __BR_UC F A STORE8
+  __BR_UC F K 1 A __BR_UC T
+:__BRU_R
+  R
+:__BRU_ESC
+  K 0 __BR_UE T &"browse: address closed\n" __BR_SER C R
+:__BRU_GO
+  K 0 __BR_UE T
+  __BR_IN FETCH8 N __BRU_R *
   __BR_IN __BR_GOTO B
+:__BRU_LEFT
+  K 0 __BR_UFR T __BR_UC F N __BRU_R *
+  __BR_UC F K 1 S __BR_UC T R
+:__BRU_RIGHT
+  K 0 __BR_UFR T __BR_IN __BR_UC F A FETCH8 N __BRU_R *
+  __BR_UC F K 1 A __BR_UC T R
+:__BRU_HOME
+  K 0 __BR_UFR T K 0 __BR_UC T R
+:__BRU_END
+  K 0 __BR_UFR T __BR_IN __STRLEN C __BR_UC T R
+:__BRU_BS
+  __BR_UFR F __BRU_CLR *
+  __BR_UC F N __BRU_R *
+  __BR_UC F K 1 S __BR_UC T __BRU_DEL0 B
+:__BRU_DEL
+  __BR_UFR F __BRU_CLR *
+:__BRU_DEL0                    # the character at the cursor goes
+  __BR_IN __BR_UC F A FETCH8 N __BRU_R *
+  __BR_IN __BR_UC F A D K 1 A Z U __STRLEN C K 1 A MOVE R
+:__BRU_CLR
+  K 0 __BR_IN STORE8 K 0 __BR_UC T K 0 __BR_UFR T R
+:__BRU_MOUSE                   # a click in the bar puts the cursor there; one on the page ends the typing
+  __BR_K F K 2000 E N __BRK_NUE *                # the wheel, a release: as ever
+  __BR_KB F __BRU_R *                            # a drag, another button
+  __GFX_MOUSE C ! __BR_MY T __BR_MX T
+  __BR_MY F BR_BARH L N __BRU_OUT *
+  __BR_MX F K 10 S K 4 A K 0 __MAX C K 3 > __BR_UV F A
+  __BR_IN __STRLEN C __MIN C __BR_UC T K 0 __BR_UFR T R
+:__BRU_OUT
+  K 0 __BR_UE T __BRK_NUE B
 
 :__BR_FOLLOW                   # Enter: the focused link
   __FO_FOCREC C D __FO_ACT *                     # a form field
@@ -482,7 +552,7 @@
 
 :__BR_CLICK                    # a left click: the scroll bar, or a link under the pointer?
   __GFX_MOUSE C ! __BR_MY T __BR_MX T
-  __BR_MY F BR_BARH L __BRCL_R *
+  __BR_MY F BR_BARH L __BR_UOPEN *              # the top bar: type an address
   __BR_MY F __GFX_H C BR_BARH S L N __BRCL_R *
   __BR_MX F __GFX_W C BR_SBW S L N __BR_SBCLICK *
   __BR_MY F BR_BARH S __BR_TOP F A __BR_MY T   # in page coordinates
@@ -591,6 +661,7 @@
   K 0 K 0 __GFX_W C BR_BARH BRC_BAR __GFX_RECT C
   K 0 __GFX_H C BR_BARH S __GFX_W C BR_BARH BRC_BAR __GFX_RECT C
   __GFX_W C K 3 > K 4 S __BR_COLS T
+  __BR_UE F __BRDR_UED *
   __BR_TITLE FETCH8 N __BRDR_NT *
   __BR_TITLE __BR_LINE __BR_COLS F K 2 V __BR_CLIP C
   __BR_LINE K 8 K 4 BRC_H1 K -1 __GFX_TEXT C
@@ -599,14 +670,33 @@
 :__BRDR_NT
   K 8 __BR_DX T __BR_COLS F __BR_K2 T
 :__BRDR_U
+  __BR_DX F K 4 S K 2 __GFX_W C __BR_DX F S BR_BARH K 4 S BRC_UBOX __GFX_RECT C
   __BR_URL __BR_LINE __BR_K2 F K 1 __MAX C __BR_CLIP C
   __BR_LINE __BR_DX F K 4 BRC_DIM K -1 __GFX_TEXT C
   __BR_MSG F __BRDR_MSG *
   __FO_POP F __BRDR_PH *
   __FO_FOCREC C __BRDR_FH *
   __BR_FOC F __BRDR_LNK *
-  &"click a link   wheel \xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link or field   Enter open   Bksp back   g go to   r reload   q quit"
+  &"click a link   wheel \xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link or field   Enter open   Bksp back   g or a click on the address: go to   r reload   q quit"
   __BR_LINE __BR_COLS F __BR_CLIP C BRC_DIM __BRDR_ST B
+:__BRDR_UED                    # typing an address: a box across the bar, a cursor in it
+  K 3 K 1 __GFX_W C K 6 S BR_BARH K 2 S BRC_LINK __GFX_RECT C
+  K 4 K 2 __GFX_W C K 8 S BR_BARH K 4 S BRC_UBOX __GFX_RECT C
+  __GFX_W C K 20 S K 3 > K 1 S K 1 __MAX C __BR_UVIS T
+  __BR_UC F __BR_UV F L N __BRDU_1 *
+  __BR_UC F __BR_UV T
+:__BRDU_1
+  __BR_UC F __BR_UV F __BR_UVIS F A G N __BRDU_2 *
+  __BR_UC F __BR_UVIS F S __BR_UV T
+:__BRDU_2
+  __BR_UFR F N __BRDU_3 *                        # all picked: lit up behind
+  K 10 K 4 __BR_IN __STRLEN C __BR_UV F S __BR_UVIS F __MIN C K 3 < K 16 BRC_FOCUS __GFX_RECT C
+:__BRDU_3
+  __BR_IN __BR_UV F A __BR_LINE __BR_UVIS F __BR_CLIP C
+  __BR_LINE K 10 K 4 BRC_BOLD K -1 __GFX_TEXT C
+  __BR_UC F __BR_UV F S K 3 < K 10 A K 4 K 2 K 16 BRC_LINK __GFX_RECT C
+  &"type an address: example.com, https://..., page.html   Enter go   Esc cancel   \xE2\x86\x90\xE2\x86\x92 Home End move   Ctrl+U clear"
+  __BR_LINE __BR_COLS F __BR_CLIP C BRC_H3 __BRDR_ST B
 :__BRDR_PH
   &"\xE2\x86\x91\xE2\x86\x93 choose   Enter or a click picks   Esc closes the list" __BR_LINE __BR_COLS F __BR_CLIP C BRC_H3 __BRDR_ST B
 :__BRDR_FH
@@ -1450,6 +1540,11 @@
 :__BR_PLAIN  .quad 0
 :__BR_SLEN   .quad 0
 :__BR_MSG    .quad 0
+:__BR_UE     .quad 0          # 1 while the address is typed in the top bar
+:__BR_UFR    .quad 0          # 1 while it is all picked: the next key replaces it
+:__BR_UC     .quad 0          # the cursor, in bytes
+:__BR_UV     .quad 0          # the first byte in view
+:__BR_UVIS   .quad 0          # how many characters the box shows
 :__BR_EL     .quad 0
 :__BR_TOP    .quad 0
 :__BR_FOC    .quad 0

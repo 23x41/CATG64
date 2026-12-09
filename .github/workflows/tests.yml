@@ -119,6 +119,8 @@ jobs:
           python-version: "3.13"
       - name: TLS 1.3 handshakes and fetches against a server in Python (ChaCha20 + RSA, AES-GCM + ECDSA), and six servers that misbehave
         run: python3 tests/tlstest.py
+      - name: the browser's page tree (lib/dom.aa): nesting, implied ends, stray end tags, raw script text, attributes
+        run: python3 tests/domtest.py
   graphics:
     name: DNA output and the graphics calls
     runs-on: ubuntu-latest

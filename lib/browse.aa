@@ -8,9 +8,12 @@
 # The page comes in through lib/http.aa (__HTTP_GET: redirects, TLS 1.3
 # from lib/tls.aa, de-chunking) or from the disk.  Then three steps:
 #
-#   tokenise   tags, attributes, comments, entities (&amp; &#8212; ...),
-#              script/style skipped, UTF-8 checked (bad bytes become ?)
-#   lay out    words flow into lines as wide as the window; headings are
+#   tokenise   tags, attributes, comments, entities (&amp; &#8212; ...)
+#              into a tree of nodes (lib/dom.aa); script and style keep
+#              their text as it is
+#   lay out    the tree is walked, each element, text and end tag in the
+#              order the page had them; UTF-8 is checked (bad bytes
+#              become ?), script/style show nothing.  Words flow into lines as wide as the window; headings are
 #              twice the size, lists are indented with bullets or
 #              numbers, <pre> keeps its lines.  The result is a list of
 #              runs: text at a place in one style (BR_RUNS, 48 bytes each)
@@ -153,6 +156,7 @@
   K 0 BR_SRC __BR_SLEN F A STORE8
   __BR_NEW __BR_URL __FX_SCPY C
   "laying out " __BR_SLEN F PUTN " bytes ..." CR
+  __BR_PARSE C
   __BR_LAYOUT C
   K 0 __BR_TOP T K 0 __BR_FOC T K 0 __BR_MSG T K 1 __BR_DIRTY T
   &"browse: page " __BR_SER C __BR_URL __BR_SER C &"\n" __BR_SER C
@@ -634,7 +638,39 @@
   ! K 0 __BR_CD F STORE8 R
 
 # ---------------------------------------------------------------------
-# tokenise and lay out BR_SRC into runs
+# tokenise BR_SRC into a tree of nodes (lib/dom.aa), rewritten in place
+# ---------------------------------------------------------------------
+:__BR_PARSE
+  BR_SRC __DM_NEW C
+  K 0 __BR_SKIP T  BR_SRC __BR_P T
+:__BRY_L
+  __DM_FULL F __BRY_END *
+  __BR_P F FETCH8 D N __BRY_END0 *
+  __BR_SKIP F __BRY_SK *
+  __BR_PLAIN F __BRY_CH *
+  D K '<' E __BRY_TAG *
+  D K '&' E __BRY_ENT *
+:__BRY_CH
+  __BR_P F K 1 A __BR_P T __DM_CHAR C __BRY_L B
+:__BRY_TAG
+  ! __BR_TAG C __BRY_L B
+:__BRY_ENT
+  ! __BR_ENT C __BRY_L B
+:__BRY_SK                      # ( c )  in script/style only </name> counts; the rest is their text
+  K '<' E N __BRY_SK1 *
+  __BR_P F K 1 A FETCH8 K '/' E N __BRY_SK1 *
+  __BR_P F K 2 A __BR_SKT __BR_TAGIS C N __BRY_SK1 *
+  K 0 __BR_SKIP T __BR_TAG C __BRY_L B
+:__BRY_SK1
+  __BR_P F FETCH8 __DM_CHAR C
+  __BR_P F K 1 A __BR_P T __BRY_L B
+:__BRY_END0
+  !
+:__BRY_END
+  R
+
+# ---------------------------------------------------------------------
+# lay the tree out into runs
 # ---------------------------------------------------------------------
 :__BR_LAYOUT
   __FO_RESET C
@@ -647,33 +683,78 @@
   K 16 __BR_LM T K 16 __BR_X T K 8 __BR_Y T K 0 __BR_LH T
   __GFX_W C K 16 S BR_SBW S __BR_RM T
   __BR_PLAIN F __BR_PRE T
-  BR_SRC __BR_P T
-:__BRY_L
-  __BR_P F FETCH8 D N __BRY_END *
-  __BR_SKIP F __BRY_SK *
-  __BR_PLAIN F __BRY_CH *
-  D K '<' E __BRY_TAG *
-  D K '&' E __BRY_ENT *
-:__BRY_CH
-  __BR_P F K 1 A __BR_P T __BR_CHAR C __BRY_L B
-:__BRY_TAG
-  ! __BR_TAG C __BRY_L B
-:__BRY_ENT
-  ! __BR_ENT C __BRY_L B
-:__BRY_SK                      # ( c )  in script/style only </name> counts
-  K '<' E N __BRY_SK1 *
-  __BR_P F K 1 A FETCH8 K '/' E N __BRY_SK1 *
-  __BR_P F K 2 A __BR_SKT __BR_TAGIS C N __BRY_SK1 *
-  K 0 __BR_SKIP T __BR_TAG C __BRY_L B
-:__BRY_SK1
-  __BR_P F K 1 A __BR_P T __BRY_L B
-:__BRY_END
-  ! __BR_FLUSH C
-  __BR_LINEW F N __BRY_E1 *
+  __BR_WALK C
+  __BR_FLUSH C
+  __BR_LINEW F N __BRLY_E1 *
   __BR_NL C
-:__BRY_E1
+:__BRLY_E1
   __BR_Y F K 16 A __BR_DOCH T
-  "  " __BR_NRUN F PUTN " runs, " __BR_NLK F PUTN " links" CR R
+  "  " __BR_NRUN F PUTN " runs, " __BR_NLK F PUTN " links, " __DM_NN F PUTN " nodes" CR R
+
+:__BR_WALK                     # every node in order: what the tokeniser met, as it met it
+  __DM_ROOT F K 16 A F __BR_ND T
+:__BRWK_L
+  __BR_ND F D N __BRWK_E *
+  D F K 255 P
+  D K 2 E __BRWK_TXT *
+  K 3 E __BRWK_END *
+  D __BR_EVOPEN C
+  K 16 A F D N __BRWK_LEAF *
+  __BR_ND T __BRWK_L B         # into its children
+:__BRWK_LEAF
+  ! __BR_ND F __BR_EVEND C
+:__BRWK_NX                     # the next sibling, or up: each parent's end on the way
+  __BR_ND F K 24 A F D N __BRWK_UP *
+  __BR_ND T __BRWK_L B
+:__BRWK_UP
+  ! __BR_ND F K 8 A F D __BR_ND T
+  D __DM_ROOT F E __BRWK_E *
+  __BR_EVEND C __BRWK_NX B
+:__BRWK_TXT                    # ( node kind )  script, style ... show nothing
+  ! __BR_SKIP F N N __BRWK_TX0 *
+  D K 32 A F Z K 40 A F __BR_FEED C __BRWK_NX B
+:__BRWK_TX0
+  ! __BRWK_NX B
+:__BRWK_END                    # ( node )  an end tag with nothing open by its name
+  __BR_EVCLOSE C __BRWK_NX B
+:__BRWK_E
+  ! R
+
+:__BR_EVOPEN                   # (node --)  <name attributes>
+  D K 32 A F __BR_TN __FX_SCPY C
+  K 0 __BR_ISCL T K 0 __BR_HV T K 0 __BR_AV T __FO_TAGRST C
+  D K 40 A F
+:__BREO_L                      # ( node attribute )
+  D N __BREO_E *
+  D K 8 A F __BR_AN __FX_SCPY C
+  D K 16 A F D N __BREO_B *
+  __BR_VS T D K 24 A F __BR_VL T __BR_GOTV C __BREO_N B
+:__BREO_B
+  ! __FO_BOOL C
+:__BREO_N
+  F __BREO_L B
+:__BREO_E
+  ! F K 9 > K 1 P __BR_SELF T
+  __BR_FLUSH C
+  __BR_FINDTAG C D N __BREO_R *
+  K 8 A F D N __BREO_R *
+  C R
+:__BREO_R
+  ! R
+
+:__BR_EVEND                    # (node --)  an element is over: its end tag, if the page had one
+  D F K 0x100 P N __BREN_NO *
+  D F K 0x400 P N __BR_EVCLOSE *
+  K 0 __BR_SKIP T              # raw text ends with it
+:__BR_EVCLOSE                  # (node --)  </name>
+  K 32 A F __BR_TN __FX_SCPY C
+  K 1 __BR_ISCL T K 0 __BR_HV T K 0 __BR_AV T K 0 __BR_SELF T __FO_TAGRST C
+  __BR_FLUSH C
+  __BR_FINDTAG C D N __BREO_R *
+  K 16 A F D N __BREO_R *
+  C R
+:__BREN_NO
+  ! R
 
 :__BR_TAGIS                    # (p name -- flag)  the text at p is that tag name
   D FETCH8 N __BRTI_END *
@@ -770,15 +851,15 @@
 :__BRFD_E
   ! ! R
 
-:__BR_CPCH                     # (code point --)  as UTF-8 bytes
-  D K 0x80 L __BR_CHAR *
+:__BR_CPCH                     # (code point --)  into the tree, as UTF-8 bytes
+  D K 0x80 L __DM_CHAR *
   D K 0x800 L __BRCP_2 *
   D K 0x10000 L __BRCP_3 *
-  ! K '?' __BR_CHAR B
+  ! K '?' __DM_CHAR B
 :__BRCP_2
-  D K 6 > K 0xC0 O __BR_CHAR C K 63 P K 0x80 O __BR_CHAR B
+  D K 6 > K 0xC0 O __DM_CHAR C K 63 P K 0x80 O __DM_CHAR B
 :__BRCP_3
-  D K 12 > K 0xE0 O __BR_CHAR C D K 6 > K 63 P K 0x80 O __BR_CHAR C K 63 P K 0x80 O __BR_CHAR B
+  D K 12 > K 0xE0 O __DM_CHAR C D K 6 > K 63 P K 0x80 O __DM_CHAR C K 63 P K 0x80 O __DM_CHAR B
 
 # ---- words -> runs -------------------------------------------------
 :__BR_STY                      # (--)  __BR_FL __BR_COL __BR_SC from the open tags
@@ -898,7 +979,7 @@
   D K '?' E __BRT_PI *
   D K '/' E __BRT_CL *
   __BR_ISALPHA C __BRT_OPEN *
-  __BR_P F K 1 A __BR_P T K '<' __BR_CHAR B    # a < on its own
+  __BR_P F K 1 A __BR_P T K '<' __DM_CHAR B    # a < on its own
 :__BRT_PI
   ! __BR_TOGT B
 :__BRT_BANG
@@ -919,14 +1000,20 @@
   ! K 1 A __BRT_NL B
 :__BRT_NE
   ! __BR_P T K 0 __BR_TN __BR_TNN F A STORE8
-  K 0 __BR_HV T K 0 __BR_AV T K 0 __BR_SELF T __FO_TAGRST C
+  K 0 __BR_SELF T
+  __BR_TN __BR_ISCL F __DM_TAG C
   __BR_ATTRS C
-  __BR_FLUSH C
-  __BR_FINDTAG C D N __BRT_UNK *
-  __BR_ISCL F N N K 3 < A K 8 A F D N __BRT_UNK *
-  C R
-:__BRT_UNK
-  ! R
+  __BR_ISCL F __DM_CLOSE *
+  __BR_SELF F K 2 M            # flags: 2 <name/>
+  __BR_FINDTAG C D N __BRT_PL0 *
+  K 8 A F __BH_SKIP E N __BRT_PL *
+  D __BRT_PL *                 # <script/>: no text follows
+  __BR_TN __BR_SKT __FX_SCPY C K 1 __BR_SKIP T
+  K 4 O __DM_PLACE B           # 4: raw text, up to </name>
+:__BRT_PL0
+  !
+:__BRT_PL
+  __DM_PLACE B
 
 :__BR_TOGT                     # past the next >
   __BR_P F K '>' __AS_STRCHR C D N __BRT_EOF *
@@ -981,11 +1068,11 @@
   __BR_P F FETCH8 N __BRA_QE1 *
   __BR_P F K 1 A __BR_P T
 :__BRA_QE1
-  __BR_GOTV C __BR_ATTRS B
+  __BRA_KEEP C __BR_ATTRS B
 :__BRA_VE
-  __BR_P F __BR_VS F S __BR_VL T __BR_GOTV C __BR_ATTRS B
+  __BR_P F __BR_VS F S __BR_VL T __BRA_KEEP C __BR_ATTRS B
 :__BRA_BOOL                    # a name with no value (checked, selected ...)
-  __FO_BOOL C __BR_ATTRS B
+  __BR_AN K 0 K 0 __DM_ATTR C __BR_ATTRS B
 :__BRA_SL
   ! K 1 __BR_SELF T __BR_P F K 1 A __BR_P T __BR_ATTRS B
 :__BRA_1
@@ -994,6 +1081,9 @@
   ! __BR_P F K 1 A __BR_P T R
 :__BRA_END
   ! R
+
+:__BRA_KEEP                    # an attribute with a value, onto the tag's node
+  __BR_AN __BR_VS F __BR_VL F __DM_ATTR B
 
 :__BR_GOTV                     # an attribute value: keep href and alt (and the forms' ones)
   __FO_ATTR C
@@ -1143,7 +1233,7 @@
 :__BRE_LIT0
   !
 :__BRE_LIT                     # not an entity: a plain &
-  __BR_P F K 1 A __BR_P T K '&' __BR_CHAR B
+  __BR_P F K 1 A __BR_P T K '&' __DM_CHAR B
 :__BRE_SEMI
   ! K 0 __BR_EN __BR_K4 F A STORE8
   __BR_K4 F N __BRE_LIT *
@@ -1412,6 +1502,7 @@
 :__BR_HS     .quad 0
 :__BR_HN     .quad 0
 :__BR_HD     .quad 0
+:__BR_ND     .quad 0
 :__BR_LSTK   .zero 128
 :__BR_TN     .zero 16
 :__BR_AN     .zero 16

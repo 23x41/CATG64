@@ -166,7 +166,8 @@ def find(rs, s): return next((r for r in rs if r["text"] == s), None)
 def line_has(rs, s):
     """s on one line, even cut into runs (a page with scripts has a run per element)"""
     ys = sorted({r["y"] for r in rs if r["text"]})
-    return any(s in "".join(r["text"] for r in rs if r["text"] and r["y"] == y) for y in ys)
+    s = s.replace(" ", "")                    # the space between two runs is a gap, not text
+    return any(s in "".join(r["text"] for r in rs if r["text"] and r["y"] == y).replace(" ", "") for y in ys)
 
 
 until("catg> ")

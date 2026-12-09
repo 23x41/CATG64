@@ -1,0 +1,1964 @@
+# =====================================================================
+# js.aa  --  JavaScript: values, the heap and its collector, the evaluator
+#
+#   __JS_RESET  (--)        a fresh heap, arena and global scope
+#   __JS_RUN    (src --)    parse src (0-terminated) and run it; an
+#                           exception nobody caught is printed
+#   __JS_CMD    (args --)   the shell's `js FILE` (no FILE: a prompt)
+#
+# lib/jsparse.aa turns the text into a tree (the AST, in the arena);
+# this file walks that tree.  lib/jslib.aa holds the built-in objects
+# (console, Math, the methods of strings and arrays ...).
+#
+# Values are 64 bits:
+#   ...1              an integer n, as n << 1 | 1 (numbers are integers:
+#                     7 / 2 is 3, and there is no NaN or Infinity)
+#   2 4 6 8           undefined, null, false, true
+#   16-aligned        an object on the heap
+# A heap object starts with 16 bytes: +0 type  +1 flags (1 marked,
+# 2 pinned: never collected)  +4 size in bytes; then, by type:
+#   1 string     +8 length  +16 the bytes, then a 0
+#   2 object     +8 prototype  +16 properties (a buffer of key, value
+#                pairs; keys are interned strings)  +24 how many
+#                +32 host data  +40 host class (lib/jsdom.aa)
+#   3 array      +16 elements (a buffer)  +24 length
+#   4 function   +8 its AST node  +16 the scope it closes over
+#                +24 its properties (an object, made when needed)
+#   5 native     +8 the routine (this args -- value)  +16 name
+#                +24 properties  +32 data (bound functions)
+#   6 scope      +8 the enclosing scope  +16 names (pairs)  +24 how many
+#   7 buffer     +8 capacity in slots  +16 the slots
+#
+# The collector marks from the root variables (everything between
+# __JS_ROOTS and __JS_ROOTEND), the data stack and the return stack, all
+# read conservatively: a word that is the start of an object keeps it.
+# Then it sweeps: dead objects become free blocks, neighbours merged,
+# kept on free lists by size.  Nothing moves, so the codon routines can
+# hold objects on their stacks as they like; a pointer into the middle
+# of an object does not keep it, so a routine copying from a string
+# keeps the string itself on the stack too.
+#
+# Exceptions: __JS_PROTECT runs a routine and, like the assembler's
+# __AS_TRY, comes back with the stacks as they were when a throw unwinds
+# to it.  return, break and continue are kept in __JS_CT.
+#
+# Memory (only while a script runs; the same as a program that is run):
+#   0x4000000  tokens (4 MB)          0x4400000  the arena: AST, names
+#   0x4800000  the heap (16 MB)       0x5800000  object-start bitmap
+#   0x5820000  the mark stack         0x5E00000  scratch for strings
+# =====================================================================
+.const JS_TOK     0x4000000
+.const JS_TOKEND  0x43FFF00
+.const JS_ARENA   0x4400000
+.const JS_AEND    0x47FFF00
+.const JS_HEAP    0x4800000
+.const JS_HEND    0x5800000
+.const JS_BITS    0x5800000
+.const JS_MSTK    0x5820000
+.const JS_MEND    0x5DFFF00
+.const JS_SCR     0x5E00000
+.const JS_SCREND  0x5FFFF00
+.const JS_NEED    0x6000000
+
+.const JV_UNDEF   2
+.const JV_NULL    4
+.const JV_FALSE   6
+.const JV_TRUE    8
+
+.const JT_STR     1
+.const JT_OBJ     2
+.const JT_ARR     3
+.const JT_FUN     4
+.const JT_NAT     5
+.const JT_ENV     6
+.const JT_BUF     7
+
+# AST node types (lib/jsparse.aa makes them; 64 bytes: +0 type +8 line +16 ...)
+.const JN_NUM     1
+.const JN_STR     2
+.const JN_IDENT   3
+.const JN_THIS    4
+.const JN_CONST   5
+.const JN_ARRAY   6
+.const JN_OBJECT  7
+.const JN_FUNC    8
+.const JN_UNARY   9
+.const JN_UPDATE  10
+.const JN_BINARY  11
+.const JN_LOGICAL 12
+.const JN_ASSIGN  13
+.const JN_COND    14
+.const JN_CALL    15
+.const JN_NEW     16
+.const JN_MEMBER  17
+.const JN_INDEX   18
+.const JN_SEQ     19
+.const JN_SPREAD  20
+.const JN_PROP    21
+.const JN_VAR     30
+.const JN_EXPR    31
+.const JN_BLOCK   32
+.const JN_IF      33
+.const JN_FOR     34
+.const JN_FORIN   35
+.const JN_WHILE   36
+.const JN_DO      37
+.const JN_RETURN  38
+.const JN_BREAK   39
+.const JN_CONT    40
+.const JN_THROW   41
+.const JN_TRY     42
+.const JN_FUNDECL 43
+.const JN_SWITCH  44
+.const JN_EMPTY   45
+
+# punctuators: their characters packed, the first in the low byte
+.const JP_EQ3     0x3D3D3D
+.const JP_NE3     0x3D3D21
+.const JP_POWEQ   0x3D2A2A
+.const JP_SHLEQ   0x3D3C3C
+.const JP_SAREQ   0x3D3E3E
+.const JP_SHR     0x3E3E3E
+.const JP_SHREQ   0x3D3E3E3E
+.const JP_DOTS    0x2E2E2E
+.const JP_ANDEQ   0x3D2626
+.const JP_OREQ    0x3D7C7C
+.const JP_NULLEQ  0x3D3F3F
+.const JP_ARROW   0x3E3D
+.const JP_EQ2     0x3D3D
+.const JP_NE2     0x3D21
+.const JP_LE      0x3D3C
+.const JP_GE      0x3D3E
+.const JP_AND     0x2626
+.const JP_OR      0x7C7C
+.const JP_NULL2   0x3F3F
+.const JP_OPT     0x2E3F
+.const JP_INC     0x2B2B
+.const JP_DEC     0x2D2D
+.const JP_ADDEQ   0x3D2B
+.const JP_SUBEQ   0x3D2D
+.const JP_MULEQ   0x3D2A
+.const JP_DIVEQ   0x3D2F
+.const JP_MODEQ   0x3D25
+.const JP_BANDEQ  0x3D26
+.const JP_BOREQ   0x3D7C
+.const JP_XOREQ   0x3D5E
+.const JP_SHL     0x3C3C
+.const JP_SAR     0x3E3E
+.const JP_POW     0x2A2A
+.const JP_IN      0x10011
+.const JP_INSTOF  0x10010
+
+# keywords (lib/jsparse.aa JS_KWS, in this order)
+.const JK_VAR      1
+.const JK_LET      2
+.const JK_CONST    3
+.const JK_FUNCTION 4
+.const JK_RETURN   5
+.const JK_IF       6
+.const JK_ELSE     7
+.const JK_FOR      8
+.const JK_WHILE    9
+.const JK_DO       10
+.const JK_BREAK    11
+.const JK_CONTINUE 12
+.const JK_NEW      13
+.const JK_DELETE   14
+.const JK_TYPEOF   15
+.const JK_INSTOF   16
+.const JK_IN       17
+.const JK_THIS     18
+.const JK_NULL     19
+.const JK_TRUE     20
+.const JK_FALSE    21
+.const JK_THROW    22
+.const JK_TRY      23
+.const JK_CATCH    24
+.const JK_FINALLY  25
+.const JK_SWITCH   26
+.const JK_CASE     27
+.const JK_DEFAULT  28
+.const JK_VOID     29
+.const JK_CLASS    30
+
+# ---------------------------------------------------------------------
+# starting
+# ---------------------------------------------------------------------
+:__JS_RESET                    # (--)  everything forgotten
+  __JS_ROOTS __JS_ROOTEND U S K 0 z
+  JS_ARENA __JS_AP T  JS_HEAP __JS_HTOP T
+  JS_BITS K 0x20000 K 0 z
+  __JS_FL K 1040 K 0 z
+  K 32768 __JS_AALLOC C __JS_ITAB T          # interned strings: 4096 buckets
+  K 2048 __JS_AALLOC C __JS_CHRS T           # one-character strings, made when asked for
+  __JS_STRINIT C
+  K 0 __JS_NEWENV C __JS_GENV T  __JS_GENV F __JS_ENV T
+  __JS_LIBINIT C                             # lib/jslib.aa: prototypes, console, Math ...
+  K 1 __JS_READY T R
+
+:__JS_RAMOK                    # (-- flag)  enough memory for a script; says so if not
+  __AS_RAMTOP C JS_NEED L N R
+  "js: needs 96 MB of RAM" CR K 0 R
+
+:__JS_STRINIT                  # the names the evaluator uses, interned
+  JS_SNAMES
+:__JSSI_L
+  D F D N __JSSI_E *
+  U K 8 A F __JS_NAME C Z T K 16 A __JSSI_L B
+:__JSSI_E
+  ! ! R
+
+# ---------------------------------------------------------------------
+# running
+# ---------------------------------------------------------------------
+:__JS_RUN                      # (src --)  parse and run; uncaught exceptions printed
+  __JS_READY F __JSRN_GO *
+  __JS_RAMOK C N __JSRN_NO *
+  __JS_RESET C
+:__JSRN_GO
+  __JS_ENTER C
+  __JS_RUNSRC __JS_PROTECT C
+  __JS_LEAVE C
+  N __JSRN_R *
+  __JS_UNCAUGHT C
+:__JSRN_R
+  R
+:__JSRN_NO
+  ! R
+
+:__JS_ENTER                    # the stacks' bottoms, for the collector (outermost entry only)
+  __JS_NEST F __JSEN_IN *
+  K 17 GETREG __JS_DSP0 T  K 16 GETREG __JS_RSP0 T
+  K 0 __JS_NFR T K 0 __JS_DEPTH T K 0 __JS_CT T
+:__JSEN_IN
+  __JS_NEST F K 1 A __JS_NEST T R
+:__JS_LEAVE
+  __JS_NEST F K 1 S __JS_NEST T R
+
+:__JS_RUNSRC                   # (src --)  under __JS_PROTECT
+  __JS_PARSE C                               # lib/jsparse.aa: (src -- program)
+  __JS_EXECPROG B
+
+:__JS_EXECPROG                 # (program --)  a FUNC node: its vars, then its statements, in the global scope
+  JV_UNDEF __JS_LASTV T K 0 __JS_CT T
+  D K 48 A F __JS_HOISTVARS C
+  K 32 A F __JS_EXECBODY C
+  K 0 __JS_CT T R
+
+:__JS_UNCAUGHT                 # an exception reached the top
+  K 0x0C __SETCOLOR C "Uncaught " __JS_EXC F __JS_SHOWERR C K 0x07 __SETCOLOR C CR R
+
+:__JS_SHOWERR                  # (v --)  an Error as "Name: message", anything else as console.log shows it
+  D __JS_ISERR C N __JSSE_V *
+  __JS_TOSTR C K 16 A __PUTS B
+:__JSSE_V
+  K 0 __JS_SHOW B
+
+# ---------------------------------------------------------------------
+# the arena: AST and token-sized things, freed all at once
+# ---------------------------------------------------------------------
+:__JS_AALLOC                   # (n -- p)  zeroed
+  K 7 A K -8 P
+  D __JS_AP F A JS_AEND ULT N __JSAA_FULL *
+  __JS_AP F U K 0 z
+  __JS_AP F Z U A __JS_AP T R
+:__JSAA_FULL
+  ! &"script too big" &"RangeError" __JS_ERRTHROW B
+
+# ---------------------------------------------------------------------
+# the heap
+# ---------------------------------------------------------------------
+:__JS_ALLOC                    # (size type -- p)  zeroed, header written
+  __JS_AT T K 15 A K -16 P __JS_AS T
+  __JS_TAKE C D __JSAL_GOT *
+  ! __JS_GC C
+  __JS_TAKE C D __JSAL_GOT *
+  ! __JS_S_OOM F __JS_THROW B
+:__JSAL_GOT
+  D __JS_AS F K 0 z
+  __JS_AT F U STORE8
+  __JS_AS F U K 4 A STORE32
+  D __JS_SETBIT C R
+
+:__JS_TAKE                     # (-- p | 0)  __JS_AS bytes from a free list or the top
+  __JS_AS F D K 2048 G __JSTK_BIG0 *
+  K 1 > __JS_FL A
+  D F D N __JSTK_NS *
+  D K 8 A F @ T R
+:__JSTK_NS
+  ! !
+  __JSTK_BIG B
+:__JSTK_BIG0
+  !
+:__JSTK_BIG
+  __JS_FIRSTFIT C D __JSTK_R *
+  ! __JS_BUMP B
+:__JSTK_R
+  R
+
+:__JS_FIRSTFIT                 # (-- p | 0)  the first big free block that is big enough, split
+  __JS_FLBIG __JS_K1 T
+:__JSFF_L
+  __JS_K1 F F D N __JSFF_R *
+  D K 4 A FETCH32 __JS_AS F L __JSFF_NX *
+  D K 8 A F __JS_K1 F T
+  D K 4 A FETCH32 __JS_AS F S D N __JSFF_X *
+  U __JS_AS F A Z __JS_FREEBLK C R
+:__JSFF_X
+  ! R
+:__JSFF_NX
+  K 8 A __JS_K1 T __JSFF_L B
+:__JSFF_R
+  R
+
+:__JS_BUMP                     # (-- p | 0)
+  __JS_HTOP F __JS_AS F A JS_HEND K 1 A ULT N __JSB_NO *
+  __JS_HTOP F D __JS_AS F A __JS_HTOP T R
+:__JSB_NO
+  K 0 R
+
+:__JS_FREEBLK                  # (addr size --)  a free block, onto its list
+  __JS_K3 T __JS_K2 T
+  K 0 __JS_K2 F STORE8  K 0 __JS_K2 F K 1 A STORE8
+  __JS_K3 F __JS_K2 F K 4 A STORE32
+  __JS_K3 F K 2048 G __JSFB_BIG *
+  __JS_K3 F K 1 > __JS_FL A __JSFB_PUSH B
+:__JSFB_BIG
+  __JS_FLBIG
+:__JSFB_PUSH                   # ( list )
+  D F __JS_K2 F K 8 A T  __JS_K2 F Z T R
+
+:__JS_BITADR                   # (p -- byte mask)
+  JS_HEAP S K 4 > D K 3 > JS_BITS A Z K 7 P K 1 Z < R
+:__JS_SETBIT
+  __JS_BITADR C U FETCH8 O Z STORE8 R
+:__JS_CLRBIT
+  __JS_BITADR C \ U FETCH8 P Z STORE8 R
+
+:__JS_VALID                    # (v -- flag)  the start of a live heap object
+  D K 15 P __JSV_NO *
+  D JS_HEAP L __JSV_NO *
+  D __JS_HTOP F L N __JSV_NO *
+  __JS_BITADR C Z FETCH8 P N N R
+:__JSV_NO
+  ! K 0 R
+
+# ---- the collector -----------------------------------------------------
+:__JS_GC
+  K 0 __JS_MSP T K 0 __JS_MOVF T
+  __JS_ROOTS __JS_ROOTEND __JS_SCAN C
+  K 17 GETREG __JS_DSP0 F __JS_SCAN C
+  K 16 GETREG __JS_RSP0 F __JS_SCAN C
+  __JS_DRAIN C
+  __JS_SWEEP C
+  __JS_NGC F K 1 A __JS_NGC T R
+
+:__JS_SCAN                     # (from to --)  each word that is an object: marked
+  __JS_SE T K -8 P __JS_SCP T
+:__JSSC_L
+  __JS_SCP F __JS_SE F ULT N __JSSC_E *
+  __JS_SCP F F __JS_MARKV C
+  __JS_SCP F K 8 A __JS_SCP T __JSSC_L B
+:__JSSC_E
+  R
+
+:__JS_MARKV                    # (v --)
+  D __JS_VALID C N __JSMV_NO *
+  D K 1 A FETCH8 K 1 P __JSMV_NO *
+  D K 1 A D FETCH8 K 1 O Z STORE8
+  D FETCH8 K 1 E __JSMV_NO *                     # a string holds nothing
+  __JS_MSP F K 3 < JS_MSTK A D JS_MEND ULT N __JSMV_OVF *
+  T __JS_MSP F K 1 A __JS_MSP T R
+:__JSMV_NO
+  ! R
+:__JSMV_OVF
+  ! ! K 1 __JS_MOVF T R
+
+:__JS_DRAIN                    # everything reachable from the mark stack
+  __JS_MSP F N __JSDR_E *
+  __JS_MSP F K 1 S D __JS_MSP T K 3 < JS_MSTK A F
+  D K 8 A Z D K 4 A FETCH32 A __JS_SCAN C __JS_DRAIN B
+:__JSDR_E
+  __JS_MOVF F N __JSDR_R *
+  K 0 __JS_MOVF T  JS_HEAP __JS_HW T             # the stack overflowed: go through the heap for marked objects
+:__JSDR_P
+  __JS_HW F __JS_HTOP F ULT N __JS_DRAIN *
+  __JS_HW F K 1 A FETCH8 K 1 P N __JSDR_PN *
+  __JS_HW F FETCH8 K 1 E __JSDR_PN *
+  __JS_HW F K 8 A __JS_HW F D K 4 A FETCH32 A __JS_SCAN C
+:__JSDR_PN
+  __JS_HW F D K 4 A FETCH32 A __JS_HW T __JSDR_P B
+:__JSDR_R
+  R
+
+:__JS_SWEEP                    # dead objects freed, free neighbours merged
+  __JS_FL K 1040 K 0 z  K 0 __JS_FLBIG T
+  JS_HEAP __JS_HW T K 0 __JS_FS T
+:__JSSW_L
+  __JS_HW F __JS_HTOP F ULT N __JSSW_E *
+  __JS_HW F K 1 A FETCH8
+  D K 1 P __JSSW_LIVE *
+  K 2 P __JSSW_END *
+  __JS_HW F FETCH8 N __JSSW_FREE *
+  __JS_HW F __JS_CLRBIT C
+:__JSSW_FREE
+  __JS_FS F __JSSW_NX *
+  __JS_HW F __JS_FS T __JSSW_NX B
+:__JSSW_LIVE                   # ( flags )
+  K 0xFE P __JS_HW F K 1 A STORE8
+:__JSSW_END                    # a live block ends a free run
+  __JS_FS F N __JSSW_NX *
+  __JS_FS F __JS_HW F U S __JS_FREEBLK C K 0 __JS_FS T
+:__JSSW_NX
+  __JS_HW F D K 4 A FETCH32 A __JS_HW T __JSSW_L B
+:__JSSW_E
+  __JS_FS F N __JSSW_R *
+  __JS_FS F __JS_HTOP T                          # free at the top: back to the bump
+:__JSSW_R
+  R
+
+# ---------------------------------------------------------------------
+# value helpers
+# ---------------------------------------------------------------------
+:__JS_INT                      # (n -- v)
+  K 1 < K 1 O R
+:__JS_ISINT                    # (v -- flag)
+  K 1 P R
+:__JS_BOOL                     # (flag 0/1 -- v)
+  K 1 < K 6 A R
+:__JS_I32                      # (n -- n)  as a 32-bit signed integer
+  K 32 < K 32 a R
+:__JS_TYPE                     # (v -- type | 0)
+  D K 15 P __JST_NO *
+  D JS_HEAP L __JST_NO *
+  FETCH8 R
+:__JST_NO
+  ! K 0 R
+:__JS_ISSTR                    # (v -- flag)
+  __JS_TYPE C K 1 E R
+:__JS_ISOBJ                    # (v -- flag)  object, array or function
+  __JS_TYPE C D K 1 G Z K 6 L P R
+:__JS_ISFN                     # (v -- flag)
+  __JS_TYPE C D K 4 E Z K 5 E O R
+:__JS_NULLISH                  # (v -- flag)
+  D JV_UNDEF E Z JV_NULL E O R
+
+# ---- strings -----------------------------------------------------------
+:__JS_NEWSTR                   # (src n -- s)  keep src's string on the stack below, if it is one
+  D K 17 A JT_STR __JS_ALLOC C
+  U U K 8 A T
+  D { K 16 A Z MOVE } R
+:__JS_CSTR                     # (cstr -- s)
+  D __STRLEN C __JS_NEWSTR B
+:__JS_PIN                      # (s -- s)  never collected
+  D K 1 A D FETCH8 K 2 O Z STORE8 R
+:__JS_NAME                     # (cstr -- s)  interned
+  __JS_CSTR C __JS_INTERN B
+
+:__JS_SEQ                      # (a b -- flag)  two strings, the same text
+  U K 8 A F U K 8 A F E N __JSSQ_NO *
+  K 16 A Z K 16 A Z
+  U K -8 A F __JS_MEMEQ B
+:__JSSQ_NO
+  ! ! K 0 R
+:__JS_MEMEQ                    # (a b n -- flag)
+  D N __JSME_Y *
+  @ D FETCH8 { K 1 A @ D FETCH8 } E N __JSME_N0 *
+  K 1 A @ K 1 S __JS_MEMEQ B
+:__JSME_N0
+  ! ! ! K 0 R
+:__JSME_Y
+  ! ! ! K 1 R
+
+:__JS_CONCAT                   # (a b -- s)  two strings
+  U K 8 A F U K 8 A F A
+  D K 17 A JT_STR __JS_ALLOC C
+  Z U K 8 A T
+  __JS_CS T __JS_CB T __JS_CA T
+  __JS_CA F K 16 A __JS_CS F K 16 A __JS_CA F K 8 A F MOVE
+  __JS_CB F K 16 A __JS_CS F K 16 A __JS_CA F K 8 A F A __JS_CB F K 8 A F MOVE
+  __JS_CS F K 0 __JS_CA T K 0 __JS_CB T K 0 __JS_CS T R
+
+:__JS_CHR                      # (byte -- s)  a one-character string (kept)
+  K 255 P D K 3 < __JS_CHRS F A D F D __JSCH_Y *
+  ! Z __JS_SCRB T  __JS_SCRB K 1 __JS_NEWSTR C __JS_PIN C D @ T R
+:__JSCH_Y
+  Z ! Z ! R
+
+:__JS_SHASH                    # (s -- h)
+  D K 16 A __JS_HQ T K 8 A F __JS_HN T K 0
+:__JSSH_L
+  __JS_HN F N __JSSH_E *
+  K 31 M __JS_HQ F FETCH8 A
+  __JS_HQ F K 1 A __JS_HQ T __JS_HN F K 1 S __JS_HN T __JSSH_L B
+:__JSSH_E
+  R
+
+:__JS_INTERN                   # (s -- s)  the one copy of that text (pinned)
+  D __JS_SHASH C K 4095 P K 3 < __JS_ITAB F A __JS_IB T
+  __JS_IB F F
+:__JSIN_L                      # ( s cell )
+  D N __JSIN_NEW *
+  U U K 8 A F __JS_SEQ C __JSIN_Y *
+  F __JSIN_L B
+:__JSIN_Y
+  Z ! K 8 A F R
+:__JSIN_NEW
+  ! __JS_PIN C K 16 __JS_AALLOC C
+  __JS_IB F F U T  D __JS_IB F T
+  U Z K 8 A T R
+
+# ---- buffers, properties, arrays, scopes -------------------------------
+:__JS_NEWBUF                   # (slots -- buffer)
+  D K 3 < K 16 A JT_BUF __JS_ALLOC C Z U K 8 A T R
+
+:__JS_ENSURE                   # (holder slots --)  its buffer (+16) holds at least that many
+  __JS_EN T __JS_EH T
+  __JS_EH F K 16 A F D N __JSEN_0 *
+  K 8 A F D __JS_EN F L N __JSEN_OK *
+  K 1 < __JS_EN F __MAX C __JSEN_GROW B
+:__JSEN_0
+  ! __JS_EN F K 4 __MAX C
+:__JSEN_GROW                   # ( capacity )
+  __JS_NEWBUF C
+  __JS_EH F K 16 A F D N __JSEN_S0 *
+  D K 16 A Z K 8 A F K 3 < @ D { K 16 A Z MOVE }
+  __JSEN_SET B
+:__JSEN_S0
+  !
+:__JSEN_SET
+  __JS_EH F K 16 A T K 0 __JS_EH T R
+:__JSEN_OK
+  ! K 0 __JS_EH T R
+
+:__JS_PFIND                    # (holder key -- slot | 0)  the value slot of key in an object or scope
+  __JS_FK T D K 24 A F Z K 16 A F
+  D N __JSPF_NO *
+  K 16 A Z
+:__JSPF_L                      # ( p n )
+  D N __JSPF_NO *
+  U F __JS_FK F E __JSPF_Y *
+  K 1 S Z K 16 A Z __JSPF_L B
+:__JSPF_Y
+  ! K 8 A R
+:__JSPF_NO
+  ! ! K 0 R
+
+:__JS_PSET                     # (holder key value --)  set or add
+  __JS_PV T __JS_PK T __JS_PH T
+  __JS_PH F __JS_PK F __JS_PFIND C D N __JSPS_ADD *
+  __JS_PV F Z T __JSPS_CLR B
+:__JSPS_ADD
+  ! __JS_PH F D K 24 A F K 1 A K 1 < __JS_ENSURE C
+  __JS_PH F K 16 A F K 16 A __JS_PH F K 24 A F K 4 < A
+  __JS_PK F U T  __JS_PV F Z K 8 A T
+  __JS_PH F K 24 A D F K 1 A Z T
+:__JSPS_CLR
+  K 0 __JS_PH T K 0 __JS_PK T K 0 __JS_PV T R
+
+:__JS_PDEL                     # (holder key --)  the pair taken out (the last pair moves into its place)
+  U Z __JS_PFIND C D N __JSPD_NO *
+  K 8 S __JS_K1 T __JS_K2 T
+  __JS_K2 F K 16 A F K 16 A __JS_K2 F K 24 A F K 1 S K 4 < A
+  D F __JS_K1 F T  K 8 A F __JS_K1 F K 8 A T
+  __JS_K2 F K 24 A D F K 1 S Z T R
+:__JSPD_NO
+  ! ! R
+
+:__JS_NEWOBJ                   # (proto -- object)
+  K 48 JT_OBJ __JS_ALLOC C D { K 8 A T } R
+:__JS_NEWENV                   # (parent -- scope)
+  K 32 JT_ENV __JS_ALLOC C D { K 8 A T } R
+:__JS_NEWARR                   # (-- array)
+  K 32 JT_ARR __JS_ALLOC B
+
+:__JS_COPYENV                  # (scope -- scope)  a new one with the same names and values
+  D K 8 A F __JS_NEWENV C Z
+  D K 24 A F Z K 16 A F D N __JSCE_E *
+  K 16 A Z
+:__JSCE_L                      # ( new p n )
+  D N __JSCE_E *
+  K 2 ' K 2 ' F K 3 ' K 8 A F __JS_PSET C
+  K 1 S Z K 16 A Z __JSCE_L B
+:__JSCE_E
+  ! ! R
+
+:__JS_APUSH                    # (array v --)
+  __JS_QV T __JS_QH T
+  __JS_QH F D K 24 A F K 1 A __JS_ENSURE C
+  __JS_QV F __JS_QH F K 16 A F K 16 A __JS_QH F K 24 A F K 3 < A T
+  __JS_QH F K 24 A D F K 1 A Z T
+  K 0 __JS_QH T K 0 __JS_QV T R
+
+:__JS_AGET                     # (array i -- v)  i a plain integer
+  U K 24 A F U Z ULT N __JSAG_U *
+  K 3 < Z K 16 A F K 16 A A F R
+:__JSAG_U
+  ! ! JV_UNDEF R
+
+:__JS_ASET                     # (array i v --)
+  __JS_SV T __JS_SI T __JS_SA T
+  __JS_SI F K 0 L __JSAS_R *
+  __JS_SI F __JS_SA F K 24 A F L __JSAS_IN *
+  __JS_SA F __JS_SI F K 1 A __JS_ENSURE C
+:__JSAS_FILL
+  __JS_SA F K 24 A F __JS_SI F G __JSAS_IN *
+  __JS_SA F JV_UNDEF __JS_APUSH C __JSAS_FILL B
+:__JSAS_IN
+  __JS_SV F __JS_SI F K 3 < __JS_SA F K 16 A F K 16 A A T
+:__JSAS_R
+  K 0 __JS_SA T K 0 __JS_SV T R
+
+:__JS_ASLICE                   # (array from to -- array)  plain integers, already clipped
+  __JS_NEWARR C
+:__JSSL_L                      # ( a from to new )
+  K 2 ' K 2 ' L N __JSSL_E *
+  D K 4 ' K 4 ' __JS_AGET C __JS_APUSH C
+  @ K 1 A @ @ __JSSL_L B
+:__JSSL_E
+  Z ! Z ! Z ! R
+
+:__JS_CLIP                     # (i len -- i)  a relative index (negative: from the end) clipped to 0..len
+  U K 0 L N __JSCL_P *
+  D @ A Z ! K 0 __MAX B
+:__JSCL_P
+  __MIN B
+
+# ---------------------------------------------------------------------
+# exceptions
+# ---------------------------------------------------------------------
+:__JS_PROTECT                  # (arg routine -- status)  routine (arg --); 1: a throw, the value in __JS_EXC
+  __JS_PR T __JS_PA T
+  __JS_NFR F K 63 L N __JSPR_DEEP *
+  __JS_NFR F K 5 < __JS_FRAMES A __JS_FP T
+  __JS_ENV F __JS_FP F K 16 A T  __JS_DEPTH F __JS_FP F K 24 A T
+  K 16 GETREG __JS_FP F K 8 A T
+  K 17 GETREG __JS_FP F T
+  __JS_NFR F K 1 A __JS_NFR T
+  __JS_PA F __JS_PR F C
+  __JS_NFR F K 1 S __JS_NFR T
+  K 0 R
+:__JSPR_DEEP
+  &"too many nested try blocks" &"RangeError" __JS_ERRTHROW B
+
+:__JS_THROW                    # (v --)
+  __JS_EXC T
+  __JS_NFR F N __JSTH_TOP *
+  __JS_NFR F K 1 S D __JS_NFR T K 5 < __JS_FRAMES A __JS_FP T
+  __JS_FP F K 16 A F __JS_ENV T
+  __JS_FP F K 24 A F __JS_DEPTH T
+  K 0 __JS_CT T
+  __JS_FP F F K 17 SETREG
+  K 1
+  __JS_FP F K 8 A F K 16 SETREG R
+:__JSTH_TOP                    # no one to catch it (cannot happen inside __JS_RUN)
+  "js: uncaught exception" CR H
+
+:__JS_ERRTHROW                 # (msg kind --)  C strings: a new Error thrown
+  __JS_CSTR C Z __JS_CSTR C
+:__JS_ERRTHROWS                # (kind msg --)  strings
+  __JS_ERRMAKE C __JS_THROW B
+:__JS_ERRMAKE                  # (kind msg -- error)  strings
+  __JS_EM T __JS_EK T
+  __JS_EPROTO F __JS_NEWOBJ C __JS_EO T
+  __JS_EO F __JS_S_NAME F __JS_EK F __JS_PSET C
+  __JS_EO F __JS_S_MSG F __JS_EM F __JS_PSET C
+  __JS_EO F R
+
+:__JS_TYPEERR                  # (msg --)  C string
+  &"TypeError" __JS_ERRTHROW B
+
+:__JS_ERR2                     # (s cstr kind --)  s (a value) and then cstr, as the message
+  __JS_EK2 T { __JS_TOSTR C } __JS_CSTR C __JS_CONCAT C
+  __JS_EK2 F __JS_CSTR C Z __JS_ERRTHROWS B
+
+:__JS_REFERR                   # (name --)
+  &" is not defined" &"ReferenceError" __JS_ERR2 B
+
+:__JS_ISERR                    # (v -- flag)  an object with Error.prototype on its chain
+  D __JS_TYPE C K 2 E N __JSIE_NO *
+:__JSIE_L
+  K 8 A F D N __JSIE_NO *
+  D __JS_EPROTO F E __JSIE_Y *
+  D __JS_TYPE C K 2 E __JSIE_L *
+:__JSIE_NO
+  ! K 0 R
+:__JSIE_Y
+  ! K 1 R
+
+# ---------------------------------------------------------------------
+# conversions
+# ---------------------------------------------------------------------
+:__JS_TOBOOL                   # (v -- 0 | 1)
+  D __JS_ISINT C __JSTB_I *
+  D JV_TRUE E __JSTB_1 *
+  D K 9 L __JSTB_0 *
+  D __JS_TYPE C K 1 E __JSTB_S *
+  ! K 1 R
+:__JSTB_I
+  K 1 E N R
+:__JSTB_1
+  ! K 1 R
+:__JSTB_0
+  ! K 0 R
+:__JSTB_S
+  K 8 A F N N R
+
+:__JS_TONUM                    # (v -- integer value)
+  D __JS_ISINT C __JSTN_R *
+  D JV_TRUE E __JSTN_1 *
+  D __JS_TYPE C K 1 E __JSTN_S *
+  D __JS_ISOBJ C __JSTN_O *
+  ! K 1 R
+:__JSTN_S
+  K 16 A __JS_PARSENUM C __JS_INT B
+:__JSTN_1
+  ! K 3 R
+:__JSTN_O
+  __JS_TOSTR C __JS_TONUM B
+:__JSTN_R
+  R
+
+:__JS_PARSENUM                 # (cstr -- n)  spaces, a sign, digits or 0x...; anything else: 0
+  D FETCH8 D K 33 L Z N N P N __JSPN_1 *
+  K 1 A __JS_PARSENUM B
+:__JSPN_1
+  D FETCH8 K '0' E N __ATOI *
+  D K 1 A FETCH8 K 32 O K 'x' E N __ATOI *
+  K 2 A K 0 Z
+:__JSPN_H                      # ( v p )
+  D FETCH8 __HG_HEXV C D K 0 L __JSPN_HE *
+  @ K 4 < A Z K 1 A __JSPN_H B
+:__JSPN_HE
+  ! ! R
+
+:__JS_TOSTR                    # (v -- string)
+  D __JS_ISINT C __JSTS_INT *
+  D __JS_TYPE C
+  D K 1 E __JSTS_SELF *
+  D K 3 E __JSTS_ARR *
+  D K 2 E __JSTS_OBJ *
+  D K 4 E U K 5 E O __JSTS_FN *
+  !
+  D JV_UNDEF E __JSTS_U *
+  D JV_NULL E __JSTS_N *
+  D JV_TRUE E __JSTS_T *
+  ! __JS_S_FALSE F R
+:__JSTS_U
+  ! __JS_S_UNDEF F R
+:__JSTS_N
+  ! __JS_S_NULL F R
+:__JSTS_T
+  ! __JS_S_TRUE F R
+:__JSTS_SELF
+  ! R
+:__JSTS_INT
+  K 1 a __JS_NBUF __NK_ITOA C __JS_NBUF __JS_CSTR B
+:__JSTS_ARR
+  ! __JS_S_COMMA F __JS_AJOIN B
+:__JSTS_FN
+  ! ! &"function () { [code] }" __JS_CSTR B
+:__JSTS_OBJ                    # its toString, if it has one that can be called
+  ! D __JS_S_TOSTR F __JS_GETPROP C D __JS_ISFN C N __JSTS_OO *
+  Z __JS_NEWARR C __JS_CALLV C
+  D __JS_TYPE C K 1 E __JSTS_R *
+  __JS_TOSTR B
+:__JSTS_OO
+  ! ! __JS_S_OBJOBJ F
+:__JSTS_R
+  R
+
+:__JS_AJOIN                    # (array sep -- string)  elements as strings; undefined and null as ""
+  Z __JS_S_EMPTY F K 0         # ( sep a acc i )
+:__JSAJ_L
+  D K 3 ' K 24 A F L N __JSAJ_E *
+  D N __JSAJ_1 *
+  Z K 3 ' __JS_CONCAT C Z
+:__JSAJ_1
+  K 2 ' U __JS_AGET C D __JS_NULLISH C N __JSAJ_2 *
+  ! __JSAJ_N B
+:__JSAJ_2
+  __JS_TOSTR C @ Z __JS_CONCAT C Z
+:__JSAJ_N
+  K 1 A __JSAJ_L B
+:__JSAJ_E
+  ! Z ! Z ! R
+
+:__JS_TOPRIM                   # (v -- v)  objects as strings
+  D __JS_ISOBJ C N __JSTP_R *
+  __JS_TOSTR B
+:__JSTP_R
+  R
+
+:__JS_TOKEY                    # (v -- interned string)
+  D __JS_TYPE C K 1 E __JS_INTERN *
+  __JS_TOSTR C __JS_INTERN B
+
+:__JS_TYPEOF                   # (v -- string)
+  D __JS_ISINT C __JSTY_NUM *
+  D JV_UNDEF E __JSTY_U *
+  D JV_NULL E __JSTY_O *
+  D K 9 L __JSTY_B *
+  __JS_TYPE C
+  D K 1 E __JSTY_S *
+  D K 4 E U K 5 E O __JSTY_F *
+:__JSTY_O
+  ! __JS_S_OBJECT F R
+:__JSTY_NUM
+  ! __JS_S_NUMBER F R
+:__JSTY_U
+  ! __JS_S_UNDEF F R
+:__JSTY_B
+  ! __JS_S_BOOLEAN F R
+:__JSTY_S
+  ! __JS_S_STRING F R
+:__JSTY_F
+  ! __JS_S_FUNCTION F R
+
+# ---------------------------------------------------------------------
+# properties
+# ---------------------------------------------------------------------
+:__JS_GETPROP                  # (obj key -- v)
+  U __JS_TYPE C
+  D K 2 E __JSGP_OBJ *
+  D K 3 E __JSGP_ARR *
+  D K 1 E __JSGP_STR *
+  D K 4 E U K 5 E O __JSGP_FUN *
+  ! U __JS_ISINT C __JSGP_NUM *
+  U __JS_NULLISH C __JSGP_ERR *
+  ! ! JV_UNDEF R
+:__JSGP_ERR
+  Z ! &"cannot read a property of undefined or null: " __JS_CSTR C Z __JS_TOSTR C __JS_CONCAT C
+  &"TypeError" __JS_CSTR C Z __JS_ERRTHROWS B
+:__JSGP_OBJ
+  ! __JS_TOKEY C __JS_OGET B
+:__JSGP_ARR
+  ! D __JS_ISINT C __JSGP_AI *
+  __JS_TOKEY C D __JS_S_LENGTH F E __JSGP_AL *
+  Z ! __JS_APROTO F Z __JS_OGET B
+:__JSGP_AI
+  K 1 a __JS_AGET B
+:__JSGP_AL
+  ! K 24 A F __JS_INT B
+:__JSGP_STR
+  ! D __JS_ISINT C __JSGP_SI *
+  __JS_TOKEY C D __JS_S_LENGTH F E __JSGP_SL *
+  Z ! __JS_SPROTO F Z __JS_OGET B
+:__JSGP_SI
+  K 1 a __JS_CHARAT B
+:__JSGP_SL
+  ! K 8 A F __JS_INT B
+:__JSGP_NUM
+  Z ! __JS_TOKEY C __JS_NPROTO F Z __JS_OGET B
+:__JSGP_FUN
+  ! __JS_TOKEY C
+  D __JS_S_PROTOTYPE F E __JSGF_PR *
+  Z __JS_FPROPS C Z __JS_OGET B
+:__JSGF_PR                     # .prototype: made the first time it is asked for
+  ! D __JS_FPROPS C __JS_S_PROTOTYPE F __JS_PFIND C D __JSGF_HAS *
+  ! __JS_OPROTO F __JS_NEWOBJ C
+  D __JS_S_CTOR F K 3 ' __JS_PSET C
+  U __JS_FPROPS C __JS_S_PROTOTYPE F K 2 ' __JS_PSET C
+  Z ! R
+:__JSGF_HAS
+  Z ! F R
+
+:__JS_CHARAT                   # (s i -- one-character string | undefined)
+  U K 8 A F U Z ULT N __JSCA_U *
+  Z K 16 A A FETCH8 __JS_CHR B
+:__JSCA_U
+  ! ! JV_UNDEF R
+
+:__JS_FPROPS                   # (function -- object)  its properties, made when needed
+  D K 24 A F D __JSFP_R *
+  ! __JS_FPROTO F __JS_NEWOBJ C D { Z K 24 A T } R
+:__JSFP_R
+  Z ! R
+
+:__JS_OGET                     # (obj key -- v)  own, then up the prototypes
+  U N __JSOG_U *
+  U __JS_TYPE C K 2 E N __JSOG_U *
+  U K 40 A F N __JSOG_OWN *
+  __JS_HOOKGET F N __JSOG_OWN *
+  U U __JS_HOOKGET F C __JSOG_HY *
+:__JSOG_OWN
+  U U __JS_PFIND C D __JSOG_Y *
+  ! Z K 8 A F Z __JS_OGET B
+:__JSOG_Y
+  Z ! Z ! F R
+:__JSOG_HY
+  Z ! Z ! R
+:__JSOG_U
+  ! ! JV_UNDEF R
+
+:__JS_HAS                      # (obj key -- flag)  the in operator
+  U __JS_TYPE C K 3 E __JSHA_A *
+  __JS_TOKEY C
+:__JSHA_L
+  U __JS_TYPE C K 2 E N __JSHA_FN *
+  U U __JS_PFIND C __JSHA_Y *
+  Z K 8 A F Z U __JSHA_L *
+:__JSHA_NO
+  ! ! K 0 R
+:__JSHA_Y
+  ! ! K 1 R
+:__JSHA_FN
+  U __JS_ISFN C N __JSHA_NO *
+  Z __JS_FPROPS C Z __JSHA_L B
+:__JSHA_A
+  D __JS_ISINT C N __JSHA_AK *
+  K 1 a Z K 24 A F ULT R
+:__JSHA_AK
+  __JS_TOKEY C D __JS_S_LENGTH F E __JSHA_Y *
+  Z ! __JS_APROTO F Z __JSHA_L B
+
+:__JS_SETPROP                  # (obj key v --)
+  K 2 ' __JS_TYPE C
+  D K 2 E __JSSP_OBJ *
+  D K 3 E __JSSP_ARR *
+  D K 4 E U K 5 E O __JSSP_FUN *
+  ! K 2 ' __JS_NULLISH C __JSSP_ERR *
+  ! ! ! R
+:__JSSP_ERR
+  ! Z ! &"cannot set a property of undefined or null: " __JS_CSTR C Z __JS_TOSTR C __JS_CONCAT C
+  &"TypeError" __JS_CSTR C Z __JS_ERRTHROWS B
+:__JSSP_OBJ
+  ! K 2 ' K 40 A F N __JSSP_O1 *
+  __JS_HOOKSET F N __JSSP_O1 *
+  K 2 ' K 2 ' K 2 ' __JS_HOOKSET F C N __JSSP_O1 *
+  ! ! ! R
+:__JSSP_O1
+  Z __JS_TOKEY C Z __JS_PSET B
+:__JSSP_ARR
+  ! U __JS_ISINT C __JSSP_AI *
+  U __JS_S_LENGTH F E __JSSP_AL *
+  ! ! ! R
+:__JSSP_AI
+  Z K 1 a Z __JS_ASET B
+:__JSSP_AL                     # length = n: cut, or grown with undefined
+  Z ! __JS_TONUM C K 1 a K 0 __MAX C
+  U K 24 A F U L __JSSP_GROW *
+  ! Z K 24 A T R
+:__JSSP_GROW
+  ! K 1 S JV_UNDEF __JS_ASET B
+:__JSSP_FUN
+  ! @ __JS_FPROPS C @ @ Z __JS_TOKEY C Z __JS_PSET B
+
+# ---------------------------------------------------------------------
+# calling
+# ---------------------------------------------------------------------
+:__JS_CALLV                    # (f this args -- v)
+  K 2 ' __JS_TYPE C
+  D K 4 E __JSCV_FUN *
+  K 5 E __JSCV_NAT *
+  ! ! &" is not a function" &"TypeError" __JS_ERR2 B
+:__JSCV_NAT
+  @ D __JS_CALLEE T K 8 A F B
+:__JSCV_FUN
+  ! __JS_CALLJS B
+
+:__JS_CALLJS                   # (f this args -- v)  a function written in JavaScript
+  __JS_DEPTH F K 180 G __JSCJ_DEEP *
+  __JS_DEPTH F K 1 A __JS_DEPTH T
+  __JS_ENV F {
+  K 2 ' K 16 A F __JS_NEWENV C __JS_ENV T
+  K 2 ' K 8 A F K 40 A F K 1 P __JSCJ_ARROW *    # arrows see the this and arguments around them
+  __JS_ENV F __JS_S_ARGS F K 2 ' __JS_PSET C
+  __JS_ENV F __JS_S_THIS F K 3 ' __JS_PSET C
+:__JSCJ_ARROW
+  Z !
+  U K 8 A F K 24 A F K 0                         # ( f args params i )
+:__JSCJ_P
+  U N __JSCJ_PE *
+  U K 24 A F __JSCJ_REST *
+  K 2 ' U __JS_AGET C
+  D JV_UNDEF E N __JSCJ_PV *
+  ! U K 16 A F D N __JSCJ_PU *
+  __JS_EVAL C __JSCJ_PV B
+:__JSCJ_PU
+  ! JV_UNDEF
+:__JSCJ_PV                     # ( f args params i v )
+  __JS_ENV F K 3 ' K 8 A F @ __JS_PSET C
+  K 1 A Z F Z __JSCJ_P B
+:__JSCJ_REST                   # ...rest: the arguments from here on
+  K 2 ' U K 1 ' K 24 A F __JS_ASLICE C
+  __JS_ENV F K 3 ' K 8 A F @ __JS_PSET C
+:__JSCJ_PE
+  ! ! !
+  D K 8 A F K 16 A F D N __JSCJ_NN *             # a named function expression sees its own name
+  __JS_ENV F U __JS_PFIND C __JSCJ_NN *
+  __JS_ENV F Z K 2 ' __JS_PSET C __JSCJ_NN0 B
+:__JSCJ_NN
+  !
+:__JSCJ_NN0
+  D K 8 A F K 48 A F __JS_HOISTVARS C
+  K 8 A F
+  D K 40 A F K 2 P __JSCJ_EXPR *
+  K 32 A F __JS_EXECBODY C
+  __JS_CT F K 1 E N __JSCJ_U *
+  __JS_RV F __JSCJ_DONE B
+:__JSCJ_U
+  JV_UNDEF
+:__JSCJ_DONE
+  K 0 __JS_CT T JV_UNDEF __JS_RV T
+  } __JS_ENV T  __JS_DEPTH F K 1 S __JS_DEPTH T R
+:__JSCJ_EXPR
+  K 32 A F __JS_EVAL C __JSCJ_DONE B
+:__JSCJ_DEEP
+  &"too much recursion" &"RangeError" __JS_ERRTHROW B
+
+:__JS_CONSTRUCT                # (ctor args -- object)  new
+  U __JS_TYPE C K 4 E __JSCO_JS *
+  JV_UNDEF Z __JS_CALLV B
+:__JSCO_JS
+  U __JS_S_PROTOTYPE F __JS_GETPROP C
+  D __JS_TYPE C K 2 E N __JSCO_P0 *
+:__JSCO_P1
+  __JS_NEWOBJ C
+  D { Z __JS_CALLJS C }
+  Z D __JS_ISOBJ C __JSCO_R *
+  ! R
+:__JSCO_R
+  Z ! R
+:__JSCO_P0
+  ! __JS_OPROTO F __JSCO_P1 B
+
+:__JS_CALL0                    # (f this -- v)  no arguments
+  __JS_NEWARR C __JS_CALLV B
+:__JS_CALL1                    # (f this a -- v)
+  __JS_NEWARR C D { Z __JS_APUSH C } __JS_CALLV B
+:__JS_CALL2                    # (f this a b -- v)
+  __JS_NEWARR C D K 3 ' __JS_APUSH C D K 2 ' __JS_APUSH C
+  { ! ! } __JS_CALLV B
+:__JS_CALL3                    # (f this a b c -- v)
+  __JS_NEWARR C D K 4 ' __JS_APUSH C D K 3 ' __JS_APUSH C D K 2 ' __JS_APUSH C
+  { ! ! ! } __JS_CALLV B
+
+# ---------------------------------------------------------------------
+# the evaluator: expressions (node -- value), statements (node --)
+# ---------------------------------------------------------------------
+:__JS_EVAL
+  D N __JSEV_U *
+  D F K 3 < JS_ETAB A F B
+:__JSEV_U
+  ! JV_UNDEF R
+:__JS_EXEC
+  D N __JSEX_R *
+  D F K 3 < JS_ETAB A F B
+:__JSEX_R
+  ! R
+
+:__JSE_LIT                     # numbers, strings, undefined/null/true/false
+  K 16 A F R
+
+:__JSE_IDENT
+  K 16 A F D __JS_LOOKUP C D N __JSEI_NO *
+  Z ! F R
+:__JSEI_NO
+  ! __JS_REFERR B
+
+:__JSE_THIS
+  ! __JS_S_THIS F __JS_LOOKUP C D N __JSET_U *
+  F R
+:__JSET_U
+  ! JV_UNDEF R
+
+:__JS_LOOKUP                   # (name -- slot | 0)  up the scopes
+  __JS_LN T __JS_ENV F
+:__JSLK_L
+  D N __JSLK_R *
+  D __JS_LN F __JS_PFIND C D __JSLK_Y *
+  ! K 8 A F __JSLK_L B
+:__JSLK_Y
+  Z !
+:__JSLK_R
+  R
+
+:__JSE_ARRAY
+  __JS_NEWARR C Z K 16 A F
+  __JS_ELEMS B
+:__JS_EVARGS                   # (list -- array)  arguments, ...spread included
+  __JS_NEWARR C Z
+:__JS_ELEMS                    # ( array cell -- array )
+  D N __JSEA_E *
+  D K 8 A F
+  D N __JSEA_HOLE *
+  D F JN_SPREAD E __JSEA_SPR *
+  __JS_EVAL C
+:__JSEA_PUT
+  K 2 ' Z __JS_APUSH C F __JS_ELEMS B
+:__JSEA_HOLE
+  ! JV_UNDEF __JSEA_PUT B
+:__JSEA_SPR
+  K 16 A F __JS_EVAL C __JS_ITERARR C
+  K 2 ' Z __JS_AAPPEND C F __JS_ELEMS B
+:__JSEA_E
+  ! R
+
+:__JS_AAPPEND                  # (dst src --)  src's elements pushed onto dst
+  K 0
+:__JSAP_L
+  D K 2 ' K 24 A F L N __JSAP_E *
+  K 2 ' K 2 ' K 2 ' __JS_AGET C __JS_APUSH C
+  K 1 A __JSAP_L B
+:__JSAP_E
+  ! ! ! R
+
+:__JS_ITERARR                  # (v -- array)  what for-of and ... go through
+  D __JS_TYPE C K 3 E __JSIA_R *
+  D __JS_TYPE C K 1 E N __JSIA_NO *
+  __JS_NEWARR C K 0                              # ( s a i )
+:__JSIA_SL
+  D K 3 ' K 8 A F L N __JSIA_SE *
+  U K 3 ' K 16 A K 2 ' A FETCH8 __JS_CHR C __JS_APUSH C
+  K 1 A __JSIA_SL B
+:__JSIA_SE
+  ! Z ! R
+:__JSIA_NO
+  &" is not iterable" &"TypeError" __JS_ERR2 B
+:__JSIA_R
+  R
+
+:__JSE_OBJECT
+  __JS_OPROTO F __JS_NEWOBJ C Z K 16 A F
+:__JSEO_L                      # ( obj cell )
+  D N __JSEA_E *
+  D K 8 A F
+  D K 32 A F K 2 E __JSEO_SPR *
+  D K 32 A F __JSEO_COMP *
+  D K 16 A F
+:__JSEO_SET                    # ( obj cell prop key )
+  Z K 24 A F __JS_EVAL C
+  K 3 ' @ @ __JS_SETPROP C F __JSEO_L B
+:__JSEO_COMP
+  D K 16 A F __JS_EVAL C __JS_TOKEY C __JSEO_SET B
+:__JSEO_SPR
+  K 24 A F __JS_EVAL C K 2 ' Z __JS_COPYPROPS C F __JSEO_L B
+
+:__JS_COPYPROPS                # (dst src --)  src's own properties set on dst
+  D __JS_TYPE C K 3 E __JSCP_A *
+  D __JS_TYPE C K 2 E N __JSCP_NO *
+  D K 24 A F U K 16 A F D N __JSCP_NO2 *       # src stays on the stack: its buffer must live
+  K 16 A Z                                       # ( dst src p n )
+:__JSCP_L
+  D N __JSCP_NO2 *
+  K 3 ' K 2 ' F K 3 ' K 8 A F __JS_SETPROP C
+  K 1 S Z K 16 A Z __JSCP_L B
+:__JSCP_NO2
+  ! !
+:__JSCP_NO
+  ! ! R
+:__JSCP_A                      # an array: its elements by index
+  K 0
+:__JSCP_AL
+  D K 2 ' K 24 A F L N __JSAP_E *
+  K 2 ' U __JS_INT C K 3 ' K 3 ' __JS_AGET C __JS_SETPROP C
+  K 1 A __JSCP_AL B
+
+:__JSE_FUNC                    # a closure over the scope we are in
+  K 32 JT_FUN __JS_ALLOC C D { K 8 A T } __JS_ENV F U K 16 A T R
+
+:__JSE_UNARY
+  D K 16 A F JK_TYPEOF E __JSEU_TYPEOF *
+  D K 16 A F JK_DELETE E __JSEU_DEL *
+  D K 24 A F __JS_EVAL C Z K 16 A F
+  D K '!' E __JSEU_NOT *
+  D K '-' E __JSEU_NEG *
+  D K '+' E __JSEU_POS *
+  D K '~' E __JSEU_INV *
+  ! ! JV_UNDEF R
+:__JSEU_NOT
+  ! __JS_TOBOOL C N __JS_BOOL B
+:__JSEU_NEG
+  ! __JS_TONUM C K 2 Z S R
+:__JSEU_POS
+  ! __JS_TONUM B
+:__JSEU_INV
+  ! __JS_TONUM C K 1 a \ __JS_I32 C __JS_INT B
+:__JSEU_TYPEOF                 # typeof x, x never declared: "undefined", no error
+  K 24 A F D F JN_IDENT E N __JSEU_T1 *
+  D K 16 A F __JS_LOOKUP C N __JSEU_TU *
+:__JSEU_T1
+  __JS_EVAL C __JS_TYPEOF B
+:__JSEU_TU
+  ! __JS_S_UNDEF F R
+:__JSEU_DEL
+  K 24 A F D F D JN_MEMBER E Z JN_INDEX E O N __JSEU_DT *
+  __JS_EVREF C
+  U __JS_TYPE C K 2 E N __JSEU_DT0 *
+  __JS_TOKEY C __JS_PDEL C JV_TRUE R
+:__JSEU_DT0
+  !
+:__JSEU_DT
+  ! JV_TRUE R
+
+:__JSE_UPDATE                  # ++ and --
+  D K 32 A F __JS_EVREF C
+  U U __JS_GETREF C __JS_TONUM C
+  D K 4 ' K 16 A F K 1 < A
+  D { Z { __JS_PUTREF C } }
+  @ K 24 A F __JSEUP_PRE *
+  ! R
+:__JSEUP_PRE
+  Z ! R
+
+:__JSE_BINARY
+  D K 24 A F __JS_EVAL C
+  U K 32 A F __JS_EVAL C
+  @ K 16 A F
+:__JS_OP                       # (l r op -- v)
+  D K '+' E __JSOP_ADD *
+  D K '-' E __JSOP_SUB *
+  D K '*' E __JSOP_MUL *
+  D K '/' E __JSOP_DIV *
+  D K '%' E __JSOP_MOD *
+  D JP_EQ3 E __JSOP_SEQ *
+  D JP_NE3 E __JSOP_SNE *
+  D JP_EQ2 E __JSOP_LEQ *
+  D JP_NE2 E __JSOP_LNE *
+  D K '<' E __JSOP_LT *
+  D K '>' E __JSOP_GT *
+  D JP_LE E __JSOP_LE *
+  D JP_GE E __JSOP_GE *
+  D K '&' E __JSOP_BAND *
+  D K '|' E __JSOP_BOR *
+  D K '^' E __JSOP_BXOR *
+  D JP_SHL E __JSOP_SHL *
+  D JP_SAR E __JSOP_SAR *
+  D JP_SHR E __JSOP_SHR *
+  D JP_POW E __JSOP_POW *
+  D JP_IN E __JSOP_IN *
+  D JP_INSTOF E __JSOP_IOF *
+  ! ! ! JV_UNDEF R
+:__JSOP_ADD
+  !
+:__JS_ADD                      # (l r -- v)
+  U U P K 1 P __JSAD_II *
+  Z __JS_TOPRIM C Z __JS_TOPRIM C
+  U __JS_ISSTR C U __JS_ISSTR C O __JSAD_S *
+  __JS_TONUM C Z __JS_TONUM C
+:__JSAD_II
+  A K 1 S R
+:__JSAD_S
+  __JS_TOSTR C Z __JS_TOSTR C Z __JS_CONCAT B
+:__JSOP_SUB
+  ! __JS_NUM2 C S K 1 A R
+:__JSOP_MUL
+  ! __JS_NUM2 C K 1 a Z K 1 a M __JS_INT B
+:__JSOP_DIV
+  ! __JS_NUM2 C K 1 a Z K 1 a Z V __JS_INT B
+:__JSOP_MOD
+  ! __JS_NUM2 C K 1 a Z K 1 a Z % __JS_INT B
+:__JSOP_POW
+  ! __JS_NUM2 C K 1 a Z K 1 a Z K 1      # ( b e acc )
+:__JSPW_L
+  U K 1 L __JSPW_E *
+  K 2 ' M Z K 1 S Z __JSPW_L B
+:__JSPW_E
+  Z ! Z ! __JS_INT B
+:__JSOP_SEQ
+  ! __JS_STRICTEQ C __JS_BOOL B
+:__JSOP_SNE
+  ! __JS_STRICTEQ C N __JS_BOOL B
+:__JSOP_LEQ
+  ! __JS_LOOSEEQ C __JS_BOOL B
+:__JSOP_LNE
+  ! __JS_LOOSEEQ C N __JS_BOOL B
+:__JSOP_LT
+  ! __JS_CMP C K 0 L __JS_BOOL B
+:__JSOP_GT
+  ! __JS_CMP C K 0 G __JS_BOOL B
+:__JSOP_LE
+  ! __JS_CMP C K 1 L __JS_BOOL B
+:__JSOP_GE
+  ! __JS_CMP C K -1 G __JS_BOOL B
+:__JSOP_BAND
+  ! __JS_NUM2 C P __JS_BITS B
+:__JSOP_BOR
+  ! __JS_NUM2 C O __JS_BITS B
+:__JSOP_BXOR
+  ! __JS_NUM2 C K 1 a Z K 1 a X __JS_I32 C __JS_INT B
+:__JSOP_SHL
+  ! __JS_NUM2 C K 1 a K 31 P Z K 1 a Z < __JS_I32 C __JS_INT B
+:__JSOP_SAR
+  ! __JS_NUM2 C K 1 a K 31 P Z K 1 a __JS_I32 C Z a __JS_INT B
+:__JSOP_SHR
+  ! __JS_NUM2 C K 1 a K 31 P Z K 1 a K 0xFFFFFFFF P Z > __JS_INT B
+:__JSOP_IN
+  ! Z __JS_HAS C __JS_BOOL B
+:__JSOP_IOF
+  ! __JS_INSTANCEOF C __JS_BOOL B
+:__JS_BITS                     # (tagged -- tagged)  & and | of two tagged integers: back to 32 bits
+  K 1 a __JS_I32 C __JS_INT B
+
+:__JS_NUM2                     # (l r -- ln rn)  both as numbers
+  Z __JS_TONUM C Z __JS_TONUM B
+
+:__JS_CMP                      # (l r -- -1 | 0 | 1)  strings by their bytes, else as numbers
+  U __JS_ISSTR C U __JS_ISSTR C P __JSCM_S *
+  Z __JS_TOPRIM C Z __JS_TOPRIM C
+  U __JS_ISSTR C U __JS_ISSTR C P __JSCM_S *
+  __JS_NUM2 C
+  U U L __JSCM_LT *
+  G R
+:__JSCM_LT
+  ! ! K -1 R
+:__JSCM_S
+  K 16 A Z K 16 A Z
+:__JSCM_SL                     # ( a b )
+  U FETCH8 U FETCH8
+  U U L __JSCM_SLT *
+  U U G __JSCM_SGT *
+  ! N __JSCM_S0 *
+  K 1 A Z K 1 A Z __JSCM_SL B
+:__JSCM_S0
+  ! ! K 0 R
+:__JSCM_SLT
+  ! ! ! ! K -1 R
+:__JSCM_SGT
+  ! ! ! ! K 1 R
+
+:__JS_STRICTEQ                 # (a b -- flag)
+  U U E __JSSE_Y *
+  U __JS_ISSTR C U __JS_ISSTR C P N __JSSE_NO *
+  __JS_SEQ B
+:__JSSE_Y
+  ! ! K 1 R
+:__JSSE_NO
+  ! ! K 0 R
+
+:__JS_LOOSEEQ                  # (a b -- flag)  ==
+  U U __JS_STRICTEQ C __JSSE_Y *
+  U __JS_NULLISH C U __JS_NULLISH C O __JSLE_N *
+  Z __JS_TOPRIM C Z __JS_TOPRIM C
+  U __JS_ISSTR C U __JS_ISSTR C P __JS_SEQ *
+  __JS_NUM2 C E R
+:__JSLE_N
+  __JS_NULLISH C Z __JS_NULLISH C P R
+
+:__JS_INSTANCEOF               # (v ctor -- flag)
+  D __JS_AREF F E __JSIO_ARR *
+  __JS_S_PROTOTYPE F __JS_GETPROP C Z
+  D __JS_TYPE C K 2 E N __JSIO_NO *
+:__JSIO_L                      # ( proto o )
+  K 8 A F D N __JSIO_NO *
+  U U E __JSIO_Y *
+  D __JS_TYPE C K 2 E __JSIO_L *
+:__JSIO_NO
+  ! ! K 0 R
+:__JSIO_Y
+  ! ! K 1 R
+:__JSIO_ARR
+  ! __JS_TYPE C K 3 E R
+
+:__JSE_LOGICAL
+  D K 24 A F __JS_EVAL C
+  U K 16 A F
+  D JP_OR E __JSLG_OR *
+  D JP_AND E __JSLG_AND *
+  ! D __JS_NULLISH C N __JSLG_KEEP *
+  ! K 32 A F __JS_EVAL B
+:__JSLG_OR
+  ! D __JS_TOBOOL C __JSLG_KEEP *
+  ! K 32 A F __JS_EVAL B
+:__JSLG_AND
+  ! D __JS_TOBOOL C N __JSLG_KEEP *
+  ! K 32 A F __JS_EVAL B
+:__JSLG_KEEP
+  Z ! R
+
+:__JSE_ASSIGN
+  D K 24 A F __JS_EVREF C
+  K 2 ' K 16 A F D K 1 E __JSAS_SIMPLE *
+  D JP_AND E U JP_OR E O U JP_NULL2 E O __JSAS_LOG *
+  { U U __JS_GETREF C
+  K 3 ' K 32 A F __JS_EVAL C
+  } __JS_OP C
+:__JSAS_PUT                    # ( node base key v )
+  D { __JS_PUTREF C ! } R
+:__JSAS_SIMPLE
+  ! K 2 ' K 32 A F __JS_EVAL C __JSAS_PUT B
+:__JSAS_LOG
+  { U U __JS_GETREF C }
+  D JP_OR E __JSAL_OR *
+  D JP_AND E __JSAL_AND *
+  ! D __JS_NULLISH C __JSAL_DO *
+  __JSAL_KEEP B
+:__JSAL_OR
+  ! D __JS_TOBOOL C N __JSAL_DO *
+  __JSAL_KEEP B
+:__JSAL_AND
+  ! D __JS_TOBOOL C __JSAL_DO *
+:__JSAL_KEEP
+  { ! ! ! } R
+:__JSAL_DO
+  ! K 2 ' K 32 A F __JS_EVAL C __JSAS_PUT B
+
+:__JS_EVREF                    # (node -- base key)  what can be assigned to; base 0: a name
+  D F JN_IDENT E __JSRF_ID *
+  D F JN_MEMBER E __JSRF_M *
+  D F JN_INDEX E __JSRF_I *
+  ! &"cannot assign to that" &"SyntaxError" __JS_ERRTHROW B
+:__JSRF_ID
+  K 0 Z K 16 A F R
+:__JSRF_M
+  D K 16 A F __JS_EVAL C Z K 24 A F R
+:__JSRF_I
+  D K 16 A F __JS_EVAL C Z K 24 A F __JS_EVAL C R
+
+:__JS_GETREF                   # (base key -- v)
+  U __JSGR_P *
+  Z ! D __JS_LOOKUP C D N __JSGR_NO *
+  Z ! F R
+:__JSGR_NO
+  ! __JS_REFERR B
+:__JSGR_P
+  __JS_GETPROP B
+
+:__JS_PUTREF                   # (base key v --)
+  K 2 ' __JSPU_P *
+  U __JS_LOOKUP C D N __JSPU_G *
+  T ! ! R
+:__JSPU_G                      # never declared: a global
+  ! __JS_GENV F @ @ __JS_PSET C ! R
+:__JSPU_P
+  __JS_SETPROP B
+
+:__JSE_COND
+  D K 16 A F __JS_EVAL C __JS_TOBOOL C __JSCD_A *
+  K 32 A F __JS_EVAL B
+:__JSCD_A
+  K 24 A F __JS_EVAL B
+
+:__JSE_SEQ
+  D K 16 A F __JS_EVAL C ! K 24 A F __JS_EVAL B
+
+:__JSE_CALL
+  D K 16 A F D F JN_MEMBER E U F JN_INDEX E O __JSEC_M *
+  __JS_EVAL C JV_UNDEF
+:__JSEC_GO                     # ( node f this )  f?.(): nothing called if f is null or undefined
+  K 2 ' K 32 A F N __JSEC_G2 *
+  U __JS_NULLISH C __JSEC_U *
+:__JSEC_G2
+  @ K 24 A F __JS_EVARGS C __JS_CALLV B
+:__JSEC_U
+  ! ! ! JV_UNDEF R
+:__JSEC_M
+  __JS_EVREF C U Z __JS_GETPROP C Z __JSEC_GO B
+
+:__JSE_NEW
+  D K 16 A F __JS_EVAL C Z K 24 A F __JS_EVARGS C __JS_CONSTRUCT B
+
+:__JSE_MEMBER
+  D K 16 A F __JS_EVAL C
+  U K 32 A F N __JSEM_G *
+  D __JS_NULLISH C __JSEM_U *
+:__JSEM_G
+  Z K 24 A F __JS_GETPROP B
+:__JSEM_U
+  ! ! JV_UNDEF R
+
+:__JSE_INDEX
+  D K 16 A F __JS_EVAL C
+  U K 32 A F N __JSEX_G *
+  D __JS_NULLISH C __JSEM_U *
+:__JSEX_G
+  Z K 24 A F __JS_EVAL C __JS_GETPROP B
+
+:__JSE_SPREAD
+  ! &"... is only for arrays, calls and objects" &"SyntaxError" __JS_ERRTHROW B
+
+# ---- statements ----------------------------------------------------------
+:__JS_EXECLIST                 # (cell --)  until one completes abruptly
+  D N __JSXL_E *
+  D K 8 A F __JS_EXEC C
+  __JS_CT F __JSXL_E *
+  F __JS_EXECLIST B
+:__JSXL_E
+  ! R
+
+:__JS_EXECBODY                 # (cell --)  function declarations first, then the statements
+  D __JS_HOISTFUNS C __JS_EXECLIST B
+:__JS_HOISTFUNS                # (cell --)
+  D N __JSXL_E *
+  D K 8 A F D F JN_FUNDECL E N __JSHF_N *
+  K 16 A F D __JSE_FUNC C Z K 16 A F __JS_ENV F Z @ __JS_PSET C
+  F __JS_HOISTFUNS B
+:__JSHF_N
+  ! F __JS_HOISTFUNS B
+
+:__JS_HOISTVARS                # (list --)  var names, undefined until set
+  D N __JSXL_E *
+  D K 8 A F __JS_ENV F U __JS_PFIND C __JSHV_N *
+  __JS_ENV F Z JV_UNDEF __JS_PSET C __JSHV_N2 B
+:__JSHV_N
+  !
+:__JSHV_N2
+  F __JS_HOISTVARS B
+
+:__JSX_NOP
+  ! R
+
+:__JSX_EXPR
+  K 16 A F __JS_EVAL C __JS_LASTV T R
+
+:__JSX_VAR
+  D K 16 A F Z K 24 A F                          # ( kind cell )
+:__JSXV_L
+  D N __JSXV_E *
+  D K 16 A F D N __JSXV_NI *
+  __JS_EVAL C
+:__JSXV_SET                    # ( kind cell v )
+  K 2 ' K 1 E __JSXV_VAR *
+  __JS_ENV F K 2 ' K 8 A F @ __JS_PSET C
+  F __JSXV_L B
+:__JSXV_VAR
+  K 0 K 2 ' K 8 A F @ __JS_PUTREF C F __JSXV_L B
+:__JSXV_NI
+  ! K 1 ' K 1 E __JSXV_SKIP *
+  JV_UNDEF __JSXV_SET B
+:__JSXV_SKIP
+  F __JSXV_L B
+:__JSXV_E
+  ! ! JV_UNDEF __JS_LASTV T R
+
+:__JSX_BLOCK
+  D K 24 A F N __JSXB_PLAIN *
+  __JS_ENV F { __JS_ENV F __JS_NEWENV C __JS_ENV T
+  K 16 A F __JS_EXECBODY C
+  } __JS_ENV T R
+:__JSXB_PLAIN
+  K 16 A F __JS_EXECLIST B
+
+:__JSX_IF
+  D K 16 A F __JS_EVAL C __JS_TOBOOL C __JSXI_T *
+  K 32 A F __JS_EXEC B
+:__JSXI_T
+  K 24 A F __JS_EXEC B
+
+:__JS_LOOPCT                   # (-- leave)  after a loop body: break and continue taken here
+  __JS_CT F D N __JSLC_R *
+  D K 3 E __JSLC_CONT *
+  D K 2 E __JSLC_BRK *
+  ! K 1 R
+:__JSLC_CONT
+  ! K 0 __JS_CT T K 0 R
+:__JSLC_BRK
+  ! K 0 __JS_CT T K 1 R
+:__JSLC_R
+  R
+
+:__JSX_WHILE
+  D K 16 A F __JS_EVAL C __JS_TOBOOL C N __JSXW_E *
+  D K 24 A F __JS_EXEC C
+  __JS_LOOPCT C __JSXW_E *
+  __JSX_WHILE B
+:__JSXW_E
+  ! R
+
+:__JSX_DO
+  D K 16 A F __JS_EXEC C
+  __JS_LOOPCT C __JSXW_E *
+  D K 24 A F __JS_EVAL C __JS_TOBOOL C N __JSXW_E *
+  __JSX_DO B
+
+:__JS_ISLET                    # (node -- flag)  let or const declarations
+  D N __JSIL_R *
+  D F JN_VAR E N __JSIL_NO *
+  K 16 A F K 1 G R
+:__JSIL_NO
+  ! K 0
+:__JSIL_R
+  R
+
+:__JSX_FOR
+  __JS_ENV F {
+  D K 16 A F __JS_ISLET C N __JSXF_1 *
+  __JS_ENV F __JS_NEWENV C __JS_ENV T
+:__JSXF_1
+  D K 16 A F __JS_EXEC C
+:__JSXF_L
+  D K 24 A F D N __JSXF_T *
+  __JS_EVAL C __JS_TOBOOL C N __JSXF_E *
+  __JSXF_B B
+:__JSXF_T
+  !
+:__JSXF_B
+  D K 40 A F __JS_EXEC C
+  __JS_LOOPCT C __JSXF_E *
+  D K 16 A F __JS_ISLET C N __JSXF_U *
+  __JS_ENV F __JS_COPYENV C __JS_ENV T           # each turn its own let bindings (closures keep theirs)
+:__JSXF_U
+  D K 32 A F D N __JSXF_U0 *
+  __JS_EVAL C ! __JSXF_L B
+:__JSXF_U0
+  ! __JSXF_L B
+:__JSXF_E
+  ! } __JS_ENV T R
+
+:__JSX_FORIN                   # for (x in obj), for (x of iterable)
+  __JS_ENV F {
+  D K 16 A F __JS_ISLET C N __JSXN_1 *
+  __JS_ENV F __JS_NEWENV C __JS_ENV T
+:__JSXN_1
+  D K 32 A F __JS_EVAL C
+  U K 48 A F __JSXN_OF *
+  __JS_KEYS C __JSXN_GO B
+:__JSXN_OF
+  __JS_ITERARR C
+:__JSXN_GO                     # ( node array )
+  K 0
+:__JSXN_L
+  D K 2 ' K 24 A F L N __JSXN_E *
+  U U __JS_AGET C K 3 ' __JS_FORBIND C
+  K 2 ' K 40 A F __JS_EXEC C
+  __JS_LOOPCT C __JSXN_E *
+  K 1 A __JSXN_L B
+:__JSXN_E
+  ! ! ! } __JS_ENV T R
+
+:__JS_FORBIND                  # (v node --)  the loop's variable set to v
+  K 16 A F
+  D F JN_VAR E N __JSFB_EXPR *
+  D K 16 A F K 1 E __JSFB_VAR *
+  __JS_ENV F __JS_COPYENV C __JS_ENV T
+  K 24 A F K 8 A F __JS_ENV F Z @ __JS_PSET B
+:__JSFB_VAR
+  K 24 A F K 8 A F K 0 Z @ __JS_PUTREF B
+:__JSFB_EXPR
+  K 16 A F __JS_EVREF C @ __JS_PUTREF B
+
+:__JS_KEYS                     # (v -- array)  own enumerable keys, as strings
+  __JS_NEWARR C Z
+  D __JS_TYPE C K 3 E __JSKY_A *
+  D __JS_TYPE C K 1 E __JSKY_S *
+  D __JS_ISFN C N __JSKY_O *
+  K 24 A F D N __JSKY_E *
+:__JSKY_O
+  D __JS_TYPE C K 2 E N __JSKY_E *
+  D K 24 A F U K 16 A F D N __JSKY_E2 *
+  K 16 A Z                                       # ( arr v p n )
+:__JSKY_L
+  D N __JSKY_E2 *
+  K 3 ' K 2 ' F __JS_APUSH C
+  K 1 S Z K 16 A Z __JSKY_L B
+:__JSKY_E2
+  ! !
+:__JSKY_E
+  ! R
+:__JSKY_S
+  K 8 A F __JSKY_N B
+:__JSKY_A
+  K 24 A F
+:__JSKY_N                      # ( arr n )  "0" .. "n-1"
+  K 0
+:__JSKY_NL
+  U U G N __JSKY_NE *
+  K 2 ' U __JS_INT C __JS_TOSTR C __JS_APUSH C
+  K 1 A __JSKY_NL B
+:__JSKY_NE
+  ! ! R
+
+:__JSX_RETURN
+  K 16 A F __JS_EVAL C __JS_RV T K 1 __JS_CT T R
+:__JSX_BREAK
+  ! K 2 __JS_CT T R
+:__JSX_CONT
+  ! K 3 __JS_CT T R
+:__JSX_THROW
+  K 16 A F __JS_EVAL C __JS_THROW B
+
+:__JSX_TRY
+  D K 16 A F __JS_EXEC __JS_PROTECT C
+  N __JSXT_OK *
+  D K 32 A F N __JSXT_UNC *
+  D __JS_CATCHRUN __JS_PROTECT C __JSXT_FIN0 B
+:__JSXT_OK
+  K 0 __JSXT_FIN0 B
+:__JSXT_UNC
+  K 1
+:__JSXT_FIN0                   # ( node status )
+  U K 40 A F N __JSXT_NOFIN *
+  __JS_CT F __JS_RV F __JS_EXC F K 0 __JS_CT T
+  K 4 ' K 40 A F __JS_EXEC C
+  __JS_CT F __JSXT_ABRUPT *
+  __JS_EXC T __JS_RV T __JS_CT T
+:__JSXT_NOFIN
+  N __JSXT_DONE *
+  ! __JS_EXC F __JS_THROW B
+:__JSXT_DONE
+  ! R
+:__JSXT_ABRUPT
+  ! ! ! ! ! R
+
+:__JS_CATCHRUN                 # (trynode --)  catch (e) { ... } with e = the exception
+  __JS_ENV F {
+  __JS_ENV F __JS_NEWENV C __JS_ENV T
+  D K 24 A F D N __JSCR_NP *
+  __JS_ENV F Z __JS_EXC F __JS_PSET C __JSCR_GO B
+:__JSCR_NP
+  !
+:__JSCR_GO
+  K 32 A F __JS_EXEC C } __JS_ENV T R
+
+:__JSX_SWITCH
+  D K 16 A F __JS_EVAL C
+  U K 24 A F K 0 Z                               # ( node d default cell )
+:__JSXS_L
+  D N __JSXS_NOM *
+  D K 8 A F K 8 A F N __JSXS_DEF *
+  D K 8 A F K 8 A F __JS_EVAL C K 3 ' __JS_STRICTEQ C __JSXS_R *
+  F __JSXS_L B
+:__JSXS_DEF
+  Z ! D F __JSXS_L B
+:__JSXS_NOM
+  ! D N __JSXS_E3 *
+  K 0 Z
+:__JSXS_R                      # ( node d default cell )  run from here on, falling through
+  D N __JSXS_X *
+  D K 8 A F K 16 A F __JS_EXECLIST C
+  __JS_CT F __JSXS_X *
+  F __JSXS_R B
+:__JSXS_X
+  ! ! ! !
+  __JS_CT F K 2 E N __JSXS_RR *
+  K 0 __JS_CT T
+:__JSXS_RR
+  R
+:__JSXS_E3
+  ! ! ! R
+
+# ---------------------------------------------------------------------
+# showing values (console.log)
+# ---------------------------------------------------------------------
+:__JS_SHOW                     # (v depth --)
+  U __JS_ISINT C __JSSH_INT *
+  U __JS_TYPE C
+  D K 1 E __JSSH_STR *
+  D K 3 E __JSSH_ARR *
+  D K 2 E __JSSH_OBJ *
+  D K 4 E U K 5 E O __JSSH_FN *
+  ! ! __JS_TOSTR C K 16 A __PUTS B
+:__JSSH_INT
+  ! K 1 a __PUTN B
+:__JSSH_STR
+  ! ! K 39 __PUTC C K 16 A __PUTS C K 39 __PUTC B
+:__JSSH_FN
+  ! ! ! &"[Function]" __PUTS B
+:__JSSH_ARR
+  ! D K 2 G __JSSH_DEEPA *
+  U K 24 A F N __JSSH_EA *
+  &"[ " __PUTS C K 0                              # ( a depth i )
+:__JSSH_AL
+  D K 3 ' K 24 A F L N __JSSH_AE *
+  D N __JSSH_A1 *
+  &", " __PUTS C
+:__JSSH_A1
+  K 2 ' U __JS_AGET C K 2 ' K 1 A __JS_SHOW C
+  K 1 A __JSSH_AL B
+:__JSSH_AE
+  ! ! ! &" ]" __PUTS B
+:__JSSH_EA
+  ! ! &"[]" __PUTS B
+:__JSSH_DEEPA
+  ! ! &"[Array]" __PUTS B
+:__JSSH_OBJ
+  ! U __JS_ISERR C __JSSH_ERR *
+  D K 2 G __JSSH_DEEPO *
+  U K 24 A F N __JSSH_EO *
+  &"{ " __PUTS C
+  U K 16 A F K 16 A K 2 ' K 24 A F               # ( o depth p n )
+:__JSSH_OL
+  D N __JSSH_OE *
+  U F K 16 A __PUTS C &": " __PUTS C
+  U K 8 A F K 3 ' K 1 A __JS_SHOW C
+  K 1 S Z K 16 A Z
+  D N __JSSH_OL *
+  &", " __PUTS C __JSSH_OL B
+:__JSSH_OE
+  ! ! ! ! &" }" __PUTS B
+:__JSSH_EO
+  ! ! &"{}" __PUTS B
+:__JSSH_DEEPO
+  ! ! &"[Object]" __PUTS B
+:__JSSH_ERR
+  ! __JS_TOSTR C K 16 A __PUTS B
+
+# ---------------------------------------------------------------------
+# the shell command
+# ---------------------------------------------------------------------
+:__JS_CMD                      # (args --)  js FILE: run it; js: a prompt
+  D FETCH8 N __JSCM_REPL *
+  __FS_READY C N __JSCM_NOF *
+  D __FS_FIND C D N __JSCM_NOF0 *
+  Z ! __JS_RAMOK C N __JSCM_R0 *
+  K 0 JS_SCR JS_SCREND JS_SCR S __FS_READ C D K 0 L __JSCM_RE *
+  JS_SCR A K 0 Z STORE8                          # the text, 0-terminated, read from the scratch area
+  __JS_RESET C JS_SCR __JS_SRCCOPY C __JS_RUN B
+:__JSCM_RE
+  ! "js: cannot read it" CR R
+:__JSCM_NOF0
+  !
+:__JSCM_NOF
+  "js: no such file: " PUTS CR R
+:__JSCM_R0
+  ! R
+:__JSCM_REPL
+  ! __JS_RAMOK C N __JSCM_RR *
+  __JS_RESET C
+  "JavaScript (numbers are integers).  .exit leaves." CR
+:__JSCM_RL
+  "\e[38;2;255;228;94mjs> \e[0m" __JS_LINE K 480 READLINE !
+  __JS_LINE &".exit" __STREQ C __JSCM_RR *
+  __JS_LINE FETCH8 N __JSCM_RL *
+  JV_UNDEF __JS_LASTV T
+  __JS_ENTER C __JS_LINE __JS_RUNSRC __JS_PROTECT C __JS_LEAVE C
+  N __JSCM_RV *
+  __JS_UNCAUGHT C __JSCM_RL B
+:__JSCM_RV                     # the value of the last expression, as node shows it
+  "\e[38;2;122;132;168m" __JS_LASTV F K 0 __JS_SHOW C "\e[0m" CR __JSCM_RL B
+:__JSCM_RR
+  R
+
+:__JS_SRCCOPY                  # (cstr -- src)  the text into the arena, where it stays with its AST
+  D __STRLEN C K 1 A D __JS_AALLOC C D { Z MOVE } R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:JS_ETAB                       # evaluator routines by node type
+.quad __JSEV_U __JSE_LIT __JSE_LIT __JSE_IDENT __JSE_THIS __JSE_LIT __JSE_ARRAY __JSE_OBJECT
+.quad __JSE_FUNC __JSE_UNARY __JSE_UPDATE __JSE_BINARY __JSE_LOGICAL __JSE_ASSIGN __JSE_COND __JSE_CALL
+.quad __JSE_NEW __JSE_MEMBER __JSE_INDEX __JSE_SEQ __JSE_SPREAD __JSEV_U __JSEV_U __JSEV_U
+.quad __JSEV_U __JSEV_U __JSEV_U __JSEV_U __JSEV_U __JSEV_U
+.quad __JSX_VAR __JSX_EXPR __JSX_BLOCK __JSX_IF __JSX_FOR __JSX_FORIN __JSX_WHILE __JSX_DO
+.quad __JSX_RETURN __JSX_BREAK __JSX_CONT __JSX_THROW __JSX_TRY __JSX_NOP __JSX_SWITCH __JSX_NOP
+.quad __JSEV_U __JSEV_U __JSEV_U __JSEV_U
+
+:JS_SNAMES                     # variable, its text
+.quad __JS_S_LENGTH S_JS_LENGTH  __JS_S_PROTOTYPE S_JS_PROTOTYPE  __JS_S_CTOR S_JS_CTOR
+.quad __JS_S_THIS S_JS_THIS  __JS_S_ARGS S_JS_ARGS  __JS_S_NAME S_JS_NAME  __JS_S_MSG S_JS_MSG
+.quad __JS_S_TOSTR S_JS_TOSTR  __JS_S_UNDEF S_JS_UNDEF  __JS_S_NULL S_JS_NULL  __JS_S_TRUE S_JS_TRUE
+.quad __JS_S_FALSE S_JS_FALSE  __JS_S_EMPTY S_JS_EMPTY  __JS_S_COMMA S_JS_COMMA  __JS_S_OBJOBJ S_JS_OBJOBJ
+.quad __JS_S_NUMBER S_JS_NUMBER  __JS_S_STRING S_JS_STRING  __JS_S_BOOLEAN S_JS_BOOLEAN
+.quad __JS_S_OBJECT S_JS_OBJECT  __JS_S_FUNCTION S_JS_FUNCTION  __JS_S_OF S_JS_OF  __JS_S_OOM S_JS_OOM
+.quad 0 0
+:S_JS_LENGTH    .string "length"
+:S_JS_PROTOTYPE .string "prototype"
+:S_JS_CTOR      .string "constructor"
+:S_JS_THIS      .string "this"
+:S_JS_ARGS      .string "arguments"
+:S_JS_NAME      .string "name"
+:S_JS_MSG       .string "message"
+:S_JS_TOSTR     .string "toString"
+:S_JS_UNDEF     .string "undefined"
+:S_JS_NULL      .string "null"
+:S_JS_TRUE      .string "true"
+:S_JS_FALSE     .string "false"
+:S_JS_EMPTY     .string ""
+:S_JS_COMMA     .string ","
+:S_JS_OBJOBJ    .string "[object Object]"
+:S_JS_NUMBER    .string "number"
+:S_JS_STRING    .string "string"
+:S_JS_BOOLEAN   .string "boolean"
+:S_JS_OBJECT    .string "object"
+:S_JS_FUNCTION  .string "function"
+:S_JS_OF        .string "of"
+:S_JS_OOM       .string "out of memory"
+
+.align 8
+:__JS_READY  .quad 0
+:__JS_NEST   .quad 0
+:__JS_DSP0   .quad 0
+:__JS_RSP0   .quad 0
+:__JS_NGC    .quad 0
+:__JS_LINE   .zero 512
+:__JS_NBUF   .zero 32
+:__JS_SCRB   .quad 0
+# everything from here to __JS_ROOTEND is read by the collector as roots
+:__JS_ROOTS  .quad 0
+:__JS_AP     .quad 0
+:__JS_HTOP   .quad 0
+:__JS_AT     .quad 0
+:__JS_AS     .quad 0
+:__JS_K1     .quad 0
+:__JS_K2     .quad 0
+:__JS_K3     .quad 0
+:__JS_FLBIG  .quad 0
+:__JS_MSP    .quad 0
+:__JS_MOVF   .quad 0
+:__JS_SCP    .quad 0
+:__JS_SE     .quad 0
+:__JS_HW     .quad 0
+:__JS_FS     .quad 0
+:__JS_ITAB   .quad 0
+:__JS_CHRS   .quad 0
+:__JS_IB     .quad 0
+:__JS_HQ     .quad 0
+:__JS_HN     .quad 0
+:__JS_CA     .quad 0
+:__JS_CB     .quad 0
+:__JS_CS     .quad 0
+:__JS_EN     .quad 0
+:__JS_EH     .quad 0
+:__JS_FK     .quad 0
+:__JS_PH     .quad 0
+:__JS_PK     .quad 0
+:__JS_PV     .quad 0
+:__JS_QH     .quad 0
+:__JS_QV     .quad 0
+:__JS_SA     .quad 0
+:__JS_SI     .quad 0
+:__JS_SV     .quad 0
+:__JS_LN     .quad 0
+:__JS_PR     .quad 0
+:__JS_PA     .quad 0
+:__JS_FP     .quad 0
+:__JS_NFR    .quad 0
+:__JS_DEPTH  .quad 0
+:__JS_CT     .quad 0
+:__JS_RV     .quad 0
+:__JS_EXC    .quad 0
+:__JS_LASTV  .quad 0
+:__JS_ENV    .quad 0
+:__JS_GENV   .quad 0
+:__JS_CALLEE .quad 0
+:__JS_EM     .quad 0
+:__JS_EK     .quad 0
+:__JS_EO     .quad 0
+:__JS_EK2    .quad 0
+:__JS_HOOKGET .quad 0
+:__JS_HOOKSET .quad 0
+:__JS_OPROTO .quad 0
+:__JS_APROTO .quad 0
+:__JS_SPROTO .quad 0
+:__JS_NPROTO .quad 0
+:__JS_FPROTO .quad 0
+:__JS_EPROTO .quad 0
+:__JS_AREF   .quad 0
+:__JS_S_LENGTH    .quad 0
+:__JS_S_PROTOTYPE .quad 0
+:__JS_S_CTOR      .quad 0
+:__JS_S_THIS      .quad 0
+:__JS_S_ARGS      .quad 0
+:__JS_S_NAME      .quad 0
+:__JS_S_MSG       .quad 0
+:__JS_S_TOSTR     .quad 0
+:__JS_S_UNDEF     .quad 0
+:__JS_S_NULL      .quad 0
+:__JS_S_TRUE      .quad 0
+:__JS_S_FALSE     .quad 0
+:__JS_S_EMPTY     .quad 0
+:__JS_S_COMMA     .quad 0
+:__JS_S_OBJOBJ    .quad 0
+:__JS_S_NUMBER    .quad 0
+:__JS_S_STRING    .quad 0
+:__JS_S_BOOLEAN   .quad 0
+:__JS_S_OBJECT    .quad 0
+:__JS_S_FUNCTION  .quad 0
+:__JS_S_OF        .quad 0
+:__JS_S_OOM       .quad 0
+:__JS_LIBV   .zero 256
+:__JS_FRAMES .zero 2048
+:__JS_FL     .zero 1040
+:__JS_ROOTEND .quad 0

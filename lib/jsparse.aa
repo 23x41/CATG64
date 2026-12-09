@@ -1,0 +1,1025 @@
+# =====================================================================
+# jsparse.aa  --  JavaScript text into a tree (for lib/js.aa)
+#
+#   __JS_PARSE (src -- program)   a FUNC node for the whole program
+#
+# First the lexer cuts the text into tokens (32 bytes each at JS_TOK:
+# +0 type 0 end, 1 number, 2 string, 3 name, 4 keyword, 5 punctuator;
+# +8 the value: an integer, a string, an interned name, a keyword number
+# or the punctuator's characters packed; +16 the line; +24 1 if a line
+# ended before it, for automatic semicolons).  A template literal
+# `a${x}b` becomes the tokens ( "a" + ( x ) + "b" ).
+#
+# Then a Pratt parser builds the AST in the arena: nodes of 64 bytes,
+# +0 type (JN_..., lib/js.aa)  +8 line  +16 ... their parts.  Lists are
+# chains of 32-byte cells: +0 next  +8 the item.
+#
+# Not understood (a SyntaxError): classes, regular expressions,
+# destructuring, getters and setters, generators, async/await, labels
+# that break or continue an outer loop (a label is skipped).
+# =====================================================================
+
+:__JS_PARSE                    # (src -- program)
+  __JS_LEX C
+  JS_TOK __JS_TP T
+  __JS_PPROGRAM B
+
+# ---------------------------------------------------------------------
+# the lexer
+# ---------------------------------------------------------------------
+:__JS_LEX                      # (src --)
+  __JS_LP T K 1 __JS_LNO T K 0 __JS_NTOK T K 0 __JS_TDEP T K 0 __JS_BDEP T K 1 __JS_NLF T
+:__JSLX_L
+  __JS_SKIPWS C
+  __JS_LP F FETCH8
+  D N __JSLX_EOF *
+  D __JS_ISDIG C __JSLX_NUM *
+  D K 34 E U K 39 E O __JSLX_STR *
+  D K 96 E __JSLX_TPL *
+  D K '}' E __JS_TDEP F N N P __JSLX_RB *
+  D __JS_ISIDS C __JSLX_ID *
+:__JSLX_P
+  ! __JS_LEXPUNCT C __JSLX_L B
+:__JSLX_EOF
+  ! K 0 K 0 __JS_EMIT B
+
+:__JSLX_RB                     # ( c )  a } that ends a template's ${ ... }?
+  __JS_TDEP F K 1 S K 3 < __JS_TSTK A F __JS_BDEP F E N __JSLX_P *
+  ! __JS_LP F K 1 A __JS_LP T
+  __JS_TDEP F K 1 S __JS_TDEP T
+  K 5 K ')' __JS_EMIT C K 5 K '+' __JS_EMIT C
+  __JS_TPLCHUNK C __JSLX_L B
+:__JSLX_TPL
+  ! __JS_LP F K 1 A __JS_LP T
+  K 5 K '(' __JS_EMIT C
+  __JS_TPLCHUNK C __JSLX_L B
+
+:__JS_TPLCHUNK                 # template text up to ` (then a ")") or ${ (then "+ (")
+  JS_SCR __JS_SQ T
+:__JSTC_L
+  __JS_LP F FETCH8
+  D N __JSTC_EOF *
+  D K 96 E __JSTC_END *
+  D K '$' E __JS_LP F K 1 A FETCH8 K '{' E P __JSTC_SUB *
+  D K 92 E __JSTC_ESC *
+  D K 10 E N __JSTC_PUT *
+  __JS_LNO F K 1 A __JS_LNO T
+:__JSTC_PUT
+  __JS_SPUT C __JS_LP F K 1 A __JS_LP T __JSTC_L B
+:__JSTC_ESC
+  ! __JS_LESC C __JSTC_L B
+:__JSTC_END
+  ! __JS_LP F K 1 A __JS_LP T __JS_SEMIT C K 5 K ')' __JS_EMIT B
+:__JSTC_SUB
+  ! __JS_LP F K 2 A __JS_LP T __JS_SEMIT C K 5 K '+' __JS_EMIT C K 5 K '(' __JS_EMIT C
+  __JS_TDEP F K 15 L N __JSTC_DEEP *
+  __JS_BDEP F __JS_TDEP F K 3 < __JS_TSTK A T  __JS_TDEP F K 1 A __JS_TDEP T R
+:__JSTC_DEEP
+  &"templates nested too deep" __JS_LXERR B
+:__JSTC_EOF
+  ! &"unterminated template" __JS_LXERR B
+
+:__JS_EMIT                     # (type value --)
+  __JS_NTOK F K 5 < JS_TOK A D JS_TOKEND ULT N __JSEM_FULL *
+  D { K 8 A T } D { T }
+  __JS_LNO F U K 16 A T  __JS_NLF F Z K 24 A T
+  K 0 __JS_NLF T __JS_NTOK F K 1 A __JS_NTOK T R
+:__JSEM_FULL
+  ! ! ! &"script too big" &"RangeError" __JS_ERRTHROW B
+
+:__JS_SKIPWS                   # spaces, line ends (remembered), // and /* */ comments
+  __JS_LP F FETCH8
+  D K 10 E __JSWS_NL *
+  D K 33 L U N N P __JSWS_SP *
+  K '/' E N __JSWS_R0 *
+  __JS_LP F K 1 A FETCH8
+  D K '/' E __JSWS_LC *
+  K '*' E __JSWS_BC *
+:__JSWS_R0
+  R
+:__JSWS_NL
+  ! K 1 __JS_NLF T __JS_LNO F K 1 A __JS_LNO T
+  __JSWS_SP1 B
+:__JSWS_SP
+  !
+:__JSWS_SP1
+  __JS_LP F K 1 A __JS_LP T __JS_SKIPWS B
+:__JSWS_LC
+  !
+:__JSWS_LCL
+  __JS_LP F FETCH8 D N __JSWS_R1 *
+  K 10 E __JS_SKIPWS *
+  __JS_LP F K 1 A __JS_LP T __JSWS_LCL B
+:__JSWS_R1
+  ! R
+:__JSWS_BC
+  __JS_LP F K 2 A __JS_LP T
+:__JSWS_BL
+  __JS_LP F FETCH8
+  D N __JSWS_R1 *
+  D K 10 E N __JSWS_B1 *
+  K 1 __JS_NLF T __JS_LNO F K 1 A __JS_LNO T
+:__JSWS_B1
+  K '*' E __JS_LP F K 1 A FETCH8 K '/' E P __JSWS_BE *
+  __JS_LP F K 1 A __JS_LP T __JSWS_BL B
+:__JSWS_BE
+  __JS_LP F K 2 A __JS_LP T __JS_SKIPWS B
+
+:__JS_ISDIG                    # (c -- flag)
+  K 48 S K 10 ULT R
+:__JS_ISIDS                    # (c -- flag)  a letter, _ $, or any byte of a UTF-8 character
+  D K 0x80 L N __JSIS_Y *
+  D K '_' E __JSIS_Y *
+  D K '$' E __JSIS_Y *
+  K 32 O K 97 S K 26 ULT R
+:__JSIS_Y
+  ! K 1 R
+:__JS_ISIDC                    # (c -- flag)
+  D __JS_ISDIG C __JSIS_Y *
+  __JS_ISIDS B
+
+:__JSLX_NUM                    # ( c )
+  ! __JS_LP F D FETCH8 K '0' E Z K 1 A FETCH8 K 32 O K 'x' E P __JSLN_HEX *
+  K 0
+:__JSLN_L
+  __JS_LP F FETCH8 D __JS_ISDIG C N __JSLN_E *
+  K 48 S Z K 10 M A __JS_LP F K 1 A __JS_LP T __JSLN_L B
+:__JSLN_E                      # ( v c )  a fraction is dropped: numbers are integers
+  K '.' E N __JSLN_EXP *
+  __JS_LP F K 1 A FETCH8 __JS_ISDIG C N __JSLN_EXP *
+  __JS_LP F K 1 A __JS_LP T
+:__JSLN_FR
+  __JS_LP F FETCH8 __JS_ISDIG C N __JSLN_EXP *
+  __JS_LP F K 1 A __JS_LP T __JSLN_FR B
+:__JSLN_EXP
+  __JS_LP F FETCH8 K 32 O K 'e' E N __JSLN_DONE *
+  __JS_LP F K 1 A __JS_LP T K 0 __JS_LQ T
+  __JS_LP F FETCH8 K '-' E N __JSLN_E1 *
+  K 1 __JS_LQ T __JS_LP F K 1 A __JS_LP T __JSLN_E2 B
+:__JSLN_E1
+  __JS_LP F FETCH8 K '+' E N __JSLN_E2 *
+  __JS_LP F K 1 A __JS_LP T
+:__JSLN_E2
+  K 0
+:__JSLN_E3
+  __JS_LP F FETCH8 D __JS_ISDIG C N __JSLN_E4 *
+  K 48 S Z K 10 M A __JS_LP F K 1 A __JS_LP T __JSLN_E3 B
+:__JSLN_E4
+  !
+:__JSLN_E5                     # ( v n )
+  D N __JSLN_E6 *
+  Z __JS_LQ F __JSLN_DIV *
+  K 10 M __JSLN_E7 B
+:__JSLN_DIV
+  K 10 V
+:__JSLN_E7
+  Z K 1 S __JSLN_E5 B
+:__JSLN_E6
+  !
+:__JSLN_DONE
+  __JS_INT C K 1 Z __JS_EMIT C __JSLX_L B
+:__JSLN_HEX
+  __JS_LP F K 2 A __JS_LP T K 0
+:__JSLN_H
+  __JS_LP F FETCH8 __HG_HEXV C D K 0 L __JSLN_HE *
+  Z K 4 < A __JS_LP F K 1 A __JS_LP T __JSLN_H B
+:__JSLN_HE
+  ! __JSLN_DONE B
+
+:__JSLX_STR                    # ( quote )
+  __JS_LQ T __JS_LP F K 1 A __JS_LP T JS_SCR __JS_SQ T
+:__JSLS_L
+  __JS_LP F FETCH8
+  D N __JSLS_ERR *
+  D K 10 E __JSLS_ERR *
+  D __JS_LQ F E __JSLS_END *
+  D K 92 E __JSLS_ESC *
+  __JS_SPUT C __JS_LP F K 1 A __JS_LP T __JSLS_L B
+:__JSLS_ESC
+  ! __JS_LESC C __JSLS_L B
+:__JSLS_END
+  ! __JS_LP F K 1 A __JS_LP T __JS_SEMIT C __JSLX_L B
+:__JSLS_ERR
+  ! &"unterminated string" __JS_LXERR B
+
+:__JS_SEMIT                    # a string token from the scratch text
+  JS_SCR __JS_SQ F JS_SCR S __JS_NEWSTR C __JS_PIN C K 2 Z __JS_EMIT B
+
+:__JS_SPUT                     # (c --)  a byte of string text
+  __JS_SQ F JS_SCREND ULT N __JSSP_FULL *
+  __JS_SQ F STORE8 __JS_SQ F K 1 A __JS_SQ T R
+:__JSSP_FULL
+  ! &"string too long" __JS_LXERR B
+
+:__JS_LESC                     # at a backslash: what it stands for
+  __JS_LP F K 1 A FETCH8
+  __JS_LP F K 2 A __JS_LP T
+  D K 'n' E __JPLE_N *
+  D K 't' E __JPLE_T *
+  D K 'r' E __JPLE_R *
+  D K 'b' E __JPLE_B *
+  D K 'f' E __JPLE_F *
+  D K 'v' E __JPLE_V *
+  D K '0' E __JPLE_0 *
+  D K 'x' E __JPLE_X *
+  D K 'u' E __JPLE_U *
+  D K 13 E __JPLE_CR *
+  D K 10 E __JPLE_NL *
+  D N __JPLE_EOF *
+  __JS_SPUT B
+:__JPLE_N
+  ! K 10 __JS_SPUT B
+:__JPLE_T
+  ! K 9 __JS_SPUT B
+:__JPLE_R
+  ! K 13 __JS_SPUT B
+:__JPLE_B
+  ! K 8 __JS_SPUT B
+:__JPLE_F
+  ! K 12 __JS_SPUT B
+:__JPLE_V
+  ! K 11 __JS_SPUT B
+:__JPLE_0
+  ! K 0 __JS_SPUT B
+:__JPLE_X
+  ! K 2 __JS_LHEX C __JS_SPUTCP B
+:__JPLE_U
+  ! __JS_LP F FETCH8 K '{' E __JPLE_UB *
+  K 4 __JS_LHEX C __JS_SPUTCP B
+:__JPLE_UB
+  __JS_LP F K 1 A __JS_LP T K 8 __JS_LHEX C
+  __JS_LP F FETCH8 K '}' E N __JS_SPUTCP *
+  __JS_LP F K 1 A __JS_LP T __JS_SPUTCP B
+:__JPLE_CR                     # a line continued
+  ! __JS_LP F FETCH8 K 10 E N __JPLE_R0 *
+  __JS_LP F K 1 A __JS_LP T
+:__JPLE_NL
+  __JS_LNO F K 1 A __JS_LNO T
+:__JPLE_R0
+  R
+:__JPLE_EOF
+  ! __JS_LP F K 1 S __JS_LP T R
+
+:__JS_LHEX                     # (n -- v)  up to n hex digits
+  K 0 Z
+:__JSLH_L
+  D N __JSLH_E *
+  __JS_LP F FETCH8 __HG_HEXV C D K 0 L __JSLH_E0 *
+  @ K 4 < A Z K 1 S __JS_LP F K 1 A __JS_LP T __JSLH_L B
+:__JSLH_E0
+  !
+:__JSLH_E
+  ! R
+
+:__JS_SPUTCP                   # (code point --)  as UTF-8
+  D K 0x80 L __JS_SPUT *
+  D K 0x800 L __JSSC_2 *
+  D K 0x10000 L __JSSC_3 *
+  D K 18 > K 0xF0 O __JS_SPUT C D K 12 > K 63 P K 0x80 O __JS_SPUT C __JSSC_3T B
+:__JSSC_3
+  D K 12 > K 0xE0 O __JS_SPUT C
+:__JSSC_3T
+  D K 6 > K 63 P K 0x80 O __JS_SPUT C K 63 P K 0x80 O __JS_SPUT B
+:__JSSC_2
+  D K 6 > K 0xC0 O __JS_SPUT C K 63 P K 0x80 O __JS_SPUT B
+
+:__JSLX_ID                     # ( c )  a name or a keyword
+  ! JS_SCR __JS_SQ T
+:__JSLI_L
+  __JS_LP F FETCH8 D __JS_ISIDC C N __JSLI_E *
+  __JS_SPUT C __JS_LP F K 1 A __JS_LP T __JSLI_L B
+:__JSLI_E
+  ! K 0 __JS_SPUT C
+  JS_SCR __JS_KWFIND C D __JSLI_KW *
+  ! JS_SCR __JS_SQ F JS_SCR S K 1 S __JS_NEWSTR C __JS_INTERN C K 3 Z __JS_EMIT C __JSLX_L B
+:__JSLI_KW
+  K 4 Z __JS_EMIT C __JSLX_L B
+
+:__JS_KWFIND                   # (cstr -- keyword | 0)
+  JS_KWS K 1
+:__JSKF_L                      # ( s p n )
+  U FETCH8 N __JSKF_NO *
+  K 2 ' K 2 ' __STREQ C __JSKF_Y *
+  Z D __STRLEN C A K 1 A Z K 1 A __JSKF_L B
+:__JSKF_Y
+  Z ! Z ! R
+:__JSKF_NO
+  ! ! ! K 0 R
+
+:__JS_KWNAME                   # (keyword -- interned name)  for obj.default, x.new ...
+  JS_KWS Z
+:__JSKN_L
+  K 1 S D N __JSKN_E *
+  Z D __STRLEN C A K 1 A Z __JSKN_L B
+:__JSKN_E
+  ! __JS_NAME B
+
+:__JS_LEXPUNCT                 # the longest punctuator here
+  JS_PUNCTS
+:__JSLP_L
+  D FETCH8 N __JSLP_ONE *
+  D __JS_LP F Z __BR_PFX C __JSLP_GOT *
+  D __STRLEN C A K 1 A __JSLP_L B
+:__JSLP_GOT
+  D __STRLEN C __JS_LP F A __JS_LP T
+  __JS_PACK C K 5 Z __JS_EMIT B
+:__JSLP_ONE
+  ! &"{}()[];,<>+-*/%&|^!~?:=." __JS_LP F FETCH8 __AS_STRCHR C N __JSLP_BAD *
+  __JS_LP F FETCH8
+  D K '{' E N __JSLP_1 *
+  __JS_BDEP F K 1 A __JS_BDEP T
+:__JSLP_1
+  D K '}' E N __JSLP_2 *
+  __JS_BDEP F K 1 S __JS_BDEP T
+:__JSLP_2
+  __JS_LP F K 1 A __JS_LP T K 5 Z __JS_EMIT B
+:__JSLP_BAD
+  &"unexpected character" __JS_LXERR B
+
+:__JS_PACK                     # (cstr -- code)  up to four bytes, the first lowest
+  D __STRLEN C Z FETCH32 Z K 3 < K 1 Z < K 1 S P R
+
+# ---------------------------------------------------------------------
+# errors
+# ---------------------------------------------------------------------
+:__JS_SYNTAX                   # at the token we are on
+  __JS_TOKLINE C __JS_ELINE T
+  __JS_TT C N __JSSY_EOF *
+  &"unexpected " __JS_EBUF2 __FX_SCPY C
+  __JS_TT C K 5 E N __JSSY_1 *
+  __JS_TV C __JS_EQB T __JS_EQB __JSSY_CAT B
+:__JSSY_1
+  __JS_TT C K 3 E N __JSSY_2 *
+  __JS_TV C K 16 A __JSSY_CAT B
+:__JSSY_2
+  __JS_TT C K 4 E N __JSSY_3 *
+  __JS_TV C __JS_KWNAME C K 16 A __JSSY_CAT B
+:__JSSY_3
+  &"literal"
+:__JSSY_CAT
+  D __STRLEN C K 200 L N __JSSY_LONG *
+  __JS_EBUF2 __HG_CAT C __JS_EBUF2 __JS_SYNMSG B
+:__JSSY_LONG
+  ! &"name" __JSSY_CAT B
+:__JSSY_EOF
+  &"unexpected end of input" __JS_SYNMSG B
+:__JS_LXERR                    # (cstr --)  at the lexer's line
+  __JS_LNO F __JS_ELINE T
+:__JS_SYNMSG                   # (cstr --)  "line N: ...", a SyntaxError
+  &"line " __JS_EBUF __FX_SCPY C
+  __JS_ELINE F __JS_EBUF K 300 A __NK_ITOA C  __JS_EBUF K 300 A __JS_EBUF __HG_CAT C
+  &": " __JS_EBUF __HG_CAT C  __JS_EBUF __HG_CAT C
+  __JS_EBUF &"SyntaxError" __JS_ERRTHROW B
+
+# ---------------------------------------------------------------------
+# tokens
+# ---------------------------------------------------------------------
+:__JS_TT                       # (-- type)
+  __JS_TP F F R
+:__JS_TV                       # (-- value)
+  __JS_TP F K 8 A F R
+:__JS_TOKLINE
+  __JS_TP F K 16 A F R
+:__JS_NLB                      # (-- flag)  a line ended before this token
+  __JS_TP F K 24 A F R
+:__JS_NEXT
+  __JS_TT C N __JSNX_R *
+  __JS_TP F K 32 A __JS_TP T
+:__JSNX_R
+  R
+:__JS_ISP                      # (code -- flag)  this punctuator?
+  __JS_TT C K 5 E N __JSIP_NO *
+  __JS_TV C E R
+:__JSIP_NO
+  ! K 0 R
+:__JS_ISK                      # (keyword -- flag)
+  __JS_TT C K 4 E N __JSIP_NO *
+  __JS_TV C E R
+:__JS_EATP                     # (code -- flag)  taken if it is there
+  __JS_ISP C N __JSEP_NO *
+  __JS_NEXT C K 1 R
+:__JSEP_NO
+  K 0 R
+:__JS_EATK                     # (keyword -- flag)
+  __JS_ISK C N __JSEP_NO *
+  __JS_NEXT C K 1 R
+:__JS_NEEDP                    # (code --)  it must be there
+  __JS_EATP C N __JS_SYNTAX *
+  R
+:__JS_PNAME                    # (-- name)
+  __JS_TT C K 3 E N __JS_SYNTAX *
+  __JS_TV C __JS_NEXT C R
+:__JS_ISDECL                   # (-- flag)  var, let or const
+  __JS_TT C K 4 E N __JSIP_NO0 *
+  __JS_TV C D JK_VAR E U JK_LET E O Z JK_CONST E O R
+:__JSIP_NO0
+  K 0 R
+:__JS_EATOF                    # (-- flag)  the name "of"
+  __JS_TT C K 3 E N __JSIP_NO0 *
+  __JS_TV C __JS_S_OF F E N __JSIP_NO0 *
+  __JS_NEXT C K 1 R
+
+:__JS_SEMI                     # ; or a place one may be left out
+  K ';' __JS_EATP C __JSSM_R *
+  K '}' __JS_ISP C __JSSM_R *
+  __JS_TT C N __JSSM_R *
+  __JS_NLB C __JSSM_R *
+  __JS_SYNTAX B
+:__JSSM_R
+  R
+
+# ---------------------------------------------------------------------
+# building
+# ---------------------------------------------------------------------
+:__JS_NODE                     # (type -- node)
+  K 64 __JS_AALLOC C U U T Z ! __JS_TOKLINE C U K 8 A T R
+:__JS_SETF                     # (node v offset -- node)
+  @ D { A T } R
+:__JS_LADD                     # (head tail item -- head tail)  item onto the end of a list
+  K 32 __JS_AALLOC C D { K 8 A T }
+  Z D N __JSLA_F *
+  U Z T R
+:__JSLA_F
+  ! Z ! D R
+:__JS_ADDVAR                   # (name --)  a var of the function being parsed
+  __JS_FVH F __JS_FVT F @ __JS_LADD C __JS_FVT T __JS_FVH T R
+
+# ---------------------------------------------------------------------
+# statements
+# ---------------------------------------------------------------------
+:__JS_PPROGRAM                 # (-- func)
+  K 0 __JS_FVH T K 0 __JS_FVT T K 0 __JS_NOIN T
+  JN_FUNC __JS_NODE C K 0 K 0
+:__JSPG_L
+  __JS_TT C N __JSPG_E *
+  __JS_PSTMT C __JS_LADD C __JSPG_L B
+:__JSPG_E
+  ! K 32 __JS_SETF C __JS_FVH F K 48 __JS_SETF C R
+
+:__JS_PSTMTS                   # (-- list)  up to and past a }
+  K 0 K 0
+:__JSPS_L
+  K '}' __JS_EATP C __JSPS_E *
+  __JS_TT C N __JS_SYNTAX *
+  __JS_PSTMT C __JS_LADD C __JSPS_L B
+:__JSPS_E
+  ! R
+
+:__JS_PBLOCK                   # (-- node)
+  JN_BLOCK __JS_NODE C K '{' __JS_NEEDP C __JS_PSTMTS C K 16 __JS_SETF C
+  D K 16 A F __JS_SCOPED C K 24 __JS_SETF C R
+
+:__JS_SCOPED                   # (list -- flag)  it declares let, const or functions: a scope of its own
+  D N __JSSO_R *
+  D K 8 A F D F JN_FUNDECL E Z __JS_ISLET C O __JSSO_Y *
+  F __JS_SCOPED B
+:__JSSO_Y
+  ! K 1
+:__JSSO_R
+  R
+
+:__JS_PSTMT                    # (-- node)
+  __JS_TT C K 4 E __JSST_KW *
+  K '{' __JS_ISP C __JS_PBLOCK *
+  K ';' __JS_EATP C __JSST_EMPTY *
+  __JS_TT C K 3 E N __JSST_EXPR *
+  __JS_TP F K 32 A D F K 5 E Z K 8 A F K ':' E P N __JSST_EXPR *
+  __JS_NEXT C __JS_NEXT C __JS_PSTMT B           # label: skipped
+:__JSST_EMPTY
+  JN_EMPTY __JS_NODE B
+:__JSST_EXPR
+  JN_EXPR __JS_NODE C __JS_PEXPR C K 16 __JS_SETF C __JS_SEMI C R
+:__JSST_KW
+  __JS_TV C
+  D JK_VAR E U JK_LET E O U JK_CONST E O __JSST_VAR *
+  D JK_FUNCTION E __JSST_FUN *
+  D JK_IF E __JSST_IF *
+  D JK_FOR E __JSST_FOR *
+  D JK_WHILE E __JSST_WHILE *
+  D JK_DO E __JSST_DO *
+  D JK_RETURN E __JSST_RET *
+  D JK_BREAK E __JSST_BRK *
+  D JK_CONTINUE E __JSST_CONT *
+  D JK_THROW E __JSST_THROW *
+  D JK_TRY E __JSST_TRY *
+  D JK_SWITCH E __JSST_SWITCH *
+  D JK_CLASS E __JS_SYNTAX *
+  ! __JSST_EXPR B
+:__JSST_VAR
+  ! __JS_PVAR C __JS_SEMI C R
+:__JSST_FUN
+  ! JN_FUNDECL __JS_NODE C __JS_PFUNC C K 16 __JS_SETF C R
+:__JSST_IF
+  ! __JS_NEXT C JN_IF __JS_NODE C
+  K '(' __JS_NEEDP C __JS_PEXPR C K 16 __JS_SETF C K ')' __JS_NEEDP C
+  __JS_PSTMT C K 24 __JS_SETF C
+  JK_ELSE __JS_EATK C N __JSIF_R *
+  __JS_PSTMT C K 32 __JS_SETF C
+:__JSIF_R
+  R
+:__JSST_WHILE
+  ! __JS_NEXT C JN_WHILE __JS_NODE C
+  K '(' __JS_NEEDP C __JS_PEXPR C K 16 __JS_SETF C K ')' __JS_NEEDP C
+  __JS_PSTMT C K 24 __JS_SETF C R
+:__JSST_DO
+  ! __JS_NEXT C JN_DO __JS_NODE C __JS_PSTMT C K 16 __JS_SETF C
+  JK_WHILE __JS_ISK C N __JS_SYNTAX *
+  __JS_NEXT C K '(' __JS_NEEDP C __JS_PEXPR C K 24 __JS_SETF C K ')' __JS_NEEDP C
+  K ';' __JS_EATP C ! R
+:__JSST_RET
+  ! __JS_NEXT C JN_RETURN __JS_NODE C
+  K ';' __JS_ISP C __JSRT_E *
+  K '}' __JS_ISP C __JSRT_E *
+  __JS_TT C N __JSRT_E *
+  __JS_NLB C __JSRT_E *
+  __JS_PEXPR C K 16 __JS_SETF C
+:__JSRT_E
+  __JS_SEMI C R
+:__JSST_BRK
+  ! __JS_NEXT C JN_BREAK __JS_NODE C __JSBR_L B
+:__JSST_CONT
+  ! __JS_NEXT C JN_CONT __JS_NODE C
+:__JSBR_L                      # a label after it: ignored
+  __JS_TT C K 3 E __JS_NLB C N P N __JSRT_E *
+  __JS_NEXT C __JSRT_E B
+:__JSST_THROW
+  ! __JS_NEXT C JN_THROW __JS_NODE C __JS_PEXPR C K 16 __JS_SETF C __JS_SEMI C R
+:__JSST_TRY
+  ! __JS_NEXT C JN_TRY __JS_NODE C
+  __JS_PBLOCK C K 16 __JS_SETF C
+  JK_CATCH __JS_EATK C N __JSTR_F *
+  K '(' __JS_EATP C N __JSTR_CB *
+  __JS_PNAME C K 24 __JS_SETF C K ')' __JS_NEEDP C
+:__JSTR_CB
+  __JS_PBLOCK C K 32 __JS_SETF C
+:__JSTR_F
+  JK_FINALLY __JS_EATK C N __JSTR_R *
+  __JS_PBLOCK C K 40 __JS_SETF C
+:__JSTR_R
+  R
+:__JSST_SWITCH                 # cases: 24-byte records, +8 the test (0: default)  +16 the statements
+  ! __JS_NEXT C JN_SWITCH __JS_NODE C
+  K '(' __JS_NEEDP C __JS_PEXPR C K 16 __JS_SETF C K ')' __JS_NEEDP C K '{' __JS_NEEDP C
+  K 0 K 0
+:__JSSX_CL
+  K '}' __JS_EATP C __JSSX_E *
+  K 24 __JS_AALLOC C
+  JK_CASE __JS_EATK C N __JSSX_DEF *
+  __JS_PEXPR C U K 8 A T __JSSX_COL B
+:__JSSX_DEF
+  JK_DEFAULT __JS_EATK C N __JS_SYNTAX *
+:__JSSX_COL
+  K ':' __JS_NEEDP C K 0 K 0
+:__JSSX_SL
+  JK_CASE __JS_ISK C __JSSX_SE *
+  JK_DEFAULT __JS_ISK C __JSSX_SE *
+  K '}' __JS_ISP C __JSSX_SE *
+  __JS_TT C N __JS_SYNTAX *
+  __JS_PSTMT C __JS_LADD C __JSSX_SL B
+:__JSSX_SE                     # ( n h t record h2 t2 )
+  ! U K 16 A T __JS_LADD C __JSSX_CL B
+:__JSSX_E
+  ! K 24 __JS_SETF C R
+
+:__JSST_FOR
+  ! __JS_NEXT C K '(' __JS_NEEDP C JN_FOR __JS_NODE C
+  K ';' __JS_EATP C __JSFR_T *
+  K 1 __JS_NOIN T
+  __JS_ISDECL C __JSFR_D *
+  JN_EXPR __JS_NODE C __JS_PEXPR C K 16 __JS_SETF C __JSFR_I B
+:__JSFR_D
+  __JS_PVAR C
+:__JSFR_I                      # ( node init )
+  K 0 __JS_NOIN T
+  K 16 __JS_SETF C
+  JK_IN __JS_EATK C __JSFR_IN *
+  __JS_EATOF C __JSFR_OF *
+  K ';' __JS_NEEDP C
+:__JSFR_T
+  K ';' __JS_EATP C __JSFR_U *
+  __JS_PEXPR C K 24 __JS_SETF C K ';' __JS_NEEDP C
+:__JSFR_U
+  K ')' __JS_EATP C __JSFR_B *
+  __JS_PEXPR C K 32 __JS_SETF C K ')' __JS_NEEDP C
+:__JSFR_B
+  __JS_PSTMT C K 40 __JS_SETF C R
+:__JSFR_OF
+  K 1 K 48 __JS_SETF C
+:__JSFR_IN
+  D JN_FORIN Z T
+  __JS_PASSIGN C K 32 __JS_SETF C K ')' __JS_NEEDP C __JSFR_B B
+
+:__JS_PVAR                     # (-- node)  var/let/const a = 1, b
+  JN_VAR __JS_NODE C __JS_TV C K 16 __JS_SETF C __JS_NEXT C K 0 K 0
+:__JSPV_L                      # ( n h t )
+  __JS_PNAME C
+  K 3 ' K 16 A F K 1 E N __JSPV_1 *
+  D __JS_ADDVAR C
+:__JSPV_1
+  __JS_LADD C
+  K '=' __JS_EATP C N __JSPV_2 *
+  __JS_PASSIGN C U K 16 A T
+:__JSPV_2
+  K ',' __JS_EATP C __JSPV_L *
+  ! K 24 __JS_SETF C R
+
+# ---------------------------------------------------------------------
+# expressions
+# ---------------------------------------------------------------------
+:__JS_PEXPR                    # a, b, c
+  __JS_PASSIGN C
+:__JSPE_L
+  K ',' __JS_EATP C N __JSPE_R *
+  JN_SEQ __JS_NODE C Z K 16 __JS_SETF C __JS_PASSIGN C K 24 __JS_SETF C __JSPE_L B
+:__JSPE_R
+  R
+
+:__JS_PASSIGN
+  __JS_ISARROW C __JS_PARROW *
+  __JS_PCOND C
+  __JS_ASSIGNOP C D N __JSPA_NO *
+  JN_ASSIGN __JS_NODE C Z K 16 __JS_SETF C Z K 24 __JS_SETF C
+  __JS_PASSIGN C K 32 __JS_SETF C R
+:__JSPA_NO
+  ! R
+
+:__JS_ASSIGNOP                 # (-- op | 0)  = gives 1, += gives +, ... (taken)
+  __JS_TT C K 5 E N __JSIP_NO0 *
+  JS_ASSIGNS
+:__JSAO_L
+  D F D N __JSAO_NO *
+  __JS_TV C E __JSAO_Y *
+  K 16 A __JSAO_L B
+:__JSAO_Y
+  K 8 A F __JS_NEXT C R
+:__JSAO_NO
+  ! ! K 0 R
+
+:__JS_ISARROW                  # (-- flag)  x => or ( ... ) =>
+  __JS_TT C K 3 E N __JSIA_P *
+  __JS_TP F K 32 A D F K 5 E Z K 8 A F JP_ARROW E P R
+:__JSIA_P
+  K '(' __JS_ISP C N __JSIP_NO0 *
+  __JS_TP F __JS_AQ T K 0 __JS_AD T
+:__JSIA_L
+  __JS_AQ F F N __JSIP_NO0 *
+  __JS_AQ F F K 5 E N __JSIA_NX *
+  __JS_AQ F K 8 A F __JS_AV T
+  __JS_AV F K '(' E __JS_AV F K '[' E O __JS_AV F K '{' E O N __JSIA_C *
+  __JS_AD F K 1 A __JS_AD T __JSIA_NX B
+:__JSIA_C
+  __JS_AV F K ')' E __JS_AV F K ']' E O __JS_AV F K '}' E O N __JSIA_NX *
+  __JS_AD F K 1 S D __JS_AD T __JSIA_NX *
+  __JS_AQ F K 32 A D F K 5 E Z K 8 A F JP_ARROW E P R
+:__JSIA_NX
+  __JS_AQ F K 32 A __JS_AQ T __JSIA_L B
+
+:__JS_PARROW                   # (-- func)
+  JN_FUNC __JS_NODE C K 1 K 40 __JS_SETF C
+  __JS_TT C K 3 E N __JSAR_P *
+  K 0 K 0 __JS_PNAME C __JS_LADD C !
+  __JSAR_B B
+:__JSAR_P
+  K '(' __JS_NEEDP C __JS_PPARAMS C
+:__JSAR_B
+  K 24 __JS_SETF C
+  JP_ARROW __JS_NEEDP C
+  K '{' __JS_ISP C __JS_PFBODY *
+  D K 40 A D F K 2 O Z T
+  __JS_PASSIGN C K 32 __JS_SETF C R
+
+:__JS_PPARAMS                  # (-- list)  after the (, up to and past the )
+  K 0 K 0
+:__JSPP_L
+  K ')' __JS_EATP C __JSPP_E *
+  K 0 __JS_PREST T
+  JP_DOTS __JS_EATP C N __JSPP_1 *
+  K 1 __JS_PREST T
+:__JSPP_1
+  __JS_PNAME C __JS_LADD C
+  __JS_PREST F U K 24 A T
+  K '=' __JS_EATP C N __JSPP_2 *
+  __JS_PASSIGN C U K 16 A T
+:__JSPP_2
+  K ',' __JS_EATP C __JSPP_L *
+  K ')' __JS_NEEDP C
+:__JSPP_E
+  ! R
+
+:__JS_PFBODY                   # (func -- func)  { statements }, with the function's own vars
+  __JS_FVH F { __JS_FVT F { __JS_NOIN F {
+  K 0 __JS_FVH T K 0 __JS_FVT T K 0 __JS_NOIN T
+  K '{' __JS_NEEDP C __JS_PSTMTS C K 32 __JS_SETF C
+  __JS_FVH F K 48 __JS_SETF C
+  } __JS_NOIN T } __JS_FVT T } __JS_FVH T R
+
+:__JS_PFUNC                    # (-- func)  function name(params) { body }
+  __JS_NEXT C K 0
+  __JS_TT C K 3 E N __JSPF_A *
+  ! __JS_TV C __JS_NEXT C
+:__JSPF_A
+  __JS_PFUNCREST C Z K 16 __JS_SETF C R
+:__JS_PFUNCREST                # (-- func)  (params) { body }
+  JN_FUNC __JS_NODE C
+  K '(' __JS_NEEDP C __JS_PPARAMS C K 24 __JS_SETF C
+  __JS_PFBODY B
+
+:__JS_PCOND                    # a ? b : c
+  K 0 __JS_PBIN C
+  K '?' __JS_EATP C N __JSPC_R *
+  JN_COND __JS_NODE C Z K 16 __JS_SETF C
+  __JS_PASSIGN C K 24 __JS_SETF C
+  K ':' __JS_NEEDP C
+  __JS_PASSIGN C K 32 __JS_SETF C
+:__JSPC_R
+  R
+
+:__JS_PBIN                     # (min precedence -- node)  binary operators
+  { __JS_PUNARY C
+:__JSPB_L
+  __JS_BINOP C
+  } D { U Z G N __JSPB_E *
+  __JS_BOP F __JS_BKIND F __JS_NEXT C
+  @ K 2 ' JP_POW E S __JS_PBIN C
+  Z __JS_NODE C
+  Z K 32 __JS_SETF C
+  Z K 16 __JS_SETF C
+  Z K 24 __JS_SETF C
+  __JSPB_L B
+:__JSPB_E
+  ! } ! R
+
+:__JS_BINOP                    # (-- precedence | 0)  __JS_BOP, __JS_BKIND for the token here
+  __JS_TT C K 5 E __JSBO_P *
+  __JS_TT C K 4 E N __JSIP_NO0 *
+  __JS_TV C JK_INSTOF E __JSBO_IOF *
+  __JS_TV C JK_IN E N __JSIP_NO0 *
+  __JS_NOIN F __JSIP_NO0 *
+  JP_IN __JS_BOP T JN_BINARY __JS_BKIND T K 8 R
+:__JSBO_IOF
+  JP_INSTOF __JS_BOP T JN_BINARY __JS_BKIND T K 8 R
+:__JSBO_P
+  JS_BINTAB
+:__JSBO_L
+  D F D N __JSAO_NO *
+  __JS_TV C E __JSBO_Y *
+  K 24 A __JSBO_L B
+:__JSBO_Y
+  D K 16 A F __JS_BKIND T  D F __JS_BOP T  K 8 A F R
+
+:__JS_PUNARY                   # ! - + ~ typeof void delete ++ --
+  __JS_TT C K 5 E __JPPU_P *
+  __JS_TT C K 4 E N __JS_PPOSTFIX *
+  __JS_TV C D JK_TYPEOF E U JK_VOID E O Z JK_DELETE E O N __JS_PPOSTFIX *
+  __JS_TV C __JPPU_MK B
+:__JPPU_P
+  __JS_TV C D K '!' E U K '-' E O U K '+' E O U K '~' E O N __JPPU_UPD *
+:__JPPU_MK                     # ( op )
+  __JS_NEXT C JN_UNARY __JS_NODE C Z K 16 __JS_SETF C __JS_PUNARY C K 24 __JS_SETF C R
+:__JPPU_UPD
+  D JP_INC E U JP_DEC E O N __JPPU_NO *
+  JP_INC E K 2 M K 1 S
+  __JS_NEXT C JN_UPDATE __JS_NODE C Z K 16 __JS_SETF C K 1 K 24 __JS_SETF C
+  __JS_PUNARY C K 32 __JS_SETF C R
+:__JPPU_NO
+  ! __JS_PPOSTFIX B
+
+:__JS_PPOSTFIX                 # x++ x--
+  __JS_PCALLMEM C
+  __JS_NLB C __JSPO_R *
+  __JS_TT C K 5 E N __JSPO_R *
+  __JS_TV C D JP_INC E Z JP_DEC E O N __JSPO_R *
+  __JS_TV C JP_INC E K 2 M K 1 S __JS_NEXT C
+  JN_UPDATE __JS_NODE C Z K 16 __JS_SETF C Z K 32 __JS_SETF C
+:__JSPO_R
+  R
+
+:__JS_PCALLMEM                 # calls, .name, ?.name, [index], new
+  JK_NEW __JS_ISK C __JSCM_NEW *
+  __JS_PPRIMARY C
+:__JSCM_L
+  K '.' __JS_EATP C __JSCM_DOT *
+  JP_OPT __JS_EATP C __JSCM_OPT *
+  K '[' __JS_EATP C __JSCM_IDX *
+  K '(' __JS_EATP C __JSCM_CALL *
+  R
+:__JSCM_DOT
+  JN_MEMBER __JS_NODE C Z K 16 __JS_SETF C __JS_PPROP C K 24 __JS_SETF C __JSCM_L B
+:__JSCM_OPT
+  K '[' __JS_EATP C __JSCM_OIDX *
+  K '(' __JS_EATP C __JSCM_OCALL *
+  JN_MEMBER __JS_NODE C Z K 16 __JS_SETF C __JS_PPROP C K 24 __JS_SETF C
+  K 1 K 32 __JS_SETF C __JSCM_L B
+:__JSCM_OCALL
+  JN_CALL __JS_NODE C Z K 16 __JS_SETF C __JS_PARGS C K 24 __JS_SETF C
+  K 1 K 32 __JS_SETF C __JSCM_L B
+:__JSCM_OIDX
+  JN_INDEX __JS_NODE C Z K 16 __JS_SETF C __JS_PEXPR C K 24 __JS_SETF C K ']' __JS_NEEDP C
+  K 1 K 32 __JS_SETF C __JSCM_L B
+:__JSCM_IDX
+  JN_INDEX __JS_NODE C Z K 16 __JS_SETF C __JS_PEXPR C K 24 __JS_SETF C K ']' __JS_NEEDP C
+  __JSCM_L B
+:__JSCM_CALL
+  JN_CALL __JS_NODE C Z K 16 __JS_SETF C __JS_PARGS C K 24 __JS_SETF C __JSCM_L B
+:__JSCM_NEW
+  __JS_NEXT C JN_NEW __JS_NODE C
+  __JS_PNEWCALLEE C K 16 __JS_SETF C
+  K '(' __JS_EATP C N __JSCM_L *
+  __JS_PARGS C K 24 __JS_SETF C __JSCM_L B
+
+:__JS_PNEWCALLEE               # (-- node)  what follows new: no calls in it
+  JK_NEW __JS_ISK C N __JSNC_P *
+  __JS_PCALLMEM B
+:__JSNC_P
+  __JS_PPRIMARY C
+:__JSNC_L
+  K '.' __JS_EATP C __JSNC_DOT *
+  K '[' __JS_EATP C __JSNC_IDX *
+  R
+:__JSNC_DOT
+  JN_MEMBER __JS_NODE C Z K 16 __JS_SETF C __JS_PPROP C K 24 __JS_SETF C __JSNC_L B
+:__JSNC_IDX
+  JN_INDEX __JS_NODE C Z K 16 __JS_SETF C __JS_PEXPR C K 24 __JS_SETF C K ']' __JS_NEEDP C __JSNC_L B
+
+:__JS_PPROP                    # (-- name)  after a dot: a name, keywords too
+  __JS_TT C K 4 E __JSPP_KW *
+  __JS_PNAME B
+:__JSPP_KW
+  __JS_TV C __JS_KWNAME C __JS_NEXT C R
+
+:__JS_PARGS                    # (-- list)  after the (, up to and past the )
+  K 0 K 0
+:__JSAG_L
+  K ')' __JS_EATP C __JSAG_E *
+  __JS_PELEM C __JS_LADD C
+  K ',' __JS_EATP C __JSAG_L *
+  K ')' __JS_NEEDP C
+:__JSAG_E
+  ! R
+:__JS_PELEM                    # an argument or array element: ...spread or an expression
+  JP_DOTS __JS_EATP C N __JS_PASSIGN *
+  JN_SPREAD __JS_NODE C __JS_PASSIGN C K 16 __JS_SETF C R
+
+:__JS_PPRIMARY
+  __JS_TT C
+  D K 1 E __JSPR_NUM *
+  D K 2 E __JSPR_STR *
+  D K 3 E __JSPR_ID *
+  D K 4 E __JSPR_KW *
+  D K 5 E __JSPR_P *
+  ! __JS_SYNTAX B
+:__JSPR_NUM
+  ! JN_NUM __JSPR_LIT B
+:__JSPR_STR
+  ! JN_STR __JSPR_LIT B
+:__JSPR_ID
+  ! JN_IDENT
+:__JSPR_LIT
+  __JS_NODE C __JS_TV C K 16 __JS_SETF C __JS_NEXT C R
+:__JSPR_KW
+  ! __JS_TV C
+  D JK_THIS E __JSPR_THIS *
+  D JK_NULL E __JSPR_NULL *
+  D JK_TRUE E __JSPR_TRUE *
+  D JK_FALSE E __JSPR_FALSE *
+  D JK_FUNCTION E __JSPR_FUNC *
+  ! __JS_SYNTAX B
+:__JSPR_THIS
+  ! __JS_NEXT C JN_THIS __JS_NODE B
+:__JSPR_NULL
+  ! JV_NULL __JSPR_CONST B
+:__JSPR_TRUE
+  ! JV_TRUE __JSPR_CONST B
+:__JSPR_FALSE
+  ! JV_FALSE
+:__JSPR_CONST
+  __JS_NEXT C JN_CONST __JS_NODE C Z K 16 __JS_SETF C R
+:__JSPR_FUNC
+  ! __JS_PFUNC B
+:__JSPR_P
+  ! __JS_TV C
+  D K '(' E __JSPR_PAREN *
+  D K '[' E __JSPR_ARR *
+  D K '{' E __JSPR_OBJ *
+  ! __JS_SYNTAX B
+:__JSPR_PAREN
+  ! __JS_NEXT C __JS_NOIN F { K 0 __JS_NOIN T
+  __JS_PEXPR C K ')' __JS_NEEDP C } __JS_NOIN T R
+:__JSPR_ARR
+  ! __JS_NEXT C JN_ARRAY __JS_NODE C K 0 K 0
+:__JSPRA_L
+  K ']' __JS_EATP C __JSPRA_E *
+  K ',' __JS_ISP C __JSPRA_HOLE *
+  __JS_PELEM C __JS_LADD C
+  K ',' __JS_EATP C __JSPRA_L *
+  K ']' __JS_NEEDP C
+:__JSPRA_E
+  ! K 16 __JS_SETF C R
+:__JSPRA_HOLE
+  __JS_NEXT C K 0 __JS_LADD C __JSPRA_L B
+:__JSPR_OBJ
+  ! __JS_NEXT C JN_OBJECT __JS_NODE C K 0 K 0
+:__JSPRO_L
+  K '}' __JS_EATP C __JSPRA_E *
+  __JS_PPROPDEF C __JS_LADD C
+  K ',' __JS_EATP C __JSPRO_L *
+  K '}' __JS_NEEDP C __JSPRA_E B
+
+:__JS_PPROPDEF                 # (-- prop)  +16 key  +24 value  +32 0 name, 1 [computed], 2 ...spread
+  JN_PROP __JS_NODE C
+  JP_DOTS __JS_EATP C __JSPD_SPR *
+  K '[' __JS_EATP C __JSPD_COMP *
+  __JS_TT C K 3 E __JS_KID T
+  __JS_PKEY C K 16 __JS_SETF C
+  K ':' __JS_EATP C __JSPD_VAL *
+  K '(' __JS_ISP C __JSPD_METH *
+  __JS_KID F N __JS_SYNTAX *
+  JN_IDENT __JS_NODE C U K 16 A F K 16 __JS_SETF C K 24 __JS_SETF C R
+:__JSPD_VAL
+  __JS_PASSIGN C K 24 __JS_SETF C R
+:__JSPD_METH
+  __JS_PFUNCREST C K 24 __JS_SETF C R
+:__JSPD_COMP
+  K 1 K 32 __JS_SETF C __JS_PASSIGN C K 16 __JS_SETF C K ']' __JS_NEEDP C
+  K ':' __JS_EATP C __JSPD_VAL *
+  __JSPD_METH B
+:__JSPD_SPR
+  K 2 K 32 __JS_SETF C __JS_PASSIGN C K 24 __JS_SETF C R
+
+:__JS_PKEY                     # (-- interned name)  a property name: name, keyword, string or number
+  __JS_TT C
+  D K 3 E __JSPK_ID *
+  D K 4 E __JSPK_KW *
+  D K 2 E __JSPK_STR *
+  D K 1 E __JSPK_NUM *
+  ! __JS_SYNTAX B
+:__JSPK_ID
+  ! __JS_TV C __JS_NEXT C R
+:__JSPK_KW
+  ! __JS_TV C __JS_KWNAME C __JS_NEXT C R
+:__JSPK_STR
+  ! __JS_TV C __JS_INTERN C __JS_NEXT C R
+:__JSPK_NUM
+  ! __JS_TV C __JS_TOKEY C __JS_NEXT C R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:JS_KWS
+.string "var" .string "let" .string "const" .string "function" .string "return" .string "if"
+.string "else" .string "for" .string "while" .string "do" .string "break" .string "continue"
+.string "new" .string "delete" .string "typeof" .string "instanceof" .string "in" .string "this"
+.string "null" .string "true" .string "false" .string "throw" .string "try" .string "catch"
+.string "finally" .string "switch" .string "case" .string "default" .string "void" .string "class"
+.byte 0
+
+:JS_PUNCTS                     # longest first
+.string ">>>=" .string "===" .string "!==" .string "**=" .string "<<=" .string ">>=" .string ">>>"
+.string "..." .string "&&=" .string "||=" .string "??="
+.string "=>" .string "==" .string "!=" .string "<=" .string ">=" .string "&&" .string "||" .string "??"
+.string "?." .string "++" .string "--" .string "+=" .string "-=" .string "*=" .string "/=" .string "%="
+.string "&=" .string "|=" .string "^=" .string "<<" .string ">>" .string "**"
+.byte 0
+
+.align 8
+:JS_ASSIGNS                    # assignment, the operator it applies
+.quad 61 1  JP_ADDEQ 43  JP_SUBEQ 45  JP_MULEQ 42  JP_DIVEQ 47  JP_MODEQ 37
+.quad JP_BANDEQ 38  JP_BOREQ 124  JP_XOREQ 94  JP_SHLEQ JP_SHL  JP_SAREQ JP_SAR  JP_SHREQ JP_SHR
+.quad JP_POWEQ JP_POW  JP_ANDEQ JP_AND  JP_OREQ JP_OR  JP_NULLEQ JP_NULL2
+.quad 0 0
+
+:JS_BINTAB                     # operator, precedence, node type
+.quad JP_NULL2 1 JN_LOGICAL  JP_OR 2 JN_LOGICAL  JP_AND 3 JN_LOGICAL
+.quad 124 4 JN_BINARY  94 5 JN_BINARY  38 6 JN_BINARY
+.quad JP_EQ2 7 JN_BINARY  JP_NE2 7 JN_BINARY  JP_EQ3 7 JN_BINARY  JP_NE3 7 JN_BINARY
+.quad 60 8 JN_BINARY  62 8 JN_BINARY  JP_LE 8 JN_BINARY  JP_GE 8 JN_BINARY
+.quad JP_SHL 9 JN_BINARY  JP_SAR 9 JN_BINARY  JP_SHR 9 JN_BINARY
+.quad 43 10 JN_BINARY  45 10 JN_BINARY  42 11 JN_BINARY  47 11 JN_BINARY  37 11 JN_BINARY
+.quad JP_POW 12 JN_BINARY
+.quad 0 0 0
+
+:__JS_LP     .quad 0
+:__JS_LNO    .quad 0
+:__JS_NTOK   .quad 0
+:__JS_NLF    .quad 0
+:__JS_TDEP   .quad 0
+:__JS_BDEP   .quad 0
+:__JS_SQ     .quad 0
+:__JS_LQ     .quad 0
+:__JS_TP     .quad 0
+:__JS_FVH    .quad 0
+:__JS_FVT    .quad 0
+:__JS_NOIN   .quad 0
+:__JS_BOP    .quad 0
+:__JS_BKIND  .quad 0
+:__JS_PREST  .quad 0
+:__JS_KID    .quad 0
+:__JS_AQ     .quad 0
+:__JS_AD     .quad 0
+:__JS_AV     .quad 0
+:__JS_ELINE  .quad 0
+:__JS_EQB    .quad 0
+.quad 0
+:__JS_TSTK   .zero 128
+:__JS_EBUF   .zero 400
+:__JS_EBUF2  .zero 400

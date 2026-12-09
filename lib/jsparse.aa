@@ -34,6 +34,7 @@
   __JS_LP F FETCH8
   D N __JSLX_EOF *
   D __JS_ISDIG C __JSLX_NUM *
+  D K '.' E __JS_LP F K 1 A FETCH8 __JS_ISDIG C P __JSLX_NUM *   # .5
   D K 34 E U K 39 E O __JSLX_STR *
   D K 96 E __JSLX_TPL *
   D K '}' E __JS_TDEP F N N P __JSLX_RB *
@@ -138,53 +139,38 @@
   D __JS_ISDIG C __JSIS_Y *
   __JS_ISIDS B
 
-:__JSLX_NUM                    # ( c )
-  ! __JS_LP F D FETCH8 K '0' E Z K 1 A FETCH8 K 32 O K 'x' E P __JSLN_HEX *
-  K 0
-:__JSLN_L
-  __JS_LP F FETCH8 D __JS_ISDIG C N __JSLN_E *
-  K 48 S Z K 10 M A __JS_LP F K 1 A __JS_LP T __JSLN_L B
-:__JSLN_E                      # ( v c )  a fraction is dropped: numbers are integers
-  K '.' E N __JSLN_EXP *
-  __JS_LP F K 1 A FETCH8 __JS_ISDIG C N __JSLN_EXP *
-  __JS_LP F K 1 A __JS_LP T
-:__JSLN_FR
-  __JS_LP F FETCH8 __JS_ISDIG C N __JSLN_EXP *
-  __JS_LP F K 1 A __JS_LP T __JSLN_FR B
-:__JSLN_EXP
-  __JS_LP F FETCH8 K 32 O K 'e' E N __JSLN_DONE *
-  __JS_LP F K 1 A __JS_LP T K 0 __JS_LQ T
-  __JS_LP F FETCH8 K '-' E N __JSLN_E1 *
-  K 1 __JS_LQ T __JS_LP F K 1 A __JS_LP T __JSLN_E2 B
-:__JSLN_E1
-  __JS_LP F FETCH8 K '+' E N __JSLN_E2 *
-  __JS_LP F K 1 A __JS_LP T
-:__JSLN_E2
-  K 0
-:__JSLN_E3
-  __JS_LP F FETCH8 D __JS_ISDIG C N __JSLN_E4 *
-  K 48 S Z K 10 M A __JS_LP F K 1 A __JS_LP T __JSLN_E3 B
-:__JSLN_E4
+:__JSLX_NUM                    # ( c )  decimal (lib/float.aa reads it), 0x 0o 0b
+  ! __JS_LP F FETCH8 K '0' E N __JSLN_DEC *
+  __JS_LP F K 1 A FETCH8 K 32 O
+  D K 'x' E __JSLN_X *
+  D K 'o' E __JSLN_O *
+  D K 'b' E __JSLN_B *
   !
-:__JSLN_E5                     # ( v n )
-  D N __JSLN_E6 *
-  Z __JS_LQ F __JSLN_DIV *
-  K 10 M __JSLN_E7 B
-:__JSLN_DIV
-  K 10 V
-:__JSLN_E7
-  Z K 1 S __JSLN_E5 B
-:__JSLN_E6
-  !
-:__JSLN_DONE
-  __JS_INT C K 1 Z __JS_EMIT C __JSLX_L B
-:__JSLN_HEX
-  __JS_LP F K 2 A __JS_LP T K 0
-:__JSLN_H
-  __JS_LP F FETCH8 __HG_HEXV C D K 0 L __JSLN_HE *
-  Z K 4 < A __JS_LP F K 1 A __JS_LP T __JSLN_H B
-:__JSLN_HE
-  ! __JSLN_DONE B
+:__JSLN_DEC
+  __JS_LP F __FP_SCAN C __JS_LP T
+:__JSLN_V                      # ( d )
+  __JS_LP F FETCH8 K 'n' E N __JSLN_V1 *         # 10n: a BigInt, kept as a number
+  __JS_LP F K 1 A __JS_LP T
+:__JSLN_V1
+  __JS_NUMV C D K 1 P __JSLN_EM *
+  __JS_PIN C                                     # a double in the tree: never collected
+:__JSLN_EM
+  K 1 Z __JS_EMIT C __JSLX_L B
+:__JSLN_X
+  ! K 16 __JSLN_RAD B
+:__JSLN_O
+  ! K 8 __JSLN_RAD B
+:__JSLN_B
+  ! K 2
+:__JSLN_RAD                    # ( radix )  a double, digit by digit
+  __JS_LRX T __JS_LP F K 2 A __JS_LP T K 0
+:__JSLN_RL
+  __JS_LP F FETCH8 __JS_DIGV C D K 0 L __JSLN_RE *
+  D __JS_LRX F L N __JSLN_RE *
+  Z __JS_LRX F __FP_FROMI C __FP_MUL C Z __FP_FROMI C __FP_ADD C
+  __JS_LP F K 1 A __JS_LP T __JSLN_RL B
+:__JSLN_RE
+  ! __JSLN_V B
 
 :__JSLX_STR                    # ( quote )
   __JS_LQ T __JS_LP F K 1 A __JS_LP T JS_SCR __JS_SQ T
@@ -1006,6 +992,7 @@
 :__JS_BDEP   .quad 0
 :__JS_SQ     .quad 0
 :__JS_LQ     .quad 0
+:__JS_LRX    .quad 0
 :__JS_TP     .quad 0
 :__JS_FVH    .quad 0
 :__JS_FVT    .quad 0

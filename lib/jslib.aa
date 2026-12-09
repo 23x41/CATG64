@@ -18,7 +18,8 @@
 #
 # A native routine is (this args -- value): args is an array.  The
 # function object called is in __JS_CALLEE, until the routine calls
-# anything else.  Numbers are integers, so Math.random() is always 0.
+# anything else.  Numbers are lib/js.aa's: integers, or doubles worked
+# on by lib/float.aa.
 # =====================================================================
 
 :__JS_LIBINIT
@@ -38,11 +39,18 @@
   __JS_GENV F &"Object" __JSN_OBJECT __JS_DEFN C __JS_OPROTO F __JS_MKCTOR C __JS_LOBJECT T
   __JS_GENV F &"Array" __JSN_ARRAY __JS_DEFN C D __JS_AREF T __JS_APROTO F __JS_MKCTOR C __JS_LARRAY T
   __JS_GENV F &"String" __JSN_STRING __JS_DEFN C __JS_SPROTO F __JS_MKCTOR C __JS_LSTRING T
-  __JS_GENV F &"Number" __JSN_INT1 __JS_DEFN C __JS_NPROTO F __JS_MKCTOR C !
+  __JS_GENV F &"Number" __JSN_NUMBER __JS_DEFN C __JS_NPROTO F __JS_MKCTOR C __JS_LNUMBER T
   __JS_GENV F &"Function" __JSN_NOFN __JS_DEFN C __JS_FPROTO F __JS_MKCTOR C !
   &"TypeError" __JS_ERRCTOR C  &"RangeError" __JS_ERRCTOR C  &"SyntaxError" __JS_ERRCTOR C
   &"ReferenceError" __JS_ERRCTOR C  &"Error" __JS_ERRCTOR C
   JS_NATIVES __JS_DEFTAB C
+  JS_NUMCONST                                # constants: Math.PI, Number.EPSILON, NaN ...
+:__JZNC_L
+  D F D N __JZNC_E *
+  F U K 16 A __JS_NAME C K 2 ' K 8 A F __JS_NUMV C __JS_PSET C
+  K 16 A D __STRLEN C A K 8 A K -8 P __JZNC_L B
+:__JZNC_E
+  ! !
   __JX_INIT B                                # lib/jsnet.aa: JSON, Promise, fetch
 
 :__JS_ERRCTOR                  # (cstr --)  a global Error constructor whose objects are named cstr
@@ -89,44 +97,179 @@
 :__JZLG_E
   ! ! CR JV_UNDEF R
 
-:__JSN_INT1                    # Number(x), Math.floor ... (integers already)
+:__JSN_INT1                    # (this args -- n)  ToNumber of the first argument
   Z ! K 0 __JS_AGET C __JS_TONUM B
+:__JSN_NUMBER                  # Number(x); Number() is 0
+  Z ! D K 24 A F N __JZNB_0 *
+  K 0 __JS_AGET C __JS_TONUM B
+:__JZNB_0
+  ! K 1 R
+:__JSN_NVALUE                  # n.valueOf()
+  ! __JS_TONUM B
 :__JSN_ABS
-  __JSN_INT1 C D K 0 L N __JZAB_R *
+  __JSN_INT1 C D K 1 P N __JZAB_D *
+  D K 0 L N __JZAB_R *
   K 2 Z S
 :__JZAB_R
   R
+:__JZAB_D
+  K 8 A F FP_ABS P __JS_NUMV B
 :__JSN_SIGN
-  __JSN_INT1 C K 1 a D K 0 G Z K 0 L S __JS_INT B
+  __JSN_INT1 C D __JS_TODBL C __FP_ISNAN C __JZAB_R *
+  __JS_NUMSIGN C __JS_INT B
+
+:__JZ_D1                       # (this args routine -- v)  Math.f(x) through a lib/float.aa routine
+  { Z ! K 0 __JS_AGET C __JS_TONUM C __JS_TODBL C } C __JS_NUMV B
+:__JZ_D2                       # (this args routine -- v)  Math.f(x, y)
+  { Z ! D K 0 __JS_AGET C __JS_TONUM C __JS_TODBL C Z K 1 __JS_AGET C __JS_TONUM C __JS_TODBL C } C __JS_NUMV B
+:__JZ_RND                      # (this args routine -- v)  floor, ceil ...: integers as they are
+  { __JSN_INT1 C D K 1 P __JZRN_I *
+  K 8 A F } C __JS_NUMV B
+:__JZRN_I
+  } ! R
+:__JSN_FLOOR  __FP_FLOOR __JZ_RND B
+:__JSN_CEIL   __FP_CEIL __JZ_RND B
+:__JSN_ROUND  __FP_ROUND __JZ_RND B
+:__JSN_TRUNC  __FP_TRUNC __JZ_RND B
+:__JSN_SQRT   __FP_SQRT __JZ_D1 B
+:__JSN_SIN    __FP_SIN __JZ_D1 B
+:__JSN_COS    __FP_COS __JZ_D1 B
+:__JSN_TAN    __JZ_TAN __JZ_D1 B
+:__JSN_ATAN   __FP_ATAN __JZ_D1 B
+:__JSN_ATAN2  __FP_ATAN2 __JZ_D2 B
+:__JSN_ASIN   __JZ_ASIN __JZ_D1 B
+:__JSN_ACOS   __JZ_ACOS __JZ_D1 B
+:__JSN_EXP    __FP_EXP __JZ_D1 B
+:__JSN_MLOG   __FP_LOG __JZ_D1 B
+:__JSN_LOG2   __JZ_LOG2 __JZ_D1 B
+:__JSN_LOG10  __JZ_LOG10 __JZ_D1 B
+:__JSN_CBRT   __JZ_CBRT __JZ_D1 B
+:__JSN_FROUND __JZ_SELF __JZ_D1 B
+:__JSN_SINH   __JZ_SINH __JZ_D1 B
+:__JSN_COSH   __JZ_COSH __JZ_D1 B
+:__JSN_TANH   __JZ_TANH __JZ_D1 B
+:__JSN_EXPM1  __JZ_EXPM1 __JZ_D1 B
+:__JSN_LOG1P  __JZ_LOG1P __JZ_D1 B
+:__JZ_SELF                     # (d -- d)
+  R
+:__JZ_TAN
+  D __FP_SIN C Z __FP_COS C __FP_DIV B
+:__JZ_ASIN                     # atan(x / sqrt(1 - x^2))
+  D D __FP_MUL C FP_ONE Z __FP_SUB C __FP_SQRT C
+  D FP_ABS P N __JZAS_1 *
+  __FP_DIV C __FP_ATAN B
+:__JZAS_1                      # x = +-1: +-pi/2  ( x 0 )
+  ! D __FP_ISNAN C __JZAB_R *
+  D FP_ABS P FP_ONE E N __JZAS_N *
+  K 63 > K 63 < FP_PIO2 O R
+:__JZAS_N
+  ! FP_NAN R
+:__JZ_ACOS                     # pi/2 - asin x
+  __JZ_ASIN C FP_PIO2 Z __FP_SUB B
+:__JZ_LOG2                     # exact for powers of two
+  D __FP_LOG C K 0x3FF71547652B82FE __FP_MUL C
+  D __FP_ROUND C D K 0x4000000000000000 Z __FP_POW C K 3 ' __FP_CMP C N __JZLT_X *
+  ! Z ! R
+:__JZ_LOG10                    # exact for powers of ten
+  D __FP_LOG C K 0x3FDBCB7B1526E50E __FP_MUL C
+  D __FP_ROUND C D K 0x4024000000000000 Z __FP_POW C K 3 ' __FP_CMP C N __JZLT_X *
+  ! Z ! R
+:__JZLT_X
+  Z ! Z ! R
+:__JZ_CBRT                     # sign(x) * e^(ln|x| / 3), polished by one Newton step
+  D FP_ABS P N __JZAB_R *
+  D __FP_ISNAN C __JZAB_R *
+  D FP_ABS P FP_INF E __JZAB_R *
+  D K 63 > { FP_ABS P
+  D __FP_LOG C K 0x4008000000000000 __FP_DIV C __FP_EXP C   # ( a y )
+  D D D __FP_MUL C __FP_MUL C K 2 ' __FP_SUB C               # y - (y^3 - a) / 3y^2
+  U D __FP_MUL C K 0x4008000000000000 __FP_MUL C __FP_DIV C __FP_SUB C
+  D __FP_ROUND C D D __FP_MUL C U __FP_MUL C K 3 ' __FP_CMP C N __JZCB_W *   # a perfect cube: exactly
+  ! Z ! } K 63 < O R
+:__JZCB_W
+  Z ! Z ! } K 63 < O R
+:__JZ_SINH                     # (e^x - e^-x) / 2
+  D __FP_EXP C Z K 1 K 63 < X __FP_EXP C __FP_SUB C K -1 __FP_LDEXP B
+:__JZ_COSH
+  D __FP_EXP C Z K 1 K 63 < X __FP_EXP C __FP_ADD C K -1 __FP_LDEXP B
+:__JZ_TANH                     # (e^2x - 1) / (e^2x + 1)
+  K 1 __FP_LDEXP C __FP_EXP C D FP_INF E __JZTH_1 *
+  D FP_ONE __FP_SUB C Z FP_ONE __FP_ADD C __FP_DIV B
+:__JZTH_1
+  ! FP_ONE R
+:__JZ_EXPM1
+  __FP_EXP C FP_ONE __FP_SUB B
+:__JZ_LOG1P
+  FP_ONE __FP_ADD C __FP_LOG B
+
+:__JSN_HYPOT                   # sqrt(x^2 + y^2 ...)
+  Z ! K 0 K 0                                    # ( args sum i )
+:__JZHY_L
+  D K 3 ' K 24 A F L N __JZHY_E *
+  K 2 ' U __JS_AGET C __JS_TONUM C __JS_TODBL C D __FP_MUL C @ __FP_ADD C Z K 1 A __JZHY_L B
+:__JZHY_E
+  ! __FP_SQRT C __JS_NUMV C Z ! R
+:__JSN_IMUL
+  Z ! D K 0 __JS_AGET C __JS_TOI32 C Z K 1 __JS_AGET C __JS_TOI32 C M __JS_I32 C __JS_INT B
+:__JSN_CLZ32
+  Z ! K 0 __JS_AGET C __JS_TOI32 C K 0xFFFFFFFF P K 32
+:__JZCZ_L                      # ( v n )
+  U N __JZCZ_E *
+  Z K 1 > Z K 1 S __JZCZ_L B
+:__JZCZ_E
+  Z ! __JS_INT B
+:__JSN_RANDOM                  # 53 random bits, as a fraction
+  ! ! K 1 K 53 < __RAND C __FP_FROMI C K -53 __FP_LDEXP C __JS_NUMV B
+
+:__JSN_ISNAN                   # isNaN(x)
+  __JSN_INT1 C __JS_TODBL C __FP_ISNAN C __JS_BOOL B
+:__JSN_ISFINITE
+  __JSN_INT1 C __JS_TODBL C FP_ABS P FP_INF L __JS_BOOL B
+:__JSN_NISNAN                  # Number.isNaN: numbers only
+  Z ! K 0 __JS_AGET C D __JS_ISNUM C N __JZNI_F *
+  __JS_TODBL C __FP_ISNAN C __JS_BOOL B
+:__JZNI_F
+  ! JV_FALSE R
+:__JSN_NISFIN
+  Z ! K 0 __JS_AGET C D __JS_ISNUM C N __JZNI_F *
+  __JS_TODBL C FP_ABS P FP_INF L __JS_BOOL B
+:__JSN_NISINT
+  Z ! K 0 __JS_AGET C D __JS_ISNUM C N __JZNI_F *
+  __JS_TODBL C __FP_ISINTV C __JS_BOOL B
+:__JSN_NISSAFE
+  Z ! K 0 __JS_AGET C D __JS_ISINT C __JS_BOOL B
+:__JSN_PARSEFLOAT              # the longest number at the start; NaN if none
+  Z ! K 0 __JS_AGET C __JS_TOSTR C K 16 A __JS_SKIPSP C D __FP_SCAN C   # ( p d end )
+  @ E __JZPF_NAN *
+  __JS_NUMV B
+:__JZPF_NAN
+  ! __JS_NAN B
 :__JSN_MAX
   K 1 __JZMM_GO B
 :__JSN_MIN
-  K 0
-:__JZMM_GO                     # ( this args max? )
-  __JS_NMODE T Z ! D K 0 __JS_AGET C __JS_TONUM C K 1
+  K -1
+:__JZMM_GO                     # ( this args want )  want: what __JS_CMP says when one replaces the best so far
+  __JS_NMODE T Z !
+  __JS_NMODE F K 1 E N __JZMM_I *
+  FP_INF K 1 K 63 < O __JS_BOXD C K 0 __JZMM_L B   # max starts at -Infinity
+:__JZMM_I
+  FP_INF __JS_BOXD C K 0
 :__JZMM_L                      # ( args acc i )
   D K 3 ' K 24 A F L N __JZMM_E *
-  K 2 ' U __JS_AGET C __JS_TONUM C
-  @ __JS_NMODE F __JZMM_X *
-  __MIN C __JZMM_N B
-:__JZMM_X
-  __MAX C
+  K 2 ' U __JS_AGET C __JS_TONUM C               # ( args acc i v )
+  D __JS_TODBL C __FP_ISNAN C __JZMM_NAN *
+  D K 3 ' __JS_CMP C __JS_NMODE F E N __JZMM_N *
+  @ ! Z __JZMM_X B
 :__JZMM_N
-  Z K 1 A __JZMM_L B
+  !
+:__JZMM_X
+  K 1 A __JZMM_L B
+:__JZMM_NAN                    # ( args acc i NaN )
+  Z ! Z ! Z ! R
 :__JZMM_E
   ! Z ! R
 :__JSN_POW
   Z ! D K 0 __JS_AGET C Z K 1 __JS_AGET C JP_POW __JS_OP B
-:__JSN_SQRT                    # the integer square root (Newton)
-  __JSN_INT1 C K 1 a D K 1 G N __JZSQ_R *
-  D D K 1 A K 1 >
-:__JZSQ_L                      # ( n x y )
-  D K 2 ' L N __JZSQ_E *
-  Z ! D K 2 ' U V A K 1 > __JZSQ_L B
-:__JZSQ_E
-  ! Z !
-:__JZSQ_R
-  K 0 __MAX C __JS_INT B
 :__JSN_ZERO
   ! ! K 1 R
 :__JSN_FALSE
@@ -145,8 +288,36 @@
   ! __JS_S_EMPTY F R
 :__JSN_BOOLEAN
   Z ! K 0 __JS_AGET C __JS_TOBOOL C __JS_BOOL B
-:__JSN_PARSEINT
-  Z ! K 0 __JS_AGET C __JS_TOSTR C __JS_TONUM B
+:__JSN_PARSEINT                # parseInt(s, radix): the digits at the start; NaN if none
+  Z ! D K 1 __JS_AGET C __JS_TOINT C __JS_PIR T
+  K 0 __JS_AGET C __JS_TOSTR C K 16 A __JS_SKIPSP C
+  K 0 __JS_PISG T
+  D FETCH8 K '-' E N __JZPI_P *
+  K 1 __JS_PISG T K 1 A __JZPI_D B
+:__JZPI_P
+  D FETCH8 K '+' E N __JZPI_D *
+  K 1 A
+:__JZPI_D                      # ( p )  0x: base 16 when no other base was asked for
+  D FETCH8 K '0' E U K 1 A FETCH8 K 32 O K 'x' E P
+  __JS_PIR F D N Z K 16 E O P N __JZPI_R *
+  K 2 A K 16 __JS_PIR T
+:__JZPI_R
+  __JS_PIR F N N N __JS_PIR F K 10 E O N __JZPI_RR *
+  K 10 __JS_PIR T
+:__JZPI_RR
+  __JS_PIR F K 2 L __JZPI_NAN *
+  __JS_PIR F K 36 G __JZPI_NAN *
+  K 0 U                                          # ( start acc p )
+:__JZPI_L
+  D FETCH8 __JS_DIGV C D K 0 L __JZPI_E *
+  D __JS_PIR F L N __JZPI_E *
+  @ __JS_PIR F __FP_FROMI C __FP_MUL C Z __FP_FROMI C __FP_ADD C Z K 1 A __JZPI_L B
+:__JZPI_E                      # ( start acc p digit )
+  ! @ E __JZPI_NAN1 *
+  __JS_PISG F K 63 < O __JS_NUMV B
+:__JZPI_NAN1
+:__JZPI_NAN
+  ! __JS_NAN B
 
 :__JSN_ERROR                   # Error(message), and its kinds (their name is the native's data)
   Z ! __JS_CALLEE F K 32 A F Z K 0 __JS_AGET C
@@ -250,17 +421,19 @@
   D K 16 A F K 2 ' K 16 A T
   K 24 A F U K 24 A T K 24 A F __JS_INT B
 :__JSN_AINDEXOF
+  __JS_STRICTEQ __JS_EQFN T
+:__JZIO_GO
   K 0 __JS_AGET C K 0
 :__JZIO_L                      # ( arr v i )
   D K 3 ' K 24 A F L N __JZIO_NO *
-  K 2 ' U __JS_AGET C K 2 ' __JS_STRICTEQ C __JZIO_Y *
+  K 2 ' U __JS_AGET C K 2 ' __JS_EQFN F C __JZIO_Y *
   K 1 A __JZIO_L B
 :__JZIO_Y
   Z ! Z ! __JS_INT B
 :__JZIO_NO
   ! ! ! K -1 R
-:__JSN_AINCLUDES
-  __JSN_AINDEXOF C K -1 E N __JS_BOOL B
+:__JSN_AINCLUDES               # SameValueZero: [NaN].includes(NaN)
+  __JS_SAMEZ __JS_EQFN T __JZIO_GO C K -1 E N __JS_BOOL B
 :__JSN_JOIN
   K 0 __JS_AGET C D JV_UNDEF E __JZJN_D *
   __JS_TOSTR C __JS_AJOIN B
@@ -270,9 +443,9 @@
   ! __JS_S_COMMA F __JS_AJOIN B
 
 :__JS_SLARGS                   # (len args -- a b)  slice's arguments, made indexes
-  D K 0 __JS_AGET C __JS_TONUM C K 1 a K 2 ' __JS_CLIP C
+  D K 0 __JS_AGET C __JS_TOINT C K 2 ' __JS_CLIP C
   Z K 1 __JS_AGET C D JV_UNDEF E __JZSA_E *
-  __JS_TONUM C K 1 a K 2 ' __JS_CLIP C @ ! R
+  __JS_TOINT C K 2 ' __JS_CLIP C @ ! R
 :__JZSA_E
   ! K 1 ' @ ! R
 :__JSN_ASLICE
@@ -280,9 +453,9 @@
 
 :__JSN_SPLICE                  # (start, deleteCount, ...items): what was taken out
   U K 24 A F
-  U K 0 __JS_AGET C __JS_TONUM C K 1 a K 1 ' __JS_CLIP C
+  U K 0 __JS_AGET C __JS_TOINT C K 1 ' __JS_CLIP C
   K 2 ' K 24 A F K 2 L __JZSP_ALL *
-  K 2 ' K 1 __JS_AGET C __JS_TONUM C K 1 a K 0 __MAX C
+  K 2 ' K 1 __JS_AGET C __JS_TOINT C K 0 __MAX C
   K 2 ' K 2 ' S __MIN C __JZSP_GO B
 :__JZSP_ALL
   K 1 ' K 1 ' S
@@ -422,7 +595,7 @@
   ! ! R
 :__JS_SORTCMP                  # (x y cmp -- n)  > 0: x goes after y
   D __JS_ISFN C N __JZSC_D *
-  @ @ { { JV_UNDEF } } __JS_CALL2 C __JS_TONUM C K 1 a R
+  @ @ { { JV_UNDEF } } __JS_CALL2 C __JS_NUMSIGN B
 :__JZSC_D
   ! __JS_TOSTR C Z __JS_TOSTR C Z __JS_CMP B
 
@@ -452,19 +625,19 @@
   ! ! ! __JS_S_EMPTY F R
 
 :__JSN_CHARAT
-  __JSN_THISS C K 0 __JS_AGET C __JS_TONUM C K 1 a __JS_CHARAT C
+  __JSN_THISS C K 0 __JS_AGET C __JS_TOINT C __JS_CHARAT C
   D JV_UNDEF E N __JZCA_R *
   ! __JS_S_EMPTY F
 :__JZCA_R
   R
 :__JSN_CHARCODE
-  __JSN_THISS C K 0 __JS_AGET C __JS_TONUM C K 1 a
+  __JSN_THISS C K 0 __JS_AGET C __JS_TOINT C
   U K 8 A F U Z ULT N __JZCC2_U *
   Z K 16 A A FETCH8 __JS_INT B
 :__JZCC2_U
   ! ! JV_UNDEF R
 :__JSN_SINDEXOF
-  __JSN_THISS C D K 0 __JS_AGET C __JS_TOSTR C Z K 1 __JS_AGET C __JS_TONUM C K 1 a K 0 __MAX C
+  __JSN_THISS C D K 0 __JS_AGET C __JS_TOSTR C Z K 1 __JS_AGET C __JS_TOINT C K 0 __MAX C
   __JS_SFIND C __JS_INT B
 :__JSN_SINCLUDES
   __JSN_SINDEXOF C K -1 E N __JS_BOOL B
@@ -500,9 +673,9 @@
   __JSN_THISS C U K 8 A F Z __JS_SLARGS C __JS_SUBSTR B
 :__JSN_SUBSTRING
   __JSN_THISS C U K 8 A F Z
-  D K 0 __JS_AGET C __JS_TONUM C K 1 a K 0 __MAX C K 2 ' __MIN C
+  D K 0 __JS_AGET C __JS_TOINT C K 0 __MAX C K 2 ' __MIN C
   Z K 1 __JS_AGET C D JV_UNDEF E __JZSB_E *
-  __JS_TONUM C K 1 a K 0 __MAX C K 2 ' __MIN C __JZSB_G B
+  __JS_TOINT C K 0 __MAX C K 2 ' __MIN C __JZSB_G B
 :__JZSB_E
   ! K 1 '
 :__JZSB_G                      # ( s len a b )
@@ -510,9 +683,9 @@
   Z __JS_SUBSTR B
 :__JSN_SUBSTR
   __JSN_THISS C U K 8 A F Z
-  D K 0 __JS_AGET C __JS_TONUM C K 1 a K 2 ' __JS_CLIP C
+  D K 0 __JS_AGET C __JS_TOINT C K 2 ' __JS_CLIP C
   Z K 1 __JS_AGET C D JV_UNDEF E __JZSU_E *
-  __JS_TONUM C K 1 a K 0 __MAX C K 1 ' A K 2 ' __MIN C __JZSU_G B
+  __JS_TOINT C K 0 __MAX C K 1 ' A K 2 ' __MIN C __JZSU_G B
 :__JZSU_E
   ! K 1 '
 :__JZSU_G
@@ -610,7 +783,7 @@
   { ! ! ! ! } R
 
 :__JSN_REPEAT
-  __JSN_THISS C K 0 __JS_AGET C __JS_TONUM C K 1 a __JS_S_EMPTY F Z
+  __JSN_THISS C K 0 __JS_AGET C __JS_TOINT C __JS_S_EMPTY F Z
 :__JZRE_L                      # ( s acc n )
   D K 1 L __JZRE_E *
   Z K 2 ' __JS_CONCAT C Z K 1 S __JZRE_L B
@@ -622,7 +795,7 @@
 :__JSN_PADEND
   K 1
 :__JZPD_GO
-  { __JSN_THISS C D K 0 __JS_AGET C __JS_TONUM C K 1 a Z K 1 __JS_AGET C
+  { __JSN_THISS C D K 0 __JS_AGET C __JS_TOINT C Z K 1 __JS_AGET C
   D JV_UNDEF E N __JZPD_F *
   ! &" " __JS_CSTR C
 :__JZPD_F
@@ -658,7 +831,7 @@
   Z ! JS_SCR __JS_SQ T K 0
 :__JZFC_L
   D K 2 ' K 24 A F L N __JZFC_E *
-  U U __JS_AGET C __JS_TONUM C K 1 a __JS_SPUTCP C K 1 A __JZFC_L B
+  U U __JS_AGET C __JS_TOINT C __JS_SPUTCP C K 1 A __JZFC_L B
 :__JZFC_E
   ! ! JS_SCR __JS_SQ F JS_SCR S __JS_NEWSTR B
 
@@ -667,9 +840,10 @@
 # ---------------------------------------------------------------------
 :__JSN_NTOSTR                  # n.toString(radix)
   K 0 __JS_AGET C D JV_UNDEF E __JZNT_D *
-  __JS_TONUM C K 1 a D K 2 L __JZNT_D0 *
+  __JS_TOINT C D K 10 E __JZNT_D0 *
+  D K 2 L __JZNT_D0 *
   D K 36 G __JZNT_D0 *
-  Z __JS_TONUM C K 1 a Z
+  Z __JS_TOINT C Z
   __JS_T2 T D K 0 L __JS_T4 T D K 0 L N __JZNT_P *
   ~
 :__JZNT_P
@@ -689,18 +863,24 @@
 :__JZNT_S
   __JS_T3 F __JS_CSTR B
 :__JZNT_D0
-  !
+  ! __JS_TOSTR B
 :__JZNT_D
   ! __JS_TOSTR B
-:__JSN_TOFIXED                 # n.toFixed(d): the integer, then d zeros
-  K 0 __JS_AGET C __JS_TONUM C K 1 a Z __JS_TOSTR C Z
-  D K 1 L __JZTF_E *
-  Z &"." __JS_CSTR C __JS_CONCAT C Z
-:__JZTF_L
-  D K 1 L __JZTF_E *
-  Z &"0" __JS_CSTR C __JS_CONCAT C Z K 1 S __JZTF_L B
-:__JZTF_E
-  ! R
+:__JSN_TOFIXED                 # n.toFixed(digits)
+  K 0 __JS_AGET C __JS_TOINT C K 0 __MAX C K 100 __MIN C
+  Z __JS_TONUM C __JS_TODBL C Z __JS_FBUF __FP_FIXED C __JS_FBUF __JS_CSTR B
+:__JSN_TOPREC                  # n.toPrecision(p)
+  K 0 __JS_AGET C D JV_UNDEF E __JZTP_S *
+  __JS_TOINT C K 1 __MAX C K 100 __MIN C
+  Z __JS_TONUM C __JS_TODBL C Z K 0 __JS_FBUF __FP_PREC C __JS_FBUF __JS_CSTR B
+:__JZTP_S
+  ! __JS_TONUM C __JS_TOSTR B
+:__JSN_TOEXP                   # n.toExponential(digits)
+  K 0 __JS_AGET C D JV_UNDEF E __JZTE_S *
+  __JS_TOINT C K 0 __MAX C K 100 __MIN C K 1 A
+  Z __JS_TONUM C __JS_TODBL C Z K 1 __JS_FBUF __FP_PREC C __JS_FBUF __JS_CSTR B
+:__JZTE_S                      # no digits given: as many as it takes
+  ! __JS_TONUM C __JS_TODBL C K 0 K 2 __JS_FBUF __FP_PREC C __JS_FBUF __JS_CSTR B
 
 :__JSN_CALL                    # f.call(this, ...args)
   D K 0 __JS_AGET C Z K 1 U K 24 A F __JS_ASLICE C __JS_CALLV B
@@ -727,7 +907,156 @@
 # data: holder variable, routine, name
 # ---------------------------------------------------------------------
 .align 8
+:JS_NUMCONST                   # holder variable, the double's bits, name (aligned)
+.quad __JS_LMATH 0x400921FB54442D18
+.string "PI"
+.align 8
+.quad __JS_LMATH 0x4005BF0A8B145769
+.string "E"
+.align 8
+.quad __JS_LMATH 0x3FE62E42FEFA39EF
+.string "LN2"
+.align 8
+.quad __JS_LMATH 0x40026BB1BBB55516
+.string "LN10"
+.align 8
+.quad __JS_LMATH 0x3FF71547652B82FE
+.string "LOG2E"
+.align 8
+.quad __JS_LMATH 0x3FDBCB7B1526E50E
+.string "LOG10E"
+.align 8
+.quad __JS_LMATH 0x3FF6A09E667F3BCD
+.string "SQRT2"
+.align 8
+.quad __JS_LMATH 0x3FE6A09E667F3BCD
+.string "SQRT1_2"
+.align 8
+.quad __JS_GENV 0x7FF8000000000000
+.string "NaN"
+.align 8
+.quad __JS_GENV 0x7FF0000000000000
+.string "Infinity"
+.align 8
+.quad __JS_LNUMBER 0x7FF8000000000000
+.string "NaN"
+.align 8
+.quad __JS_LNUMBER 0x7FF0000000000000
+.string "POSITIVE_INFINITY"
+.align 8
+.quad __JS_LNUMBER 0xFFF0000000000000
+.string "NEGATIVE_INFINITY"
+.align 8
+.quad __JS_LNUMBER 0x3CB0000000000000
+.string "EPSILON"
+.align 8
+.quad __JS_LNUMBER 0x433FFFFFFFFFFFFF
+.string "MAX_SAFE_INTEGER"
+.align 8
+.quad __JS_LNUMBER 0xC33FFFFFFFFFFFFF
+.string "MIN_SAFE_INTEGER"
+.align 8
+.quad __JS_LNUMBER 0x7FEFFFFFFFFFFFFF
+.string "MAX_VALUE"
+.align 8
+.quad __JS_LNUMBER 0x0000000000000001
+.string "MIN_VALUE"
+.align 8
+.quad 0
 :JS_NATIVES
+.quad __JS_LMATH __JSN_SIN
+.string "sin"
+.align 8
+.quad __JS_LMATH __JSN_COS
+.string "cos"
+.align 8
+.quad __JS_LMATH __JSN_TAN
+.string "tan"
+.align 8
+.quad __JS_LMATH __JSN_ATAN
+.string "atan"
+.align 8
+.quad __JS_LMATH __JSN_ATAN2
+.string "atan2"
+.align 8
+.quad __JS_LMATH __JSN_ASIN
+.string "asin"
+.align 8
+.quad __JS_LMATH __JSN_ACOS
+.string "acos"
+.align 8
+.quad __JS_LMATH __JSN_EXP
+.string "exp"
+.align 8
+.quad __JS_LMATH __JSN_MLOG
+.string "log"
+.align 8
+.quad __JS_LMATH __JSN_LOG2
+.string "log2"
+.align 8
+.quad __JS_LMATH __JSN_LOG10
+.string "log10"
+.align 8
+.quad __JS_LMATH __JSN_CBRT
+.string "cbrt"
+.align 8
+.quad __JS_LMATH __JSN_HYPOT
+.string "hypot"
+.align 8
+.quad __JS_LMATH __JSN_FROUND
+.string "fround"
+.align 8
+.quad __JS_LMATH __JSN_IMUL
+.string "imul"
+.align 8
+.quad __JS_LMATH __JSN_CLZ32
+.string "clz32"
+.align 8
+.quad __JS_LMATH __JSN_SINH
+.string "sinh"
+.align 8
+.quad __JS_LMATH __JSN_COSH
+.string "cosh"
+.align 8
+.quad __JS_LMATH __JSN_TANH
+.string "tanh"
+.align 8
+.quad __JS_LMATH __JSN_EXPM1
+.string "expm1"
+.align 8
+.quad __JS_LMATH __JSN_LOG1P
+.string "log1p"
+.align 8
+.quad __JS_LNUMBER __JSN_NISINT
+.string "isInteger"
+.align 8
+.quad __JS_LNUMBER __JSN_NISSAFE
+.string "isSafeInteger"
+.align 8
+.quad __JS_LNUMBER __JSN_NISFIN
+.string "isFinite"
+.align 8
+.quad __JS_LNUMBER __JSN_NISNAN
+.string "isNaN"
+.align 8
+.quad __JS_LNUMBER __JSN_PARSEFLOAT
+.string "parseFloat"
+.align 8
+.quad __JS_LNUMBER __JSN_PARSEINT
+.string "parseInt"
+.align 8
+.quad __JS_NPROTO __JSN_TOPREC
+.string "toPrecision"
+.align 8
+.quad __JS_NPROTO __JSN_TOEXP
+.string "toExponential"
+.align 8
+.quad __JS_NPROTO __JSN_NVALUE
+.string "valueOf"
+.align 8
+.quad __JS_NPROTO __JSN_NTOSTR
+.string "toLocaleString"
+.align 8
 .quad __JS_LCONSOLE __JSN_LOG
 .string "log"
 .align 8
@@ -740,16 +1069,16 @@
 .quad __JS_LCONSOLE __JSN_LOG
 .string "info"
 .align 8
-.quad __JS_LMATH __JSN_INT1
+.quad __JS_LMATH __JSN_FLOOR
 .string "floor"
 .align 8
-.quad __JS_LMATH __JSN_INT1
+.quad __JS_LMATH __JSN_CEIL
 .string "ceil"
 .align 8
-.quad __JS_LMATH __JSN_INT1
+.quad __JS_LMATH __JSN_ROUND
 .string "round"
 .align 8
-.quad __JS_LMATH __JSN_INT1
+.quad __JS_LMATH __JSN_TRUNC
 .string "trunc"
 .align 8
 .quad __JS_LMATH __JSN_ABS
@@ -770,19 +1099,19 @@
 .quad __JS_LMATH __JSN_SQRT
 .string "sqrt"
 .align 8
-.quad __JS_LMATH __JSN_ZERO
+.quad __JS_LMATH __JSN_RANDOM
 .string "random"
 .align 8
 .quad __JS_GENV __JSN_PARSEINT
 .string "parseInt"
 .align 8
-.quad __JS_GENV __JSN_PARSEINT
+.quad __JS_GENV __JSN_PARSEFLOAT
 .string "parseFloat"
 .align 8
-.quad __JS_GENV __JSN_FALSE
+.quad __JS_GENV __JSN_ISNAN
 .string "isNaN"
 .align 8
-.quad __JS_GENV __JSN_TRUE
+.quad __JS_GENV __JSN_ISFINITE
 .string "isFinite"
 .align 8
 .quad __JS_GENV __JSN_BOOLEAN
@@ -979,6 +1308,10 @@
 :__JS_NMODE  .quad 0
 :__JS_LCONSOLE .quad 0
 :__JS_LMATH    .quad 0
+:__JS_LNUMBER  .quad 0
+:__JS_PIR      .quad 0
+:__JS_PISG     .quad 0
+:__JS_FBUF     .zero 200
 :__JS_LOBJECT  .quad 0
 :__JS_LARRAY   .quad 0
 :__JS_LSTRING  .quad 0

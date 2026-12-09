@@ -1,0 +1,1128 @@
+# =====================================================================
+# float.aa  --  IEEE 754 double precision, in software
+#
+# A double is its 64 bits held in a cell, as the hardware would store it.
+# Every result is rounded to nearest, ties to even, as the hardware does.
+#
+#   __FP_ADD  __FP_SUB  __FP_MUL  __FP_DIV   (a b -- d)
+#   __FP_CMP     (a b -- c)     -1 0 1, or 2 when either is NaN
+#   __FP_FROMI   (n -- d)       an integer as a double (rounded past 2^53)
+#   __FP_TOI     (d -- n)       truncated toward 0; NaN 0; huge: +-2^62
+#   __FP_TOI32   (d -- n)       truncated, modulo 2^64 (ToInt32 keeps the low 32)
+#   __FP_ISNAN   (d -- flag)
+#   __FP_LDEXP   (d k -- d*2^k)
+#   __FP_FLOOR  __FP_CEIL  __FP_TRUNC  __FP_ROUND  __FP_SQRT     (d -- d)
+#   __FP_EXP  __FP_LOG  __FP_SIN  __FP_COS  __FP_ATAN            (d -- d)
+#   __FP_ATAN2  __FP_POW                                          (a b -- d)
+#   __FP_SCAN    (p -- d end)   a decimal number: digits, a point, an
+#                               exponent (end = p: there was none)
+#   __FP_DTOA    (d buf --)     the shortest text that reads back as d,
+#                               formatted as JavaScript's String(d)
+#   __FP_FIXED   (d f buf --)   d.toFixed(f), f 0..100
+#   __FP_PREC    (d p mode buf --)  mode 0: d.toPrecision(p), 1:
+#                               d.toExponential(p - 1), 2: d.toExponential()
+#
+# Inside, a finite non-zero double is (sign, x, m): its value is
+# m * 2^x with m's top bit at bit 62.  __FP_RP packs and rounds any
+# (sign, x, m) with m < 2^63; bit 0 of m may be a "sticky" bit that says
+# something smaller than it was lost.
+#
+# Text conversion is exact: numbers kept as 48 limbs of 32 bits (one per
+# cell, 1536 bits), the method of Steele & White / Burger & Dybvig.
+# =====================================================================
+.const FP_NAN     0x7FF8000000000000
+.const FP_INF     0x7FF0000000000000
+.const FP_ABS     0x7FFFFFFFFFFFFFFF
+.const FP_FRAC    0xFFFFFFFFFFFFF
+.const FP_ONE     0x3FF0000000000000
+.const FP_HALF    0x3FE0000000000000
+.const FP_TWO     0x4000000000000000
+.const FP_LN2     0x3FE62E42FEFA39EF
+.const FP_LN2HI   0x3FE62E42FEE00000
+.const FP_LN2LO   0x3DEA39EF35793C76
+.const FP_INVLN2  0x3FF71547652B82FE
+.const FP_PIO2    0x3FF921FB54442D18
+.const FP_PIO2HI  0x3FF921FB54400000
+.const FP_PIO2LO  0x3DD0B4611A626331
+.const FP_PIO4    0x3FE921FB54442D18
+.const FP_PI      0x400921FB54442D18
+.const FP_2OPI    0x3FE45F306DC9C883
+.const FP_SQRT2   0x3FF6A09E667F3BCD
+.const FP_TP8     0x3FDA827999FCEF32
+
+# ---------------------------------------------------------------------
+# unpacking and packing
+# ---------------------------------------------------------------------
+:__FP_UNP                      # (d -- class)  0 zero, 1 finite, 2 infinity, 3 NaN; sign x m in __FP_S __FP_X __FP_M
+  D K 63 > __FP_S T
+  D K 52 > K 0x7FF P __FP_E T
+  FP_FRAC P __FP_M T
+  __FP_E F K 0x7FF E __FPU_SPEC *
+  __FP_E F N __FPU_SUB *
+  __FP_M F K 1 K 52 < O K 10 < __FP_M T
+  __FP_E F K 1085 S __FP_X T K 1 R
+:__FPU_SUB
+  __FP_M F N __FPU_ZERO *
+  K -1074 __FP_X T
+:__FPU_NL
+  __FP_M F K 62 > __FPU_NE *
+  __FP_M F K 1 < __FP_M T __FP_X F K 1 S __FP_X T __FPU_NL B
+:__FPU_NE
+  K 1 R
+:__FPU_ZERO
+  K 0 R
+:__FPU_SPEC
+  __FP_M F N N K 2 A R
+
+:__FP_RP                       # (sign x m -- d)  m < 2^63, rounded to nearest even
+  __FP_RM T __FP_RX T __FP_RS T
+  __FP_RM F N __FPR_ZERO *
+:__FPR_NL
+  __FP_RM F K 62 > __FPR_NE *
+  __FP_RM F K 1 < __FP_RM T __FP_RX F K 1 S __FP_RX T __FPR_NL B
+:__FPR_NE
+  __FP_RX F K 1085 A __FP_RE T                 # the biased exponent
+  __FP_RE F K 2046 G __FPR_INF *
+  K 10 __FP_RH T
+  __FP_RE F K 1 L N __FPR_SH *
+  K 11 __FP_RE F S __FP_RH T K 0 __FP_RE T     # below the normal range: fewer bits
+  __FP_RH F K 63 G __FPR_ZERO *
+:__FPR_SH
+  __FP_RM F __FP_RH F > __FP_RQ T
+  __FP_RM F K 1 __FP_RH F < K 1 S P __FP_RR T
+  K 1 __FP_RH F K 1 S < __FP_RF T
+  __FP_RR F __FP_RF F G __FPR_UP *
+  __FP_RR F __FP_RF F E N __FPR_PK *
+  __FP_RQ F K 1 P N __FPR_PK *
+:__FPR_UP
+  __FP_RQ F K 1 A __FP_RQ T                    # a carry out moves into the exponent by itself
+:__FPR_PK
+  __FP_RE F N __FPR_DEN *
+  __FP_RE F K 1 S K 52 < __FP_RQ F A __FPR_SGN B
+:__FPR_DEN
+  __FP_RQ F
+:__FPR_SGN                     # ( bits )
+  D FP_INF L N __FPR_INF0 *
+  __FP_RS F K 63 < O R
+:__FPR_INF0
+  !
+:__FPR_INF
+  FP_INF __FP_RS F K 63 < O R
+:__FPR_ZERO
+  __FP_RS F K 63 < R
+
+:__FP_UA                       # (d --)  into the A variables
+  D __FP_A T __FP_UNP C __FP_CA T __FP_S F __FP_SA T __FP_X F __FP_XA T __FP_M F __FP_MA T R
+:__FP_UB                       # (d --)  into the B variables
+  D __FP_B T __FP_UNP C __FP_CB T __FP_S F __FP_SB T __FP_X F __FP_XB T __FP_M F __FP_MB T R
+
+:__FP_ISNAN                    # (d -- flag)
+  FP_ABS P FP_INF G R
+
+:__FP_LDEXP                    # (d k -- d * 2^k)
+  __FP_LK T D __FP_UNP C K 1 E N __FPLD_R *
+  ! __FP_S F __FP_X F __FP_LK F A __FP_M F __FP_RP B
+:__FPLD_R
+  R
+
+# ---------------------------------------------------------------------
+# arithmetic
+# ---------------------------------------------------------------------
+:__FP_SUB                      # (a b -- a-b)
+  K 1 K 63 < X
+:__FP_ADD                      # (a b -- a+b)
+  __FP_UB C __FP_UA C
+  __FP_CA F K 3 E __FPA_NAN *
+  __FP_CB F K 3 E __FPA_NAN *
+  __FP_CA F K 2 E __FPA_AINF *
+  __FP_CB F K 2 E __FPA_RB *
+  __FP_CA F N __FPA_AZ *
+  __FP_CB F N __FPA_RA *
+  __FP_XA F __FP_XB F L __FPA_SWAP *           # A: the larger in magnitude
+  __FP_XA F __FP_XB F E N __FPA_GO *
+  __FP_MA F __FP_MB F L N __FPA_GO *
+:__FPA_SWAP
+  __FP_SWAPAB C
+:__FPA_GO
+  __FP_MA F K 1 > __FP_MA T  __FP_MB F K 1 > __FP_MB T   # room for a carry
+  __FP_XA F __FP_XB F S __FP_T1 T
+  __FP_T1 F K 62 G __FPA_FAR *
+  __FP_MB F K 1 __FP_T1 F < K 1 S P N N
+  __FP_MB F __FP_T1 F > O __FP_MB T
+  __FPA_SUM B
+:__FPA_FAR
+  K 1 __FP_MB T
+:__FPA_SUM
+  __FP_SA F __FP_SB F E N __FPA_DIFF *
+  __FP_MA F __FP_MB F A __FPA_PACK B
+:__FPA_DIFF
+  __FP_MA F __FP_MB F S D N __FPA_Z0 *
+:__FPA_PACK                    # ( m )
+  __FP_SA F __FP_XA F K 1 A @ __FP_RP B
+:__FPA_Z0
+  ! K 0 R
+:__FPA_NAN
+  FP_NAN R
+:__FPA_AINF
+  __FP_CB F K 2 E N __FPA_RA *
+  __FP_SA F __FP_SB F E N __FPA_NAN *
+:__FPA_RA
+  __FP_A F R
+:__FPA_RB
+  __FP_B F R
+:__FPA_AZ                      # A is 0: B, or 0 (negative only if both are)
+  __FP_CB F __FPA_RB *
+  __FP_A F __FP_B F P R
+
+:__FP_SWAPAB
+  __FP_SA F __FP_SB F __FP_SA T __FP_SB T
+  __FP_XA F __FP_XB F __FP_XA T __FP_XB T
+  __FP_MA F __FP_MB F __FP_MA T __FP_MB T R
+
+:__FP_MUL                      # (a b -- a*b)
+  __FP_UB C __FP_UA C
+  __FP_SA F __FP_SB F X __FP_SA T
+  __FP_CA F K 3 E __FPA_NAN *
+  __FP_CB F K 3 E __FPA_NAN *
+  __FP_CA F K 2 E __FPM_AINF *
+  __FP_CB F K 2 E __FPM_BINF *
+  __FP_CA F N __FPM_ZERO *
+  __FP_CB F N __FPM_ZERO *
+  __FP_MA F K 10 > D K 32 > __FP_T1 T K 0xFFFFFFFF P __FP_T2 T
+  __FP_MB F K 10 > D K 32 > __FP_T3 T K 0xFFFFFFFF P __FP_T4 T
+  __FP_T2 F __FP_T4 F M __FP_T5 T                                # lo
+  __FP_T1 F __FP_T4 F M __FP_T2 F __FP_T3 F M A __FP_T6 T       # the middle
+  __FP_T5 F __FP_T6 F K 32 < A __FP_T7 T
+  __FP_T7 F __FP_T5 F u                                          # carry
+  __FP_T1 F __FP_T3 F M A __FP_T6 F K 32 > A                     # hi
+  K 20 < __FP_T7 F K 44 > O __FP_T7 F K 0xFFFFFFFFFFF P N N O
+  __FP_SA F __FP_XA F __FP_XB F A K 64 A @ __FP_RP B
+:__FPM_AINF
+  __FP_CB F N __FPA_NAN *
+  __FPM_INF B
+:__FPM_BINF
+  __FP_CA F N __FPA_NAN *
+:__FPM_INF
+  FP_INF __FP_SA F K 63 < O R
+:__FPM_ZERO
+  __FP_SA F K 63 < R
+
+:__FP_DIV                      # (a b -- a/b)
+  __FP_UB C __FP_UA C
+  __FP_SA F __FP_SB F X __FP_SA T
+  __FP_CA F K 3 E __FPA_NAN *
+  __FP_CB F K 3 E __FPA_NAN *
+  __FP_CA F K 2 E __FPD_AINF *
+  __FP_CB F K 2 E __FPM_ZERO *
+  __FP_CB F N __FPD_BZ *
+  __FP_CA F N __FPM_ZERO *
+  K 0 __FP_T1 T __FP_MA F __FP_T2 T K 63 __FP_T3 T
+:__FPD_L
+  __FP_T3 F N __FPD_E *
+  __FP_T1 F K 1 < __FP_T1 T
+  __FP_T2 F __FP_MB F u __FPD_NS *
+  __FP_T2 F __FP_MB F S __FP_T2 T __FP_T1 F K 1 O __FP_T1 T
+:__FPD_NS
+  __FP_T2 F K 1 < __FP_T2 T
+  __FP_T3 F K 1 S __FP_T3 T __FPD_L B
+:__FPD_E
+  __FP_T1 F __FP_T2 F N N O
+  __FP_SA F __FP_XA F __FP_XB F S K 62 S @ __FP_RP B
+:__FPD_AINF
+  __FP_CB F K 2 E __FPA_NAN *
+  __FPM_INF B
+:__FPD_BZ
+  __FP_CA F N __FPA_NAN *
+  __FPM_INF B
+
+:__FP_CMP                      # (a b -- -1 | 0 | 1 | 2)
+  D __FP_ISNAN C __FPC_UN *
+  U __FP_ISNAN C __FPC_UN *
+  __FP_KEY C Z __FP_KEY C Z
+  U U L __FPC_LT *
+  G R
+:__FPC_LT
+  ! ! K -1 R
+:__FPC_UN
+  ! ! K 2 R
+:__FP_KEY                      # (d -- k)  ordered like the numbers; -0 is 0
+  D K 0 L N __FPK_R *
+  FP_ABS P ~
+:__FPK_R
+  R
+
+:__FP_FROMI                    # (n -- d)
+  D N __FPF_Z *
+  D K 0 L __FPF_NEG *
+  K 0 Z K 0 Z __FP_RP B
+:__FPF_NEG
+  ~ K 1 Z K 0 Z __FP_RP B
+:__FPF_Z
+  R
+
+:__FP_TOI                      # (d -- n)  toward 0; NaN 0; beyond 2^62: +-2^62
+  __FP_UNP C
+  D K 1 E __FPT_F *
+  K 2 E __FPT_INF *
+  K 0 R
+:__FPT_INF
+  K 1 K 62 < __FPT_SG B
+:__FPT_F
+  !
+  __FP_X F K 0 L N __FPT_INF *
+  __FP_X F K -62 L __FPT_ZR *
+  __FP_M F K 0 __FP_X F S >
+:__FPT_SG
+  __FP_S F N __FPT_R *
+  ~
+:__FPT_R
+  R
+:__FPT_ZR
+  K 0 R
+
+:__FP_TOI32                    # (d -- n)  toward 0, modulo 2^64; NaN and infinities 0
+  __FP_UNP C K 1 E N __FPT_ZR *
+  __FP_X F K 0 L __FPT2_LO *
+  __FP_X F K 63 G __FPT_ZR *
+  __FP_M F __FP_X F < __FPT_SG B
+:__FPT2_LO
+  __FP_X F K -62 L __FPT_ZR *
+  __FP_M F K 0 __FP_X F S > __FPT_SG B
+
+:__FP_ISINTV                   # (d -- flag)  a whole number (not NaN or infinite)
+  __FP_UNP C D N __FPII_Y *
+  K 1 E N __FPII_N *
+  __FP_X F K 0 L N __FPII_Y1 *
+  __FP_X F K -62 L __FPII_N *
+  __FP_M F K 1 K 0 __FP_X F S < K 1 S P N R
+:__FPII_Y
+  ! K 1 R
+:__FPII_Y1
+  K 1 R
+:__FPII_N
+  K 0 R
+
+
+:__FP_FMOD                     # (a b -- a % b)  exact, the sign of a (C's fmod)
+  __FP_UB C __FP_UA C
+  __FP_CA F K 3 E __FPA_NAN *
+  __FP_CB F K 3 E __FPA_NAN *
+  __FP_CA F K 2 E __FPA_NAN *
+  __FP_CB F N __FPA_NAN *
+  __FP_CB F K 2 E __FPA_RA *
+  __FP_CA F N __FPA_RA *
+  __FP_XA F __FP_XB F L __FPA_RA *               # |a| < |b|
+  __FP_MA F __FP_MB F                            # r = MA mod MB, then doubled XA-XB times
+  U U u N __FPMO_0 *
+  ! __FPMO_1 B
+:__FPMO_0
+  S
+:__FPMO_1
+  __FP_T1 T __FP_XA F __FP_XB F S __FP_T2 T
+:__FPMO_L
+  __FP_T2 F N __FPMO_E *
+  __FP_T1 F K 1 < D __FP_MB F u __FPMO_K *
+  __FP_MB F S
+:__FPMO_K
+  __FP_T1 T __FP_T2 F K 1 S __FP_T2 T __FPMO_L B
+:__FPMO_E
+  __FP_T1 F N __FPMO_Z *
+  __FP_SA F __FP_XB F __FP_T1 F __FP_RP B
+:__FPMO_Z
+  __FP_SA F K 63 < R
+
+# ---------------------------------------------------------------------
+# rounding, square root
+# ---------------------------------------------------------------------
+:__FP_TRUNC                    # (d -- d)
+  D FP_ABS P K 0x4330000000000000 L N __FPTR_R *   # 2^52 and up, NaN, infinity: whole already
+  D __FP_TOI C __FP_FROMI C
+  Z K 63 > K 63 < O R                              # keep the sign (-0.5 -> -0)
+:__FPTR_R
+  R
+:__FP_FLOOR                    # (d -- d)
+  D __FP_TRUNC C U U __FP_CMP C K -1 E N __FPFL_R *  # d below trunc: one lower
+  Z ! FP_ONE __FP_SUB B
+:__FPFL_R
+  Z ! R
+:__FP_CEIL                     # (d -- d)
+  D __FP_TRUNC C U U __FP_CMP C K 1 E N __FPFL_R *
+  Z ! FP_ONE __FP_ADD B
+:__FP_ROUND                    # (d -- d)  half up, as Math.round
+  D FP_ABS P K 0x4330000000000000 L N __FPTR_R *
+  D FP_HALF __FP_ADD C __FP_FLOOR C
+  D FP_ABS P __FPRO_R *
+  Z K 63 > K 63 < O R          # -0.4 -> -0
+:__FPRO_R
+  Z ! R
+
+:__FP_SQRT                     # (d -- d)  correctly rounded: the integer root of m << s, two bits at a time
+  D __FP_UNP C
+  D K 0 E __FPSQ_R0 *
+  D K 3 E __FPSQ_R0 *
+  __FP_S F __FPSQ_NAN *
+  K 2 E __FPSQ_R *
+  !
+  __FP_X F K 1 P N K 47 A __FP_SQS T             # s makes x - s even: 47 or 48
+  K 0 __FP_SQA T K 0 __FP_SQX T
+  K 63 __FP_SQS F A K 1 A K 1 > __FP_SQN T       # pairs of bits
+:__FPSQ_L
+  __FP_SQN F N __FPSQ_E *
+  __FP_SQN F K 1 S __FP_SQN T
+  __FP_SQN F K 1 < D K 1 A __FP_SQB C K 1 < Z __FP_SQB C O
+  __FP_SQX F K 2 < O __FP_SQX T                  # remainder, two more bits
+  __FP_SQA F K 2 < K 1 O D __FP_SQX F Z u __FPSQ_NO *
+  __FP_SQX F Z S __FP_SQX T __FP_SQA F K 1 < K 1 O __FP_SQA T __FPSQ_L B
+:__FPSQ_NO
+  ! __FP_SQA F K 1 < __FP_SQA T __FPSQ_L B
+:__FPSQ_E                      # 55 or 56 bits of root; anything left over is sticky
+  K 0 __FP_X F __FP_SQS F S K 1 a __FP_SQA F __FP_SQX F N N O __FP_RP B
+:__FP_SQB                      # (i -- bit)  bit i of m << s
+  __FP_SQS F S D K 0 L __FPSB_Z *
+  D K 62 G __FPSB_Z *
+  __FP_M F Z > K 1 P R
+:__FPSB_Z
+  ! K 0 R
+:__FPSQ_R0
+  ! R
+:__FPSQ_NAN
+  ! ! FP_NAN R
+:__FPSQ_R
+  R
+
+# ---------------------------------------------------------------------
+# exp, log, sin, cos, atan, pow
+# ---------------------------------------------------------------------
+:__FP_POLY                     # (x n -- s)  1 + x/1 * (1 + x/2 * (1 + ... x/n))  (the series of e^x)
+  __FP_PN T __FP_PX T FP_ONE
+:__FPPO_L
+  __FP_PN F N __FPPO_E *
+  __FP_PX F __FP_PN F __FP_FROMI C __FP_DIV C __FP_MUL C FP_ONE __FP_ADD C
+  __FP_PN F K 1 S __FP_PN T __FPPO_L B
+:__FPPO_E
+  R
+
+:__FP_EXP                      # (d -- e^d)
+  D __FP_ISNAN C __FPSQ_R *
+  D K 0x40862E42FEFA39EF __FP_CMP C K 1 E __FPEX_INF *   # past 709.78: infinity
+  D K 0xC0874910D52D3051 __FP_CMP C K -1 E __FPEX_Z *    # below -745.13: 0
+  D FP_INVLN2 __FP_MUL C __FP_ROUND C D __FP_TOI C __FP_EK T
+  D FP_LN2HI __FP_MUL C @ Z __FP_SUB C Z FP_LN2LO __FP_MUL C __FP_SUB C   # r = d - k*ln2
+  K 18 __FP_POLY C __FP_EK F __FP_LDEXP B
+:__FPEX_INF
+  ! FP_INF R
+:__FPEX_Z
+  ! K 0 R
+
+:__FP_LOG                      # (d -- ln d)
+  D __FP_UNP C
+  D K 3 E __FPSQ_R0 *
+  D N __FPLG_NINF *
+  __FP_S F __FPSQ_NAN *
+  K 2 E __FPSQ_R *
+  ! __FP_X F K 62 A __FP_LE T
+  K 0 K -62 __FP_M F __FP_RP C                 # m in [1, 2)
+  D FP_SQRT2 __FP_CMP C K 1 E N __FPLG_M *
+  K -1 __FP_LDEXP C __FP_LE F K 1 A __FP_LE T
+:__FPLG_M                      # ( m )  ln m = 2 (f + f^3/3 + f^5/5 ...), f = (m-1)/(m+1)
+  D FP_ONE __FP_SUB C Z FP_ONE __FP_ADD C __FP_DIV C
+  D D __FP_MUL C __FP_LF2 T __FP_LT T
+  __FP_LT F __FP_LS T K 3 __FP_LN T
+:__FPLG_L
+  __FP_LT F __FP_LF2 F __FP_MUL C __FP_LT T
+  __FP_LT F __FP_LN F __FP_FROMI C __FP_DIV C __FP_LS F __FP_ADD C __FP_LS T
+  __FP_LN F K 2 A D __FP_LN T K 41 L __FPLG_L *
+  __FP_LS F K 1 __FP_LDEXP C
+  __FP_LE F __FP_FROMI C FP_LN2 __FP_MUL C __FP_ADD B
+:__FPLG_NINF
+  ! ! FP_INF K 1 K 63 < O R
+
+:__FP_SINCOS                   # (d which -- d)  which 0 sin, 1 cos
+  __FP_SW T
+  D __FP_UNP C K 1 E N __FPSC_SPEC *
+  D FP_2OPI __FP_MUL C __FP_ROUND C D __FP_TOI C __FP_SW F A K 3 P __FP_SQ T
+  D FP_PIO2HI __FP_MUL C @ Z __FP_SUB C Z FP_PIO2LO __FP_MUL C __FP_SUB C   # r = d - k pi/2
+  D D __FP_MUL C __FP_LF2 T
+  __FP_SQ F K 1 P __FPSC_COS *
+  D __FP_LT T __FP_LS T K 2 __FP_LN T          # sin r = r - r^3/3! + ...
+  __FPSC_SER B
+:__FPSC_COS
+  ! FP_ONE __FP_LT T FP_ONE __FP_LS T K 1 __FP_LN T
+:__FPSC_SER
+  __FP_LT F __FP_LF2 F __FP_MUL C
+  __FP_LN F D K 1 A M __FP_FROMI C __FP_DIV C K 1 K 63 < X __FP_LT T
+  __FP_LT F __FP_LS F __FP_ADD C __FP_LS T
+  __FP_LN F K 2 A D __FP_LN T K 30 L __FPSC_SER *
+  __FP_LS F __FP_SQ F K 2 P N __FPSC_R *
+  K 1 K 63 < X
+:__FPSC_R
+  R
+:__FPSC_SPEC                   # 0: itself for sin, 1 for cos; infinity, NaN: NaN
+  D FP_ABS P N N N __FP_SW F N P __FPSQ_R *
+  D FP_ABS P __FPSC_NAN *
+  ! FP_ONE R
+:__FPSC_NAN
+  ! FP_NAN R
+:__FP_SIN
+  K 0 __FP_SINCOS B
+:__FP_COS
+  K 1 __FP_SINCOS B
+
+:__FP_ATAN                     # (d -- atan d)
+  D __FP_ISNAN C __FPSQ_R *
+  D K 63 > __FP_AS T FP_ABS P
+  K 0 __FP_AQ T
+  D FP_ONE __FP_CMP C K 1 E N __FPAT_1 *
+  FP_ONE Z __FP_DIV C K 2 __FP_AQ T            # atan x = pi/2 - atan 1/x
+:__FPAT_1
+  D FP_TP8 __FP_CMP C K 1 E N __FPAT_2 *
+  D FP_ONE __FP_SUB C Z FP_ONE __FP_ADD C __FP_DIV C
+  __FP_AQ F K 1 O __FP_AQ T                    # atan x = pi/4 + atan (x-1)/(x+1)
+:__FPAT_2                      # ( x )  x - x^3/3 + x^5/5 ...
+  D D __FP_MUL C __FP_LF2 T D __FP_LT T __FP_LS T K 3 __FP_LN T
+:__FPAT_L
+  __FP_LT F __FP_LF2 F __FP_MUL C K 1 K 63 < X __FP_LT T
+  __FP_LT F __FP_LN F __FP_FROMI C __FP_DIV C __FP_LS F __FP_ADD C __FP_LS T
+  __FP_LN F K 2 A D __FP_LN T K 61 L __FPAT_L *
+  __FP_LS F
+  __FP_AQ F K 1 P N __FPAT_3 *
+  FP_PIO4 __FP_ADD C
+:__FPAT_3
+  __FP_AQ F K 2 P N __FPAT_4 *
+  FP_PIO2 Z __FP_SUB C
+:__FPAT_4
+  __FP_AS F K 63 < O R
+
+:__FP_ATAN2                    # (y x -- angle)
+  U __FP_ISNAN C U __FP_ISNAN C O __FPA2_NAN *
+  D FP_ABS P N __FPA2_X0 *
+  U U __FP_DIV C __FP_ATAN C
+  Z K 0 L N __FPA2_R *         # x < 0: add or take away pi
+  Z K 0 L __FPA2_NEG *
+  FP_PI __FP_ADD B
+:__FPA2_NEG
+  FP_PI __FP_SUB B
+:__FPA2_R
+  Z ! R
+:__FPA2_X0                     # x is 0: +-pi/2, or 0
+  ! D FP_ABS P N __FPSQ_R *
+  K 63 > K 63 < FP_PIO2 O R
+:__FPA2_NAN
+  ! ! FP_NAN R
+
+:__FP_POW                      # (a b -- a^b)
+  __FP_PB T __FP_PA T
+  __FP_PB F FP_ABS P N __FPPW_ONE *
+  __FP_PB F __FP_ISNAN C __FP_PA F __FP_ISNAN C O __FPSQ_NAN0 *
+  __FP_PB F __FP_ISINTV C N __FPPW_REAL *
+  __FP_PB F FP_ABS P K 0x43E0000000000000 L N __FPPW_REAL *   # a whole exponent: squaring
+  __FP_PB F __FP_TOI C D K 0 L __FP_PNEG T . __FP_PE T
+  FP_ONE __FP_PR T __FP_PA F __FP_PQ T
+:__FPPW_L
+  __FP_PE F N __FPPW_E *
+  __FP_PE F K 1 P N __FPPW_SQ *
+  __FP_PR F __FP_PQ F __FP_MUL C __FP_PR T
+:__FPPW_SQ
+  __FP_PQ F D __FP_MUL C __FP_PQ T
+  __FP_PE F K 1 > __FP_PE T __FPPW_L B
+:__FPPW_E
+  __FP_PR F __FP_PNEG F N __FPSQ_R *
+  FP_ONE Z __FP_DIV B
+:__FPPW_REAL                   # e^(b ln a); a < 0: NaN
+  __FP_PA F K 0 L __FPSQ_NAN0 *
+  __FP_PB F FP_HALF E N __FPPW_R2 *              # a^0.5: the square root, exactly
+  __FP_PA F __FP_SQRT B
+:__FPPW_R2
+  __FP_PA F __FP_LOG C __FP_PB F __FP_MUL C __FP_EXP B
+:__FPPW_ONE
+  FP_ONE R
+:__FPSQ_NAN0
+  FP_NAN R
+
+# ---------------------------------------------------------------------
+# big numbers for text: 48 limbs of 32 bits, least first, one per cell
+# ---------------------------------------------------------------------
+:__FB_ZERO                     # (a --)
+  K 384 K 0 z R
+:__FB_SET                      # (a u --)  u < 2^63
+  U __FB_ZERO C
+  D K 0xFFFFFFFF P K 2 ' T
+  K 32 > Z K 8 A T R
+:__FB_COPY                     # (src dst --)
+  K 384 m R
+:__FB_MULS                     # (a k --)  a = a * k, k < 2^31
+  __FB_K T __FB_P T K 0 __FB_C T K 48 __FB_N T
+:__FBMS_L
+  __FB_N F N __FBMS_E *
+  __FB_P F F __FB_K F M __FB_C F A
+  D K 0xFFFFFFFF P __FB_P F T K 32 > __FB_C T
+  __FB_P F K 8 A __FB_P T __FB_N F K 1 S __FB_N T __FBMS_L B
+:__FBMS_E
+  R
+:__FB_POW10                    # (a n --)  a = a * 10^n
+  D K 0 G N __FBP_E *
+  D K 9 G __FBP_9 *
+  K 1 Z
+:__FBP_L                       # ( a k n )
+  D N __FBP_1 *
+  Z K 10 M Z K 1 S __FBP_L B
+:__FBP_1
+  ! __FB_MULS B
+:__FBP_9
+  U K 1000000000 __FB_MULS C K 9 S __FB_POW10 B
+:__FBP_E
+  ! ! R
+:__FB_ADD                      # (a b dst --)  dst = a + b
+  __FB_D T __FB_Q T __FB_P T K 0 __FB_C T K 0 __FB_I T
+:__FBAD_L
+  __FB_I F K 384 E __FBMS_E *
+  __FB_P F __FB_I F A F __FB_Q F __FB_I F A F A __FB_C F A
+  D K 0xFFFFFFFF P __FB_D F __FB_I F A T K 32 > __FB_C T
+  __FB_I F K 8 A __FB_I T __FBAD_L B
+:__FB_SUB                      # (a b dst --)  dst = a - b, a >= b
+  __FB_D T __FB_Q T __FB_P T K 0 __FB_C T K 0 __FB_I T
+:__FBSB_L
+  __FB_I F K 384 E __FBMS_E *
+  __FB_P F __FB_I F A F __FB_Q F __FB_I F A F S __FB_C F S
+  D K 0xFFFFFFFF P __FB_D F __FB_I F A T K 63 > __FB_C T
+  __FB_I F K 8 A __FB_I T __FBSB_L B
+:__FB_CMP                      # (a b -- -1 | 0 | 1)
+  __FB_Q T __FB_P T K 376 __FB_I T
+:__FBCM_L
+  __FB_P F __FB_I F A F __FB_Q F __FB_I F A F
+  U U L __FBCM_LT *
+  G __FBCM_GT *
+  __FB_I F N __FBCM_EQ *
+  __FB_I F K 8 S __FB_I T __FBCM_L B
+:__FBCM_LT
+  ! ! K -1 R
+:__FBCM_GT
+  K 1 R
+:__FBCM_EQ
+  K 0 R
+:__FB_GET                      # (i -- limb)  of __FB_P; 0 out of range
+  D K 0 L __FBG_Z *
+  D K 47 G __FBG_Z *
+  K 3 < __FB_P F A F R
+:__FBG_Z
+  ! K 0 R
+:__FB_SHL                      # (a n --)  a = a << n
+  __FB_N T __FB_P T  __FB_N F K 5 > __FB_W T  __FB_N F K 31 P __FB_B T  K 47 __FB_I T
+:__FBSL_L
+  __FB_I F K 0 L __FBMS_E *
+  __FB_I F __FB_W F S __FB_GET C __FB_B F <
+  __FB_I F __FB_W F S K 1 S __FB_GET C K 32 __FB_B F S > O K 0xFFFFFFFF P
+  __FB_P F __FB_I F K 3 < A T
+  __FB_I F K 1 S __FB_I T __FBSL_L B
+:__FB_SHR                      # (a n --)  a = a >> n
+  __FB_N T __FB_P T  __FB_N F K 5 > __FB_W T  __FB_N F K 31 P __FB_B T  K 0 __FB_I T
+:__FBSR_L
+  __FB_I F K 47 G __FBMS_E *
+  __FB_I F __FB_W F A __FB_GET C __FB_B F >
+  __FB_I F __FB_W F A K 1 A __FB_GET C K 32 __FB_B F S < O K 0xFFFFFFFF P
+  __FB_P F __FB_I F K 3 < A T
+  __FB_I F K 1 A __FB_I T __FBSR_L B
+:__FB_BIT                      # (a i -- bit)
+  D K 5 > K 3 < @ A F Z K 31 P > K 1 P R
+:__FB_DIVS                     # (a k -- rem)  a = a / k, k < 2^31
+  __FB_K T __FB_P T K 0 __FB_C T K 47 __FB_I T
+:__FBDS_L
+  __FB_I F K 0 L __FBDS_E *
+  __FB_C F K 32 < __FB_P F __FB_I F K 3 < A F O
+  D __FB_K F V __FB_P F __FB_I F K 3 < A T
+  __FB_K F % __FB_C T
+  __FB_I F K 1 S __FB_I T __FBDS_L B
+:__FBDS_E
+  __FB_C F R
+:__FB_BITLEN                   # (a -- bits)
+  __FB_P T K 47 __FB_I T
+:__FBBL_L
+  __FB_I F K 0 L __FBBL_Z *
+  __FB_P F __FB_I F K 3 < A F D __FBBL_F *
+  ! __FB_I F K 1 S __FB_I T __FBBL_L B
+:__FBBL_F                      # ( limb )
+  __FB_I F K 5 < Z
+:__FBBL_B
+  D N __FBBL_R *
+  K 1 > Z K 1 A Z __FBBL_B B
+:__FBBL_R
+  ! R
+:__FBBL_Z
+  K 0 R
+:__FB_LOW                      # (a -- u)  the low 63 bits
+  D F Z K 8 A F K 32 < O FP_ABS P R
+
+# ---------------------------------------------------------------------
+# text to double
+# ---------------------------------------------------------------------
+:__FP_DEC                      # (m q neg -- d)  m * 10^q, m < 10^18, correctly rounded
+  __FP_DN T __FP_DQ T __FP_DM T
+  __FP_DM F N __FPDC_Z *
+  __FP_DQ F K 310 G __FPDC_INF *
+  __FP_DQ F K -360 L __FPDC_Z *
+  __FP_DQ F K 0 L __FPDC_NEG *
+  __FP_BN __FP_DM F __FB_SET C __FP_BN __FP_DQ F __FB_POW10 C
+  __FP_BN __FB_BITLEN C D __FP_DL T K 62 G __FPDC_BIG *
+  __FP_DN F K 0 __FP_BN __FB_LOW C __FP_RP B
+:__FPDC_BIG                    # the top 62 bits, and whether anything below them is set
+  __FP_BN __FP_BT __FB_COPY C
+  __FP_BT __FP_DL F K 62 S __FB_SHR C
+  __FP_BT __FP_BU __FB_COPY C __FP_BU __FP_DL F K 62 S __FB_SHL C
+  __FP_BU __FP_BN __FB_CMP C N N
+  __FP_BT __FB_LOW C O
+  __FP_DN F __FP_DL F K 62 S @ __FP_RP B
+:__FPDC_NEG                    # m / 10^-q: a quotient of 61 to 63 bits, by long division
+  __FP_BD K 1 __FB_SET C __FP_BD K 0 __FP_DQ F S __FB_POW10 C
+  __FP_BD __FB_BITLEN C
+  __FP_DM F __FP_BLEN C S K 62 A __FP_DL T           # shift so the quotient has 61+ bits
+  __FP_BN __FP_DM F __FB_SET C __FP_BN __FP_DL F __FB_SHL C
+  __FP_BD K 62 __FB_SHL C
+  K 0 __FP_DQ T K 63 __FP_DK T
+:__FPDC_L
+  __FP_DK F N __FPDC_E *
+  __FP_DQ F K 1 < __FP_DQ T
+  __FP_BN __FP_BD __FB_CMP C K 0 L __FPDC_NS *
+  __FP_BN __FP_BD __FP_BN __FB_SUB C __FP_DQ F K 1 O __FP_DQ T
+:__FPDC_NS
+  __FP_BN K 1 __FB_SHL C
+  __FP_DK F K 1 S __FP_DK T __FPDC_L B
+:__FPDC_E
+  __FP_BN __FB_BITLEN C N N __FP_DQ F O
+  __FP_DN F K 0 __FP_DL F S @ __FP_RP B
+:__FPDC_Z
+  __FP_DN F K 63 < R
+:__FPDC_INF
+  FP_INF __FP_DN F K 63 < O R
+
+:__FP_BLEN                     # (u -- bits)
+  K 0 Z
+:__FPBL_L
+  D N __FPBL_E *
+  K 1 > Z K 1 A Z __FPBL_L B
+:__FPBL_E
+  ! R
+
+:__FP_SCAN                     # (p -- d end)  [sign] digits [. digits] [e [sign] digits], or Infinity
+  D __FP_SP T __FP_SS T K 0 __FP_SNEG T K 0 __FP_SM T K 0 __FP_SQ T K 0 __FP_SND T K 0 __FP_SNZ T
+  __FP_SP F FETCH8 D K '-' E N __FPSC_P0 *
+  K 1 __FP_SNEG T
+:__FPSC_P0
+  D K '-' E Z K '+' E O N __FPSC_D *
+  __FP_SP F K 1 A __FP_SP T
+:__FPSC_D
+  __FP_SP F &"Infinity" __FP_PFX C __FPSC_INF *
+:__FPSC_IL                     # the whole part
+  __FP_SP F FETCH8 D K '0' L Z K '9' G O __FPSC_DOT *
+  __FP_SP F FETCH8 K 48 S __FP_DIGIT C
+  __FP_SP F K 1 A __FP_SP T __FPSC_IL B
+:__FPSC_DOT
+  __FP_SP F FETCH8 K '.' E N __FPSC_EXP *
+  __FP_SP F K 1 A FETCH8 D K '0' L Z K '9' G O __FP_SND F N P __FPSC_EXP *   # "5." is a number, "." is not
+  __FP_SP F K 1 A __FP_SP T
+:__FPSC_FL
+  __FP_SP F FETCH8 D K '0' L Z K '9' G O __FPSC_EXP *
+  __FP_SP F FETCH8 K 48 S __FP_DIGIT C
+  __FP_SQ F K 1 S __FP_SQ T
+  __FP_SP F K 1 A __FP_SP T __FPSC_FL B
+:__FPSC_EXP
+  __FP_SND F N __FPSC_NONE *
+  __FP_SP F FETCH8 K 32 O K 'e' E N __FPSC_DONE *
+  __FP_SP F K 1 A D FETCH8 D K '-' E Z K '+' E O N K 1 Z S A   # past a sign, if there is one
+  D FETCH8 D K '0' L Z K '9' G O __FPSC_NOE *
+  __FP_SP F K 1 A FETCH8 K '-' E __FP_SEN T
+  __FP_SP T K 0
+:__FPSC_EL                     # ( e )
+  __FP_SP F FETCH8 D K '0' L Z K '9' G O __FPSC_EE *
+  K 10 M __FP_SP F FETCH8 K 48 S A K 99999 __MIN C
+  __FP_SP F K 1 A __FP_SP T __FPSC_EL B
+:__FPSC_EE
+  __FP_SEN F N __FPSC_EP *
+  ~
+:__FPSC_EP
+  __FP_SQ F A __FP_SQ T
+:__FPSC_DONE
+  __FP_SM F __FP_SQ F __FP_SNEG F __FP_DEC C __FP_SP F R
+:__FPSC_NOE
+  ! __FPSC_DONE B
+:__FPSC_NONE
+  K 0 __FP_SS F R
+:__FPSC_INF
+  FP_INF __FP_SNEG F K 63 < O __FP_SP F K 8 A R
+
+:__FP_DIGIT                    # (d --)  one more digit of the number being read
+  K 1 __FP_SND T
+  D __FP_SNZ F O N __FPDG_Z *                    # leading zeros count for nothing
+  K 1 __FP_SNZ T
+  __FP_SM F K 100000000000000000 L N __FPDG_X *  # 18 digits kept, the rest only move the point
+  __FP_SM F K 10 M A __FP_SM T R
+:__FPDG_X
+  ! __FP_SQ F K 1 A __FP_SQ T R
+:__FPDG_Z
+  ! R
+
+:__FP_PFX                      # (p s -- flag)  p starts with s
+  D FETCH8 N __FPPF_Y *
+  U FETCH8 U FETCH8 E N __FPPF_N *
+  K 1 A Z K 1 A Z __FP_PFX B
+:__FPPF_Y
+  ! ! K 1 R
+:__FPPF_N
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# double to text
+# ---------------------------------------------------------------------
+:__FP_SETUP                    # (d --)  |d| finite, non-zero: R / S = |d| / 10^k with
+                               # __FP_BR / __FP_BS in [0.1, 1); the gaps to the neighbours in __FP_BP, __FP_BM
+  D K 52 > K 0x7FF P __FP_OE T
+  FP_FRAC P __FP_OF T
+  __FP_OE F N __FPST_SUB *
+  __FP_OF F K 1 K 52 < O __FP_OF T  __FP_OE F K 1075 S __FP_OE T __FPST_1 B
+:__FPST_SUB
+  K -1074 __FP_OE T
+:__FPST_1
+  __FP_OF F K 1 P N __FP_OEV T                  # an even significand: the gaps count as inside
+  K 1 __FP_OU T                                  # 2 when the gap below is half the one above
+  __FP_OF F K 1 K 52 < E __FP_OE F K -1074 = P N __FPST_2 *
+  K 2 __FP_OU T
+:__FPST_2
+  __FP_BR __FP_OF F __FB_SET C __FP_BR __FP_OU F __FB_SHL C
+  __FP_BS __FP_OU F __FB_SHLV C
+  __FP_BP __FP_OU F __FB_SET C
+  __FP_BM K 1 __FB_SET C
+  __FP_OE F K 0 L __FPST_NEG *
+  __FP_BR __FP_OE F __FB_SHL C  __FP_BP __FP_OE F __FB_SHL C  __FP_BM __FP_OE F __FB_SHL C
+  __FPST_K B
+:__FPST_NEG
+  __FP_BS K 0 __FP_OE F S __FB_SHL C
+:__FPST_K                      # k: about log10 of d, never too big by more than one
+  __FP_OE F __FP_OF F __FP_BLEN C A K 1 S K 78913 M K 18 a K 1 A __FP_OK T
+  __FP_OK F K 0 L __FPST_KN *
+  __FP_BS __FP_OK F __FB_POW10 C __FPST_FIX B
+:__FPST_KN
+  K 0 __FP_OK F S __FP_OT T
+  __FP_BR __FP_OT F __FB_POW10 C __FP_BP __FP_OT F __FB_POW10 C __FP_BM __FP_OT F __FB_POW10 C
+:__FPST_FIX                    # r + m+ past s: k one more
+  __FP_BR __FP_BP __FP_BT __FB_ADD C __FP_BT __FP_BS __FB_CMP C __FP_OEV F A K 0 G N __FPST_LO *
+  __FP_BS K 10 __FB_MULS C __FP_OK F K 1 A __FP_OK T R
+:__FPST_LO                     # 10 r below s: k one less
+  __FP_BR __FP_BT __FB_COPY C __FP_BT K 10 __FB_MULS C __FP_BT __FP_BS __FB_CMP C K 0 L N __FPST_R *
+  __FP_BR K 10 __FB_MULS C __FP_BP K 10 __FB_MULS C __FP_BM K 10 __FB_MULS C __FP_OK F K 1 S __FP_OK T
+:__FPST_R
+  R
+:__FB_SHLV                     # (a n --)  a = 1 << n
+  U K 1 __FB_SET C __FB_SHL B
+
+:__FP_DIGIT1                   # (-- d)  the next digit: r = r*10, d = r / s, r = r mod s
+  __FP_BR K 10 __FB_MULS C K 0
+:__FPD1_L
+  __FP_BR __FP_BS __FB_CMP C K 0 L __FPST_R *
+  __FP_BR __FP_BS __FP_BR __FB_SUB C K 1 A __FPD1_L B
+
+:__FP_SHORT                    # (d --)  the fewest digits that read back as d (finite, non-zero)
+  FP_ABS P __FP_SETUP C K 0 __FP_ON T
+:__FPSH_L
+  __FP_DIGIT1 C __FP_OD T
+  __FP_BP K 10 __FB_MULS C __FP_BM K 10 __FB_MULS C
+  __FP_BR __FP_BM __FB_CMP C __FP_OEV F S K 0 L __FP_OL T            # low: r < m- (<= when even)
+  __FP_BR __FP_BP __FP_BT __FB_ADD C __FP_BT __FP_BS __FB_CMP C __FP_OEV F A K 0 G __FP_OH T   # high
+  __FP_OL F __FP_OH F O __FPSH_LAST *
+  __FP_OD F __FP_PUTD C __FPSH_L B
+:__FPSH_LAST
+  __FP_OL F N __FPSH_UP *
+  __FP_OH F N __FPSH_D *
+  __FP_BR __FP_BR __FP_BT __FB_ADD C __FP_BT __FP_BS __FB_CMP C K 0 L __FPSH_D *
+:__FPSH_UP
+  __FP_OD F K 1 A __FP_PUTD B
+:__FPSH_D
+  __FP_OD F __FP_PUTD B
+
+:__FP_PUTD                     # (d --)  a digit onto __FP_DIG
+  K 48 A __FP_DIG __FP_ON F A STORE8 __FP_ON F K 1 A __FP_ON T R
+
+:__FP_EXACT                    # (d n --)  n digits of |d|, the last rounded half up (k may grow)
+  __FP_OW T FP_ABS P __FP_SETUP C K 0 __FP_ON T
+:__FPEX_L
+  __FP_ON F __FP_OW F L N __FPEX_RND *
+  __FP_DIGIT1 C __FP_PUTD C __FPEX_L B
+:__FPEX_RND                    # 2r >= s: up, carrying
+  __FP_BR __FP_BR __FP_BT __FB_ADD C __FP_BT __FP_BS __FB_CMP C K 0 L __FPST_R *
+  __FP_ON F
+:__FPEX_C
+  K 1 S D K 0 L __FPEX_ALL *
+  __FP_DIG U A D FETCH8 K '9' E N __FPEX_INC *
+  K '0' Z STORE8 __FPEX_C B
+:__FPEX_INC
+  D FETCH8 K 1 A Z STORE8 ! R
+:__FPEX_ALL                    # all nines: 100...
+  ! K '1' __FP_DIG STORE8 __FP_OK F K 1 A __FP_OK T R
+
+# ---- formatting --------------------------------------------------------
+:__FP_OUT                      # (c --)  a byte onto the text at __FP_OP
+  __FP_OP F STORE8 __FP_OP F K 1 A __FP_OP T R
+:__FP_OUTS                     # (cstr --)
+  D FETCH8 D N __FPOS_E *
+  __FP_OUT C K 1 A __FP_OUTS B
+:__FPOS_E
+  ! ! R
+:__FP_OUTN                     # (n --)  a small non-negative integer
+  D K 9 G N __FPON_1 *
+  D K 10 V __FP_OUTN C K 10 %
+:__FPON_1
+  K 48 A __FP_OUT B
+:__FP_OUTDIG                   # (from to --)  digits from __FP_DIG, '0' past the end
+  Z
+:__FPOD_L                      # ( to i )
+  U U G N __FPOD_E *
+  D __FP_ON F L N __FPOD_0 *
+  D __FP_DIG A FETCH8 __FP_OUT C K 1 A __FPOD_L B
+:__FPOD_0
+  K '0' __FP_OUT C K 1 A __FPOD_L B
+:__FPOD_E
+  ! ! R
+
+:__FP_SPECIAL                  # (d -- d 0 | 1)  NaN, infinities and zero written; 1 if done
+  D __FP_ISNAN C __FPSP_NAN *
+  D FP_ABS P FP_INF E __FPSP_INF *
+  D K 0 L N __FPSP_N *
+  K '-' __FP_OUT C
+:__FPSP_N
+  K 0 R
+:__FPSP_NAN
+  ! &"NaN" __FP_OUTS C K 1 R
+:__FPSP_INF
+  D K 0 L N __FPSP_I1 *
+  K '-' __FP_OUT C
+:__FPSP_I1
+  ! &"Infinity" __FP_OUTS C K 1 R
+
+:__FP_DTOA                     # (d buf --)
+  __FP_OP T
+  D FP_ABS P N __FPDT_Z *
+  __FP_SPECIAL C __FPDT_E *
+  __FP_SHORT C
+  __FP_ON F __FP_OK F __FP_FMT C
+:__FPDT_E
+  K 0 __FP_OUT B
+:__FPDT_Z
+  ! K '0' __FP_OUT C __FPDT_E B
+
+:__FP_FMT                      # (n k --)  digits __FP_DIG[0..n), the point after k of them: String(d)
+  __FP_FK T __FP_FN T
+  __FP_FK F K 21 G __FPFM_EXP *
+  __FP_FK F K -6 G N __FPFM_EXP *
+  __FP_FK F K 0 G N __FPFM_SMALL *
+  __FP_FN F __FP_FK F G __FPFM_MID *
+  K 0 __FP_FK F __FP_OUTDIG B                  # digits, then zeros
+:__FPFM_MID
+  K 0 __FP_FK F __FP_OUTDIG C K '.' __FP_OUT C __FP_FK F __FP_FN F __FP_OUTDIG B
+:__FPFM_SMALL                  # 0.000ddd
+  K '0' __FP_OUT C K '.' __FP_OUT C
+  K 0 __FP_FK F S
+:__FPFM_SZ
+  D N __FPFM_SE *
+  K '0' __FP_OUT C K 1 S __FPFM_SZ B
+:__FPFM_SE
+  ! K 0 __FP_FN F __FP_OUTDIG B
+:__FPFM_EXP                    # d.ddde+x
+  K 0 K 1 __FP_OUTDIG C
+  __FP_FN F K 1 G N __FPFM_E1 *
+  K '.' __FP_OUT C K 1 __FP_FN F __FP_OUTDIG C
+:__FPFM_E1
+  K 'e' __FP_OUT C
+  __FP_FK F K 1 S D K 0 L __FPFM_EN *
+  K '+' __FP_OUT C __FP_OUTN B
+:__FPFM_EN
+  K '-' __FP_OUT C ~ __FP_OUTN B
+
+:__FP_FIXED                    # (d f buf --)  toFixed
+  __FP_OP T __FP_XF T
+  D __FP_ISNAN C __FPFX_SP *
+  D FP_ABS P K 0x444B1AE4D6E2EF50 L N __FPFX_BIG *   # 1e21 and up: as String(d)
+  D K 0 L N __FPFX_P *
+  D FP_ABS P N __FPFX_P *       # -0: no sign
+  K '-' __FP_OUT C
+:__FPFX_P
+  FP_ABS P
+  D K 52 > K 0x7FF P __FP_OE T
+  FP_FRAC P __FP_OF T
+  __FP_OE F N __FPFX_SUB *
+  __FP_OF F K 1 K 52 < O __FP_OF T  __FP_OE F K 1075 S __FP_OE T __FPFX_1 B
+:__FPFX_SUB
+  K -1074 __FP_OE T
+:__FPFX_1                      # N = f * 10^digits * 2^e, rounded half up
+  __FP_BN __FP_OF F __FB_SET C __FP_BN __FP_XF F __FB_POW10 C
+  __FP_OE F K 0 L __FPFX_SH *
+  __FP_BN __FP_OE F __FB_SHL C __FPFX_DIG B
+:__FPFX_SH
+  K 0 __FP_OE F S __FP_OT T
+  __FP_BN __FP_OT F K 1 S __FB_BIT C
+  __FP_BN __FP_OT F __FB_SHR C
+  N __FPFX_DIG *
+  __FP_BN __FP_BT K 1 __FB_SET C __FP_BT __FP_BN __FB_ADD C
+:__FPFX_DIG                    # the decimal digits of N, last first, into __FP_DIG
+  K 0 __FP_ON T
+:__FPFX_DL
+  __FP_BN K 10 __FB_DIVS C __FP_PUTD C
+  __FP_BN __FB_BITLEN C __FPFX_DL *
+  __FP_ON F __FP_XF F G __FPFX_DW *
+  K 0 __FP_PUTD C __FPFX_DL0 B                 # at least f+1 digits: 0.05
+:__FPFX_DL0
+  __FP_ON F __FP_XF F G N __FPFX_DL0B *
+  __FPFX_DW B
+:__FPFX_DL0B
+  K 0 __FP_PUTD C __FPFX_DL0 B
+:__FPFX_DW                     # written from the far end
+  __FP_ON F
+:__FPFX_WL
+  D N __FPFX_WE *
+  K 1 S
+  D __FP_XF F K 1 S E __FP_XF F N N P N __FPFX_WNP *
+  K '.' __FP_OUT C
+:__FPFX_WNP
+  D __FP_DIG A FETCH8 __FP_OUT C __FPFX_WL B
+:__FPFX_WE
+  ! K 0 __FP_OUT B
+:__FPFX_BIG
+  __FP_OP F __FP_DTOA B
+:__FPFX_SP
+  __FP_OP F __FP_DTOA B
+
+:__FP_PREC                     # (d p mode buf --)  mode 0 toPrecision(p), 1 toExponential(p-1)
+  __FP_OP T __FP_XM T __FP_XF T
+  D FP_ABS P N __FPPR_Z *
+  __FP_SPECIAL C __FPDT_E *
+  __FP_XM F K 2 E N __FPPR_X *
+  __FP_SHORT C __FP_ON F __FP_XF T __FPPR_GO B   # mode 2: the fewest digits
+:__FPPR_X
+  __FP_XF F __FP_EXACT C
+:__FPPR_GO
+  __FP_OK F K 1 S __FP_OT T                    # the exponent
+  __FP_XM F __FPPR_E *
+  __FP_OT F K -6 L __FPPR_E *
+  __FP_OT F __FP_XF F L N __FPPR_E *
+  __FP_XF F __FP_OK F __FP_FMTP C __FPDT_E B
+:__FPPR_E
+  K 0 K 1 __FP_OUTDIG C
+  __FP_XF F K 1 G N __FPPR_E1 *
+  K '.' __FP_OUT C K 1 __FP_XF F __FP_OUTDIG C
+:__FPPR_E1
+  K 'e' __FP_OUT C
+  __FP_OT F K 0 L __FPPR_EN *
+  K '+' __FP_OUT C __FP_OT F __FP_OUTN C __FPDT_E B
+:__FPPR_EN
+  K '-' __FP_OUT C __FP_OT F ~ __FP_OUTN C __FPDT_E B
+:__FPPR_Z                      # zero: p zeros
+  ! K 0 __FP_OK T K 1 __FP_OK T K 0 __FP_ON T
+  K 0 __FP_OT T
+  __FP_XM F __FPPR_E *
+  __FP_XF F K 1 __FP_FMTP C __FPDT_E B
+:__FP_FMTP                     # (n k --)  fixed: k digits before the point (k may be <= 0)
+  __FP_FK T __FP_FN T
+  __FP_FK F K 0 G N __FPFM_SMALL *
+  K 0 __FP_FK F __FP_OUTDIG C
+  __FP_FN F __FP_FK F G N __FPST_R *
+  K '.' __FP_OUT C __FP_FK F __FP_FN F __FP_OUTDIG B
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:__FP_BR .zero 384
+:__FP_BS .zero 384
+:__FP_BP .zero 384
+:__FP_BM .zero 384
+:__FP_BT .zero 384
+:__FP_BU .zero 384
+:__FP_BN .zero 384
+:__FP_BD .zero 384
+:__FP_DIG .zero 1200
+
+:__FP_S   .quad 0
+:__FP_X   .quad 0
+:__FP_M   .quad 0
+:__FP_E   .quad 0
+:__FP_RS  .quad 0
+:__FP_RX  .quad 0
+:__FP_RM  .quad 0
+:__FP_RE  .quad 0
+:__FP_RH  .quad 0
+:__FP_RQ  .quad 0
+:__FP_RR  .quad 0
+:__FP_RF  .quad 0
+:__FP_A   .quad 0
+:__FP_B   .quad 0
+:__FP_CA  .quad 0
+:__FP_CB  .quad 0
+:__FP_SA  .quad 0
+:__FP_SB  .quad 0
+:__FP_XA  .quad 0
+:__FP_XB  .quad 0
+:__FP_MA  .quad 0
+:__FP_MB  .quad 0
+:__FP_T1  .quad 0
+:__FP_T2  .quad 0
+:__FP_T3  .quad 0
+:__FP_T4  .quad 0
+:__FP_T5  .quad 0
+:__FP_T6  .quad 0
+:__FP_T7  .quad 0
+:__FP_LK  .quad 0
+:__FP_SQA .quad 0
+:__FP_SQX .quad 0
+:__FP_SQN .quad 0
+:__FP_SQ  .quad 0
+:__FP_SQS .quad 0
+:__FP_SW  .quad 0
+:__FP_PN  .quad 0
+:__FP_PX  .quad 0
+:__FP_EK  .quad 0
+:__FP_LE  .quad 0
+:__FP_LT  .quad 0
+:__FP_LS  .quad 0
+:__FP_LN  .quad 0
+:__FP_LF2 .quad 0
+:__FP_AS  .quad 0
+:__FP_AQ  .quad 0
+:__FP_PA  .quad 0
+:__FP_PB  .quad 0
+:__FP_PE  .quad 0
+:__FP_PR  .quad 0
+:__FP_PQ  .quad 0
+:__FP_PNEG .quad 0
+:__FP_DM  .quad 0
+:__FP_DQ  .quad 0
+:__FP_DN  .quad 0
+:__FP_DL  .quad 0
+:__FP_DK  .quad 0
+:__FP_SP  .quad 0
+:__FP_SS  .quad 0
+:__FP_SNEG .quad 0
+:__FP_SM  .quad 0
+:__FP_SND .quad 0
+:__FP_SNZ .quad 0
+:__FP_SEN .quad 0
+:__FP_OE  .quad 0
+:__FP_OF  .quad 0
+:__FP_OEV .quad 0
+:__FP_OU  .quad 0
+:__FP_OK  .quad 0
+:__FP_OT  .quad 0
+:__FP_ON  .quad 0
+:__FP_OD  .quad 0
+:__FP_OL  .quad 0
+:__FP_OH  .quad 0
+:__FP_OW  .quad 0
+:__FP_OP  .quad 0
+:__FP_FK  .quad 0
+:__FP_FN  .quad 0
+:__FP_XF  .quad 0
+:__FP_XM  .quad 0
+:__FB_K   .quad 0
+:__FB_P   .quad 0
+:__FB_C   .quad 0
+:__FB_N   .quad 0
+:__FB_D   .quad 0
+:__FB_Q   .quad 0
+:__FB_I   .quad 0
+:__FB_W   .quad 0
+:__FB_B   .quad 0

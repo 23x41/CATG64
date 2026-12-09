@@ -1,0 +1,14 @@
+# =====================================================================
+# INW   symbol I   codon GGA   byte 0x2F   (port -- w)
+# =====================================================================
+# Reads 16 bits from an I/O port: ( port -- w ). The ATA disk's data
+# register (0x1F0) delivers sectors this way, 256 words at a time.
+#
+# Example: Who made the PCI host bridge?
+# Select PCI device 00:00.0, then read its vendor ID: the low 16 bits of
+# the config data port.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0x80000000 0xCF8 Y        # bus 0, device 0, function 0, register 0
+0xCFC I PUTHEX CR H       # 8086 = Intel

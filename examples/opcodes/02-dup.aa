@@ -1,0 +1,21 @@
+# =====================================================================
+# DUP   symbol D   codon AGT   byte 0x02   (a -- a a)
+# =====================================================================
+# Copies the top of the stack, so the value is there twice. Almost every
+# opcode consumes its inputs, so DUP is how you keep a value you still
+# need after using it.
+#
+# The usual moment is just before a test: D 0 L NEG * checks the value
+# and jumps, and the value itself is still there for whichever branch
+# runs.
+#
+# Example: Square a number, keep a copy for a test
+# DUP before MUL squares; DUP before a compare keeps the value past the
+# jump.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+12 D M PUTN CR          # 12 squared
+-5 D 0 L POS J          # negative?  then
+~                       # make it positive
+:POS PUTN CR H

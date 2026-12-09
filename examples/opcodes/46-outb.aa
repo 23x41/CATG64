@@ -1,0 +1,15 @@
+# =====================================================================
+# OUTB   symbol o   codon GGC   byte 0x2E   (b port --)
+# =====================================================================
+# Writes a byte to an I/O port: ( b port -- ). The value comes first,
+# the port on top.
+#
+# Example: Print without the library
+# COM1's data register is port 0x3F8: a byte written there goes out of
+# the serial line.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+'H' 0x3F8 o
+'i' 0x3F8 o
+10 0x3F8 o H

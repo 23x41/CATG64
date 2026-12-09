@@ -1,0 +1,16 @@
+# =====================================================================
+# JZ   symbol J   codon TCA   byte 0x1E   (flag addr --) jump if flag==0
+# =====================================================================
+# Jumps if the flag is zero: ( flag addr -- ). Push the flag, push the
+# target, then J. It is the "if" of CATG64: the code after J runs only
+# when the flag was true, because a false flag jumps past it.
+#
+# Example: If / else
+# A flag decides between two messages.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+-3 TELL C
+8 TELL C H
+:TELL 0 L POS J "negative" CR R
+:POS "positive" CR R

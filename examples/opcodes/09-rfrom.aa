@@ -1,0 +1,17 @@
+# =====================================================================
+# RFROM   symbol }   codon GTG   byte 0x09   (-- a) (R: a --)
+# =====================================================================
+# Moves the top of the return stack back onto the data stack (Forth's
+# R>). It is the other half of TOR. } D { (RFETCH) copies it without
+# taking it off.
+#
+# Example: Reverse three numbers
+# The return stack is last-in first-out too, so moving three items over
+# and back reverses them.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+1 2 3                   # the top is 3
+{ { {                   # R: 3 2 1  (1 on top)
+} PUTN " " } PUTN " " } PUTN CR
+H

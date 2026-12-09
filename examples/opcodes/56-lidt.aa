@@ -1,0 +1,19 @@
+# =====================================================================
+# LIDT   symbol d   codon ACG   byte 0x38   (addr --) load IDTR from 10 bytes
+# =====================================================================
+# Loads the IDT register from 10 bytes in memory: a 16-bit limit and a
+# 64-bit base. The IDT tells the CPU where each interrupt's handler is.
+# The runtime sets one up at IDT_BASE; a kernel that builds its own
+# table loads it with LIDT.
+#
+# Example: Point the CPU at an IDT
+# Write the descriptor (256 entries of 16 bytes) and load it; interrupts
+# still reach their handlers.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+4095 IDTR j  IDT_BASE IDTR 2 A T
+IDTR d
+ON 0x81 SETVEC  n 0x81 H
+:ON "interrupts still arrive after LIDT" CR R
+:IDTR .zero 10

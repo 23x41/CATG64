@@ -1,0 +1,21 @@
+# =====================================================================
+# WAIT   symbol w   codon TGA   byte 0x34   (--) stop codon: hlt until interrupt
+# =====================================================================
+# Halts the CPU until the next interrupt (x86 hlt). With interrupts on,
+# it is the low-power way to wait for the timer or a key; with
+# interrupts off it waits forever. WAIT is the third stop codon, TGA.
+#
+# Example: Sleep through five timer ticks
+# Install a timer handler on IRQ0, unmask it, enable interrupts, then
+# WAIT until it has counted five.
+#
+# On the host it needs:  python3 CATG64.py run 52-wait.aa --timer 5000
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+TICK 0x20 SETVEC  0 IRQON  e
+0
+:LP w 1 A D 5 L LP *
+"waited 5 times, ticks counted: " TICKS F 4 G N N PUTN " (at least 5)" CR H
+:TICK TICKS F 1 A TICKS T EOI R
+:TICKS .quad 0

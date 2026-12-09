@@ -1,0 +1,18 @@
+# =====================================================================
+# DIV   symbol V   codon AGC   byte 0x0D   (a b -- a/b) signed, b=0 -> 0
+# =====================================================================
+# Signed division: ( a b -- a/b ), truncating toward zero like C, so -7
+# 2 V is -3, not -4.
+#
+# Two cases that would crash the CPU are made safe in the template:
+# dividing by 0 gives 0, and dividing by -1 just negates (the one
+# overflowing case, the most negative number / -1, cannot fault).
+#
+# Example: An average, and the edge cases
+# Sum divided by count, then the rounding rule and the zero rule.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+72 85 91 A A 3 V PUTN CR    # the average of three scores
+-7 2 V PUTN CR              # toward zero: -3
+7 0 V PUTN CR H             # no fault, just 0

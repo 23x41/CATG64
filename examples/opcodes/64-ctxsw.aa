@@ -1,0 +1,28 @@
+# =====================================================================
+# CTXSW   symbol x   codon TAC   byte 0x40   (save load --) swap RSP/RBX contexts
+# =====================================================================
+# Switches contexts: ( save load -- ). It saves RSP and the data stack
+# pointer to the 16 bytes at save, then loads both from load. Execution
+# continues wherever the loaded RSP returns to, so two pieces of code
+# can take turns, each with its own pair of stacks.
+#
+# Example: A coroutine
+# The coroutine counts from 100, the main loop from 1; each CTXSW hands
+# over to the other.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+COROUT TS 8 S T                 # first switch "returns" into COROUT
+TS 8 S CT T   DS CT 8 A T
+1
+:ML "main " D PUTN "  " GO C  1 A D 4 L ML *  ! CR H
+:GO   CM CT x R
+:BACK CT CM x R
+:COROUT 100
+:CL "co " D PUTN CR BACK C 1 A CL B
+:CM .zero 16
+:CT .zero 16
+.zero 4096
+:TS .quad 0
+.zero 4096
+:DS .quad 0

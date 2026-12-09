@@ -1,0 +1,15 @@
+# =====================================================================
+# INT   symbol n   codon ACA   byte 0x37   (--) software interrupt n
+# =====================================================================
+# Raises a software interrupt: n 0x80 runs vector 0x80's handler and
+# comes back. The vector is an immediate, the codon after ACA in DNA. It
+# is how system calls are usually built.
+#
+# Example: A system call of your own
+# Put a handler on vector 0x80 with SETVEC, then call it with INT.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+ON80 0x80 SETVEC
+"before " n 0x80 "after" CR H
+:ON80 "[vector 0x80 ran] " R

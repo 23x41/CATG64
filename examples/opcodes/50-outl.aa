@@ -1,0 +1,18 @@
+# =====================================================================
+# OUTL   symbol Y   codon AGA   byte 0x32   (d port --)
+# =====================================================================
+# Writes 32 bits to an I/O port: ( d port -- ). Its everyday job is
+# selecting a PCI register: bit 31 enables, then bus, device, function
+# and register number.
+#
+# Example: Scan the first PCI slots
+# Write an address to 0xCF8 for each device, read 0xCFC, report the ones
+# that answer.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0
+:LP D 11 < 0x80000000 O 0xCF8 Y
+0xCFC y D 0xFFFFFFFF E SKIP *
+"device " U PUTN ": " PUTHEX CR 0
+:SKIP ! 1 A D 4 L LP *  ! H

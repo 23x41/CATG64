@@ -1,0 +1,16 @@
+# =====================================================================
+# OVER   symbol U   codon CTC   byte 0x05   (a b -- a b a)
+# =====================================================================
+# Copies the second value to the top: ( a b -- a b a ). It lets you use
+# a value again without losing the one above it, which DUP cannot do.
+#
+# Example: x times (x + y)
+# OVER brings x back for the addition while the first x waits
+# underneath.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+6 4                     # ( x y )
+U                       # ( x y x )
+A                       # ( x x+y )
+M PUTN CR H             # x*(x+y) = 60

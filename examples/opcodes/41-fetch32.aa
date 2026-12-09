@@ -1,0 +1,16 @@
+# =====================================================================
+# FETCH32   symbol k   codon GCC   byte 0x29   (addr -- d)
+# =====================================================================
+# Reads 32 bits and zero-extends them: ( addr -- d ). Pixels in a 32-bit
+# framebuffer, PCI registers copied to memory and most binary headers
+# are 32-bit.
+#
+# Example: Read a pixel's colour
+# A 32-bit pixel is 0x00RRGGBB; read it and take the green channel out.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+PIX k PUTHEX CR
+PIX k 8 > 0xFF P PUTN CR H
+.align 4
+:PIX .dword 0x0039FF14

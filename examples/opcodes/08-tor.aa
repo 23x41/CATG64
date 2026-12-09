@@ -1,0 +1,22 @@
+# =====================================================================
+# TOR   symbol {   codon GTA   byte 0x08   (a --) (R: -- a)
+# =====================================================================
+# Moves the top of the data stack onto the return stack (Forth's >R).
+# The value is out of the way while you work on what is under it, and
+# RFROM brings it back.
+#
+# The return stack is the CPU's own stack (RSP), where CALL keeps return
+# addresses, so everything you push with { must be taken off with }
+# before the routine's R.
+#
+# Example: Park a value during a calculation
+# (6 + 7) * 8 with the 8 already on the stack: park it, add, bring it
+# back.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+6 7 8                   # ( a b c )
+{                       # ( a b )        R: c
+A                       # ( a+b )
+}                       # ( a+b c )
+M PUTN CR H             # 104

@@ -1,0 +1,16 @@
+# =====================================================================
+# RDMSR   symbol q   codon CCG   byte 0x3D   (msr -- q)
+# =====================================================================
+# Reads a model-specific register: ( msr -- value ), 64 bits. MSRs hold
+# CPU settings that do not fit anywhere else: EFER (0xC0000080) has the
+# long-mode bits, 0x10 is the time-stamp counter.
+#
+# Example: Is the CPU in long mode?
+# EFER bit 8 is LME (long mode enabled), bit 10 is LMA (long mode
+# active).
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0xC0000080 q D PUTHEX CR
+D 8 > 1 P "LME " PUTN CR
+10 > 1 P "LMA " PUTN CR H

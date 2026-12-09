@@ -1,0 +1,15 @@
+# =====================================================================
+# START   symbol _   codon ATG   byte 0x33   (--) start codon, no-op
+# =====================================================================
+# Does nothing (x86 nop). It is the start codon ATG, which is why it
+# exists: every gene begins with it, and a CATG64 genome starts with ATG
+# too. In source it is _.
+#
+# Example: A marker in the code
+# A few STARTs leave a recognisable run of NOPs (and of ATG codons) you
+# can find in a dump.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+_ _ _
+"three no-ops ran" CR H

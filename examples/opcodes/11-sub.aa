@@ -1,0 +1,17 @@
+# =====================================================================
+# SUB   symbol S   codon TCT   byte 0x0B   (a b -- a-b)
+# =====================================================================
+# Subtracts the top value from the one under it: ( a b -- a-b ). The
+# order follows how you would write it: push a, push b, subtract.
+#
+# Like ADD it wraps on overflow and does not care about signed or
+# unsigned; it is the comparison opcodes that decide how to read the
+# result.
+#
+# Example: Days between two dates in the same year
+# Day of year of Christmas minus day of year of the 4th of July.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+359 185 S               # 25 Dec - 4 Jul
+PUTN " days" CR H

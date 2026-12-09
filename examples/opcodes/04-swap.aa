@@ -1,0 +1,15 @@
+# =====================================================================
+# SWAP   symbol Z   codon CTG   byte 0x04   (a b -- b a)
+# =====================================================================
+# Exchanges the top two values. Stack opcodes take their operands in a
+# fixed order, so SWAP fixes values that arrived the other way round: a
+# b Z S computes b - a.
+#
+# Example: Subtract in the other order
+# The year comes second here, so SWAP puts it first before SUB.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+1969 2026               # ( birth now )
+Z                       # ( now birth )
+S PUTN " years" CR H    # now - birth

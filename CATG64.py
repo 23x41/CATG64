@@ -31,6 +31,7 @@ BANNER = r"""
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB_DIR = os.path.join(HERE, "lib")
 DNA_DIR = os.path.join(HERE, "examples", "dna")    # 96 real genes from NCBI in small/ medium/ large/: /dna on every disk (tools/fetchdna.py)
+OPS_DIR = os.path.join(HERE, "examples", "opcodes")  # the coder's manual's 64 opcode examples: /examples on every disk (tools/mkopexamples.py)
 STD_LIB = os.path.join(LIB_DIR, "std.aa")
 
 # ---------------------------------------------------------------------
@@ -1469,8 +1470,8 @@ def cmd_pull(args):
         if t == FS_DIR or not chosen(path): continue
         if t == FS_LINK: links += 1; continue
         data = fs.read(path)
-        if not want and path.startswith("dna/"):       # the genes every disk comes with: only if changed
-            ref = os.path.join(DNA_DIR, *path.split("/")[1:])
+        if not want and path.startswith(("dna/", "examples/")):   # what every disk comes with: only if changed
+            ref = os.path.join(DNA_DIR if path.startswith("dna/") else OPS_DIR, *path.split("/")[1:])
             if os.path.isfile(ref) and open(ref, "rb").read() == data: skipped += 1; continue
         dst = os.path.join(out, *path.split("/"))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -1480,7 +1481,7 @@ def cmd_pull(args):
         print(f"  {path:<40}{'program' if kind else 'file':<9}{len(data):>9} bytes")
         wrote += 1
     print(f"pulled {wrote} file{'' if wrote == 1 else 's'} into {out}/"
-          + (f"; {skipped} unchanged files in /dna (the genes every disk comes with) left out" if skipped else "")
+          + (f"; {skipped} unchanged files in /dna and /examples (what every disk comes with) left out" if skipped else "")
           + (f"; {links} symbolic link{'' if links == 1 else 's'} skipped" if links else ""))
     if want and not wrote: raise CATGError(f"nothing on the disk matches {' '.join(args.more)}")
     return 0
@@ -1496,11 +1497,12 @@ def disk_file(path):
         return os.path.splitext(base)[0], 1, code
     return base, 0, open(path, "rb").read()
 
-def make_disk(paths, size_mb=0, keep_src=False, dna=False, default_mb=8):
+def make_disk(paths, size_mb=0, keep_src=False, dna=False, default_mb=8, examples=False):
     """files and folders -> (image bytes, [(path, kind, size)]).  Folders are copied
     with everything in them; .aa files become programs (named without .aa), and
     with keep_src the source goes on the disk too (the OS can run and build it).
-    dna=True adds examples/dna as /dna (unless a /dna is given).  The disk is
+    dna=True adds examples/dna as /dna (unless a /dna is given); examples=True
+    adds examples/opcodes as /examples, the source files as they are.  The disk is
     size_mb big, or else default_mb (more if the files need it)."""
     paths = [p for p in paths if p]
     if dna and os.path.isdir(DNA_DIR) and all(os.path.basename(p.rstrip("/")) != "dna" for p in paths):
@@ -1524,6 +1526,11 @@ def make_disk(paths, size_mb=0, keep_src=False, dna=False, default_mb=8):
                         items.append((to, 0, open(q, "rb").read(), os.stat(q)))
         else: raise CATGError(f"disk: no such file or folder {path}")
     for p in paths: collect(p.rstrip("/") or p, "/" + os.path.basename(p.rstrip("/")))
+    if examples and os.path.isdir(OPS_DIR) and "/examples" not in [i[0] for i in items]:
+        items.append(("/examples", None, None, os.stat(OPS_DIR)))     # source, to read, edit and build
+        for n in sorted(os.listdir(OPS_DIR)):
+            q = os.path.join(OPS_DIR, n)
+            if os.path.isfile(q): items.append(("/examples/" + n, 0, open(q, "rb").read(), os.stat(q)))
     need = sum(len(d) + FS_CLUSTER for _, _, d, _ in items if d is not None) + FS_CLUSTER * (len(items) + 16)
     if size_mb and not 1 <= size_mb <= DISK_MAX_MB:
         raise CATGError(f"disk: --disk-size {size_mb}; a CATG64FS disk is 1 to {DISK_MAX_MB} MB "
@@ -2399,6 +2406,8 @@ def main(argv=None):
     p.add_argument("--disk", help="run/vbox: attach this disk image (from `disk`) as an ATA hard disk")
     p.add_argument("--src", action="store_true", help="disk: put each .aa source on the disk too, next to its program")
     p.add_argument("--no-dna", action="store_true", help="disk: no /dna folder of real genes")
+    p.add_argument("--no-examples", action="store_true",
+                   help="disk: no /examples folder (the coder's manual's 64 opcode examples)")
     p.add_argument("--disk-size", type=int, default=0,
                    help=f"disk: image size in MB (default {DISK_DEFAULT_MB}, at most {DISK_MAX_MB}); "
                         "vbox: grow the VM's --disk disk to this size, keeping its files")
@@ -2418,7 +2427,7 @@ def main(argv=None):
     args = p.parse_intermixed_args(argv)
     try:
         if args.command == "help" or (args.command not in ("opcodes", "selftest", "version") and not args.source
-                                       and not (args.command == "disk" and not args.no_dna)):
+                                       and not (args.command == "disk" and not (args.no_dna and args.no_examples))):
             print(BANNER); p.print_help()
             print("\nexamples:\n  python3 CATG64.py build examples/kernel.aa -o os.img\n"
                   "  python3 CATG64.py vbox os.img\n  python3 CATG64.py run examples/hello.aa\n"
@@ -2437,7 +2446,8 @@ def main(argv=None):
         if args.command == "vbox": return vbox(args)
         if args.command == "disk":
             img, entries = make_disk([args.source] + args.more, args.disk_size, keep_src=args.src,
-                                     dna=not args.no_dna, default_mb=DISK_DEFAULT_MB)
+                                     dna=not args.no_dna, default_mb=DISK_DEFAULT_MB,
+                                     examples=not args.no_examples)
             outp = args.output or "disk.img"
             write_image(outp, img)
             used = FS2(img).used_clusters() * FS_CLUSTER
@@ -2448,6 +2458,11 @@ def main(argv=None):
                 entries = [e for e in entries if not e[0].startswith("/dna/")]
                 genes = sum(1 for e in inside if e[0].endswith(".fa"))
                 print(f"  /dna/  {genes} real genes from NCBI in small/ medium/ large/ (dna/README.txt; --no-dna leaves them out)")
+            inside = [e for e in entries if e[0].startswith("/examples/")]
+            if inside:
+                entries = [e for e in entries if not e[0].startswith("/examples")]
+                n = sum(1 for e in inside if e[0].endswith(".aa"))
+                print(f"  /examples/  {n} opcode examples from the coder's manual (examples/README.txt; --no-examples leaves them out)")
             for name, kind, size in entries:
                 what = "folder" if kind is None else "program" if kind else "file"
                 print(f"  {name:<40}{what:<9}{'' if kind is None else f'{size:>9} bytes'}")

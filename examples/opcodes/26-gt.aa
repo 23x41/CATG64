@@ -1,0 +1,16 @@
+# =====================================================================
+# GT   symbol G   codon TTG   byte 0x1A   (a b -- a>b) signed
+# =====================================================================
+# Signed greater-than: ( a b -- flag ), 1 if a > b. It is LT with the
+# operands the other way round, so you can keep values in their natural
+# order.
+#
+# Example: Clamp to a maximum
+# If the value is greater than 100, replace it with 100.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+250 CLAMP C PUTN CR
+42 CLAMP C PUTN CR H
+:CLAMP D 100 G N OK * ! 100
+:OK R

@@ -1,0 +1,16 @@
+# =====================================================================
+# SETREG   symbol s   codon CAG   byte 0x3C   (val sel --)
+# =====================================================================
+# Writes a CPU register by number: ( value sel -- ), the same numbers as
+# GETREG. Writing 17 moves the data stack pointer, 16 the return stack
+# pointer (dangerous: it is where the return addresses are), 18 RFLAGS
+# (only IF is honoured by the emulator).
+#
+# Example: Empty the data stack in one go
+# Point the data stack back at its top: whatever was on it is gone.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+1 2 3 "depth " DEPTH PUTN CR
+DSTACK_TOP 17 s
+"depth " DEPTH PUTN CR H

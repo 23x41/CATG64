@@ -8,12 +8,13 @@ lede: How programs get onto a disk, how the kernel finds, loads and runs them, w
 <term lang="sh">
 $ python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games -o apps.img
 $ python3 CATG64.py disk --src examples/apps examples/src -o disk.img       # folders, with their sources
-$ python3 CATG64.py disk -o genes.img                                       # just /dna
+$ python3 CATG64.py disk -o genes.img                                       # just /dna and /examples
 </term>
 <ul>
 <li><code>.aa</code> files are built as <b>disk programs</b> and stored as program files named without the <code>.aa</code>. With <code>--src</code>, the source goes on too, next to the program.</li>
 <li>Folders are copied with everything in them. Other files (text, FASTA, anything) go on as they are.</li>
 <li>Every disk gets <code>/dna</code>, the 96 real genes, unless you add <code>--no-dna</code>.</li>
+<li>Every disk gets <code>/examples</code>, the coder's manual's 64 opcode examples as <code>.aa</code> source (<code>01-lit.aa</code> to <code>64-ctxsw.aa</code>), unless you add <code>--no-examples</code>.</li>
 <li>The size is <b>256 MB</b> unless <code>--disk-size N</code> says otherwise, and 4,096 MB at most (the kernel keeps the whole FAT in 4 MB of memory). The image is a sparse file and the VM's
 <code>.vdi</code> grows as it fills, so a big, mostly empty disk takes only the room its files use.</li>
 </ul>
@@ -228,8 +229,8 @@ $ python3 CATG64.py vbox os.img --disk apps.img --disk-size 1024
 $ python3 CATG64.py pull apps.img -o saved                 # everything
 $ python3 CATG64.py pull apps.img notes.txt work -o saved   # some paths
 </term>
-<p><code>pull</code> reads the VM's <code>apps.img.vdi</code> directly, so it needs no VirtualBox, but shut the VM down first so its writes are on the disk. The genes in
-<code>/dna</code> are left out unless you changed or added one. <code>pull</code> also reads raw images.</p>
+<p><code>pull</code> reads the VM's <code>apps.img.vdi</code> directly, so it needs no VirtualBox, but shut the VM down first so its writes are on the disk. What every disk comes with in
+<code>/dna</code> and <code>/examples</code> are left out unless you changed or added a file. <code>pull</code> also reads raw images.</p>
 
 <h2>Disks in the emulator</h2>
 <p><code>run --disk</code> gives the host emulator the same disk, as a raw image or a <code>.vdi</code>. Writes stay in memory, and the file isn't changed:</p>

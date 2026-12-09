@@ -1,0 +1,23 @@
+# =====================================================================
+# CLI   symbol c   codon ACT   byte 0x35   (--) interrupts off
+# =====================================================================
+# Turns interrupts off (clears RFLAGS.IF). Code between CLI and STI
+# cannot be interrupted, which is how you update something an interrupt
+# handler also touches.
+#
+# Example: A critical section
+# Read and reset a counter the timer handler increments, without a tick
+# landing in between.
+#
+# On the host it needs:  python3 CATG64.py run 53-cli.aa --timer 5000
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+TICK 0x20 SETVEC 0 IRQON e
+:LP TICKS F 3 L LP *
+c                          # no ticks from here...
+TICKS F  0 TICKS T
+e                          # ...to here
+"took the count" CR H
+:TICK TICKS F 1 A TICKS T EOI R
+:TICKS .quad 0

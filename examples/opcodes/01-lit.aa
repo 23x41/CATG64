@@ -1,0 +1,25 @@
+# =====================================================================
+# LIT   symbol K   codon AAA   byte 0x01   (-- n)
+# =====================================================================
+# Pushes a number onto the data stack. The number is part of the
+# instruction: the 64-bit value sits right after the opcode in the
+# machine code (x86 mov rax, imm64), and in DNA it is the codon that
+# follows AAA.
+#
+# You rarely have to write K: a bare number, a 'c' character, a .const
+# name or a label name all assemble to a LIT. K is still the clearest
+# way to say "this is data" at the start of a line, and it is what the
+# disassembler shows.
+#
+# Example: Constants in every notation
+# Decimal, hex, binary and a character all push the same kind of 64-bit
+# value.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+K 42 PUTN CR
+K 0x2A PUTN CR
+K 0b101010 PUTN CR
+'A' PUTN CR
+-1 PUTHEX CR
+H

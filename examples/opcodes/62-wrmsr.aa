@@ -1,0 +1,13 @@
+# =====================================================================
+# WRMSR   symbol W   codon TCG   byte 0x3E   (q msr --)
+# =====================================================================
+# Writes a model-specific register: ( value msr -- ). Read-modify-write
+# is the safe pattern: RDMSR, set or clear your bit, WRMSR.
+#
+# Example: Turn on no-execute pages
+# Set EFER.NXE (bit 11) and read it back.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0xC0000080 q 0x800 O 0xC0000080 W
+0xC0000080 q PUTHEX CR H

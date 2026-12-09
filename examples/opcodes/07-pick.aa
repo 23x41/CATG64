@@ -1,0 +1,20 @@
+# =====================================================================
+# PICK   symbol '   codon AGG   byte 0x07   (n -- x)  0 PICK = DUP
+# =====================================================================
+# Replaces the index on top with a copy of the item that many places
+# further down: 0 ' copies the item just under the index (like DUP), 1 '
+# the one under that (like OVER).
+#
+# It reads the stack in place, so it is the cheapest way to reach a
+# value deep in the stack, such as a loop limit or an argument, without
+# moving anything.
+#
+# Example: Reach the third item
+# Three values on the stack; 2 PICK copies the deepest one to the top.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+10 20 30                # ( a b c )
+2 '                     # ( a b c a )
+PUTN CR                 # 10
+! ! ! H

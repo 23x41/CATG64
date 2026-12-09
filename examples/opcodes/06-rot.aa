@@ -1,0 +1,19 @@
+# =====================================================================
+# ROT   symbol @   codon CGA   byte 0x06   (a b c -- b c a)
+# =====================================================================
+# Rotates the top three values: the third comes to the top, ( a b c -- b
+# c a ). It is how you reach a value two places down without disturbing
+# the order of the other two. @ @ rotates the other way (NROLL).
+#
+# Example: a times b minus c, when c arrived first
+# The inputs come in as c a b. ROT brings c up so it can be parked on
+# the return stack.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+5 6 7                   # ( c a b )
+@                       # ( a b c )
+{                       # park c on the return stack
+M                       # a*b
+}                       # c is back
+S PUTN CR H             # 6*7 - 5 = 37

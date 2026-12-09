@@ -1,0 +1,21 @@
+# =====================================================================
+# CPUID   symbol Q   codon TCC   byte 0x3F   (leaf sub -- eax ebx ecx edx)
+# =====================================================================
+# Asks the CPU about itself: ( leaf sub -- eax ebx ecx edx ). Leaf 0
+# gives the highest leaf in EAX and the vendor string in EBX, EDX, ECX
+# (in that order); leaf 1 gives family, model and feature flags. The
+# emulator answers leaf 0 with its own vendor string.
+#
+# Example: The vendor string
+# Store EDX, ECX and EBX as 32-bit pieces in the right order, then print
+# the 12 characters.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0 0 Q                  # ( eax ebx ecx edx )
+V_ 4 A l               # edx: characters 4-7
+V_ 8 A l               # ecx: 8-11
+V_ l                   # ebx: 0-3
+!                      # eax
+V_ PUTS CR H
+:V_ .zero 16

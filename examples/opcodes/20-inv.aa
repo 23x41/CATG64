@@ -1,0 +1,15 @@
+# =====================================================================
+# INV   symbol \   codon GCT   byte 0x14   (a -- ~a)
+# =====================================================================
+# Inverts every bit: ( a -- ~a ). Together with AND it clears bits: x
+# mask \ P keeps everything except the mask.
+#
+# Arithmetically, INV x is -x - 1.
+#
+# Example: Clear the low nibble
+# Invert the mask, then AND it in.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0xFF 0x0F \ P PUTHEX CR    # F0
+5 \ PUTN CR H               # -6

@@ -1,0 +1,19 @@
+# =====================================================================
+# MOVE   symbol m   codon GCG   byte 0x2B   (src dst n --) memmove
+# =====================================================================
+# Copies a block of bytes: ( src dst n -- ), like C's memmove. It copies
+# backwards when the blocks overlap the dangerous way, so shifting a
+# buffer up by a few bytes works.
+#
+# Example: Copy, and shift inside a buffer
+# Copy a word into a buffer, then slide it right to make room for a
+# prefix.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+SRC BUF 6 m
+BUF BUF 3 A 7 m          # overlapping: moves right by 3
+'D' BUF t 'N' BUF 1 A t 'A' BUF 2 A t
+BUF PUTS CR H
+:SRC .string "codon"
+:BUF .zero 16

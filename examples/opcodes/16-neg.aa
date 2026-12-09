@@ -1,0 +1,14 @@
+# =====================================================================
+# NEG   symbol ~   codon CCC   byte 0x10   (a -- -a)
+# =====================================================================
+# Negates the top value in place: ( a -- -a ), two's complement. It is a
+# single 3-byte instruction, the cheapest arithmetic opcode there is.
+#
+# Example: Absolute value by hand
+# Negate only when negative. (The library's ABS, symbol ., does the
+# same.)
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+-273 D 0 L POS J ~
+:POS PUTN CR H          # 273

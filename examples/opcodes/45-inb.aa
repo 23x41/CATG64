@@ -1,0 +1,17 @@
+# =====================================================================
+# INB   symbol i   codon GGT   byte 0x2D   (port -- b)
+# =====================================================================
+# Reads a byte from an I/O port: ( port -- b ). PC hardware (the serial
+# port, the keyboard controller, the real-time clock, the PIC) lives at
+# port addresses separate from memory.
+#
+# Example: Ask the real-time clock how it counts
+# CMOS register 0x0B: bit 1 set means 24-hour time, bit 2 clear means
+# BCD digits.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0x0B 0x70 o              # select CMOS register B
+0x71 i                    # read it
+D 2 P "24-hour: " N N PUTN CR
+4 P "binary:  " N N PUTN CR H

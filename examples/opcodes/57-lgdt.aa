@@ -1,0 +1,24 @@
+# =====================================================================
+# LGDT   symbol b   codon CGG   byte 0x39   (addr --) load GDTR from 10 bytes
+# =====================================================================
+# Loads the GDT register from 10 bytes: limit and base of the global
+# descriptor table, which holds the segment descriptors and the TSS
+# descriptor. In 64-bit mode segments are mostly flat, but the CPU still
+# needs the table for code selectors, user mode and the task register.
+#
+# Example: Your own GDT
+# Copy the runtime's five descriptors into a table of your own and load
+# it; code selector 0x08 stays valid.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0x00AF9A000000FFFF GDT 8 A T
+0x00CF92000000FFFF GDT 16 A T
+0x00CFF2000000FFFF GDT 24 A T
+0x00AFFA000000FFFF GDT 32 A T
+39 GDTR j  GDT GDTR 2 A T
+GDTR b
+"new GDT: " GDTR h 1 A 8 V PUTN " entries" CR H
+:GDTR .zero 10
+.align 8
+:GDT .zero 40

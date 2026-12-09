@@ -1,0 +1,23 @@
+# =====================================================================
+# LT   symbol L   codon TTC   byte 0x19   (a b -- a<b) signed
+# =====================================================================
+# Signed less-than: ( a b -- flag ), 1 if a < b. Signed means -1 is less
+# than 0, which is what you want for counters and coordinates. For sizes
+# and addresses use ULT.
+#
+# Example: The smallest of a list
+# Keep the best so far and replace it whenever LT says a new value is
+# smaller.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+DATA F BEST T                  # best = the first value
+1
+:LP D 3 < DATA A F             # ( i x )
+D BEST F L N NEXT *            # x < best ?
+BEST T 0                       # yes: keep it
+:NEXT ! 1 A D 8 L LP *
+! BEST F PUTN CR H
+.align 8
+:DATA .quad 31 -4 17 9 -12 6 0 25
+:BEST .quad 0

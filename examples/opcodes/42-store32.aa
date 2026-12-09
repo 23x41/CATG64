@@ -1,0 +1,15 @@
+# =====================================================================
+# STORE32   symbol l   codon GCA   byte 0x2A   (d addr --)
+# =====================================================================
+# Writes the low 32 bits of a value: ( d addr -- ).
+#
+# Example: Paint a row of pixels in a buffer
+# Eight 32-bit pixels, four bytes apart.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0
+:LP 0xFF2BD6 U 2 < ROW A l 1 A D 8 L LP *  !
+ROW 28 A k PUTHEX CR H
+.align 4
+:ROW .zero 32

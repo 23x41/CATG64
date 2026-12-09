@@ -1,0 +1,18 @@
+# =====================================================================
+# NOT   symbol N   codon AAT   byte 0x1C   (a -- a==0)
+# =====================================================================
+# Logical not: ( a -- flag ), 1 if a is 0 and 0 otherwise. It turns any
+# number into a flag and flips flags: L N is "not less", N N turns any
+# non-zero value into 1.
+#
+# Example: Jump when a value is zero
+# JNZ after NOT is "jump if zero" written with the jump you already use
+# everywhere.
+#
+# From the coder's manual (tools/coders_ops.py); tools/mkopexamples.py wrote this file.
+
+0 N PUTN CR               # 1
+7 N PUTN CR               # 0
+3
+:LP D PUTN " " 1 S D N END * LP B
+:END ! CR H

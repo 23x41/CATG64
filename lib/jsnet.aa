@@ -173,7 +173,11 @@
 :__JXSA_E
   Z K 24 A F Z ! K 93 __JXS_CLOSE B
 
-:__JXS_OBJ                     # ( o )
+:__JXS_OBJ                     # ( o )  its toJSON() if it has one (a Date ...)
+  D &"toJSON" __JS_NAME C __JS_GETPROP C D __JS_ISFN C N __JXSO_NT *
+  U __JS_NEWARR C __JS_CALLV C Z ! __JX_STR1 B
+:__JXSO_NT
+  !
   __JX_DEEPER C K 123 __JX_PUTB C
   D K 16 A F K 16 A Z K 24 A F K 0                # ( p n written )
 :__JXSO_L

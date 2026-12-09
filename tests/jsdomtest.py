@@ -69,6 +69,14 @@ CASES = [
  ('try { document.getElementById("h").appendChild({}) } catch(e) { console.log(e.name) }', 'TypeError'),
  ('(async () => { await new Promise(r => setTimeout(r, 5000)); document.title = "waited"; console.log("after", document.title) })()', 'after waited'),
  ('document.getElementById("h").addEventListener("click", function(){ throw new Error("boom") }); document.getElementById("h").addEventListener("click", function(){ console.log("second still runs") }); document.getElementById("h").click()', 'Uncaught Error: boom\nsecond still runs'),
+ ('var m=document.getElementById("main"); m.dataset.fooBar="7"; console.log(m.getAttribute("data-foo-bar"), m.dataset.fooBar, m.dataset.nope)', '7 7 undefined'),
+ ('var h=document.getElementById("h"), got=[]; h.addEventListener("hey", e => got.push("h:"+e.detail+":"+(e.target===h))); document.body.addEventListener("hey", e => got.push("body")); h.dispatchEvent(new CustomEvent("hey",{detail:1})); h.dispatchEvent(new CustomEvent("hey",{detail:2,bubbles:true})); console.log(got.join(","))', 'h:1:true,h:2:true,body'),
+ ('var h=document.getElementById("h"); h.addEventListener("x", e => e.preventDefault()); var e=new Event("x",{cancelable:true}); console.log(h.dispatchEvent(e), e.defaultPrevented, e instanceof Event, h instanceof HTMLElement)', 'false true true true'),
+ ('var s=[]; window.addEventListener("popstate", e => s.push(e.state)); history.pushState({a:1},"","/x"); history.pushState({a:2},"","/y"); history.back(); console.log(history.length, JSON.stringify(history.state), JSON.stringify(s))', '3 {"a":1} [{"a":1}]'),
+ ('var x=new XMLHttpRequest(), seen=[]; x.onreadystatechange=()=>seen.push(x.readyState); x.onloadend=()=>console.log("end", seen.join(","), typeof x.status); x.open("GET","nope.txt"); x.send()', 'end 1,4 number'),
+ ('localStorage.setItem("v","1"); console.log(localStorage.getItem("v"), typeof Date.now(), new Date(0).toISOString())', '1 number 1970-01-01T00:00:00.000Z'),
+ ('var q=s=>document.querySelector(s).textContent, n=s=>document.querySelectorAll(s).length; console.log(q("li:first-child"), q("li:last-child"), q("li:nth-child(2)"), n("li:nth-child(odd)"), n("li:nth-child(2n+1)"), n("li:nth-child(-n+2)"), q("li:nth-last-child(1)"), q("li:not(.a)"), n("li:not(.a, .b)"), n("ul > li + li"), n("h1 ~ ul"), n("h1 ~ li"), q("#h + ul li"))', 'one three two 2 2 2 three two 0 2 1 0 one'),
+ ('var i=s=>(document.querySelector(s)||{id:"none"}).id; console.log(i("[class^=bo]"), i("[class*=\'ig\']"), i("[href$=\'.html\']"), i("[class~=big]"), i("[class|=box]"), i("[href^=x]"), i("input:checked"), document.querySelectorAll("li:is(.b, .x)").length, document.querySelector(":root").tagName, document.querySelector("ul:empty"), document.querySelector("option:nth-of-type(2)").value, i("form > :first-child"), i("input:not([type])"), document.getElementById("t").matches("form :first-child:not(:checked)"))', 'main main lnk main none none c 2 HTML null 2 t t true'),
 ]
 
 
@@ -86,7 +94,9 @@ prog = C.assemble("""MAIN B
 :DONE
   H
 """, "<jsdomtest>")
+ONLY = os.environ.get("JSDT_ONLY")              # JSDT_ONLY=text: only the cases with it, and not the OS part
 for js, want in CASES:
+    if ONLY and ONLY not in js: continue
     out = io.BytesIO()
     em = C.Emulator(prog.items, out=out, inp=io.BytesIO())
     b = PAGE.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
@@ -96,6 +106,7 @@ for js, want in CASES:
     ok(why == "halted" and got == want, f"{js[:90]}" + ("" if got == want else f"\n          want {want!r}\n          got  {got!r} ({why})"))
 
 # ---------------------------------------------------------------------
+if ONLY: print(f"failures: {bad}"); sys.exit(1 if bad else 0)
 print("scripts in the browser, in the OS (1024x768)")
 W, H = 1024, 768
 DISK = E.disk_of("tests/browse/js.html", "tests/browse/page2.html", "tests/browse/net.html",

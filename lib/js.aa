@@ -248,6 +248,8 @@
 :__JS_LEAVE
   __JS_NEST F K 1 S __JS_NEST T R
 
+:__JS_COPYRUN                  # (cstr --)  under __JS_PROTECT: the text into the arena (which may be
+  __JS_SRCCOPY C               # full: a RangeError, caught like the script's own errors), then run
 :__JS_RUNSRC                   # (src --)  under __JS_PROTECT
   __JS_PARSE C                               # lib/jsparse.aa: (src -- program)
   __JS_EXECPROG B

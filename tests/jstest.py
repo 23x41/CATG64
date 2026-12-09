@@ -250,6 +250,20 @@ CASES = [
      "[ 1, 2, 5, 6 ] 0 a2b4 [ 'one', 'two', 'three' ] [ 'a', 'b', 'c' ] [Object: null prototype] { l: 'x', d: '1' }\n"),
     ('console.log(/[\\d.]+/.exec("v1.25x")[0], "AbC".match(/[A-Z]/g), /\\bfoo\\b/.test("a foo b"), /x{2,3}/.exec("xxxxx")[0], /x{2,}?/.exec("xxxx")[0], /[\\w-]+@[\\w.]+/.exec("mail me: a-b@c.org now")[0], (() => { try { new RegExp("a(") } catch (e) { return e.name } })())',
      "1.25 [ 'A', 'C' ] true xxx xx a-b@c.org SyntaxError\n"),
+    ('const d = new Date(2024, 1, 29, 13, 5, 9, 7); console.log(d.toISOString(), d.toUTCString(), d.toLocaleDateString(), d.toLocaleTimeString(), d.toLocaleString(), d.getMonth(), d.getDate(), d.getDay(), JSON.stringify({ d }))',
+     '2024-02-29T13:05:09.007Z Thu, 29 Feb 2024 13:05:09 GMT 2/29/2024 1:05:09 PM 2/29/2024, 1:05:09 PM 1 29 4 {"d":"2024-02-29T13:05:09.007Z"}\n'),
+    ('console.log(new Date(0).toISOString(), new Date("2020-02-30").getTime(), new Date("x").getTime(), String(new Date(NaN)), Date.UTC(2000, 0), new Date("Tue, 15 Nov 1994 08:12:31 GMT").toISOString(), new Date("December 17, 1995 03:24:00").toISOString(), new Date("2011-10-10T14:48:00.000+09:00").toISOString())',
+     '1970-01-01T00:00:00.000Z 1583020800000 NaN Invalid Date 946684800000 1994-11-15T08:12:31.000Z 1995-12-17T03:24:00.000Z 2011-10-10T05:48:00.000Z\n'),
+    ('const d = new Date(2024, 1, 29, 13, 5, 9, 7); const e = new Date(2020, 0, 31); e.setMonth(1); console.log(e.toISOString(), new Date(2020, 11, 31, 23, 59, 59) < new Date(2021, 0, 1), new Date(-1).toISOString(), new Date(1e12).toDateString(), d.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" }), d.toLocaleDateString("en-US", { month: "short", day: "numeric" }))',
+     '2020-03-02T00:00:00.000Z true 1969-12-31T23:59:59.999Z Sun Sep 09 2001 Thursday, February 29, 2024 Feb 29\n'),
+    ('const u = new URL("https://user:pw@Example.com:8080/a/b/../c?x=1&y=two#frag"); console.log(u.href, u.host, u.hostname, u.port, u.pathname, u.search, u.hash, u.origin, u.username, u.searchParams.get("y"))',
+     'https://user:pw@example.com:8080/a/c?x=1&y=two#frag example.com:8080 example.com 8080 /a/c ?x=1&y=two #frag https://example.com:8080 user two\n'),
+    ('console.log(new URL("../d?q", "http://h.com/a/b/c").href, new URL("/root", "http://h.com/a/b").href, new URL("//other.org/p", "https://h.com/").href, new URL("?z=1", "http://h.com/a/b").href, new URL("#top", "http://h.com/a?b").href, URL.canParse("nope"))',
+     'http://h.com/a/d?q http://h.com/root https://other.org/p http://h.com/a/b?z=1 http://h.com/a?b#top false\n'),
+    ('const sp = new URLSearchParams("a=1&b=hello+world&a=3&c=%26"); sp.append("d", "x y"); sp.set("a", "9"); console.log(sp.toString(), sp.getAll("a"), sp.get("b"), sp.get("c"), sp.has("zz"), [...sp.keys()], new URLSearchParams({ p: 1, q: "r s" }).toString())',
+     "a=9&b=hello+world&c=%26&d=x+y [ '9' ] hello world & false [ 'a', 'b', 'c', 'd' ] p=1&q=r+s\n"),
+    ('const u2 = new URL("http://h.com/p?a=1"); u2.searchParams.append("b", "2"); u2.hash = "#h"; console.log(u2.href, String(u2), JSON.stringify(u2))',
+     'http://h.com/p?a=1&b=2#h http://h.com/p?a=1&b=2#h "http://h.com/p?a=1&b=2#h"\n'),
 ]
 
 

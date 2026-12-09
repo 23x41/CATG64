@@ -29,17 +29,22 @@
 #             setAttribute removeAttribute hasAttribute appendChild
 #             append insertBefore removeChild remove querySelector(All)
 #             getElementsBy... closest matches contains addEventListener
-#             removeEventListener click focus blur
+#             removeEventListener dispatchEvent click focus blur; dataset
+#             (el.dataset.fooBar is the data-foo-bar attribute)
 #   style     any property (backgroundColor = background-color), in the
 #             style attribute; cssText setProperty getPropertyValue
 #             removeProperty.  Only display: none changes the layout.
 #   classList add remove toggle contains length value
-#   window    addEventListener, its properties are the globals; location
+#   window    addEventListener dispatchEvent, its properties are the globals; location
 #             (href, assign, replace, reload), navigator.userAgent,
 #             setTimeout setInterval clearTimeout clearInterval
 #             requestAnimationFrame alert confirm prompt
-#   selectors tag #id .class [attr] [attr=value] * and combinations,
-#             descendant (a b) and child (a > b), groups (a, b)
+#   selectors tag #id .class [attr] [attr=value] (and ^= $= *= ~= |=) *
+#             and combinations; descendant (a b), child (a > b), a + b,
+#             a ~ b; groups (a, b); :first- :last- :only-child (and
+#             -of-type), :nth-child(an+b) :nth-last-child :nth-of-type
+#             :nth-last-of-type :not() :is() :where() :checked :disabled
+#             :enabled :empty :root :link.  :hover and the like: never
 #
 # Objects for page nodes have a class (OBJ +40) that lib/js.aa's hooks
 # (__JS_HOOKGET/__JS_HOOKSET) send here: 1 the document, 2 a node,
@@ -51,6 +56,9 @@
 # script changed the tree, the page is laid out again from it, after
 # what the user typed into forms is written back into the tree.
 # <script src=...> is fetched by lib/jsnet.aa (as fetch() is). Not done: document.write.
+# lib/jsweb.js (run when first named) adds Date, localStorage, history,
+# XMLHttpRequest, URL, Event and CustomEvent (on __evproto, so their
+# preventDefault is this file's), HTMLElement (__elproto) and the rest.
 # =====================================================================
 .const JSD_SCR    0x5F00000      # building text (in the top of lib/js.aa's scratch area)
 .const JSD_SCREND 0x5FFF000
@@ -216,10 +224,10 @@
   K 24 A F __JSDRS_L B
 :__JSDRS_GO
   ! K 0 __JSD_SP F STORE8
-  JSD_SCR __JS_SRCCOPY C
-:__JSDRS_RUN                   # ( src )
+  JSD_SCR
+:__JSDRS_RUN                   # ( text )
   __JSD_IN C
-  __JS_RUNSRC __JS_PROTECT C N __JSDRS_OK *
+  __JS_COPYRUN __JS_PROTECT C N __JSDRS_OK *
   __JS_UNCAUGHT C
 :__JSDRS_OK
   __JSD_OUT B
@@ -228,7 +236,7 @@
   D { JX_T2 Z MOVE } JX_T2 A K 0 Z STORE8
   JX_T2 __JX_LOADC C D K 0 L __JSDRS_BAD *
   ! __JX_FST F K 400 L N __JSDRS_BAD0 *
-  JX_FBUF __JS_SRCCOPY C __JSDRS_RUN B
+  JX_FBUF __JSDRS_RUN B
 :__JSDRS_BAD
   !
 :__JSDRS_BAD0
@@ -620,10 +628,18 @@
 :__JSDM_NO
   ! K 0 R
 
-:__JSD_GEND                    # (p -- q)  the , or the 0 that ends the group
+:__JSD_GEND                    # (p -- q)  the , or the 0 that ends the group (not a , in parentheses)
+  K 0 __JSD_PD T
+:__JSDGE_L
   D FETCH8 D N __JSDGE_R *
-  K ',' E __JSDGE_R0 *
-  K 1 A __JSD_GEND B
+  D D K '(' E Z K '[' E O __JSDGE_O *
+  D D K ')' E Z K ']' E O __JSDGE_C *
+  K ',' E __JSD_PD F N P __JSDGE_R0 *
+  K 1 A __JSDGE_L B
+:__JSDGE_O
+  ! __JSD_PD F K 1 A __JSD_PD T K 1 A __JSDGE_L B
+:__JSDGE_C
+  ! __JSD_PD F K 1 S __JSD_PD T K 1 A __JSDGE_L B
 :__JSDGE_R
   ! R
 :__JSDGE_R0
@@ -636,11 +652,22 @@
 :__JSDRT_R
   R
 
-:__JSD_CSTART                  # (s e -- c)  where the last simple selector begins
+:__JSD_CSTART                  # (s e -- c)  where the last simple selector begins (after a space > + ~ not in parentheses)
+  K 0 __JSD_PD T
 :__JSDCS_L
   U U ULT N __JSDCS_R *
-  D K 1 S FETCH8 D K 33 L Z K '>' E O __JSDCS_R *
+  D K 1 S FETCH8
+  D D K ')' E Z K ']' E O __JSDCS_C *
+  D D K '(' E Z K '[' E O __JSDCS_O *
+  __JSD_PD F __JSDCS_N0 *
+  D K 33 L U K '>' E O U K '+' E O Z K '~' E O __JSDCS_R *
   K 1 S __JSDCS_L B
+:__JSDCS_N0
+  ! K 1 S __JSDCS_L B
+:__JSDCS_C
+  ! __JSD_PD F K 1 A __JSD_PD T K 1 S __JSDCS_L B
+:__JSDCS_O
+  ! __JSD_PD F K 1 S __JSD_PD T K 1 S __JSDCS_L B
 :__JSDCS_R
   Z ! R
 
@@ -661,12 +688,29 @@
   __JSD_FN0 C __JSD_FC C __JSD_FE C __JSD_COMPOUND C N __JSDX_NO *
   __JSD_FS C __JSD_FC C __JSD_RTRIM C __JSD_SFE C !
   __JSD_FS C __JSD_FE C E __JSDX_YES *
-  __JSD_FE C K 1 S FETCH8 K '>' E __JSDX_CHILD *
+  __JSD_FE C K 1 S FETCH8
+  D K '>' E __JSDX_CHILD0 *
+  D K '+' E __JSDX_ADJ *
+  D K '~' E __JSDX_SIB *
+  !
   __JSD_FN0 C K 8 A F
 :__JSDX_DL                     # ( a )  any element around it
   D __DM_ISEL C N __JSDX_NO0 *
   D __JSD_FS C __JSD_FE C __JSD_MATCHCX C __JSDX_YES0 *
   K 8 A F __JSDX_DL B
+:__JSDX_ADJ                    # a + b: the element just before it
+  ! __JSD_FS C __JSD_FE C K 1 S __JSD_RTRIM C __JSD_SFE C !
+  __JSD_FN0 C K 1 __JSD_PREVK C D N __JSDX_NO0 *
+  __JSD_FS C __JSD_FE C __JSD_MATCHCX C __JSDX_RET B
+:__JSDX_SIB                    # a ~ b: any element before it
+  ! __JSD_FS C __JSD_FE C K 1 S __JSD_RTRIM C __JSD_SFE C !
+  __JSD_FN0 C
+:__JSDX_SL
+  K 1 __JSD_PREVK C D N __JSDX_NO0 *
+  D __JSD_FS C __JSD_FE C __JSD_MATCHCX C __JSDX_YES0 *
+  __JSDX_SL B
+:__JSDX_CHILD0
+  !
 :__JSDX_CHILD                  # its parent
   __JSD_FS C __JSD_FE C K 1 S __JSD_RTRIM C __JSD_SFE C !
   __JSD_FN0 C K 8 A F D __DM_ISEL C N __JSDX_NO0 *
@@ -699,7 +743,8 @@
   D K '#' E __JSDCO_ID *
   D K '.' E __JSDCO_CL *
   D K '[' E __JSDCO_AT *
-  ! __JSDCO_NO B                                 # :hover and the like: never
+  D K ':' E __JSDCO_PS *
+  ! __JSDCO_NO B
 :__JSDCO_ID
   ! __JSD_CP F K 1 A __JSD_CP T K 0 __JSD_IDENT C
   __JSD_CN F &"id" __JSD_ATTRP C JSD_SB __JSD_EQN C N __JSDCO_NO *
@@ -708,15 +753,241 @@
   ! __JSD_CP F K 1 A __JSD_CP T K 0 __JSD_IDENT C
   __JSD_CN F &"class" __JSD_ATTRP C JSD_SB __JSD_HASTOK C N __JSDCO_NO *
   __JSDCO_L B
-:__JSDCO_AT
+:__JSDCO_AT                    # [a] [a=v] [a^=v] [a$=v] [a*=v] [a~=v] [a|=v]
   ! __JSD_CP F K 1 A __JSD_CP T K 1 __JSD_IDENT C
   __JSD_CN F JSD_SB __DM_GETATTR C D N __JSDCO_NO0 *
-  __JSD_CP F FETCH8 K '=' E N __JSDCO_AE *
-  __JSD_CP F K 1 A __JSD_CP T __JSD_AVAL C
-  D K 16 A F Z K 24 A F JSD_SB __JSD_EQN C N __JSDCO_NO1 *
+  __JSD_CP F FETCH8 D K '=' E __JSDCO_A1 *       # ( attr c )
+  D D K '^' E U K '$' E O U K '*' E O U K '~' E O Z K '|' E O N __JSDCO_AE1 *
+  __JSD_CP F K 1 A FETCH8 K '=' E N __JSDCO_AE1 *
+  __JSD_CP F K 2 A __JSD_CP T __JSDCO_AV B
+:__JSDCO_A1
+  __JSD_CP F K 1 A __JSD_CP T
+:__JSDCO_AV                    # ( attr op )
+  __JSD_AVAL C
+  Z D K 16 A F Z K 24 A F @ __JSD_AOP C N __JSDCO_NO *
   __JSD_SKIPBR C __JSDCO_L B
+:__JSDCO_AE1
+  !
 :__JSDCO_AE
   ! __JSD_SKIPBR C __JSDCO_L B
+:__JSDCO_PS                    # :first-child ... (:hover and the like: never)
+  ! __JSD_CP F K 1 A __JSD_CP T K 1 __JSD_IDENT C
+  JSD_SB &"first-child" __STREQ C __JSDPS_FC *
+  JSD_SB &"last-child" __STREQ C __JSDPS_LC *
+  JSD_SB &"only-child" __STREQ C __JSDPS_OC *
+  JSD_SB &"first-of-type" __STREQ C __JSDPS_FT *
+  JSD_SB &"last-of-type" __STREQ C __JSDPS_LT *
+  JSD_SB &"only-of-type" __STREQ C __JSDPS_OT *
+  JSD_SB &"nth-child" __STREQ C __JSDPS_NC *
+  JSD_SB &"nth-last-child" __STREQ C __JSDPS_NLC *
+  JSD_SB &"nth-of-type" __STREQ C __JSDPS_NT *
+  JSD_SB &"nth-last-of-type" __STREQ C __JSDPS_NLT *
+  JSD_SB &"not" __STREQ C __JSDPS_NOT *
+  JSD_SB &"is" __STREQ C __JSDPS_IS *
+  JSD_SB &"where" __STREQ C __JSDPS_IS *
+  JSD_SB &"checked" __STREQ C __JSDPS_CHK *
+  JSD_SB &"disabled" __STREQ C __JSDPS_DIS *
+  JSD_SB &"enabled" __STREQ C __JSDPS_EN *
+  JSD_SB &"empty" __STREQ C __JSDPS_EMP *
+  JSD_SB &"root" __STREQ C __JSDPS_ROOT *
+  JSD_SB &"link" __STREQ C __JSDPS_LINK *
+  JSD_SB &"any-link" __STREQ C __JSDPS_LINK *
+  __JSDCO_NO B
+:__JSDPS_T                     # (flag --)  the pseudo-class holds: on
+  N __JSDCO_NO *
+  __JSDCO_L B
+:__JSDPS_FC
+  K 0 __JSD_SIBF C __JSD_SI F K 1 E __JSDPS_T B
+:__JSDPS_LC
+  K 0 __JSD_SIBF C __JSD_SI F __JSD_SC F E __JSDPS_T B
+:__JSDPS_OC
+  K 0 __JSD_SIBF C __JSD_SC F K 1 E __JSDPS_T B
+:__JSDPS_FT
+  K 1 __JSD_SIBF C __JSD_SI F K 1 E __JSDPS_T B
+:__JSDPS_LT
+  K 1 __JSD_SIBF C __JSD_SI F __JSD_SC F E __JSDPS_T B
+:__JSDPS_OT
+  K 1 __JSD_SIBF C __JSD_SC F K 1 E __JSDPS_T B
+:__JSDPS_NC
+  K 0 K 0 __JSDPS_NTH B
+:__JSDPS_NLC
+  K 0 K 1 __JSDPS_NTH B
+:__JSDPS_NT
+  K 1 K 0 __JSDPS_NTH B
+:__JSDPS_NLT
+  K 1 K 1
+:__JSDPS_NTH                   # (oftype fromend --)  :nth-child(an+b) ...
+  { __JSD_SIBF C } __JSD_ANB C
+  __JSD_SI F Z N __JSDNT_F *
+  ! __JSD_SC F __JSD_SI F S K 1 A
+:__JSDNT_F                     # ( i )  i = a k + b for some k >= 0
+  __JSD_NB F S                                   # ( i-b )
+  __JSD_NA F N __JSDNT_A0 *
+  D __JSD_NA F % __JSDNT_NO *
+  __JSD_NA F V K 0 L N __JSDPS_T B
+:__JSDNT_A0
+  N __JSDPS_T B
+:__JSDNT_NO
+  ! K 0 __JSDPS_T B
+:__JSDPS_NOT
+  K 0 __JSDPS_SUB B
+:__JSDPS_IS
+  K 1
+:__JSDPS_SUB                   # (want --)  :not(list) 0, :is(list) 1: the list, against this element
+  __JSD_CP F FETCH8 K '(' E N __JSDPS_BAD *
+  __JSD_CP F K 1 A __JSD_CLOSEP C                # ( want e )  e: its )
+  __JSD_CE F { __JSD_CN F { __JSD_MN F { D {
+  K 0 Z STORE8
+  __JSD_CN F __JSD_CP F K 1 A __JSD_MATCH C
+  } D K ')' Z STORE8 K 1 A __JSD_CP T
+  } __JSD_MN T } __JSD_CN T } __JSD_CE T
+  E __JSDPS_T B
+:__JSDPS_BAD
+  ! __JSDCO_NO B
+:__JSDPS_CHK                   # checked boxes, selected options
+  __JSD_CN F &"checked" __DM_GETATTR C __JSD_CN F &"selected" __DM_GETATTR C O N N __JSDPS_T B
+:__JSDPS_DIS
+  __JSD_CN F &"disabled" __DM_GETATTR C N N __JSDPS_T B
+:__JSDPS_EN
+  __JSD_CN F &"disabled" __DM_GETATTR C N __JSDPS_T B
+:__JSDPS_EMP
+  __JSD_CN F K 16 A F N __JSDPS_T B
+:__JSDPS_ROOT
+  __JSD_CN F K 8 A F F K 255 P N __JSDPS_T B
+:__JSDPS_LINK
+  __JSD_CN F K 32 A F &"a" __STREQ C __JSD_CN F &"href" __DM_GETATTR C N N P __JSDPS_T B
+
+:__JSD_SIBF                    # (oftype --)  __JSD_SIBIX for the element being matched
+  __JSD_CN F Z
+:__JSD_SIBIX                   # (node oftype --)  __JSD_SI: its place (from 1) among its parent's elements (of its tag), __JSD_SC: how many
+  __JSD_SOT T D __JSD_SN T K 0 __JSD_SI T K 0 __JSD_SC T
+  K 8 A F D N __JSDSX_R *
+  K 16 A F
+:__JSDSX_L                     # ( c )
+  D N __JSDSX_R *
+  D __DM_ISEL C N __JSDSX_N *
+  __JSD_SOT F N __JSDSX_T *
+  D K 32 A F __JSD_SN F K 32 A F E N __JSDSX_N *
+:__JSDSX_T
+  __JSD_SC F K 1 A __JSD_SC T
+  D __JSD_SN F E N __JSDSX_N *
+  __JSD_SC F __JSD_SI T
+:__JSDSX_N
+  K 24 A F __JSDSX_L B
+:__JSDSX_R
+  ! R
+
+:__JSD_CLOSEP                  # (p -- e)  the ) that closes the ( before p
+  K 1
+:__JSDCL_L                     # ( p depth )
+  U FETCH8 D N __JSDCL_E *
+  D K '(' E __JSDCL_O *
+  K ')' E N __JSDCL_N *
+  K 1 S D N __JSDCL_E0 *
+:__JSDCL_N
+  Z K 1 A Z __JSDCL_L B
+:__JSDCL_O
+  ! K 1 A Z K 1 A Z __JSDCL_L B
+:__JSDCL_E
+  !
+:__JSDCL_E0
+  ! R
+
+:__JSD_ANB                     # (--)  (an+b), (odd), (even) at __JSD_CP into __JSD_NA __JSD_NB; past the )
+  __JSD_CP F K 1 A __JSD_CP T __JSD_SKIPSP C
+  __JSD_CP F FETCH8 K 32 O D K 'o' E __JSDAB_ODD *
+  D K 'e' E __JSDAB_EVEN *
+  ! K 1 __JSD_SG T
+  __JSD_CP F FETCH8 D K '-' E __JSDAB_NEG *
+  K '+' E N __JSDAB_1 *
+  __JSD_CP F K 1 A __JSD_CP T __JSDAB_1 B
+:__JSDAB_NEG
+  ! K -1 __JSD_SG T __JSD_CP F K 1 A __JSD_CP T
+:__JSDAB_1
+  __JSD_DIGITS C                                 # ( n had )
+  __JSD_CP F FETCH8 K 32 O K 'n' E __JSDAB_N *
+  ! __JSD_SG F M __JSD_NB T K 0 __JSD_NA T __JSDAB_END B
+:__JSDAB_N                     # ( n had )  a = sign n (1 without digits); then + b or - b
+  N __JSDAB_N1 *
+  __JSDAB_N2 B
+:__JSDAB_N1
+  ! K 1
+:__JSDAB_N2
+  __JSD_SG F M __JSD_NA T
+  __JSD_CP F K 1 A __JSD_CP T __JSD_SKIPSP C
+  K 1 __JSD_SG T
+  __JSD_CP F FETCH8 D K '-' E __JSDAB_BN *
+  K '+' E N __JSDAB_B0 *
+  __JSDAB_B1 B
+:__JSDAB_BN
+  ! K -1 __JSD_SG T
+:__JSDAB_B1
+  __JSD_CP F K 1 A __JSD_CP T __JSD_SKIPSP C
+  __JSD_DIGITS C ! __JSD_SG F M __JSD_NB T __JSDAB_END B
+:__JSDAB_B0
+  K 0 __JSD_NB T __JSDAB_END B
+:__JSDAB_ODD
+  ! K 2 __JSD_NA T K 1 __JSD_NB T __JSDAB_END B
+:__JSDAB_EVEN
+  ! K 2 __JSD_NA T K 0 __JSD_NB T
+:__JSDAB_END                   # past the )
+  __JSD_CP F __JSD_CE F ULT N __JSDAB_R *
+  __JSD_CP F FETCH8 __JSD_CP F K 1 A __JSD_CP T K ')' E N __JSDAB_END *
+:__JSDAB_R
+  R
+
+:__JSD_DIGITS                  # (-- n had)  a decimal number at __JSD_CP, and past it
+  K 0 K 0
+:__JSDDG_L                     # ( n had )
+  __JSD_CP F FETCH8 K '0' S D K 10 ULT N __JSDDG_E *
+  Z ! Z K 10 M A K 1
+  __JSD_CP F K 1 A __JSD_CP T __JSDDG_L B
+:__JSDDG_E
+  ! R
+
+:__JSD_SKIPSP                  # past spaces at __JSD_CP
+  __JSD_CP F FETCH8 K 32 E N __JSDSS_R *
+  __JSD_CP F K 1 A __JSD_CP T __JSD_SKIPSP B
+:__JSDSS_R
+  R
+
+:__JSD_AOP                     # (p n op -- flag)  the value p..p+n against JSD_SB, as op says (= ^ $ * ~ |)
+  __JSD_AO T __JSD_AN T __JSD_AP T
+  JSD_SB __STRLEN C __JSD_AL T
+  __JSD_AO F K '=' E __JSDAO_EQ *
+  __JSD_AO F K '~' E __JSDAO_TOK *
+  __JSD_AL F N __JSDAO_NO *
+  __JSD_AN F __JSD_AL F L __JSDAO_NO *
+  __JSD_AO F K '^' E __JSDAO_PRE *
+  __JSD_AO F K '$' E __JSDAO_SUF *
+  __JSD_AO F K '|' E __JSDAO_BAR *
+  __JSD_AP F __JSD_AN F A __JSD_AL F S __JSD_AP F   # ( last q )  *=: anywhere
+:__JSDAO_SL
+  U U ULT __JSDAO_SNO *
+  D JSD_SB __JSD_AL F __JS_MEMEQ C __JSDAO_SY *
+  K 1 A __JSDAO_SL B
+:__JSDAO_SY
+  ! ! K 1 R
+:__JSDAO_SNO
+  ! ! K 0 R
+:__JSDAO_EQ
+  __JSD_AP F __JSD_AN F JSD_SB __JSD_EQN B
+:__JSDAO_TOK
+  __JSD_AP F __JSD_AN F JSD_SB __JSD_HASTOK B
+:__JSDAO_PRE
+  __JSD_AP F JSD_SB __JSD_AL F __JS_MEMEQ B
+:__JSDAO_SUF
+  __JSD_AP F __JSD_AN F A __JSD_AL F S JSD_SB __JSD_AL F __JS_MEMEQ B
+:__JSDAO_BAR                   # the value, or it and a -
+  __JSD_AP F __JSD_AN F JSD_SB __JSD_EQN C __JSDAO_Y *
+  __JSD_AN F __JSD_AL F G N __JSDAO_NO *
+  __JSD_AP F __JSD_AL F A FETCH8 K '-' E N __JSDAO_NO *
+  __JSDAO_PRE B
+:__JSDAO_Y
+  K 1 R
+:__JSDAO_NO
+  K 0 R
+
 :__JSDCO_YES
   K 1 R
 :__JSDCO_NO1
@@ -725,9 +996,12 @@
 :__JSDCO_NO0
   ! K 0 R
 
-:__JSD_ISCSS                   # (c -- flag)  can be in a name: letters, digits, - _
+:__JSD_ISCSS                   # (c -- flag)  can be in a name: letters, digits, - _ (not $, as JavaScript's can)
   D K '-' E __JSDIC_Y *
+  D K '$' E __JSDIC_N *
   __JS_ISIDC B
+:__JSDIC_N
+  ! K 0 R
 :__JSDIC_Y
   ! K 1 R
 
@@ -1101,7 +1375,7 @@
 :__JSD_DSNAME                  # (--)  the key, fooBar, as data-foo-bar in JSD_SB2
   __JSD_PKEY F __JSD_KEBAB C &"data-" JSD_SB2 __FX_SCPY C JSD_SB JSD_SB2 __HG_CAT B
 :__JSDG_DS                     # dataset.fooBar: data-foo-bar (undefined without it)
-  ! __JSD_PKEY F F K 16 A FETCH8 K 35 E __JSD_NO *
+  ! __JSD_PKEY F K 16 A FETCH8 K 35 E __JSD_NO *
   __JSD_DSNAME C __JSD_N F JSD_SB2 __JSD_ATTRS C
   D JV_NULL E N __JSD_YES *
   ! JV_UNDEF K 1 R
@@ -1498,8 +1772,7 @@
   ! !
 :__JSDCP_E
   &"\n})" __JSD_PUTC C K 0 __JSD_SP F STORE8
-  JSD_SCR __JS_SRCCOPY C
-  __JS_RUNSRC __JS_PROTECT C N __JSDCP_OK *
+  JSD_SCR __JS_COPYRUN __JS_PROTECT C N __JSDCP_OK *
   __JS_UNCAUGHT C JV_UNDEF __JS_LASTV T
 :__JSDCP_OK
   __JSD_FA F __JSD_FT F __JS_LASTV F K 1 __JSD_LISADD B
@@ -2403,6 +2676,18 @@
 :__JSD_KK      .quad 0
 :__JSD_FT2     .quad 0
 :__JSD_MN      .quad 0
+:__JSD_PD      .quad 0
+:__JSD_SI      .quad 0
+:__JSD_SC      .quad 0
+:__JSD_SOT     .quad 0
+:__JSD_SN      .quad 0
+:__JSD_NA      .quad 0
+:__JSD_NB      .quad 0
+:__JSD_SG      .quad 0
+:__JSD_AO      .quad 0
+:__JSD_AN      .quad 0
+:__JSD_AP      .quad 0
+:__JSD_AL      .quad 0
 :__JSD_MF      .quad 0
 :__JSD_CP      .quad 0
 :__JSD_CE      .quad 0

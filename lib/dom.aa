@@ -1,0 +1,290 @@
+# =====================================================================
+# dom.aa  --  a page as a tree of nodes (built by lib/browse.aa)
+#
+# The browser's tokeniser hands this library what it finds, in order:
+#
+#   __DM_NEW   (buf --)              a new, empty document
+#   __DM_CHAR  (c --)                a byte of text
+#   __DM_TAG   (name closing --)     a tag begins (closing: 1 for </name>)
+#   __DM_ATTR  (name value n --)     one of its attributes (value 0: none)
+#   __DM_PLACE (flags --)            an open tag ends: into the tree
+#   __DM_CLOSE (--)                  an end tag ends: close what it names
+#
+# and the tree remembers exactly that, so that walking it gives back the
+# same events in the same order: an element, its children, then its end
+# (only when the page had an end tag for it).  An end tag that names
+# nothing open stays in the tree where it was, as a node of its own.
+#
+# Text and attribute values are written into the page's own buffer, from
+# its start: what is written never outruns what has been read (an entity
+# is never shorter than what it stands for, a value has its = before it),
+# so the page is rewritten in place and needs no room of its own.  Tag
+# and attribute names are kept once each (__DM_NAME): two nodes with the
+# same name hold the same pointer.
+#
+# A node, 48 bytes:
+#   +0  kind | flags << 8      kind 0 the document, 1 an element,
+#                              2 text, 3 an end tag that closed nothing
+#                              flags 1 closed by an end tag, 2 written
+#                              <name/>, 4 raw text (script, style ...)
+#   +8  parent  +16 first child  +24 next sibling
+#   +32 the name (element, end tag) | the text (not 0-terminated)
+#   +40 the first attribute (element) | the text's length
+# An attribute, 32 bytes: +0 next  +8 name  +16 value (0: none)  +24 length
+#
+# The tree is not quite as written: as in HTML, <br> <img> <input> ...
+# and <x/> hold nothing; a <p> ends at the next <p> or block, an <li> at
+# the next <li>, <dt>/<dd>, <option>, <td>/<th> and <tr> likewise.
+#
+# Memory: 0x3C80000 .. 0x4000000 (past the assembler's tables, below a
+# gene that is run): about 76000 nodes.  When it is full the rest of the
+# page is left out.
+# =====================================================================
+.const DM_HEAP   0x3C80000
+.const DM_END    0x3FFFF00
+.const DM_NSZ    48
+.const DM_ASZ    32
+
+# ---------------------------------------------------------------------
+# building
+# ---------------------------------------------------------------------
+:__DM_NEW                      # (buf --)  text and values go to buf on
+  __DM_W T  DM_HEAP __DM_HP T  K 0 __DM_FULL T  K 0 __DM_NN T
+  K 0 __DM_T T  K 0 __DM_AT T  __DM_BKT K 2048 K 0 z
+  DM_NSZ __DM_ALLOC C D __DM_ROOT T __DM_CUR T  K 0 __DM_LAST T  R
+
+:__DM_ALLOC                    # (size -- p | 0)  zeroed
+  __DM_FULL F __DMAL_NO *
+  D __DM_HP F A DM_END ULT N __DMAL_FULL *
+  __DM_HP F U K 0 z
+  __DM_HP F Z U A __DM_HP T R
+:__DMAL_FULL
+  K 1 __DM_FULL T
+:__DMAL_NO
+  ! K 0 R
+
+:__DM_WSTR                     # (s -- p)  a copy at __DM_W
+  D __STRLEN C
+:__DM_WMEM                     # (src n -- p)  n bytes and a 0 at __DM_W
+  D { __DM_W F Z MOVE }
+  K 0 U __DM_W F A STORE8
+  __DM_W F D @ A K 1 A __DM_W T R
+
+:__DM_NAME                     # (s -- p)  the one copy of that name
+  D __DM_HASH C K 3 < __DM_BKT A __DM_B T
+  __DM_B F F
+:__DMNM_L                      # ( s entry )
+  D N __DMNM_NEW *
+  U U K 8 A __STREQ C __DMNM_Y *
+  F __DMNM_L B
+:__DMNM_Y
+  Z ! K 8 A R
+:__DMNM_NEW                    # ( s 0 )  +0 the next in the bucket, +8 the name
+  ! D __STRLEN C K 16 A K -8 P __DM_ALLOC C D N __DMNM_FULL *
+  __DM_B F F U T  D __DM_B F T
+  Z U K 8 A __FX_SCPY C K 8 A R
+:__DMNM_FULL
+  ! ! &"" R
+
+:__DM_HASH                     # (s -- 0..255)
+  K 0 Z
+:__DMH_L                       # ( h s )
+  D FETCH8 D N __DMH_E *
+  @ K 31 M A K 255 P Z K 1 A __DMH_L B
+:__DMH_E
+  ! ! R
+
+:__DM_NODE                     # (kind -- node | 0)  a new node, not yet in the tree
+  DM_NSZ __DM_ALLOC C D N __DMNO_R *
+  U U T Z !  __DM_NN F K 1 A __DM_NN T R
+:__DMNO_R
+  Z ! R
+
+:__DM_APPEND                   # (node --)  the last child of __DM_CUR
+  __DM_CUR F U K 8 A T
+  __DM_LAST F D N __DMAP_1 *
+  U Z K 24 A T __DM_LAST T R
+:__DMAP_1
+  ! D __DM_CUR F K 16 A T __DM_LAST T R
+
+:__DM_PUSH                     # (node --)  what follows goes into it
+  __DM_CUR T K 0 __DM_LAST T K 0 __DM_T T R
+:__DM_POP                      # (--)  back to the parent of __DM_CUR
+  __DM_CUR F D __DM_LAST T K 8 A F __DM_CUR T R
+
+:__DM_CHAR                     # (c --)
+  __DM_FULL F __DMCH_NO *
+  __DM_LAST F D N __DMCH_NEW *
+  D F K 2 E N __DMCH_NEW *
+  D K 32 A F U K 40 A F A __DM_W F E N __DMCH_NEW *
+  __DMCH_PUT B
+:__DMCH_NEW                    # ( c last )  a new text node
+  ! K 2 __DM_NODE C D N __DMCH_NO0 *
+  __DM_W F U K 32 A T  D __DM_APPEND C
+:__DMCH_PUT                    # ( c text )
+  K 40 A D F K 1 A Z T
+  __DM_W F STORE8 __DM_W F K 1 A __DM_W T R
+:__DMCH_NO0
+  !
+:__DMCH_NO
+  ! R
+
+:__DM_TAG                      # (name closing --)  a node for it, not yet in the tree
+  K 0 __DM_AT T  K 0 __DM_T T
+  Z __DM_NAME C Z              # the name first: a closing tag's node can then be given back
+  N N K 1 < K 1 A __DM_NODE C D N __DMTG_NO *
+  D __DM_T T K 32 A T R
+:__DMTG_NO
+  ! ! R
+
+:__DM_ATTR                     # (name value n --)  only an element's are kept
+  __DM_T F D N __DMAT_NO4 *
+  F K 255 P K 1 E N __DMAT_NO3 *
+  DM_ASZ __DM_ALLOC C D N __DMAT_NO4 *
+  __DM_A T
+  D __DM_A F K 24 A T
+  U N __DMAT_NV *
+  __DM_WMEM C __DM_A F K 16 A T __DMAT_NM B
+:__DMAT_NV
+  ! !
+:__DMAT_NM                     # ( name )
+  __DM_NAME C __DM_A F K 8 A T
+  __DM_AT F D N __DMAT_1 *
+  __DM_A F Z T __DMAT_L B      # after the one before: they stay in order
+:__DMAT_1
+  ! __DM_A F __DM_T F K 40 A T
+:__DMAT_L
+  __DM_A F __DM_AT T R
+:__DMAT_NO4
+  !
+:__DMAT_NO3
+  ! ! ! R
+
+:__DM_PLACE                    # (flags --)  the open tag's node into the tree
+  __DM_T F D N __DMPL_NO *
+  Z K 8 < U F O U T
+  D __DM_IMPLY C
+  D __DM_APPEND C
+  D F K 0x400 P __DM_PUSH *    # raw text: what follows is its text, up to its end tag
+  D F K 0x200 P __DMPL_STAY *  # <x/>
+  D K 32 A F DM_VOID __DM_INLIST C __DMPL_STAY *
+  __DM_PUSH B
+:__DMPL_STAY
+  ! K 0 __DM_T T R
+:__DMPL_NO
+  ! ! R
+
+:__DM_IMPLY                    # (node --)  the open elements it ends with no end tag
+  K 32 A F __DM_K3 T
+:__DMIM_L
+  __DM_CUR F D F K 255 P K 1 E N __DMIM_R *
+  K 32 A F __DM_K3 F Z __DM_ENDS C N __DMIM_R0 *
+  __DM_POP C __DMIM_L B
+:__DMIM_R
+  !
+:__DMIM_R0
+  R
+
+:__DM_ENDS                     # (new open -- flag)  does <new> end an open <open>?
+  __DM_K2 T __DM_K T DM_ENDS
+:__DMEN_L                      # ( record: the new name, the names it ends, "" )
+  D FETCH8 N __DMEN_NO *
+  D __DM_K F __STREQ C __DMEN_GOT *
+  D __STRLEN C A K 1 A
+:__DMEN_SK
+  D FETCH8 N __DMEN_NX *
+  D __STRLEN C A K 1 A __DMEN_SK B
+:__DMEN_NX
+  K 1 A __DMEN_L B
+:__DMEN_GOT
+  D __STRLEN C A K 1 A __DM_K2 F Z __DM_INLIST B
+:__DMEN_NO
+  ! K 0 R
+
+:__DM_CLOSE                    # (--)  the end tag's node: close the open element it names
+  __DM_T F D N __DMCL_NO *
+  __DM_CUR F
+:__DMCL_L                      # ( t e )
+  D F K 255 P K 1 E N __DMCL_STRAY *
+  U K 32 A F U K 32 A F E __DMCL_GOT *
+  K 8 A F __DMCL_L B
+:__DMCL_GOT                    # ( t e )  closed; the end tag's node is given back
+  D F K 0x100 O U T
+  D __DM_LAST T K 8 A F __DM_CUR T
+  __DM_HP T  __DM_NN F K 1 S __DM_NN T  K 0 __DM_T T R
+:__DMCL_STRAY                  # ( t root )  nothing open by that name: the end tag stays
+  ! __DM_APPEND C K 0 __DM_T T R
+:__DMCL_NO
+  ! R
+
+:__DM_INLIST                   # (s list -- flag)  s is one of list's strings (ending in "")
+  D FETCH8 N __DMIL_NO *
+  U U __STREQ C __DMIL_Y *
+  D __STRLEN C A K 1 A __DM_INLIST B
+:__DMIL_Y
+  ! ! K 1 R
+:__DMIL_NO
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:DM_VOID                       # elements that hold nothing
+.string "br" .string "hr" .string "img" .string "input" .string "meta" .string "link"
+.string "area" .string "base" .string "col" .string "embed" .string "param"
+.string "source" .string "track" .string "wbr" .string "keygen"
+.byte 0
+
+:DM_ENDS                       # <new> ends these when one is the element open now
+.string "p" .string "p" .byte 0
+.string "li" .string "li" .byte 0
+.string "dt" .string "dt" .string "dd" .byte 0
+.string "dd" .string "dt" .string "dd" .byte 0
+.string "option" .string "option" .byte 0
+.string "td" .string "td" .string "th" .byte 0
+.string "th" .string "td" .string "th" .byte 0
+.string "tr" .string "td" .string "th" .string "tr" .byte 0
+.string "div" .string "p" .byte 0
+.string "ul" .string "p" .byte 0
+.string "ol" .string "p" .byte 0
+.string "dl" .string "p" .byte 0
+.string "pre" .string "p" .byte 0
+.string "table" .string "p" .byte 0
+.string "blockquote" .string "p" .byte 0
+.string "hr" .string "p" .byte 0
+.string "form" .string "p" .byte 0
+.string "h1" .string "p" .byte 0
+.string "h2" .string "p" .byte 0
+.string "h3" .string "p" .byte 0
+.string "h4" .string "p" .byte 0
+.string "h5" .string "p" .byte 0
+.string "h6" .string "p" .byte 0
+.string "section" .string "p" .byte 0
+.string "article" .string "p" .byte 0
+.string "header" .string "p" .byte 0
+.string "footer" .string "p" .byte 0
+.string "nav" .string "p" .byte 0
+.string "aside" .string "p" .byte 0
+.string "main" .string "p" .byte 0
+.string "figure" .string "p" .byte 0
+.string "fieldset" .string "p" .byte 0
+.string "details" .string "p" .byte 0
+.string "address" .string "p" .byte 0
+.byte 0
+
+.align 8
+:__DM_W      .quad 0
+:__DM_HP     .quad 0
+:__DM_FULL   .quad 0
+:__DM_NN     .quad 0
+:__DM_ROOT   .quad 0
+:__DM_CUR    .quad 0
+:__DM_LAST   .quad 0
+:__DM_T      .quad 0
+:__DM_A      .quad 0
+:__DM_AT     .quad 0
+:__DM_B      .quad 0
+:__DM_K      .quad 0
+:__DM_K2     .quad 0
+:__DM_K3     .quad 0
+:__DM_BKT    .zero 2048

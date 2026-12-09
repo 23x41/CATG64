@@ -1,0 +1,1294 @@
+# =====================================================================
+# browse.aa  --  a web browser: styled text, no images
+#
+#   __BROWSE (url --)   browse http://...  https://...  a file on the
+#                       disk (page.html), or a bare host name
+#                       (example.com = https://example.com/)
+#
+# The page comes in through lib/http.aa (__HTTP_GET: redirects, TLS 1.3
+# from lib/tls.aa, de-chunking) or from the disk.  Then three steps:
+#
+#   tokenise   tags, attributes, comments, entities (&amp; &#8212; ...),
+#              script/style skipped, UTF-8 checked (bad bytes become ?)
+#   lay out    words flow into lines as wide as the window; headings are
+#              twice the size, lists are indented with bullets or
+#              numbers, <pre> keeps its lines.  The result is a list of
+#              runs: text at a place in one style (BR_RUNS, 48 bytes each)
+#   draw       the runs in view, with lib/gfx.aa: bold is drawn twice,
+#              links are cyan and underlined, the focused one lit up
+#
+# Keys: arrows, PgUp/PgDn/Space, Home/End scroll; Tab picks the next
+# link and Enter follows it (or click one); Backspace goes back; g opens
+# another address; r loads the page again; q or Esc leaves.
+#
+# Memory: 0x7A00000 .. 0x7EF0000 (below 128 MB, past the desktop's
+# back buffer at 0x7100000).
+# =====================================================================
+.const BR_SRC     0x7A00000      # the page as it came (2 MB)
+.const BR_SRCMAX  0x1FFF00
+.const BR_TXT     0x7C00000      # the runs' text, each ending in 0 (1.5 MB)
+.const BR_TXTEND  0x7D7F000
+.const BR_RUNS    0x7D80000      # the runs (1 MB)
+.const BR_RUNEND  0x7E7FF00
+.const BR_LINKS   0x7E80000      # where each link goes: pointers into BR_HREF
+.const BR_MAXL    8000
+.const BR_HREF    0x7EA0000      # the links' addresses, as written (256 KB)
+.const BR_HREFEND 0x7EDF000
+.const BR_HIST    0x7EE0000      # the pages before this one: 32 x 512 bytes
+.const BR_RSZ     48             # a run: +0 x  +8 y  +16 text  +24 style  +32 colour  +40 link
+                                 # style: 1 bold, 2 underline, 4 a rule (text = its width),
+                                 #        scale << 8, characters << 16
+.const BR_BARH    24             # the bars at the top and the bottom
+
+.const BRC_BG     0x0A0814
+.const BRC_BAR    0x1C1036
+.const BRC_TEXT   0xD8DEE9
+.const BRC_BOLD   0xFFFFFF
+.const BRC_LINK   0x00F0FF
+.const BRC_H1     0xFF2BD6
+.const BRC_H2     0xFFE45E
+.const BRC_H3     0x39FF14
+.const BRC_CODE   0x9CFFB0
+.const BRC_ITAL   0xC8A2FF
+.const BRC_DIM    0x7A84A8
+.const BRC_FOCUS  0x3A2A80
+.const BRC_RULE   0x3A2A5A
+
+# ---------------------------------------------------------------------
+# the command
+# ---------------------------------------------------------------------
+:__BROWSE                      # (url --)
+  D FETCH8 N __BRW_USAGE *
+  __GFX_W C N __BRW_NOGFX *
+  K 0 __BR_NH T K 0 __BR_QUIT T K 0 __BR_NRUN T K 0 __BR_URL STORE8
+  __BR_LOAD C N __BRW_R *
+  __BR_VIEW C
+  &"browse: bye\n" __BR_SER C
+:__BRW_R
+  R
+:__BRW_USAGE
+  ! "usage: browse URL | FILE   (example.com, https://..., page.html)" CR R
+:__BRW_NOGFX
+  ! "browse needs the graphics screen" CR R
+
+:__BR_SER                      # (s --)  a line for the tests on COM1
+  D FETCH8 N __BRS_E *
+  D FETCH8 K 0x3F8 OUTB K 1 A __BR_SER B
+:__BRS_E
+  ! R
+
+# ---------------------------------------------------------------------
+# loading: (url -- ok) on the console, so the user sees it connect
+# ---------------------------------------------------------------------
+:__BR_LOAD
+  __BR_NEW __FX_SCPY C
+  __BR_NEW K '#' __AS_STRCHR C D N __BRL_NF *
+  K 0 Z STORE8 K 0
+:__BRL_NF
+  !
+  __GFX_END C
+  "\e[0m\n\e[38;2;0;240;255mbrowse \e[38;2;240;246;255m" __BR_NEW PUTS "\e[0m" CR
+  K 0 __BR_PLAIN T
+  __BR_NEW &"://" __NK_FIND C __BRL_NET *
+  __BR_NEW &"file:" __BR_PFX C __BRL_FILE *
+  __FS_READY C N __BRL_HTTPS *
+  __BR_NEW __FS_FIND C D N __BRL_HTTPS0 *
+:__BRL_READ                    # ( id )
+  K 0 BR_SRC BR_SRCMAX __FS_READ C D K 0 L __BRL_FERR *
+  __BR_SLEN T
+  K 1 __BR_PLAIN T
+  __BR_NEW &".htm" __NK_FIND C N __BRL_OK *
+  K 0 __BR_PLAIN T __BRL_OK B
+:__BRL_FERR
+  ! "cannot read it" CR K 0 R
+:__BRL_FILE                    # file:path (a link on a page from the disk): no ?query
+  __BR_NEW K 5 A __BR_T2 __FX_SCPY C
+  __BR_T2 K '?' __AS_STRCHR C D N __BRL_FQ *
+  K 0 Z STORE8 K 0
+:__BRL_FQ
+  !
+  __FS_READY C N __BRL_NOF *
+  __BR_T2 __FS_FIND C D __BRL_READ *
+  !
+:__BRL_NOF
+  "no such file: " __BR_T2 PUTS CR K 0 R
+:__BRL_HTTPS0
+  !
+:__BRL_HTTPS                   # a bare name: https://name
+  __BR_NEW __BR_T2 __FX_SCPY C
+  &"https://" __BR_NEW __FX_SCPY C  __BR_T2 __BR_NEW __HG_CAT C
+:__BRL_NET
+  __NET_UP C N __BRL_NONET *
+  __BR_NEW BR_SRC BR_SRCMAX __HTTP_GET C D K 0 L __BRL_NONE *
+  __BR_SLEN T
+  __HG_URL __BR_NEW __FX_SCPY C                # where the redirects ended
+  __HG_CT FETCH8 N __BRL_OK *                  # no type: try it as HTML
+  __HG_CT &"html" __NK_FIND C __BRL_OK *
+  __HG_CT &"xml" __NK_FIND C __BRL_OK *
+  K 1 __BR_PLAIN T
+  __HG_CT &"text" __NK_FIND C __BRL_OK *
+  __HG_CT &"json" __NK_FIND C __BRL_OK *
+  __HG_CT &"javascript" __NK_FIND C __BRL_OK *
+  K 0 __BR_PLAIN T                             # an image, a program ...: say so
+  &"<h1>Not a page</h1><p>This is <code>" BR_SRC __FX_SCPY C
+  __HG_CT BR_SRC __HG_CAT C
+  &"</code>, which a text browser cannot show. <b>wget</b> can save it to the disk.</p>" BR_SRC __HG_CAT C
+  BR_SRC __STRLEN C __BR_SLEN T
+:__BRL_OK
+  K 0 BR_SRC __BR_SLEN F A STORE8
+  __BR_NEW __BR_URL __FX_SCPY C
+  "laying out " __BR_SLEN F PUTN " bytes ..." CR
+  __BR_LAYOUT C
+  K 0 __BR_TOP T K 0 __BR_FOC T K 0 __BR_MSG T K 1 __BR_DIRTY T
+  &"browse: page " __BR_SER C __BR_URL __BR_SER C &"\n" __BR_SER C
+  K 1 R
+:__BRL_NONE
+  ! "could not load it" CR K 0 R
+:__BRL_NONET
+  "no network" CR K 0 R
+
+:__BR_FAILED                   # after a load that did not work: wait for a key
+  "\e[38;2;90;100;140m  (a key: back to the page)\e[0m" CR
+  &"browse: failed\n" __BR_SER C
+  GETC ! R
+
+# ---------------------------------------------------------------------
+# where a link goes: (href -- ok) -> __BR_TGT, against __BR_URL
+# ---------------------------------------------------------------------
+:__BR_RESOLVE
+  D __BR_H T
+  __BR_SCHEME C __BRR_ABS *                    # it has a scheme
+  __BR_URL &"://" __NK_FIND C D N __BRR_FILE *
+  __BR_U3 T                                    # base: "...://" at __BR_U3
+  __BR_U3 F K 3 A K '/' __AS_STRCHR C D N __BRR_NOSL *
+  __BR_OEND T __BRR_HAVEO B
+:__BRR_NOSL
+  ! __BR_URL __STRLEN C __BR_URL A __BR_OEND T
+:__BRR_HAVEO                   # __BR_OEND: where the origin ends
+  __BR_H F FETCH8 K '/' E N __BRR_REL *
+  __BR_H F K 1 A FETCH8 K '/' E __BRR_NET *    # //host/path
+  __BR_URL __BR_OEND F __BR_URL S __BR_TGT __BR_NCPY C       # /path
+  __BR_H F __BR_TGT __HG_CAT C __BRR_DOTS B
+:__BRR_NET
+  __BR_URL __BR_U3 F K 1 A __BR_URL S __BR_TGT __BR_NCPY C   # "https:"
+  __BR_H F __BR_TGT __HG_CAT C K 1 R
+:__BRR_REL
+  __BR_URL __BR_TGT __FX_SCPY C
+  __BR_TGT K '?' __AS_STRCHR C D N __BRR_NOQ *
+  K 0 Z STORE8 K 0
+:__BRR_NOQ
+  !
+  __BR_H F FETCH8 K '?' E __BRR_CAT *          # ?query: the same path
+  __BR_TGT __BR_LASTSL C                       # ( p | 0 )  the last /
+  D __BR_TGT __BR_OEND F __BR_URL S A ULT __BRR_NOP *
+  K 1 A K 0 Z STORE8 __BRR_CAT B
+:__BRR_NOP                     # no path at all: origin/
+  ! K 0 __BR_TGT __BR_OEND F __BR_URL S A STORE8
+  &"/" __BR_TGT __HG_CAT C
+:__BRR_CAT
+  __BR_H F __BR_TGT __HG_CAT C
+:__BRR_DOTS
+  __BR_TGT __BR_OEND F __BR_URL S A __BR_DOTS C
+  K 1 R
+:__BRR_ABS
+  __BR_H F K 8 __BR_T2 __BR_NCPY C  __BR_T2 __NK_LOWER C
+  __BR_T2 &"http://" __BR_PFX C __BRR_ABS1 *
+  __BR_T2 &"https://" __BR_PFX C __BRR_ABS1 *
+  K 0 R
+:__BRR_ABS1
+  __BR_H F __BR_TGT __FX_SCPY C K 1 R
+:__BRR_FILE                    # the page is a file: file:path, next to it
+  ! &"file:" __BR_TGT __FX_SCPY C
+  __BR_H F FETCH8 K '/' E __BRR_FC *
+  __BR_URL &"file:" __BR_PFX C K 5 M __BR_URL A __BR_TGT __HG_CAT C
+  __BR_TGT __BR_LASTSL C D N __BRR_F0 *
+  K 1 A K 0 Z STORE8 __BRR_FC B
+:__BRR_F0
+  ! K 0 __BR_TGT K 5 A STORE8
+:__BRR_FC
+  __BR_H F __BR_TGT __HG_CAT C K 1 R
+
+
+:__BR_SCHEME                   # (s -- flag)  "word:" before any / ? #
+  D FETCH8 D N __BRSC_NO *
+  D K ':' E __BRSC_YES *
+  D K '/' E U K '?' E O U K '#' E O __BRSC_NO *
+  ! K 1 A __BR_SCHEME B
+:__BRSC_YES
+  ! ! K 1 R
+:__BRSC_NO
+  ! ! K 0 R
+
+:__BR_PFX                      # (s prefix -- flag)  s starts with prefix
+  U FETCH8 U FETCH8 Z __BR_K2 T
+  D N __BRPF_Y *
+  __BR_K2 F E N __BRPF_N *
+  K 1 A Z K 1 A Z __BR_PFX B
+:__BRPF_Y
+  ! ! ! K 1 R
+:__BRPF_N
+  ! ! K 0 R
+
+:__BR_LASTSL                   # (s -- address of the last / | 0)
+  K 0 Z
+:__BRLS_L                      # ( best p )
+  D FETCH8 D N __BRLS_E *
+  K '/' E N __BRLS_N *
+  Z ! D
+:__BRLS_N
+  K 1 A __BRLS_L B
+:__BRLS_E
+  ! ! R
+
+:__BR_NCPY                     # (src n dst --)  n bytes and a 0
+  D { U A K 0 Z STORE8 } Z MOVE R
+
+:__BR_DOTS                     # (path --)  "/./" and "/x/../" out of it
+  __BR_DP0 T
+:__BRD_1
+  __BR_DP0 F &"/./" __NK_FIND C D N __BRD_2 *
+  D K 2 A Z U __STRLEN C K 1 A MOVE __BRD_1 B
+:__BRD_2
+  !
+:__BRD_3
+  __BR_DP0 F &"/../" __NK_FIND C D N __BRD_E *
+  D __BR_DQ T
+:__BRD_BK                      # ( q )  back to the / before
+  D __BR_DP0 F G N __BRD_TOP *
+  K 1 S D FETCH8 K '/' E N __BRD_BK *
+  __BR_DQ F K 3 A Z __BR_DQ F K 3 A __STRLEN C K 1 A MOVE __BRD_3 B
+:__BRD_TOP                     # "/../" at the start: just drop it
+  ! __BR_DQ F K 3 A __BR_DQ F __BR_DQ F K 3 A __STRLEN C K 1 A MOVE __BRD_3 B
+:__BRD_E
+  ! R
+
+# ---------------------------------------------------------------------
+# history
+# ---------------------------------------------------------------------
+:__BR_PUSH                     # (url --)
+  __BR_NH F K 32 L __BRPU_OK *
+  BR_HIST K 512 A BR_HIST K 31 K 9 < MOVE  K 31 __BR_NH T
+:__BRPU_OK
+  __BR_NH F K 9 < BR_HIST A __FX_SCPY C
+  __BR_NH F K 1 A __BR_NH T R
+
+:__BR_GOTO                     # (url --)  open it; the page before goes on the history
+  __BR_URL __BR_PREV __FX_SCPY C
+  __BR_LOAD C N __BRG_F *
+  __BR_PREV FETCH8 N __BRG_R *
+  __BR_PREV __BR_PUSH C __BRG_R B
+:__BRG_F
+  __BR_FAILED C
+:__BRG_R
+  __GFX_BEGIN C K 1 __BR_DIRTY T R
+
+:__BR_BACK
+  __BR_NH F N __BRB_NONE *
+  __BR_NH F K 1 S D __BR_NH T K 9 < BR_HIST A __BR_TGT __FX_SCPY C
+  __BR_TGT __BR_LOAD C __BRG_R *
+  __BR_NH F K 1 A __BR_NH T __BRG_F B
+:__BRB_NONE
+  &"this is the first page" __BR_MSG T K 1 __BR_DIRTY T R
+
+# ---------------------------------------------------------------------
+# the page on the screen
+# ---------------------------------------------------------------------
+:__BR_VIEW
+  __GFX_BEGIN C K 1 __BR_DIRTY T
+:__BRV_L
+  __BR_QUIT F __BRV_Q *
+  __BR_DIRTY F N __BRV_EV *
+  K 0 __BR_DIRTY T __BR_DRAW C
+:__BRV_EV
+  __TERM_EVENT C D K -1 E __BRV_W *
+  __BR_KEY C __BRV_L B
+:__BRV_W
+  ! WAIT __BRV_L B
+:__BRV_Q
+  __GFX_END C R
+
+:__BR_KEY                      # (event --)
+  D K 48 > K 0xFF P __BR_KB T  K 0xFFFF P __BR_K T
+  __BR_K F K 2000 L N __BRK_NM *
+  K 0 __BR_MSG T K 1 __BR_DIRTY T              # a key: the message goes
+:__BRK_NM
+  __BR_K F K 1001 E __BRK_UP *
+  __BR_K F K 1002 E __BRK_DN *
+  __BR_K F K 2002 E __BRK_UP *
+  __BR_K F K 2003 E __BRK_DN *
+  __BR_K F K 1007 E __BRK_PU *
+  __BR_K F K 1008 E __BR_K F K 32 E O __BRK_PD *
+  __BR_K F K 1005 E __BRK_HOME *
+  __BR_K F K 1006 E __BRK_END *
+  __BR_K F K 9 E __BR_TAB *
+  __BR_K F K 10 E __BR_FOLLOW *
+  __BR_K F K 8 E __BR_BACK *
+  __BR_K F K 'g' E __BR_K F K 'o' E O __BR_ASK *
+  __BR_K F K 'r' E __BRK_RL *
+  __BR_K F K 'q' E __BR_K F K 27 E O __BRK_Q *
+  __BR_K F K 2000 E __BR_KB F N P __BR_CLICK *
+  R
+:__BRK_UP    K -54 __BR_SCROLL B
+:__BRK_DN    K 54 __BR_SCROLL B
+:__BRK_PU    __BR_CH C K 36 S ~ __BR_SCROLL B
+:__BRK_PD    __BR_CH C K 36 S __BR_SCROLL B
+:__BRK_HOME  K 0 __BR_TOP T K 1 __BR_DIRTY T R
+:__BRK_END   K 0x7FFFFFFF __BR_TOP T K 0 __BR_SCROLL B
+:__BRK_Q     K 1 __BR_QUIT T R
+:__BRK_RL
+  __BR_URL __BR_TGT __FX_SCPY C
+  __BR_TGT __BR_LOAD C __BRG_R *
+  __BRG_F B
+
+:__BR_CH                       # (-- h)  the height of the page area
+  __GFX_H C BR_BARH K 1 < S R
+
+:__BR_SCROLL                   # (delta --)
+  __BR_TOP F A
+  __BR_DOCH F __BR_CH C S K 18 A K 0 __MAX C __MIN C
+  K 0 __MAX C __BR_TOP T K 1 __BR_DIRTY T R
+
+:__BR_VIS                      # (y -- flag)  a line at page y is in view
+  D __BR_TOP F L N Z K 40 A __BR_TOP F __BR_CH C A G N P R
+
+:__BR_ASK                      # g: another address, typed on the console
+  __GFX_END C
+  "\e[0m\n\e[38;2;0;240;255mopen: \e[38;2;240;246;255m"
+  __BR_IN K 480 READLINE ! "\e[0m"
+  __BR_IN FETCH8 N __BRG_R *
+  __BR_IN __BR_GOTO B
+
+:__BR_FOLLOW                   # Enter: the focused link
+  __BR_FOC F N __BRFO_R *
+  __BR_FOC F K 1 S K 3 < BR_LINKS A F
+  D FETCH8 K '#' E __BRFO_HERE *
+  __BR_RESOLVE C N __BRFO_NO *
+  __BR_TGT __BR_GOTO B
+:__BRFO_HERE
+  ! K 0 __BR_TOP T K 1 __BR_DIRTY T
+:__BRFO_R
+  R
+:__BRFO_NO
+  &"this browser opens only http:// and https:// links" __BR_MSG T K 1 __BR_DIRTY T R
+
+:__BR_CLICK                    # a left click: a link under the pointer?
+  __GFX_MOUSE C ! __BR_MY T __BR_MX T
+  __BR_MY F BR_BARH L __BRCL_R *
+  __BR_MY F __GFX_H C BR_BARH S L N __BRCL_R *
+  __BR_MY F BR_BARH S __BR_TOP F A __BR_MY T   # in page coordinates
+  BR_RUNS __BR_NRUN F
+:__BRCL_L                      # ( rec n )
+  D N __BRCL_E *
+  U K 40 A F N __BRCL_N *
+  U __BR_HIT C __BRCL_GO *
+:__BRCL_N
+  K 1 S Z BR_RSZ A Z __BRCL_L B
+:__BRCL_GO
+  ! K 40 A F __BR_FOC T __BR_FOLLOW B
+:__BRCL_E
+  ! !
+:__BRCL_R
+  R
+
+:__BR_HIT                      # (rec -- flag)  is __BR_MX __BR_MY on it?
+  D __BR_HR T
+  K 24 A F D K 8 > K 0xFF P __BR_K2 T  K 16 > K 0xFFFF P K 3 < __BR_K2 F M __BR_HW T
+  __BR_MX F __BR_HR F F S D K 0 L Z __BR_HW F L N O __BRH_NO *
+  __BR_MY F __BR_HR F K 8 A F S D K 0 L Z __BR_K2 F K 4 < L N O N R
+:__BRH_NO
+  K 0 R
+
+:__BR_TAB                      # the next link (from the top of the view when the focus is out of it)
+  __BR_NLK F N __BRT_R *
+  __BR_FOC F __BR_K3 T
+  __BR_FOC F N __BRT_TOP *
+  __BR_FOC F __BR_RUNOF C D N __BRT_TOP0 *
+  K 8 A F __BR_VIS C __BRT_SEEN *
+  __BRT_TOP B
+:__BRT_TOP0
+  !
+:__BRT_TOP
+  K 0 __BR_K3 T
+:__BRT_SEEN
+  BR_RUNS __BR_NRUN F
+:__BRT_L                       # ( rec n )
+  D N __BRT_WRAP *
+  U K 40 A F __BR_K3 F G N __BRT_N *
+  __BR_K3 F __BRT_GOT *
+  U K 8 A F __BR_TOP F L N __BRT_GOT *
+:__BRT_N
+  K 1 S Z BR_RSZ A Z __BRT_L B
+:__BRT_WRAP                    # none after it: the first link
+  ! ! K 1 __BR_RUNOF C D N __BRT_R0 * __BRT_SHOW B
+:__BRT_GOT
+  !
+:__BRT_SHOW                    # ( rec )  focused, and scrolled into view
+  D K 40 A F __BR_FOC T
+  K 8 A F D __BR_VIS C __BRT_INV *
+  __BR_CH C K 3 V S __BR_TOP T K 0 __BR_SCROLL B
+:__BRT_INV
+  ! K 1 __BR_DIRTY T R
+:__BRT_R0
+  !
+:__BRT_R
+  R
+
+:__BR_RUNOF                    # (link -- rec | 0)  its first run
+  __BR_K2 T BR_RUNS __BR_NRUN F
+:__BRRO_L
+  D N __BRRO_NO *
+  U K 40 A F __BR_K2 F E __BRRO_Y *
+  K 1 S Z BR_RSZ A Z __BRRO_L B
+:__BRRO_Y
+  ! R
+:__BRRO_NO
+  ! ! K 0 R
+
+:__BR_DRAW
+  K 0 BR_BARH __GFX_W C __BR_CH C BRC_BG __GFX_RECT C
+  BR_RUNS __BR_DR T __BR_NRUN F __BR_DN T
+:__BRDR_L
+  __BR_DN F N __BRDR_BARS *
+  __BR_DN F K 1 S __BR_DN T
+  __BR_DR F K 8 A F __BR_TOP F S BR_BARH A __BR_RY T
+  __BR_RY F __GFX_H C G __BRDR_BARS *          # the rest is further down
+  __BR_RY F K -40 L __BRDR_N *
+  __BR_DR F K 24 A F D K 8 > K 0xFF P __BR_RS T  D K 16 > __BR_RC T  __BR_RF T
+  __BR_RF F K 4 P __BRDR_RULE *
+  __BR_RC F K 3 < __BR_RS F M __BR_RW T
+  __BR_FOC F N __BRDR_NF *
+  __BR_DR F K 40 A F __BR_FOC F E N __BRDR_NF *
+  __BR_DR F F K 2 S __BR_RY F K 1 S __BR_RW F K 4 A __BR_RS F K 4 < K 2 A BRC_FOCUS __GFX_RECT C
+:__BRDR_NF
+  __BR_DR F K 16 A F __BR_DR F F __BR_RY F __BR_DR F K 32 A F K -1 __BR_RS F __GFX_TEXTS C
+  __BR_RF F K 1 P N __BRDR_NB *
+  __BR_DR F K 16 A F __BR_DR F F K 1 A __BR_RY F __BR_DR F K 32 A F K -1 __BR_RS F __GFX_TEXTS C
+:__BRDR_NB
+  __BR_RF F K 2 P N __BRDR_N *
+  __BR_DR F F __BR_RY F __BR_RS F K 4 < A K 1 S __BR_RW F __BR_RS F __BR_DR F K 32 A F __GFX_RECT C
+  __BRDR_N B
+:__BRDR_RULE
+  __BR_DR F F __BR_RY F __BR_DR F K 16 A F K 1 __BR_DR F K 32 A F __GFX_RECT C
+:__BRDR_N
+  __BR_DR F BR_RSZ A __BR_DR T __BRDR_L B
+:__BRDR_BARS
+  K 0 K 0 __GFX_W C BR_BARH BRC_BAR __GFX_RECT C
+  K 0 __GFX_H C BR_BARH S __GFX_W C BR_BARH BRC_BAR __GFX_RECT C
+  __GFX_W C K 3 > K 4 S __BR_COLS T
+  __BR_TITLE FETCH8 N __BRDR_NT *
+  __BR_TITLE __BR_LINE __BR_COLS F K 2 V __BR_CLIP C
+  __BR_LINE K 8 K 4 BRC_H1 K -1 __GFX_TEXT C
+  __BR_LINE __BR_CHARS C K 3 < K 24 A __BR_DX T
+  __BR_COLS F __BR_LINE __BR_CHARS C S K 3 S __BR_K2 T __BRDR_U B
+:__BRDR_NT
+  K 8 __BR_DX T __BR_COLS F __BR_K2 T
+:__BRDR_U
+  __BR_URL __BR_LINE __BR_K2 F K 1 __MAX C __BR_CLIP C
+  __BR_LINE __BR_DX F K 4 BRC_DIM K -1 __GFX_TEXT C
+  __BR_MSG F __BRDR_MSG *
+  __BR_FOC F __BRDR_LNK *
+  &"\xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link   Enter open   Bksp back   g go to   r reload   q quit"
+  __BR_LINE __BR_COLS F __BR_CLIP C BRC_DIM __BRDR_ST B
+:__BRDR_MSG
+  __BR_MSG F __BR_LINE __BR_COLS F __BR_CLIP C BRC_H2 __BRDR_ST B
+:__BRDR_LNK
+  &"\xE2\x86\x92 " __BR_LINE __FX_SCPY C
+  __BR_FOC F K 1 S K 3 < BR_LINKS A F __BR_T2 __BR_COLS F K 3 S __BR_CLIP C
+  __BR_T2 __BR_LINE __HG_CAT C BRC_LINK
+:__BRDR_ST                     # ( colour )
+  __BR_K2 T
+  __BR_LINE K 8 __GFX_H C K 20 S __BR_K2 F K -1 __GFX_TEXT C
+  &"browse: drawn\n" __BR_SER C R
+
+:__BR_CHARS                    # (s -- characters)
+  K 0 Z
+:__BRCH_L                      # ( n p )
+  D FETCH8 D N __BRCH_E *
+  K 0xC0 P K 0x80 E N @ A Z K 1 A __BRCH_L B
+:__BRCH_E
+  ! ! R
+
+:__BR_CLIP                     # (src dst max --)  at most max characters
+  __BR_CM T __BR_CD T __BR_CS T K 0 __BR_CK T
+:__BRCP_L
+  __BR_CS F FETCH8 D N __BRCP_E *
+  D K 0xC0 P K 0x80 E N                        # ( c lead )
+  D __BR_CK F __BR_CM F L N P __BRCP_E0 *
+  __BR_CK F A __BR_CK T
+  __BR_CD F STORE8 __BR_CD F K 1 A __BR_CD T __BR_CS F K 1 A __BR_CS T __BRCP_L B
+:__BRCP_E0
+  !
+:__BRCP_E
+  ! K 0 __BR_CD F STORE8 R
+
+# ---------------------------------------------------------------------
+# tokenise and lay out BR_SRC into runs
+# ---------------------------------------------------------------------
+:__BR_LAYOUT
+  BR_TXT __BR_TP T  BR_HREF __BR_HP T  K 0 __BR_NRUN T K 0 __BR_NLK T
+  K 0 __BR_BOLD T K 0 __BR_ITAL T K 0 __BR_CODE T K 0 __BR_PRE T K 0 __BR_LINK T
+  K 0 __BR_HEAD T K 0 __BR_DIM T K 0 __BR_SKIP T K 0 __BR_SP T K 0 __BR_LINEW T
+  K 1 __BR_BLANK T K 0 __BR_RUN T K 0 __BR_WN T K 0 __BR_WC T K 0 __BR_U8 T
+  K 0 __BR_LDEP T K 0 __BR_QDEP T K 0 __BR_INTI T K 0 __BR_TIN T K 0 __BR_TITLE STORE8
+  K 0 __BR_FULL T K 1 __BR_SC T
+  K 16 __BR_LM T K 16 __BR_X T K 8 __BR_Y T K 0 __BR_LH T
+  __GFX_W C K 16 S __BR_RM T
+  __BR_PLAIN F __BR_PRE T
+  BR_SRC __BR_P T
+:__BRY_L
+  __BR_P F FETCH8 D N __BRY_END *
+  __BR_SKIP F __BRY_SK *
+  __BR_PLAIN F __BRY_CH *
+  D K '<' E __BRY_TAG *
+  D K '&' E __BRY_ENT *
+:__BRY_CH
+  __BR_P F K 1 A __BR_P T __BR_CHAR C __BRY_L B
+:__BRY_TAG
+  ! __BR_TAG C __BRY_L B
+:__BRY_ENT
+  ! __BR_ENT C __BRY_L B
+:__BRY_SK                      # ( c )  in script/style only </name> counts
+  K '<' E N __BRY_SK1 *
+  __BR_P F K 1 A FETCH8 K '/' E N __BRY_SK1 *
+  __BR_P F K 2 A __BR_SKT __BR_TAGIS C N __BRY_SK1 *
+  K 0 __BR_SKIP T __BR_TAG C __BRY_L B
+:__BRY_SK1
+  __BR_P F K 1 A __BR_P T __BRY_L B
+:__BRY_END
+  ! __BR_FLUSH C
+  __BR_LINEW F N __BRY_E1 *
+  __BR_NL C
+:__BRY_E1
+  __BR_Y F K 16 A __BR_DOCH T
+  "  " __BR_NRUN F PUTN " runs, " __BR_NLK F PUTN " links" CR R
+
+:__BR_TAGIS                    # (p name -- flag)  the text at p is that tag name
+  D FETCH8 N __BRTI_END *
+  U FETCH8 __NK_LC C U FETCH8 E N __BRTI_NO *
+  K 1 A Z K 1 A Z __BR_TAGIS B
+:__BRTI_END
+  ! FETCH8 __BR_ISNAME C N R
+:__BRTI_NO
+  ! ! K 0 R
+
+:__BR_ISALPHA                  # (c -- flag)
+  K 32 O K 97 S K 26 ULT R
+:__BR_ISNAME                   # (c -- flag)  a letter or a digit
+  D __BR_ISALPHA C Z K 48 S K 10 ULT O R
+
+# ---- characters -> words -------------------------------------------
+:__BR_CHAR                     # (c --)  one byte of text
+  __BR_INTI F __BRC_TI *
+  D K 33 L __BRC_WS *
+  __BR_PUTB B
+:__BRC_WS
+  __BR_PRE F __BRC_PWS *
+  ! __BR_FLUSH C K 1 __BR_SP T R
+:__BRC_PWS                     # <pre>: spaces stay, lines end where they end
+  D K 10 E __BRC_PNL *
+  D K 9 E __BRC_TAB *
+  K 32 E N __BRC_R *
+  K 32 __BR_PUTB B
+:__BRC_TAB
+  ! K 32 __BR_PUTB C K 32 __BR_PUTB C K 32 __BR_PUTB C K 32 __BR_PUTB B
+:__BRC_PNL
+  ! __BR_FLUSH C __BR_NL B
+:__BRC_R
+  R
+:__BRC_TI                      # ( c )  into the title, spaces folded
+  D K 33 L N __BRC_TI1 *
+  ! K 32
+  __BR_TIN F N __BRC_TD *
+  __BR_TITLE __BR_TIN F A K 1 S FETCH8 K 32 E __BRC_TD *
+:__BRC_TI1
+  __BR_TIN F K 250 L N __BRC_TD *
+  __BR_TITLE __BR_TIN F A STORE8
+  __BR_TIN F K 1 A D __BR_TIN T __BR_TITLE A K 0 Z STORE8 R
+:__BRC_TD
+  ! R
+
+:__BR_PUTB                     # (b --)  a byte into the word, UTF-8 checked
+  __BR_WN F K 1000 L __BRP_GO *
+  __BR_FLUSH C                                 # a very long word: cut it
+:__BRP_GO
+  __BR_U8 F __BRP_CONT *
+  D K 0x80 L __BRP_ONE *
+  D K 0xC2 L __BRP_BAD *
+  D K 0xE0 L __BRP_L2 *
+  D K 0xF0 L __BRP_L3 *
+  D K 0xF5 L __BRP_L4 *
+:__BRP_BAD
+  ! K '?'
+:__BRP_ONE                     # ( b )  a whole character
+  __BR_WB __BR_WN F A STORE8  __BR_WN F K 1 A __BR_WN T  __BR_WC F K 1 A __BR_WC T R
+:__BRP_L2
+  K 1 __BRP_LEAD B
+:__BRP_L3
+  K 2 __BRP_LEAD B
+:__BRP_L4                      # four bytes (emoji ...): the font stops at U+FFFF
+  ! K -3 __BR_U8 T K '?' __BRP_ONE B
+:__BRP_LEAD                    # ( b k )
+  __BR_U8 T __BR_WN F __BR_U8S T
+:__BRP_PUT                     # ( b )  part of a character
+  __BR_WB __BR_WN F A STORE8  __BR_WN F K 1 A __BR_WN T R
+:__BRP_CONT
+  D K 0xC0 P K 0x80 E N __BRP_BROKE *
+  __BR_U8 F K 0 L __BRP_SKIP *
+  __BR_U8 F K 1 S D __BR_U8 T __BRP_PUT *
+  __BRP_ONE B
+:__BRP_SKIP
+  ! __BR_U8 F K 1 A __BR_U8 T R
+:__BRP_BROKE                   # a character cut short: ? for it, then this byte afresh
+  __BR_U8 F K 0 L __BRP_BR2 *
+  __BR_U8S F __BR_WN T K '?' __BRP_ONE C
+:__BRP_BR2
+  K 0 __BR_U8 T __BRP_GO B
+
+:__BR_PUTS                     # (s --)
+  D FETCH8 D N __BRPS_E *
+  __BR_PUTB C K 1 A __BR_PUTS B
+:__BRPS_E
+  ! ! R
+
+:__BR_FEED                     # (addr n --)  text from an attribute
+  D N __BRFD_E *
+  U FETCH8 __BR_CHAR C K 1 S Z K 1 A Z __BR_FEED B
+:__BRFD_E
+  ! ! R
+
+:__BR_CPCH                     # (code point --)  as UTF-8 bytes
+  D K 0x80 L __BR_CHAR *
+  D K 0x800 L __BRCP_2 *
+  D K 0x10000 L __BRCP_3 *
+  ! K '?' __BR_CHAR B
+:__BRCP_2
+  D K 6 > K 0xC0 O __BR_CHAR C K 63 P K 0x80 O __BR_CHAR B
+:__BRCP_3
+  D K 12 > K 0xE0 O __BR_CHAR C D K 6 > K 63 P K 0x80 O __BR_CHAR C K 63 P K 0x80 O __BR_CHAR B
+
+# ---- words -> runs -------------------------------------------------
+:__BR_STY                      # (--)  __BR_FL __BR_COL __BR_SC from the open tags
+  K 1 __BR_SC T
+  __BR_HEAD F K 1 S K 2 ULT N __BRSY_1 *
+  K 2 __BR_SC T
+:__BRSY_1
+  __BR_BOLD F __BR_HEAD F O N N
+  __BR_LINK F N N K 1 < O
+  __BR_SC F K 8 < O __BR_FL T
+  BRC_LINK __BR_LINK F __BRSY_C *
+  ! BRC_DIM __BR_DIM F __BRSY_C *
+  ! BRC_H1 __BR_HEAD F K 1 E __BRSY_C *
+  ! BRC_H2 __BR_HEAD F K 2 E __BRSY_C *
+  ! BRC_H3 __BR_HEAD F K 3 E __BRSY_C *
+  ! BRC_BOLD __BR_HEAD F __BRSY_C *
+  ! BRC_CODE __BR_CODE F __BRSY_C *
+  ! BRC_ITAL __BR_ITAL F __BRSY_C *
+  ! BRC_BOLD __BR_BOLD F __BRSY_C *
+  ! BRC_TEXT
+:__BRSY_C
+  __BR_COL T R
+
+:__BR_FLUSH                    # the word in __BR_WB onto the page
+  __BR_WN F N __BRF_R *
+  __BR_U8 F K 0 G N __BRF_U *
+  __BR_U8S F __BR_WN T K '?' __BRP_ONE C       # it ended inside a character
+:__BRF_U
+  K 0 __BR_U8 T
+  __BR_STY C
+  __BR_WC F K 3 < __BR_SC F M __BR_WW T
+  K 0 __BR_SPW T
+  __BR_SP F __BR_LINEW F P N __BRF_NSP *
+  __BR_SC F K 3 < __BR_SPW T
+:__BRF_NSP
+  __BR_PRE F __BRF_FIT *
+  __BR_LINEW F N __BRF_FIT *
+  __BR_X F __BR_SPW F A __BR_WW F A __BR_RM F G N __BRF_FIT *
+  __BR_NL C K 0 __BR_SPW T                     # does not fit: the next line
+:__BRF_FIT
+  __BR_TP F __BR_WN F A K 8 A BR_TXTEND ULT N __BRF_FULL *
+  __BR_RUN F N __BRF_NEW *
+  __BR_RUN F K 24 A F K 0xFFFF P __BR_FL F E N __BRF_NEW *
+  __BR_RUN F K 32 A F __BR_COL F E N __BRF_NEW *
+  __BR_RUN F K 40 A F __BR_LINK F E N __BRF_NEW *
+  __BR_TP F K 1 S __BR_Q T                     # the same style: the run goes on
+  __BR_SPW F N __BRF_APP *
+  K 32 __BR_Q F STORE8 __BR_Q F K 1 A __BR_Q T
+  __BR_RUN F K 24 A D F K 0x10000 A Z T
+:__BRF_APP
+  __BR_X F __BR_SPW F A __BR_X T __BRF_COPY B
+:__BRF_NEW
+  __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BRF_FULL0 *
+  __BR_RUN T
+  __BR_X F __BR_SPW F A __BR_X T
+  __BR_X F __BR_RUN F T
+  __BR_Y F __BR_RUN F K 8 A T
+  __BR_TP F __BR_RUN F K 16 A T
+  __BR_FL F __BR_RUN F K 24 A T
+  __BR_COL F __BR_RUN F K 32 A T
+  __BR_LINK F __BR_RUN F K 40 A T
+  __BR_NRUN F K 1 A __BR_NRUN T
+  __BR_TP F __BR_Q T
+:__BRF_COPY
+  __BR_WB __BR_Q F __BR_WN F MOVE
+  K 0 __BR_Q F __BR_WN F A STORE8
+  __BR_Q F __BR_WN F A K 1 A __BR_TP T
+  __BR_RUN F K 24 A D F __BR_WC F K 16 < A Z T
+  __BR_X F __BR_WW F A __BR_X T
+  __BR_SC F K 18 M __BR_LH F __MAX C __BR_LH T
+  K 1 __BR_LINEW T K 0 __BR_BLANK T
+:__BRF_DONE
+  K 0 __BR_SP T K 0 __BR_WN T K 0 __BR_WC T
+:__BRF_R
+  R
+:__BRF_FULL0
+  !
+:__BRF_FULL                    # no room left: the rest of the page is dropped
+  K 1 __BR_FULL T __BRF_DONE B
+
+:__BR_NL                       # the line ends
+  __BR_LH F D N N __BRN_H *
+  ! __BR_SC F K 18 M
+:__BRN_H
+  __BR_Y F A __BR_Y T
+  __BR_LM F __BR_X T K 0 __BR_LH T K 0 __BR_LINEW T K 0 __BR_RUN T K 0 __BR_SP T R
+
+:__BR_BLOCK                    # (gap --)  a new line; gap 1 = some space too
+  __BR_FLUSH C
+  __BR_LINEW F N __BRB_0 *
+  __BR_NL C
+:__BRB_0
+  K 0 __BR_SP T K 0 __BR_RUN T __BR_LM F __BR_X T
+  N __BRB_R *
+  __BR_BLANK F __BRB_R *
+  __BR_Y F K 10 A __BR_Y T K 1 __BR_BLANK T
+:__BRB_R
+  R
+
+:__BR_SETLM                    # the left margin from the lists and quotes we are in
+  __BR_LDEP F K 8 __MIN C __BR_QDEP F K 8 __MIN C A K 5 < K 16 A
+  __BR_RM F K 1 > __MIN C __BR_LM T
+  __BR_LINEW F __BRSL_R *
+  __BR_LM F __BR_X T
+:__BRSL_R
+  R
+
+:__BR_INC                      # (addr --)
+  D F K 1 A Z T R
+:__BR_DEC                      # (addr --)  not below 0
+  D F K 1 S K 0 __MAX C Z T R
+
+# ---- tags ------------------------------------------------------------
+:__BR_TAG                      # __BR_P at a <
+  __BR_P F K 1 A FETCH8
+  D K '!' E __BRT_BANG *
+  D K '?' E __BRT_PI *
+  D K '/' E __BRT_CL *
+  __BR_ISALPHA C __BRT_OPEN *
+  __BR_P F K 1 A __BR_P T K '<' __BR_CHAR B    # a < on its own
+:__BRT_PI
+  ! __BR_TOGT B
+:__BRT_BANG
+  ! __BR_P F K 2 A &"--" __BR_PFX C N __BR_TOGT *
+  __BR_P F K 4 A &"-->" __NK_FIND C D N __BRT_EOF *
+  K 3 A __BR_P T R
+:__BRT_CL
+  ! K 1 __BR_ISCL T __BR_P F K 2 A __BRT_NAME B
+:__BRT_OPEN
+  K 0 __BR_ISCL T __BR_P F K 1 A
+:__BRT_NAME                    # ( q )
+  K 0 __BR_TNN T
+:__BRT_NL
+  D FETCH8 D __BR_ISNAME C N __BRT_NE *
+  __BR_TNN F K 15 L N __BRT_NS *
+  __NK_LC C __BR_TN __BR_TNN F A STORE8 __BR_TNN F K 1 A __BR_TNN T K 1 A __BRT_NL B
+:__BRT_NS
+  ! K 1 A __BRT_NL B
+:__BRT_NE
+  ! __BR_P T K 0 __BR_TN __BR_TNN F A STORE8
+  K 0 __BR_HV T K 0 __BR_AV T K 0 __BR_SELF T
+  __BR_ATTRS C
+  __BR_FLUSH C
+  __BR_FINDTAG C D N __BRT_UNK *
+  __BR_ISCL F N N K 3 < A K 8 A F D N __BRT_UNK *
+  C R
+:__BRT_UNK
+  ! R
+
+:__BR_TOGT                     # past the next >
+  __BR_P F K '>' __AS_STRCHR C D N __BRT_EOF *
+  K 1 A __BR_P T R
+:__BRT_EOF
+  ! __BR_P F D __STRLEN C A __BR_P T R
+
+:__BR_SKWS                     # past spaces
+  __BR_P F FETCH8 D N __BRSW_E *
+  K 33 L N __BRSW_R *
+  __BR_P F K 1 A __BR_P T __BR_SKWS B
+:__BRSW_E
+  !
+:__BRSW_R
+  R
+
+:__BR_ATTRS                    # name="value" ... up to and past the >
+  __BR_P F FETCH8
+  D N __BRA_END *
+  D K '>' E __BRA_GT *
+  D K '/' E __BRA_SL *
+  D K 33 L __BRA_1 *
+  ! K 0 __BR_SELF T K 0 __BR_ANN T
+:__BRA_NM
+  __BR_P F FETCH8 D K '=' E U K '>' E O U K 33 L O U K '/' E O __BRA_NE *
+  __BR_ANN F K 15 L N __BRA_NS *
+  __NK_LC C __BR_AN __BR_ANN F A STORE8 __BR_ANN F K 1 A __BR_ANN T __BRA_NX B
+:__BRA_NS
+  !
+:__BRA_NX
+  __BR_P F K 1 A __BR_P T __BRA_NM B
+:__BRA_NE
+  ! K 0 __BR_AN __BR_ANN F A STORE8
+  __BR_SKWS C
+  __BR_P F FETCH8 K '=' E N __BR_ATTRS *
+  __BR_P F K 1 A __BR_P T __BR_SKWS C
+  __BR_P F FETCH8 D K 34 E U K 39 E O __BRA_Q *
+  ! __BR_P F __BR_VS T
+:__BRA_UQ
+  __BR_P F FETCH8 D K 33 L Z K '>' E O __BRA_VE *
+  __BR_P F K 1 A __BR_P T __BRA_UQ B
+:__BRA_Q                       # ( quote )
+  __BR_QC T __BR_P F K 1 A D __BR_P T __BR_VS T
+:__BRA_QL
+  __BR_P F FETCH8 D N __BRA_QE0 *
+  __BR_QC F E __BRA_QE *
+  __BR_P F K 1 A __BR_P T __BRA_QL B
+:__BRA_QE0
+  !
+:__BRA_QE
+  __BR_P F __BR_VS F S __BR_VL T
+  __BR_P F FETCH8 N __BRA_QE1 *
+  __BR_P F K 1 A __BR_P T
+:__BRA_QE1
+  __BR_GOTV C __BR_ATTRS B
+:__BRA_VE
+  __BR_P F __BR_VS F S __BR_VL T __BR_GOTV C __BR_ATTRS B
+:__BRA_SL
+  ! K 1 __BR_SELF T __BR_P F K 1 A __BR_P T __BR_ATTRS B
+:__BRA_1
+  ! __BR_P F K 1 A __BR_P T __BR_ATTRS B
+:__BRA_GT
+  ! __BR_P F K 1 A __BR_P T R
+:__BRA_END
+  ! R
+
+:__BR_GOTV                     # an attribute value: keep href and alt
+  __BR_AN &"href" __STREQ C N __BRGV_1 *
+  __BR_VS F __BR_HV T __BR_VL F __BR_HL T R
+:__BRGV_1
+  __BR_AN &"alt" __STREQ C N __BRGV_R *
+  __BR_VS F __BR_AV T __BR_VL F __BR_AL T
+:__BRGV_R
+  R
+
+:__BR_FINDTAG                  # (-- entry | 0)  __BR_TN in BR_TAGS
+  BR_TAGS
+:__BRFT_L
+  D F D N __BRFT_NO *
+  __BR_TN __STREQ C __BRFT_Y *
+  K 24 A __BRFT_L B
+:__BRFT_NO
+  ! ! K 0
+:__BRFT_Y
+  R
+
+# what the tags do (open, close)
+:__BH_P0   K 1 __BR_BLOCK B
+:__BH_B0   K 0 __BR_BLOCK B
+:__BH_BR   __BR_FLUSH C __BR_NL B
+:__BH_HO   __BR_TN K 1 A FETCH8 K 48 S __BR_HEAD T K 1 __BR_BLOCK B
+:__BH_HC   K 1 __BR_BLOCK C K 0 __BR_HEAD T R
+:__BH_BO   __BR_BOLD __BR_INC B
+:__BH_BC   __BR_BOLD __BR_DEC B
+:__BH_IO   __BR_ITAL __BR_INC B
+:__BH_IC   __BR_ITAL __BR_DEC B
+:__BH_CO   __BR_CODE __BR_INC B
+:__BH_CC   __BR_CODE __BR_DEC B
+:__BH_PRO  K 1 __BR_BLOCK C __BR_PRE __BR_INC C __BR_CODE __BR_INC B
+:__BH_PRC  __BR_PRE __BR_DEC C __BR_CODE __BR_DEC C __BR_PLAIN F __BR_PRE F O __BR_PRE T K 1 __BR_BLOCK B
+:__BH_QO   K 1 __BR_BLOCK C __BR_QDEP __BR_INC C __BR_SETLM B
+:__BH_QC   __BR_QDEP __BR_DEC C __BR_SETLM C K 1 __BR_BLOCK B
+:__BH_DDO  K 0 __BR_BLOCK C __BR_QDEP __BR_INC C __BR_SETLM B
+:__BH_DDC  __BR_QDEP __BR_DEC C __BR_SETLM C K 0 __BR_BLOCK B
+:__BH_THO  __BH_TD C __BR_BOLD __BR_INC B
+:__BH_TD
+  __BR_LINEW F N __BHT_R *
+  __BR_X F K 24 A __BR_X T K 0 __BR_SP T K 0 __BR_RUN T
+:__BHT_R
+  R
+:__BH_AO
+  __BR_HV F N __BHA_R *
+  __BR_NLK F BR_MAXL L N __BHA_R *
+  __BR_HP F __BR_HL F A K 2 A BR_HREFEND ULT N __BHA_R *
+  __BR_HP F __BR_NLK F K 3 < BR_LINKS A T
+  __BR_HV F __BR_HL F __BR_HP F __BR_HCPY C K 1 A __BR_HP T
+  __BR_NLK F K 1 A D __BR_NLK T __BR_LINK T
+:__BHA_R
+  R
+:__BH_AC   K 0 __BR_LINK T R
+:__BH_ULO  K -1 __BRL_PUSH B
+:__BH_OLO  K 1 __BRL_PUSH B
+:__BRL_PUSH                    # ( marker: -1 bullets, else the next number )
+  __BR_LDEP F N __BR_BLOCK C
+  __BR_LDEP F K 16 L N __BRLP_F *
+  __BR_LDEP F K 3 < __BR_LSTK A T __BRLP_I B
+:__BRLP_F
+  !
+:__BRLP_I
+  __BR_LDEP __BR_INC C __BR_SETLM B
+:__BH_ULC
+  __BR_FLUSH C __BR_LINEW F N __BHU_0 *
+  __BR_NL C
+:__BHU_0
+  __BR_LDEP __BR_DEC C __BR_SETLM C __BR_LDEP F N __BR_BLOCK B
+:__BH_LI
+  K 0 __BR_BLOCK C
+  __BR_LDEP F N __BHL_BUL *
+  __BR_LDEP F K 16 __MIN C K 1 S K 3 < __BR_LSTK A
+  D F D K 0 L __BHL_BUL0 *
+  U U K 1 A Z T Z !
+  __BR_NUM __NK_ITOA C __BR_NUM __BR_PUTS C K '.' __BR_PUTB C __BHL_E B
+:__BHL_BUL0
+  ! !
+:__BHL_BUL
+  K 0xE2 __BR_PUTB C K 0x80 __BR_PUTB C K 0xA2 __BR_PUTB C
+:__BHL_E
+  __BR_FLUSH C K 1 __BR_SP T R
+:__BH_HR
+  K 0 __BR_BLOCK C
+  __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BHH_F *
+  __BR_Q T
+  __BR_LM F __BR_Q F T  __BR_Y F K 6 A __BR_Q F K 8 A T  __BR_RM F __BR_LM F S __BR_Q F K 16 A T
+  K 4 __BR_Q F K 24 A T  BRC_RULE __BR_Q F K 32 A T  K 0 __BR_Q F K 40 A T
+  __BR_NRUN __BR_INC C
+  __BR_Y F K 14 A __BR_Y T K 1 __BR_BLANK T R
+:__BHH_F
+  ! R
+:__BH_IMG                      # no pictures: [its alt text]
+  __BR_AV F N __BHI_R *
+  __BR_AL F N __BHI_R *
+  K 1 __BR_DIM T
+  K '[' __BR_PUTB C __BR_AV F __BR_AL F __BR_FEED C K ']' __BR_PUTB C __BR_FLUSH C
+  K 0 __BR_DIM T K 1 __BR_SP T
+:__BHI_R
+  R
+:__BH_TIO  K 1 __BR_INTI T K 0 __BR_TIN T K 0 __BR_TITLE STORE8 R
+:__BH_TIC
+  K 0 __BR_INTI T
+  __BR_TIN F N __BHTI_R *
+  __BR_TITLE __BR_TIN F A K 1 S D FETCH8 K 32 E N __BHTI_R0 *
+  K 0 Z STORE8 R
+:__BHTI_R0
+  !
+:__BHTI_R
+  R
+:__BH_SKIP                     # script, style ...: nothing to show up to the end tag
+  __BR_SELF F __BHS_R *
+  __BR_TN __BR_SKT __FX_SCPY C K 1 __BR_SKIP T
+:__BHS_R
+  R
+
+:__BR_HCPY                     # (src n dst -- end)  an href: trimmed, &amp; = &
+  __BR_HD T __BR_HN T __BR_HS T
+:__BRHC_L
+  __BR_HN F N __BRHC_E *
+  __BR_HS F FETCH8 D K 33 L __BRHC_SKIP *
+  D K '&' E N __BRHC_PUT *
+  __BR_HS F &"&amp;" __BR_PFX C N __BRHC_PUT *
+  __BR_HS F K 4 A __BR_HS T __BR_HN F K 4 S __BR_HN T
+:__BRHC_PUT                    # ( c )
+  __BR_HD F STORE8 __BR_HD F K 1 A __BR_HD T
+:__BRHC_NX
+  __BR_HS F K 1 A __BR_HS T __BR_HN F K 1 S __BR_HN T __BRHC_L B
+:__BRHC_SKIP
+  ! __BRHC_NX B
+:__BRHC_E
+  K 0 __BR_HD F STORE8 __BR_HD F R
+
+# ---- entities --------------------------------------------------------
+:__BR_ENT                      # __BR_P at an &
+  __BR_P F K 1 A __BR_Q T K 0 __BR_K4 T
+:__BRE_L
+  __BR_Q F FETCH8
+  D K ';' E __BRE_SEMI *
+  D __BR_ISNAME C U K '#' E O N __BRE_LIT0 *
+  __BR_K4 F K 10 L N __BRE_LIT0 *
+  __BR_EN __BR_K4 F A STORE8 __BR_K4 F K 1 A __BR_K4 T
+  __BR_Q F K 1 A __BR_Q T __BRE_L B
+:__BRE_LIT0
+  !
+:__BRE_LIT                     # not an entity: a plain &
+  __BR_P F K 1 A __BR_P T K '&' __BR_CHAR B
+:__BRE_SEMI
+  ! K 0 __BR_EN __BR_K4 F A STORE8
+  __BR_K4 F N __BRE_LIT *
+  __BR_EN FETCH8 K '#' E __BRE_NUM *
+  __BR_ENTLOOK C D K 0 L __BRE_LIT0 *
+:__BRE_CP                      # ( code point )
+  __BR_Q F K 1 A __BR_P T
+  __BR_CPCH B
+:__BRE_NUM
+  __BR_EN K 1 A FETCH8 K 32 O K 'x' E __BRE_HEX *
+  __BR_EN K 1 A __ATOI C __BRE_CP B
+:__BRE_HEX
+  K 0 __BR_EN K 2 A
+:__BREH_L                      # ( v p )
+  D FETCH8 D N __BREH_E *
+  __HG_HEXV C D K 0 L __BREH_E *
+  @ K 4 < A Z K 1 A __BREH_L B
+:__BREH_E
+  ! ! __BRE_CP B
+
+:__BR_ENTLOOK                  # (-- code point | -1)  __BR_EN by name
+  BR_ENTS
+:__BREL_L
+  D FETCH8 N __BREL_NO *
+  D __BR_EN __STREQ C __BREL_Y *
+  D __STRLEN C A K 3 A __BREL_L B
+:__BREL_Y
+  D __STRLEN C A K 1 A FETCH16 R
+:__BREL_NO
+  ! K -1 R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:BR_TAGS
+.quad __BT_P __BH_P0 __BH_P0        __BT_DIV __BH_B0 __BH_B0      __BT_BR __BH_BR 0
+.quad __BT_H1 __BH_HO __BH_HC       __BT_H2 __BH_HO __BH_HC       __BT_H3 __BH_HO __BH_HC
+.quad __BT_H4 __BH_HO __BH_HC       __BT_H5 __BH_HO __BH_HC       __BT_H6 __BH_HO __BH_HC
+.quad __BT_A __BH_AO __BH_AC        __BT_B __BH_BO __BH_BC        __BT_STRONG __BH_BO __BH_BC
+.quad __BT_I __BH_IO __BH_IC        __BT_EM __BH_IO __BH_IC       __BT_CITE __BH_IO __BH_IC
+.quad __BT_VAR __BH_IO __BH_IC      __BT_DFN __BH_IO __BH_IC
+.quad __BT_CODE __BH_CO __BH_CC     __BT_TT __BH_CO __BH_CC       __BT_KBD __BH_CO __BH_CC
+.quad __BT_SAMP __BH_CO __BH_CC
+.quad __BT_PRE __BH_PRO __BH_PRC    __BT_LISTING __BH_PRO __BH_PRC __BT_XMP __BH_PRO __BH_PRC
+.quad __BT_TEXTAREA __BH_PRO __BH_PRC
+.quad __BT_UL __BH_ULO __BH_ULC     __BT_OL __BH_OLO __BH_ULC     __BT_MENU __BH_ULO __BH_ULC
+.quad __BT_DIR __BH_ULO __BH_ULC    __BT_LI __BH_LI 0
+.quad __BT_BQ __BH_QO __BH_QC       __BT_DD __BH_DDO __BH_DDC     __BT_DT __BH_B0 __BH_B0
+.quad __BT_DL __BH_P0 __BH_P0       __BT_TABLE __BH_P0 __BH_P0    __BT_TR __BH_B0 __BH_B0
+.quad __BT_TD __BH_TD 0             __BT_TH __BH_THO __BH_BC      __BT_CAPTION __BH_B0 __BH_B0
+.quad __BT_HR __BH_HR 0             __BT_IMG __BH_IMG 0           __BT_TITLE __BH_TIO __BH_TIC
+.quad __BT_SECTION __BH_B0 __BH_B0  __BT_ARTICLE __BH_B0 __BH_B0  __BT_HEADER __BH_B0 __BH_B0
+.quad __BT_FOOTER __BH_B0 __BH_B0   __BT_NAV __BH_B0 __BH_B0      __BT_MAIN __BH_B0 __BH_B0
+.quad __BT_ASIDE __BH_B0 __BH_B0    __BT_FIGURE __BH_P0 __BH_P0   __BT_FIGCAP __BH_B0 __BH_B0
+.quad __BT_CENTER __BH_B0 __BH_B0   __BT_DETAILS __BH_B0 __BH_B0  __BT_SUMMARY __BH_B0 __BH_B0
+.quad __BT_FORM __BH_B0 __BH_B0     __BT_FIELDSET __BH_P0 __BH_P0 __BT_LEGEND __BH_B0 __BH_B0
+.quad __BT_ADDRESS __BH_IO __BH_IC  __BT_HGROUP __BH_B0 __BH_B0   __BT_OPTION __BH_B0 0
+.quad __BT_SCRIPT __BH_SKIP 0       __BT_STYLE __BH_SKIP 0        __BT_SVG __BH_SKIP 0
+.quad __BT_TEMPLATE __BH_SKIP 0     __BT_SELECT __BH_SKIP 0       __BT_MATH __BH_SKIP 0
+.quad 0 0 0
+:__BT_P        .string "p"
+:__BT_DIV      .string "div"
+:__BT_BR       .string "br"
+:__BT_H1       .string "h1"
+:__BT_H2       .string "h2"
+:__BT_H3       .string "h3"
+:__BT_H4       .string "h4"
+:__BT_H5       .string "h5"
+:__BT_H6       .string "h6"
+:__BT_A        .string "a"
+:__BT_B        .string "b"
+:__BT_STRONG   .string "strong"
+:__BT_I        .string "i"
+:__BT_EM       .string "em"
+:__BT_CITE     .string "cite"
+:__BT_VAR      .string "var"
+:__BT_DFN      .string "dfn"
+:__BT_CODE     .string "code"
+:__BT_TT       .string "tt"
+:__BT_KBD      .string "kbd"
+:__BT_SAMP     .string "samp"
+:__BT_PRE      .string "pre"
+:__BT_LISTING  .string "listing"
+:__BT_XMP      .string "xmp"
+:__BT_TEXTAREA .string "textarea"
+:__BT_UL       .string "ul"
+:__BT_OL       .string "ol"
+:__BT_MENU     .string "menu"
+:__BT_DIR      .string "dir"
+:__BT_LI       .string "li"
+:__BT_BQ       .string "blockquote"
+:__BT_DD       .string "dd"
+:__BT_DT       .string "dt"
+:__BT_DL       .string "dl"
+:__BT_TABLE    .string "table"
+:__BT_TR       .string "tr"
+:__BT_TD       .string "td"
+:__BT_TH       .string "th"
+:__BT_CAPTION  .string "caption"
+:__BT_HR       .string "hr"
+:__BT_IMG      .string "img"
+:__BT_TITLE    .string "title"
+:__BT_SECTION  .string "section"
+:__BT_ARTICLE  .string "article"
+:__BT_HEADER   .string "header"
+:__BT_FOOTER   .string "footer"
+:__BT_NAV      .string "nav"
+:__BT_MAIN     .string "main"
+:__BT_ASIDE    .string "aside"
+:__BT_FIGURE   .string "figure"
+:__BT_FIGCAP   .string "figcaption"
+:__BT_CENTER   .string "center"
+:__BT_DETAILS  .string "details"
+:__BT_SUMMARY  .string "summary"
+:__BT_FORM     .string "form"
+:__BT_FIELDSET .string "fieldset"
+:__BT_LEGEND   .string "legend"
+:__BT_ADDRESS  .string "address"
+:__BT_HGROUP   .string "hgroup"
+:__BT_OPTION   .string "option"
+:__BT_SCRIPT   .string "script"
+:__BT_STYLE    .string "style"
+:__BT_SVG      .string "svg"
+:__BT_TEMPLATE .string "template"
+:__BT_SELECT   .string "select"
+:__BT_MATH     .string "math"
+
+:BR_ENTS                       # name, 0, the code point (2 bytes, little end first)
+.string "amp"    .byte 38 0
+.string "lt"     .byte 60 0
+.string "gt"     .byte 62 0
+.string "quot"   .byte 34 0
+.string "apos"   .byte 39 0
+.string "nbsp"   .byte 0xA0 0
+.string "copy"   .byte 0xA9 0
+.string "reg"    .byte 0xAE 0
+.string "deg"    .byte 0xB0 0
+.string "middot" .byte 0xB7 0
+.string "laquo"  .byte 0xAB 0
+.string "raquo"  .byte 0xBB 0
+.string "times"  .byte 0xD7 0
+.string "eacute" .byte 0xE9 0
+.string "uuml"   .byte 0xFC 0
+.string "ouml"   .byte 0xF6 0
+.string "auml"   .byte 0xE4 0
+.string "szlig"  .byte 0xDF 0
+.string "ndash"  .byte 0x13 0x20
+.string "mdash"  .byte 0x14 0x20
+.string "lsquo"  .byte 0x18 0x20
+.string "rsquo"  .byte 0x19 0x20
+.string "ldquo"  .byte 0x1C 0x20
+.string "rdquo"  .byte 0x1D 0x20
+.string "bull"   .byte 0x22 0x20
+.string "hellip" .byte 0x26 0x20
+.string "trade"  .byte 0x22 0x21
+.string "larr"   .byte 0x90 0x21
+.string "rarr"   .byte 0x92 0x21
+.string "euro"   .byte 0xAC 0x20
+.string "pound"  .byte 0xA3 0
+.string "sect"   .byte 0xA7 0
+.string "para"   .byte 0xB6 0
+.byte 0
+
+.align 8
+:__BR_NH     .quad 0
+:__BR_QUIT   .quad 0
+:__BR_DIRTY  .quad 0
+:__BR_PLAIN  .quad 0
+:__BR_SLEN   .quad 0
+:__BR_MSG    .quad 0
+:__BR_TOP    .quad 0
+:__BR_FOC    .quad 0
+:__BR_DOCH   .quad 0
+:__BR_H      .quad 0
+:__BR_U3     .quad 0
+:__BR_OEND   .quad 0
+:__BR_K      .quad 0
+:__BR_KB     .quad 0
+:__BR_K2     .quad 0
+:__BR_K3     .quad 0
+:__BR_K4     .quad 0
+:__BR_DP0    .quad 0
+:__BR_DQ     .quad 0
+:__BR_MX     .quad 0
+:__BR_MY     .quad 0
+:__BR_HR     .quad 0
+:__BR_HW     .quad 0
+:__BR_DR     .quad 0
+:__BR_DN     .quad 0
+:__BR_RY     .quad 0
+:__BR_RS     .quad 0
+:__BR_RC     .quad 0
+:__BR_RF     .quad 0
+:__BR_RW     .quad 0
+:__BR_DX     .quad 0
+:__BR_COLS   .quad 0
+:__BR_CS     .quad 0
+:__BR_CD     .quad 0
+:__BR_CM     .quad 0
+:__BR_CK     .quad 0
+:__BR_P      .quad 0
+:__BR_Q      .quad 0
+:__BR_X      .quad 0
+:__BR_Y      .quad 0
+:__BR_LH     .quad 0
+:__BR_LM     .quad 0
+:__BR_RM     .quad 0
+:__BR_SC     .quad 1
+:__BR_FL     .quad 0
+:__BR_COL    .quad 0
+:__BR_WW     .quad 0
+:__BR_SPW    .quad 0
+:__BR_BOLD   .quad 0
+:__BR_ITAL   .quad 0
+:__BR_CODE   .quad 0
+:__BR_PRE    .quad 0
+:__BR_LINK   .quad 0
+:__BR_HEAD   .quad 0
+:__BR_DIM    .quad 0
+:__BR_SKIP   .quad 0
+:__BR_SP     .quad 0
+:__BR_LINEW  .quad 0
+:__BR_BLANK  .quad 0
+:__BR_RUN    .quad 0
+:__BR_NRUN   .quad 0
+:__BR_TP     .quad 0
+:__BR_HP     .quad 0
+:__BR_NLK    .quad 0
+:__BR_WN     .quad 0
+:__BR_WC     .quad 0
+:__BR_U8     .quad 0
+:__BR_U8S    .quad 0
+:__BR_LDEP   .quad 0
+:__BR_QDEP   .quad 0
+:__BR_INTI   .quad 0
+:__BR_TIN    .quad 0
+:__BR_FULL   .quad 0
+:__BR_ISCL   .quad 0
+:__BR_TNN    .quad 0
+:__BR_ANN    .quad 0
+:__BR_VS     .quad 0
+:__BR_VL     .quad 0
+:__BR_QC     .quad 0
+:__BR_HV     .quad 0
+:__BR_HL     .quad 0
+:__BR_AV     .quad 0
+:__BR_AL     .quad 0
+:__BR_SELF   .quad 0
+:__BR_HS     .quad 0
+:__BR_HN     .quad 0
+:__BR_HD     .quad 0
+:__BR_LSTK   .zero 128
+:__BR_TN     .zero 16
+:__BR_AN     .zero 16
+:__BR_SKT    .zero 16
+:__BR_EN     .zero 16
+:__BR_NUM    .zero 24
+:__BR_TITLE  .zero 256
+:__BR_WB     .zero 1040
+:__BR_URL    .zero 512
+:__BR_NEW    .zero 512
+:__BR_PREV   .zero 512
+:__BR_TGT    .zero 512
+:__BR_T2     .zero 512
+:__BR_IN     .zero 512
+:__BR_LINE   .zero 512

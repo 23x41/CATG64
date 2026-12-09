@@ -759,6 +759,7 @@
   @ ! __JS_SUBSTR B
 
 :__JSN_SPLIT
+  D K 0 __JS_AGET C __JS_TYPE C K 2 E __JZSP_RX *
   __JSN_THISS C K 0 __JS_AGET C
   D JV_UNDEF E __JZSP_ONE *
   __JS_TOSTR C __JS_NEWARR C K 0                 # ( s sep arr start )
@@ -776,9 +777,24 @@
 :__JZSP_ONE
   ! __JS_NEWARR C D { Z __JS_APUSH C } R
 
+:__JZSP_RX
+  &"split" __JZ_REDISP B
+:__JZRP_RX
+  &"replace" __JZ_REDISP B
+:__JZRA_RX
+  &"replaceAll" __JZ_REDISP B
+:__JZ_REDISP                   # (this args cstr -- v)  a RegExp given: lib/jsregex.js's method, in its place
+  __JS_LOADPRE2 C
+  __JS_NAME C __JS_SPROTO F Z __JS_OGET C
+  D __JS_TYPE C K 4 E N __JZRD_NO *
+  @ @ __JS_CALLV B
+:__JZRD_NO
+  ! ! ! JV_UNDEF R
 :__JSN_REPLACE
+  D K 0 __JS_AGET C __JS_TYPE C K 2 E __JZRP_RX *
   K 0 __JZRP_GO B
 :__JSN_REPLALL
+  D K 0 __JS_AGET C __JS_TYPE C K 2 E __JZRA_RX *
   K 1
 :__JZRP_GO                     # ( this args all? )  the pattern is a string; the replacement a string or a function
   { __JSN_THISS C D K 0 __JS_AGET C __JS_TOSTR C Z K 1 __JS_AGET C }
@@ -1208,6 +1224,9 @@
 .align 8
 .quad __JS_GENV __JSN_FROMBYTES
 .string "__bytes"
+.align 8
+.quad __JS_GENV __JSN_RXEXEC
+.string "__rxexec"
 .align 8
 .quad __JS_LOBJECT __JSN_GETPROTO
 .string "getPrototypeOf"

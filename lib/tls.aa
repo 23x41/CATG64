@@ -13,11 +13,14 @@
 # __NET_POLL ends in __TLS_RECV, which opens whole records.
 #
 # Two cipher suites, TLS_CHACHA20_POLY1305_SHA256 and
-# TLS_AES_128_GCM_SHA256; one group, X25519; the server proves itself
-# with RSA-PSS (rsa_pss_rsae_sha256) or ECDSA on P-256 or P-384 and a
-# certificate chain to one of Mozilla's roots (lib/x509.aa), and must
-# have the name we asked for.  No resumption, no 0-RTT, no client
-# certificates, no HelloRetryRequest.
+# TLS_AES_128_GCM_SHA256; two groups, X25519 and P-256 (secp256r1).
+# The first ClientHello carries an X25519 key only; a server that wants
+# P-256 (ncbi.nlm.nih.gov is one) answers with a HelloRetryRequest and
+# gets a second ClientHello with a P-256 key, echoing any cookie.  The
+# server proves itself with RSA-PSS (rsa_pss_rsae_sha256) or ECDSA on
+# P-256 or P-384 and a certificate chain to one of Mozilla's roots
+# (lib/x509.aa), and must have the name we asked for.  No resumption,
+# no 0-RTT, no client certificates.
 #
 # THIS IS HOBBY CRYPTOGRAPHY: see lib/crypto.aa.  It is checked against
 # a TLS 1.3 server written in Python and against real servers, and
@@ -208,8 +211,8 @@
 # ---------------------------------------------------------------------
 # the handshake
 # ---------------------------------------------------------------------
-:__TL_HELLO                    # the ClientHello, as the first bytes of the transcript
-  TL_TR __TL_W T
+:__TL_HELLO                    # a ClientHello, added to the transcript (the second after a HelloRetryRequest)
+  TL_TR __TL_TRN F A D __TL_CHB T __TL_W T
   K 1 __TL_B1 C  K 0 __TL_B3 C
   K 0x0303 __TL_B2 C
   __TL_RAND K 32 __TL_BN C
@@ -219,11 +222,27 @@
   __TL_W F __TL_XLP T  K 0 __TL_B2 C
   K 0 __TL_B2 C  __TL_HL F K 5 A __TL_B2 C  __TL_HL F K 3 A __TL_B2 C   # server_name
   K 0 __TL_B1 C  __TL_HL F __TL_B2 C  __TL_HOST F __TL_HL F __TL_BN C
-  __TL_EXTS K 43 __TL_BN C
-  __TL_PUB K 32 __TL_BN C
+  __TL_EXTS K 35 __TL_BN C
+  K 51 __TL_B2 C                                       # key_share: one key, for __TL_GRP
+  __TL_GRP F K 0x17 E __TLH_P256 *
+  K 38 __TL_B2 C K 36 __TL_B2 C K 29 __TL_B2 C K 32 __TL_B2 C  __TL_PUB K 32 __TL_BN C
+  __TLH_CK B
+:__TLH_P256
+  K 71 __TL_B2 C K 69 __TL_B2 C K 23 __TL_B2 C K 65 __TL_B2 C  __TL_P2PUB K 65 __TL_BN C
+:__TLH_CK
+  __TL_CKL F N __TLH_E *                               # the cookie a HelloRetryRequest gave
+  K 44 __TL_B2 C  __TL_CKL F __TL_B2 C  __TL_CK __TL_CKL F __TL_BN C
+:__TLH_E
   __TL_W F __TL_XLP F S K 2 S  __TL_XLP F __TL_P16 C
+  __TL_W F __TL_CHB F S __TL_CHN T
   __TL_W F TL_TR S __TL_TRN T
-  __TL_TRN F K 4 S  TL_TR K 1 A __TL_P24 C R
+  __TL_CHN F K 4 S  __TL_CHB F K 1 A __TL_P24 C R
+
+:__TL_SENDCH                   # (-- ok)  the ClientHello just made, in a record in the clear
+  TL_OUT __TL_W T
+  K 22 __TL_B1 C  K 0x0301 __TL_HRRD F K 2 M A __TL_B2 C   # 0x0303 after a HelloRetryRequest
+  __TL_CHN F __TL_B2 C  __TL_CHB F __TL_CHN F __TL_BN C
+  TL_OUT __TL_W F TL_OUT S __TCP_SEND B
 
 :__TL_NEXTMSG                  # (-- ok)  the next message into the transcript: __TL_MT __TL_MB __TL_ML
   TL_HS f __TL_MT T
@@ -247,11 +266,12 @@
 :__TLO_NO
   K 0 R
 
-:__TL_SH                       # ServerHello: TLS 1.3, our suite, its X25519 key
-  __TL_MT F K 2 E N __TLE_UNEXP *
+:__TL_SH                       # ServerHello: TLS 1.3, our suite, its key for our group
+  __TL_MT F K 2 E N __TLE_UNEXP *            # (or a HelloRetryRequest: the same, another random)
   __TL_MB F __TL_P T
   __TL_P F __TL_G16 C K 0x0303 E N __TLE_PROTO *
-  __TL_P F K 2 A __TL_HRR K 32 __RS_EQ C __TLE_HRR *
+  __TL_P F K 2 A __TL_HRR K 32 __RS_EQ C __TL_ISHRR T
+  __TL_ISHRR F __TL_HRRD F P __TLE_PROTO *  # a second HelloRetryRequest
   __TL_P F K 34 A __TL_P T
   __TL_P F f K 1 A __TL_P F A __TL_P T
   __TL_P F __TL_G16 C __TL_SUITE T
@@ -260,6 +280,9 @@
   K 16 __TL_KLEN T
   __TL_SUITE F K 0x1301 E N __TLE_SUITE *
 :__TLSH_CS
+  __TL_HRRD F N __TLSH_C2 *                  # after a HelloRetryRequest: the suite it named
+  __TL_SUITE F __TL_HSUITE F E N __TLE_PROTO *
+:__TLSH_C2
   __TL_P F K 3 A __TL_P T
   __TL_P F __TL_G16 C __TL_P F K 2 A A __TL_XE T
   __TL_P F K 2 A __TL_P T
@@ -272,17 +295,36 @@
   __TL_XT F K 0x2B E N __TLSH_NV *
   __TL_XD F __TL_G16 C K 0x0304 E __TL_GOTV T
 :__TLSH_NV
+  __TL_XT F K 0x2C E N __TLSH_NC *           # cookie: only in a HelloRetryRequest, sent back
+  __TL_ISHRR F N __TLE_PROTO *
+  __TL_XL F K 1024 G __TLE_PROTO *
+  __TL_XD F __TL_CK __TL_XL F m  __TL_XL F __TL_CKL T
+:__TLSH_NC
   __TL_XT F K 0x33 E N __TLSH_NX *
-  __TL_XD F __TL_G16 C K 0x1D E N __TLE_PROTO *
+  __TL_ISHRR F __TLSH_KR *
+  __TL_XD F __TL_G16 C __TL_GRP F E N __TLE_PROTO *     # a key for the group we sent one for
+  __TL_GRP F K 0x17 E __TLSH_K2 *
   __TL_XD F K 2 A __TL_G16 C K 32 E N __TLE_PROTO *
-  __TL_XD F K 4 A __TL_SPUB K 32 m  K 1 __TL_GOTK T
+  __TL_XD F K 4 A __TL_SPUB K 32 m  K 1 __TL_GOTK T __TLSH_NX B
+:__TLSH_K2
+  __TL_XD F K 2 A __TL_G16 C K 65 E N __TLE_PROTO *
+  __TL_XD F K 4 A __TL_SP2 K 65 m  K 1 __TL_GOTK T __TLSH_NX B
+:__TLSH_KR                     # a HelloRetryRequest names only the group it wants
+  __TL_XD F __TL_G16 C K 0x17 E N __TLE_HRR *
+  K 0x17 __TL_GRP T  K 1 __TL_GOTK T
 :__TLSH_NX
   __TL_XD F __TL_XL F A __TL_P T __TLSH_X B
 :__TLSH_XE
   __TL_GOTV F N __TLE_V12 *
   __TL_GOTK F N __TLE_PROTO *
+  __TL_ISHRR F __TL_RETRY *
+  __TL_GRP F K 0x17 E __TLSH_DH2 *
   __TL_PRIV __TL_SPUB __TL_SHR __X25519 C
   __TL_SHR __TL_Z32 K 32 __RS_EQ C __TLE_PROTO *
+  __TLSH_KS B
+:__TLSH_DH2
+  __TL_P2PRIV __TL_SP2 __TL_SHR __P256_DH C N __TLE_PROTO *
+:__TLSH_KS
   __TL_Z32 K 32 __TL_Z32 K 32 __TL_ES __HKDF_EXT C                       # early secret
   __TL_ES &"derived" K 7 __TL_Z32 K 0 __TL_DV __HK_DERIVE C
   __TL_DV K 32 __TL_SHR K 32 __TL_HSS __HKDF_EXT C                       # handshake secret
@@ -294,6 +336,19 @@
   __TL_CHS __TL_WK __TL_WIV __TL_KEYS C
   K 0 __TL_RSEQ T K 0 __TL_WSEQ T K 1 __TL_RON T
   K 1 __TL_STEP T K 1 R
+
+:__TL_RETRY                    # (-- ok)  after a HelloRetryRequest: the transcript restarts, ClientHello 2
+  TL_TR __TL_CHN F __TL_TMP __SHA256 C               # ClientHello 1 becomes message_hash
+  __TL_TRN F __TL_CHN F S __TL_HRN T
+  TL_TR __TL_CHN F A  TL_TR K 36 A  __TL_HRN F m     # the HelloRetryRequest after it
+  K 254 TL_TR t  K 0 TL_TR K 1 A t  K 0 TL_TR K 2 A t  K 32 TL_TR K 3 A t
+  __TL_TMP TL_TR K 4 A K 32 m
+  K 36 __TL_HRN F A __TL_TRN T
+  __TL_P2PRIV __TL_P2PUB __P256_KEY C N __TLE_PROTO *
+  __TL_SUITE F __TL_HSUITE T  K 1 __TL_HRRD T
+  __TL_HELLO C
+  __TL_SENDCH C N __TLE_LOST *
+  K 1 R
 
 :__TL_EE                       # EncryptedExtensions: nothing we need
   __TL_MT F K 8 E N __TLE_UNEXP *
@@ -370,7 +425,8 @@
 
 :__TLE_UNEXP  &"the server sent a message out of order" __TL_WHY T K 0 R
 :__TLE_PROTO  &"the server's handshake makes no sense" __TL_WHY T K 0 R
-:__TLE_HRR    &"the server wants a key exchange other than X25519" __TL_WHY T K 0 R
+:__TLE_HRR    &"the server wants a key exchange other than X25519 or P-256" __TL_WHY T K 0 R
+:__TLE_LOST   &"connection lost" __TL_WHY T K 0 R
 :__TLE_SUITE  &"the server chose a cipher we did not offer" __TL_WHY T K 0 R
 :__TLE_V12    &"the server does not speak TLS 1.3" __TL_WHY T K 0 R
 :__TLE_CREQ   &"the server wants a client certificate" __TL_WHY T K 0 R
@@ -389,12 +445,11 @@
   __TL_HOST F __STRLEN C __TL_HL T
   __TL_HL F K 1 L __TLS_FHOST *
   __TL_HL F K 255 G __TLS_FHOST *
+  K 0x1D __TL_GRP T  K 0 __TL_HRRD T  K 0 __TL_CKL T
   __TL_PRIV __TL_PUB __X25519K C
   __TL_RAND K 64 __RNG_BYTES C
   __TL_HELLO C
-  TL_OUT __TL_W T
-  K 22 __TL_B1 C  K 0x0301 __TL_B2 C  __TL_TRN F __TL_B2 C  TL_TR __TL_TRN F __TL_BN C
-  TL_OUT __TL_W F TL_OUT S __TCP_SEND C N __TLS_FLOST *
+  __TL_SENDCH C N __TLS_FLOST *
   K 0 __TL_STEP T
   __TICKS F K 1500 A __TL_END T
 :__TLS_W
@@ -425,7 +480,7 @@
 :__TLS_FLOST    &"connection lost" __TL_WHY T __TLS_FAIL B
 :__TLS_FALERT   &"the server refused the connection" __TL_WHY T
   __TL_ALERTN F K 40 E N __TLS_FAIL *       # handshake_failure: usually nothing in common
-  &"the server refused: nothing in common (CATG64 has X25519, ChaCha20 or AES-128-GCM, RSA or ECDSA)" __TL_WHY T
+  &"the server refused: nothing in common (CATG64 has X25519 or P-256, ChaCha20 or AES-128-GCM, RSA or ECDSA)" __TL_WHY T
   __TLS_FAIL B
 :__TLS_FCLOSED  &"the server closed the connection" __TL_WHY T __TLS_FAIL B
 :__TLS_FCAN     &"interrupted" __TL_WHY T __TLS_FAIL B
@@ -436,12 +491,11 @@
 # ---------------------------------------------------------------------
 # data
 # ---------------------------------------------------------------------
-:__TL_EXTS                     # supported_groups x25519; signature_algorithms (RSA-PSS, ECDSA P-256 and
-                               # P-384, and v1.5 for certificates); versions 1.3; key_share
-  .byte 0 10 0 4 0 2 0 29
+:__TL_EXTS                     # supported_groups x25519, secp256r1; signature_algorithms (RSA-PSS,
+                               # ECDSA P-256 and P-384, and v1.5 for certificates); versions 1.3
+  .byte 0 10 0 6 0 4 0 29 0 23
   .byte 0 13 0 14 0 12 8 4 4 3 5 3 4 1 5 1 6 1
   .byte 0 43 0 3 2 3 4
-  .byte 0 51 0 38 0 36 0 29 0 32
 :__TL_CCS  .byte 20 3 3 0 1 1
 :__TL_HRR                      # a ServerHello with this random is a HelloRetryRequest
   .byte 0xCF 0x21 0xAD 0x74 0xE5 0x9A 0x61 0x11 0xBE 0x1D 0x8C 0x02 0x1E 0x65 0xB8 0x91
@@ -517,6 +571,14 @@
 :__TL_SUITE  .quad 0x1303
 :__TL_KLEN   .quad 32
 :__TL_CVHL   .quad 0
+:__TL_GRP    .quad 0x1D
+:__TL_HRRD   .quad 0
+:__TL_ISHRR  .quad 0
+:__TL_HSUITE .quad 0
+:__TL_CKL    .quad 0
+:__TL_CHB    .quad 0
+:__TL_CHN    .quad 0
+:__TL_HRN    .quad 0
 :__TL_AB     .zero 8
 :__TL_Z32    .zero 32
 :__TL_PRIV   .zero 32
@@ -544,3 +606,7 @@
 :__TL_NONCE  .zero 16
 :__TL_CVB    .zero 136
 :__TL_CHAIN  .zero 128
+:__TL_P2PRIV .zero 32
+:__TL_P2PUB  .zero 72
+:__TL_SP2    .zero 72
+:__TL_CK     .zero 1024

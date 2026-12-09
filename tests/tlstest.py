@@ -193,6 +193,7 @@ def ecdsa_sign(d, msg):
             return b"\x30" + bytes([len(body)]) + body
 
 def H(b): return hashlib.sha256(b).digest()
+HRR_RANDOM = bytes.fromhex("cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c")
 def hkdf_extract(salt, ikm): return hmac.new(salt, ikm, hashlib.sha256).digest()
 def hkdf_expand(prk, info, n):
     out, t, i = b"", b"", 1
@@ -233,8 +234,10 @@ def ext(t, body): return struct.pack(">HH", t, len(body)) + body
 class Server:
     """answers one connection; `fault` makes it misbehave on purpose"""
     def __init__(self, fault=None, chain=("test-leaf", "test-inter"), body=b"hello from the test server\n",
-                 suite=0x1303, ec=False):
+                 suite=0x1303, ec=False, group=0x1d, cookie=b""):
         self.fault, self.chain, self.body, self.suite, self.ec = fault, chain, body, suite, ec
+        # group 0x17: P-256 only, asked for with a HelloRetryRequest (with `cookie`, if any)
+        self.group, self.cookie, self.hrr_sent, self.ch2_version = group, cookie, False, None
         if ec:
             self.chain = ("test-ecleaf2",)
             self.key = ec_private(os.path.join(DIR, "test-ecleaf2.key"))
@@ -274,6 +277,7 @@ class Server:
         if t == 20: return b""
         if self.state == "hello":
             assert t == 22 and body[0] == 1, "expected a ClientHello"
+            if self.hrr_sent: self.ch2_version = r[1:3]
             return self.hello(body)
         if t == 21: self.state = "closed"; return b""
         pt = self.opn(self.rk, self.nonce(self.riv, self.rseq), r[:5], body)
@@ -300,7 +304,7 @@ class Server:
         return out
 
     def hello(self, ch):
-        self.tr = ch
+        self.tr = self.tr + ch if self.hrr_sent else ch
         p = 4 + 2
         crandom = ch[p:p + 32]; p += 32
         sid = ch[p + 1:p + 1 + ch[p]]; p += 1 + ch[p]
@@ -313,20 +317,43 @@ class Server:
         self.sni = exts[0][5:].decode()
         assert self.suite.to_bytes(2, "big") in [suites[i:i + 2] for i in range(0, len(suites), 2)]
         self.sigalgs = exts[13]
-        ks = exts[0x33]; assert ks[2:4] == b"\x00\x1d" and ks[4:6] == b"\x00\x20"
-        cpub = ks[6:38]
+        self.groups = exts[10]
+        ks = exts[0x33]
         if self.fault == "alert":
             self.state = "closed"; return b"\x15\x03\x03\x00\x02\x02\x28"     # handshake_failure
-        priv = bytes(rnd.getrandbits(8) for _ in range(32))
-        spub = x25519(priv, (9).to_bytes(32, "little"))
-        sexts = ext(0x2b, b"\x03\x04") + ext(0x33, b"\x00\x1d\x00\x20" + spub)
+        if self.group == 0x17 and not self.hrr_sent:
+            # RFC 8446 4.1.4: a HelloRetryRequest; the transcript restarts with message_hash
+            assert ks[2:4] == b"\x00\x1d" and b"\x00\x17" in [self.groups[i:i + 2] for i in range(2, len(self.groups), 2)]
+            self.hrr_sent = True
+            hexts = ext(0x2b, b"\x03\x04") + ext(0x33, b"\x00\x17")
+            if self.cookie: hexts += ext(0x2c, struct.pack(">H", len(self.cookie)) + self.cookie)
+            hrr = hs(2, b"\x03\x03" + HRR_RANDOM + bytes([len(sid)]) + sid + self.suite.to_bytes(2, "big") +
+                     b"\x00" + struct.pack(">H", len(hexts)) + hexts)
+            self.tr = hs(254, H(ch)) + hrr
+            return b"\x16\x03\x03" + struct.pack(">H", len(hrr)) + hrr + b"\x14\x03\x03\x00\x01\x01"
+        if self.hrr_sent:
+            assert exts.get(0x2c, b"") == (struct.pack(">H", len(self.cookie)) + self.cookie if self.cookie else b""), \
+                "the second ClientHello must echo the cookie"
+            assert ks[2:4] == b"\x00\x17" and ks[4:6] == b"\x00\x41" and ks[6] == 4, "a P-256 key share"
+            cpt = (int.from_bytes(ks[7:39], "big"), int.from_bytes(ks[39:71], "big"))
+            d = rnd.randrange(1, EC_N); sx, sy = _ec_mul(d, EC_G)
+            spub = b"\x04" + sx.to_bytes(32, "big") + sy.to_bytes(32, "big")
+            sexts = ext(0x2b, b"\x03\x04") + ext(0x33, b"\x00\x17\x00\x41" + spub)
+            shared_fn = lambda: _ec_mul(d, cpt)[0].to_bytes(32, "big")
+        else:
+            assert ks[2:4] == b"\x00\x1d" and ks[4:6] == b"\x00\x20"
+            cpub = ks[6:38]
+            priv = bytes(rnd.getrandbits(8) for _ in range(32))
+            spub = x25519(priv, (9).to_bytes(32, "little"))
+            sexts = ext(0x2b, b"\x03\x04") + ext(0x33, b"\x00\x1d\x00\x20" + spub)
+            shared_fn = lambda: x25519(priv, cpub)
         if self.fault == "tls12": sexts = b""
         sh = hs(2, b"\x03\x03" + bytes(rnd.getrandbits(8) for _ in range(32)) + bytes([len(sid)]) + sid +
                 self.suite.to_bytes(2, "big") + b"\x00" + struct.pack(">H", len(sexts)) + sexts)
         self.tr += sh
         out = b"\x16\x03\x03" + struct.pack(">H", len(sh)) + sh + b"\x14\x03\x03\x00\x01\x01"
         if self.fault == "tls12": self.state = "closed"; return out
-        shared = x25519(priv, cpub)
+        shared = shared_fn()
         es = hkdf_extract(bytes(32), bytes(32))
         hss = hkdf_extract(derive(es, b"derived", b""), shared)
         self.chs, shs = derive(hss, b"c hs traffic", self.tr), derive(hss, b"s hs traffic", self.tr)
@@ -347,9 +374,11 @@ class Server:
         fin = hs(20, vd)
         self.tr += fin
         self.cap, sap = derive(ms, b"c ap traffic", self.tr), derive(ms, b"s ap traffic", self.tr)
-        # the flight split unevenly over records, Certificate across two of them
+        # the flight split unevenly over records, Certificate across two of them;
+        # never an empty record (RFC 8446 5.1): the ECDSA flight is under 1000 bytes
         flight = ee + cert + cv + fin
-        out += self.rec(22, flight[:300]) + self.rec(22, flight[300:1000], pad=3) + self.rec(22, flight[1000:])
+        cut = min(1000, len(flight) - 20)
+        out += self.rec(22, flight[:300]) + self.rec(22, flight[300:cut], pad=3) + self.rec(22, flight[cut:])
         self.wk, self.wiv = self.keys(sap); self.wseq = 0
         self.state = "finished"
         return out
@@ -405,7 +434,7 @@ H
     at = {n: addrs[i] for n, i in prog.labels.items() if i < len(addrs)}
     q = lambda n: struct.unpack("<q", em.mem[at[n]:at[n] + 8])[0]
     def put(n, v): em.mem[at[n]:at[n] + 8] = struct.pack("<q", v)
-    sent, steps, last = 0, 0, time.time()
+    sent, steps, last, pending = 0, 0, time.time(), b""
     while True:
         steps += 5_000_000
         why = em.run(steps)
@@ -426,10 +455,13 @@ H
                     if not chunk: put("__TQ_FIN", 1); break
                     back += chunk
             except (socket.timeout, BlockingIOError): pass
-        if back:
-            n = q("__RXINN")
-            em.mem[at["__RXIN"] + n:at["__RXIN"] + n + len(back)] = back
-            put("__RXINN", n + len(back))
+        # hand bytes over only once the stub has taken the last ones: the run
+        # can stop inside __NET_POLL between reading __RXINN and zeroing it,
+        # and bytes added then would be lost
+        pending += back
+        if pending and q("__RXINN") == 0:
+            em.mem[at["__RXIN"]:at["__RXIN"] + len(pending)] = pending
+            put("__RXINN", len(pending)); pending = b""
         if why == "halted": break
         if not why.startswith("step limit"): raise SystemExit(f"the program stopped: {why}")
         if steps > 60_000_000_000: raise SystemExit("no end in sight")
@@ -475,6 +507,16 @@ ok(okf == 1, "the handshake completes" + ("" if okf == 1 else f": {why}"))
 ok(b"\x04\x03" in [srv.sigalgs[i:i + 2] for i in range(2, len(srv.sigalgs), 2)],
    "the ClientHello offers ecdsa_secp256r1_sha256")
 ok(srv.client_finished_ok is True and srv.got == REQ, "our Finished and the request open under AES-GCM")
+ok(rx.endswith(b"hello from the test server\n"), "the answer arrives decrypted")
+
+print("a server that wants P-256: HelloRetryRequest with a cookie, then ECDH on P-256 (as ncbi.nlm.nih.gov)")
+srv = Server(suite=0x1301, group=0x17, cookie=b"a cookie to send back" * 3)
+okf, why, alert, rx, srv = session(srv, "test.catg64.example", REQ)
+ok(okf == 1, "the handshake completes" + ("" if okf == 1 else f": {why}"))
+ok(srv.hrr_sent and b"\x00\x17" in [srv.groups[i:i + 2] for i in range(2, len(srv.groups), 2)],
+   "the ClientHello offers secp256r1; the server asked again")
+ok(srv.ch2_version == b"\x03\x03", "the second ClientHello's record says 0x0303")
+ok(srv.client_finished_ok is True and srv.got == REQ, "our Finished matches the restarted transcript; the request opens")
 ok(rx.endswith(b"hello from the test server\n"), "the answer arrives decrypted")
 
 print("refusals (each should fail, and say why)")

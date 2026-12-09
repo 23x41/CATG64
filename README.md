@@ -603,10 +603,10 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   can be up to about 12 MB.
 * only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
 * one program at a time, and a program can't EXEC another one
-* `https://` needs a server that takes X25519 and ChaCha20-Poly1305 or
+* `https://` needs a server that takes X25519 or P-256 and ChaCha20-Poly1305 or
   AES-128-GCM, with an RSA, ECDSA P-256 or ECDSA P-384 certificate chain
   (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and
-  servers that insist on another key exchange don't work); the editor holds
+  servers that insist on P-384 or another key exchange don't work); the editor holds
   up to 15 MB and has no undo
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection
   at a time
@@ -818,6 +818,7 @@ checked against published test vectors by `python3 tests/cryptotest.py`
 | `__X25519 (scalar u out --)` | X25519 key agreement (RFC 7748); `__X25519B` multiplies by the base point, `__X25519K (priv pub --)` makes a random key pair |
 | `__RSA_V15` / `__RSA_PSS (sig slen mod mlen exp elen hash -- ok)` | RSA signature checks with SHA-256 (RFC 8017), PKCS#1 v1.5 and PSS, moduli up to 4096 bits; `__RSA_V15X` takes SHA-384 and SHA-512 too; `__RSA_PUB` gives the raw `sig^exp mod n` |
 | `__ECDSA_DER (sig slen point plen hash hlen -- ok)` | ECDSA signature checks on P-256 and P-384 (FIPS 186-4): the DER signature X.509 and TLS carry, the key as an uncompressed point (65 or 97 bytes, which also picks the curve) |
+| `__P256_DH (priv peer out -- ok)` | P-256 key exchange (ECDH, TLS's secp256r1): the x of priv times the peer's point (04 X Y, checked on the curve), 32 bytes; `__P256_KEY (priv pub -- ok)` makes a random key pair |
 | `__RNG_BYTES (buf n --)` | random bytes; `__RNG_HW (-- ok)` says whether the CPU's own generator is behind them |
 
 ChaCha20 and Poly1305 came first because they are only adds, XORs and
@@ -899,7 +900,7 @@ lengths, and critical extensions it doesn't know.
 
 `__TLS_START (host -- ok)` turns a connected TCP socket into a TLS 1.3
 connection (RFC 8446): two cipher suites, `TLS_CHACHA20_POLY1305_SHA256`
-and `TLS_AES_128_GCM_SHA256`, one key exchange, X25519, and servers that
+and `TLS_AES_128_GCM_SHA256`, two key exchanges, X25519 and P-256, and servers that
 sign with RSA-PSS or ECDSA (P-256 with SHA-256, P-384 with SHA-384). Before
 it says yes it checks the certificate chain with `__X509_CHECK`, checks
 that the server holds the certificate's key (CertificateVerify), and
@@ -908,11 +909,16 @@ checks both Finished messages. If anything fails it says why in
 which decrypts them into `__TQ_RX` as before, so wget and netkit read
 them unchanged. Sending goes through `__NET_SEND`, and `__TCP_CLOSE`
 sends close_notify first. There is no session resumption, no 0-RTT, no
-client certificates and no HelloRetryRequest.
+client certificates. The first ClientHello carries only an X25519 key; a
+server that wants P-256 instead (www.ncbi.nlm.nih.gov is one) answers with a
+HelloRetryRequest, and the client sends a second ClientHello with a P-256
+key, echoing the server's cookie if it sent one.
 
 `tests/tlstest.py` runs the client on the emulator against a TLS 1.3
 server written in Python in the same file: one full fetch, one more
-with AES-128-GCM records and an ECDSA certificate, then six
+with AES-128-GCM records and an ECDSA certificate, one with a server
+that will only take P-256 and asks for it with a HelloRetryRequest and a
+cookie, then six
 servers that misbehave on purpose (an alert, TLS 1.2 only, the wrong
 host, an untrusted root, a bad CertificateVerify, a bad Finished).
 Each must be refused with the right reason. `python3 tests/tlstest.py

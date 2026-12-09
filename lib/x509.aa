@@ -8,7 +8,7 @@
 #       result: 1 good, 0 a certificate we cannot read, 2 a signature
 #       that does not check, 3 no way to a trusted root, 4 outside its
 #       dates, 5 not issued for this host, 6 an algorithm we do not
-#       have yet (ECDSA), 7 an issuer that is not a CA.
+#       have (P-521, Ed25519, ...), 7 an issuer that is not a CA.
 #   __X5_CIVIL   (unix-seconds -- YYYYMMDDHHMMSS)
 #   __X5_PARSE   (cert len rec -- ok)   fill a 256-byte record (below)
 #   __X5_HOST    (rec host hlen -- ok)  1 if a dNSName in it fits the host
@@ -322,8 +322,10 @@
 # ---------------------------------------------------------------------
 :__X5_VERIFY                   # (rec key -- result)  1 good, 2 bad, 6 not supported
   __X5_VK T __X5_VR T
-  __X5_VK F K 88 A F K 1 E N __X5V_UNS *
   __X5_VR F K 16 A F __X5_VA T
+  __X5_VA F K 5 E __X5V_EC *
+  __X5_VA F K 6 E __X5V_EC *
+  __X5_VK F K 88 A F K 1 E N __X5V_UNS *
   __X5_VA F K 1 L __X5V_UNS *
   __X5_VA F K 3 G __X5V_UNS *
   __X5_VR F F  __X5_VR F K 8 A F  X5_HASH
@@ -344,6 +346,18 @@
   K 2 R
 :__X5V_UNS
   K 6 R
+:__X5V_EC                      # ECDSA with SHA-256 (5) or SHA-384 (6), by a P-256 or P-384 key
+  __X5_VK F K 88 A F K 2 L __X5V_UNS *
+  __X5_VK F K 88 A F K 3 G __X5V_UNS *
+  __X5_VR F F  __X5_VR F K 8 A F  X5_HASH
+  __X5_VA F K 5 E N __X5V_E6 *
+  __SHA256 C K 32 __X5_VHL T __X5V_ED B
+:__X5V_E6
+  __SHA384 C K 48 __X5_VHL T
+:__X5V_ED
+  __X5_VR F K 24 A F  __X5_VR F K 32 A F  __X5_VK F K 96 A F  __X5_VK F K 104 A F
+  X5_HASH __X5_VHL F __ECDSA_DER C N __X5V_BAD *
+  K 1 R
 
 :__X5_ROOT                     # (name nlen -- found)  a trusted root with this subject: key in X5_RREC
   __X5_TNL T __X5_TN T
@@ -494,6 +508,7 @@
 :__X5_VK    .quad 0
 :__X5_VR    .quad 0
 :__X5_VA    .quad 0
+:__X5_VHL   .quad 0
 :__X5_TNL   .quad 0
 :__X5_TN    .quad 0
 :__X5_TP    .quad 0

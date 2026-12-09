@@ -1,7 +1,7 @@
 # =====================================================================
 # lib/crypto.aa -- the primitives TLS 1.3 needs: SHA-256, HMAC, HKDF,
-# ChaCha20, Poly1305, the AEAD of RFC 8439, X25519, RSA signature checks,
-# and a seeded random source
+# ChaCha20, Poly1305, the AEAD of RFC 8439, AES-128-GCM, X25519, RSA and
+# ECDSA signature checks, and a seeded random source
 #
 #   __SHA256     (buf n out --)        32 bytes at out
 #   __SHA_INIT   (ctx --)              a context is CY_CTXLEN bytes
@@ -26,6 +26,10 @@
 #   __RSA_V15    (sig slen mod mlen exp elen hash -- ok) PKCS#1 v1.5, SHA-256
 #   __RSA_V15X   (sig slen mod mlen exp elen hash hid -- ok)  hid 0/1/2: SHA-256/384/512
 #   __RSA_PSS    (sig slen mod mlen exp elen hash -- ok) RSASSA-PSS, SHA-256
+#   __AES_KEY    (key --)   AES-128 round keys; __AES_ENC (in out --) one block
+#   __GCM_SEAL   (key nonce aad alen buf n tag --)      AES-128-GCM, in place
+#   __GCM_OPEN   (key nonce aad alen buf n tag -- ok)   1 = tag matched
+#   __ECDSA_DER  (sig slen point plen hash hlen -- ok)  P-256 or P-384
 #   __RNG_SEED   (--)       gather entropy (once; __RNG_BYTES does it)
 #   __RNG_BYTES  (buf n --) random bytes
 #   __RNG_HW     (-- ok)    1 = the CPU has RDRAND and we are using it
@@ -87,6 +91,41 @@
 .const CY_S5W     0x2908400      # SHA-512: the message schedule, 80 cells
 .const CY_S5ST    0x2908700      # SHA-512: the state, 8 cells
 .const CY_S5BUF   0x2908800      # SHA-512: the last one or two blocks
+.const AE_SB      0x290A000      # AES: the S-box
+.const AE_TE      0x290A100      # four T-tables of 256 32-bit words
+.const AE_RK      0x290B100      # 44 round-key words, a cell each
+.const AE_ST      0x290B300      # the state: four column words
+.const AE_SN      0x290B320      # the next state
+.const AE_HT      0x290B400      # GCM: H times 0..15, 16 bytes each
+.const AE_H       0x290B500      # H = E(K, 0)
+.const AE_X       0x290B510      # the running GHASH
+.const AE_CB      0x290B520      # the counter block: nonce and a big-endian count
+.const AE_KS      0x290B530      # one block of keystream
+.const AE_LB      0x290B540      # the lengths block
+.const AE_TG      0x290B550      # the tag worked out
+.const EC_T0      0x290C000      # ECDSA: field add/sub scratch, then six temporaries
+.const EC_T1      0x290C100
+.const EC_T2      0x290C200
+.const EC_T3      0x290C300
+.const EC_T4      0x290C400
+.const EC_T5      0x290C500
+.const EC_T6      0x290C600
+.const EC_AX      0x290C700      # the running point X, Y, Z
+.const EC_AY      0x290C800
+.const EC_AZ      0x290C900
+.const EC_TB      0x290CA00      # slot j (1 G, 2 Q, 3 G+Q) at EC_TB + 0x300 j, X Y Z
+.const EC_R       0x290D600      # r, s, e and the scalars
+.const EC_S       0x290D700
+.const EC_E       0x290D800
+.const EC_U1      0x290DA00
+.const EC_U2      0x290DB00
+.const EC_ONE     0x290DC00      # 1 in Montgomery form
+.const EC_N1      0x290DD00      # 1, plain
+.const EC_B       0x290DE00      # the curve's b
+.const EC_X       0x290DF00      # the answer's x
+.const EC_RB      0x290E000      # r and s as L bytes
+.const EC_SB      0x290E040
+.const EC_EXB     0x290E080      # p - 2 or n - 2 as L bytes
 .const CY_CTXLEN  144            # 8 words of state, count, buffered, 64-byte buffer
 
 # ---------------------------------------------------------------------
@@ -1057,9 +1096,20 @@
   __RS_PML F K 512 G __RSP_BAD *
   __RS_PSL F __RS_PML F E N __RSP_BAD *     # the signature is exactly as long as n
   __RS_PML F __RS_EMLEN T
+  __RS_PM F __RS_PML F __BN_SETMOD C N __RSP_BAD *
+  RS_S __RS_PS F __RS_PSL F __BN_LOAD C
+  RS_S __BN_LTN C N __RSP_BAD *             # a signature >= n is invalid
+  __RS_PE F __RS_PEL F __BN_EXP C
+  __RS_PO F __RS_PML F RS_X __BN_STORE C
+  K 1 R
+:__RSP_BAD
+  K 0 R
+
+:__BN_SETMOD                   # (mod mlen -- ok)  the modulus every __BN_ routine works to
+  __RS_PML T __RS_PM T
   __RS_PML F K 3 A K 2 > D __RS_K T K 8 M __RS_KB T
   RS_N __RS_PM F __RS_PML F __BN_LOAD C
-  RS_N F K 1 P N __RSP_BAD *               # an even modulus is not RSA
+  RS_N F K 1 P N __BSM_BAD *               # Montgomery needs an odd modulus
   RS_N F __RS_IV T  K 5 __RS_PI T
 :__RSP_NW                      # 1/n mod 2^32 by Newton: each step doubles the good bits
   __RS_PI F N __RSP_NWE *
@@ -1073,9 +1123,7 @@
   __RS_PV F N __RSP_BLE *
   __RS_PV F K 1 > __RS_PV T  __RS_BITS F K 1 A __RS_BITS T __RSP_BL B
 :__RSP_BLE
-  __RS_BITS F K 2 L __RSP_BAD *
-  RS_S __RS_PS F __RS_PSL F __BN_LOAD C
-  RS_S __BN_LTN C N __RSP_BAD *             # a signature >= n is invalid
+  __RS_BITS F K 2 L __BSM_BAD *
   # R^2 mod n, R = 2^(32k): start at 2^(bits-1), which is below n, and
   # double up to 2^(32k+u) = 2^u R; then square sq times in Montgomery
   # form, 2^u R -> 2^(2u) R, until u 2^sq = 32k
@@ -1097,10 +1145,8 @@
   RS_R2 RS_R2 RS_R2 __BN_MM C
   __RS_PQ F K 1 S __RS_PQ T __RSP_DBE B
 :__RSP_SQE
-  __RS_PE F __RS_PEL F __BN_EXP C
-  __RS_PO F __RS_PML F RS_X __BN_STORE C
   K 1 R
-:__RSP_BAD
+:__BSM_BAD
   K 0 R
 
 :__RS_EQ                       # (a b n -- eq)  1 if the n bytes match
@@ -1519,3 +1565,555 @@
   .quad 0x391C0CB3 0x4ED8AA4A 0x5B9CCA4F 0x682E6FF3
   .quad 0x748F82EE 0x78A5636F 0x84C87814 0x8CC70208
   .quad 0x90BEFFFA 0xA4506CEB 0xBEF9A3F7 0xC67178F2
+
+# ---------------------------------------------------------------------
+# AES-128 (FIPS 197), encryption only: GCM never decrypts a block.
+# The S-box is worked out once (the p/q walk over GF(2^8)) and with it
+# four T-tables of 32-bit words, so a round is sixteen look-ups.  The
+# state is four big-endian column words.  Table look-ups by secret
+# index are a cache-timing leak: one more reason this is hobby code.
+# ---------------------------------------------------------------------
+:__AE_XT  D K 1 < Z K 7 > K 0x1B M X K 255 P R      # (b -- 2b in GF(2^8))
+
+:__AE_R8                       # (x n -- x rotated left as 8 bits)
+  __AE_RN T D __AE_RN F < Z K 8 __AE_RN F S > O K 255 P R
+
+:__AES_INIT                    # (--)  the S-box and the T-tables, the first time
+  __AE_RDY F __AEI_R *
+  K 1 __AE_P T K 1 __AE_Q T
+:__AEI_L                       # p walks 3^i, q its inverse 3^-i
+  __AE_P F D K 1 < X  __AE_P F K 7 > K 0x1B M X  K 255 P __AE_P T
+  __AE_Q F D K 1 < X K 255 P  D K 2 < X K 255 P  D K 4 < X K 255 P
+  D K 7 > K 9 M X __AE_Q T
+  __AE_Q F  __AE_Q F K 1 __AE_R8 C X  __AE_Q F K 2 __AE_R8 C X
+  __AE_Q F K 3 __AE_R8 C X  __AE_Q F K 4 __AE_R8 C X  K 0x63 X
+  AE_SB __AE_P F A t
+  __AE_P F K 1 E N __AEI_L *
+  K 0x63 AE_SB t
+  K 0 __AE_I T
+:__AEI_T                       # Te0[x] = 2s s s 3s, Te1..Te3 the same rotated
+  __AE_I F K 256 E __AEI_TE *
+  AE_SB __AE_I F A f __AE_S T
+  __AE_S F __AE_XT C __AE_S2 T
+  __AE_S2 F K 24 <  __AE_S F K 16 < O  __AE_S F K 8 < O  __AE_S2 F __AE_S F X O __AE_W T
+  __AE_W F                AE_TE __AE_I F K 4 M A l
+  __AE_W F K 8 __CY_RR C  AE_TE K 1024 A __AE_I F K 4 M A l
+  __AE_W F K 16 __CY_RR C AE_TE K 2048 A __AE_I F K 4 M A l
+  __AE_W F K 24 __CY_RR C AE_TE K 3072 A __AE_I F K 4 M A l
+  __AE_I F K 1 A __AE_I T __AEI_T B
+:__AEI_TE
+  K 1 __AE_RDY T
+:__AEI_R
+  R
+
+:__AE_SUBW                     # (w -- the S-box on each of its bytes)
+  __AE_SW T
+  AE_SB __AE_SW F K 24 > A f K 24 <
+  AE_SB __AE_SW F K 16 > K 255 P A f K 16 < O
+  AE_SB __AE_SW F K 8 > K 255 P A f K 8 < O
+  AE_SB __AE_SW F K 255 P A f O R
+
+:__AES_KEY                     # (key --)  the 44 round-key words for a 16-byte key
+  __AES_INIT C
+  __AE_KP T
+  K 0 __AE_I T
+:__AEK_L1
+  __AE_I F K 4 E __AEK_L1E *
+  __AE_KP F __AE_I F K 4 M A __CY_BE32 C  AE_RK __AE_I F K 8 M A T
+  __AE_I F K 1 A __AE_I T __AEK_L1 B
+:__AEK_L1E
+  K 1 __AE_RC T
+:__AEK_L2
+  __AE_I F K 44 E __AEK_E *
+  AE_RK __AE_I F K 1 S K 8 M A F __AE_W T
+  __AE_I F K 3 P __AEK_NS *
+  __AE_W F K 24 __CY_RR C __AE_SUBW C  __AE_RC F K 24 < X __AE_W T
+  __AE_RC F __AE_XT C __AE_RC T
+:__AEK_NS
+  AE_RK __AE_I F K 4 S K 8 M A F __AE_W F X  AE_RK __AE_I F K 8 M A T
+  __AE_I F K 1 A __AE_I T __AEK_L2 B
+:__AEK_E
+  R
+
+:__AE_COL                      # (i -- column i after one middle round)
+  __AE_CI T
+  AE_TE           AE_ST __AE_CI F K 8 M A F K 24 > K 4 M A k
+  AE_TE K 1024 A  AE_ST __AE_CI F K 1 A K 3 P K 8 M A F K 16 > K 255 P K 4 M A k X
+  AE_TE K 2048 A  AE_ST __AE_CI F K 2 A K 3 P K 8 M A F K 8 > K 255 P K 4 M A k X
+  AE_TE K 3072 A  AE_ST __AE_CI F K 3 A K 3 P K 8 M A F K 255 P K 4 M A k X
+  AE_RK __AE_RND F K 4 M __AE_CI F A K 8 M A F X R
+
+:__AE_FCOL                     # (i -- column i after the last round: no MixColumns)
+  __AE_CI T
+  AE_SB  AE_ST __AE_CI F K 8 M A F K 24 > A f K 24 <
+  AE_SB  AE_ST __AE_CI F K 1 A K 3 P K 8 M A F K 16 > K 255 P A f K 16 < O
+  AE_SB  AE_ST __AE_CI F K 2 A K 3 P K 8 M A F K 8 > K 255 P A f K 8 < O
+  AE_SB  AE_ST __AE_CI F K 3 A K 3 P K 8 M A F K 255 P A f O
+  AE_RK K 40 __AE_CI F A K 8 M A F X R
+
+:__AES_ENC                     # (in out --)  one 16-byte block under the key __AES_KEY set
+  __AE_EO T __AE_EI T
+  K 0 __AE_I T
+:__AEE_L0
+  __AE_I F K 4 E __AEE_L0E *
+  __AE_EI F __AE_I F K 4 M A __CY_BE32 C  AE_RK __AE_I F K 8 M A F X  AE_ST __AE_I F K 8 M A T
+  __AE_I F K 1 A __AE_I T __AEE_L0 B
+:__AEE_L0E
+  K 1 __AE_RND T
+:__AEE_R
+  __AE_RND F K 10 E __AEE_FIN *
+  K 0 __AE_COL C AE_SN T          K 1 __AE_COL C AE_SN K 8 A T
+  K 2 __AE_COL C AE_SN K 16 A T   K 3 __AE_COL C AE_SN K 24 A T
+  AE_SN AE_ST K 32 m
+  __AE_RND F K 1 A __AE_RND T __AEE_R B
+:__AEE_FIN
+  K 0 __AE_FCOL C AE_SN T          K 1 __AE_FCOL C AE_SN K 8 A T
+  K 2 __AE_FCOL C AE_SN K 16 A T   K 3 __AE_FCOL C AE_SN K 24 A T
+  AE_SN F __AE_EO F __CY_PB32 C            AE_SN K 8 A F __AE_EO F K 4 A __CY_PB32 C
+  AE_SN K 16 A F __AE_EO F K 8 A __CY_PB32 C  AE_SN K 24 A F __AE_EO F K 12 A __CY_PB32 C R
+
+# ---------------------------------------------------------------------
+# GCM (NIST SP 800-38D) with a 12-byte nonce and a 16-byte tag.
+# GHASH multiplies four bits at a time (Shoup's method): sixteen
+# multiples of H, and a table that folds the four bits shifted out.
+# A 128-bit number is two cells, hi and lo, in GCM's reflected order.
+# ---------------------------------------------------------------------
+:__GH_R1                       # (--)  V = V * x: one bit right, folding with 0xE1
+  __GH_LO F K 1 P K 0 Z S  K 0xE1 K 56 < P __GH_T T
+  __GH_HI F K 63 <  __GH_LO F K 1 > O __GH_LO T
+  __GH_HI F K 1 > __GH_T F X __GH_HI T R
+
+:__GH_PUT                      # (j --)  V into multiple j
+  K 16 M AE_HT A  __GH_HI F U T  __GH_LO F Z K 8 A T R
+
+:__GH_XOR                      # (d a b --)  multiple d = multiple a xor multiple b
+  K 16 M AE_HT A __GH_B T  K 16 M AE_HT A __GH_A T  K 16 M AE_HT A __GH_D T
+  __GH_A F F  __GH_B F F X  __GH_D F T
+  __GH_A F K 8 A F  __GH_B F K 8 A F X  __GH_D F K 8 A T R
+
+:__GCM_HT                      # (--)  H = E(K, 0) and its sixteen multiples
+  AE_H K 16 K 0 z  AE_H AE_H __AES_ENC C
+  AE_HT K 16 K 0 z
+  AE_H __S5_BE64 C __GH_HI T  AE_H K 8 A __S5_BE64 C __GH_LO T
+  K 8 __GH_PUT C  __GH_R1 C K 4 __GH_PUT C  __GH_R1 C K 2 __GH_PUT C  __GH_R1 C K 1 __GH_PUT C
+  K 3 K 1 K 2 __GH_XOR C
+  K 5 K 4 K 1 __GH_XOR C   K 6 K 4 K 2 __GH_XOR C   K 7 K 4 K 3 __GH_XOR C
+  K 9 K 8 K 1 __GH_XOR C   K 10 K 8 K 2 __GH_XOR C  K 11 K 8 K 3 __GH_XOR C
+  K 12 K 8 K 4 __GH_XOR C  K 13 K 8 K 5 __GH_XOR C  K 14 K 8 K 6 __GH_XOR C
+  K 15 K 8 K 7 __GH_XOR C R
+
+:__GH_NIB                      # (nibble --)  Z = Z x^4, folded, then Z = Z + nibble H
+  __GH_N T
+  __GH_ZL F K 15 P K 8 M __GH_REM A F K 48 < __GH_RM T
+  __GH_ZH F K 60 <  __GH_ZL F K 4 > O __GH_ZL T
+  __GH_ZH F K 4 > __GH_RM F X __GH_ZH T
+  AE_HT __GH_N F K 16 M A  D F __GH_ZH F X __GH_ZH T  K 8 A F __GH_ZL F X __GH_ZL T R
+
+:__GH_MUL                      # (--)  X = X H, X the 16 bytes at AE_X
+  K 0 __GH_ZH T K 0 __GH_ZL T  K 15 __GH_I T
+:__GHM_L
+  __GH_I F K 0 L __GHM_E *
+  AE_X __GH_I F A f  D K 15 P __GH_NIB C  K 4 > __GH_NIB C
+  __GH_I F K 1 S __GH_I T __GHM_L B
+:__GHM_E
+  __GH_ZH F AE_X __S5_PB64 C  __GH_ZL F AE_X K 8 A __S5_PB64 C R
+
+:__GH_ABS                      # (buf n --)  into GHASH, the last block padded with zeros
+  __GH_AN T __GH_AB T
+:__GHA_L
+  __GH_AN F K 0 G N __GHA_E *
+  K 0 __GH_J T
+:__GHA_X
+  __GH_J F K 16 E __GHA_XE *
+  __GH_J F __GH_AN F L N __GHA_XE *
+  AE_X __GH_J F A D f  __GH_AB F __GH_J F A f X Z t
+  __GH_J F K 1 A __GH_J T __GHA_X B
+:__GHA_XE
+  __GH_MUL C
+  __GH_AB F K 16 A __GH_AB T  __GH_AN F K 16 S __GH_AN T __GHA_L B
+:__GHA_E
+  R
+
+:__GCM_CTR                     # (buf n --)  XOR in the keystream, counter 2 onwards
+  __GC_N T __GC_B T  K 2 __GC_CT T
+:__GCC_L
+  __GC_N F K 0 G N __GCC_E *
+  __GC_CT F AE_CB K 12 A __CY_PB32 C
+  AE_CB AE_KS __AES_ENC C
+  K 0 __GH_J T
+:__GCC_X
+  __GH_J F K 16 E __GCC_XE *
+  __GH_J F __GC_N F L N __GCC_XE *
+  __GC_B F __GH_J F A D f  AE_KS __GH_J F A f X Z t
+  __GH_J F K 1 A __GH_J T __GCC_X B
+:__GCC_XE
+  __GC_B F K 16 A __GC_B T  __GC_N F K 16 S __GC_N T
+  __GC_CT F K 1 A __GC_CT T __GCC_L B
+:__GCC_E
+  R
+
+:__GCM_MAC                     # (--)  the tag over aad and ciphertext, into AE_TG
+  AE_X K 16 K 0 z
+  __GC_AA F __GC_AL F __GH_ABS C
+  __GC_PB F __GC_PN F __GH_ABS C
+  __GC_AL F K 3 < AE_LB __S5_PB64 C  __GC_PN F K 3 < AE_LB K 8 A __S5_PB64 C
+  AE_LB K 16 __GH_ABS C
+  K 1 AE_CB K 12 A __CY_PB32 C  AE_CB AE_KS __AES_ENC C
+  K 0 __GH_J T
+:__GCMM_L
+  __GH_J F K 16 E __GCMM_E *
+  AE_X __GH_J F A f  AE_KS __GH_J F A f X  AE_TG __GH_J F A t
+  __GH_J F K 1 A __GH_J T __GCMM_L B
+:__GCMM_E
+  R
+
+:__GCM_SEAL                    # (key nonce aad alen buf n tag --)  AES-128-GCM, in place
+  __GC_TAG T __GC_PN T __GC_PB T __GC_AL T __GC_AA T __GC_NO T
+  __AES_KEY C __GCM_HT C
+  __GC_NO F AE_CB K 12 m
+  __GC_PB F __GC_PN F __GCM_CTR C
+  __GCM_MAC C
+  AE_TG __GC_TAG F K 16 m R
+
+:__GCM_OPEN                    # (key nonce aad alen buf n tag -- ok)  decrypts only if the tag matches
+  __GC_TAG T __GC_PN T __GC_PB T __GC_AL T __GC_AA T __GC_NO T
+  __AES_KEY C __GCM_HT C
+  __GC_NO F AE_CB K 12 m
+  __GCM_MAC C
+  AE_TG __GC_TAG F K 16 __CY_CTEQ C N __GCO_BAD *
+  __GC_PB F __GC_PN F __GCM_CTR C
+  K 1 R
+:__GCO_BAD
+  K 0 R
+
+:__GH_REM  .quad 0x0000 0x1C20 0x3840 0x2460 0x7080 0x6CA0 0x48C0 0x54E0
+           .quad 0xE100 0xFD20 0xD940 0xC560 0x9180 0x8DA0 0xA9C0 0xB5E0
+:__AE_RDY  .quad 0
+:__AE_RN   .quad 0
+:__AE_P    .quad 0
+:__AE_Q    .quad 0
+:__AE_I    .quad 0
+:__AE_S    .quad 0
+:__AE_S2   .quad 0
+:__AE_W    .quad 0
+:__AE_SW   .quad 0
+:__AE_KP   .quad 0
+:__AE_RC   .quad 0
+:__AE_CI   .quad 0
+:__AE_RND  .quad 0
+:__AE_EI   .quad 0
+:__AE_EO   .quad 0
+:__GH_HI   .quad 0
+:__GH_LO   .quad 0
+:__GH_T    .quad 0
+:__GH_A    .quad 0
+:__GH_B    .quad 0
+:__GH_D    .quad 0
+:__GH_N    .quad 0
+:__GH_RM   .quad 0
+:__GH_ZH   .quad 0
+:__GH_ZL   .quad 0
+:__GH_I    .quad 0
+:__GH_J    .quad 0
+:__GH_AN   .quad 0
+:__GH_AB   .quad 0
+:__GC_N    .quad 0
+:__GC_B    .quad 0
+:__GC_CT   .quad 0
+:__GC_TAG  .quad 0
+:__GC_PN   .quad 0
+:__GC_PB   .quad 0
+:__GC_AL   .quad 0
+:__GC_AA   .quad 0
+:__GC_NO   .quad 0
+
+# ---------------------------------------------------------------------
+# ECDSA signature checks (FIPS 186-4) on P-256 and P-384.  Numbers are
+# the RSA code's cells, worked with the same Montgomery multiply: the
+# modulus is switched between n (for the scalars) and p (for the
+# points) with __BN_SETMOD.  Points are Jacobian (X, Y, Z) in
+# Montgomery form, a = -3; Z = 0 is the point at infinity.  u1 G + u2 Q
+# is one pass over the bits (Shamir's trick) with G, Q and G + Q made
+# first.  Everything here is public, so it may branch freely.
+#
+#   __ECDSA_DER (sig slen point plen hash hlen -- ok)
+#       sig: the DER SEQUENCE { INTEGER r, INTEGER s } that X.509 and
+#       TLS carry; point: 04 X Y, 65 bytes for P-256, 97 for P-384;
+#       hash: any length, cut to the curve's size if longer.
+# ---------------------------------------------------------------------
+:__EC_ISZ                      # (a -- flag)  1 if the k cells at a are all zero
+  __EC_ZA T K 0 __EC_ZV T K 0 __EC_ZJ T
+:__ECZ_L
+  __EC_ZJ F __RS_KB F L N __ECZ_E *
+  __EC_ZA F __EC_ZJ F A F __EC_ZV F O __EC_ZV T
+  __EC_ZJ F K 8 A __EC_ZJ T __ECZ_L B
+:__ECZ_E
+  __EC_ZV F N R
+
+:__EC_ADD                      # (o a b --)  o = a + b mod the modulus
+  __EC_FB T __EC_FA T __EC_FO T
+  K 0 __EC_FC T K 0 __EC_FJ T
+:__ECA_L
+  __EC_FJ F __RS_KB F L N __ECA_E *
+  __EC_FA F __EC_FJ F A F  __EC_FB F __EC_FJ F A F A  __EC_FC F A
+  D K 32 > __EC_FC T  K 0xFFFFFFFF P  EC_T0 __EC_FJ F A T
+  __EC_FJ F K 8 A __EC_FJ T __ECA_L B
+:__ECA_E
+  __EC_FC F EC_T0 __RS_KB F A T
+  EC_T0 __BN_CSUB C
+  EC_T0 __EC_FO F __RS_KB F m R
+
+:__EC_SUB                      # (o a b --)  o = a - b mod the modulus
+  __EC_FB T __EC_FA T __EC_FO T
+  K 0 __EC_FC T K 0 __EC_FJ T
+:__ECS_L
+  __EC_FJ F __RS_KB F L N __ECS_E *
+  __EC_FA F __EC_FJ F A F  __EC_FB F __EC_FJ F A F S  __EC_FC F S
+  D K 63 > __EC_FC T  K 0xFFFFFFFF P  EC_T0 __EC_FJ F A T
+  __EC_FJ F K 8 A __EC_FJ T __ECS_L B
+:__ECS_E
+  __EC_FC F N __ECS_OK *                     # it borrowed: add the modulus back
+  K 0 __EC_FC T K 0 __EC_FJ T
+:__ECS_P
+  __EC_FJ F __RS_KB F L N __ECS_OK *
+  EC_T0 __EC_FJ F A F  RS_N __EC_FJ F A F A  __EC_FC F A
+  D K 32 > __EC_FC T  K 0xFFFFFFFF P  EC_T0 __EC_FJ F A T
+  __EC_FJ F K 8 A __EC_FJ T __ECS_P B
+:__ECS_OK
+  EC_T0 __EC_FO F __RS_KB F m R
+
+:__EC_LDM                      # (o bytes --)  L big-endian bytes, into Montgomery form
+  __EC_LB T __EC_LO T
+  __EC_LO F __EC_LB F __EC_L F __BN_LOAD C
+  __EC_LO F D RS_R2 __BN_MM C R
+
+:__EC_BIT                      # (a i -- bit i of the number at a)
+  __EC_BI T
+  __EC_BI F K 5 > K 8 M A F  __EC_BI F K 31 P > K 1 P R
+
+:__EC_DBL                      # (--)  ACC = 2 ACC
+  EC_AZ __EC_ISZ C __ECD_R *
+  EC_T1 EC_AZ D __BN_MM C                  # d = Z^2
+  EC_T2 EC_AY D __BN_MM C                  # g = Y^2
+  EC_T3 EC_AX EC_T2 __BN_MM C              # b = X g
+  EC_T4 EC_AX EC_T1 __EC_SUB C
+  EC_T5 EC_AX EC_T1 __EC_ADD C
+  EC_T4 EC_T4 EC_T5 __BN_MM C
+  EC_T5 EC_T4 EC_T4 __EC_ADD C
+  EC_T4 EC_T5 EC_T4 __EC_ADD C             # a = 3 (X - d)(X + d)
+  EC_T5 EC_AY EC_AZ __EC_ADD C
+  EC_T5 EC_T5 D __BN_MM C
+  EC_T5 EC_T5 EC_T2 __EC_SUB C
+  EC_AZ EC_T5 EC_T1 __EC_SUB C             # Z' = (Y + Z)^2 - g - d
+  EC_T5 EC_T3 EC_T3 __EC_ADD C
+  EC_T5 EC_T5 D __EC_ADD C                 # 4b
+  EC_T6 EC_T5 D __EC_ADD C                 # 8b
+  EC_AX EC_T4 D __BN_MM C
+  EC_AX EC_AX EC_T6 __EC_SUB C             # X' = a^2 - 8b
+  EC_T5 EC_T5 EC_AX __EC_SUB C
+  EC_T5 EC_T4 EC_T5 __BN_MM C
+  EC_T2 EC_T2 D __BN_MM C
+  EC_T2 EC_T2 D __EC_ADD C
+  EC_T2 EC_T2 D __EC_ADD C
+  EC_T2 EC_T2 D __EC_ADD C                 # 8 g^2
+  EC_AY EC_T5 EC_T2 __EC_SUB C             # Y' = a (4b - X') - 8 g^2
+:__ECD_R
+  R
+
+:__EC_PADD                     # (pt --)  ACC = ACC + the point at pt (X, then Y and Z 0x100 apart)
+  __EC_PP T
+  EC_AZ __EC_ISZ C N __ECP_A *
+  __EC_PP F EC_AX K 0x300 m R              # ACC was nothing: take the point
+:__ECP_A
+  __EC_PP F K 0x200 A __EC_ISZ C __ECP_R *
+  EC_T1 EC_AZ D __BN_MM C                  # Z1^2
+  EC_T2 __EC_PP F K 0x200 A D __BN_MM C    # Z2^2
+  EC_T3 EC_AX EC_T2 __BN_MM C              # U1
+  EC_T4 __EC_PP F EC_T1 __BN_MM C          # U2
+  EC_T5 EC_AY EC_T2 __BN_MM C
+  EC_T5 EC_T5 __EC_PP F K 0x200 A __BN_MM C    # S1
+  EC_T6 __EC_PP F K 0x100 A EC_T1 __BN_MM C
+  EC_T6 EC_T6 EC_AZ __BN_MM C              # S2
+  EC_T4 EC_T4 EC_T3 __EC_SUB C             # H
+  EC_T6 EC_T6 EC_T5 __EC_SUB C             # r
+  EC_T4 __EC_ISZ C N __ECP_G *
+  EC_T6 __EC_ISZ C N __ECP_INF *
+  __EC_DBL B                               # the same point: double it
+:__ECP_INF
+  EC_AZ __RS_KB F K 0 z R                  # opposite points: nothing
+:__ECP_G
+  EC_T1 EC_T4 D __BN_MM C                  # H^2
+  EC_T2 EC_T1 EC_T4 __BN_MM C              # H^3
+  EC_T3 EC_T3 EC_T1 __BN_MM C              # V = U1 H^2
+  EC_AX EC_T6 D __BN_MM C
+  EC_AX EC_AX EC_T2 __EC_SUB C
+  EC_AX EC_AX EC_T3 __EC_SUB C
+  EC_AX EC_AX EC_T3 __EC_SUB C             # X3 = r^2 - H^3 - 2V
+  EC_T3 EC_T3 EC_AX __EC_SUB C
+  EC_T3 EC_T6 EC_T3 __BN_MM C
+  EC_T5 EC_T5 EC_T2 __BN_MM C
+  EC_AY EC_T3 EC_T5 __EC_SUB C             # Y3 = r (V - X3) - S1 H^3
+  EC_AZ EC_AZ __EC_PP F K 0x200 A __BN_MM C
+  EC_AZ EC_AZ EC_T4 __BN_MM C              # Z3 = Z1 Z2 H
+:__ECP_R
+  R
+
+:__EC_INT                      # (p out -- next or 0)  a DER INTEGER as L bytes at out
+  __EC_IO T __EC_IP T
+  __EC_IP F f K 2 E N __ECI_BAD *
+  __EC_IP F K 1 A f __EC_IN T
+  __EC_IN F K 128 L N __ECI_BAD *
+  __EC_IP F K 2 A __EC_IV T
+  __EC_IV F __EC_IN F A __EC_INX T
+:__ECI_Z                       # leading zero bytes
+  __EC_IN F N __ECI_BAD *
+  __EC_IV F f __ECI_ZE *
+  __EC_IV F K 1 A __EC_IV T  __EC_IN F K 1 S __EC_IN T __ECI_Z B
+:__ECI_ZE
+  __EC_IN F __EC_L F G __ECI_BAD *
+  __EC_IO F __EC_L F K 0 z
+  __EC_IV F  __EC_IO F __EC_L F A __EC_IN F S  __EC_IN F m
+  __EC_INX F R
+:__ECI_BAD
+  K 0 R
+
+:__EC_EXP2                     # (bytes --)  RS_X = RS_S ^ (bytes - 2), bytes L long
+  EC_EXB __EC_L F m
+  EC_EXB __EC_L F A K 1 S D f K 2 S Z t    # p and n of both curves end in neither 0 nor 1
+  EC_EXB __EC_L F __BN_EXP C R
+
+:__ECDSA_DER                   # (sig slen point plen hash hlen -- ok)
+  __EC_HL T __EC_HP T __EC_PL T __EC_PT T __EC_SL T __EC_SG T
+  __EC_PL F K 65 E N __ECV_C3 *
+  __EC_P256 __EC_CV T K 32 __EC_L T __ECV_CK B
+:__ECV_C3
+  __EC_PL F K 97 E N __ECV_BAD *
+  __EC_P384 __EC_CV T K 48 __EC_L T
+:__ECV_CK
+  __EC_PT F f K 4 E N __ECV_BAD *          # an uncompressed point
+  __EC_SL F K 8 L __ECV_BAD *
+  __EC_SG F f K 0x30 E N __ECV_BAD *
+  __EC_SG F K 1 A f __EC_IN T  __EC_SG F K 2 A __EC_IP0 T
+  __EC_IN F K 0x81 E N __ECV_SL *
+  __EC_SG F K 2 A f __EC_IN T  __EC_SG F K 3 A __EC_IP0 T
+:__ECV_SL
+  __EC_IN F K 128 L N __ECV_BAD *
+  __EC_IP0 F __EC_IN F A  __EC_SG F __EC_SL F A  G __ECV_BAD *
+  __EC_IP0 F EC_RB __EC_INT C D __EC_IP0 T N __ECV_BAD *
+  __EC_IP0 F EC_SB __EC_INT C N __ECV_BAD *
+  # the scalars, modulo n: w = 1/s, u1 = e w, u2 = r w
+  __EC_CV F __EC_L F A __EC_L F __BN_SETMOD C N __ECV_BAD *
+  EC_R EC_RB __EC_L F __BN_LOAD C
+  EC_S EC_SB __EC_L F __BN_LOAD C
+  EC_R __EC_ISZ C __ECV_BAD *
+  EC_S __EC_ISZ C __ECV_BAD *
+  EC_R __BN_LTN C N __ECV_BAD *
+  EC_S __BN_LTN C N __ECV_BAD *
+  EC_E __EC_HP F  __EC_HL F __EC_L F __MIN C  __BN_LOAD C
+  EC_E __BN_CSUB C
+  EC_S RS_S __RS_KB F K 16 A m
+  __EC_CV F __EC_L F A __EC_EXP2 C
+  EC_U1 EC_E RS_X __BN_MM C  EC_U1 EC_U1 RS_R2 __BN_MM C
+  EC_U2 EC_R RS_X __BN_MM C  EC_U2 EC_U2 RS_R2 __BN_MM C
+  # the points, modulo p
+  __EC_CV F __EC_L F __BN_SETMOD C N __ECV_BAD *
+  EC_N1 __RS_KB F K 16 A K 0 z  K 1 EC_N1 T
+  EC_ONE EC_N1 RS_R2 __BN_MM C
+  EC_B __EC_CV F __EC_L F K 2 M A __EC_LDM C
+  EC_TB K 0x300 A  __EC_CV F __EC_L F K 3 M A __EC_LDM C      # slot 1: G
+  EC_TB K 0x400 A  __EC_CV F __EC_L F K 4 M A __EC_LDM C
+  EC_ONE EC_TB K 0x500 A __RS_KB F m
+  EC_TB K 0x600 A  __EC_PT F K 1 A  __EC_L F __BN_LOAD C       # slot 2: Q
+  EC_TB K 0x600 A __BN_LTN C N __ECV_BAD *
+  EC_TB K 0x700 A  __EC_PT F K 1 A __EC_L F A  __EC_L F __BN_LOAD C
+  EC_TB K 0x700 A __BN_LTN C N __ECV_BAD *
+  EC_TB K 0x600 A D RS_R2 __BN_MM C
+  EC_TB K 0x700 A D RS_R2 __BN_MM C
+  EC_ONE EC_TB K 0x800 A __RS_KB F m
+  EC_T1 EC_TB K 0x700 A D __BN_MM C                            # Q on the curve:
+  EC_T2 EC_TB K 0x600 A D __BN_MM C                            # y^2 = x^3 - 3x + b
+  EC_T2 EC_T2 EC_TB K 0x600 A __BN_MM C
+  EC_T3 EC_TB K 0x600 A D __EC_ADD C
+  EC_T3 EC_T3 EC_TB K 0x600 A __EC_ADD C
+  EC_T2 EC_T2 EC_T3 __EC_SUB C
+  EC_T2 EC_T2 EC_B __EC_ADD C
+  EC_T1 EC_T2 __RS_KB F __RS_EQ C N __ECV_BAD *
+  EC_TB K 0x600 A EC_AX K 0x300 m                              # slot 3: G + Q
+  EC_TB K 0x300 A __EC_PADD C
+  EC_AX EC_TB K 0x900 A K 0x300 m
+  EC_AZ __RS_KB F K 0 z
+  __EC_L F K 8 M K 1 S __EC_BN T
+:__ECV_L
+  __EC_BN F K 0 L __ECV_LE *
+  __EC_DBL C
+  EC_U1 __EC_BN F __EC_BIT C  EC_U2 __EC_BN F __EC_BIT C K 1 < O __EC_KI T
+  __EC_KI F N __ECV_NX *
+  EC_TB __EC_KI F K 0x300 M A __EC_PADD C
+:__ECV_NX
+  __EC_BN F K 1 S __EC_BN T __ECV_L B
+:__ECV_LE
+  EC_AZ __EC_ISZ C __ECV_BAD *
+  RS_S __RS_KB F K 16 A K 0 z
+  RS_S EC_AZ EC_N1 __BN_MM C               # Z, plain
+  __EC_CV F __EC_EXP2 C                    # RS_X = 1/Z
+  EC_T1 RS_X RS_R2 __BN_MM C
+  EC_T1 EC_T1 D __BN_MM C
+  EC_T1 EC_AX EC_T1 __BN_MM C
+  EC_X __RS_KB F K 16 A K 0 z
+  EC_X EC_T1 EC_N1 __BN_MM C               # x = X / Z^2, plain
+  __EC_CV F __EC_L F A __EC_L F __BN_SETMOD C N __ECV_BAD *
+  EC_X __BN_CSUB C                         # x mod n: p < 2n, so once is enough
+  EC_X EC_R __RS_KB F __RS_EQ C R
+:__ECV_BAD
+  K 0 R
+
+:__EC_HL   .quad 0
+:__EC_HP   .quad 0
+:__EC_PL   .quad 0
+:__EC_PT   .quad 0
+:__EC_SL   .quad 0
+:__EC_SG   .quad 0
+:__EC_CV   .quad 0
+:__EC_L    .quad 0
+:__EC_IN   .quad 0
+:__EC_IP0  .quad 0
+:__EC_IO   .quad 0
+:__EC_IP   .quad 0
+:__EC_IV   .quad 0
+:__EC_INX  .quad 0
+:__EC_ZA   .quad 0
+:__EC_ZV   .quad 0
+:__EC_ZJ   .quad 0
+:__EC_FA   .quad 0
+:__EC_FB   .quad 0
+:__EC_FO   .quad 0
+:__EC_FC   .quad 0
+:__EC_FJ   .quad 0
+:__EC_LO   .quad 0
+:__EC_LB   .quad 0
+:__EC_BI   .quad 0
+:__EC_BN   .quad 0
+:__EC_KI   .quad 0
+:__EC_PP   .quad 0
+:__EC_P256                    # P-256: p, n, b, Gx, Gy, 32 bytes each, big-endian
+  .byte 255 255 255 255 0 0 0 1 0 0 0 0 0 0 0 0
+  .byte 0 0 0 0 255 255 255 255 255 255 255 255 255 255 255 255
+  .byte 255 255 255 255 0 0 0 0 255 255 255 255 255 255 255 255
+  .byte 188 230 250 173 167 23 158 132 243 185 202 194 252 99 37 81
+  .byte 90 198 53 216 170 58 147 231 179 235 189 85 118 152 134 188
+  .byte 101 29 6 176 204 83 176 246 59 206 60 62 39 210 96 75
+  .byte 107 23 209 242 225 44 66 71 248 188 230 229 99 164 64 242
+  .byte 119 3 125 129 45 235 51 160 244 161 57 69 216 152 194 150
+  .byte 79 227 66 226 254 26 127 155 142 231 235 74 124 15 158 22
+  .byte 43 206 51 87 107 49 94 206 203 182 64 104 55 191 81 245
+:__EC_P384                    # P-384: p, n, b, Gx, Gy, 48 bytes each, big-endian
+  .byte 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  .byte 255 255 255 255 255 255 255 254 255 255 255 255 0 0 0 0 0 0 0 0 255 255 255 255
+  .byte 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  .byte 199 99 77 129 244 55 45 223 88 26 13 178 72 176 167 122 236 236 25 106 204 197 41 115
+  .byte 179 49 47 167 226 62 231 228 152 142 5 107 227 248 45 25 24 29 156 110 254 129 65 18
+  .byte 3 20 8 143 80 19 135 90 198 86 57 141 138 46 209 157 42 133 200 237 211 236 42 239
+  .byte 170 135 202 34 190 139 5 55 142 177 199 30 243 32 173 116 110 29 59 98 139 167 155 152
+  .byte 89 247 65 224 130 84 42 56 85 2 242 93 191 85 41 108 58 84 94 56 114 118 10 183
+  .byte 54 23 222 74 150 38 44 111 93 158 152 191 146 146 220 41 248 244 29 189 40 154 20 124
+  .byte 233 218 49 19 181 240 184 192 10 96 177 206 29 126 129 157 122 67 29 124 144 234 14 95

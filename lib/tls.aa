@@ -12,8 +12,9 @@
 # while TLS is on, lib/net.aa hands TCP bytes to __TL_IN, and every
 # __NET_POLL ends in __TLS_RECV, which opens whole records.
 #
-# One cipher suite, TLS_CHACHA20_POLY1305_SHA256; one group, X25519;
-# the server proves itself with RSA-PSS (rsa_pss_rsae_sha256) and a
+# Two cipher suites, TLS_CHACHA20_POLY1305_SHA256 and
+# TLS_AES_128_GCM_SHA256; one group, X25519; the server proves itself
+# with RSA-PSS (rsa_pss_rsae_sha256) or ECDSA on P-256 or P-384 and a
 # certificate chain to one of Mozilla's roots (lib/x509.aa), and must
 # have the name we asked for.  No resumption, no 0-RTT, no client
 # certificates, no HelloRetryRequest.
@@ -53,7 +54,7 @@
 
 :__TL_KEYS                     # (secret key iv --)  traffic secret -> key and IV
   __TL_KIV T __TL_KK T __TL_KS T
-  __TL_KS F &"key" K 3 __TL_Z32 K 0 K 32 __TL_KK F __HK_EXPL C
+  __TL_KS F &"key" K 3 __TL_Z32 K 0 __TL_KLEN F __TL_KK F __HK_EXPL C
   __TL_KS F &"iv"  K 2 __TL_Z32 K 0 K 12 __TL_KIV F __HK_EXPL C R
 
 # ---------------------------------------------------------------------
@@ -66,9 +67,16 @@
   K 23 TL_OUT t  K 3 TL_OUT K 1 A t  K 3 TL_OUT K 2 A t
   __TL_SN F K 17 A TL_OUT K 3 A __TL_P16 C
   __TL_WIV __TL_WSEQ F __TL_NON C
-  __TL_WK __TL_NONCE TL_OUT K 5  TL_OUT K 5 A __TL_SN F K 1 A  TL_OUT K 6 A __TL_SN F A  __AEAD_SEAL C
+  __TL_WK __TL_NONCE TL_OUT K 5  TL_OUT K 5 A __TL_SN F K 1 A  TL_OUT K 6 A __TL_SN F A  __TL_SEAL C
   __TL_WSEQ F K 1 A __TL_WSEQ T
   TL_OUT __TL_SN F K 22 A __TCP_SEND C R
+
+:__TL_SEAL                     # (key nonce aad alen buf n tag --)  the suite's AEAD
+  __TL_SUITE F K 0x1301 E N __AEAD_SEAL *
+  __GCM_SEAL B
+:__TL_OPEN                     # (key nonce aad alen buf n tag -- ok)
+  __TL_SUITE F K 0x1301 E N __AEAD_OPEN *
+  __GCM_OPEN B
 
 :__TLS_SEND                    # (buf n -- ok)  application data
   __TL_DN T __TL_DB T
@@ -158,7 +166,7 @@
   __TL_RL F K 17 L __TLR_BAD *
   __TL_RIV __TL_RSEQ F __TL_NON C
   __TL_RK __TL_NONCE TL_CT K 5  TL_CT K 5 A __TL_RL F K 16 S  TL_CT K 5 A __TL_RL F A K 16 S
-  __AEAD_OPEN C N __TLR_BADMAC *
+  __TL_OPEN C N __TLR_BADMAC *
   __TL_RSEQ F K 1 A __TL_RSEQ T
   __TL_RL F K 16 S __TL_PL T
 :__TLR_Z                       # zeros pad the end; the last other byte is the real type
@@ -206,12 +214,12 @@
   K 0x0303 __TL_B2 C
   __TL_RAND K 32 __TL_BN C
   K 32 __TL_B1 C  __TL_RAND K 32 A K 32 __TL_BN C      # a session id, for middleboxes
-  K 2 __TL_B2 C  K 0x1303 __TL_B2 C                     # TLS_CHACHA20_POLY1305_SHA256
+  K 4 __TL_B2 C  K 0x1303 __TL_B2 C  K 0x1301 __TL_B2 C   # ChaCha20-Poly1305, AES-128-GCM
   K 1 __TL_B1 C  K 0 __TL_B1 C
   __TL_W F __TL_XLP T  K 0 __TL_B2 C
   K 0 __TL_B2 C  __TL_HL F K 5 A __TL_B2 C  __TL_HL F K 3 A __TL_B2 C   # server_name
   K 0 __TL_B1 C  __TL_HL F __TL_B2 C  __TL_HOST F __TL_HL F __TL_BN C
-  __TL_EXTS K 39 __TL_BN C
+  __TL_EXTS K 43 __TL_BN C
   __TL_PUB K 32 __TL_BN C
   __TL_W F __TL_XLP F S K 2 S  __TL_XLP F __TL_P16 C
   __TL_W F TL_TR S __TL_TRN T
@@ -246,7 +254,12 @@
   __TL_P F K 2 A __TL_HRR K 32 __RS_EQ C __TLE_HRR *
   __TL_P F K 34 A __TL_P T
   __TL_P F f K 1 A __TL_P F A __TL_P T
-  __TL_P F __TL_G16 C K 0x1303 E N __TLE_SUITE *
+  __TL_P F __TL_G16 C __TL_SUITE T
+  K 32 __TL_KLEN T
+  __TL_SUITE F K 0x1303 E __TLSH_CS *
+  K 16 __TL_KLEN T
+  __TL_SUITE F K 0x1301 E N __TLE_SUITE *
+:__TLSH_CS
   __TL_P F K 3 A __TL_P T
   __TL_P F __TL_G16 C __TL_P F K 2 A A __TL_XE T
   __TL_P F K 2 A __TL_P T
@@ -318,16 +331,30 @@
   __TL_MB F __TL_G16 C __TL_SA T
   __TL_MB F K 2 A __TL_G16 C __TL_SL T
   __TL_SL F K 4 A __TL_ML F G __TLE_PROTO *
-  __TL_SA F K 0x0804 E N __TLE_SIGALG *
-  X5_RECS K 88 A F K 1 E N __TLE_SIGALG *
-  __TL_CVB K 64 K 32 z
+  __TL_CVB K 64 K 32 z                       # what was signed: 64 spaces, the label, 0, the transcript hash
   __TL_CVS __TL_CVB K 64 A K 33 m
   K 0 __TL_CVB K 97 A t
   __TL_TH __TL_CVB K 98 A K 32 m
+  __TL_SA F K 0x0804 E __TLCV_RSA *
+  __TL_SA F K 0x0403 E __TLCV_E256 *
+  __TL_SA F K 0x0503 E __TLCV_E384 *
+  __TLE_SIGALG B
+:__TLCV_RSA                    # rsa_pss_rsae_sha256
+  X5_RECS K 88 A F K 1 E N __TLE_SIGALG *
   __TL_CVB K 130 __TL_CVH __SHA256 C
   __TL_MB F K 4 A __TL_SL F
   X5_RECS K 96 A F  X5_RECS K 104 A F  X5_RECS K 112 A F  X5_RECS K 120 A F
   __TL_CVH __RSA_PSS C N __TLE_CVBAD *
+  K 4 __TL_STEP T K 1 R
+:__TLCV_E256                   # ecdsa_secp256r1_sha256: the key must be P-256
+  X5_RECS K 88 A F K 2 E N __TLE_SIGALG *
+  __TL_CVB K 130 __TL_CVH __SHA256 C  K 32 __TL_CVHL T __TLCV_EC B
+:__TLCV_E384                   # ecdsa_secp384r1_sha384: the key must be P-384
+  X5_RECS K 88 A F K 3 E N __TLE_SIGALG *
+  __TL_CVB K 130 __TL_CVH __SHA384 C  K 48 __TL_CVHL T
+:__TLCV_EC
+  __TL_MB F K 4 A __TL_SL F  X5_RECS K 96 A F  X5_RECS K 104 A F  __TL_CVH __TL_CVHL F
+  __ECDSA_DER C N __TLE_CVBAD *
   K 4 __TL_STEP T K 1 R
 
 :__TL_FIN                      # the server's Finished, then the application keys
@@ -347,7 +374,7 @@
 :__TLE_SUITE  &"the server chose a cipher we did not offer" __TL_WHY T K 0 R
 :__TLE_V12    &"the server does not speak TLS 1.3" __TL_WHY T K 0 R
 :__TLE_CREQ   &"the server wants a client certificate" __TL_WHY T K 0 R
-:__TLE_SIGALG &"the server's key is not RSA (ECDSA is not supported yet)" __TL_WHY T K 0 R
+:__TLE_SIGALG &"the server signed with a key or algorithm we do not have (RSA-PSS, ECDSA P-256/P-384)" __TL_WHY T K 0 R
 :__TLE_CVBAD  &"the server could not prove it holds its certificate's key" __TL_WHY T K 0 R
 :__TLE_FIN    &"the handshake was tampered with (Finished does not match)" __TL_WHY T K 0 R
 :__TLE_CERT
@@ -398,7 +425,7 @@
 :__TLS_FLOST    &"connection lost" __TL_WHY T __TLS_FAIL B
 :__TLS_FALERT   &"the server refused the connection" __TL_WHY T
   __TL_ALERTN F K 40 E N __TLS_FAIL *       # handshake_failure: usually nothing in common
-  &"the server refused: it wants AES-GCM or an ECDSA certificate (CATG64 has ChaCha20 and RSA)" __TL_WHY T
+  &"the server refused: nothing in common (CATG64 has X25519, ChaCha20 or AES-128-GCM, RSA or ECDSA)" __TL_WHY T
   __TLS_FAIL B
 :__TLS_FCLOSED  &"the server closed the connection" __TL_WHY T __TLS_FAIL B
 :__TLS_FCAN     &"interrupted" __TL_WHY T __TLS_FAIL B
@@ -409,9 +436,10 @@
 # ---------------------------------------------------------------------
 # data
 # ---------------------------------------------------------------------
-:__TL_EXTS                     # supported_groups x25519; signature_algorithms; versions 1.3; key_share
+:__TL_EXTS                     # supported_groups x25519; signature_algorithms (RSA-PSS, ECDSA P-256 and
+                               # P-384, and v1.5 for certificates); versions 1.3; key_share
   .byte 0 10 0 4 0 2 0 29
-  .byte 0 13 0 10 0 8 8 4 4 1 5 1 6 1
+  .byte 0 13 0 14 0 12 8 4 4 3 5 3 4 1 5 1 6 1
   .byte 0 43 0 3 2 3 4
   .byte 0 51 0 38 0 36 0 29 0 32
 :__TL_CCS  .byte 20 3 3 0 1 1
@@ -428,7 +456,7 @@
 :__TLW_3  .string "the certificate is not from a CA we trust"
 :__TLW_4  .string "a certificate has expired or is not valid yet"
 :__TLW_5  .string "the certificate is for another host name"
-:__TLW_6  .string "the certificate chain uses ECDSA, which is not supported yet"
+:__TLW_6  .string "the certificate chain uses an algorithm we do not have (P-521 or Ed25519?)"
 :__TLW_7  .string "a certificate was issued by one that is not a CA"
 .align 8
 :__TL_ON     .quad 0
@@ -486,6 +514,9 @@
 :__TL_SA     .quad 0
 :__TL_SL     .quad 0
 :__TL_END    .quad 0
+:__TL_SUITE  .quad 0x1303
+:__TL_KLEN   .quad 32
+:__TL_CVHL   .quad 0
 :__TL_AB     .zero 8
 :__TL_Z32    .zero 32
 :__TL_PRIV   .zero 32
@@ -505,7 +536,7 @@
 :__TL_TH     .zero 32
 :__TL_FK     .zero 32
 :__TL_VD     .zero 32
-:__TL_CVH    .zero 32
+:__TL_CVH    .zero 48
 :__TL_RK     .zero 32
 :__TL_WK     .zero 32
 :__TL_RIV    .zero 16

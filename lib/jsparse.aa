@@ -20,9 +20,11 @@
 # =====================================================================
 
 :__JS_PARSE                    # (src -- program)
+  JS_ARES __JS_ARES T
   __JS_LEX C
   JS_TOK __JS_TP T
-  __JS_PPROGRAM B
+  __JS_PPROGRAM C
+  K 0 __JS_ARES T R
 
 # ---------------------------------------------------------------------
 # the lexer

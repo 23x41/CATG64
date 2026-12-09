@@ -6,7 +6,8 @@
 SHA-256 and HMAC are compared with Python's hashlib and hmac; HKDF,
 HKDF-Expand-Label and Derive-Secret with a short reference written here
 from RFC 5869 and RFC 8446; ChaCha20, Poly1305 and the AEAD with the
-vectors printed in RFC 8439 as well as a reference implementation.
+vectors printed in RFC 8439 as well as a reference implementation; X25519
+with the vectors in RFC 7748 and the ladder written out from its section 5.
 
 Every routine is assembled into a tiny program, run on the emulator, and
 its answer read straight out of the machine's memory.
@@ -181,6 +182,64 @@ for what, ct, tag, ad in [("tag", want_ct, bytes([want_tag[0] ^ 1]) + want_tag[1
               [("KEYB", akey), ("NONC", anon), ("AAD", ad), ("CT", ct), ("TAG2", tag)])
     ok(struct.unpack("<Q", get("OKF", 8))[0] == 0, f"a changed {what} is rejected")
     ok(get("CT", len(ct)) == ct, f"   and the buffer is left encrypted")
+
+# ---- X25519 --------------------------------------------------------
+print("X25519 (RFC 7748; each one is about 40 seconds on the emulator)")
+P25519 = 2 ** 255 - 19
+def x25519(k, u):
+    k = bytearray(k); k[0] &= 248; k[31] = (k[31] & 127) | 64
+    k = int.from_bytes(k, "little")
+    x1 = int.from_bytes(u, "little") & ((1 << 255) - 1)
+    x2, z2, x3, z3, swap = 1, 0, x1, 1, 0
+    for t in range(254, -1, -1):
+        b = (k >> t) & 1
+        if swap ^ b: x2, x3, z2, z3 = x3, x2, z3, z2
+        swap = b
+        A, B, C, D = x2 + z2, x2 - z2, x3 + z3, x3 - z3
+        AA, BB, DA, CB = A * A, B * B, D * A, C * B
+        E = AA - BB
+        x3, z3 = (DA + CB) ** 2 % P25519, x1 * (DA - CB) ** 2 % P25519
+        x2, z2 = AA * BB % P25519, E * (AA + 121665 * E) % P25519
+    if swap: x2, z2 = x3, z3
+    return (x2 * pow(z2, P25519 - 2, P25519) % P25519).to_bytes(32, "little")
+
+h = bytes.fromhex
+k1, u1 = h("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4"), \
+         h("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c")
+k2, u2 = h("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d"), \
+         h("e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493")
+nine = bytes([9]) + bytes(31)
+get = run("K1 U1 R1 __X25519 C  K2 U2 R2 __X25519 C  NI NI R3 __X25519 C",
+          [("R1", 32), ("R2", 32), ("R3", 32)],
+          [("K1", k1), ("U1", u1), ("K2", k2), ("U2", u2), ("NI", nine)])
+ok(get("R1", 32) == h("c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"),
+   "the first vector in RFC 7748 5.2")
+ok(get("R2", 32) == h("95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957"),
+   "the second, whose u has its top bit set")
+ok(get("R3", 32) == h("422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079"),
+   "one round of the iterated test, k = u = 9")
+ok(x25519(k1, u1) == get("R1", 32), "and the Python ladder here agrees")
+
+a_priv = h("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+b_priv = h("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+a_pub = h("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+b_pub = h("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+shared = h("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
+get = run("AK AP __X25519B C  BK BP __X25519B C  AK BQ AS __X25519 C  BK AQ BS __X25519 C",
+          [("AP", 32), ("BP", 32), ("AS", 32), ("BS", 32)],
+          [("AK", a_priv), ("BK", b_priv), ("AQ", a_pub), ("BQ", b_pub)])
+ok(get("AP", 32) == a_pub, "Alice's public key, RFC 7748 6.1")
+ok(get("BP", 32) == b_pub, "Bob's public key")
+ok(get("AS", 32) == shared, "the secret Alice works out")
+ok(get("BS", 32) == shared, "is the one Bob works out")
+
+# u at or above p is still a number mod p, and must be taken as one
+big = (P25519 + 5).to_bytes(32, "little")
+get = run("K1 UB RB __X25519 C  PK PB __X25519K C",
+          [("RB", 32), ("PK", 32), ("PB", 32)], [("K1", k1), ("UB", big)])
+ok(get("RB", 32) == x25519(k1, big), "a u that is not reduced (p + 5) is taken mod p")
+pk = get("PK", 32)
+ok(pk != bytes(32) and get("PB", 32) == x25519(pk, nine), "__X25519K: random key, matching public key")
 
 # ---- random bytes --------------------------------------------------
 print("random bytes")

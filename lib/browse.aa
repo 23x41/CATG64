@@ -45,7 +45,8 @@
 .const BR_HREF    0x7EA0000      # the links' addresses, as written (256 KB)
 .const BR_HREFEND 0x7EDF000
 .const BR_HIST    0x7EE0000      # the pages before this one: 32 x 512 bytes
-.const BR_RSZ     48             # a run: +0 x  +8 y  +16 text  +24 style  +32 colour  +40 link
+.const BR_RSZ     56             # a run: +0 x  +8 y  +16 text  +24 style  +32 colour  +40 link
+                                 #        +48 the element it is in (lib/jsdom.aa: clicks)
                                  # style: 1 bold, 2 underline, 4 a rule (text = its width),
                                  #        scale << 8, characters << 16
 .const BR_BARH    24             # the bars at the top and the bottom
@@ -157,6 +158,7 @@
   __BR_NEW __BR_URL __FX_SCPY C
   "laying out " __BR_SLEN F PUTN " bytes ..." CR
   __BR_PARSE C
+  __JSD_PAGE C                                 # lib/jsdom.aa: its scripts run
   __BR_LAYOUT C
   K 0 __BR_TOP T K 0 __BR_FOC T K 0 __BR_MSG T K 1 __BR_DIRTY T
   &"browse: page " __BR_SER C __BR_URL __BR_SER C &"\n" __BR_SER C
@@ -326,7 +328,7 @@
   __TERM_EVENT C D K -1 E __BRV_W *
   __BR_KEY C __BRV_L B
 :__BRV_W
-  ! WAIT __BRV_L B
+  ! __JSD_TICK C WAIT __BRV_L B
 :__BRV_Q
   "\e[?1000l"
   __GFX_END C R
@@ -366,6 +368,9 @@
   __BR_K F K 2000 L N __BRK_NM *
   K 0 __BR_MSG T K 1 __BR_DIRTY T              # a key: the message goes
 :__BRK_NM
+  __BR_K F K 2000 L N __BRK_NJ *
+  __JSD_KEY C __BRK_RET *                        # a script took it (preventDefault)
+:__BRK_NJ
   __FO_POP F __FO_POPKEY *                       # a select's list is open: it has the keys
   __BR_K F K 2000 L N __BRK_NF *
   __FO_KEY C __BRK_RET *                         # a form field has the focus
@@ -463,6 +468,7 @@
   __FO_FOCREC C D __FO_ACT *                     # a form field
   !
   __BR_FOC F N __BRFO_R *
+  __BR_FOC F __JSD_CLICKLINK C __BRFO_R *        # a script took it
   __BR_FOC F K 1 S K 3 < BR_LINKS A F
   D FETCH8 K '#' E __BRFO_HERE *
   __BR_RESOLVE C N __BRFO_NO *
@@ -480,6 +486,7 @@
   __BR_MY F __GFX_H C BR_BARH S L N __BRCL_R *
   __BR_MX F __GFX_W C BR_SBW S L N __BR_SBCLICK *
   __BR_MY F BR_BARH S __BR_TOP F A __BR_MY T   # in page coordinates
+  __JSD_CLICKAT C __BRCL_R *                     # a script took it (preventDefault)
   BR_RUNS __BR_NRUN F
 :__BRCL_L                      # ( rec n )
   D N __BRCL_E *
@@ -641,8 +648,9 @@
 # tokenise BR_SRC into a tree of nodes (lib/dom.aa), rewritten in place
 # ---------------------------------------------------------------------
 :__BR_PARSE
-  BR_SRC __DM_NEW C
-  K 0 __BR_SKIP T  BR_SRC __BR_P T
+  BR_SRC __DM_NEW C BR_SRC
+:__BR_PARSEAT                  # (p --)  HTML at p into the tree, at __DM_CUR
+  K 0 __BR_SKIP T  __BR_P T
 :__BRY_L
   __DM_FULL F __BRY_END *
   __BR_P F FETCH8 D N __BRY_END0 *
@@ -669,6 +677,17 @@
 :__BRY_END
   R
 
+:__BR_FRAG                     # (node src n --)  node's children made from HTML (innerHTML =)
+  __DM_COPY C D N __BRFG_NO *
+  Z D __DM_CLEAR C
+  __BR_PLAIN F { K 0 __BR_PLAIN T
+  D F { D F K -256 P U T                         # it stands for the document while it is filled:
+  D __DM_CUR T K 0 __DM_LAST T K 0 __DM_T T      # nothing in the HTML closes what is around it
+  Z D __DM_W T __BR_PARSEAT C
+  } Z T } __BR_PLAIN T K 0 __BR_SKIP T R
+:__BRFG_NO
+  ! ! R
+
 # ---------------------------------------------------------------------
 # lay the tree out into runs
 # ---------------------------------------------------------------------
@@ -679,7 +698,7 @@
   K 0 __BR_HEAD T K 0 __BR_DIM T K 0 __BR_SKIP T K 0 __BR_SP T K 0 __BR_LINEW T
   K 1 __BR_BLANK T K 0 __BR_RUN T K 0 __BR_WN T K 0 __BR_WC T K 0 __BR_U8 T
   K 0 __BR_LDEP T K 0 __BR_QDEP T K 0 __BR_INTI T K 0 __BR_TIN T K 0 __BR_TITLE STORE8
-  K 0 __BR_FULL T K 1 __BR_SC T
+  K 0 __BR_FULL T K 1 __BR_SC T K 0 __BR_EL T
   K 16 __BR_LM T K 16 __BR_X T K 8 __BR_Y T K 0 __BR_LH T
   __GFX_W C K 16 S BR_SBW S __BR_RM T
   __BR_PLAIN F __BR_PRE T
@@ -698,6 +717,7 @@
   D F K 255 P
   D K 2 E __BRWK_TXT *
   K 3 E __BRWK_END *
+  D __BR_HIDDEN C __BRWK_HID *
   D __BR_EVOPEN C
   K 16 A F D N __BRWK_LEAF *
   __BR_ND T __BRWK_L B         # into its children
@@ -715,10 +735,28 @@
   D K 32 A F Z K 40 A F __BR_FEED C __BRWK_NX B
 :__BRWK_TX0
   ! __BRWK_NX B
+:__BRWK_HID                    # ( node )  hidden: nothing of it, nor of what is in it
+  ! __BRWK_NX B
 :__BRWK_END                    # ( node )  an end tag with nothing open by its name
   __BR_EVCLOSE C __BRWK_NX B
 :__BRWK_E
   ! R
+
+:__BR_HIDDEN                   # (node -- flag)  hidden, or style="display: none"
+  D &"hidden" __DM_GETATTR C __BRHD_Y *
+  &"style" __DM_GETATTR C D N __BRHD_R *
+  K 16 A F D N __BRHD_R *
+  &"display" __NK_FIND C D N __BRHD_R *
+  K 7 A
+:__BRHD_SP                     # ( p )  past spaces and the colon
+  D FETCH8 D K 32 E Z K ':' E O N __BRHD_V *
+  K 1 A __BRHD_SP B
+:__BRHD_V
+  &"none" __BR_PFX B
+:__BRHD_Y
+  ! K 1 R
+:__BRHD_R
+  R
 
 :__BR_EVOPEN                   # (node --)  <name attributes>
   D K 32 A F __BR_TN __FX_SCPY C
@@ -736,6 +774,7 @@
 :__BREO_E
   ! F K 9 > K 1 P __BR_SELF T
   __BR_FLUSH C
+  __BR_ND F __BR_EL T                            # what follows is in it
   __BR_FINDTAG C D N __BREO_R *
   K 8 A F D N __BREO_R *
   C R
@@ -750,11 +789,12 @@
   K 32 A F __BR_TN __FX_SCPY C
   K 1 __BR_ISCL T K 0 __BR_HV T K 0 __BR_AV T K 0 __BR_SELF T __FO_TAGRST C
   __BR_FLUSH C
+  __BR_ND F K 8 A F __BR_EL T                    # what follows is in its parent
   __BR_FINDTAG C D N __BREO_R *
   K 16 A F D N __BREO_R *
   C R
 :__BREN_NO
-  ! R
+  ! __BR_ND F K 8 A F __BR_EL T R
 
 :__BR_TAGIS                    # (p name -- flag)  the text at p is that tag name
   D FETCH8 N __BRTI_END *
@@ -905,6 +945,7 @@
   __BR_RUN F K 24 A F K 0xFFFF P __BR_FL F E N __BRF_NEW *
   __BR_RUN F K 32 A F __BR_COL F E N __BRF_NEW *
   __BR_RUN F K 40 A F __BR_LINK F E N __BRF_NEW *
+  __BR_RUN F K 48 A F __BR_EL F E N __JSD_ON F P __BRF_NEW *   # with scripts: one element a run
   __BR_TP F K 1 S __BR_Q T                     # the same style: the run goes on
   __BR_SPW F N __BRF_APP *
   K 32 __BR_Q F STORE8 __BR_Q F K 1 A __BR_Q T
@@ -921,6 +962,7 @@
   __BR_FL F __BR_RUN F K 24 A T
   __BR_COL F __BR_RUN F K 32 A T
   __BR_LINK F __BR_RUN F K 40 A T
+  __BR_EL F __BR_RUN F K 48 A T
   __BR_NRUN F K 1 A __BR_NRUN T
   __BR_TP F __BR_Q T
 :__BRF_COPY
@@ -1406,6 +1448,7 @@
 :__BR_PLAIN  .quad 0
 :__BR_SLEN   .quad 0
 :__BR_MSG    .quad 0
+:__BR_EL     .quad 0
 :__BR_TOP    .quad 0
 :__BR_FOC    .quad 0
 :__BR_POSTF  .quad 0

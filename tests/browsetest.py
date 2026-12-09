@@ -150,7 +150,7 @@ def q(a): return struct.unpack_from("<q", em.mem, a)[0]
 def runs():
     out = []
     for i in range(q(lab("__BR_NRUN"))):
-        x, y, t, st, col, ln = struct.unpack_from("<6q", em.mem, 0x7D80000 + 48 * i)
+        x, y, t, st, col, ln = struct.unpack_from("<6q", em.mem, 0x7D80000 + 56 * i)
         out.append(dict(x=x, y=y, st=st & 0xFFFF, n=st >> 16, col=col, link=ln,
                         text=None if st & 4 else cstr(em.mem, t), w=t if st & 4 else None))
     return out
@@ -161,6 +161,12 @@ def px(x, y):
 
 
 def find(rs, s): return next((r for r in rs if r["text"] == s), None)
+
+
+def line_has(rs, s):
+    """s on one line, even cut into runs (a page with scripts has a run per element)"""
+    ys = sorted({r["y"] for r in rs if r["text"]})
+    return any(s in "".join(r["text"] for r in rs if r["text"] and r["y"] == y) for y in ys)
 
 
 until("catg> ")
@@ -179,12 +185,13 @@ ok(find(rs, ". Entities: <tag> & — A — © &bogus; AT&T."),
 l1, l2 = find(rs, "first link"), find(rs, "a second link")
 ok(l1 and l1["link"] == 1 and l1["st"] & 2 and l1["col"] == 0x00F0FF, "a link: cyan, underlined, link 1")
 ok(l2 and l2["link"] == 2, "a link across a line break of the source is one run, link 2")
-ok(find(rs, ", and no link.") and find(rs, ", and no link.")["link"] == 0, "<a name> is no link")
+ok(line_has(rs, ", and no link.") and all(r["link"] == 0 for r in rs if r["text"] and "no link" in r["text"]),
+   "<a name> is no link")
 links = [cstr(em.mem, q(0x7E80000 + 8 * i)) for i in range(q(lab("__BR_NLK")))]
 ok(links == ["page2.html", "sub/../page2.html?a=1&b=2"], f"the links' addresses, &amp; decoded: {links}")
 one, inner = find(rs, "• one"), find(rs, "• inner")
 ok(one and inner and inner["x"] == one["x"] + 32, "lists: bullets, the inner list further in")
-ok(find(rs, "1. first") and find(rs, "2. second"), "<ol> numbers its items (an </li> left out too)")
+ok(line_has(rs, "1. first") and line_has(rs, "2. second"), "<ol> numbers its items (an </li> left out too)")
 ok(find(rs, "  two  spaces") and find(rs, "    tab"), "<pre> keeps spaces, a tab is four")
 ok(find(rs, "[a picture]") and find(rs, "[a picture]")["col"] == 0x7A84A8, "<img>: its alt text, dim; none without one")
 rule = next((r for r in rs if r["st"] & 4), None)

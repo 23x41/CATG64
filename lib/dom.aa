@@ -22,7 +22,7 @@
 # and attribute names are kept once each (__DM_NAME): two nodes with the
 # same name hold the same pointer.
 #
-# A node, 48 bytes:
+# A node, 56 bytes:
 #   +0  kind | flags << 8      kind 0 the document, 1 an element,
 #                              2 text, 3 an end tag that closed nothing
 #                              flags 1 closed by an end tag, 2 written
@@ -30,19 +30,24 @@
 #   +8  parent  +16 first child  +24 next sibling
 #   +32 the name (element, end tag) | the text (not 0-terminated)
 #   +40 the first attribute (element) | the text's length
+#   +48 its JavaScript object, once a script has asked for it (lib/jsdom.aa)
 # An attribute, 32 bytes: +0 next  +8 name  +16 value (0: none)  +24 length
 #
 # The tree is not quite as written: as in HTML, <br> <img> <input> ...
 # and <x/> hold nothing; a <p> ends at the next <p> or block, an <li> at
 # the next <li>, <dt>/<dd>, <option>, <td>/<th> and <tr> likewise.
 #
+# Scripts change the tree with the routines under "changing" below; what
+# they add is copied into the node area, which is never given back until
+# the next page.
+#
 # Memory: 0x3C80000 .. 0x4000000 (past the assembler's tables, below a
-# gene that is run): about 76000 nodes.  When it is full the rest of the
+# gene that is run): about 65000 nodes.  When it is full the rest of the
 # page is left out.
 # =====================================================================
 .const DM_HEAP   0x3C80000
 .const DM_END    0x3FFFF00
-.const DM_NSZ    48
+.const DM_NSZ    56
 .const DM_ASZ    32
 
 # ---------------------------------------------------------------------
@@ -224,6 +229,134 @@
 :__DMIL_Y
   ! ! K 1 R
 :__DMIL_NO
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# reading and changing (lib/jsdom.aa)
+# ---------------------------------------------------------------------
+:__DM_GETATTR                  # (node name -- attribute | 0)  an element's, by name
+  Z D F K 255 P K 1 E N __DMGA_NO *
+  K 40 A F
+:__DMGA_L                      # ( name a )
+  D N __DMGA_R *
+  U U K 8 A F __STREQ C __DMGA_R *
+  F __DMGA_L B
+:__DMGA_R
+  Z ! R
+:__DMGA_NO
+  ! ! K 0 R
+
+:__DM_COPY                     # (src n -- p | 0)  n bytes and a 0, in the node area
+  D K 8 A K -8 P __DM_ALLOC C D N __DMCP_NO *
+  D { Z MOVE } R
+:__DMCP_NO
+  Z ! Z ! R
+
+:__DM_SETATTR                  # (node name src n --)  set it, or add it at the end
+  U U __DM_COPY C __DM_K3 T __DM_K2 T !
+  U U __DM_GETATTR C D N __DMSA_NEW *
+  Z ! Z !                                        # ( a )
+:__DMSA_SET
+  __DM_K3 F U K 16 A T  __DM_K2 F Z K 24 A T R
+:__DMSA_NEW                    # ( node name 0 )
+  ! DM_ASZ __DM_ALLOC C D N __DMSA_NO *
+  Z __DM_NAME C U K 8 A T                        # ( node a )
+  Z K 40 A
+:__DMSA_E                      # ( a link )  the last attribute's next
+  D F N __DMSA_PUT *
+  F __DMSA_E B
+:__DMSA_PUT
+  U Z T __DMSA_SET B
+:__DMSA_NO
+  ! ! ! R
+
+:__DM_DELATTR                  # (node name --)
+  Z D F K 255 P K 1 E N __DMDA_NO *
+  K 40 A                                         # ( name link )
+:__DMDA_L
+  D F D N __DMDA_NO0 *
+  K 8 A F K 2 ' __STREQ C __DMDA_GOT *
+  F __DMDA_L B
+:__DMDA_GOT
+  D F F Z T ! R
+:__DMDA_NO0
+  !
+:__DMDA_NO
+  ! ! R
+
+:__DM_MKEL                     # (name -- node | 0)  a new element, with an end tag of its own
+  __DM_NAME C K 0x101 __DM_NODE C D N __DMMK_NO *
+  Z U K 32 A T
+  D K 32 A F DM_VOID __DM_INLIST C N __DMMK_R *
+  D F K -257 P K 1 O U T                         # <br> and the like have none
+:__DMMK_R
+  R
+:__DMMK_NO
+  Z ! R
+
+:__DM_MKTEXT                   # (src n -- node | 0)
+  D { __DM_COPY C D N __DMMT_NO *
+  K 2 __DM_NODE C D N __DMMT_NO2 *
+  Z U K 32 A T } U K 40 A T R
+:__DMMT_NO2
+  !
+:__DMMT_NO
+  ! } ! K 0 R
+
+:__DM_UNLINK                   # (node --)  out of its parent's children
+  D K 8 A F D N __DMUL_NO *
+  K 16 A                                         # ( node link )
+:__DMUL_L
+  D F D N __DMUL_NO1 *
+  K 2 ' E __DMUL_GOT *
+  F K 24 A __DMUL_L B
+:__DMUL_GOT
+  U K 24 A F Z T
+  K 0 U K 8 A T K 0 Z K 24 A T R
+:__DMUL_NO1
+  !
+:__DMUL_NO
+  ! ! R
+
+:__DM_INSERT                   # (parent node before --)  before 0: the last child
+  U __DM_UNLINK C
+  K 2 ' K 16 A                                   # ( parent node before link )
+:__DMIN_L
+  D F D N __DMIN_PUT0 *
+  K 2 ' E __DMIN_PUT *
+  F K 24 A __DMIN_L B
+:__DMIN_PUT0                   # ( parent node before link 0 )
+  !
+:__DMIN_PUT                    # ( parent node before link )
+  K 2 ' Z T                    # *link = node
+  U K 24 A T                   # node.next = before
+  K 8 A T R                    # node.parent = parent
+
+:__DM_CLEAR                    # (node --)  no children
+  D K 16 A F
+:__DMCL2_L
+  D N __DMCL2_E *
+  K 0 U K 8 A T K 24 A F __DMCL2_L B
+:__DMCL2_E
+  ! K 0 Z K 16 A T R
+
+:__DM_ISEL                     # (node -- flag)  an element
+  D N __DMIE_R *
+  F K 255 P K 1 E R
+:__DMIE_R
+  R
+
+:__DM_NEXTIN                   # (node root -- node | 0)  the next node under root, in page order
+  U K 16 A F D __DMNI_R0 *
+  !
+:__DMNI_UP                     # ( node root )
+  U U E __DMNI_NO *
+  U K 24 A F D __DMNI_R0 *
+  ! Z K 8 A F D N __DMNI_NO *
+  Z __DMNI_UP B
+:__DMNI_R0
+  Z ! Z ! R
+:__DMNI_NO
   ! ! K 0 R
 
 # ---------------------------------------------------------------------

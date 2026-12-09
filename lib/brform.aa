@@ -26,13 +26,14 @@
 #
 # Memory: 0x7EF0000 .. 0x7FDF000, after the browser's own.
 # =====================================================================
-.const FOM_FLD    0x7EF0000      # the fields, 96 bytes each:
-.const FOM_FSZ    96             #  +0 type  +8 form (1..; 0 none)  +16 name (0 none)
+.const FOM_FLD    0x7EF0000      # the fields, 104 bytes each:
+.const FOM_FSZ    104            #  +0 type  +8 form (1..; 0 none)  +16 name (0 none)
 .const FOM_MAXF   400            #  +24 value (a text box: its buffer; a select: its options)
                                  #  +32 ticked / the chosen option  +40 x  +48 y  +56 w  +64 h
                                  #  +72 the cursor (text) / how many options (select)
                                  #  +80 placeholder (text) / label (button)
                                  #  +88 the first character in view (text)
+                                 #  +96 its element in the page's tree (lib/jsdom.aa)
 .const FOM_FORMS  0x7EFC000      # the forms, 16 bytes each: +0 action (0 = this page)  +8 1 = POST
 .const FOM_MAXN   256
 .const FOM_STR    0x7F00000      # names, values, options, the boxes' buffers
@@ -192,6 +193,7 @@
   __FO_R F FOM_FSZ K 0 z
   __FO_R F T
   __FO_CUR F __FO_R F K 8 A T
+  __BR_ND F __FO_R F K 96 A T
   __FO_NV F N __FON_NN *
   __FO_NV F __FO_NL F __FO_VCPY C __FO_R F K 16 A T
 :__FON_NN
@@ -227,6 +229,7 @@
   __FO_PR F __BR_Q F K 16 A T
   __FO_PR F K 56 A F K 3 > K 16 < K 0x108 O __BR_Q F K 24 A T
   K 0 __BR_Q F K 32 A T
+  __FO_PR F K 96 A F __BR_Q F K 48 A T
   __FO_PR F __BR_NLK F K 3 < BR_LINKS A T
   __BR_NLK F K 1 A D __BR_NLK T __BR_Q F K 40 A T
   __BR_NRUN __BR_INC C
@@ -463,7 +466,12 @@
   D K 5 E __FOK_RAD *
   D K 6 E __FOK_SEL *
   D K 7 E __FOK_SUB *
-  ! __FO_K F __FO_EDIT B
+  ! __FO_K F __FO_EDIT C D N __FOK_R *
+  __BR_K F K 10 E __FO_K F F K 8 E N P __FOK_R *  # Enter sent the form: no input
+  __BR_K F K 1000 L __BR_K F K 1009 E O N __FOK_R *   # the cursor moved: no input
+  __FO_K F __JSD_INPUT C                         # the value changed: scripts hear of it
+:__FOK_R
+  R
 :__FOK_ESC                     # out of the field: the browser's keys again
   K 0 __BR_FOC T K 1 __BR_DIRTY T K 1 R
 :__FOK_CHK
@@ -631,7 +639,10 @@
 # ---------------------------------------------------------------------
 # sending
 # ---------------------------------------------------------------------
+:__FOSU_STOP
+  ! R
 :__FO_SUBMIT                   # (rec --)  its form's data, sent
+  D __JSD_SUBMIT C __FOSU_STOP *                 # a script said no (preventDefault)
   __FO_SR T
   __FO_SR F K 8 A F D N __FOSU_NF *
   K 1 S K 4 < FOM_FORMS A __FO_SFM T

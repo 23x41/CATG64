@@ -134,7 +134,7 @@ print("a page too big for the tree is cut, not overrun")
 big = "<p>x</p>" * 50000
 got, em = tree(big)
 n = q(em, lab("__DM_NN"))
-ok(q(em, lab("__DM_FULL")) == 1 and 70000 < n < 80000, f"full after {n} nodes")
+ok(q(em, lab("__DM_FULL")) == 1 and 60000 < n < 70000, f"full after {n} nodes")
 ok(q(em, lab("__DM_HP")) <= 0x4000000, "the nodes stay below 64 MB")
 
 print(f"\n{'all passed' if not bad else f'{bad} FAILED'}")

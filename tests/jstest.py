@@ -4,8 +4,7 @@
     python3 tests/jstest.py
 
 The expected outputs are what node prints for the same lines, except where
-this JavaScript differs on purpose (strings are bytes, so "\u00e9".length is 2;
-numbers are integers, so JSON.parse("3.75") is 3).
+this JavaScript differs on purpose (strings are bytes, so "\u00e9".length is 2).
 """
 import io, os, sys
 
@@ -133,7 +132,7 @@ CASES = [
     ('console.log(JSON.stringify(-42), JSON.stringify(null), JSON.stringify([]), JSON.stringify({}))',
      '-42 null [] {}\n'),
     ('var o = JSON.parse(\' { "a" : [1, -2, 3.75, 4e2, true, false, null], "b": {"c": "x\\\\ny\\\\u0041\\\\u00e9"} } \'); console.log(o.a.join(","), o.b.c, o.b.c.length)',
-     '1,-2,3,400,true,false, x\nyAé 6\n'),
+     '1,-2,3.75,400,true,false, x\nyAé 6\n'),
     ('console.log(JSON.parse("[]").length, JSON.parse("{}"), JSON.parse(\'"\\\\ud83d\\\\ude00"\').length, JSON.parse(" 7 "))',
      '0 {} 4 7\n'),
     ('for (const t of ["{", "[1,]", "{\\"a\\" 1}", "tru", "\\"abc", "01x", ""]) { try { JSON.parse(t); console.log("parsed", t) } catch (e) { console.log(e.name) } }',
@@ -164,6 +163,39 @@ CASES = [
      'TypeError\n'),
     ('fetch("nothing.json").then(function(r){ console.log("no") }, function(e){ console.log(e.name, e.message) }); console.log(typeof fetch)',
      'function\nTypeError Failed to fetch\n'),
+    # numbers: doubles (lib/float.aa) where they are not whole
+    ('console.log(7/2, 0.1+0.2, 1/3, 2/3, 3.75*2, 1e21, 1e-7, -1.5, 123.456, 5/0, -5/0, 0/0, 10%3.5, -7%3)',
+     '3.5 0.30000000000000004 0.3333333333333333 0.6666666666666666 7.5 1e+21 1e-7 -1.5 123.456 Infinity -Infinity NaN 3 -1\n'),
+    ('console.log(typeof 1.5, 1.5===1.5, NaN===NaN, NaN==NaN, [NaN].includes(NaN), 0.5+0.5===1, 2**53, 2**53+1, 2**64, -(2**63))',
+     'number true false false true true 9007199254740992 9007199254740992 18446744073709552000 -9223372036854776000\n'),
+    ('let x=0.5; x++; x+=0.25; x*=2; console.log(x, [1.5,2].map(v=>v*2), {a:0.1}, "a"+1.5, `${2.5}`, (1.5).toString(), String(-0.25))',
+     '3.5 [ 3, 4 ] { a: 0.1 } a1.5 2.5 1.5 -0.25\n'),
+    ('console.log(3.7|0, -3.7|0, ~~5.9, 2.5>2, 1.5<1, NaN<1, NaN>=1, NaN<=NaN, 1.5>=1.5, (2**32+5)|0, 4294967295.5>>>0, 1.9<<1)',
+     '3 -3 5 true false false false false true 5 4294967295 2\n'),
+    ('console.log(Number("  12.5  "), Number("0x1F"), Number("0b101"), Number("abc"), Number(""), +"1e3", Number(null), Number(undefined), Number([5]), Number(true), Number("1.5e-3"), Number("-Infinity"))',
+     '12.5 31 5 NaN 0 1000 0 NaN 5 1 0.0015 -Infinity\n'),
+    ('console.log(parseFloat("3.14abc"), parseFloat(".5"), parseFloat("x"), parseInt("42px"), parseInt("ff", 16), parseInt("0x1F"), parseInt("-12.9"), parseInt("z"), parseInt("101", 2))',
+     '3.14 0.5 NaN 42 255 31 -12 NaN 5\n'),
+    ('console.log(Math.floor(-2.5), Math.ceil(2.1), Math.round(2.5), Math.round(-2.5), Math.trunc(-2.7), Math.abs(-3.5), Math.sign(-0.1), Math.max(1.5, 2.5, -1), Math.min(), Math.max(1, NaN))',
+     '-3 3 3 -2 -2 3.5 -1 2.5 Infinity NaN\n'),
+    ('console.log(Math.sqrt(2), Math.sqrt(81), Math.PI, Math.E, Math.pow(2, 0.5), Math.pow(2, -2), Math.hypot(3, 4), Math.cbrt(27), Math.log10(1000), Math.log2(8))',
+     '1.4142135623730951 9 3.141592653589793 2.718281828459045 1.4142135623730951 0.25 5 3 3 3\n'),
+    ('console.log(Math.sin(0).toFixed(5), Math.cos(Math.PI).toFixed(5), Math.atan2(1, 1).toFixed(6), Math.exp(1).toFixed(10), Math.log(Math.E).toFixed(10), Math.tan(0.5).toFixed(8), Math.asin(1).toFixed(8))',
+     '0.00000 -1.00000 0.785398 2.7182818285 1.0000000000 0.54630249 1.57079633\n'),
+    ('let r=Math.random(); console.log(r>=0 && r<1, typeof r, Math.floor(Math.random()*10) < 10, Math.imul(3, 4), Math.clz32(1))',
+     'true number true 12 31\n'),
+    ('console.log((1.005).toFixed(2), (2.5).toFixed(0), (123.456).toFixed(1), (0.000001).toFixed(7), (-1.5).toFixed(2), (1234.5678).toFixed(), (1e21).toFixed(2))',
+     '1.00 3 123.5 0.0000010 -1.50 1235 1e+21\n'),
+    ('console.log((123.456).toPrecision(4), (0.000123).toPrecision(2), (123456).toPrecision(2), (1.5).toPrecision(1), (123.456).toExponential(2), (0).toExponential(), (12345).toExponential())',
+     '123.5 0.00012 1.2e+5 2 1.23e+2 0e+0 1.2345e+4\n'),
+    ('console.log(Number.isInteger(5.0), Number.isInteger(5.5), Number.isNaN("x"), isNaN("x"), isFinite("12"), Number.isFinite(Infinity), Number.MAX_SAFE_INTEGER, Number.EPSILON > 0, Number.MAX_VALUE, Number.MIN_VALUE)',
+     'true false false true true false 9007199254740991 true 1.7976931348623157e+308 5e-324\n'),
+    ('console.log((255).toString(16), (255).toString(2), (10.5).toString(), .5 + .25, 0x10, 0o17, 0b11)',
+     'ff 11111111 10.5 0.75 16 15 3\n'),
+    ('console.log(JSON.stringify({a:1.5, b:[1e21, NaN, Infinity, -0.25]}), JSON.parse("[3.75, -2e-3, 1E2]"), [0.3, 0.1, 0.2].sort(), [3, 1.5, 2].sort((a, b) => a - b))',
+     '{"a":1.5,"b":[1e+21,null,null,-0.25]} [ 3.75, -0.002, 100 ] [ 0.1, 0.2, 0.3 ] [ 1.5, 2, 3 ]\n'),
+    ('let s = 0; for (let i = 0; i < 10; i++) s += 0.1; console.log(s, s.toFixed(2), 0.1 * 3, 1 / 7, 100 / 3, 9007199254740993)',
+     '0.9999999999999999 1.00 0.30000000000000004 0.14285714285714285 33.333333333333336 9007199254740992\n'),
 ]
 
 

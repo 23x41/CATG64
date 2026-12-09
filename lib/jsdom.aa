@@ -1643,7 +1643,7 @@
 :__JSD_SETT                    # (args every? -- id)  setTimeout / setInterval
   __JSD_EV T
   D K 0 __JS_AGET C D __JS_ISFN C N __JSDST2_NO *
-  U K 1 __JS_AGET C __JS_TONUM C K 1 a K 10 V K 0 __MAX C
+  U K 1 __JS_AGET C __JS_TOINT C K 10 V K 0 __MAX C
   __JS_NEWARR C                                  # ( args fn ticks rec )
   D K 2 ' __TICKS F A __JS_INT C __JS_APUSH C
   D K 3 ' __JS_APUSH C

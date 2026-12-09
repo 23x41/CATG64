@@ -1,7 +1,7 @@
 # =====================================================================
 # jsnet.aa  --  JSON, promises and fetch for lib/js.aa's JavaScript
 #
-#   JSON.parse(text)                numbers are integers: 1.5 is 1, 2e3 2000
+#   JSON.parse(text)
 #   JSON.stringify(v, _, space)     space: a number of spaces or a string
 #   new Promise(function(resolve, reject) { ... })
 #     .then(ok, fail) .catch(fail) .finally(f)
@@ -139,12 +139,16 @@
   D JV_FALSE E __JXS_FALSE *
   D __JS_TYPE C
   D K 1 E __JXS_STR *
+  D K 8 E __JXS_DBL *
   D K 3 E __JXS_ARR *
   K 2 E __JXS_OBJ *
 :__JXS_NULL
   ! &"null" __JX_PUTS B
 :__JXS_INT
   K 1 a __JX_PUTN B
+:__JXS_DBL                     # ( v type )  finite: as String(v); NaN, infinities: null
+  ! D K 8 A F FP_ABS P FP_INF L N __JXS_NULL *
+  __JS_TOSTR C K 16 A __JX_PUTS B
 :__JXS_TRUE
   ! &"true" __JX_PUTS B
 :__JXS_FALSE
@@ -298,8 +302,8 @@
 :__JXV_STR
   ! __JX_PSTR B
 
-:__JXV_NUM                     # ( c )
-  ! K 0 __JX_N T K 1 __JX_SG T
+:__JXV_NUM                     # ( c )  checked here, read by lib/float.aa
+  ! __JX_P F __JX_NS T K 0 __JX_N T K 1 __JX_SG T
   __JX_PK C K 45 E N __JXN_D0 *
   K -1 __JX_SG T __JX_ADV C
 :__JXN_D0
@@ -332,7 +336,7 @@
 :__JXN_EM
   __JX_N F K 10 M __JX_N T __JXN_EA B
 :__JXN_END
-  __JX_N F __JX_SG F M __JS_INT B
+  __JX_NS F __FP_SCAN C ! __JS_NUMV B
 
 :__JX_PSTR                     # (-- s)  at its "
   __JX_ADV C JX_SB __JX_W T K 0 __JX_OVF T
@@ -751,6 +755,7 @@
 :__JX_IND    .quad 0
 :__JX_P      .quad 0
 :__JX_PE     .quad 0
+:__JX_NS    .quad 0
 :__JX_N      .quad 0
 :__JX_SG     .quad 0
 :__JX_E      .quad 0

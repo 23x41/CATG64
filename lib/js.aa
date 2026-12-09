@@ -11,8 +11,8 @@
 # (console, Math, the methods of strings and arrays ...).
 #
 # Values are 64 bits:
-#   ...1              an integer n, as n << 1 | 1 (numbers are integers:
-#                     7 / 2 is 3, and there is no NaN or Infinity)
+#   ...1              an integer n, as n << 1 | 1, |n| < 2^53
+#                     (every other number is a double on the heap, type 8)
 #   2 4 6 8           undefined, null, false, true
 #   16-aligned        an object on the heap
 # A heap object starts with 16 bytes: +0 type  +1 flags (1 marked,
@@ -28,6 +28,8 @@
 #                +24 properties  +32 data (bound functions)
 #   6 scope      +8 the enclosing scope  +16 names (pairs)  +24 how many
 #   7 buffer     +8 capacity in slots  +16 the slots
+#   8 number     +8 an IEEE double (lib/float.aa): fractions, NaN,
+#                infinities, -0 and whole numbers from 2^53 up
 #
 # The collector marks from the root variables (everything between
 # __JS_ROOTS and __JS_ROOTEND), the data stack and the return stack, all
@@ -72,6 +74,7 @@
 .const JT_NAT     5
 .const JT_ENV     6
 .const JT_BUF     7
+.const JT_NUM     8
 
 # AST node types (lib/jsparse.aa makes them; 64 bytes: +0 type +8 line +16 ...)
 .const JN_NUM     1
@@ -366,6 +369,7 @@
   D K 1 A FETCH8 K 1 P __JSMV_NO *
   D K 1 A D FETCH8 K 1 O Z STORE8
   D FETCH8 K 1 E __JSMV_NO *                     # a string holds nothing
+  D FETCH8 K 8 E __JSMV_NO *                     # nor does a number
   __JS_MSP F K 3 < JS_MSTK A D JS_MEND ULT N __JSMV_OVF *
   T __JS_MSP F K 1 A __JS_MSP T R
 :__JSMV_NO
@@ -441,6 +445,133 @@
   __JS_TYPE C D K 4 E Z K 5 E O R
 :__JS_NULLISH                  # (v -- flag)
   D JV_UNDEF E Z JV_NULL E O R
+
+# ---- numbers: integers tagged, the rest doubles on the heap ------------
+:__JS_BOXD                     # (d -- v)  a double on the heap
+  K 16 JT_NUM __JS_ALLOC C D { K 8 A T } R
+:__JS_NAN                      # (-- v)
+  FP_NAN __JS_BOXD B
+:__JS_NUMV                     # (d -- v)  a whole number below 2^53 as an integer, the rest boxed
+  D __FP_UNP C
+  D K 1 E __JSNV_F *
+  N N __JS_BOXD *                                # infinity, NaN
+  __FP_S F __JS_BOXD *                           # -0
+  ! K 1 R
+:__JSNV_F                      # ( d class )
+  !
+  __FP_X F K -10 G __JS_BOXD *                   # 2^53 and up
+  __FP_X F K -62 L __JS_BOXD *                   # below 1
+  __FP_M F K 1 K 0 __FP_X F S < K 1 S P __JS_BOXD *   # a fraction
+  ! __FP_M F K 0 __FP_X F S >
+  __FP_S F N __JSNV_P *
+  ~
+:__JSNV_P
+  __JS_INT B
+:__JS_TODBL                    # (v -- d)  a number value as a double
+  D K 1 P N __JSTD_B *
+  K 1 a __FP_FROMI B
+:__JSTD_B
+  K 8 A F R
+:__JS_ISNUM                    # (v -- flag)
+  D K 1 P __JSNM_Y *
+  __JS_TYPE C K 8 E R
+:__JSNM_Y
+  ! K 1 R
+:__JS_INTV                     # (n -- v)  an integer result: tagged below 2^53, else a double
+  D K 1 K 53 < A K 1 K 54 < u N __JSIV_BIG *
+  __JS_INT B
+:__JSIV_BIG
+  __FP_FROMI C __JS_BOXD B
+:__JS_FOP                      # (l r routine -- v)  two numbers through a lib/float.aa routine
+  { __JS_TODBL C Z __JS_TODBL C Z } C __JS_NUMV B
+:__JS_TOINT                    # (v -- n)  ToNumber, toward 0 (NaN 0, huge +-2^62)
+  __JS_TONUM C D K 1 P N __JSTI_D *
+  K 1 a R
+:__JSTI_D
+  K 8 A F __FP_TOI B
+:__JS_TOI32                    # (v -- n)  ToInt32
+  __JS_TONUM C D K 1 P N __JSTI3_D *
+  K 1 a __JS_I32 B
+:__JSTI3_D
+  K 8 A F __FP_TOI32 C __JS_I32 B
+:__JS_NUMEQ                    # (a b -- flag)  two numbers, equal (NaN never)
+  U U P K 1 P __JSNE_I *
+  __JS_TODBL C Z __JS_TODBL C __FP_CMP C N R
+:__JSNE_I
+  E R
+:__JS_NUMSIGN                  # (v -- -1 | 0 | 1)  of ToNumber(v); NaN 0
+  __JS_TONUM C D K 1 P N __JSNS_D *
+  K 1 a D K 0 G Z K 0 L S R
+:__JSNS_D
+  K 8 A F K 0 __FP_CMP C D K 2 E N __JSNS_R *
+  ! K 0
+:__JSNS_R
+  R
+:__JS_SAMEZ                    # (a b -- flag)  SameValueZero: ===, and NaN is NaN
+  U U __JS_STRICTEQ C __JSSZ_Y *
+  __JS_ISNAN C Z __JS_ISNAN C P R
+:__JSSZ_Y
+  ! ! K 1 R
+:__JS_ISNAN                    # (v -- flag)  the number NaN
+  D __JS_TYPE C K 8 E N __JSIN0_N *
+  K 8 A F __FP_ISNAN B
+:__JSIN0_N
+  ! K 0 R
+
+:__JS_SKIPSP                   # (p -- p)  past spaces, tabs and line ends
+  D FETCH8 D K 0 G Z K 33 L P N __JSSK_R *
+  K 1 A __JS_SKIPSP B
+:__JSSK_R
+  R
+:__JS_DIGV                     # (c -- v)  a digit in any base to 36; -1 if not
+  D K '0' L __JSDV_NO *
+  D K '9' G N __JSDV_D *
+  K 32 O D K 'a' L __JSDV_NO *
+  D K 'z' G __JSDV_NO *
+  K 87 S R
+:__JSDV_D
+  K 48 S R
+:__JSDV_NO
+  ! K -1 R
+:__JS_STRNUM                   # (cstr -- v)  ToNumber of a string: "", " 12 ", "0x1F", "1e3", "Infinity"; else NaN
+  __JS_SKIPSP C
+  D FETCH8 N __JSSN_ZERO *
+  D FETCH8 K '0' E N __JSSN_DEC *
+  D K 1 A FETCH8 K 32 O
+  D K 'x' E __JSSN_HEX *
+  D K 'o' E __JSSN_OCT *
+  D K 'b' E __JSSN_BIN *
+  !
+:__JSSN_DEC
+  D __FP_SCAN C                                  # ( p d end )
+  @ U E __JSSN_NAN2 *
+  __JS_SKIPSP C FETCH8 __JSSN_NAN1 *
+  __JS_NUMV B
+:__JSSN_HEX
+  ! K 2 A K 16 __JS_RADIX B
+:__JSSN_OCT
+  ! K 2 A K 8 __JS_RADIX B
+:__JSSN_BIN
+  ! K 2 A K 2 __JS_RADIX B
+:__JS_RADIX                    # (p radix -- v)  digits to the end (spaces may follow), else NaN
+  __JS_RX T K 0 __JS_RA T D
+:__JSRX_L                      # ( start p )
+  D FETCH8 __JS_DIGV C D K 0 L __JSRX_E *
+  D __JS_RX F L N __JSRX_E *
+  __JS_RA F __JS_RX F __FP_FROMI C __FP_MUL C Z __FP_FROMI C __FP_ADD C __JS_RA T
+  K 1 A __JSRX_L B
+:__JSRX_E                      # ( start p digit )
+  ! Z U E __JSSN_NAN1 *
+  __JS_SKIPSP C FETCH8 __JSSN_NAN0 *
+  __JS_RA F __JS_NUMV B
+:__JSSN_ZERO
+  ! K 1 R
+:__JSSN_NAN2
+  !
+:__JSSN_NAN1
+  !
+:__JSSN_NAN0
+  __JS_NAN B
 
 # ---- strings -----------------------------------------------------------
 :__JS_NEWSTR                   # (src n -- s)  keep src's string on the stack below, if it is one
@@ -693,7 +824,10 @@
   D JV_TRUE E __JSTB_1 *
   D K 9 L __JSTB_0 *
   D __JS_TYPE C K 1 E __JSTB_S *
+  D __JS_TYPE C K 8 E __JSTB_D *
   ! K 1 R
+:__JSTB_D                      # NaN and zeros are false
+  K 8 A F D __FP_ISNAN C Z FP_ABS P N O N R
 :__JSTB_I
   K 1 E N R
 :__JSTB_1
@@ -703,14 +837,21 @@
 :__JSTB_S
   K 8 A F N N R
 
-:__JS_TONUM                    # (v -- integer value)
+:__JS_TONUM                    # (v -- number)  an integer, or a double on the heap
   D __JS_ISINT C __JSTN_R *
   D JV_TRUE E __JSTN_1 *
-  D __JS_TYPE C K 1 E __JSTN_S *
+  D JV_UNDEF E __JSTN_NAN *
+  D __JS_TYPE C
+  D K 8 E __JSTN_R0 *
+  K 1 E __JSTN_S *
   D __JS_ISOBJ C __JSTN_O *
   ! K 1 R
+:__JSTN_R0
+  ! R
+:__JSTN_NAN
+  ! __JS_NAN B
 :__JSTN_S
-  K 16 A __JS_PARSENUM C __JS_INT B
+  K 16 A __JS_STRNUM B
 :__JSTN_1
   ! K 3 R
 :__JSTN_O
@@ -738,6 +879,7 @@
   D K 3 E __JSTS_ARR *
   D K 2 E __JSTS_OBJ *
   D K 4 E U K 5 E O __JSTS_FN *
+  D K 8 E __JSTS_DBL *
   !
   D JV_UNDEF E __JSTS_U *
   D JV_NULL E __JSTS_N *
@@ -758,6 +900,8 @@
   K 45 __JS_NBUF STORE8 K 0 Z S __JS_NBUF K 1 A __NK_ITOA C __JS_NBUF __JS_CSTR B
 :__JSTS_ARR
   ! __JS_S_COMMA F __JS_AJOIN B
+:__JSTS_DBL
+  ! K 8 A F __JS_NBUF __FP_DTOA C __JS_NBUF __JS_CSTR B
 :__JSTS_FN
   ! ! &"function () { [code] }" __JS_CSTR B
 :__JSTS_OBJ                    # its toString, if it has one that can be called
@@ -803,6 +947,7 @@
   D K 9 L __JSTY_B *
   __JS_TYPE C
   D K 1 E __JSTY_S *
+  D K 8 E __JSTY_NUM *
   D K 4 E U K 5 E O __JSTY_F *
 :__JSTY_O
   ! __JS_S_OBJECT F R
@@ -826,6 +971,7 @@
   D K 3 E __JSGP_ARR *
   D K 1 E __JSGP_STR *
   D K 4 E U K 5 E O __JSGP_FUN *
+  D K 8 E __JSGP_N8 *
   ! U __JS_ISINT C __JSGP_NUM *
   U __JS_NULLISH C __JSGP_ERR *
   ! ! JV_UNDEF R
@@ -850,6 +996,8 @@
   K 1 a __JS_CHARAT B
 :__JSGP_SL
   ! K 8 A F __JS_INT B
+:__JSGP_N8
+  !
 :__JSGP_NUM
   Z ! __JS_TOKEY C __JS_NPROTO F Z __JS_OGET B
 :__JSGP_FUN
@@ -938,7 +1086,7 @@
 :__JSSP_AI
   Z K 1 a Z __JS_ASET B
 :__JSSP_AL                     # length = n: cut, or grown with undefined
-  Z ! __JS_TONUM C K 1 a K 0 __MAX C
+  Z ! __JS_TOINT C K 0 __MAX C
   U K 24 A F U L __JSSP_GROW *
   ! Z K 24 A T R
 :__JSSP_GROW
@@ -1172,11 +1320,14 @@
 :__JSEU_NOT
   ! __JS_TOBOOL C N __JS_BOOL B
 :__JSEU_NEG
-  ! __JS_TONUM C K 2 Z S R
+  ! __JS_TONUM C D K 1 P __JSEU_NI *
+  K 8 A F K 1 K 63 < X __JS_NUMV B
+:__JSEU_NI
+  K 2 Z S R
 :__JSEU_POS
   ! __JS_TONUM B
 :__JSEU_INV
-  ! __JS_TONUM C K 1 a \ __JS_I32 C __JS_INT B
+  ! __JS_TOI32 C \ __JS_I32 C __JS_INT B
 :__JSEU_TYPEOF                 # typeof x, x never declared: "undefined", no error
   K 24 A F D F JN_IDENT E N __JSEU_T1 *
   D K 16 A F __JS_LOOKUP C N __JSEU_TU *
@@ -1197,7 +1348,7 @@
 :__JSE_UPDATE                  # ++ and --
   D K 32 A F __JS_EVREF C
   U U __JS_GETREF C __JS_TONUM C
-  D K 4 ' K 16 A F K 1 < A
+  D K 4 ' K 16 A F __JS_INT C __JS_ADD C
   D { Z { __JS_PUTREF C } }
   @ K 24 A F __JSEUP_PRE *
   ! R
@@ -1238,26 +1389,46 @@
   U U P K 1 P __JSAD_II *
   Z __JS_TOPRIM C Z __JS_TOPRIM C
   U __JS_ISSTR C U __JS_ISSTR C O __JSAD_S *
-  __JS_TONUM C Z __JS_TONUM C
+  __JS_NUM2 C
+  U U P K 1 P __JSAD_II *
+  __FP_ADD __JS_FOP B
 :__JSAD_II
-  A K 1 S R
+  K 1 a Z K 1 a A __JS_INTV B
 :__JSAD_S
   __JS_TOSTR C Z __JS_TOSTR C Z __JS_CONCAT B
 :__JSOP_SUB
-  ! __JS_NUM2 C S K 1 A R
+  ! __JS_NUM2 C U U P K 1 P N __JSOP_SUBF *
+  K 1 a Z K 1 a Z S __JS_INTV B
+:__JSOP_SUBF
+  __FP_SUB __JS_FOP B
 :__JSOP_MUL
-  ! __JS_NUM2 C K 1 a Z K 1 a M __JS_INT B
-:__JSOP_DIV
-  ! __JS_NUM2 C K 1 a Z K 1 a Z V __JS_INT B
+  ! __JS_NUM2 C __JS_SMALL2 C N __JSOP_MULF *
+  K 1 a Z K 1 a M __JS_INT B
+:__JSOP_MULF
+  __FP_MUL __JS_FOP B
+:__JSOP_DIV                    # whole when it divides exactly
+  ! __JS_NUM2 C U U P K 1 P N __JSOP_DIVF *
+  D K 1 E __JSOP_DIVF *
+  U K 1 a U K 1 a % __JSOP_DIVF *
+  U K 1 E U K 0 L P __JSOP_DIVF *                # 0 / -n is -0
+  K 1 a Z K 1 a Z V __JS_INT B
+:__JSOP_DIVF
+  __FP_DIV __JS_FOP B
 :__JSOP_MOD
-  ! __JS_NUM2 C K 1 a Z K 1 a Z % __JS_INT B
+  ! __JS_NUM2 C U U P K 1 P N __JSOP_MODF *
+  D K 1 E __JSOP_MODF *
+  K 1 a Z K 1 a Z % __JS_INT B
+:__JSOP_MODF
+  __FP_FMOD __JS_FOP B
 :__JSOP_POW
-  ! __JS_NUM2 C K 1 a Z K 1 a Z K 1      # ( b e acc )
-:__JSPW_L
-  U K 1 L __JSPW_E *
-  K 2 ' M Z K 1 S Z __JSPW_L B
-:__JSPW_E
-  Z ! Z ! __JS_INT B
+  ! __JS_NUM2 C __FP_POW __JS_FOP B
+
+:__JS_SMALL2                   # (l r -- l r flag)  both integers below 2^26 (their product is exact)
+  U U P K 1 P N __JSS2_N *
+  U K 1 a K 1 K 26 < A K 1 K 27 < u
+  U K 1 a K 1 K 26 < A K 1 K 27 < u P R
+:__JSS2_N
+  K 0 R
 :__JSOP_SEQ
   ! __JS_STRICTEQ C __JS_BOOL B
 :__JSOP_SNE
@@ -1266,41 +1437,44 @@
   ! __JS_LOOSEEQ C __JS_BOOL B
 :__JSOP_LNE
   ! __JS_LOOSEEQ C N __JS_BOOL B
-:__JSOP_LT
-  ! __JS_CMP C K 0 L __JS_BOOL B
+:__JSOP_LT                    # __JS_CMP: 2 when a NaN makes them unordered
+  ! __JS_CMP C K -1 E __JS_BOOL B
 :__JSOP_GT
-  ! __JS_CMP C K 0 G __JS_BOOL B
+  ! __JS_CMP C K 1 E __JS_BOOL B
 :__JSOP_LE
-  ! __JS_CMP C K 1 L __JS_BOOL B
+  ! __JS_CMP C K 1 A K 2 u __JS_BOOL B
 :__JSOP_GE
-  ! __JS_CMP C K -1 G __JS_BOOL B
+  ! __JS_CMP C K 2 u __JS_BOOL B
 :__JSOP_BAND
-  ! __JS_NUM2 C P __JS_BITS B
+  ! __JS_I32PAIR C P __JS_INT B
 :__JSOP_BOR
-  ! __JS_NUM2 C O __JS_BITS B
+  ! __JS_I32PAIR C O __JS_INT B
 :__JSOP_BXOR
-  ! __JS_NUM2 C K 1 a Z K 1 a X __JS_I32 C __JS_INT B
+  ! __JS_I32PAIR C X __JS_INT B
 :__JSOP_SHL
-  ! __JS_NUM2 C K 1 a K 31 P Z K 1 a Z < __JS_I32 C __JS_INT B
+  ! __JS_I32PAIR C K 31 P < __JS_I32 C __JS_INT B
 :__JSOP_SAR
-  ! __JS_NUM2 C K 1 a K 31 P Z K 1 a __JS_I32 C Z a __JS_INT B
+  ! __JS_I32PAIR C K 31 P a __JS_INT B
 :__JSOP_SHR
-  ! __JS_NUM2 C K 1 a K 31 P Z K 1 a K 0xFFFFFFFF P Z > __JS_INT B
+  ! __JS_I32PAIR C K 31 P Z K 0xFFFFFFFF P Z > __JS_INT B
+:__JS_I32PAIR                  # (l r -- li ri)  both ToInt32
+  Z __JS_TOI32 C Z __JS_TOI32 B
 :__JSOP_IN
   ! Z __JS_HAS C __JS_BOOL B
 :__JSOP_IOF
   ! __JS_INSTANCEOF C __JS_BOOL B
-:__JS_BITS                     # (tagged -- tagged)  & and | of two tagged integers: back to 32 bits
-  K 1 a __JS_I32 C __JS_INT B
 
 :__JS_NUM2                     # (l r -- ln rn)  both as numbers
   Z __JS_TONUM C Z __JS_TONUM B
 
-:__JS_CMP                      # (l r -- -1 | 0 | 1)  strings by their bytes, else as numbers
+:__JS_CMP                      # (l r -- -1 | 0 | 1 | 2)  strings by their bytes, else as numbers; 2: NaN
   U __JS_ISSTR C U __JS_ISSTR C P __JSCM_S *
   Z __JS_TOPRIM C Z __JS_TOPRIM C
   U __JS_ISSTR C U __JS_ISSTR C P __JSCM_S *
   __JS_NUM2 C
+  U U P K 1 P __JSCM_I *
+  __JS_TODBL C Z __JS_TODBL C Z __FP_CMP B
+:__JSCM_I
   U U L __JSCM_LT *
   G R
 :__JSCM_LT
@@ -1321,9 +1495,15 @@
   ! ! ! ! K 1 R
 
 :__JS_STRICTEQ                 # (a b -- flag)
-  U U E __JSSE_Y *
-  U __JS_ISSTR C U __JS_ISSTR C P N __JSSE_NO *
-  __JS_SEQ B
+  U U E __JSSE_ID *
+  U __JS_ISSTR C U __JS_ISSTR C P __JS_SEQ *
+  U __JS_ISNUM C U __JS_ISNUM C P __JS_NUMEQ *
+  __JSSE_NO B
+:__JSSE_ID                     # the same value: equal, unless it is NaN
+  ! D __JS_TYPE C K 8 E N __JSSE_ID1 *
+  K 8 A F __FP_ISNAN C N R
+:__JSSE_ID1
+  ! K 1 R
 :__JSSE_Y
   ! ! K 1 R
 :__JSSE_NO
@@ -1334,7 +1514,7 @@
   U __JS_NULLISH C U __JS_NULLISH C O __JSLE_N *
   Z __JS_TOPRIM C Z __JS_TOPRIM C
   U __JS_ISSTR C U __JS_ISSTR C P __JS_SEQ *
-  __JS_NUM2 C E R
+  __JS_NUM2 C __JS_NUMEQ B
 :__JSLE_N
   __JS_NULLISH C Z __JS_NULLISH C P R
 
@@ -1808,7 +1988,7 @@
 :__JSCM_REPL
   ! __JS_RAMOK C N __JSCM_RR *
   __JS_RESET C
-  "JavaScript (numbers are integers).  .exit leaves." CR
+  "JavaScript.  .exit leaves." CR
 :__JSCM_RL
   "\e[38;2;255;228;94mjs> \e[0m" __JS_LINE K 480 READLINE !
   __JS_LINE &".exit" __STREQ C __JSCM_RR *
@@ -1875,7 +2055,7 @@
 :__JS_RSP0   .quad 0
 :__JS_NGC    .quad 0
 :__JS_LINE   .zero 512
-:__JS_NBUF   .zero 32
+:__JS_NBUF   .zero 64
 :__JS_SCRB   .quad 0
 # everything from here to __JS_ROOTEND is read by the collector as roots
 :__JS_ROOTS  .quad 0
@@ -1884,6 +2064,9 @@
 :__JS_AT     .quad 0
 :__JS_AS     .quad 0
 :__JS_K1     .quad 0
+:__JS_RX     .quad 0
+:__JS_EQFN   .quad 0
+:__JS_RA     .quad 0
 :__JS_K2     .quad 0
 :__JS_K3     .quad 0
 :__JS_FLBIG  .quad 0

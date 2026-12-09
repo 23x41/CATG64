@@ -18,8 +18,11 @@
 #              links are cyan and underlined, the focused one lit up
 #
 # Keys: arrows, PgUp/PgDn/Space, Home/End scroll; Tab picks the next
-# link and Enter follows it (or click one); Backspace goes back; g opens
-# another address; r loads the page again; q or Esc leaves.
+# link and Enter follows it; Backspace goes back; g opens another
+# address; r loads the page again; q or Esc leaves.
+# Mouse: click a link to follow it; the wheel scrolls; the scroll bar on
+# the right can be dragged by its thumb, or clicked above or below it to
+# page.  Outside the desktop the browser draws the pointer itself.
 #
 # Memory: 0x7A00000 .. 0x7EF0000 (below 128 MB, past the desktop's
 # back buffer at 0x7100000).
@@ -39,6 +42,7 @@
                                  # style: 1 bold, 2 underline, 4 a rule (text = its width),
                                  #        scale << 8, characters << 16
 .const BR_BARH    24             # the bars at the top and the bottom
+.const BR_SBW     14             # the scroll bar's width, at the right
 
 .const BRC_BG     0x0A0814
 .const BRC_BAR    0x1C1036
@@ -53,6 +57,9 @@
 .const BRC_DIM    0x7A84A8
 .const BRC_FOCUS  0x3A2A80
 .const BRC_RULE   0x3A2A5A
+.const BRC_TRACK  0x140C28
+.const BRC_THUMB  0x5A3AB0
+.const BRC_THUMBH 0x00F0FF
 
 # ---------------------------------------------------------------------
 # the command
@@ -294,18 +301,51 @@
 # the page on the screen
 # ---------------------------------------------------------------------
 :__BR_VIEW
-  __GFX_BEGIN C K 1 __BR_DIRTY T
+  __GFX_BEGIN C K 1 __BR_DIRTY T K 0 __BR_DRAG T
+  "\e[?1000h"                                     # mouse clicks and the wheel, as events
 :__BRV_L
   __BR_QUIT F __BRV_Q *
   __BR_DIRTY F N __BRV_EV *
-  K 0 __BR_DIRTY T __BR_DRAW C
+  K 0 __BR_DIRTY T __BR_DRAW C K 0 __BR_PON T
 :__BRV_EV
+  __BR_PTR C
   __TERM_EVENT C D K -1 E __BRV_W *
   __BR_KEY C __BRV_L B
 :__BRV_W
   ! WAIT __BRV_L B
 :__BRV_Q
+  "\e[?1000l"
   __GFX_END C R
+
+:__BR_PTR                      # outside the desktop no one draws the mouse pointer: we do
+  __T_WMHOOK F __BRP_R *                       # the desktop draws its own
+  __T_MSEEN F N __BRP_R *                      # no mouse has moved
+  __GFX_MOUSE C ! __BR_PY2 T __BR_PX2 T
+  __BR_PON F N __BRP_DRAW *
+  __BR_PX2 F __BR_PX F E  __BR_PY2 F __BR_PY F E  P __BRP_R *
+  __BR_XARROW C                                # off where it was
+:__BRP_DRAW
+  __BR_PX2 F __BR_PX T  __BR_PY2 F __BR_PY T
+  __BR_XARROW C  K 1 __BR_PON T
+:__BRP_R
+  R
+
+:__BR_XARROW                   # an arrow at __BR_PX __BR_PY, its pixels inverted (twice: gone)
+  K 0 __BR_AR T
+:__BRXA_R
+  __BR_AR F K 13 E __BRXA_E *
+  K 0 __BR_AC T
+:__BRXA_C
+  __BR_AC F  __BR_AR F K 2 M K 3 V K 1 A  E __BRXA_N *
+  __BR_PX F __BR_AC F A  __BR_PY F __BR_AR F A  __BR_XPIX C
+  __BR_AC F K 1 A __BR_AC T __BRXA_C B
+:__BRXA_N
+  __BR_AR F K 1 A __BR_AR T __BRXA_R B
+:__BRXA_E
+  R
+
+:__BR_XPIX                     # (x y --)  one pixel inverted
+  U U __GFX_PGET C K 0xFFFFFF X __GFX_PSET C R
 
 :__BR_KEY                      # (event --)
   D K 48 > K 0xFF P __BR_KB T  K 0xFFFF P __BR_K T
@@ -326,8 +366,21 @@
   __BR_K F K 'g' E __BR_K F K 'o' E O __BR_ASK *
   __BR_K F K 'r' E __BRK_RL *
   __BR_K F K 'q' E __BR_K F K 27 E O __BRK_Q *
+  __BR_K F K 2001 E __BRK_REL *
+  __BR_K F K 2000 E __BR_KB F K 32 E P __BRK_DRAG *
   __BR_K F K 2000 E __BR_KB F N P __BR_CLICK *
   R
+:__BRK_DRAG                    # the left button held and moving: the thumb follows
+  __BR_DRAG F N __BRDG_R *
+  __GFX_MOUSE C ! __BR_MY T !
+  __BR_THUMB C
+  __BR_MY F __BR_GRAB F S BR_BARH S  __BR_MAXT C M  __BR_CH C __BR_THH F S K 1 __MAX C V
+  __BR_TOP T K 0 __BR_SCROLL B
+:__BRDG_R
+  R
+:__BRK_REL                     # let go of the thumb
+  __BR_DRAG F N __BRDG_R *
+  K 0 __BR_DRAG T K 1 __BR_DIRTY T R
 :__BRK_UP    K -54 __BR_SCROLL B
 :__BRK_DN    K 54 __BR_SCROLL B
 :__BRK_PU    __BR_CH C K 36 S ~ __BR_SCROLL B
@@ -345,8 +398,36 @@
 
 :__BR_SCROLL                   # (delta --)
   __BR_TOP F A
-  __BR_DOCH F __BR_CH C S K 18 A K 0 __MAX C __MIN C
+  __BR_MAXT C __MIN C
   K 0 __MAX C __BR_TOP T K 1 __BR_DIRTY T R
+
+:__BR_MAXT                     # (-- top)  the furthest down the page can be scrolled
+  __BR_DOCH F __BR_CH C S K 18 A K 0 __MAX C R
+
+:__BR_THUMB                    # (--)  the scroll bar's thumb: __BR_THH high at screen y __BR_THY
+  __BR_CH C D M  __BR_MAXT C __BR_CH C A K 1 __MAX C V  K 24 __MAX C  __BR_CH C __MIN C __BR_THH T
+  __BR_TOP F  __BR_CH C __BR_THH F S M  __BR_MAXT C K 1 __MAX C V  BR_BARH A __BR_THY T R
+
+:__BR_SBAR                     # (--)  the scroll bar, when there is anything to scroll
+  __BR_MAXT C N __BRSB_R *
+  __GFX_W C BR_SBW S BR_BARH BR_SBW __BR_CH C BRC_TRACK __GFX_RECT C
+  __BR_THUMB C
+  BRC_THUMB __BR_THC T
+  __BR_DRAG F N __BRSB_C *
+  BRC_THUMBH __BR_THC T                        # lit while it is held
+:__BRSB_C
+  __GFX_W C BR_SBW S K 3 A  __BR_THY F K 1 A  BR_SBW K 6 S  __BR_THH F K 2 S  __BR_THC F __GFX_RECT C
+:__BRSB_R
+  R
+
+:__BR_SBCLICK                  # a click on the scroll bar: grab the thumb, or page towards the click
+  __BR_MAXT C N __BRSC_R *
+  __BR_THUMB C
+  __BR_MY F __BR_THY F L __BRK_PU *
+  __BR_MY F __BR_THY F __BR_THH F A L N __BRK_PD *
+  __BR_MY F __BR_THY F S __BR_GRAB T  K 1 __BR_DRAG T  K 1 __BR_DIRTY T
+:__BRSC_R
+  R
 
 :__BR_VIS                      # (y -- flag)  a line at page y is in view
   D __BR_TOP F L N Z K 40 A __BR_TOP F __BR_CH C A G N P R
@@ -355,6 +436,7 @@
   __GFX_END C
   "\e[0m\n\e[38;2;0;240;255mopen: \e[38;2;240;246;255m"
   __BR_IN K 480 READLINE ! "\e[0m"
+  __GFX_BEGIN C K 1 __BR_DIRTY T
   __BR_IN FETCH8 N __BRG_R *
   __BR_IN __BR_GOTO B
 
@@ -371,10 +453,11 @@
 :__BRFO_NO
   &"this browser opens only http:// and https:// links" __BR_MSG T K 1 __BR_DIRTY T R
 
-:__BR_CLICK                    # a left click: a link under the pointer?
+:__BR_CLICK                    # a left click: the scroll bar, or a link under the pointer?
   __GFX_MOUSE C ! __BR_MY T __BR_MX T
   __BR_MY F BR_BARH L __BRCL_R *
   __BR_MY F __GFX_H C BR_BARH S L N __BRCL_R *
+  __BR_MX F __GFX_W C BR_SBW S L N __BR_SBCLICK *
   __BR_MY F BR_BARH S __BR_TOP F A __BR_MY T   # in page coordinates
   BR_RUNS __BR_NRUN F
 :__BRCL_L                      # ( rec n )
@@ -472,6 +555,7 @@
 :__BRDR_N
   __BR_DR F BR_RSZ A __BR_DR T __BRDR_L B
 :__BRDR_BARS
+  __BR_SBAR C
   K 0 K 0 __GFX_W C BR_BARH BRC_BAR __GFX_RECT C
   K 0 __GFX_H C BR_BARH S __GFX_W C BR_BARH BRC_BAR __GFX_RECT C
   __GFX_W C K 3 > K 4 S __BR_COLS T
@@ -487,7 +571,7 @@
   __BR_LINE __BR_DX F K 4 BRC_DIM K -1 __GFX_TEXT C
   __BR_MSG F __BRDR_MSG *
   __BR_FOC F __BRDR_LNK *
-  &"\xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link   Enter open   Bksp back   g go to   r reload   q quit"
+  &"click a link   wheel \xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link   Enter open   Bksp back   g go to   r reload   q quit"
   __BR_LINE __BR_COLS F __BR_CLIP C BRC_DIM __BRDR_ST B
 :__BRDR_MSG
   __BR_MSG F __BR_LINE __BR_COLS F __BR_CLIP C BRC_H2 __BRDR_ST B
@@ -532,7 +616,7 @@
   K 0 __BR_LDEP T K 0 __BR_QDEP T K 0 __BR_INTI T K 0 __BR_TIN T K 0 __BR_TITLE STORE8
   K 0 __BR_FULL T K 1 __BR_SC T
   K 16 __BR_LM T K 16 __BR_X T K 8 __BR_Y T K 0 __BR_LH T
-  __GFX_W C K 16 S __BR_RM T
+  __GFX_W C K 16 S BR_SBW S __BR_RM T
   __BR_PLAIN F __BR_PRE T
   BR_SRC __BR_P T
 :__BRY_L
@@ -1233,6 +1317,18 @@
 :__BR_LH     .quad 0
 :__BR_LM     .quad 0
 :__BR_RM     .quad 0
+:__BR_DRAG   .quad 0
+:__BR_GRAB   .quad 0
+:__BR_THY    .quad 0
+:__BR_THH    .quad 0
+:__BR_THC    .quad 0
+:__BR_PON    .quad 0
+:__BR_PX     .quad 0
+:__BR_PY     .quad 0
+:__BR_PX2    .quad 0
+:__BR_PY2    .quad 0
+:__BR_AR     .quad 0
+:__BR_AC     .quad 0
 :__BR_SC     .quad 1
 :__BR_FL     .quad 0
 :__BR_COL    .quad 0

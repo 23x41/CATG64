@@ -1,5 +1,7 @@
 # Runs the test suite on every pull request and every push to main.
-# Each test is its own step, so a failure names the test that broke.
+# Each test is its own step, so a failure names the test that broke. The
+# slow emulator tests have jobs of their own and run side by side; the
+# desktop test alone takes over half an hour on GitHub's machines.
 name: tests
 on:
   push:
@@ -12,9 +14,10 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
+  core:
+    name: the toolchain, the OS and the playground
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -44,20 +47,8 @@ jobs:
         run: python3 tests/biokittest.py
       - name: the OS monitor's stack view (lib/mon.aa, the `st` command)
         run: python3 tests/montest.py
-      - name: the disk programs calc, date and games/snake, driven on the emulator's clock
-        run: python3 tests/apptest.py
-      - name: the twelve games, judged by a nim-sum, a negamax and the genetic code
-        run: python3 tests/gametest.py
-      - name: the crypto primitives against the vectors in RFC 8439, 5869 and 8446
-        run: python3 tests/cryptotest.py
       - name: one symbol per opcode, case-sensitive, the same in the kernel's assembler
         run: python3 tests/symtest.py
-      - name: dna X.aa writes the program as DNA that decodes to the same bytes (shell and desktop)
-        run: python3 tests/dnatest.py
-      - name: the graphics calls, pixel by pixel on the emulator's framebuffer
-        run: python3 tests/gfxtest.py
-      - name: the desktop, driven with keys and the mouse
-        run: python3 tests/guitest.py
       - name: genome packing (same machine code, no poly-A runs a synthesizer would refuse)
         run: python3 tests/packtest.py
       - name: CRISPR prep (playground/crispr.js), ending in a splice-and-run round trip
@@ -80,3 +71,51 @@ jobs:
         run: |
           python3 tools/mkplayground.py
           python3 playground/pg.py playground/examples/1-hello.aa
+  games:
+    name: the disk programs and the games
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: the disk programs calc, date and games/snake, driven on the emulator's clock
+        run: python3 tests/apptest.py
+      - name: the twelve games, judged by a nim-sum, a negamax and the genetic code
+        run: python3 tests/gametest.py
+  crypto:
+    name: the cryptography
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: the crypto primitives against the vectors in RFC 8439, 5869, 8446 and 7748
+        run: python3 tests/cryptotest.py
+  graphics:
+    name: DNA output and the graphics calls
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: dna X.aa writes the program as DNA that decodes to the same bytes (shell and desktop)
+        run: python3 tests/dnatest.py
+      - name: the graphics calls, pixel by pixel on the emulator's framebuffer
+        run: python3 tests/gfxtest.py
+  desktop:
+    name: the desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: the desktop, driven with keys and the mouse
+        run: python3 tests/guitest.py

@@ -1,0 +1,995 @@
+# =====================================================================
+# brform.aa  --  forms in the web browser (lib/browse.aa)
+#
+# While a page is laid out, <form>, <input>, <textarea>, <select> with
+# its <option>s and <button> become fields.  Each field that shows is a
+# run of its own (style 8, the run's text = the field) and a link of its
+# own (BR_LINKS points at the field, not at an address), so Tab, the
+# focus and clicks work on fields as they do on links.
+#
+#   text, search, password ...   a box to type in (dots: stars)
+#   textarea                     a taller box, the lines wrapped
+#   checkbox, radio              a square: Space or a click ticks it
+#   select                       a box with the chosen option: Space or
+#                                a click opens the list, arrows and
+#                                Enter or a click pick, Esc closes
+#   submit, image, <button>      a button: Enter, Space or a click sends
+#   hidden                       not shown, but sent
+#
+# In a box: letters go in, Backspace and Delete take out, Left Right Home
+# End move, Enter sends the form, Esc leaves the box (then the browser's
+# keys work again).
+#
+# Sending: every field of the form with a name, url-encoded
+# (q=dna+codons&lang=en); GET goes to action?data, POST sends the data
+# as the body (lib/http.aa __HTTP_POST).
+#
+# Memory: 0x7EF0000 .. 0x7FDF000, after the browser's own.
+# =====================================================================
+.const FOM_FLD    0x7EF0000      # the fields, 96 bytes each:
+.const FOM_FSZ    96             #  +0 type  +8 form (1..; 0 none)  +16 name (0 none)
+.const FOM_MAXF   400            #  +24 value (a text box: its buffer; a select: its options)
+                                 #  +32 ticked / the chosen option  +40 x  +48 y  +56 w  +64 h
+                                 #  +72 the cursor (text) / how many options (select)
+                                 #  +80 placeholder (text) / label (button)
+                                 #  +88 the first character in view (text)
+.const FOM_FORMS  0x7EFC000      # the forms, 16 bytes each: +0 action (0 = this page)  +8 1 = POST
+.const FOM_MAXN   256
+.const FOM_STR    0x7F00000      # names, values, options, the boxes' buffers
+.const FOM_STREND 0x7FCF000
+.const FOM_QRY    0x7FD0000      # the form's data as it is sent
+.const FOM_QEND   0x7FDF000
+                                 # types: 1 text  2 password  3 hidden  4 checkbox
+                                 #        5 radio  6 select  7 submit  8 textarea
+.const FOC_BOX    0x120C24       # inside a box
+.const FOC_EDGE   0x5A4A8A       # a box's edge
+.const FOC_BTN    0x5A3AB0       # a button
+
+# ---------------------------------------------------------------------
+# while the page is laid out
+# ---------------------------------------------------------------------
+:__FO_RESET                    # a new page: no fields
+  K 0 __FO_N T K 0 __FO_NF T K 0 __FO_CUR T FOM_STR __FO_SP T
+  K 0 __FO_SEL T K 0 __FO_OPT T K 0 __FO_TA T K 0 __FO_BTN T
+  K 0 __FO_CAPT T K 0 __FO_POP T R
+
+:__FO_TAGRST                   # a new tag: none of its attributes seen yet
+  K 0 __FO_NV T K 0 __FO_VV T K 0 __FO_TV T K 0 __FO_AV T K 0 __FO_MV T K 0 __FO_PV T
+  K 0 __FO_SZ T K 0 __FO_ROWS T K 0 __FO_COLS T K 0 __FO_CHK T R
+
+:__FO_ATTR                     # an attribute: __BR_AN = __BR_VS (__BR_VL bytes)
+  __BR_AN &"name" __STREQ C N __FOA_1 *
+  __BR_VS F __FO_NV T __BR_VL F __FO_NL T R
+:__FOA_1
+  __BR_AN &"value" __STREQ C N __FOA_2 *
+  __BR_VS F __FO_VV T __BR_VL F __FO_VL T R
+:__FOA_2
+  __BR_AN &"type" __STREQ C N __FOA_3 *
+  __BR_VS F __FO_TV T __BR_VL F __FO_TL T R
+:__FOA_3
+  __BR_AN &"action" __STREQ C N __FOA_4 *
+  __BR_VS F __FO_AV T __BR_VL F __FO_AL T R
+:__FOA_4
+  __BR_AN &"method" __STREQ C N __FOA_5 *
+  __BR_VS F __FO_MV T __BR_VL F __FO_ML T R
+:__FOA_5
+  __BR_AN &"placeholder" __STREQ C N __FOA_6 *
+  __BR_VS F __FO_PV T __BR_VL F __FO_PL T R
+:__FOA_6
+  __BR_AN &"size" __STREQ C N __FOA_7 *
+  __BR_VS F __ATOI C __FO_SZ T R
+:__FOA_7
+  __BR_AN &"cols" __STREQ C N __FOA_8 *
+  __BR_VS F __ATOI C __FO_COLS T R
+:__FOA_8
+  __BR_AN &"rows" __STREQ C N __FO_BOOL *
+  __BR_VS F __ATOI C __FO_ROWS T R
+:__FO_BOOL                     # checked, selected (with a value or without)
+  __BR_AN &"checked" __STREQ C __BR_AN &"selected" __STREQ C O N __FOB_R *
+  K 1 __FO_CHK T
+:__FOB_R
+  R
+
+:__FO_IS                       # (v n s -- flag)  the value v (n bytes) is s, in any case
+  __FO_IS3 T __FO_IS2 T __FO_IS1 T
+  __FO_IS3 F __STRLEN C __FO_IS2 F E N __FOI_NO *
+:__FOI_L
+  __FO_IS2 F N __FOI_YES *
+  __FO_IS1 F FETCH8 __NK_LC C __FO_IS3 F FETCH8 E N __FOI_NO *
+  __FO_IS1 F K 1 A __FO_IS1 T  __FO_IS3 F K 1 A __FO_IS3 T  __FO_IS2 F K 1 S __FO_IS2 T
+  __FOI_L B
+:__FOI_YES
+  K 1 R
+:__FOI_NO
+  K 0 R
+
+# ---- the string space ------------------------------------------------
+:__FO_ROOM                     # (n -- flag)  n more bytes fit
+  __FO_SP F A FOM_STREND ULT R
+
+:__FO_BUF                      # (n -- p | 0)  n bytes, zeroed
+  D __FO_ROOM C N __FOBF_NO *
+  __FO_SP F U K 0 z
+  __FO_SP F Z U A __FO_SP T R
+:__FOBF_NO
+  ! K 0 R
+
+:__FO_VCPY                     # (src n -- p)  an attribute's value, &amp; and the like decoded
+  D K 1 A __FO_ROOM C N __FOV_NO *
+  __FO_SP F D { __FO_DEC C __FO_SP T } R
+:__FOV_NO
+  ! ! &"" R
+
+:__FO_SSTR                     # (s -- p)  a string, as it is
+  D __STRLEN C K 1 A D __FO_ROOM C N __FOS_NO *
+  D { __FO_SP F Z MOVE }
+  __FO_SP F Z U A __FO_SP T R
+:__FOS_NO
+  ! ! &"" R
+
+:__FO_DEC                      # (src n dst -- end)  copied, entities decoded; end = past the 0
+  __FO_DD T __FO_DN T __FO_DS T
+:__FOD_L
+  __FO_DN F K 0 G N __FOD_E *
+  __FO_DS F FETCH8
+  D K '&' E N __FOD_PUT *
+  __FO_DS F &"&amp;" __BR_PFX C N __FOD_1 *
+  ! K '&' K 5 __FOD_SK B
+:__FOD_1
+  __FO_DS F &"&quot;" __BR_PFX C N __FOD_2 *
+  ! K 34 K 6 __FOD_SK B
+:__FOD_2
+  __FO_DS F &"&lt;" __BR_PFX C N __FOD_3 *
+  ! K '<' K 4 __FOD_SK B
+:__FOD_3
+  __FO_DS F &"&gt;" __BR_PFX C N __FOD_4 *
+  ! K '>' K 4 __FOD_SK B
+:__FOD_4
+  __FO_DS F &"&#39;" __BR_PFX C N __FOD_PUT *
+  ! K 39 K 5
+:__FOD_SK                      # ( c k )  k bytes stand for c
+  K 1 S D __FO_DS F A __FO_DS T  __FO_DN F Z S __FO_DN T
+:__FOD_PUT                     # ( c )
+  __FO_DD F STORE8 __FO_DD F K 1 A __FO_DD T
+  __FO_DS F K 1 A __FO_DS T __FO_DN F K 1 S __FO_DN T __FOD_L B
+:__FOD_E
+  K 0 __FO_DD F STORE8 __FO_DD F K 1 A R
+
+# ---- text that belongs to a field --------------------------------------
+:__FO_CAP                      # (mode --)  collect the text: 1 spaces folded, 2 as it is, 3 dropped
+  __FO_CAPT T K 0 __FO_CN T K 0 __FO_CB STORE8 R
+
+:__FO_CAPC                     # (c --)  from __BR_CHAR while __FO_CAPT is set
+  __FO_CAPT F K 3 E __FOC_DROP *
+  __FO_CN F K 2040 L N __FOC_DROP *
+  __FO_CAPT F K 2 E __FOC_RAW *
+  D K 33 L N __FOC_PUT *
+  ! __FO_CN F N __FOC_R *
+  __FO_CB __FO_CN F A K 1 S FETCH8 K 32 E __FOC_R *
+  K 32 __FOC_PUT B
+:__FOC_RAW
+  D K 13 E __FOC_DROP *
+:__FOC_PUT
+  __FO_CB __FO_CN F A STORE8 __FO_CN F K 1 A D __FO_CN T __FO_CB A K 0 Z STORE8 R
+:__FOC_DROP
+  !
+:__FOC_R
+  R
+
+:__FO_TRIM                     # no space at the end of it
+  __FO_CN F N __FOT_R *
+  __FO_CB __FO_CN F A K 1 S D FETCH8 K 32 E N __FOT_R0 *
+  K 0 Z STORE8 __FO_CN F K 1 S __FO_CN T R
+:__FOT_R0
+  !
+:__FOT_R
+  R
+
+# ---- fields ----------------------------------------------------------
+:__FO_NEW                      # (type -- rec | 0)  in __FO_R too
+  __FO_N F FOM_MAXF L N __FON_NO *
+  __FO_N F FOM_FSZ M FOM_FLD A __FO_R T
+  __FO_R F FOM_FSZ K 0 z
+  __FO_R F T
+  __FO_CUR F __FO_R F K 8 A T
+  __FO_NV F N __FON_NN *
+  __FO_NV F __FO_NL F __FO_VCPY C __FO_R F K 16 A T
+:__FON_NN
+  __FO_N F K 1 A __FO_N T __FO_R F R
+:__FON_NO
+  ! K 0 R
+
+:__FO_VAL                      # the value attribute ("" without one) into __FO_R
+  &"" __FO_R F K 24 A T
+  __FO_VV F N __FOVL_R *
+  __FO_VV F __FO_VL F __FO_VCPY C __FO_R F K 24 A T
+:__FOVL_R
+  R
+:__FO_VALON                    # ... "on" without one (a checkbox)
+  __FO_VAL C __FO_VV F __FOVL_R *
+  &"on" __FO_R F K 24 A T R
+
+:__FO_PLACE                    # (rec --)  its box onto the page, like a word
+  __FO_PR T
+  __BR_FLUSH C
+  __FO_PR F K 56 A D F __BR_RM F __BR_LM F S __MIN C K 16 __MAX C Z T
+  K 0 __FO_G T
+  __BR_LINEW F N __FOP_FIT *
+  K 8 __FO_G T
+  __BR_X F K 8 A __FO_PR F K 56 A F A __BR_RM F G N __FOP_FIT *
+  __BR_NL C K 0 __FO_G T
+:__FOP_FIT
+  __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __FOP_NO0 *
+  __BR_NLK F BR_MAXL L N __FOP_NO0 *
+  __BR_Q T
+  __BR_X F __FO_G F A D __BR_Q F T __FO_PR F K 40 A T
+  __BR_Y F D __BR_Q F K 8 A T __FO_PR F K 48 A T
+  __FO_PR F __BR_Q F K 16 A T
+  __FO_PR F K 56 A F K 3 > K 16 < K 0x108 O __BR_Q F K 24 A T
+  K 0 __BR_Q F K 32 A T
+  __FO_PR F __BR_NLK F K 3 < BR_LINKS A T
+  __BR_NLK F K 1 A D __BR_NLK T __BR_Q F K 40 A T
+  __BR_NRUN __BR_INC C
+  __BR_X F __FO_G F A __FO_PR F K 56 A F A __BR_X T
+  __FO_PR F K 64 A F K 2 A __BR_LH F __MAX C __BR_LH T
+  K 1 __BR_LINEW T K 0 __BR_BLANK T K 0 __BR_RUN T K 1 __BR_SP T R
+:__FOP_NO0
+  ! R
+
+# ---- the tags --------------------------------------------------------
+:__FO_FORMO                    # <form action= method=>
+  K 0 __BR_BLOCK C
+  __FO_NF F FOM_MAXN L N __FOF_R *
+  __FO_NF F K 4 < FOM_FORMS A __FO_Q T
+  K 0 __FO_Q F T K 0 __FO_Q F K 8 A T
+  __FO_AV F N __FOF_M *
+  __FO_AV F __FO_AL F __FO_VCPY C __FO_Q F T
+:__FOF_M
+  __FO_MV F N __FOF_N *
+  __FO_MV F __FO_ML F &"post" __FO_IS C __FO_Q F K 8 A T
+:__FOF_N
+  __FO_NF F K 1 A D __FO_NF T __FO_CUR T
+:__FOF_R
+  R
+:__FO_FORMC
+  K 0 __FO_CUR T K 0 __BR_BLOCK B
+
+:__FO_TYPE                     # (-- type | 0)  from type=; 0 = not shown, not sent
+  __FO_TV F N __FOTY_TXT *
+  __FO_TV F __FO_TL F &"password" __FO_IS C N __FOTY_1 *
+  K 2 R
+:__FOTY_1
+  __FO_TV F __FO_TL F &"hidden" __FO_IS C N __FOTY_2 *
+  K 3 R
+:__FOTY_2
+  __FO_TV F __FO_TL F &"checkbox" __FO_IS C N __FOTY_3 *
+  K 4 R
+:__FOTY_3
+  __FO_TV F __FO_TL F &"radio" __FO_IS C N __FOTY_4 *
+  K 5 R
+:__FOTY_4
+  __FO_TV F __FO_TL F &"submit" __FO_IS C __FO_TV F __FO_TL F &"image" __FO_IS C O N __FOTY_5 *
+  K 7 R
+:__FOTY_5
+  __FO_TV F __FO_TL F &"button" __FO_IS C __FOTY_NO *
+  __FO_TV F __FO_TL F &"reset" __FO_IS C __FOTY_NO *
+  __FO_TV F __FO_TL F &"file" __FO_IS C __FOTY_NO *
+:__FOTY_TXT                    # text, search, email, url, number ...: a box
+  K 1 R
+:__FOTY_NO
+  K 0 R
+
+:__FO_INPUT                    # <input>
+  __FO_TYPE C D N __FOIN_IGN *
+  __FO_NEW C D N __FOIN_IGN *
+  ! __FO_R F F
+  D K 3 E __FOIN_HID *
+  D K 4 E U K 5 E O __FOIN_CHK *
+  D K 7 E __FOIN_SUB *
+  !                                              # a box to type in
+  K 256 __FO_BUF C D N __FOIN_NOBUF *
+  __FO_R F K 24 A T
+  __FO_VV F N __FOIN_NV *
+  __FO_VV F __FO_VL F K 250 __MIN C __FO_R F K 24 A F __FO_DEC C !
+:__FOIN_NV
+  __FO_R F K 24 A F __STRLEN C __FO_R F K 72 A T
+  __FO_PV F N __FOIN_NP *
+  __FO_PV F __FO_PL F K 200 __MIN C __FO_VCPY C __FO_R F K 80 A T
+:__FOIN_NP
+  __FO_SZ F D K 1 L N __FOIN_SZ *
+  ! K 20
+:__FOIN_SZ
+  K 80 __MIN C K 3 < K 8 A __FO_R F K 56 A T
+  K 20 __FO_R F K 64 A T
+  __FO_R F __FO_PLACE B
+:__FOIN_NOBUF                  # ( 0 )  no room: sent empty, not shown
+  ! K 3 __FO_R F T &"" __FO_R F K 24 A T R
+:__FOIN_HID
+  ! __FO_VAL B
+:__FOIN_CHK
+  ! __FO_VALON C __FO_CHK F __FO_R F K 32 A T
+  K 20 __FO_R F K 56 A T K 20 __FO_R F K 64 A T
+  __FO_R F __FO_PLACE B
+:__FOIN_SUB
+  ! __FO_VAL C
+  __FO_VV F N __FOIN_SL *
+  __FO_R F K 24 A F __FO_R F K 80 A T __FO_BTNW B
+:__FOIN_SL
+  &"Submit" __FO_R F K 80 A T __FO_BTNW B
+:__FOIN_IGN
+  ! R
+
+:__FO_BTNW                     # a button as wide as its label, onto the page
+  __FO_R F K 80 A F __BR_CHARS C K 3 < K 16 A __FO_R F K 56 A T
+  K 20 __FO_R F K 64 A T
+  __FO_R F __FO_PLACE B
+
+:__FO_BTNO                     # <button>: a submit button unless type=button or reset
+  __FO_BTN F __FOBO_R *
+  __FO_TV F N __FOBO_1 *
+  __FO_TV F __FO_TL F &"button" __FO_IS C __FOBO_R *
+  __FO_TV F __FO_TL F &"reset" __FO_IS C __FOBO_R *
+:__FOBO_1
+  K 7 __FO_NEW C D N __FOBO_R0 *
+  __FO_BTN T __FO_VAL C
+  K 1 __FO_CAP B
+:__FOBO_R0
+  !
+:__FOBO_R
+  R
+:__FO_BTNC                     # </button>: its words are its label
+  __FO_BTN F N __FOBO_R *
+  K 0 __FO_CAPT T __FO_TRIM C
+  __FO_BTN F __FO_R T K 0 __FO_BTN T
+  __FO_CN F N __FOBC_NL *
+  __FO_CB __FO_SSTR C __FO_R F K 80 A T __FO_BTNW B
+:__FOBC_NL                     # no words (a picture): its value, or Submit
+  __FO_R F K 24 A F D FETCH8 N N __FOBC_V *
+  ! &"Submit"
+:__FOBC_V
+  __FO_R F K 80 A T __FO_BTNW B
+
+:__FO_TAO                      # <textarea cols= rows=>: the text up to </textarea> goes in it
+  __FO_TA F __FOTA_R *
+  K 8 __FO_NEW C D N __FOTA_R0 *
+  __FO_TA T
+  K 2048 __FO_BUF C D N __FOTA_NB *
+  __FO_TA F K 24 A T
+  __FO_COLS F D K 1 L N __FOTA_C *
+  ! K 40
+:__FOTA_C
+  K 100 __MIN C K 3 < K 8 A __FO_TA F K 56 A T
+  __FO_ROWS F D K 1 L N __FOTA_RW *
+  ! K 3
+:__FOTA_RW
+  K 2 __MAX C K 8 __MIN C K 4 < K 4 A __FO_TA F K 64 A T
+  K 2 __FO_CAP B
+:__FOTA_NB                     # ( 0 )  no room: sent empty, the text shown as text
+  ! K 3 __FO_TA F T &"" __FO_TA F K 24 A T K 0 __FO_TA T R
+:__FOTA_R0
+  !
+:__FOTA_R
+  R
+:__FO_TAC
+  __FO_TA F N __FOTA_R *
+  K 0 __FO_CAPT T
+  __FO_CB D FETCH8 K 10 E N __FOTC_1 *
+  K 1 A                                          # a new line right after the tag does not count
+:__FOTC_1
+  __FO_TA F K 24 A F __FX_SCPY C
+  __FO_TA F K 24 A F __STRLEN C __FO_TA F K 72 A T
+  __FO_TA F __FO_PLACE C K 0 __FO_TA T R
+
+:__FO_SELO                     # <select>: the options follow, as value 0 label 0 pairs
+  __FO_SEL F __FOSO_R *
+  K 6 __FO_NEW C D N __FOSO_R0 *
+  D __FO_SEL T
+  __FO_SP F Z K 24 A T
+  K 4 __FO_MAXC T K 0 __FO_OPT T
+  K 3 __FO_CAP B
+:__FOSO_R0
+  !
+:__FOSO_R
+  R
+:__FO_OPTO                     # <option value= selected>
+  __FO_SEL F N __BH_B0 *
+  __FO_OPT F N __FOOO_1 *
+  __FO_OPTEND C
+:__FOOO_1
+  __FO_VV F __FO_OVV T __FO_VL F __FO_OVL T __FO_CHK F __FO_OCHK T
+  K 1 __FO_OPT T K 1 __FO_CAP B
+:__FO_OPTC
+  __FO_SEL F N __FOOC_R *
+  __FO_OPT F N __FOOC_R *
+  __FO_OPTEND B
+:__FOOC_R
+  R
+:__FO_OPTEND                   # an option is over: its value and label kept
+  K 0 __FO_OPT T K 3 __FO_CAPT T
+  __FO_TRIM C
+  __FO_OVL F __FO_CN F A K 4 A __FO_ROOM C N __FOOC_R *
+  __FO_OVV F N __FOOE_NV *
+  __FO_OVV F __FO_OVL F __FO_VCPY C ! __FOOE_L B
+:__FOOE_NV                     # no value=: the label is the value
+  __FO_CB __FO_SSTR C !
+:__FOOE_L
+  __FO_CB __FO_SSTR C !
+  __FO_OCHK F N __FOOE_C *
+  __FO_SEL F K 72 A F __FO_SEL F K 32 A T
+:__FOOE_C
+  __FO_SEL F K 72 A __BR_INC C
+  __FO_CB __BR_CHARS C __FO_MAXC F __MAX C __FO_MAXC T R
+:__FO_SELC
+  __FO_SEL F N __FOOC_R *
+  __FO_OPT F N __FOSC_1 *
+  __FO_OPTEND C
+:__FOSC_1
+  K 0 __FO_CAPT T
+  __FO_MAXC F K 40 __MIN C K 3 < K 28 A __FO_SEL F K 56 A T
+  K 20 __FO_SEL F K 64 A T
+  __FO_SEL F __FO_PLACE C K 0 __FO_SEL T R
+
+:__FO_OPTN                     # (rec i -- value label)  a select's option i
+  Z K 24 A F Z
+:__FOON_L                      # ( p i )
+  D N __FOON_E *
+  Z D __STRLEN C A K 1 A D __STRLEN C A K 1 A Z K 1 S __FOON_L B
+:__FOON_E
+  ! D D __STRLEN C A K 1 A R
+
+# ---------------------------------------------------------------------
+# keys and clicks
+# ---------------------------------------------------------------------
+:__FO_FOCREC                   # (-- rec | 0)  the focused link, when it is a field
+  __BR_FOC F N __FOFR_0 *
+  __BR_FOC F K 1 S K 3 < BR_LINKS A F
+  D FOM_FLD ULT __FOFR_N *
+  D FOM_FORMS ULT N __FOFR_N *
+  R
+:__FOFR_N
+  !
+:__FOFR_0
+  K 0 R
+
+:__FO_SPC                      # (-- flag)  the key is Space or Enter
+  __BR_K F K 32 E __BR_K F K 10 E O R
+
+:__FO_KEY                      # (-- handled)  a key, for the focused field
+  __FO_FOCREC C D N __FOK_NO *
+  __FO_K T
+  __BR_K F K 27 E __FOK_ESC *
+  __FO_K F F
+  D K 4 E __FOK_CHK *
+  D K 5 E __FOK_RAD *
+  D K 6 E __FOK_SEL *
+  D K 7 E __FOK_SUB *
+  ! __FO_K F __FO_EDIT B
+:__FOK_ESC                     # out of the field: the browser's keys again
+  K 0 __BR_FOC T K 1 __BR_DIRTY T K 1 R
+:__FOK_CHK
+  ! __FO_SPC C N __FOK_NO0 * __FO_K F __FO_TOGGLE C K 1 R
+:__FOK_RAD
+  ! __FO_SPC C N __FOK_NO0 * __FO_K F __FO_RADIO C K 1 R
+:__FOK_SEL
+  ! __FO_SPC C N __FOK_NO0 * __FO_K F __FO_OPEN C K 1 R
+:__FOK_SUB
+  ! __FO_SPC C N __FOK_NO0 * __FO_K F __FO_SUBMIT C K 1 R
+:__FOK_NO
+  !
+:__FOK_NO0
+  K 0 R
+
+:__FO_ACT                      # (rec --)  a click on a field
+  K 1 __BR_DIRTY T
+  D F
+  D K 4 E __FOAC_CHK *
+  D K 5 E __FOAC_RAD *
+  D K 6 E __FOAC_SEL *
+  D K 7 E __FOAC_SUB *
+  D K 8 E __FOAC_TA *
+  ! __FO_ER T                                    # a box: the cursor where it was clicked
+  __BR_MX F __FO_ER F K 40 A F S K 3 a  __FO_ER F K 88 A F A
+  __FO_ER F K 24 A F __STRLEN C __MIN C K 0 __MAX C __FO_ER F K 72 A T R
+:__FOAC_TA
+  ! D K 24 A F __STRLEN C Z K 72 A T R
+:__FOAC_CHK
+  ! __FO_TOGGLE B
+:__FOAC_RAD
+  ! __FO_RADIO B
+:__FOAC_SEL
+  ! __FO_OPEN B
+:__FOAC_SUB
+  ! __FO_SUBMIT B
+
+:__FO_BLUR                     # a click on nothing: out of the field
+  __FO_FOCREC C N __FOBL_R *
+  K 0 __BR_FOC T K 1 __BR_DIRTY T
+:__FOBL_R
+  R
+
+:__FO_TOGGLE                   # (rec --)  a checkbox
+  K 32 A D F N Z T K 1 __BR_DIRTY T R
+
+:__FO_RADIO                    # (rec --)  this one on, the others of its group off
+  __FO_RR T
+  FOM_FLD __FO_N F
+:__FORA_L                      # ( p n )
+  D N __FORA_E *
+  U F K 5 E N __FORA_N *
+  U K 8 A F __FO_RR F K 8 A F E N __FORA_N *
+  U K 16 A F __FO_RR F K 16 A F __FO_SAME C N __FORA_N *
+  U K 32 A K 0 Z T
+:__FORA_N
+  K 1 S Z FOM_FSZ A Z __FORA_L B
+:__FORA_E
+  ! ! K 1 __FO_RR F K 32 A T K 1 __BR_DIRTY T R
+
+:__FO_SAME                     # (a b -- flag)  the same name (no name = no name)
+  U N U N P __FOSM_Y *
+  U N U N O __FOSM_N *
+  __STREQ B
+:__FOSM_Y
+  ! ! K 1 R
+:__FOSM_N
+  ! ! K 0 R
+
+:__FO_OPEN                     # (rec --)  a select's list
+  D K 72 A F N __FOOP_R *
+  D __FO_POP T K 32 A F __FO_PI T K 0 __FO_PF T K 1 __BR_DIRTY T R
+:__FOOP_R
+  ! R
+
+:__FO_EDIT                     # (rec -- handled)  a key in a box
+  __FO_ER T
+  __FO_ER F K 24 A F __FO_EB T
+  __FO_EB F __STRLEN C __FO_EL T
+  __FO_ER F K 72 A F __FO_EL F __MIN C K 0 __MAX C __FO_EC T
+  K 250 __FO_ECAP T
+  __FO_ER F F K 8 E N __FOE_1 *
+  K 2040 __FO_ECAP T
+:__FOE_1
+  __BR_K F
+  D K 10 E __FOE_ENT *
+  D K 8 E __FOE_BS *
+  D K 1009 E __FOE_DEL *
+  D K 1004 E __FOE_LEFT *
+  D K 1003 E __FOE_RIGHT *
+  D K 1005 E __FOE_HOME *
+  D K 1006 E __FOE_END *
+  D K 32 L __FOE_NO *
+  D K 127 L __FOE_INS *
+:__FOE_NO
+  ! K 0 R
+:__FOE_ENT
+  __FO_ER F F K 8 E __FOE_INS *                  # a textarea: a new line
+  ! __FO_ER F __FO_SUBMIT C K 1 R
+:__FOE_INS                     # ( c )  in at the cursor
+  __FO_EL F __FO_ECAP F L N __FOE_FULL *
+  __FO_EL F                                      # ( c i )  the rest one up, from its 0 back
+:__FOE_IL
+  D __FO_EC F L __FOE_IE *
+  D __FO_EB F A FETCH8 U __FO_EB F A K 1 A STORE8
+  K 1 S __FOE_IL B
+:__FOE_IE
+  ! __FO_EB F __FO_EC F A STORE8
+  __FO_EC F K 1 A __FO_EC T __FOE_OK B
+:__FOE_FULL
+  ! K 1 R
+:__FOE_BS
+  ! __FO_EC F N __FOE_OK *
+  __FO_EC F K 1 S __FO_EC T __FOE_CUT B
+:__FOE_DEL
+  ! __FO_EC F __FO_EL F L N __FOE_OK *
+:__FOE_CUT                     # the byte at the cursor out
+  __FO_EB F __FO_EC F A D K 1 A Z __FO_EL F __FO_EC F S MOVE
+  __FOE_OK B
+:__FOE_LEFT
+  ! __FO_EC F K 1 S K 0 __MAX C __FO_EC T __FOE_OK B
+:__FOE_RIGHT
+  ! __FO_EC F K 1 A __FO_EL F __MIN C __FO_EC T __FOE_OK B
+:__FOE_HOME
+  ! K 0 __FO_EC T __FOE_OK B
+:__FOE_END
+  ! __FO_EL F __FO_EC T
+:__FOE_OK
+  __FO_EC F __FO_ER F K 72 A T K 1 __BR_DIRTY T K 1 R
+
+:__FO_POPKEY                   # a key or a click while a select's list is open
+  K 1 __BR_DIRTY T
+  __FO_POP F K 72 A F K 1 S __FO_PMAX T
+  __BR_K F
+  D K 1001 E U K 2002 E O __FOPK_UP *
+  D K 1002 E U K 2003 E O __FOPK_DN *
+  D K 1005 E __FOPK_HOME *
+  D K 1006 E __FOPK_END *
+  D K 10 E U K 32 E O __FOPK_PICK *
+  D K 27 E U K 9 E O __FOPK_SHUT *
+  D K 2000 E __BR_KB F N P __FOPK_CLICK *
+  ! R
+:__FOPK_UP
+  ! __FO_PI F K 1 S K 0 __MAX C __FO_PI T R
+:__FOPK_DN
+  ! __FO_PI F K 1 A __FO_PMAX F __MIN C __FO_PI T R
+:__FOPK_HOME
+  ! K 0 __FO_PI T R
+:__FOPK_END
+  ! __FO_PMAX F __FO_PI T R
+:__FOPK_PICK
+  !
+:__FOPK_PICK0
+  __FO_PI F __FO_POP F K 32 A T K 0 __FO_POP T R
+:__FOPK_SHUT
+  !
+:__FOPK_SHUT0
+  K 0 __FO_POP T R
+:__FOPK_CLICK                  # on an option: that one; anywhere else: closed
+  ! __GFX_MOUSE C ! __FO_MY T __FO_MX T
+  __FO_MX F __FO_PX F S __FO_POP F K 56 A F ULT N __FOPK_SHUT0 *
+  __FO_MY F __FO_PY F S __FO_PR F K 18 M ULT N __FOPK_SHUT0 *
+  __FO_MY F __FO_PY F S K 18 V __FO_PF F A __FO_PMAX F __MIN C __FO_PI T __FOPK_PICK0 B
+
+# ---------------------------------------------------------------------
+# sending
+# ---------------------------------------------------------------------
+:__FO_SUBMIT                   # (rec --)  its form's data, sent
+  __FO_SR T
+  __FO_SR F K 8 A F D N __FOSU_NF *
+  K 1 S K 4 < FOM_FORMS A __FO_SFM T
+  FOM_QRY __FO_QP T K 0 __FO_QN T
+  FOM_FLD __FO_N F
+:__FOSU_L                      # ( p n )
+  D N __FOSU_E *
+  U __FO_ADD C
+  K 1 S Z FOM_FSZ A Z __FOSU_L B
+:__FOSU_E
+  ! ! K 0 __FO_QP F STORE8
+  __FO_SFM F F D N __FOSU_HERE0 *
+  D FETCH8 N __FOSU_HERE0 *
+  __BR_RESOLVE C N __FOSU_BAD *
+  __FOSU_GO B
+:__FOSU_HERE0                  # no action: this page
+  ! __BR_URL __BR_TGT __FX_SCPY C
+:__FOSU_GO
+  __FO_SFM F K 8 A F __FOSU_POST *
+  __BR_TGT K '#' __AS_STRCHR C D N __FOSU_NH *
+  K 0 Z STORE8 K 0
+:__FOSU_NH
+  !
+  __BR_TGT K '?' __AS_STRCHR C D N __FOSU_NQ *
+  K 0 Z STORE8 K 0
+:__FOSU_NQ
+  !
+  __BR_TGT __STRLEN C __FO_QP F FOM_QRY S A K 500 L N __FOSU_LONG *
+  &"?" __BR_TGT __HG_CAT C FOM_QRY __BR_TGT __HG_CAT C
+  __BR_TGT __BR_GOTO B
+:__FOSU_POST
+  __FO_QP F FOM_QRY S __BR_PLEN T K 1 __BR_POSTF T
+  __BR_TGT __BR_GOTO B
+:__FOSU_NF
+  ! &"this field is not in a form" __BR_MSG T K 1 __BR_DIRTY T R
+:__FOSU_BAD
+  &"this form sends to an address the browser cannot open" __BR_MSG T K 1 __BR_DIRTY T R
+:__FOSU_LONG
+  &"too much in this form to send in an address" __BR_MSG T K 1 __BR_DIRTY T R
+
+:__FO_ADD                      # (rec --)  name=value, when it is in the form and is sent
+  __FO_AR T
+  __FO_AR F K 8 A F __FO_SR F K 8 A F E N __FOAD_R *
+  __FO_AR F K 16 A F D N __FOAD_R0 *
+  FETCH8 N __FOAD_R *
+  __FO_AR F F
+  D K 4 E U K 5 E O __FOAD_CHK *
+  D K 6 E __FOAD_SEL *
+  D K 7 E __FOAD_SUB *
+  ! __FO_AR F K 24 A F __FOAD_PUT B
+:__FOAD_CHK                    # ticked ones only
+  ! __FO_AR F K 32 A F N __FOAD_R *
+  __FO_AR F K 24 A F __FOAD_PUT B
+:__FOAD_SEL
+  ! __FO_AR F K 72 A F N __FOAD_R *
+  __FO_AR F __FO_AR F K 32 A F __FO_OPTN C ! __FOAD_PUT B
+:__FOAD_SUB                    # only the button that sent it
+  ! __FO_AR F __FO_SR F E N __FOAD_R *
+  __FO_AR F K 24 A F
+:__FOAD_PUT                    # ( value )
+  __FO_QN F N __FOAD_1 *
+  K '&' __FO_QC C
+:__FOAD_1
+  __FO_QN __BR_INC C
+  __FO_AR F K 16 A F __FO_ENC C K '=' __FO_QC C __FO_ENC B
+:__FOAD_R0
+  !
+:__FOAD_R
+  R
+
+:__FO_QC                       # (c --)  a byte of the data
+  __FO_QP F FOM_QEND ULT N __FOQC_R *
+  __FO_QP F STORE8 __FO_QP F K 1 A __FO_QP T R
+:__FOQC_R
+  ! R
+
+:__FO_ENC                      # (s --)  url-encoded: space +, others %XX
+  D FETCH8 D N __FOEN_E *
+  D __FO_SAFE C __FOEN_LIT *
+  D K 32 E __FOEN_SP *
+  D K 10 E __FOEN_NL *
+  __FO_PCT C K 1 A __FO_ENC B
+:__FOEN_LIT
+  __FO_QC C K 1 A __FO_ENC B
+:__FOEN_SP
+  ! K '+' __FO_QC C K 1 A __FO_ENC B
+:__FOEN_NL
+  ! K 13 __FO_PCT C K 10 __FO_PCT C K 1 A __FO_ENC B
+:__FOEN_E
+  ! ! R
+
+:__FO_PCT                      # (c --)  %XX
+  K '%' __FO_QC C D K 4 > __FO_HEX C __FO_QC C K 15 P __FO_HEX C __FO_QC B
+:__FO_HEX                      # (0..15 -- digit)
+  D K 10 L N __FOHX_A *
+  K 48 A R
+:__FOHX_A
+  K 55 A R
+:__FO_SAFE                     # (c -- flag)  a letter, a digit, - _ . ~
+  D __BR_ISNAME C Z D K '-' E Z D K '_' E Z D K '.' E Z K '~' E O O O O R
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:__FO_HIT                      # (run -- flag)  is __BR_MX __BR_MY (page) on this field?
+  D K 16 A F __FO_HR T
+  D F __BR_MX F Z S __FO_HR F K 56 A F ULT Z
+  K 8 A F K 2 S __BR_MY F Z S __FO_HR F K 64 A F ULT P R
+
+:__FO_DRAW                     # (run --)  a field; its text line at __BR_RY on the screen
+  D F __FO_X T
+  D K 40 A F __BR_FOC F E __FO_FOC T
+  K 16 A F __FO_DR T
+  __BR_RY F __FO_Y T
+  __FO_DR F K 56 A F __FO_W T  __FO_DR F K 64 A F __FO_H T
+  FOC_EDGE __FO_BC T
+  __FO_FOC F N __FODR_1 *
+  BRC_LINK __FO_BC T
+:__FODR_1
+  __FO_DR F F
+  D K 4 E __FODR_CHK *
+  D K 5 E __FODR_RAD *
+  D K 6 E __FODR_SEL *
+  D K 7 E __FODR_SUB *
+  D K 8 E __FODR_TA *
+  ! __FO_DTEXT B
+
+:__FO_BOX                      # (fill --)  __FO_W x __FO_H at __FO_X, __FO_Y-2; edged __FO_BC
+  __FO_FC T
+  __FO_X F __FO_Y F K 2 S __FO_W F __FO_H F __FO_BC F __GFX_RECT C
+  __FO_X F K 1 A __FO_Y F K 1 S __FO_W F K 2 S __FO_H F K 2 S __FO_FC F __GFX_RECT B
+
+:__FO_SQ                       # the square of a checkbox or a radio button
+  __FO_X F K 2 A __FO_X T __FO_Y F K 1 A __FO_Y T K 16 __FO_W T K 16 __FO_H T
+  FOC_BOX __FO_BOX B
+
+:__FODR_CHK
+  ! __FO_SQ C
+  __FO_DR F K 32 A F N __FODR_R *
+  __FO_X F K 4 A __FO_Y F K 2 A K 8 K 8 BRC_LINK __GFX_RECT B
+:__FODR_RAD                    # corners cut, a smaller dot
+  ! __FO_SQ C
+  __FO_X F __FO_Y F K 2 S BRC_BG __GFX_PSET C
+  __FO_X F K 15 A __FO_Y F K 2 S BRC_BG __GFX_PSET C
+  __FO_X F __FO_Y F K 13 A BRC_BG __GFX_PSET C
+  __FO_X F K 15 A __FO_Y F K 13 A BRC_BG __GFX_PSET C
+  __FO_DR F K 32 A F N __FODR_R *
+  __FO_X F K 5 A __FO_Y F K 3 A K 6 K 6 BRC_LINK __GFX_RECT B
+:__FODR_SUB
+  ! FOC_BTN __FO_BOX C
+  __FO_DR F K 80 A F __BR_LINE __FO_W F K 16 S K 3 > K 1 __MAX C __BR_CLIP C
+  __BR_LINE __FO_X F K 8 A __FO_Y F BRC_BOLD K -1 __GFX_TEXT B
+:__FODR_SEL                    # the chosen option, and a small triangle
+  ! FOC_BOX __FO_BOX C
+  __FO_DR F K 72 A F N __FODR_ARR *
+  __FO_DR F __FO_DR F K 32 A F __FO_OPTN C Z !
+  __BR_LINE __FO_W F K 28 S K 3 > K 1 __MAX C __BR_CLIP C
+  __BR_LINE __FO_X F K 4 A __FO_Y F BRC_TEXT K -1 __GFX_TEXT C
+:__FODR_ARR
+  K 0 __FO_I T
+:__FODR_AL
+  __FO_X F __FO_W F A K 16 S __FO_I F A  __FO_Y F K 5 A __FO_I F A  K 9 __FO_I F K 1 < S  K 1 BRC_LINK __GFX_RECT C
+  __FO_I F K 1 A D __FO_I T K 5 L __FODR_AL *
+:__FODR_R
+  R
+
+:__FO_DTEXT                    # a box to type in
+  FOC_BOX __FO_BOX C
+  __FO_W F K 8 S K 3 > K 1 __MAX C __FO_VIS T
+  __FO_DR F K 24 A F __FO_TB T
+  __FO_TB F __STRLEN C __FO_TL2 T
+  __FO_DR F K 72 A F __FO_TC T
+  K 0 __FO_TS T
+  __FO_FOC F N __FODT_S *
+  __FO_TC F __FO_VIS F S K 1 A K 0 __MAX C __FO_TS T
+:__FODT_S
+  __FO_TS F __FO_DR F K 88 A T
+  __FO_TL2 F __FO_FOC F O __FODT_V *
+  __FO_DR F K 80 A F D N __FODT_V0 *             # empty: the placeholder, dim
+  __BR_LINE __FO_VIS F __BR_CLIP C
+  __BR_LINE __FO_X F K 4 A __FO_Y F BRC_DIM K -1 __GFX_TEXT B
+:__FODT_V0
+  !
+:__FODT_V                      # the characters in view (stars for a password)
+  K 0 __FO_I T
+:__FODT_L
+  __FO_I F __FO_VIS F L N __FODT_E *
+  __FO_TS F __FO_I F A __FO_TL2 F L N __FODT_E *
+  __FO_TB F __FO_TS F A __FO_I F A FETCH8
+  __FO_DR F F K 2 E N __FODT_P *
+  ! K '*'
+:__FODT_P
+  __BR_LINE __FO_I F A STORE8
+  __FO_I F K 1 A __FO_I T __FODT_L B
+:__FODT_E
+  K 0 __BR_LINE __FO_I F A STORE8
+  __BR_LINE __FO_X F K 4 A __FO_Y F BRC_TEXT K -1 __GFX_TEXT C
+  __FO_FOC F N __FODR_R *
+  __FO_X F K 4 A __FO_TC F __FO_TS F S K 3 < A __FO_Y F K 2 K 16 BRC_LINK __GFX_RECT B
+
+:__FODR_TA                     # a textarea: the lines wrapped, the cursor's in view
+  ! FOC_BOX __FO_BOX C
+  __FO_W F K 8 S K 3 > K 1 __MAX C __FO_VIS T
+  __FO_H F K 4 S K 4 > __FO_ROWS2 T
+  __FO_DR F K 24 A F __FO_TB T
+  __FO_DR F K 72 A F __FO_TC T
+  K 0 __FO_CROW T K 0 __FO_CCOL T
+  K 0 __FO_TS T K 0 __FO_TDRAW T __FO_TWALK C
+  __FO_CROW F __FO_ROWS2 F S K 1 A K 0 __MAX C __FO_TS T
+  K 1 __FO_TDRAW T __FO_TWALK C
+  __FO_FOC F N __FODR_R *
+  __FO_X F K 4 A __FO_CCOL F K 3 < A  __FO_Y F __FO_CROW F __FO_TS F S K 4 < A  K 2 K 16 BRC_LINK __GFX_RECT B
+
+:__FO_TWALK                    # the rows of a textarea; __FO_TDRAW 1: drawn from row __FO_TS
+  K 0 __FO_I T K 0 __FO_ROW T K 0 __FO_COL T K 0 __FO_LB T
+:__FOTW_L
+  __FO_I F __FO_TC F E N __FOTW_1 *
+  __FO_ROW F __FO_CROW T __FO_COL F __FO_CCOL T
+:__FOTW_1
+  __FO_TB F __FO_I F A FETCH8 D N __FOTW_E *
+  __FO_I F K 1 A __FO_I T
+  D K 10 E __FOTW_NL *
+  __FO_COL F __FO_VIS F L __FOTW_PUT *
+  __FO_LINE C
+:__FOTW_PUT                    # ( c )
+  __BR_LINE __FO_LB F A STORE8 __FO_LB F K 1 A __FO_LB T __FO_COL F K 1 A __FO_COL T __FOTW_L B
+:__FOTW_NL
+  ! __FO_LINE C __FOTW_L B
+:__FOTW_E
+  ! __FO_LINE B
+
+:__FO_LINE                     # a row is over: drawn if it is in view; the next one starts
+  __FO_TDRAW F N __FOLN_N *
+  __FO_ROW F __FO_TS F S __FO_ROWS2 F ULT N __FOLN_N *
+  K 0 __BR_LINE __FO_LB F A STORE8
+  __BR_LINE __FO_X F K 4 A __FO_Y F __FO_ROW F __FO_TS F S K 4 < A BRC_TEXT K -1 __GFX_TEXT C
+:__FOLN_N
+  K 0 __FO_LB T K 0 __FO_COL T __FO_ROW F K 1 A __FO_ROW T R
+
+:__FO_POPDRAW                  # the open list of a select, under it (or over it)
+  __FO_POP F N __FOPD_R *
+  __FO_POP F K 72 A F __FO_PN T
+  __BR_CH C K 24 S K 18 V K 1 __MAX C __FO_PN F __MIN C K 20 __MIN C __FO_PR T
+  __FO_PI F __FO_PF F L N __FOPD_1 *
+  __FO_PI F __FO_PF T
+:__FOPD_1
+  __FO_PI F __FO_PF F __FO_PR F A L __FOPD_2 *
+  __FO_PI F __FO_PR F S K 1 A __FO_PF T
+:__FOPD_2
+  __FO_POP F K 40 A F __FO_PX T
+  __FO_POP F K 48 A F __BR_TOP F S BR_BARH A K 18 A __FO_PY T
+  __FO_PY F __FO_PR F K 18 M A __GFX_H C BR_BARH S L __FOPD_3 *
+  __FO_PY F K 20 S __FO_PR F K 18 M S BR_BARH __MAX C __FO_PY T
+:__FOPD_3
+  __FO_PX F K 1 S __FO_PY F K 1 S __FO_POP F K 56 A F K 2 A __FO_PR F K 18 M K 2 A BRC_LINK __GFX_RECT C
+  __FO_PX F __FO_PY F __FO_POP F K 56 A F __FO_PR F K 18 M BRC_BAR __GFX_RECT C
+  K 0 __FO_I T
+:__FOPD_L
+  __FO_I F __FO_PR F L N __FOPD_R *
+  __FO_PF F __FO_I F A __FO_PJ T
+  __FO_PJ F __FO_PI F E N __FOPD_NH *
+  __FO_PX F __FO_PY F __FO_I F K 18 M A __FO_POP F K 56 A F K 18 BRC_FOCUS __GFX_RECT C
+:__FOPD_NH
+  __FO_POP F __FO_PJ F __FO_OPTN C Z !
+  __BR_LINE __FO_POP F K 56 A F K 8 S K 3 > K 1 __MAX C __BR_CLIP C
+  BRC_TEXT __FO_PJ F __FO_POP F K 32 A F E N __FOPD_C *
+  ! BRC_LINK                                     # the chosen one
+:__FOPD_C
+  __FO_K2 T
+  __BR_LINE __FO_PX F K 4 A __FO_PY F __FO_I F K 18 M A K 1 A __FO_K2 F K -1 __GFX_TEXT C
+  __FO_I F K 1 A __FO_I T __FOPD_L B
+:__FOPD_R
+  R
+
+.align 8
+:__FO_N      .quad 0
+:__FO_NF     .quad 0
+:__FO_CUR    .quad 0
+:__FO_SP     .quad 0
+:__FO_SEL    .quad 0
+:__FO_OPT    .quad 0
+:__FO_TA     .quad 0
+:__FO_BTN    .quad 0
+:__FO_CAPT   .quad 0
+:__FO_CN     .quad 0
+:__FO_POP    .quad 0
+:__FO_PI     .quad 0
+:__FO_PF     .quad 0
+:__FO_PN     .quad 0
+:__FO_PR     .quad 0
+:__FO_PJ     .quad 0
+:__FO_PX     .quad 0
+:__FO_PY     .quad 0
+:__FO_PMAX   .quad 0
+:__FO_MX     .quad 0
+:__FO_MY     .quad 0
+:__FO_NV     .quad 0
+:__FO_NL     .quad 0
+:__FO_VV     .quad 0
+:__FO_VL     .quad 0
+:__FO_TV     .quad 0
+:__FO_TL     .quad 0
+:__FO_AV     .quad 0
+:__FO_AL     .quad 0
+:__FO_MV     .quad 0
+:__FO_ML     .quad 0
+:__FO_PV     .quad 0
+:__FO_PL     .quad 0
+:__FO_SZ     .quad 0
+:__FO_ROWS   .quad 0
+:__FO_COLS   .quad 0
+:__FO_CHK    .quad 0
+:__FO_OVV    .quad 0
+:__FO_OVL    .quad 0
+:__FO_OCHK   .quad 0
+:__FO_MAXC   .quad 0
+:__FO_IS1    .quad 0
+:__FO_IS2    .quad 0
+:__FO_IS3    .quad 0
+:__FO_DS     .quad 0
+:__FO_DN     .quad 0
+:__FO_DD     .quad 0
+:__FO_R      .quad 0
+:__FO_Q      .quad 0
+:__FO_G      .quad 0
+:__FO_K      .quad 0
+:__FO_K2     .quad 0
+:__FO_ER     .quad 0
+:__FO_EB     .quad 0
+:__FO_EL     .quad 0
+:__FO_EC     .quad 0
+:__FO_ECAP   .quad 0
+:__FO_RR     .quad 0
+:__FO_SR     .quad 0
+:__FO_SFM    .quad 0
+:__FO_AR     .quad 0
+:__FO_QP     .quad 0
+:__FO_QN     .quad 0
+:__FO_HR     .quad 0
+:__FO_X      .quad 0
+:__FO_Y      .quad 0
+:__FO_W      .quad 0
+:__FO_H      .quad 0
+:__FO_BC     .quad 0
+:__FO_FC     .quad 0
+:__FO_FOC    .quad 0
+:__FO_DR     .quad 0
+:__FO_I      .quad 0
+:__FO_VIS    .quad 0
+:__FO_TB     .quad 0
+:__FO_TL2    .quad 0
+:__FO_TC     .quad 0
+:__FO_TS     .quad 0
+:__FO_ROWS2  .quad 0
+:__FO_CROW   .quad 0
+:__FO_CCOL   .quad 0
+:__FO_TDRAW  .quad 0
+:__FO_ROW    .quad 0
+:__FO_COL    .quad 0
+:__FO_LB     .quad 0
+:__FO_CB     .zero 2048

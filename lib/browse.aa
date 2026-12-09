@@ -18,14 +18,18 @@
 #              links are cyan and underlined, the focused one lit up
 #
 # Keys: arrows, PgUp/PgDn/Space, Home/End scroll; Tab picks the next
-# link and Enter follows it; Backspace goes back; g opens another
-# address; r loads the page again; q or Esc leaves.
-# Mouse: click a link to follow it; the wheel scrolls; the scroll bar on
+# link or form field and Enter follows it; Backspace goes back; g opens
+# another address; r loads the page again; q or Esc leaves.
+# Forms (lib/brform.aa): text boxes, textareas, checkboxes, radio
+# buttons, drop-down lists and buttons; Enter or a button sends the form
+# with GET or POST.  While a box has the focus the keys type in it; Esc
+# gives them back to the browser.
+# Mouse: click a link to follow it, a field to use it; the wheel scrolls; the scroll bar on
 # the right can be dragged by its thumb, or clicked above or below it to
 # page.  Outside the desktop the browser draws the pointer itself.
 #
 # Memory: 0x7A00000 .. 0x7EF0000 (below 128 MB, past the desktop's
-# back buffer at 0x7100000).
+# back buffer at 0x7100000); the forms 0x7EF0000 .. 0x7FDF000.
 # =====================================================================
 .const BR_SRC     0x7A00000      # the page as it came (2 MB)
 .const BR_SRCMAX  0x1FFF00
@@ -88,6 +92,7 @@
 # loading: (url -- ok) on the console, so the user sees it connect
 # ---------------------------------------------------------------------
 :__BR_LOAD
+  __BR_POSTF F __BR_PL2 T K 0 __BR_POSTF T       # a form sent with POST
   __BR_NEW __FX_SCPY C
   __BR_NEW K '#' __AS_STRCHR C D N __BRL_NF *
   K 0 Z STORE8 K 0
@@ -126,7 +131,10 @@
   &"https://" __BR_NEW __FX_SCPY C  __BR_T2 __BR_NEW __HG_CAT C
 :__BRL_NET
   __NET_UP C N __BRL_NONET *
-  __BR_NEW BR_SRC BR_SRCMAX __HTTP_GET C D K 0 L __BRL_NONE *
+  __BR_PL2 F __BRL_POST *
+  __BR_NEW BR_SRC BR_SRCMAX __HTTP_GET C
+:__BRL_GOT
+  D K 0 L __BRL_NONE *
   __BR_SLEN T
   __HG_URL __BR_NEW __FX_SCPY C                # where the redirects ended
   __HG_CT FETCH8 N __BRL_OK *                  # no type: try it as HTML
@@ -149,6 +157,8 @@
   K 0 __BR_TOP T K 0 __BR_FOC T K 0 __BR_MSG T K 1 __BR_DIRTY T
   &"browse: page " __BR_SER C __BR_URL __BR_SER C &"\n" __BR_SER C
   K 1 R
+:__BRL_POST
+  __BR_NEW FOM_QRY __BR_PLEN F BR_SRC BR_SRCMAX __HTTP_POST C __BRL_GOT B
 :__BRL_NONE
   ! "could not load it" CR K 0 R
 :__BRL_NONET
@@ -352,6 +362,10 @@
   __BR_K F K 2000 L N __BRK_NM *
   K 0 __BR_MSG T K 1 __BR_DIRTY T              # a key: the message goes
 :__BRK_NM
+  __FO_POP F __FO_POPKEY *                       # a select's list is open: it has the keys
+  __BR_K F K 2000 L N __BRK_NF *
+  __FO_KEY C __BRK_RET *                         # a form field has the focus
+:__BRK_NF
   __BR_K F K 1001 E __BRK_UP *
   __BR_K F K 1002 E __BRK_DN *
   __BR_K F K 2002 E __BRK_UP *
@@ -369,6 +383,7 @@
   __BR_K F K 2001 E __BRK_REL *
   __BR_K F K 2000 E __BR_KB F K 32 E P __BRK_DRAG *
   __BR_K F K 2000 E __BR_KB F N P __BR_CLICK *
+:__BRK_RET
   R
 :__BRK_DRAG                    # the left button held and moving: the thumb follows
   __BR_DRAG F N __BRDG_R *
@@ -441,6 +456,8 @@
   __BR_IN __BR_GOTO B
 
 :__BR_FOLLOW                   # Enter: the focused link
+  __FO_FOCREC C D __FO_ACT *                     # a form field
+  !
   __BR_FOC F N __BRFO_R *
   __BR_FOC F K 1 S K 3 < BR_LINKS A F
   D FETCH8 K '#' E __BRFO_HERE *
@@ -469,11 +486,12 @@
 :__BRCL_GO
   ! K 40 A F __BR_FOC T __BR_FOLLOW B
 :__BRCL_E
-  ! !
+  ! ! __FO_BLUR B
 :__BRCL_R
   R
 
 :__BR_HIT                      # (rec -- flag)  is __BR_MX __BR_MY on it?
+  D K 24 A F K 8 P __FO_HIT *                    # a form field
   D __BR_HR T
   K 24 A F D K 8 > K 0xFF P __BR_K2 T  K 16 > K 0xFFFF P K 3 < __BR_K2 F M __BR_HW T
   __BR_MX F __BR_HR F F S D K 0 L Z __BR_HW F L N O __BRH_NO *
@@ -537,6 +555,7 @@
   __BR_RY F __GFX_H C G __BRDR_BARS *          # the rest is further down
   __BR_RY F K -40 L __BRDR_N *
   __BR_DR F K 24 A F D K 8 > K 0xFF P __BR_RS T  D K 16 > __BR_RC T  __BR_RF T
+  __BR_RF F K 8 P __BRDR_FLD *
   __BR_RF F K 4 P __BRDR_RULE *
   __BR_RC F K 3 < __BR_RS F M __BR_RW T
   __BR_FOC F N __BRDR_NF *
@@ -550,6 +569,8 @@
   __BR_RF F K 2 P N __BRDR_N *
   __BR_DR F F __BR_RY F __BR_RS F K 4 < A K 1 S __BR_RW F __BR_RS F __BR_DR F K 32 A F __GFX_RECT C
   __BRDR_N B
+:__BRDR_FLD
+  __BR_DR F __FO_DRAW C __BRDR_N B
 :__BRDR_RULE
   __BR_DR F F __BR_RY F __BR_DR F K 16 A F K 1 __BR_DR F K 32 A F __GFX_RECT C
 :__BRDR_N
@@ -570,9 +591,15 @@
   __BR_URL __BR_LINE __BR_K2 F K 1 __MAX C __BR_CLIP C
   __BR_LINE __BR_DX F K 4 BRC_DIM K -1 __GFX_TEXT C
   __BR_MSG F __BRDR_MSG *
+  __FO_POP F __BRDR_PH *
+  __FO_FOCREC C __BRDR_FH *
   __BR_FOC F __BRDR_LNK *
-  &"click a link   wheel \xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link   Enter open   Bksp back   g go to   r reload   q quit"
+  &"click a link   wheel \xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link or field   Enter open   Bksp back   g go to   r reload   q quit"
   __BR_LINE __BR_COLS F __BR_CLIP C BRC_DIM __BRDR_ST B
+:__BRDR_PH
+  &"\xE2\x86\x91\xE2\x86\x93 choose   Enter or a click picks   Esc closes the list" __BR_LINE __BR_COLS F __BR_CLIP C BRC_H3 __BRDR_ST B
+:__BRDR_FH
+  &"a form field: type in it, Space ticks or opens it, Enter sends the form   Tab next   Esc leaves it" __BR_LINE __BR_COLS F __BR_CLIP C BRC_H3 __BRDR_ST B
 :__BRDR_MSG
   __BR_MSG F __BR_LINE __BR_COLS F __BR_CLIP C BRC_H2 __BRDR_ST B
 :__BRDR_LNK
@@ -582,6 +609,7 @@
 :__BRDR_ST                     # ( colour )
   __BR_K2 T
   __BR_LINE K 8 __GFX_H C K 20 S __BR_K2 F K -1 __GFX_TEXT C
+  __FO_POPDRAW C
   &"browse: drawn\n" __BR_SER C R
 
 :__BR_CHARS                    # (s -- characters)
@@ -609,6 +637,7 @@
 # tokenise and lay out BR_SRC into runs
 # ---------------------------------------------------------------------
 :__BR_LAYOUT
+  __FO_RESET C
   BR_TXT __BR_TP T  BR_HREF __BR_HP T  K 0 __BR_NRUN T K 0 __BR_NLK T
   K 0 __BR_BOLD T K 0 __BR_ITAL T K 0 __BR_CODE T K 0 __BR_PRE T K 0 __BR_LINK T
   K 0 __BR_HEAD T K 0 __BR_DIM T K 0 __BR_SKIP T K 0 __BR_SP T K 0 __BR_LINEW T
@@ -662,6 +691,7 @@
 
 # ---- characters -> words -------------------------------------------
 :__BR_CHAR                     # (c --)  one byte of text
+  __FO_CAPT F __FO_CAPC *                        # it belongs to a form field
   __BR_INTI F __BRC_TI *
   D K 33 L __BRC_WS *
   __BR_PUTB B
@@ -889,7 +919,7 @@
   ! K 1 A __BRT_NL B
 :__BRT_NE
   ! __BR_P T K 0 __BR_TN __BR_TNN F A STORE8
-  K 0 __BR_HV T K 0 __BR_AV T K 0 __BR_SELF T
+  K 0 __BR_HV T K 0 __BR_AV T K 0 __BR_SELF T __FO_TAGRST C
   __BR_ATTRS C
   __BR_FLUSH C
   __BR_FINDTAG C D N __BRT_UNK *
@@ -931,7 +961,7 @@
 :__BRA_NE
   ! K 0 __BR_AN __BR_ANN F A STORE8
   __BR_SKWS C
-  __BR_P F FETCH8 K '=' E N __BR_ATTRS *
+  __BR_P F FETCH8 K '=' E N __BRA_BOOL *
   __BR_P F K 1 A __BR_P T __BR_SKWS C
   __BR_P F FETCH8 D K 34 E U K 39 E O __BRA_Q *
   ! __BR_P F __BR_VS T
@@ -954,6 +984,8 @@
   __BR_GOTV C __BR_ATTRS B
 :__BRA_VE
   __BR_P F __BR_VS F S __BR_VL T __BR_GOTV C __BR_ATTRS B
+:__BRA_BOOL                    # a name with no value (checked, selected ...)
+  __FO_BOOL C __BR_ATTRS B
 :__BRA_SL
   ! K 1 __BR_SELF T __BR_P F K 1 A __BR_P T __BR_ATTRS B
 :__BRA_1
@@ -963,7 +995,8 @@
 :__BRA_END
   ! R
 
-:__BR_GOTV                     # an attribute value: keep href and alt
+:__BR_GOTV                     # an attribute value: keep href and alt (and the forms' ones)
+  __FO_ATTR C
   __BR_AN &"href" __STREQ C N __BRGV_1 *
   __BR_VS F __BR_HV T __BR_VL F __BR_HL T R
 :__BRGV_1
@@ -1056,6 +1089,7 @@
 :__BHH_F
   ! R
 :__BH_IMG                      # no pictures: [its alt text]
+  __FO_CAPT F __BHI_R *                          # not inside a button or an option
   __BR_AV F N __BHI_R *
   __BR_AL F N __BHI_R *
   K 1 __BR_DIM T
@@ -1154,7 +1188,7 @@
 .quad __BT_CODE __BH_CO __BH_CC     __BT_TT __BH_CO __BH_CC       __BT_KBD __BH_CO __BH_CC
 .quad __BT_SAMP __BH_CO __BH_CC
 .quad __BT_PRE __BH_PRO __BH_PRC    __BT_LISTING __BH_PRO __BH_PRC __BT_XMP __BH_PRO __BH_PRC
-.quad __BT_TEXTAREA __BH_PRO __BH_PRC
+.quad __BT_TEXTAREA __FO_TAO __FO_TAC  __BT_INPUT __FO_INPUT 0       __BT_BUTTON __FO_BTNO __FO_BTNC
 .quad __BT_UL __BH_ULO __BH_ULC     __BT_OL __BH_OLO __BH_ULC     __BT_MENU __BH_ULO __BH_ULC
 .quad __BT_DIR __BH_ULO __BH_ULC    __BT_LI __BH_LI 0
 .quad __BT_BQ __BH_QO __BH_QC       __BT_DD __BH_DDO __BH_DDC     __BT_DT __BH_B0 __BH_B0
@@ -1165,10 +1199,10 @@
 .quad __BT_FOOTER __BH_B0 __BH_B0   __BT_NAV __BH_B0 __BH_B0      __BT_MAIN __BH_B0 __BH_B0
 .quad __BT_ASIDE __BH_B0 __BH_B0    __BT_FIGURE __BH_P0 __BH_P0   __BT_FIGCAP __BH_B0 __BH_B0
 .quad __BT_CENTER __BH_B0 __BH_B0   __BT_DETAILS __BH_B0 __BH_B0  __BT_SUMMARY __BH_B0 __BH_B0
-.quad __BT_FORM __BH_B0 __BH_B0     __BT_FIELDSET __BH_P0 __BH_P0 __BT_LEGEND __BH_B0 __BH_B0
-.quad __BT_ADDRESS __BH_IO __BH_IC  __BT_HGROUP __BH_B0 __BH_B0   __BT_OPTION __BH_B0 0
+.quad __BT_FORM __FO_FORMO __FO_FORMC     __BT_FIELDSET __BH_P0 __BH_P0 __BT_LEGEND __BH_B0 __BH_B0
+.quad __BT_ADDRESS __BH_IO __BH_IC  __BT_HGROUP __BH_B0 __BH_B0   __BT_OPTION __FO_OPTO __FO_OPTC
 .quad __BT_SCRIPT __BH_SKIP 0       __BT_STYLE __BH_SKIP 0        __BT_SVG __BH_SKIP 0
-.quad __BT_TEMPLATE __BH_SKIP 0     __BT_SELECT __BH_SKIP 0       __BT_MATH __BH_SKIP 0
+.quad __BT_TEMPLATE __BH_SKIP 0     __BT_SELECT __FO_SELO __FO_SELC       __BT_MATH __BH_SKIP 0
 .quad 0 0 0
 :__BT_P        .string "p"
 :__BT_DIV      .string "div"
@@ -1195,6 +1229,8 @@
 :__BT_LISTING  .string "listing"
 :__BT_XMP      .string "xmp"
 :__BT_TEXTAREA .string "textarea"
+:__BT_INPUT    .string "input"
+:__BT_BUTTON   .string "button"
 :__BT_UL       .string "ul"
 :__BT_OL       .string "ol"
 :__BT_MENU     .string "menu"
@@ -1282,6 +1318,9 @@
 :__BR_MSG    .quad 0
 :__BR_TOP    .quad 0
 :__BR_FOC    .quad 0
+:__BR_POSTF  .quad 0
+:__BR_PL2    .quad 0
+:__BR_PLEN   .quad 0
 :__BR_DOCH   .quad 0
 :__BR_H      .quad 0
 :__BR_U3     .quad 0

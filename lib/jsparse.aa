@@ -39,6 +39,7 @@
   D K 96 E __JSLX_TPL *
   D K '}' E __JS_TDEP F N N P __JSLX_RB *
   D __JS_ISIDS C __JSLX_ID *
+  D K '#' E __JSLX_PRIV *
 :__JSLX_P
   ! __JS_LEXPUNCT C __JSLX_L B
 :__JSLX_EOF
@@ -269,6 +270,8 @@
 :__JSSC_2
   D K 6 > K 0xC0 O __JS_SPUT C K 63 P K 0x80 O __JS_SPUT B
 
+:__JSLX_PRIV                   # ( c )  #name, a private field: the name with its # (a plain property)
+  ! JS_SCR __JS_SQ T K '#' __JS_SPUT C __JS_LP F K 1 A __JS_LP T __JSLI_L B
 :__JSLX_ID                     # ( c )  a name or a keyword
   ! JS_SCR __JS_SQ T
 :__JSLI_L
@@ -489,8 +492,13 @@
   D JK_THROW E __JSST_THROW *
   D JK_TRY E __JSST_TRY *
   D JK_SWITCH E __JSST_SWITCH *
-  D JK_CLASS E __JS_SYNTAX *
+  D JK_CLASS E __JSST_CLASS *
   ! __JSST_EXPR B
+:__JSST_CLASS                  # class Name ...: a let binding
+  ! JN_VAR __JS_NODE C JK_LET K 16 __JS_SETF C
+  __JS_PCLASS C D K 16 A F N __JS_SYNTAX *
+  K 0 K 0 K 2 ' K 16 A F __JS_LADD C !
+  Z U K 16 A T K 24 __JS_SETF C R
 :__JSST_VAR
   ! __JS_PVAR C __JS_SEMI C R
 :__JSST_FUN
@@ -535,7 +543,7 @@
   __JS_PBLOCK C K 16 __JS_SETF C
   JK_CATCH __JS_EATK C N __JSTR_F *
   K '(' __JS_EATP C N __JSTR_CB *
-  __JS_PNAME C K 24 __JS_SETF C K ')' __JS_NEEDP C
+  __JS_PTARGET C K 24 __JS_SETF C K ')' __JS_NEEDP C
 :__JSTR_CB
   __JS_PBLOCK C K 32 __JS_SETF C
 :__JSTR_F
@@ -598,9 +606,9 @@
 :__JS_PVAR                     # (-- node)  var/let/const a = 1, b
   JN_VAR __JS_NODE C __JS_TV C K 16 __JS_SETF C __JS_NEXT C K 0 K 0
 :__JSPV_L                      # ( n h t )
-  __JS_PNAME C
+  __JS_PTARGET C
   K 3 ' K 16 A F K 1 E N __JSPV_1 *
-  D __JS_ADDVAR C
+  D __JS_ADDVARS C
 :__JSPV_1
   __JS_LADD C
   K '=' __JS_EATP C N __JSPV_2 *
@@ -625,6 +633,9 @@
   __JS_PCOND C
   __JS_ASSIGNOP C D N __JSPA_NO *
   JN_ASSIGN __JS_NODE C Z K 16 __JS_SETF C Z K 24 __JS_SETF C
+  D K 24 A F F D JN_ARRAY E Z JN_OBJECT E O U K 16 A F K 1 E P N __JSPA_1 *
+  K 1 K 40 __JS_SETF C                           # [a, b] = ...: destructuring
+:__JSPA_1
   __JS_PASSIGN C K 32 __JS_SETF C R
 :__JSPA_NO
   ! R
@@ -682,7 +693,7 @@
   JP_DOTS __JS_EATP C N __JSPP_1 *
   K 1 __JS_PREST T
 :__JSPP_1
-  __JS_PNAME C __JS_LADD C
+  __JS_PTARGET C __JS_LADD C
   __JS_PREST F U K 24 A T
   K '=' __JS_EATP C N __JSPP_2 *
   __JS_PASSIGN C U K 16 A T
@@ -869,7 +880,13 @@
   D JK_TRUE E __JSPR_TRUE *
   D JK_FALSE E __JSPR_FALSE *
   D JK_FUNCTION E __JSPR_FUNC *
+  D JK_CLASS E __JSPR_CLASS *
+  D JK_SUPER E __JSPR_SUPER *
   ! __JS_SYNTAX B
+:__JSPR_CLASS
+  ! __JS_PCLASS B
+:__JSPR_SUPER
+  ! __JS_NEXT C JN_SUPER __JS_NODE B
 :__JSPR_THIS
   ! __JS_NEXT C JN_THIS __JS_NODE B
 :__JSPR_NULL
@@ -914,13 +931,20 @@
 :__JS_PPROPDEF                 # (-- prop)  +16 key  +24 value  +32 0 name, 1 [computed], 2 ...spread
   JN_PROP __JS_NODE C
   JP_DOTS __JS_EATP C __JSPD_SPR *
+  __JS_PACC C
+  K '*' __JS_EATP C !
   K '[' __JS_EATP C __JSPD_COMP *
   __JS_TT C K 3 E __JS_KID T
   __JS_PKEY C K 16 __JS_SETF C
   K ':' __JS_EATP C __JSPD_VAL *
   K '(' __JS_ISP C __JSPD_METH *
   __JS_KID F N __JS_SYNTAX *
-  JN_IDENT __JS_NODE C U K 16 A F K 16 __JS_SETF C K 24 __JS_SETF C R
+  JN_IDENT __JS_NODE C U K 16 A F K 16 __JS_SETF C
+  K '=' __JS_EATP C N __JSPD_SH *                # { a = 1 }: a default, for destructuring
+  JN_ASSIGN __JS_NODE C K 1 K 16 __JS_SETF C Z K 24 __JS_SETF C
+  __JS_PASSIGN C K 32 __JS_SETF C
+:__JSPD_SH
+  K 24 __JS_SETF C R
 :__JSPD_VAL
   __JS_PASSIGN C K 24 __JS_SETF C R
 :__JSPD_METH
@@ -931,6 +955,121 @@
   __JSPD_METH B
 :__JSPD_SPR
   K 2 K 32 __JS_SETF C __JS_PASSIGN C K 24 __JS_SETF C R
+
+:__JS_PTARGET                  # (-- name | pattern)  what var, let, parameters and catch bind
+  K '[' __JS_ISP C __JS_PPRIMARY *
+  K '{' __JS_ISP C __JS_PPRIMARY *
+  __JS_PNAME B
+
+:__JS_ADDVARS                  # (name | pattern --)  each name in it a var
+  D __JS_ISNODE C N __JS_ADDVAR *
+  D F JN_IDENT E __JSAV_ID *
+  D F JN_ASSIGN E __JSAV_AS *
+  D F JN_ARRAY E __JSAV_ARR *
+  D F JN_OBJECT E __JSAV_OBJ *
+  ! R
+:__JSAV_ID
+  K 16 A F __JS_ADDVAR B
+:__JSAV_AS
+  K 24 A F __JS_ADDVARS B
+:__JSAV_ARR
+  K 16 A F
+:__JSAV_L
+  D N __JSAV_E *
+  D K 8 A F D N __JSAV_H *
+  D F JN_SPREAD E N __JSAV_1 *
+  K 16 A F
+:__JSAV_1
+  __JS_ADDVARS C F __JSAV_L B
+:__JSAV_H
+  ! F __JSAV_L B
+:__JSAV_E
+  ! R
+:__JSAV_OBJ
+  K 16 A F
+:__JSAV_OL
+  D N __JSAV_E *
+  D K 8 A F K 24 A F __JS_ADDVARS C F __JSAV_OL B
+
+:__JS_ISNODE                   # (x -- flag)  an AST node (in the arena), not a name
+  JS_ARENA S K 0x400000 ULT R
+
+:__JS_NEXTPV                   # (-- punctuator | 0)  the token after this one
+  __JS_TP F K 32 A D F K 5 E N __JSNP_0 *
+  K 8 A F R
+:__JSNP_0
+  ! K 0 R
+:__JS_MODOK                    # (-- flag)  the name here modifies what follows: no ( = ; } : , after it
+  __JS_NEXTPV C
+  D K '(' E U K '=' E O U K ';' E O U K '}' E O U K ':' E O Z K ',' E O N R
+:__JS_ISNAME                   # (name -- flag)  this name (not a keyword)
+  __JS_TT C K 3 E N __JSIP_NO *
+  __JS_TV C E R
+
+:__JS_PACC                     # (prop -- prop)  get / set / async before a method: +40 1 get, 2 set
+  __JS_S_GET F __JS_ISNAME C K 1 M
+  __JS_S_SET F __JS_ISNAME C K 2 M A
+  __JS_S_ASYNC F __JS_ISNAME C K 3 M A
+  D N __JSAC_N *
+  __JS_MODOK C N __JSAC_N *
+  __JS_NEXT C D K 3 E __JSAC_N *
+  K 40 __JS_SETF C R
+:__JSAC_N
+  ! R
+
+:__JS_PCLASS                   # (-- class)  +16 name  +24 superclass  +32 constructor  +40 members
+  __JS_NEXT C JN_CLASS __JS_NODE C
+  __JS_TT C K 3 E N __JSCL_1 *
+  __JS_S_EXTENDS F __JS_ISNAME C __JSCL_1 *
+  __JS_PNAME C K 16 __JS_SETF C
+:__JSCL_1
+  __JS_S_EXTENDS F __JS_ISNAME C N __JSCL_2 *
+  __JS_NEXT C __JS_PCALLMEM C K 24 __JS_SETF C
+:__JSCL_2
+  K '{' __JS_NEEDP C K 0 K 0
+:__JSCL_L                      # ( node h t )
+  K '}' __JS_EATP C __JSCL_E *
+  K ';' __JS_EATP C __JSCL_L *
+  __JS_TT C N __JS_SYNTAX *
+  __JS_PMEMBER C
+  D K 16 A F __JS_S_CTOR F E U K 32 A F N P U K 48 A F N P U K 40 A F N P N __JSCL_ADD *
+  K 3 ' Z K 24 A F K 32 __JS_SETF C ! __JSCL_L B
+:__JSCL_ADD
+  __JS_LADD C __JSCL_L B
+:__JSCL_E
+  ! K 40 __JS_SETF C
+  D K 32 A F D __JSCL_HAS *                      # none written: an empty one
+  ! JN_FUNC __JS_NODE C K 16 K 40 __JS_SETF C K 32 __JS_SETF C
+  D K 32 A F
+:__JSCL_HAS                    # ( node ctor )  marked: 4 a class's, 8 extends something
+  U K 24 A F N N K 3 < K 4 O Z K 40 A D F @ O Z T
+  D K 32 A F U K 16 A F Z K 16 A T R
+
+:__JS_PMEMBER                  # (-- member)  +16 key  +24 function or value  +32 computed
+                               # +40 0 method, 1 get, 2 set, 4 field, 5 static block  +48 static
+  JN_PROP __JS_NODE C
+  __JS_S_STATIC F __JS_ISNAME C N __JSPM_1 *
+  __JS_MODOK C N __JSPM_1 *
+  __JS_NEXT C K 1 K 48 __JS_SETF C
+  K '{' __JS_ISP C __JSPM_SB *
+:__JSPM_1
+  __JS_PACC C
+  K '*' __JS_EATP C !
+  K '[' __JS_EATP C __JSPM_COMP *
+  __JS_PKEY C K 16 __JS_SETF C
+:__JSPM_V
+  K '(' __JS_ISP C __JSPM_METH *
+  K 4 K 40 __JS_SETF C
+  K '=' __JS_EATP C N __JSPM_F0 *
+  __JS_PASSIGN C K 24 __JS_SETF C
+:__JSPM_F0
+  __JS_SEMI C R
+:__JSPM_METH
+  __JS_PFUNCREST C K 24 __JS_SETF C R
+:__JSPM_COMP
+  K 1 K 32 __JS_SETF C __JS_PASSIGN C K 16 __JS_SETF C K ']' __JS_NEEDP C __JSPM_V B
+:__JSPM_SB
+  K 5 K 40 __JS_SETF C JN_FUNC __JS_NODE C __JS_PFBODY C K 24 __JS_SETF C R
 
 :__JS_PKEY                     # (-- interned name)  a property name: name, keyword, string or number
   __JS_TT C
@@ -957,6 +1096,7 @@
 .string "new" .string "delete" .string "typeof" .string "instanceof" .string "in" .string "this"
 .string "null" .string "true" .string "false" .string "throw" .string "try" .string "catch"
 .string "finally" .string "switch" .string "case" .string "default" .string "void" .string "class"
+.string "super"
 .byte 0
 
 :JS_PUNCTS                     # longest first

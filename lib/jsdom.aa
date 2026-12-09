@@ -1,0 +1,2363 @@
+# =====================================================================
+# jsdom.aa  --  JavaScript in the browser: the page's tree (lib/dom.aa)
+#               as objects, events, timers (lib/js.aa runs the scripts)
+#
+#   __JSD_PAGE       a page was parsed: if it has scripts (or on...=
+#                    attributes), JavaScript starts afresh and its
+#                    <script>s run in order, then DOMContentLoaded, load
+#   __JSD_CLICKAT    (-- taken)  a click at __BR_MX __BR_MY: "click" to
+#                    the element under it, and up to the window
+#   __JSD_CLICKLINK  (link -- taken)  Enter on a link: the same
+#   __JSD_KEY        (-- taken)  "keydown" (event.key, event.keyCode)
+#   __JSD_SUBMIT     (field -- taken)  "submit" to the field's form
+#   __JSD_INPUT      (field --)  "input" after a key typed in a box
+#   __JSD_TICK       the browser is idle: timers that are due, and an
+#                    address a script went to (location.href = ...)
+#   "taken": a handler called event.preventDefault() (or an on...=
+#   attribute returned false), or the page changed under the pointer.
+#
+# What scripts get:
+#   document  getElementById querySelector(All) getElementsByTagName
+#             getElementsByClassName createElement createTextNode
+#             body head documentElement title readyState
+#   elements  textContent innerText innerHTML id className tagName
+#             nodeName nodeType parentNode parentElement children
+#             childNodes first/lastChild next/previousSibling
+#             first/lastElementChild next/previousElementSibling value
+#             checked style classList href src name type title
+#             placeholder hidden disabled on<event>; getAttribute
+#             setAttribute removeAttribute hasAttribute appendChild
+#             append insertBefore removeChild remove querySelector(All)
+#             getElementsBy... closest matches contains addEventListener
+#             removeEventListener click focus blur
+#   style     any property (backgroundColor = background-color), in the
+#             style attribute; cssText setProperty getPropertyValue
+#             removeProperty.  Only display: none changes the layout.
+#   classList add remove toggle contains length value
+#   window    addEventListener, its properties are the globals; location
+#             (href, assign, replace, reload), navigator.userAgent,
+#             setTimeout setInterval clearTimeout clearInterval
+#             requestAnimationFrame alert confirm prompt
+#   selectors tag #id .class [attr] [attr=value] * and combinations,
+#             descendant (a b) and child (a > b), groups (a, b)
+#
+# Objects for page nodes have a class (OBJ +40) that lib/js.aa's hooks
+# (__JS_HOOKGET/__JS_HOOKSET) send here: 1 the document, 2 a node,
+# 3 a style, 4 a classList, 6 location, 7 window; +32 is the node.
+# A node's object is made once and kept (node +48, and __JS_WRAPS).
+# Listeners are records [node, type, function, 1 if from on...=] in
+# __JS_LIS; the window is node 1.  While handlers run, what they print
+# becomes the browser's message line (and still goes to COM1).  When a
+# script changed the tree, the page is laid out again from it, after
+# what the user typed into forms is written back into the tree.
+# Not done: external scripts (src=), document.write, JSON, fetch.
+# =====================================================================
+.const JSD_SCR    0x5F00000      # building text (in the top of lib/js.aa's scratch area)
+.const JSD_SCREND 0x5FFF000
+
+# ---------------------------------------------------------------------
+# a page
+# ---------------------------------------------------------------------
+:__JSD_PAGE
+  K 0 __JSD_ON T K 0 __JSD_NAVP T
+  __JSD_WANTED C N __JSDP_R *
+  __AS_RAMTOP C JS_NEED L __JSDP_RAM *
+  K 1 __JSD_LOADING T
+  __JS_RESET C __JSD_INIT C K 1 __JSD_ON T
+  __JSD_RUNALL C
+  __DM_ROOT F &"DOMContentLoaded" __JSD_FIREC C !
+  K 1 &"load" __JSD_FIREC C !
+  K 0 __JSD_LOADING T K 0 __JSD_DIRTY T
+:__JSDP_R
+  R
+:__JSDP_RAM
+  "  (scripts not run: JavaScript needs 96 MB of RAM)" CR R
+
+:__JSD_WANTED                  # (-- flag)  a <script>, or an on...= attribute
+  __DM_ROOT F
+:__JSDW_L
+  __DM_ROOT F __DM_NEXTIN C D N __JSDW_R *
+  D __DM_ISEL C N __JSDW_L *
+  D K 32 A F &"script" __STREQ C __JSDW_Y *
+  D K 40 A F
+:__JSDW_A                      # ( node a )
+  D N __JSDW_AE *
+  D K 8 A F &"on" __BR_PFX C __JSDW_Y0 *
+  F __JSDW_A B
+:__JSDW_AE
+  ! __JSDW_L B
+:__JSDW_Y0
+  !
+:__JSDW_Y
+  ! K 1
+:__JSDW_R
+  R
+
+:__JSD_INIT
+  __JSD_GET __JS_HOOKGET T  __JSD_SET __JS_HOOKSET T
+  __JS_NEWARR C __JS_WRAPS T  __JS_NEWARR C __JS_LIS T  __JS_NEWARR C __JS_TIMERS T
+  K 0 __JSD_TID T K 0 __JSD_DIRTY T K 0 __JSD_DEPTH T JSD_MSTK __JSD_MF T
+  JSD_NAMES __JSD_INTERN C
+  __JS_OPROTO F __JS_NEWOBJ C __JS_ELPROTO T
+  __JS_ELPROTO F __JS_NEWOBJ C __JS_DOCPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_WINPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_STYPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_CLPROTO T
+  __JS_OPROTO F __JS_NEWOBJ C __JS_EVPROTO T
+  __JS_DOCPROTO F __JS_NEWOBJ C D __JS_DOCO T  K 1 U K 40 A T  __DM_ROOT F Z K 32 A T
+  __DM_ROOT F __JS_DOCO F __JSD_KEEP C
+  __JS_WINPROTO F __JS_NEWOBJ C D __JS_WINO T  K 7 U K 40 A T  K 1 Z K 32 A T
+  __JS_OPROTO F __JS_NEWOBJ C D __JS_LOCO T  K 6 Z K 40 A T
+  JSD_NATIVES __JS_DEFTAB C
+  __JS_GENV F &"document" __JS_NAME C __JS_DOCO F __JS_PSET C
+  __JS_GENV F &"window" __JS_NAME C __JS_WINO F __JS_PSET C
+  __JS_GENV F &"self" __JS_NAME C __JS_WINO F __JS_PSET C
+  __JS_GENV F &"globalThis" __JS_NAME C __JS_WINO F __JS_PSET C
+  __JS_GENV F &"location" __JS_NAME C __JS_LOCO F __JS_PSET C
+  __JS_OPROTO F __JS_NEWOBJ C
+  D &"userAgent" __JS_NAME C &"CATG64 browse" __JS_CSTR C __JS_PSET C
+  D &"language" __JS_NAME C &"en" __JS_CSTR C __JS_PSET C
+  __JS_GENV F Z &"navigator" __JS_NAME C Z __JS_PSET C R
+
+:__JSD_INTERN                  # (table --)  records: variable, name (aligned): the name interned into it
+  D F D N __JSDI_E *
+  Z K 8 A D __JS_NAME C K 2 ' T Z !
+  D __STRLEN C A K 8 A K -8 P __JSD_INTERN B
+:__JSDI_E
+  ! ! R
+
+# ---------------------------------------------------------------------
+# running JavaScript from the browser
+# ---------------------------------------------------------------------
+:__JSD_IN                      # into JavaScript: its output to the message line (not while loading)
+  __JSD_DEPTH F K 1 A D __JSD_DEPTH T K 1 E N __JSDIN_R *
+  __JSD_LOADING F __JSDIN_R *
+  __OUTHOOK F __JSD_OLDH T  __JSD_OUTC __OUTHOOK T  K 0 __JSD_LLEN T K 0 __JSD_ESCS T  K 1 __JSD_HOOKED T
+:__JSDIN_R
+  __JS_ENTER B
+:__JSD_OUT                     # out again: a new layout if the page changed
+  __JS_LEAVE C
+  __JSD_DEPTH F K 1 S D __JSD_DEPTH T __JSDOU_R *
+  __JSD_HOOKED F N __JSDOU_R *
+  K 0 __JSD_HOOKED T __JSD_OLDH F __OUTHOOK T
+  __JSD_AFTER C
+:__JSDOU_R
+  R
+
+:__JSD_OUTC                    # (c --)  a handler's output: its last line is the message
+  __JSD_QUIET F __JSDOC_DROP *
+  __JSD_ESCS F __JSDOC_ESC *
+  D K 27 E __JSDOC_E1 *
+  D K 10 E __JSDOC_NL *
+  D K 32 L __JSDOC_DROP *
+  __JSD_LLEN F K 200 L N __JSDOC_DROP *
+  JSD_LINE __JSD_LLEN F A STORE8 __JSD_LLEN F K 1 A __JSD_LLEN T R
+:__JSDOC_NL
+  ! JSD_LINE JSD_MSG __JSD_LLEN F MOVE  K 0 JSD_MSG __JSD_LLEN F A STORE8
+  K 0 __JSD_LLEN T JSD_MSG __BR_MSG T K 1 __BR_DIRTY T R
+:__JSDOC_E1
+  ! K 1 __JSD_ESCS T R
+:__JSDOC_ESC                   # in an escape sequence: up to its letter
+  K 64 L __JSDOC_R *
+  K 0 __JSD_ESCS T R
+:__JSDOC_DROP
+  !
+:__JSDOC_R
+  R
+
+:__JSD_AFTER                   # scripts ran: if they changed the tree, a new layout from it
+  __JSD_DIRTY F N __JSDAF_R *
+  K 0 __JSD_DIRTY T K 1 __JSD_RELAID T
+  __JSD_SYNC C
+  K 1 __JSD_QUIET T __BR_LAYOUT C K 0 __JSD_QUIET T
+  __BR_FOC F __BR_NLK F G N __JSDAF_1 *
+  K 0 __BR_FOC T
+:__JSDAF_1
+  K 0 __BR_SCROLL C
+:__JSDAF_R
+  R
+
+:__JSD_TOUCH                   # the tree changed
+  K 1 __JSD_DIRTY T R
+
+:__JSD_RUNALL                  # each <script> in page order
+  __DM_ROOT F
+:__JSDRA_L
+  __DM_ROOT F __DM_NEXTIN C D N __JSDRA_E *
+  D __JSD_ISSCRIPT C N __JSDRA_L *
+  D __JSD_RUNSCRIPT C __JSDRA_L B
+:__JSDRA_E
+  ! R
+
+:__JSD_ISSCRIPT                # (node -- flag)  a script we run: no src=, JavaScript if it says
+  D __DM_ISEL C N __JSDIS_NO *
+  D K 32 A F &"script" __STREQ C N __JSDIS_NO *
+  D &"src" __DM_GETATTR C __JSDIS_SRC *
+  &"type" __DM_GETATTR C D N __JSDIS_Y *
+  K 16 A F D N __JSDIS_Y *
+  D FETCH8 N __JSDIS_Y *
+  &"javascript" __NK_FIND C N N R
+:__JSDIS_Y
+  ! K 1 R
+:__JSDIS_SRC
+  "  (a script from elsewhere was not loaded)" CR
+:__JSDIS_NO
+  ! K 0 R
+
+:__JSD_RUNSCRIPT               # (node --)  its text, run
+  JSD_SCR __JSD_SP T
+  K 16 A F
+:__JSDRS_L
+  D N __JSDRS_GO *
+  D F K 255 P K 2 E N __JSDRS_N *
+  D K 32 A F U K 40 A F __JSD_PUT C
+:__JSDRS_N
+  K 24 A F __JSDRS_L B
+:__JSDRS_GO
+  ! K 0 __JSD_SP F STORE8
+  JSD_SCR __JS_SRCCOPY C
+  __JSD_IN C
+  __JS_RUNSRC __JS_PROTECT C N __JSDRS_OK *
+  __JS_UNCAUGHT C
+:__JSDRS_OK
+  __JSD_OUT B
+
+# ---------------------------------------------------------------------
+# objects for nodes
+# ---------------------------------------------------------------------
+:__JSD_KEEP                    # (node obj --)  node's object, kept for as long as the page
+  D __JS_WRAPS F Z __JS_APUSH C  Z K 48 A T R
+
+:__JSD_WRAP                    # (node -- v)  its object; null for none
+  D N __JSDWR_NULL *
+  D K 48 A F D __JSDWR_HAVE *
+  !
+  __JS_ELPROTO F __JS_NEWOBJ C
+  K 2 U K 40 A T
+  U U K 32 A T
+  D { __JSD_KEEP C } R
+:__JSDWR_HAVE
+  Z ! R
+:__JSDWR_NULL
+  ! JV_NULL R
+
+:__JSD_THISV                   # (node -- v)  the window for 1
+  D K 1 E N __JSD_WRAP *
+  ! __JS_WINO F R
+
+:__JSD_NODEOF                  # (v -- node | 0)  the node an object stands for (window: 1)
+  D __JS_TYPE C K 2 E N __JSDNO_NO *
+  D K 40 A F D K 1 E U K 2 E O Z K 7 E O N __JSDNO_NO *
+  K 32 A F R
+:__JSDNO_NO
+  ! K 0 R
+
+:__JSD_THIS                    # (this -- node)  a page node, or a TypeError
+  __JSD_NODEOF C D K 1 G N __JSDTH_BAD *
+  R
+:__JSDTH_BAD
+  ! &"not a node of the page" __JS_TYPEERR B
+
+:__JSD_HOSTOF                  # (this class -- node)  a style's or classList's node
+  U __JS_TYPE C K 2 E N __JSDHO_BAD *
+  U K 40 A F E N __JSDHO_BAD0 *
+  K 32 A F R
+:__JSDHO_BAD
+  !
+:__JSDHO_BAD0
+  ! &"not a style or class list of the page" __JS_TYPEERR B
+
+:__JSD_NEWHOST                 # (node proto class -- obj)
+  Z __JS_NEWOBJ C U U K 40 A T Z ! U U K 32 A T Z ! R
+
+# ---------------------------------------------------------------------
+# text
+# ---------------------------------------------------------------------
+:__JSD_PUT                     # (src n --)  onto the text being built
+  D __JSD_SP F A JSD_SCREND ULT N __JSDPU_NO *
+  D { __JSD_SP F Z MOVE } __JSD_SP F A __JSD_SP T R
+:__JSDPU_NO
+  ! ! R
+:__JSD_PUTC                    # (cstr --)
+  D __STRLEN C __JSD_PUT B
+:__JSD_BUILT                   # (-- string)  what was built
+  JSD_SCR __JSD_SP F JSD_SCR S __JS_NEWSTR B
+
+:__JSD_TEXT                    # (node -- string)  the text in it
+  D F K 255 P K 2 E __JSDTX_ONE *
+  JSD_SCR __JSD_SP T
+  D
+:__JSDTX_L                     # ( root node )
+  D K 2 ' __DM_NEXTIN C Z ! D N __JSDTX_E *
+  D F K 255 P K 2 E N __JSDTX_L *
+  D K 32 A F U K 40 A F __JSD_PUT C __JSDTX_L B
+:__JSDTX_E
+  ! ! __JSD_BUILT B
+:__JSDTX_ONE
+  D K 32 A F Z K 40 A F __JS_NEWSTR B
+
+:__JSD_HTML                    # (node -- string)  what is in it, as HTML
+  JSD_SCR __JSD_SP T __JSD_SERCH C __JSD_BUILT B
+:__JSD_SERCH                   # (node --)  its children
+  K 16 A F
+:__JSDSC_L
+  D N __JSDSC_E *
+  D __JSD_SER1 C K 24 A F __JSDSC_L B
+:__JSDSC_E
+  ! R
+:__JSD_SER1                    # (node --)
+  D F K 255 P
+  D K 2 E __JSDS1_T *
+  K 1 E N __JSDS1_X *
+  &"<" __JSD_PUTC C D K 32 A F __JSD_PUTC C
+  D K 40 A F
+:__JSDS1_A                     # ( node a )
+  D N __JSDS1_AE *
+  &" " __JSD_PUTC C D K 8 A F __JSD_PUTC C
+  D K 16 A F N __JSDS1_AN *
+  &"=\"" __JSD_PUTC C D K 16 A F U K 24 A F K 1 __JSD_ESC C &"\"" __JSD_PUTC C
+:__JSDS1_AN
+  F __JSDS1_A B
+:__JSDS1_AE
+  ! &">" __JSD_PUTC C
+  D K 32 A F DM_VOID __DM_INLIST C __JSDS1_X *
+  D __JSD_SERCH C
+  &"</" __JSD_PUTC C K 32 A F __JSD_PUTC C &">" __JSD_PUTC B
+:__JSDS1_T                     # ( node 2 )
+  ! D K 8 A F D N __JSDS1_ESC0 *
+  F K 0x400 P __JSDS1_RAW *
+  D K 32 A F Z K 40 A F K 0 __JSD_ESC B
+:__JSDS1_ESC0
+  ! D K 32 A F Z K 40 A F K 0 __JSD_ESC B
+:__JSDS1_RAW                   # script, style: as it is
+  D K 32 A F Z K 40 A F __JSD_PUT B
+:__JSDS1_X
+  ! R
+
+:__JSD_ESC                     # (src n quotes --)  & < > (and " with quotes) as entities
+  __JSD_EQ T
+:__JSDE_L
+  D N __JSDE_E *
+  U FETCH8
+  D K '&' E __JSDE_AMP *
+  D K '<' E __JSDE_LT *
+  D K '>' E __JSDE_GT *
+  D K 34 E __JSD_EQ F P __JSDE_QT *
+  ! U K 1 __JSD_PUT C
+:__JSDE_N
+  K 1 S Z K 1 A Z __JSDE_L B
+:__JSDE_AMP
+  ! &"&amp;" __JSD_PUTC C __JSDE_N B
+:__JSDE_LT
+  ! &"&lt;" __JSD_PUTC C __JSDE_N B
+:__JSDE_GT
+  ! &"&gt;" __JSD_PUTC C __JSDE_N B
+:__JSDE_QT
+  ! &"&quot;" __JSD_PUTC C __JSDE_N B
+:__JSDE_E
+  ! ! R
+
+:__JSD_SETRAW                  # (node src n --)  node's children: one text
+  __DM_MKTEXT C
+  U __DM_CLEAR C
+  D N __JSDSR_NO *
+  K 0 __DM_INSERT C __JSD_TOUCH B
+:__JSDSR_NO
+  ! ! __JSD_TOUCH B
+
+:__JSD_SETTEXT                 # (node v --)  textContent = v
+  __JS_TOSTR C
+  U F K 255 P K 2 E __JSDST_T *
+  D K 16 A Z K 8 A F __JSD_SETRAW B
+:__JSDST_T                     # a text node: its text
+  D K 16 A Z K 8 A F D { __DM_COPY C }
+  U N __JSDST_NO *
+  K 2 ' K 40 A T Z K 32 A T __JSD_TOUCH B
+:__JSDST_NO
+  ! ! ! R
+
+:__JSD_SETHTML                 # (node v --)  innerHTML = v
+  __JS_TOSTR C
+  U __DM_ISEL C N __JSDSH_NO *
+  D K 16 A Z K 8 A F __BR_FRAG C __JSD_TOUCH B
+:__JSDSH_NO
+  ! ! R
+
+:__JSD_UPNAME                  # (cstr -- string)  in capitals (tagName)
+  JSD_SCR __JSD_SP T
+:__JSDUN_L
+  D FETCH8 D N __JSDUN_E *
+  D K 97 S K 26 ULT N __JSDUN_P *
+  K 32 S
+:__JSDUN_P
+  __JSD_SP F STORE8 __JSD_SP F K 1 A __JSD_SP T K 1 A __JSDUN_L B
+:__JSDUN_E
+  ! ! __JSD_BUILT B
+
+:__JSD_LOWER                   # (s dst max --)  s copied in small letters, 0-ended
+  { Z
+:__JSDLW_L                     # ( dst s )  r: room
+  D FETCH8 D N __JSDLW_E *
+  } D N __JSDLW_E1 * K 1 S {
+  D K 65 S K 26 ULT N __JSDLW_P *
+  K 32 A
+:__JSDLW_P
+  K 2 ' STORE8 K 1 A Z K 1 A Z __JSDLW_L B
+:__JSDLW_E1
+  {
+:__JSDLW_E
+  ! ! } ! K 0 Z STORE8 R
+
+# ---------------------------------------------------------------------
+# attributes
+# ---------------------------------------------------------------------
+:__JSD_ATTRP                   # (node name -- p n)  an attribute's value; 0 0 without one
+  __DM_GETATTR C D N __JSDAP_NO *
+  D K 16 A F Z K 24 A F
+  U __JSDAP_R *
+  ! K 0
+:__JSDAP_R
+  R
+:__JSDAP_NO
+  K 0 R
+
+:__JSD_ATTRS                   # (node name -- string | null)
+  __DM_GETATTR C D N __JSDAS_NULL *
+  D K 16 A F D N __JSDAS_E *
+  Z K 24 A F __JS_NEWSTR B
+:__JSDAS_E
+  ! ! __JS_S_EMPTY F R
+:__JSDAS_NULL
+  ! JV_NULL R
+:__JSD_ATTRE                   # (node name -- string)  "" without one
+  __JSD_ATTRS C D JV_NULL E N __JSDAE_R *
+  ! __JS_S_EMPTY F
+:__JSDAE_R
+  R
+
+:__JSD_SETATTRV                # (node name v --)  set to v as a string
+  __JS_TOSTR C D K 16 A Z K 8 A F __DM_SETATTR C __JSD_TOUCH B
+:__JSD_SETBOOL                 # (node name v --)  there ("") when v is true, gone when not
+  __JS_TOBOOL C N __JSDSB_DEL *
+  &"" K 0 __DM_SETATTR C __JSD_TOUCH B
+:__JSDSB_DEL
+  __DM_DELATTR C __JSD_TOUCH B
+
+:__JSD_EQN                     # (a n cstr -- flag)  the n bytes at a are cstr
+  D __STRLEN C K 2 ' E N __JSDEQ_NO *
+  Z __JS_MEMEQ B
+:__JSDEQ_NO
+  ! ! ! K 0 R
+
+:__JSD_NEXTTOK                 # (p end -- ts te)  the next word in p..end (ts = te: none)
+  __JSD_TE2 T
+:__JSDNT_S
+  D __JSD_TE2 F ULT N __JSDNT_E *
+  D FETCH8 K 33 L N __JSDNT_W *
+  K 1 A __JSDNT_S B
+:__JSDNT_W
+  D
+:__JSDNT_WL
+  D __JSD_TE2 F ULT N __JSDNT_R *
+  D FETCH8 K 33 L __JSDNT_R *
+  K 1 A __JSDNT_WL B
+:__JSDNT_E
+  D
+:__JSDNT_R
+  R
+
+:__JSD_HASTOK                  # (p n tok -- flag)  tok is one of the words in p..p+n
+  __JSD_TK T U A
+:__JSDHT_L                     # ( p end )
+  D { __JSD_NEXTTOK C }        # ( ts te end )
+  K 2 ' K 2 ' E __JSDHT_NO *
+  K 2 ' K 2 ' K 4 ' S __JSD_TK F __JSD_EQN C __JSDHT_Y *
+  @ ! __JSDHT_L B
+:__JSDHT_NO
+  ! ! ! K 0 R
+:__JSDHT_Y
+  ! ! ! K 1 R
+
+:__JSD_CLHAS                   # (node tok -- flag)
+  Z &"class" __JSD_ATTRP C @ __JSD_HASTOK B
+
+:__JSD_CLADD                   # (node tok --)
+  U U __JSD_CLHAS C __JSDCA_HAVE *
+  JSD_SCR __JSD_SP T
+  U &"class" __JSD_ATTRP C
+  D N __JSDCA_1 *
+  __JSD_PUT C &" " __JSD_PUTC C __JSDCA_2 B
+:__JSDCA_1
+  ! !
+:__JSDCA_2                     # ( node tok )
+  __JSD_PUTC C
+  &"class" JSD_SCR __JSD_SP F JSD_SCR S __DM_SETATTR C __JSD_TOUCH B
+:__JSDCA_HAVE
+  ! ! R
+
+:__JSD_CLREM                   # (node tok --)
+  __JSD_TK2 T
+  JSD_SCR __JSD_SP T
+  D &"class" __JSD_ATTRP C D N __JSDCR_E0 *
+  U A                                            # ( node p end )
+:__JSDCR_L
+  D { __JSD_NEXTTOK C }        # ( node ts te end )
+  K 2 ' K 2 ' E __JSDCR_E *
+  K 2 ' K 2 ' K 4 ' S __JSD_TK2 F __JSD_EQN C __JSDCR_SK *
+  __JSD_SP F JSD_SCR E __JSDCR_1 *
+  &" " __JSD_PUTC C
+:__JSDCR_1
+  K 2 ' K 2 ' K 4 ' S __JSD_PUT C
+:__JSDCR_SK
+  @ ! __JSDCR_L B
+:__JSDCR_E
+  ! ! !
+:__JSDCR_SET                   # ( node )
+  &"class" JSD_SCR __JSD_SP F JSD_SCR S __DM_SETATTR C __JSD_TOUCH B
+:__JSDCR_E0
+  ! ! __JSDCR_SET B
+
+# ---------------------------------------------------------------------
+# walking the tree
+# ---------------------------------------------------------------------
+:__JSD_KIDS                    # (node elements-only -- array)
+  __JSD_EO T __JS_NEWARR C Z K 16 A F
+:__JSDK_L                      # ( array c )
+  D N __JSDK_E *
+  D F K 255 P D K 3 E Z K 1 E N __JSD_EO F P O __JSDK_N *
+  U U __JSD_WRAP C __JS_APUSH C
+:__JSDK_N
+  K 24 A F __JSDK_L B
+:__JSDK_E
+  ! R
+
+:__JSD_SKIPK                   # (node kind -- node | 0)  from node on: the first that is not an end tag (kind 0) or is an element (1)
+  __JSD_KK T
+:__JSDSK_L
+  D N __JSDSK_R *
+  D F K 255 P __JSD_KK F N __JSDSK_ANY *
+  K 1 E __JSDSK_R *
+  K 24 A F __JSDSK_L B
+:__JSDSK_ANY
+  K 3 E N __JSDSK_R *
+  K 24 A F __JSDSK_L B
+:__JSDSK_R
+  R
+
+:__JSD_LASTK                   # (first kind -- node | 0)  the last such of a list of siblings
+  __JSD_KK T K 0 Z
+:__JSDLK_L                     # ( found c )
+  D N __JSDLK_E *
+  D F K 255 P __JSD_KK F N __JSDLK_ANY *
+  K 1 E N __JSDLK_N *
+  Z ! D __JSDLK_N B
+:__JSDLK_ANY
+  K 3 E __JSDLK_N *
+  Z ! D
+:__JSDLK_N
+  K 24 A F __JSDLK_L B
+:__JSDLK_E
+  ! R
+
+:__JSD_PREVK                   # (node kind -- node | 0)  the sibling before it
+  __JSD_KK T D K 8 A F D N __JSDPK_NO *
+  K 16 A F K 0 Z                                 # ( node found c )
+:__JSDPK_L
+  D N __JSDPK_E *
+  D K 3 ' E __JSDPK_E *
+  D F K 255 P __JSD_KK F N __JSDPK_ANY *
+  K 1 E N __JSDPK_N *
+  Z ! D __JSDPK_N B
+:__JSDPK_ANY
+  K 3 E __JSDPK_N *
+  Z ! D
+:__JSDPK_N
+  K 24 A F __JSDPK_L B
+:__JSDPK_E
+  ! Z ! R
+:__JSDPK_NO
+  ! ! K 0 R
+
+:__JSD_FINDTAG                 # (root name -- node | 0)  the first element by that name
+  __JSD_FT2 T D
+:__JSDFT_L                     # ( root node )
+  D K 2 ' __DM_NEXTIN C Z ! D N __JSDFT_E *
+  D __DM_ISEL C N __JSDFT_L *
+  D K 32 A F __JSD_FT2 F __STREQ C N __JSDFT_L *
+:__JSDFT_E
+  Z ! R
+
+:__JSD_BODY                    # (-- node)  <body>, else the document
+  __DM_ROOT F &"body" __JSD_FINDTAG C D __JSDBO_R *
+  ! __DM_ROOT F
+:__JSDBO_R
+  R
+
+# ---------------------------------------------------------------------
+# selectors
+# ---------------------------------------------------------------------
+:__JSD_MATCH                   # (node sel -- flag)  groups a, b of sequences like div > p.x span
+  Z __JSD_MN T
+:__JSDM_G                      # ( p )
+  D __JSD_GEND C
+  __JSD_MN F K 2 ' K 2 ' __JSD_MATCHCX C __JSDM_Y *
+  Z ! D FETCH8 N __JSDM_NO *
+  K 1 A __JSDM_G B
+:__JSDM_Y
+  ! ! K 1 R
+:__JSDM_NO
+  ! K 0 R
+
+:__JSD_GEND                    # (p -- q)  the , or the 0 that ends the group
+  D FETCH8 D N __JSDGE_R *
+  K ',' E __JSDGE_R0 *
+  K 1 A __JSD_GEND B
+:__JSDGE_R
+  ! R
+:__JSDGE_R0
+  R
+
+:__JSD_RTRIM                   # (s e -- s e)  without the spaces at the end
+  U U ULT N __JSDRT_R *
+  D K 1 S FETCH8 K 33 L N __JSDRT_R *
+  K 1 S __JSD_RTRIM B
+:__JSDRT_R
+  R
+
+:__JSD_CSTART                  # (s e -- c)  where the last simple selector begins
+:__JSDCS_L
+  U U ULT N __JSDCS_R *
+  D K 1 S FETCH8 D K 33 L Z K '>' E O __JSDCS_R *
+  K 1 S __JSDCS_L B
+:__JSDCS_R
+  Z ! R
+
+:__JSD_FN0   __JSD_MF F F R
+:__JSD_FS    __JSD_MF F K 8 A F R
+:__JSD_FE    __JSD_MF F K 16 A F R
+:__JSD_FC    __JSD_MF F K 24 A F R
+:__JSD_SFE   __JSD_MF F K 16 A T R
+:__JSD_SFC   __JSD_MF F K 24 A T R
+
+:__JSD_MATCHCX                 # (node s e -- flag)  the sequence s..e, from its last part back
+  __JSD_MF F K 64 A JSD_MSEND ULT N __JSDX_DEEP *
+  __JSD_MF F K 32 A D __JSD_MF T
+  Z U K 16 A T  Z U K 8 A T  T
+  __JSD_FS C __JSD_FE C __JSD_RTRIM C __JSD_SFE C !
+  __JSD_FS C __JSD_FE C E __JSDX_NO *
+  __JSD_FS C __JSD_FE C __JSD_CSTART C __JSD_SFC C
+  __JSD_FN0 C __JSD_FC C __JSD_FE C __JSD_COMPOUND C N __JSDX_NO *
+  __JSD_FS C __JSD_FC C __JSD_RTRIM C __JSD_SFE C !
+  __JSD_FS C __JSD_FE C E __JSDX_YES *
+  __JSD_FE C K 1 S FETCH8 K '>' E __JSDX_CHILD *
+  __JSD_FN0 C K 8 A F
+:__JSDX_DL                     # ( a )  any element around it
+  D __DM_ISEL C N __JSDX_NO0 *
+  D __JSD_FS C __JSD_FE C __JSD_MATCHCX C __JSDX_YES0 *
+  K 8 A F __JSDX_DL B
+:__JSDX_CHILD                  # its parent
+  __JSD_FS C __JSD_FE C K 1 S __JSD_RTRIM C __JSD_SFE C !
+  __JSD_FN0 C K 8 A F D __DM_ISEL C N __JSDX_NO0 *
+  __JSD_FS C __JSD_FE C __JSD_MATCHCX C __JSDX_RET B
+:__JSDX_YES0
+  !
+:__JSDX_YES
+  K 1 __JSDX_RET B
+:__JSDX_NO0
+  !
+:__JSDX_NO
+  K 0
+:__JSDX_RET
+  __JSD_MF F K 32 S __JSD_MF T R
+:__JSDX_DEEP
+  ! ! ! K 0 R
+
+:__JSD_COMPOUND                # (node p e -- flag)  tag#id.class[attr=value] ... all true of node
+  __JSD_CE T __JSD_CP T D __JSD_CN T __DM_ISEL C N __JSDCO_NO *
+  __JSD_CP F FETCH8 D K '*' E __JSDCO_STAR *
+  __JSD_ISCSS C N __JSDCO_L *
+  K 1 __JSD_IDENT C
+  __JSD_CN F K 32 A F JSD_SB __STREQ C N __JSDCO_NO *
+  __JSDCO_L B
+:__JSDCO_STAR
+  ! __JSD_CP F K 1 A __JSD_CP T
+:__JSDCO_L
+  __JSD_CP F __JSD_CE F ULT N __JSDCO_YES *
+  __JSD_CP F FETCH8
+  D K '#' E __JSDCO_ID *
+  D K '.' E __JSDCO_CL *
+  D K '[' E __JSDCO_AT *
+  ! __JSDCO_NO B                                 # :hover and the like: never
+:__JSDCO_ID
+  ! __JSD_CP F K 1 A __JSD_CP T K 0 __JSD_IDENT C
+  __JSD_CN F &"id" __JSD_ATTRP C JSD_SB __JSD_EQN C N __JSDCO_NO *
+  __JSDCO_L B
+:__JSDCO_CL
+  ! __JSD_CP F K 1 A __JSD_CP T K 0 __JSD_IDENT C
+  __JSD_CN F &"class" __JSD_ATTRP C JSD_SB __JSD_HASTOK C N __JSDCO_NO *
+  __JSDCO_L B
+:__JSDCO_AT
+  ! __JSD_CP F K 1 A __JSD_CP T K 1 __JSD_IDENT C
+  __JSD_CN F JSD_SB __DM_GETATTR C D N __JSDCO_NO0 *
+  __JSD_CP F FETCH8 K '=' E N __JSDCO_AE *
+  __JSD_CP F K 1 A __JSD_CP T __JSD_AVAL C
+  D K 16 A F Z K 24 A F JSD_SB __JSD_EQN C N __JSDCO_NO1 *
+  __JSD_SKIPBR C __JSDCO_L B
+:__JSDCO_AE
+  ! __JSD_SKIPBR C __JSDCO_L B
+:__JSDCO_YES
+  K 1 R
+:__JSDCO_NO1
+:__JSDCO_NO
+  K 0 R
+:__JSDCO_NO0
+  ! K 0 R
+
+:__JSD_ISCSS                   # (c -- flag)  can be in a name: letters, digits, - _
+  D K '-' E __JSDIC_Y *
+  __JS_ISIDC B
+:__JSDIC_Y
+  ! K 1 R
+
+:__JSD_IDENT                   # (lower --)  a name at __JSD_CP into JSD_SB (in small letters if lower)
+  __JSD_LOW T JSD_SB
+:__JSDID_L                     # ( dst )
+  __JSD_CP F __JSD_CE F ULT N __JSDID_E *
+  D JSD_SB K 120 A ULT N __JSDID_E *
+  __JSD_CP F FETCH8 D __JSD_ISCSS C N __JSDID_E0 *
+  __JSD_LOW F N __JSDID_P *
+  D K 65 S K 26 ULT N __JSDID_P *
+  K 32 A
+:__JSDID_P
+  U STORE8 K 1 A __JSD_CP F K 1 A __JSD_CP T __JSDID_L B
+:__JSDID_E0
+  !
+:__JSDID_E
+  K 0 Z STORE8 R
+
+:__JSD_AVAL                    # [attr=value] or [attr="value"]: the value into JSD_SB
+  __JSD_CP F FETCH8 D K 34 E Z K 39 E O N __JSDAV_B *
+  __JSD_CP F FETCH8 __JSD_Q2 T __JSD_CP F K 1 A __JSD_CP T
+  JSD_SB
+:__JSDAV_QL
+  __JSD_CP F __JSD_CE F ULT N __JSDID_E *
+  __JSD_CP F FETCH8 D __JSD_Q2 F E __JSDAV_QE *
+  U STORE8 K 1 A __JSD_CP F K 1 A __JSD_CP T
+  D JSD_SB K 120 A ULT N __JSDID_E *
+  __JSDAV_QL B
+:__JSDAV_QE
+  ! __JSD_CP F K 1 A __JSD_CP T __JSDID_E B
+:__JSDAV_B
+  JSD_SB
+:__JSDAV_BL
+  __JSD_CP F __JSD_CE F ULT N __JSDID_E *
+  __JSD_CP F FETCH8 D K ']' E __JSDID_E0 *
+  U STORE8 K 1 A __JSD_CP F K 1 A __JSD_CP T
+  D JSD_SB K 120 A ULT N __JSDID_E *
+  __JSDAV_BL B
+
+:__JSD_SKIPBR                  # past the ]
+  __JSD_CP F __JSD_CE F ULT N __JSDSB_R *
+  __JSD_CP F FETCH8 __JSD_CP F K 1 A __JSD_CP T K ']' E N __JSD_SKIPBR *
+:__JSDSB_R
+  R
+
+:__JSD_QUERY                   # (root sel all -- v)  the first element under root that matches (null), or all (an array)
+  __JSD_QALL T __JSD_QS T
+  __JS_NEWARR C Z D                              # ( array root node )
+:__JSDQ_L
+  D K 2 ' __DM_NEXTIN C Z ! D N __JSDQ_E *
+  D __DM_ISEL C N __JSDQ_L *
+  D __JSD_QS F __JSD_QMATCH C N __JSDQ_L *
+  K 2 ' K 1 ' __JSD_WRAP C __JS_APUSH C
+  __JSD_QALL F __JSDQ_L *
+:__JSDQ_E
+  ! ! __JSD_QALL F __JSDQ_R *
+  D K 24 A F N __JSDQ_NULL *
+  K 0 __JS_AGET B
+:__JSDQ_NULL
+  ! JV_NULL
+:__JSDQ_R
+  R
+
+:__JSD_QMATCH                  # (node sel -- flag)  as __JSD_QMODE says: 0 a selector, 1 a tag name, 2 a class
+  __JSD_QMODE F D N __JSDQM_SEL *
+  K 1 E __JSDQM_TAG *
+  Z &"class" __JSD_ATTRP C @ __JSD_HASTOK B
+:__JSDQM_SEL
+  ! __JSD_MATCH B
+:__JSDQM_TAG
+  D &"*" __STREQ C __JSDQM_ALL *
+  Z K 32 A F __STREQ B
+:__JSDQM_ALL
+  ! ! K 1 R
+
+# ---------------------------------------------------------------------
+# style="..."
+# ---------------------------------------------------------------------
+:__JSD_DEND                    # (p -- q)  the ; or 0 that ends a declaration
+  D FETCH8 D N __JSDDE_R *
+  K ';' E __JSDDE_R0 *
+  K 1 A __JSD_DEND B
+:__JSDDE_R
+  !
+:__JSDDE_R0
+  R
+
+:__JSD_DCOLON                  # (p q -- c | 0)  the : between them
+  U U ULT N __JSDDC_NO *
+  U FETCH8 K ':' E __JSDDC_Y *
+  Z K 1 A Z __JSD_DCOLON B
+:__JSDDC_Y
+  ! R
+:__JSDDC_NO
+  ! ! K 0 R
+
+:__JSD_TRIM                    # (a b -- a b)  without spaces at either end
+  U U ULT N __JSDTR_R *
+  U FETCH8 K 33 L N __JSDTR_E *
+  Z K 1 A Z __JSD_TRIM B
+:__JSDTR_E
+  __JSD_RTRIM B
+:__JSDTR_R
+  R
+
+:__JSD_EQI                     # (a b cstr -- flag)  a..b is cstr, small and capital letters alike
+  { U S }                                        # ( a n cstr )
+  D __STRLEN C K 2 ' E N __JSDEQ_NO *
+  Z
+:__JSDEI_L                     # ( a cstr n )
+  D N __JSDEI_Y *
+  K 2 ' FETCH8 __NK_LC C K 2 ' FETCH8 __NK_LC C E N __JSDEQ_NO *
+  K 1 S Z K 1 A Z @ K 1 A @ @ __JSDEI_L B
+:__JSDEI_Y
+  ! ! ! K 1 R
+
+:__JSD_KEBAB                   # (key --)  backgroundColor into JSD_SB as background-color
+  K 16 A JSD_SB
+:__JSDKB_L                     # ( s d )
+  U FETCH8 D N __JSDKB_E *
+  U JSD_SB K 120 A ULT N __JSDKB_E *
+  D K 65 S K 26 ULT N __JSDKB_P *
+  K '-' K 2 ' STORE8 Z K 1 A Z K 32 A
+:__JSDKB_P
+  U STORE8 K 1 A Z K 1 A Z __JSDKB_L B
+:__JSDKB_E
+  ! K 0 Z STORE8 ! R
+
+:__JSD_STYFIND                 # (node -- vstart vend | 0 0)  the declaration JSD_SB names in node's style
+  &"style" __DM_GETATTR C D N __JSDSF_NO0 *
+  K 16 A F D N __JSDSF_NO0 *
+:__JSDSF_L                     # ( p )
+  D FETCH8 N __JSDSF_NO0 *
+  D __JSD_DEND C __JSD_Q T
+  D __JSD_Q F __JSD_DCOLON C D N __JSDSF_NX *
+  U U __JSD_TRIM C JSD_SB __JSD_EQI C N __JSDSF_NX *
+  Z ! K 1 A __JSD_Q F __JSD_TRIM B
+:__JSDSF_NX                    # ( p c )
+  ! !
+  __JSD_Q F D FETCH8 N __JSDSF_NO0 *
+  K 1 A __JSDSF_L B
+:__JSDSF_NO0
+  ! K 0 K 0 R
+
+:__JSD_STYGET                  # (node -- string)
+  __JSD_STYFIND C U S __JS_NEWSTR B
+
+:__JSD_STYSET                  # (node value --)  the declaration JSD_SB names set to value ("": taken out)
+  JSD_SCR __JSD_SP T
+  U &"style" __DM_GETATTR C D N __JSDSS_ADD0 *
+  K 16 A F D N __JSDSS_ADD0 *
+:__JSDSS_L                     # ( node v p )
+  D FETCH8 N __JSDSS_ADD0 *
+  D __JSD_DEND C __JSD_Q T
+  D __JSD_Q F __JSD_DCOLON C D N __JSDSS_KEEP *
+  U U __JSD_TRIM C JSD_SB __JSD_EQI C __JSDSS_SKIP *
+:__JSDSS_KEEP                  # ( node v p c )
+  ! D __JSD_Q F Z S
+  D N __JSDSS_K0 *
+  __JSD_PUT C &";" __JSD_PUTC C __JSDSS_NEXT B
+:__JSDSS_K0
+  ! ! __JSDSS_NEXT B
+:__JSDSS_SKIP
+  ! !
+:__JSDSS_NEXT                  # ( node v )
+  __JSD_Q F D FETCH8 N __JSDSS_ADD0 *
+  K 1 A __JSDSS_L B
+:__JSDSS_ADD0
+  !
+:__JSDSS_ADD                   # ( node v )
+  D K 8 A F N __JSDSS_SET *
+  JSD_SB __JSD_PUTC C &": " __JSD_PUTC C D K 16 A U K 8 A F __JSD_PUT C &";" __JSD_PUTC C
+:__JSDSS_SET
+  ! &"style" JSD_SCR __JSD_SP F JSD_SCR S __DM_SETATTR C __JSD_TOUCH B
+
+# ---------------------------------------------------------------------
+# forms: the fields lib/brform.aa made from the tree
+# ---------------------------------------------------------------------
+:__JSD_FIELD                   # (node -- field | 0)
+  __JSD_FQ T FOM_FLD __FO_N F
+:__JSDFL_L                     # ( rec n )
+  D N __JSDFL_NO *
+  U K 96 A F __JSD_FQ F E __JSDFL_Y *
+  K 1 S Z FOM_FSZ A Z __JSDFL_L B
+:__JSDFL_Y
+  ! R
+:__JSDFL_NO
+  ! ! K 0 R
+
+:__JSD_ISOPT                   # (node -- flag)  an <option>
+  D __DM_ISEL C N __JSDIO_NO *
+  K 32 A F &"option" __STREQ B
+:__JSDIO_NO
+  ! K 0 R
+
+:__JSD_NTHOPT                  # (select n -- option | 0)
+  __JSD_CNT T D
+:__JSDNO_L                     # ( sel node )
+  D K 2 ' __DM_NEXTIN C Z ! D N __JSDNO_E *
+  D __JSD_ISOPT C N __JSDNO_L *
+  __JSD_CNT F N __JSDNO_E *
+  __JSD_CNT F K 1 S __JSD_CNT T __JSDNO_L B
+:__JSDNO_E
+  Z ! R
+
+:__JSD_SELIDX                  # (select -- i)  the option marked selected, else 0
+  K 0 __JSD_CNT T D
+:__JSDSI_L                     # ( sel node )
+  D K 2 ' __DM_NEXTIN C Z ! D N __JSDSI_NO *
+  D __JSD_ISOPT C N __JSDSI_L *
+  D &"selected" __DM_GETATTR C __JSDSI_Y *
+  __JSD_CNT F K 1 A __JSD_CNT T __JSDSI_L B
+:__JSDSI_Y
+  ! ! __JSD_CNT F R
+:__JSDSI_NO
+  ! ! K 0 R
+
+:__JSD_OPTVAL                  # (option | 0 -- string)  its value=, else its text
+  D N __JSDOV_E *
+  D &"value" __DM_GETATTR C N __JSD_TEXT *
+  &"value" __JSD_ATTRE B
+:__JSDOV_E
+  ! __JS_S_EMPTY F R
+
+:__JSD_SELSET                  # (select i --)  the i-th option selected, the others not
+  __JSD_CNT T D
+:__JSDSS2_L                    # ( sel node )
+  D K 2 ' __DM_NEXTIN C Z ! D N __JSDNO_E0 *
+  D __JSD_ISOPT C N __JSDSS2_L *
+  __JSD_CNT F N __JSDSS2_ON *
+  D &"selected" __DM_DELATTR C __JSDSS2_N B
+:__JSDSS2_ON
+  D &"selected" &"" K 0 __DM_SETATTR C
+:__JSDSS2_N
+  __JSD_CNT F K 1 S __JSD_CNT T __JSDSS2_L B
+:__JSDNO_E0
+  ! ! R
+
+:__JSD_SYNC                    # what was typed and ticked, into the tree: the new layout reads it back
+  FOM_FLD __FO_N F
+:__JSDSY_L                     # ( rec n )
+  D N __JSDSY_E *
+  U __JSD_SYNC1 C
+  K 1 S Z FOM_FSZ A Z __JSDSY_L B
+:__JSDSY_E
+  ! ! R
+:__JSD_SYNC1                   # (rec --)
+  D K 96 A F N __JSDY_NO *
+  D F
+  D K 1 E U K 2 E O __JSDY_TXT *
+  D K 4 E U K 5 E O __JSDY_CHK *
+  D K 6 E __JSDY_SEL *
+  D K 8 E __JSDY_TA *
+  !
+:__JSDY_NO
+  ! R
+:__JSDY_TXT                    # ( rec type )
+  ! D K 96 A F &"value" @ K 24 A F D __STRLEN C __DM_SETATTR B
+:__JSDY_CHK
+  ! D K 96 A F &"checked" @ K 32 A F __JSDY_ON *
+  __DM_DELATTR B
+:__JSDY_ON
+  &"" K 0 __DM_SETATTR B
+:__JSDY_SEL
+  ! D K 96 A F Z K 32 A F __JSD_SELSET B
+:__JSDY_TA
+  ! D K 96 A F Z K 24 A F D __STRLEN C
+  __DM_MKTEXT C U __DM_CLEAR C D N __JSDY_TA0 *
+  K 0 __DM_INSERT B
+:__JSDY_TA0
+  ! ! R
+
+:__JSD_SETFLD                  # (field string --)  a box's text
+  K 16 A U K 24 A F K 250 __JSD_SCPYN C
+  D K 24 A F __STRLEN C U K 72 A T  K 0 Z K 88 A T R
+
+:__JSD_SCPYN                   # (src dst max --)  at most max bytes, 0-ended
+  { Z
+:__JSDCN_L                     # ( dst s )  r: room
+  D FETCH8 D N __JSDCN_E *
+  } D N __JSDCN_E1 * K 1 S {
+  K 2 ' STORE8 K 1 A Z K 1 A Z __JSDCN_L B
+:__JSDCN_E1
+  {
+:__JSDCN_E
+  ! ! } ! K 0 Z STORE8 R
+
+# ---------------------------------------------------------------------
+# properties (the hooks of lib/js.aa)
+# ---------------------------------------------------------------------
+:__JSD_FIND                    # (key table -- i | -1)  the interned names at table (0-ended)
+  K 0 Z
+:__JSDFD_L                     # ( key i p )
+  D F D N __JSDFD_NO *
+  K 3 ' E __JSDFD_Y *
+  Z K 1 A Z K 8 A __JSDFD_L B
+:__JSDFD_Y
+  ! Z ! R
+:__JSDFD_NO
+  ! ! ! ! K -1 R
+
+:__JSD_GET                     # (obj key -- v 1 | 0)
+  __JS_TOKEY C __JSD_PKEY T D __JSD_OBJ T  K 32 A F __JSD_N T
+  __JSD_OBJ F K 40 A F
+  D K 2 E __JSDG_EL *
+  D K 1 E __JSDG_DOC *
+  D K 3 E __JSDG_STY *
+  D K 4 E __JSDG_CL *
+  D K 6 E __JSDG_LOC *
+  D K 7 E __JSDG_WIN *
+:__JSDG_NO0
+  !
+:__JSD_NO
+  K 0 R
+:__JSD_YES                     # (v -- v 1)
+  K 1 R
+
+:__JSDG_EL
+  !
+:__JSDG_EL2
+  __JSD_PKEY F JSD_EIDS __JSD_FIND C D __JSD_I T
+  D K 0 L __JSDG_ON *
+  K 3 < JSD_EGET A F B
+:__JSDG_ON                     # ( -1 )  onclick ...
+  ! __JSD_ONTYPE C D N __JSD_NO0 *
+  __JSD_N F Z __JSD_INLGET C K 1 R
+
+:__JSD_ONTYPE                  # (-- type | 0)  "click" for the key onclick
+  __JSD_PKEY F K 16 A D &"on" __BR_PFX C N __JSDOT_NO *
+  K 2 A D FETCH8 N __JSDOT_NO *
+  __JS_NAME B
+:__JSDOT_NO
+  ! K 0 R
+
+:__JSDG_DOC
+  ! __JSD_PKEY F JSD_DIDS __JSD_FIND C
+  D K 0 L __JSDG_DOC2 *
+  K 3 < JSD_DGET A F B
+:__JSDG_DOC2
+  ! __JSDG_EL2 B
+
+:__JSDG_STY
+  ! __JSD_PKEY F __JSD_S_CSSTEXT F E __JSDG_CSS *
+  __JS_STYPROTO F __JSD_PKEY F __JS_PFIND C __JSD_NO *
+  __JSD_PKEY F __JSD_KEBAB C __JSD_N F __JSD_STYGET C K 1 R
+:__JSDG_CSS
+  __JSD_N F &"style" __JSD_ATTRE C K 1 R
+
+:__JSDG_CL
+  ! __JSD_PKEY F __JSD_S_LENGTH F E __JSDG_CLN *
+  __JSD_PKEY F __JSD_S_VALUE F E N __JSD_NO *
+  __JSD_N F &"class" __JSD_ATTRE C K 1 R
+:__JSDG_CLN
+  K 0 __JSD_N F &"class" __JSD_ATTRP C U A        # ( count p end )
+:__JSDGC_L
+  D { __JSD_NEXTTOK C }                          # ( count ts te end )
+  K 2 ' K 2 ' E __JSDGC_E *
+  @ ! @ K 1 A @ @ __JSDGC_L B
+:__JSDGC_E
+  ! ! ! __JS_INT C K 1 R
+
+:__JSDG_LOC
+  ! __JSD_PKEY F __JSD_S_HREF F E N __JSDG_LOC2 *
+  __BR_URL __JS_CSTR C K 1 R
+:__JSDG_LOC2
+  __JS_LOCO F __JSD_PKEY F __JS_PFIND C __JSD_NO *
+  __JS_S_EMPTY F K 1 R
+
+:__JSDG_WIN                    # window: the global of that name
+  ! __JS_GENV F __JSD_PKEY F __JS_PFIND C D N __JSD_NO0 *
+  F K 1 R
+:__JSD_NO0
+  ! K 0 R
+
+# ---- getters: (-- v 1 | 0) for __JSD_N -------------------------------
+:__JSDE_TEXT
+  __JSD_N F __JSD_TEXT C K 1 R
+:__JSDE_HTML
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F __JSD_HTML C K 1 R
+:__JSDE_REFL                   # an attribute as a string ("" without it)
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F JSD_EATTR __JSD_I F K 3 < A F __JSD_ATTRE C K 1 R
+:__JSDE_BOOL                   # an attribute there or not
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F JSD_EATTR __JSD_I F K 3 < A F __DM_GETATTR C N N __JS_BOOL C K 1 R
+:__JSDE_TAG
+  __JSD_N F __DM_ISEL C N __JSDE_UNDEF *
+  __JSD_N F K 32 A F __JSD_UPNAME C K 1 R
+:__JSDE_UNDEF
+  JV_UNDEF K 1 R
+:__JSDE_NNAME
+  __JSD_N F __DM_ISEL C __JSDE_TAG *
+  __JSD_N F F K 255 P N __JSDE_NND *
+  &"#text" __JS_CSTR C K 1 R
+:__JSDE_NND
+  &"#document" __JS_CSTR C K 1 R
+:__JSDE_NTYPE
+  __JSD_N F F K 255 P D K 1 E __JSDE_NT1 *
+  K 2 E N __JSDE_NT9 *
+  K 3 __JSDE_INT B
+:__JSDE_NT9
+  K 9 __JSDE_INT B
+:__JSDE_NT1
+  !
+  K 1
+:__JSDE_INT
+  __JS_INT C K 1 R
+:__JSDE_PARENT
+  __JSD_N F K 8 A F __JSDE_WR B
+:__JSDE_PEL
+  __JSD_N F K 8 A F D __DM_ISEL C __JSDE_WR *
+  ! JV_NULL K 1 R
+:__JSDE_WR                     # (node --)
+  __JSD_WRAP C K 1 R
+:__JSDE_CHILD
+  __JSD_N F K 1 __JSD_KIDS C K 1 R
+:__JSDE_CNODES
+  __JSD_N F K 0 __JSD_KIDS C K 1 R
+:__JSDE_FIRST
+  __JSD_N F K 16 A F K 0 __JSD_SKIPK C __JSDE_WR B
+:__JSDE_FEL
+  __JSD_N F K 16 A F K 1 __JSD_SKIPK C __JSDE_WR B
+:__JSDE_LAST
+  __JSD_N F K 16 A F K 0 __JSD_LASTK C __JSDE_WR B
+:__JSDE_LEL
+  __JSD_N F K 16 A F K 1 __JSD_LASTK C __JSDE_WR B
+:__JSDE_NEXT
+  __JSD_N F K 24 A F K 0 __JSD_SKIPK C __JSDE_WR B
+:__JSDE_NEL
+  __JSD_N F K 24 A F K 1 __JSD_SKIPK C __JSDE_WR B
+:__JSDE_PREV
+  __JSD_N F K 0 __JSD_PREVK C __JSDE_WR B
+:__JSDE_PEL2
+  __JSD_N F K 1 __JSD_PREVK C __JSDE_WR B
+:__JSDE_STYLE
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F __JS_STYPROTO F K 3 __JSD_NEWHOST C K 1 R
+:__JSDE_CLIST
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F __JS_CLPROTO F K 4 __JSD_NEWHOST C K 1 R
+:__JSDE_VALUE
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F __JSD_FIELD C D N __JSDV_A *
+  D F D K 6 E __JSDV_SEL *
+  D K 4 E Z K 5 E O __JSDV_A *
+  K 24 A F D N __JSDV_E0 *
+  __JS_CSTR C K 1 R
+:__JSDV_E0
+  ! __JSDD_EMPTY B
+:__JSDV_SEL                    # ( rec type )
+  ! K 32 A F __JSD_N F Z __JSD_NTHOPT C __JSD_OPTVAL C K 1 R
+:__JSDV_A                      # ( x )  not laid out as a field: from the tree
+  ! __JSD_N F K 32 A F
+  D &"textarea" __STREQ C __JSDV_TA *
+  &"select" __STREQ C __JSDV_SL *
+  __JSD_N F &"value" __JSD_ATTRE C K 1 R
+:__JSDV_TA
+  ! __JSDE_TEXT B
+:__JSDV_SL
+  __JSD_N F D __JSD_SELIDX C __JSD_NTHOPT C __JSD_OPTVAL C K 1 R
+:__JSDE_CHECKED
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F __JSD_FIELD C D N __JSDC_A *
+  K 32 A F N N __JS_BOOL C K 1 R
+:__JSDC_A
+  ! __JSD_N F &"checked" __DM_GETATTR C N N __JS_BOOL C K 1 R
+
+# ---- the document's own ---------------------------------------------
+:__JSDD_BODY
+  __DM_ROOT F &"body" __JSD_FINDTAG C __JSDE_WR B
+:__JSDD_HEAD
+  __DM_ROOT F &"head" __JSD_FINDTAG C __JSDE_WR B
+:__JSDD_HTML
+  __DM_ROOT F &"html" __JSD_FINDTAG C D __JSDE_WR *
+  ! __DM_ROOT F K 16 A F K 1 __JSD_SKIPK C __JSDE_WR B
+:__JSDD_TITLE
+  __DM_ROOT F &"title" __JSD_FINDTAG C D N __JSDD_EMPTY0 *
+  __JSD_TEXT C K 1 R
+:__JSDD_EMPTY0
+  !
+:__JSDD_EMPTY
+  __JS_S_EMPTY F K 1 R
+:__JSDD_READY
+  __JSD_LOADING F N __JSDD_RC *
+  &"loading" __JS_CSTR C K 1 R
+:__JSDD_RC
+  &"complete" __JS_CSTR C K 1 R
+:__JSDD_VIEW
+  __JS_WINO F K 1 R
+:__JSDD_URL
+  __BR_URL __JS_CSTR C K 1 R
+
+# ---- setting ---------------------------------------------------------
+:__JSD_SET                     # (obj key v -- handled)
+  __JSD_V T  __JS_TOKEY C __JSD_PKEY T  D __JSD_OBJ T K 32 A F __JSD_N T
+  __JSD_OBJ F K 40 A F
+  D K 2 E __JSDS_EL *
+  D K 1 E __JSDS_DOC *
+  D K 3 E __JSDS_STY *
+  D K 6 E __JSDS_LOC *
+  D K 7 E __JSDS_WIN *
+  ! K 0 R
+
+:__JSDS_EL
+  !
+:__JSDS_EL2
+  __JSD_PKEY F JSD_EIDS __JSD_FIND C D __JSD_I T
+  D K 0 L __JSDS_ON *
+  K 3 < JSD_ESET A F D N __JSDS_NOSET *
+  B
+:__JSDS_NOSET
+  ! K 0 R
+:__JSDS_ON                     # el.onclick = function
+  ! __JSD_ONTYPE C D N __JSD_NO0 *
+  __JSD_N F Z __JSD_V F __JSD_INLSET C K 1 R
+
+:__JSDS_DOC
+  ! __JSD_PKEY F __JSD_S_TITLE F E __JSDS_TITLE *
+  __JSD_PKEY F __JSD_S_COOKIE F E __JSDS_YES *
+  __JSDS_EL2 B
+:__JSDS_TITLE
+  __DM_ROOT F &"title" __JSD_FINDTAG C D N __JSDS_YES0 *
+  __JSD_V F __JSD_SETTEXT C
+:__JSDS_YES
+  K 1 R
+:__JSDS_YES0
+  ! K 1 R
+
+:__JSDS_STY
+  ! __JSD_PKEY F __JSD_S_CSSTEXT F E __JSDS_CSS *
+  __JSD_PKEY F __JSD_KEBAB C
+  __JSD_V F __JS_TOSTR C __JS_DV1 T  __JSD_N F __JS_DV1 F __JSD_STYSET C K 1 R
+:__JSDS_CSS
+  __JSD_N F &"style" __JSD_V F __JSD_SETATTRV C K 1 R
+
+:__JSDS_LOC
+  ! __JSD_PKEY F __JSD_S_HREF F E N __JSD_NO *
+  __JSD_V F __JSD_GO C K 1 R
+
+:__JSDS_WIN                    # window.x = v: the global x; window.onload = f: a listener
+  ! __JSD_ONTYPE C D N __JSDS_WG *
+  K 1 Z __JSD_V F __JSD_INLSET C K 1 R
+:__JSDS_WG
+  ! __JS_GENV F __JSD_PKEY F __JSD_V F __JS_PSET C K 1 R
+
+:__JSD_GO                      # (v --)  a script goes to an address (when the browser is next idle)
+  __JS_TOSTR C K 16 A JSD_NAV K 500 __JSD_SCPYN C K 1 __JSD_NAVP T R
+
+# ---- setters: (-- handled) for __JSD_N, __JSD_V ----------------------
+:__JSDT_TEXT
+  __JSD_N F __JSD_V F __JSD_SETTEXT C K 1 R
+:__JSDT_HTML
+  __JSD_N F __JSD_V F __JSD_SETHTML C K 1 R
+:__JSDT_REFL
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F JSD_EATTR __JSD_I F K 3 < A F __JSD_V F __JSD_SETATTRV C K 1 R
+:__JSDT_BOOL
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F JSD_EATTR __JSD_I F K 3 < A F __JSD_V F __JSD_SETBOOL C K 1 R
+:__JSDT_STYLE
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F &"style" __JSD_V F __JSD_SETATTRV C K 1 R
+:__JSDT_VALUE
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_V F __JS_TOSTR C __JS_DV1 T
+  __JSD_N F __JSD_FIELD C D N __JSDTV_A *
+  D F D K 6 E __JSDTV_SEL *
+  D K 1 E U K 2 E O U K 3 E O Z K 8 E O N __JSDTV_A *
+  D __JS_DV1 F __JSD_SETFLD C
+:__JSDTV_A                     # ( rec | 0 )  the tree too
+  ! __JSD_N F K 32 A F D &"textarea" __STREQ C __JSDTV_TA0 *
+  &"select" __STREQ C __JSDTV_NS *
+  __JSD_N F &"value" __JS_DV1 F __JSD_SETATTRV C K 1 R
+:__JSDTV_NS                    # a select with no field: pick the option in the tree
+  K 0 K 6 __JSDTV_SEL B
+:__JSDTV_TA0
+  !
+:__JSDTV_TA
+  __JSD_N F __JS_DV1 F __JSD_SETTEXT C K 1 R
+:__JSDTV_SEL                   # ( rec type )  the option with that value
+  ! K 0 __JSD_CNT T __JSD_N F D
+:__JSDTV_SL                    # ( rec sel node )
+  D K 2 ' __DM_NEXTIN C Z ! D N __JSDTV_SE *
+  D __JSD_ISOPT C N __JSDTV_SL *
+  D __JSD_OPTVAL C __JS_DV1 F __JS_SEQ C __JSDTV_SY *
+  __JSD_CNT F K 1 A __JSD_CNT T __JSDTV_SL B
+:__JSDTV_SY
+  ! ! D N __JSDTV_SN *
+  __JSD_CNT F U K 32 A T
+:__JSDTV_SN
+  __JSD_N F __JSD_CNT F __JSD_SELSET C
+:__JSDTV_SE0
+  ! __JSD_TOUCH C K 1 R
+:__JSDTV_SE
+  ! ! __JSDTV_SE0 B
+:__JSDT_CHECKED
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F __JSD_FIELD C D N __JSDTC_A *
+  __JSD_V F __JS_TOBOOL C Z K 32 A T K 0
+:__JSDTC_A
+  ! __JSD_N F &"checked" __JSD_V F __JSD_SETBOOL C K 1 R
+
+# ---------------------------------------------------------------------
+# listeners and events
+# ---------------------------------------------------------------------
+:__JSD_LISADD                  # (node type fn inline --)
+  __JS_NEWARR C
+  D K 5 ' __JS_INT C __JS_APUSH C
+  D K 4 ' __JS_APUSH C
+  D K 3 ' __JS_APUSH C
+  D K 2 ' __JS_INT C __JS_APUSH C
+  __JS_LIS F Z __JS_APUSH C
+  ! ! ! ! R
+
+:__JSD_LISREC                  # (i -- record)
+  __JS_LIS F Z __JS_AGET B
+
+:__JSD_MATCHREC                # (record -- flag)  for __JSD_LN, __JSD_LT, from on...= as __JSD_LI says
+  D K 0 __JS_AGET C __JSD_LN F __JS_INT C E N __JSDMR_NO *
+  D K 1 __JS_AGET C __JSD_LT F E N __JSDMR_NO *
+  D K 2 __JS_AGET C JV_UNDEF E __JSDMR_NO *
+  K 3 __JS_AGET C K 1 a __JSD_LI F E R
+:__JSDMR_NO
+  ! K 0 R
+
+:__JSD_INLGET                  # (node type -- fn | null)  the on...= handler
+  __JSD_LT T __JSD_LN T K 1 __JSD_LI T
+  __JS_LIS F K 24 A F
+:__JSDIG_L
+  K 1 S D K 0 L __JSDIG_NO *
+  D __JSD_LISREC C __JSD_MATCHREC C N __JSDIG_L *
+  __JSD_LISREC C K 2 __JS_AGET B
+:__JSDIG_NO
+  ! JV_NULL R
+
+:__JSD_INLSET                  # (node type fn --)  el.onclick = fn (not a function: none)
+  { U U __JSD_LT T __JSD_LN T K 1 __JSD_LI T K 0 __JSD_LF T __JSD_KILL C }
+  D __JS_ISFN C N __JSDIS2_NO *
+  K 1 __JSD_LISADD B
+:__JSDIS2_NO
+  ! ! ! R
+
+:__JSD_KILL                    # the records __JSD_MATCHREC finds (with __JSD_LF, if set): gone
+  __JS_LIS F K 24 A F
+:__JSDKL_L
+  K 1 S D K 0 L __JSDKL_E *
+  D __JSD_LISREC C D __JSD_MATCHREC C N __JSDKL_N *
+  __JSD_LF F N __JSDKL_K *
+  D K 2 __JS_AGET C __JSD_LF F E N __JSDKL_N *
+:__JSDKL_K
+  K 2 JV_UNDEF __JS_ASET C __JSDKL_L B
+:__JSDKL_N
+  ! __JSDKL_L B
+:__JSDKL_E
+  ! R
+
+:__JSD_FIREC                   # (node cstr -- taken)
+  __JS_NAME C __JSD_FIRE B
+
+:__JSD_FIRE                    # (node type -- taken)  an event at node, then each node around it, then the window
+  __JSD_ON F N __JSDF_OFF *
+  __JSD_FN F { __JSD_FT F { __JSD_FA F { __JSD_PREV F { __JSD_STOP F { __JS_CUREV F {
+  __JSD_FT T __JSD_FN T K 0 __JSD_PREV T K 0 __JSD_STOP T
+  __JSD_IN C
+  K 0 __JSD_FIRE1 __JS_PROTECT C N __JSDF_OK *
+  __JS_UNCAUGHT C
+:__JSDF_OK
+  __JSD_OUT C
+  __JSD_PREV F __JSD_RES T
+  } __JS_CUREV T } __JSD_STOP T } __JSD_PREV T } __JSD_FA T } __JSD_FT T } __JSD_FN T
+  __JSD_RES F R
+:__JSDF_OFF
+  ! ! K 0 R
+
+:__JSD_FIRE1                   # (0 --)
+  ! __JS_EVPROTO F __JS_NEWOBJ C __JS_CUREV T
+  __JS_CUREV F __JSD_S_TYPE F __JSD_FT F __JS_PSET C
+  __JS_CUREV F __JSD_S_TARGET F __JSD_FN F __JSD_THISV C __JS_PSET C
+  __JSD_EKEY F N __JSDF1_NK *
+  __JS_CUREV F __JSD_S_KEY F __JSD_EKEY F __JS_CSTR C __JS_PSET C
+  __JS_CUREV F __JSD_S_KEYCODE F __JSD_EKC F __JS_INT C __JS_PSET C
+:__JSDF1_NK
+  __JSD_FN F
+:__JSDF1_L                     # ( node )
+  D __JSD_FIREAT C
+  __JSD_STOP F __JSDF1_E *
+  D K 1 E __JSDF1_E *
+  K 8 A F D __JSDF1_L *
+  ! K 1 __JSDF1_L B
+:__JSDF1_E
+  ! R
+
+:__JSD_FIREAT                  # (node --)  its listeners (an on...= attribute first made one)
+  D __JSD_FA T
+  __JSD_THISV C __JS_CUREV F Z __JSD_S_CURT F Z __JS_PSET C
+  __JSD_FA F K 1 E __JSDFA_GO *
+  __JSD_FA F __DM_ISEL C N __JSDFA_GO *
+  &"on" JSD_SB2 __FX_SCPY C __JSD_FT F K 16 A JSD_SB2 __HG_CAT C
+  __JSD_FA F JSD_SB2 __DM_GETATTR C D N __JSDFA_GO0 *
+  __JSD_FA F __JSD_LN T __JSD_FT F __JSD_LT T K 1 __JSD_LI T
+  __JSD_HASINL C __JSDFA_GO0 *
+  __JSD_COMPILE C __JSDFA_GO B
+:__JSDFA_GO0
+  !
+:__JSDFA_GO
+  __JS_LIS F K 24 A F __JSD_FCNT T K 0
+:__JSDFA_L                     # ( i )
+  D __JSD_FCNT F L N __JSDFA_E *
+  D __JSD_LISREC C
+  D K 0 __JS_AGET C __JSD_FA F __JS_INT C E N __JSDFA_N *
+  D K 1 __JS_AGET C __JSD_FT F E N __JSDFA_N *
+  D K 2 __JS_AGET C JV_UNDEF E __JSDFA_N *
+  __JSD_FCNT F { __JSD_FA F { __JSD_FT F {
+  __JSD_CALLREC __JS_PROTECT C N __JSDFA_OK *
+  __JS_UNCAUGHT C
+:__JSDFA_OK
+  } __JSD_FT T } __JSD_FA T } __JSD_FCNT T
+  K 1 A __JSDFA_L B
+:__JSDFA_N
+  ! K 1 A __JSDFA_L B
+:__JSDFA_E
+  ! R
+
+:__JSD_HASINL                  # (-- flag)  an on...= record for __JSD_LN __JSD_LT, dead or alive
+  __JS_LIS F K 24 A F
+:__JSDHI_L
+  K 1 S D K 0 L __JSDHI_NO *
+  D __JSD_LISREC C
+  D K 0 __JS_AGET C __JSD_LN F __JS_INT C E N __JSDHI_N *
+  D K 1 __JS_AGET C __JSD_LT F E N __JSDHI_N *
+  K 3 __JS_AGET C K 1 a N __JSDHI_L *
+  ! K 1 R
+:__JSDHI_N
+  ! __JSDHI_L B
+:__JSDHI_NO
+  ! K 0 R
+
+:__JSD_COMPILE                 # (attribute --)  on...="code": (function(event){ code }) made a handler
+  JSD_SCR __JSD_SP T
+  &"(function(event){" __JSD_PUTC C
+  D K 16 A F D N __JSDCP_E0 *
+  Z K 24 A F __JSD_PUT C __JSDCP_E B
+:__JSDCP_E0
+  ! !
+:__JSDCP_E
+  &"\n})" __JSD_PUTC C K 0 __JSD_SP F STORE8
+  JSD_SCR __JS_SRCCOPY C
+  __JS_RUNSRC __JS_PROTECT C N __JSDCP_OK *
+  __JS_UNCAUGHT C JV_UNDEF __JS_LASTV T
+:__JSDCP_OK
+  __JSD_FA F __JSD_FT F __JS_LASTV F K 1 __JSD_LISADD B
+
+:__JSD_CALLREC                 # (record --)  its function, with the event
+  D K 2 __JS_AGET C Z K 0 __JS_AGET C K 1 a __JSD_THISV C
+  __JS_NEWARR C D __JS_CUREV F __JS_APUSH C
+  __JS_CALLV C
+  JV_FALSE E N __JSDCR2_R *
+  K 1 __JSD_PREV T
+:__JSDCR2_R
+  R
+
+# ---- from the browser ------------------------------------------------
+:__JSD_CLICKAT                 # (-- taken)  the element under __BR_MX __BR_MY (page)
+  __JSD_ON F N __JSDCA0_NO *
+  BR_RUNS __BR_NRUN F
+:__JSDCK_L                     # ( rec n )
+  D N __JSDCK_NO *
+  U __BR_HIT C __JSDCK_GOT *
+  K 1 S Z BR_RSZ A Z __JSDCK_L B
+:__JSDCK_GOT
+  ! K 48 A F D N __JSDCK_NO1 *
+:__JSD_CLICKEL                 # (node -- taken)
+  K 0 __JSD_RELAID T
+  &"click" __JSD_FIREC C __JSD_RELAID F O R
+:__JSDCK_NO
+  !
+:__JSDCK_NO1
+  !
+:__JSDCA0_NO
+  K 0 R
+
+:__JSD_CLICKLINK               # (link -- taken)
+  __JSD_ON F N __JSDCL_NO *
+  __BR_RUNOF C D N __JSDCK_NO1 *
+  K 48 A F D N __JSDCK_NO1 *
+  __JSD_CLICKEL B
+:__JSDCL_NO
+  ! K 0 R
+
+:__JSD_KEY                     # (-- taken)  keydown, to the focused field or the body
+  __JSD_ON F N __JSDCA0_NO *
+  __JSD_KEYNAME C D N __JSDCK_NO1 *
+  __JSD_EKEY T
+  __BR_K F D K 10 E N __JSDKY_1 *
+  ! K 13
+:__JSDKY_1
+  __JSD_EKC T
+  __FO_FOCREC C D N __JSDKY_B *
+  K 96 A F __JSDKY_GO B
+:__JSDKY_B
+  ! __JSD_BODY C
+:__JSDKY_GO
+  &"keydown" __JSD_FIREC C K 0 __JSD_EKEY T R
+
+:__JSD_KEYNAME                 # (-- cstr | 0)  __BR_K as event.key names it
+  __BR_K F D K 32 L Z K 126 G O __JSDKN_T *
+  __BR_K F JSD_KB STORE8 K 0 JSD_KB K 1 A STORE8 JSD_KB R
+:__JSDKN_T
+  JSD_KEYS
+:__JSDKN_L
+  D F D N __JSDKN_NO *
+  __BR_K F E __JSDKN_Y *
+  K 16 A __JSDKN_L B
+:__JSDKN_Y
+  K 8 A F R
+:__JSDKN_NO
+  ! ! K 0 R
+
+:__JSD_SUBMIT                  # (field -- taken)  "submit" to its form
+  __JSD_ON F N __JSDCL_NO *
+  K 96 A F
+:__JSDSU_L
+  D N __JSDCK_NO1 *
+  D __DM_ISEL C N __JSDSU_UP *
+  D K 32 A F &"form" __STREQ C __JSDSU_GOT *
+:__JSDSU_UP
+  K 8 A F __JSDSU_L B
+:__JSDSU_GOT
+  &"submit" __JSD_FIREC B
+
+:__JSD_INPUT                   # (field --)
+  __JSD_ON F N __JSDIP_NO *
+  K 96 A F D N __JSDIP_NO *
+  &"input" __JSD_FIREC C ! R
+:__JSDIP_NO
+  ! R
+
+# ---------------------------------------------------------------------
+# timers
+# ---------------------------------------------------------------------
+:__JSD_TICK
+  __JSD_ON F N __JSDTK_R *
+  __JSD_NAVP F __JSDTK_NAV *
+  __JS_TIMERS F K 24 A F N __JSDTK_R *
+  __JSD_DUE C N __JSDTK_R *
+  __JSD_IN C
+  K 0 __JSD_RUNDUE __JS_PROTECT C N __JSDTK_OK *
+  __JS_UNCAUGHT C
+:__JSDTK_OK
+  __JSD_OUT C
+:__JSDTK_R
+  R
+:__JSDTK_NAV
+  K 0 __JSD_NAVP T
+  JSD_NAV __BR_RESOLVE C N __JSDTK_R *
+  __BR_TGT __BR_GOTO B
+
+:__JSD_DUE                     # (-- flag)  a timer whose time has come
+  __JS_TIMERS F K 24 A F
+:__JSDDU_L
+  K 1 S D K 0 L __JSDDU_NO *
+  __JS_TIMERS F U __JS_AGET C
+  D K 1 __JS_AGET C JV_UNDEF E __JSDDU_N *
+  K 0 __JS_AGET C K 1 a __TICKS F G __JSDDU_L *
+  ! K 1 R
+:__JSDDU_N
+  ! __JSDDU_L B
+:__JSDDU_NO
+  ! K 0 R
+
+:__JSD_RUNDUE                  # (0 --)  records [due, fn, every, id, args]
+  ! __JS_TIMERS F K 24 A F __JSD_TCNT T K 0
+:__JSDRD_L                     # ( i )
+  D __JSD_TCNT F L N __JSDRD_E *
+  __JS_TIMERS F U __JS_AGET C
+  D K 1 __JS_AGET C JV_UNDEF E __JSDRD_N *
+  D K 0 __JS_AGET C K 1 a __TICKS F G __JSDRD_N *
+  D K 2 __JS_AGET C K 1 a D N __JSDRD_ONCE *
+  __TICKS F A __JS_INT C U Z K 0 Z __JS_ASET C __JSDRD_CALL B
+:__JSDRD_ONCE
+  !
+:__JSDRD_CALL                  # ( i rec )
+  __JSD_TCNT F {
+  __JSD_CALLT __JS_PROTECT C N __JSDRD_OK *
+  __JS_UNCAUGHT C
+:__JSDRD_OK
+  } __JSD_TCNT T
+  K 1 A __JSDRD_L B
+:__JSDRD_N
+  ! K 1 A __JSDRD_L B
+:__JSDRD_E
+  ! __JSD_TCLEAN B
+
+:__JSD_CALLT                   # (record --)  its function, with its arguments
+  D K 1 __JS_AGET C U K 2 __JS_AGET C K 1 a N N __JSDCT_GO *
+  U K 1 JV_UNDEF __JS_ASET C                     # a timeout: done
+:__JSDCT_GO
+  JV_UNDEF @ K 4 __JS_AGET C __JS_CALLV C ! R
+
+:__JSD_TCLEAN                  # the timers that are done: out
+  __JS_NEWARR C __JS_TIMERS F K 24 A F K 0
+:__JSDTC_L                     # ( new n i )
+  U U L N __JSDTC_E *
+  __JS_TIMERS F U __JS_AGET C D K 1 __JS_AGET C JV_UNDEF E __JSDTC_N *
+  K 3 ' Z __JS_APUSH C K 1 A __JSDTC_L B
+:__JSDTC_N
+  ! K 1 A __JSDTC_L B
+:__JSDTC_E
+  ! ! __JS_TIMERS T R
+
+:__JSD_SETT                    # (args every? -- id)  setTimeout / setInterval
+  __JSD_EV T
+  D K 0 __JS_AGET C D __JS_ISFN C N __JSDST2_NO *
+  U K 1 __JS_AGET C __JS_TONUM C K 1 a K 10 V K 0 __MAX C
+  __JS_NEWARR C                                  # ( args fn ticks rec )
+  D K 2 ' __TICKS F A __JS_INT C __JS_APUSH C
+  D K 3 ' __JS_APUSH C
+  D __JSD_EV F N N K 3 ' K 1 __MAX C M __JS_INT C __JS_APUSH C
+  __JSD_TID F K 1 A D __JSD_TID T __JS_INT C D { U Z __JS_APUSH C
+  Z !                                            # ( args fn rec )  r: id
+  K 2 ' D K 24 A F D K 2 __MIN C Z __JS_ASLICE C U Z __JS_APUSH C
+  __JS_TIMERS F Z __JS_APUSH C
+  ! ! } R
+:__JSDST2_NO
+  ! ! K 1 R
+
+# ---------------------------------------------------------------------
+# natives: (this args -- v)
+# ---------------------------------------------------------------------
+:__JSDN_SETTO
+  Z ! K 0 __JSD_SETT B
+:__JSDN_SETIV
+  Z ! K 1 __JSD_SETT B
+:__JSDN_RAF
+  Z ! K 0 __JS_AGET C __JS_NEWARR C D K 2 ' __JS_APUSH C D K 16 __JS_INT C __JS_APUSH C Z !
+  K 0 __JSD_SETT B
+:__JSDN_CLEART                 # clearTimeout / clearInterval
+  Z ! K 0 __JS_AGET C __JS_TIMERS F K 24 A F
+:__JSDCL2_L                    # ( id i )
+  K 1 S D K 0 L __JSDCL2_E *
+  __JS_TIMERS F U __JS_AGET C D K 3 __JS_AGET C K 3 ' E N __JSDCL2_N *
+  K 1 JV_UNDEF __JS_ASET C __JSDCL2_L B
+:__JSDCL2_N
+  ! __JSDCL2_L B
+:__JSDCL2_E
+  ! ! JV_UNDEF R
+
+:__JSDN_ALERT                  # alert(msg): the message line (and COM1)
+  Z ! K 0 __JS_AGET C __JS_TOSTR C K 16 A
+  D JSD_MSG K 200 __JSD_SCPYN C JSD_MSG __BR_MSG T K 1 __BR_DIRTY T
+  &"alert: " __BR_SER C __BR_SER C &"\n" __BR_SER C JV_UNDEF R
+:__JSDN_CONFIRM
+  __JSDN_ALERT C ! JV_TRUE R
+:__JSDN_PROMPT
+  __JSDN_ALERT C ! JV_NULL R
+
+:__JSDN_NOOP
+  ! ! JV_UNDEF R
+
+:__JSDN_PREVENT                # event.preventDefault()
+  ! ! K 1 __JSD_PREV T JV_UNDEF R
+:__JSDN_STOP
+  ! ! K 1 __JSD_STOP T JV_UNDEF R
+
+:__JSDN_ADDEV                  # addEventListener(type, fn)
+  Z __JSD_NODEOF C D N __JSDAE_BAD *
+  Z D K 0 __JS_AGET C __JS_TOSTR C __JS_INTERN C
+  Z K 1 __JS_AGET C D __JS_ISFN C N __JSDAE_NO *
+  K 0 __JSD_LISADD C JV_UNDEF R
+:__JSDAE_NO
+  ! ! ! JV_UNDEF R
+:__JSDAE_BAD
+  ! ! JV_UNDEF R
+:__JSDN_REMEV                  # removeEventListener(type, fn)
+  Z __JSD_NODEOF C D N __JSDAE_BAD *
+  __JSD_LN T
+  D K 0 __JS_AGET C __JS_TOSTR C __JS_INTERN C __JSD_LT T
+  K 1 __JS_AGET C __JSD_LF T K 0 __JSD_LI T
+  __JSD_KILL C K 0 __JSD_LF T JV_UNDEF R
+
+:__JSD_ARGSTR                  # (args i -- cstr)  an argument as a string (kept in __JS_DV1)
+  __JS_AGET C __JS_TOSTR C D __JS_DV1 T K 16 A R
+
+:__JSDN_BYID                   # document.getElementById(id)
+  K 0 __JSD_ARGSTR C __JSD_TK T ! __DM_ROOT F D
+:__JSDBI_L                     # ( root node )
+  D K 2 ' __DM_NEXTIN C Z ! D N __JSDBI_E *
+  D __DM_ISEL C N __JSDBI_L *
+  D &"id" __JSD_ATTRP C __JSD_TK F __JSD_EQN C N __JSDBI_L *
+:__JSDBI_E
+  Z ! __JSD_WRAP B
+
+:__JSDN_QS                     # querySelector(sel)
+  K 0 __JSDQS_GO B
+:__JSDN_QSA
+  K 1
+:__JSDQS_GO                    # ( this args all )
+  { K 0 __JSD_ARGSTR C Z __JSD_THIS C Z } K 0 __JSD_QMODE T __JSD_QUERY B
+:__JSDN_BYTAG
+  K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C __JSD_THIS C JSD_SB K 1 __JSD_QMODE T __JSDBT_GO B
+:__JSDN_BYCLASS
+  K 0 __JSD_ARGSTR C Z __JSD_THIS C Z K 2 __JSD_QMODE T
+:__JSDBT_GO                    # ( root sel )
+  K 1 __JSD_QUERY B
+
+:__JSDN_CREATE                 # document.createElement(name)
+  K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C ! JSD_SB __DM_MKEL C __JSD_WRAP B
+:__JSDN_CTEXT                  # document.createTextNode(s)
+  K 0 __JS_AGET C __JS_TOSTR C Z ! D K 16 A Z K 8 A F __DM_MKTEXT C __JSD_WRAP B
+
+:__JSD_ARGNODE                 # (args i -- node)  an argument that must be a node of the page
+  __JS_AGET C __JSD_NODEOF C D K 1 G N __JSDTH_BAD *
+  R
+
+:__JSDN_APPEND                 # appendChild(child): child
+  K 0 __JSD_ARGNODE C Z __JSD_THIS C Z D { K 0 __DM_INSERT C __JSD_TOUCH C } __JSD_WRAP B
+:__JSDN_INSBEF                 # insertBefore(new, ref)
+  D K 0 __JSD_ARGNODE C Z K 1 __JS_AGET C __JSD_NODEOF C
+  @ __JSD_THIS C @ @ U { __DM_INSERT C __JSD_TOUCH C } __JSD_WRAP B
+:__JSDN_REMCH                  # removeChild(child)
+  K 0 __JSD_ARGNODE C Z ! D __DM_UNLINK C __JSD_TOUCH C __JSD_WRAP B
+:__JSDN_REMOVE                 # el.remove()
+  ! __JSD_THIS C __DM_UNLINK C __JSD_TOUCH C JV_UNDEF R
+:__JSDN_APPENDS                # append(...nodes or strings)
+  Z __JSD_THIS C Z K 0
+:__JSDAP2_L                    # ( node args i )
+  D K 2 ' K 24 A F L N __JSDAP2_E *
+  U U __JS_AGET C D __JSD_NODEOF C D K 1 G __JSDAP2_N *
+  ! __JS_TOSTR C D K 16 A Z K 8 A F __DM_MKTEXT C D N __JSDAP2_X *
+  K 0 Z
+:__JSDAP2_N                    # ( node args i v child )
+  Z ! K 3 ' Z K 0 __DM_INSERT C __JSD_TOUCH C
+  K 1 A __JSDAP2_L B
+:__JSDAP2_X
+  ! K 1 A __JSDAP2_L B
+:__JSDAP2_E
+  ! ! ! JV_UNDEF R
+
+:__JSDN_GETATTR
+  K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C __JSD_THIS C JSD_SB __JSD_ATTRS B
+:__JSDN_HASATTR
+  K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C __JSD_THIS C JSD_SB __DM_GETATTR C N N __JS_BOOL B
+:__JSDN_REMATTR
+  K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C __JSD_THIS C D __JSD_N T JSD_SB __DM_DELATTR C __JSD_TOUCH C
+  __JSD_ONAGAIN C JV_UNDEF R
+:__JSDN_SETATTR                # setAttribute(name, value)
+  D K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C
+  K 1 __JS_AGET C Z __JSD_THIS C D __JSD_N T Z JSD_SB Z __JSD_SETATTRV C
+  __JSD_ONAGAIN C JV_UNDEF R
+:__JSD_ONAGAIN                 # an on...= attribute changed: its handler is made again when needed
+  JSD_SB &"on" __BR_PFX C N __JSDOA_R *
+  __JSD_N F __JSD_LN T JSD_SB K 2 A __JS_NAME C __JSD_LT T K 1 __JSD_LI T K 0 __JSD_LF T
+  __JS_LIS F K 24 A F
+:__JSDOA_L                     # every record for it, dead ones too, goes
+  K 1 S D K 0 L __JSDOA_E *
+  D __JSD_LISREC C
+  D K 0 __JS_AGET C __JSD_LN F __JS_INT C E N __JSDOA_N *
+  D K 1 __JS_AGET C __JSD_LT F E N __JSDOA_N *
+  D K 3 __JS_AGET C K 1 a N __JSDOA_N *
+  K 0 K 0 __JS_INT C __JS_ASET C __JSDOA_L B
+:__JSDOA_N
+  ! __JSDOA_L B
+:__JSDOA_E
+  !
+:__JSDOA_R
+  R
+
+:__JSDN_CLICK                  # el.click()
+  ! __JSD_THIS C &"click" __JSD_FIREC C ! JV_UNDEF R
+:__JSDN_CONTAINS               # a.contains(b)
+  K 0 __JS_AGET C __JSD_NODEOF C Z __JSD_THIS C Z
+:__JSDCT2_L                    # ( a b )
+  D N __JSDCT2_NO *
+  U U E __JSDCT2_Y *
+  K 8 A F __JSDCT2_L B
+:__JSDCT2_Y
+  ! ! JV_TRUE R
+:__JSDCT2_NO
+  ! ! JV_FALSE R
+:__JSDN_MATCHES
+  K 0 __JSD_ARGSTR C Z __JSD_THIS C Z __JSD_MATCH C __JS_BOOL B
+:__JSDN_CLOSEST
+  K 0 __JSD_ARGSTR C Z __JSD_THIS C
+:__JSDCL3_L                    # ( sel node )
+  D __DM_ISEL C N __JSDCL3_NO *
+  U U Z __JSD_MATCH C __JSDCL3_Y *
+  K 8 A F __JSDCL3_L B
+:__JSDCL3_Y
+  Z ! __JSD_WRAP B
+:__JSDCL3_NO
+  ! ! JV_NULL R
+:__JSDN_HASKIDS
+  ! __JSD_THIS C K 16 A F K 0 __JSD_SKIPK C N N __JS_BOOL B
+
+# ---- style -----------------------------------------------------------
+:__JSDN_SETPROP                # style.setProperty(name, value)
+  Z K 3 __JSD_HOSTOF C Z
+  D K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C
+  K 1 __JS_AGET C __JS_TOSTR C __JS_DV1 T __JS_DV1 F __JSD_STYSET C JV_UNDEF R
+:__JSDN_GETPROP
+  Z K 3 __JSD_HOSTOF C Z K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C __JSD_STYGET B
+:__JSDN_REMPROP
+  Z K 3 __JSD_HOSTOF C Z K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C
+  __JS_S_EMPTY F __JSD_STYSET C __JS_S_EMPTY F R
+
+# ---- classList -------------------------------------------------------
+:__JSDN_CLADD                  # add(...names)
+  K 0 __JSDCN2_GO B
+:__JSDN_CLREM
+  K 1
+:__JSDCN2_GO                   # ( this args remove? )
+  __JSD_CLM T Z K 4 __JSD_HOSTOF C Z K 0
+:__JSDCN2_L                    # ( node args i )
+  D K 2 ' K 24 A F L N __JSDCN2_E *
+  K 2 ' K 2 ' K 2 ' __JSD_ARGSTR C __JSD_CLM F __JSDCN2_R *
+  __JSD_CLADD C K 1 A __JSDCN2_L B
+:__JSDCN2_R
+  __JSD_CLREM C K 1 A __JSDCN2_L B
+:__JSDCN2_E
+  ! ! ! JV_UNDEF R
+:__JSDN_CLHAS
+  Z K 4 __JSD_HOSTOF C Z K 0 __JSD_ARGSTR C __JSD_CLHAS C __JS_BOOL B
+:__JSDN_CLTOG                  # toggle(name, force)
+  Z K 4 __JSD_HOSTOF C Z
+  D K 24 A F K 2 L __JSDTG_AUTO *
+  D K 1 __JS_AGET C __JS_TOBOOL C __JSDTG_ON0 *
+  K 0 __JSD_ARGSTR C __JSD_CLREM C JV_FALSE R
+:__JSDTG_ON0
+  K 0 __JSD_ARGSTR C __JSD_CLADD C JV_TRUE R
+:__JSDTG_AUTO                  # ( node args )
+  K 0 __JSD_ARGSTR C U U __JSD_CLHAS C __JSDTG_OFF *
+  __JSD_CLADD C JV_TRUE R
+:__JSDTG_OFF
+  __JSD_CLREM C JV_FALSE R
+
+# ---- location --------------------------------------------------------
+:__JSDN_ASSIGN                 # location.assign(url), replace(url)
+  Z ! K 0 __JS_AGET C __JSD_GO C JV_UNDEF R
+:__JSDN_RELOAD
+  ! ! __BR_URL JSD_NAV K 500 __JSD_SCPYN C K 1 __JSD_NAVP T JV_UNDEF R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:JSD_KEYS
+.quad 10 JSDK_ENTER  27 JSDK_ESC  8 JSDK_BS  9 JSDK_TAB
+.quad 1001 JSDK_UP  1002 JSDK_DOWN  1003 JSDK_RIGHT  1004 JSDK_LEFT
+.quad 1005 JSDK_HOME  1006 JSDK_END  1007 JSDK_PGUP  1008 JSDK_PGDN
+.quad 0 0
+:JSDK_ENTER  .string "Enter"
+:JSDK_ESC    .string "Escape"
+:JSDK_BS     .string "Backspace"
+:JSDK_TAB    .string "Tab"
+:JSDK_UP     .string "ArrowUp"
+:JSDK_DOWN   .string "ArrowDown"
+:JSDK_RIGHT  .string "ArrowRight"
+:JSDK_LEFT   .string "ArrowLeft"
+:JSDK_HOME   .string "Home"
+:JSDK_END    .string "End"
+:JSDK_PGUP   .string "PageUp"
+:JSDK_PGDN   .string "PageDown"
+
+:JSDA_ID     .string "id"
+:JSDA_CLASS  .string "class"
+:JSDA_HREF   .string "href"
+:JSDA_SRC    .string "src"
+:JSDA_NAME   .string "name"
+:JSDA_TYPE   .string "type"
+:JSDA_TITLE  .string "title"
+:JSDA_PH     .string "placeholder"
+:JSDA_HIDDEN .string "hidden"
+:JSDA_DIS    .string "disabled"
+:JSDA_ACTION .string "action"
+:JSDA_ALT    .string "alt"
+:JSDA_FOR    .string "for"
+
+.align 8
+# element properties: the name (interned at JSD_EIDS), its getter, its setter (0: none), its attribute
+:JSD_EGET
+.quad __JSDE_TEXT __JSDE_TEXT __JSDE_HTML __JSDE_REFL __JSDE_REFL __JSDE_TAG __JSDE_NNAME __JSDE_NTYPE
+.quad __JSDE_PARENT __JSDE_PEL __JSDE_CHILD __JSDE_CNODES __JSDE_FIRST __JSDE_LAST __JSDE_NEXT __JSDE_PREV
+.quad __JSDE_FEL __JSDE_NEL __JSDE_VALUE __JSDE_CHECKED __JSDE_STYLE __JSDE_CLIST __JSDE_REFL __JSDE_REFL
+.quad __JSDE_REFL __JSDE_REFL __JSDE_BOOL __JSDE_BOOL __JSDE_TEXT __JSDE_TEXT __JSDE_REFL __JSDE_REFL
+.quad __JSDE_LEL __JSDE_PEL2 __JSDE_REFL __JSDE_REFL __JSDE_REFL __JSDE_TEXT
+:JSD_ESET
+.quad __JSDT_TEXT __JSDT_TEXT __JSDT_HTML __JSDT_REFL __JSDT_REFL 0 0 0
+.quad 0 0 0 0 0 0 0 0
+.quad 0 0 __JSDT_VALUE __JSDT_CHECKED __JSDT_STYLE 0 __JSDT_REFL __JSDT_REFL
+.quad __JSDT_REFL __JSDT_REFL __JSDT_BOOL __JSDT_BOOL __JSDT_TEXT __JSDT_TEXT __JSDT_REFL __JSDT_REFL
+.quad 0 0 __JSDT_REFL __JSDT_REFL __JSDT_REFL __JSDT_TEXT
+:JSD_EATTR
+.quad 0 0 0 JSDA_ID JSDA_CLASS 0 0 0
+.quad 0 0 0 0 0 0 0 0
+.quad 0 0 0 0 0 0 JSDA_HREF JSDA_SRC
+.quad JSDA_NAME JSDA_TYPE JSDA_HIDDEN JSDA_DIS 0 0 JSDA_TITLE JSDA_PH
+.quad 0 0 JSDA_ACTION JSDA_ALT JSDA_FOR 0
+:JSD_EIDS
+:JSDI_0 .quad 0
+:JSDI_1 .quad 0
+:JSDI_2 .quad 0
+:JSDI_3 .quad 0
+:JSDI_4 .quad 0
+:JSDI_5 .quad 0
+:JSDI_6 .quad 0
+:JSDI_7 .quad 0
+:JSDI_8 .quad 0
+:JSDI_9 .quad 0
+:JSDI_10 .quad 0
+:JSDI_11 .quad 0
+:JSDI_12 .quad 0
+:JSDI_13 .quad 0
+:JSDI_14 .quad 0
+:JSDI_15 .quad 0
+:JSDI_16 .quad 0
+:JSDI_17 .quad 0
+:JSDI_18 .quad 0
+:JSDI_19 .quad 0
+:JSDI_20 .quad 0
+:JSDI_21 .quad 0
+:JSDI_22 .quad 0
+:JSDI_23 .quad 0
+:JSDI_24 .quad 0
+:JSDI_25 .quad 0
+:JSDI_26 .quad 0
+:JSDI_27 .quad 0
+:JSDI_28 .quad 0
+:JSDI_29 .quad 0
+:JSDI_30 .quad 0
+:JSDI_31 .quad 0
+:JSDI_32 .quad 0
+:JSDI_33 .quad 0
+:JSDI_34 .quad 0
+:JSDI_35 .quad 0
+:JSDI_36 .quad 0
+:JSDI_37 .quad 0
+.quad 0
+:JSD_DGET
+.quad __JSDD_BODY __JSDD_HEAD __JSDD_HTML __JSDD_TITLE __JSDD_READY __JSDD_EMPTY __JSDD_VIEW __JSDD_URL
+:JSD_DIDS
+:JSDJ_0 .quad 0
+:JSDJ_1 .quad 0
+:JSDJ_2 .quad 0
+:JSDJ_3 .quad 0
+:JSDJ_4 .quad 0
+:JSDJ_5 .quad 0
+:JSDJ_6 .quad 0
+:JSDJ_7 .quad 0
+.quad 0
+
+:JSD_NAMES                     # variable, name: interned at the start
+.quad JSDI_0
+.string "textContent"
+.align 8
+.quad JSDI_1
+.string "innerText"
+.align 8
+.quad JSDI_2
+.string "innerHTML"
+.align 8
+.quad JSDI_3
+.string "id"
+.align 8
+.quad JSDI_4
+.string "className"
+.align 8
+.quad JSDI_5
+.string "tagName"
+.align 8
+.quad JSDI_6
+.string "nodeName"
+.align 8
+.quad JSDI_7
+.string "nodeType"
+.align 8
+.quad JSDI_8
+.string "parentNode"
+.align 8
+.quad JSDI_9
+.string "parentElement"
+.align 8
+.quad JSDI_10
+.string "children"
+.align 8
+.quad JSDI_11
+.string "childNodes"
+.align 8
+.quad JSDI_12
+.string "firstChild"
+.align 8
+.quad JSDI_13
+.string "lastChild"
+.align 8
+.quad JSDI_14
+.string "nextSibling"
+.align 8
+.quad JSDI_15
+.string "previousSibling"
+.align 8
+.quad JSDI_16
+.string "firstElementChild"
+.align 8
+.quad JSDI_17
+.string "nextElementSibling"
+.align 8
+.quad JSDI_18
+.string "value"
+.align 8
+.quad JSDI_19
+.string "checked"
+.align 8
+.quad JSDI_20
+.string "style"
+.align 8
+.quad JSDI_21
+.string "classList"
+.align 8
+.quad JSDI_22
+.string "href"
+.align 8
+.quad JSDI_23
+.string "src"
+.align 8
+.quad JSDI_24
+.string "name"
+.align 8
+.quad JSDI_25
+.string "type"
+.align 8
+.quad JSDI_26
+.string "hidden"
+.align 8
+.quad JSDI_27
+.string "disabled"
+.align 8
+.quad JSDI_28
+.string "data"
+.align 8
+.quad JSDI_29
+.string "nodeValue"
+.align 8
+.quad JSDI_30
+.string "title"
+.align 8
+.quad JSDI_31
+.string "placeholder"
+.align 8
+.quad JSDI_32
+.string "lastElementChild"
+.align 8
+.quad JSDI_33
+.string "previousElementSibling"
+.align 8
+.quad JSDI_34
+.string "action"
+.align 8
+.quad JSDI_35
+.string "alt"
+.align 8
+.quad JSDI_36
+.string "htmlFor"
+.align 8
+.quad JSDI_37
+.string "wholeText"
+.align 8
+.quad JSDJ_0
+.string "body"
+.align 8
+.quad JSDJ_1
+.string "head"
+.align 8
+.quad JSDJ_2
+.string "documentElement"
+.align 8
+.quad JSDJ_3
+.string "title"
+.align 8
+.quad JSDJ_4
+.string "readyState"
+.align 8
+.quad JSDJ_5
+.string "cookie"
+.align 8
+.quad JSDJ_6
+.string "defaultView"
+.align 8
+.quad JSDJ_7
+.string "URL"
+.align 8
+.quad __JSD_S_TYPE
+.string "type"
+.align 8
+.quad __JSD_S_TARGET
+.string "target"
+.align 8
+.quad __JSD_S_CURT
+.string "currentTarget"
+.align 8
+.quad __JSD_S_KEY
+.string "key"
+.align 8
+.quad __JSD_S_KEYCODE
+.string "keyCode"
+.align 8
+.quad __JSD_S_CSSTEXT
+.string "cssText"
+.align 8
+.quad __JSD_S_LENGTH
+.string "length"
+.align 8
+.quad __JSD_S_VALUE
+.string "value"
+.align 8
+.quad __JSD_S_HREF
+.string "href"
+.align 8
+.quad __JSD_S_TITLE
+.string "title"
+.align 8
+.quad __JSD_S_COOKIE
+.string "cookie"
+.align 8
+.quad 0
+
+:JSD_NATIVES                   # holder variable, routine, name
+.quad __JS_GENV __JSDN_SETTO
+.string "setTimeout"
+.align 8
+.quad __JS_GENV __JSDN_SETIV
+.string "setInterval"
+.align 8
+.quad __JS_GENV __JSDN_CLEART
+.string "clearTimeout"
+.align 8
+.quad __JS_GENV __JSDN_CLEART
+.string "clearInterval"
+.align 8
+.quad __JS_GENV __JSDN_RAF
+.string "requestAnimationFrame"
+.align 8
+.quad __JS_GENV __JSDN_ALERT
+.string "alert"
+.align 8
+.quad __JS_GENV __JSDN_CONFIRM
+.string "confirm"
+.align 8
+.quad __JS_GENV __JSDN_PROMPT
+.string "prompt"
+.align 8
+.quad __JS_EVPROTO __JSDN_PREVENT
+.string "preventDefault"
+.align 8
+.quad __JS_EVPROTO __JSDN_STOP
+.string "stopPropagation"
+.align 8
+.quad __JS_EVPROTO __JSDN_STOP
+.string "stopImmediatePropagation"
+.align 8
+.quad __JS_WINPROTO __JSDN_ADDEV
+.string "addEventListener"
+.align 8
+.quad __JS_WINPROTO __JSDN_REMEV
+.string "removeEventListener"
+.align 8
+.quad __JS_ELPROTO __JSDN_ADDEV
+.string "addEventListener"
+.align 8
+.quad __JS_ELPROTO __JSDN_REMEV
+.string "removeEventListener"
+.align 8
+.quad __JS_DOCPROTO __JSDN_BYID
+.string "getElementById"
+.align 8
+.quad __JS_DOCPROTO __JSDN_CREATE
+.string "createElement"
+.align 8
+.quad __JS_DOCPROTO __JSDN_CTEXT
+.string "createTextNode"
+.align 8
+.quad __JS_ELPROTO __JSDN_QS
+.string "querySelector"
+.align 8
+.quad __JS_ELPROTO __JSDN_QSA
+.string "querySelectorAll"
+.align 8
+.quad __JS_ELPROTO __JSDN_BYTAG
+.string "getElementsByTagName"
+.align 8
+.quad __JS_ELPROTO __JSDN_BYCLASS
+.string "getElementsByClassName"
+.align 8
+.quad __JS_ELPROTO __JSDN_APPEND
+.string "appendChild"
+.align 8
+.quad __JS_ELPROTO __JSDN_APPENDS
+.string "append"
+.align 8
+.quad __JS_ELPROTO __JSDN_INSBEF
+.string "insertBefore"
+.align 8
+.quad __JS_ELPROTO __JSDN_REMCH
+.string "removeChild"
+.align 8
+.quad __JS_ELPROTO __JSDN_REMOVE
+.string "remove"
+.align 8
+.quad __JS_ELPROTO __JSDN_GETATTR
+.string "getAttribute"
+.align 8
+.quad __JS_ELPROTO __JSDN_SETATTR
+.string "setAttribute"
+.align 8
+.quad __JS_ELPROTO __JSDN_REMATTR
+.string "removeAttribute"
+.align 8
+.quad __JS_ELPROTO __JSDN_HASATTR
+.string "hasAttribute"
+.align 8
+.quad __JS_ELPROTO __JSDN_CLICK
+.string "click"
+.align 8
+.quad __JS_ELPROTO __JSDN_NOOP
+.string "focus"
+.align 8
+.quad __JS_ELPROTO __JSDN_NOOP
+.string "blur"
+.align 8
+.quad __JS_ELPROTO __JSDN_CONTAINS
+.string "contains"
+.align 8
+.quad __JS_ELPROTO __JSDN_MATCHES
+.string "matches"
+.align 8
+.quad __JS_ELPROTO __JSDN_CLOSEST
+.string "closest"
+.align 8
+.quad __JS_ELPROTO __JSDN_HASKIDS
+.string "hasChildNodes"
+.align 8
+.quad __JS_STYPROTO __JSDN_SETPROP
+.string "setProperty"
+.align 8
+.quad __JS_STYPROTO __JSDN_GETPROP
+.string "getPropertyValue"
+.align 8
+.quad __JS_STYPROTO __JSDN_REMPROP
+.string "removeProperty"
+.align 8
+.quad __JS_CLPROTO __JSDN_CLADD
+.string "add"
+.align 8
+.quad __JS_CLPROTO __JSDN_CLREM
+.string "remove"
+.align 8
+.quad __JS_CLPROTO __JSDN_CLTOG
+.string "toggle"
+.align 8
+.quad __JS_CLPROTO __JSDN_CLHAS
+.string "contains"
+.align 8
+.quad __JS_LOCO __JSDN_ASSIGN
+.string "assign"
+.align 8
+.quad __JS_LOCO __JSDN_ASSIGN
+.string "replace"
+.align 8
+.quad __JS_LOCO __JSDN_RELOAD
+.string "reload"
+.align 8
+.quad 0 0
+
+:__JSD_ON      .quad 0
+:__JSD_LOADING .quad 0
+:__JSD_DIRTY   .quad 0
+:__JSD_RELAID  .quad 0
+:__JSD_QUIET   .quad 0
+:__JSD_NAVP    .quad 0
+:__JSD_DEPTH   .quad 0
+:__JSD_HOOKED  .quad 0
+:__JSD_OLDH    .quad 0
+:__JSD_LLEN    .quad 0
+:__JSD_ESCS    .quad 0
+:__JSD_SP      .quad 0
+:__JSD_EQ      .quad 0
+:__JSD_TE2     .quad 0
+:__JSD_TK      .quad 0
+:__JSD_TK2     .quad 0
+:__JSD_EO      .quad 0
+:__JSD_KK      .quad 0
+:__JSD_FT2     .quad 0
+:__JSD_MN      .quad 0
+:__JSD_MF      .quad 0
+:__JSD_CP      .quad 0
+:__JSD_CE      .quad 0
+:__JSD_CN      .quad 0
+:__JSD_LOW     .quad 0
+:__JSD_Q2      .quad 0
+:__JSD_QALL    .quad 0
+:__JSD_QS      .quad 0
+:__JSD_QMODE   .quad 0
+:__JSD_Q       .quad 0
+:__JSD_FQ      .quad 0
+:__JSD_CNT     .quad 0
+:__JSD_PKEY    .quad 0
+:__JSD_OBJ     .quad 0
+:__JSD_N       .quad 0
+:__JSD_I       .quad 0
+:__JSD_V       .quad 0
+:__JSD_LN      .quad 0
+:__JSD_LT      .quad 0
+:__JSD_LI      .quad 0
+:__JSD_LF      .quad 0
+:__JSD_FN      .quad 0
+:__JSD_FT      .quad 0
+:__JSD_FA      .quad 0
+:__JSD_FCNT    .quad 0
+:__JSD_PREV    .quad 0
+:__JSD_STOP    .quad 0
+:__JSD_EKEY    .quad 0
+:__JSD_EKC     .quad 0
+:__JSD_TCNT    .quad 0
+:__JSD_TID     .quad 0
+:__JSD_EV      .quad 0
+:__JSD_CLM     .quad 0
+:__JSD_RES     .quad 0
+:__JSD_S_TYPE    .quad 0
+:__JSD_S_TARGET  .quad 0
+:__JSD_S_CURT    .quad 0
+:__JSD_S_KEY     .quad 0
+:__JSD_S_KEYCODE .quad 0
+:__JSD_S_CSSTEXT .quad 0
+:__JSD_S_LENGTH  .quad 0
+:__JSD_S_VALUE   .quad 0
+:__JSD_S_HREF    .quad 0
+:__JSD_S_TITLE   .quad 0
+:__JSD_S_COOKIE  .quad 0
+:JSD_MSTK      .zero 1280
+:JSD_MSEND     .quad 0
+:JSD_SB        .zero 128
+:JSD_SB2       .zero 128
+:JSD_KB        .zero 8
+:JSD_LINE      .zero 208
+:JSD_MSG       .zero 208
+:JSD_NAV       .zero 512

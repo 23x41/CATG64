@@ -1,0 +1,21 @@
+<html><head><title>Script page</title>
+<script>
+var n = 0;
+function bump() { n++; document.getElementById("count").textContent = "Clicked " + n; return false; }
+</script></head><body>
+<h1 id="h">Before</h1>
+<p id="hid" style="display:none">Secret line</p>
+<p><a id="lnk" href="page2.html" onclick="return bump()">click me</a></p>
+<p id="count">Clicked 0</p>
+<p><span id="box">Press the box</span></p>
+<p id="tm">waiting</p>
+<form id="f" action="page2.html"><input id="q" name="q" value=""><input type="submit" value="Go"></form>
+<p id="echo">nothing typed</p>
+<script>
+document.getElementById("h").textContent = "After script";
+document.getElementById("box").addEventListener("click", function(e){ document.getElementById("hid").style.display = "block"; console.log("shown it") });
+document.getElementById("q").addEventListener("input", function(){ document.getElementById("echo").textContent = "typed " + this.value });
+document.getElementById("f").addEventListener("submit", function(e){ e.preventDefault(); document.getElementById("echo").textContent = "kept " + document.getElementById("q").value });
+setTimeout(function(){ document.getElementById("tm").textContent = "timer fired" }, 30);
+</script>
+</body></html>

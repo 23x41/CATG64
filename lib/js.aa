@@ -1961,4 +1961,19 @@
 :__JS_LIBV   .zero 256
 :__JS_FRAMES .zero 2048
 :__JS_FL     .zero 1040
+# lib/jsdom.aa: the page's objects
+:__JS_DOCO    .quad 0
+:__JS_WINO    .quad 0
+:__JS_LOCO    .quad 0
+:__JS_WRAPS   .quad 0
+:__JS_LIS     .quad 0
+:__JS_TIMERS  .quad 0
+:__JS_ELPROTO .quad 0
+:__JS_DOCPROTO .quad 0
+:__JS_WINPROTO .quad 0
+:__JS_STYPROTO .quad 0
+:__JS_CLPROTO .quad 0
+:__JS_EVPROTO .quad 0
+:__JS_CUREV   .quad 0
+:__JS_DV1     .quad 0
 :__JS_ROOTEND .quad 0

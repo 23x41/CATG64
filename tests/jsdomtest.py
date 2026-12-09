@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Checks JavaScript in the browser (lib/jsdom.aa):
+
+    python3 tests/jsdomtest.py
+
+First, without the OS: a page is parsed into its tree (lib/dom.aa), its
+scripts run, then each case runs more JavaScript against it -- finding
+elements, attributes, classList, style, textContent and innerHTML, making
+and moving nodes, form values, events that bubble and stop, timers -- and
+what it prints is compared with what a browser prints.  Then the whole
+thing: examples/kernel.aa boots in the emulator, `browse js.html` runs the
+page's scripts before laying it out, a link's onclick (Tab, Enter) and a
+mouse click on an element change the page and it is laid out again, and a
+setTimeout fires while the browser waits for keys.
+"""
+import io, os, struct, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import emu as E  # noqa: E402
+import CATG64 as C  # noqa: E402
+
+bad = 0
+
+
+def ok(cond, what):
+    global bad
+    print(("  ok    " if cond else "  FAIL  ") + what)
+    if not cond: bad += 1
+
+
+PAGE = '''<html><head><title>Test page</title></head><body>
+<div id="main" class="box big"><h1 id="h">Hello <b>world</b></h1>
+<ul class="list"><li class="a x">one</li><li class="b">two</li><li class="a">three</li></ul>
+<p id="p" style="color: red; display:none">hidden</p>
+<a id="lnk" href="/next.html" onclick="window.clicks = (window.clicks||0) + 1; return false">go</a>
+<form id="f" action="/s"><input id="t" name="q" value="abc"><input type="checkbox" id="c" checked>
+<select id="s"><option value="1">One</option><option value="2" selected>Two</option></select>
+<textarea id="ta">some text</textarea></form>
+</div>
+<script>var log = []; document.addEventListener("DOMContentLoaded", function(){ log.push("dcl") });
+window.addEventListener("load", function(){ log.push("load") });</script>
+</body></html>'''
+CASES = [
+ ('console.log(log.join(","), document.readyState)', 'dcl,load loading'),
+ ('var h=document.getElementById("h"); console.log(h.tagName, h.nodeName, h.nodeType, h.id, h.children.length, h.childNodes.length, h.firstChild.nodeType, h.firstChild.data)', 'H1 H1 1 h 1 2 3 Hello '),
+ ('console.log(document.getElementById("nope"), document.querySelector("#main .list li:hover"), document.querySelectorAll("li").length)', 'null null 3'),
+ ('console.log(document.querySelector("div.box.big > h1 b").textContent, document.querySelectorAll("ul li.a, #h").length, document.querySelector("[href]").id, document.querySelector("a[href=\'/next.html\']").id, document.querySelector("*").tagName)', 'world 3 lnk lnk HTML'),
+ ('console.log(document.getElementsByTagName("LI").length, document.getElementsByClassName("a").length, document.getElementById("main").getElementsByTagName("*").length > 5)', '3 2 true'),
+ ('var m=document.getElementById("main"); m.className="box"; console.log(m.className, m.getAttribute("class"), m.hasAttribute("id"), m.getAttribute("nope")); m.setAttribute("data-x","7"); console.log(m.getAttribute("data-x")); m.removeAttribute("data-x"); console.log(m.hasAttribute("data-x"))', 'box box true null\n7\nfalse'),
+ ('var li=document.querySelector("li"); li.classList.add("y"); li.classList.remove("x"); console.log(li.className, li.classList.contains("a"), li.classList.toggle("a"), li.className, li.classList.length)', 'a y true false y 1'),
+ ('var p=document.getElementById("p"); console.log(p.style.color, p.style.display); p.style.display="block"; p.style.backgroundColor="blue"; console.log(p.getAttribute("style")); p.style.color=""; console.log(p.style.cssText)', 'red none\ncolor: red;display: block;background-color: blue;\ndisplay: block;background-color: blue;'),
+ ('var h=document.getElementById("h"); h.textContent="New <title>"; console.log(h.textContent, h.innerHTML, h.childNodes.length)', 'New <title> New &lt;title&gt; 1'),
+ ('var h=document.getElementById("h"); h.innerHTML="A <i class=\\"q\\">b</i> &amp; c"; console.log(h.innerHTML, "|", h.textContent, h.children[0].tagName, h.querySelector(".q").textContent)', 'A <i class="q">b</i> &amp; c | A b & c I b'),
+ ('var ul=document.querySelector("ul"); var li=document.createElement("LI"); li.textContent="four"; ul.appendChild(li); var t=document.createTextNode("zero"); var l0=document.createElement("li"); l0.appendChild(t); ul.insertBefore(l0, ul.firstElementChild); console.log(ul.children.length, ul.firstElementChild.textContent, ul.lastElementChild.textContent, li.parentNode === ul, li.previousElementSibling.textContent)', '5 zero four true three'),
+ ('var ul=document.querySelector("ul"); var b=document.querySelector(".b"); ul.removeChild(b); console.log(ul.children.length, b.parentNode); document.querySelector("li").remove(); console.log(ul.textContent)', '2 null\nthree'),
+ ('console.log(document.getElementById("t").value, document.getElementById("c").checked, document.getElementById("s").value, document.getElementById("ta").value)', 'abc true 2 some text'),
+ ('var t=document.getElementById("t"); t.value="xyz"; document.getElementById("c").checked=false; document.getElementById("s").value="1"; console.log(t.value, t.getAttribute("value"), document.getElementById("c").checked, document.getElementById("s").value)', 'xyz xyz false 1'),
+ ('var a=document.getElementById("lnk"); a.click(); a.click(); console.log(window.clicks, typeof a.onclick)', '2 function'),
+ ('var n=0; var d=document.getElementById("main"); d.addEventListener("click", function(e){ n++; console.log("bubbled", e.type, e.target.id, this.id, e.currentTarget.id) }); document.getElementById("h").click(); console.log(n)', 'bubbled click h main main\n1'),
+ ('var d=document.getElementById("main"); d.onclick=function(e){ console.log("set by property", e.target.tagName) }; document.querySelector("b").click(); d.onclick=null; document.querySelector("b").click(); console.log("done")', 'set by property B\ndone'),
+ ('function f(e){ console.log("no") } var h=document.getElementById("h"); h.addEventListener("click", f); h.removeEventListener("click", f); h.addEventListener("click", function(e){ e.stopPropagation(); console.log("stopped") }); document.getElementById("main").addEventListener("click", function(){ console.log("should not") }); h.click()', 'stopped'),
+ ('console.log(document.body.tagName, document.documentElement.tagName, document.head.firstElementChild.tagName, document.title); document.title="New"; console.log(document.title)', 'BODY HTML TITLE Test page\nNew'),
+ ('console.log(window.log === log, window.document === document, typeof window.setTimeout, navigator.userAgent); window.zz = 5; console.log(zz)', 'true true function CATG64 browse\n5'),
+ ('var id=setTimeout(function(){}, 100); var id2=setInterval(function(){}, 50); clearTimeout(id); clearInterval(id2); console.log(id, id2, typeof requestAnimationFrame)', '1 2 function'),
+ ('var m=document.getElementById("main"); console.log(m.contains(document.querySelector("b")), document.querySelector("b").closest(".box").id, document.querySelector("li").matches("ul > .a"), m.matches("p"))', 'true main true false'),
+ ('document.getElementById("h").append("x", document.createElement("hr")); console.log(document.getElementById("h").innerHTML)', 'Hello <b>world</b>x<hr>'),
+ ('try { document.getElementById("h").appendChild({}) } catch(e) { console.log(e.name) }', 'TypeError'),
+ ('document.getElementById("h").addEventListener("click", function(){ throw new Error("boom") }); document.getElementById("h").addEventListener("click", function(){ console.log("second still runs") }); document.getElementById("h").click()', 'Uncaught Error: boom\nsecond still runs'),
+]
+
+
+# ---------------------------------------------------------------------
+print("the DOM from JavaScript, without the OS")
+BR_SRC, JS_SRC = 0x7A00000, 0x7000000
+prog = C.assemble("""MAIN B
+:MAIN
+  K 0 __BR_PLAIN T __BR_PARSE C __JSD_PAGE C
+  __JSD_ON F N DONE *
+  K 1 __JSD_LOADING T
+  K 0x7000000 __JS_SRCCOPY C __JSD_IN C __JS_RUNSRC __JS_PROTECT C N OKAY * __JS_UNCAUGHT C
+:OKAY
+  __JSD_OUT C
+:DONE
+  H
+""", "<jsdomtest>")
+for js, want in CASES:
+    out = io.BytesIO()
+    em = C.Emulator(prog.items, out=out, inp=io.BytesIO())
+    b = PAGE.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
+    j = js.encode() + b"\0"; em.mem[JS_SRC:JS_SRC + len(j)] = j
+    why = em.run(1_500_000_000)
+    got = out.getvalue().decode("utf-8", "replace").strip("\n")
+    ok(why == "halted" and got == want, f"{js[:90]}" + ("" if got == want else f"\n          want {want!r}\n          got  {got!r} ({why})"))
+
+# ---------------------------------------------------------------------
+print("scripts in the browser, in the OS (1024x768)")
+W, H = 1024, 768
+DISK = E.disk_of("tests/browse/js.html", "tests/browse/page2.html")
+items, _, _ = C.load_program(E.KERNEL)
+meta = C.load_program.meta
+bundle = C.build_bundle(meta.builtins)
+
+
+class Feed:
+    def __init__(self): self.buf = b""
+    def waiting(self, emu): return bool(self.buf)
+    def read(self, n=1):
+        b, self.buf = self.buf[:n], self.buf[n:]
+        return b
+
+
+feed, out = Feed(), io.BytesIO()
+em = C.Emulator(items, out=out, inp=feed, timer=5000, disk=DISK, bundle=bundle, video=(W, H))
+steps = 0
+
+
+def text(): return E.ANSI.sub("", out.getvalue().decode("latin-1").replace("\r", ""))
+
+
+def until(marker, budget=4_000_000_000, after=0):
+    global steps
+    end = steps + budget
+    while marker not in text()[after:] and steps < end:
+        steps += 5_000_000
+        why = em.run(steps)
+        if not why.startswith("step limit"): raise SystemExit(f"the kernel stopped: {why}\n{text()[-2000:]}")
+    return marker in text()[after:]
+
+
+def press(keys, marker, budget=4_000_000_000):
+    mark = len(text())
+    feed.buf += keys.encode("latin-1")
+    return until(marker, budget, mark)
+
+
+def lab(n): return em.addrs[meta.labels[n]]
+def q(a): return struct.unpack_from("<q", em.mem, a)[0]
+def poke(n, v): struct.pack_into("<q", em.mem, lab(n), v)
+def cstr(a): return bytes(em.mem[a:em.mem.index(0, a)]).decode("utf-8", "replace")
+
+
+def runs():
+    rs = []
+    for i in range(q(lab("__BR_NRUN"))):
+        x, y, t, st, col, ln, el = struct.unpack_from("<7q", em.mem, 0x7D80000 + 56 * i)
+        rs.append(dict(x=x, y=y, st=st, link=ln, el=el, text=None if st & 4 else cstr(t)))
+    return rs
+
+
+def find(s): return next((r for r in runs() if r["text"] == s), None)
+
+
+until("catg> ")
+ok(press("browse js.html\n", "browse: drawn"), "browse js.html draws the page")
+ok(find("After script") and not find("Before"), "a script changed the heading before the layout")
+ok(not find("Secret line"), "style display:none is not laid out")
+ok(find("Clicked 0") and find("click me")["el"] != 0, "the runs know their elements")
+ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 1, "Tab: the link has the focus")
+ok(press("\n", "browse: drawn") and find("Clicked 1"), "Enter: its onclick ran, the page was laid out again")
+ok(q(lab("__BR_NH")) == 0 and find("click me"), "onclick returned false: the link was not followed")
+box = find("Press the box")
+poke("__T_MX", box["x"] + 5); poke("__T_MY", box["y"] + 24 + 6); poke("__T_MSEEN", 1)
+ok(press("\x1b[<0;1;1M\x1b[<0;1;1m", "browse: drawn") and find("Secret line"),
+   "a mouse click on the box: its listener showed the hidden line")
+ok("shown it" in cstr(q(lab("__BR_MSG"))) if q(lab("__BR_MSG")) else False, "a handler's console.log is the message")
+for _ in range(40):
+    if find("timer fired"): break
+    steps += 50_000_000; em.run(steps)
+ok(find("timer fired") and not find("waiting"), "while the browser waits for keys, the setTimeout fired and the page was laid out again")
+ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 2, "Tab: into the text box")
+press("h", "browse: drawn"); ok(press("i", "browse: drawn") and find("typed hi"), "typing: an input listener sees the box's value")
+ok(press("\n", "browse: drawn") and find("kept hi") and q(lab("__BR_NH")) == 0,
+   "Enter: the submit listener ran and preventDefault kept the page")
+ok(press("\x1b", "browse: drawn") and press("q", "browse: bye"), "Escape, q: back to the shell")
+
+print(f"failures: {bad}")
+sys.exit(1 if bad else 0)

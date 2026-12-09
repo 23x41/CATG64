@@ -67,6 +67,7 @@
 .const JS_SCR     0x5E00000
 .const JS_SCREND  0x5FFFF00
 .const JS_NEED    0x6000000
+.const JS_ARES    0x40000        # arena kept back while a script is copied and parsed
 
 .const JV_UNDEF   2
 .const JV_NULL    4
@@ -272,9 +273,9 @@
 # ---------------------------------------------------------------------
 # the arena: AST and token-sized things, freed all at once
 # ---------------------------------------------------------------------
-:__JS_AALLOC                   # (n -- p)  zeroed
-  K 7 A K -8 P
-  D __JS_AP F A JS_AEND ULT N __JSAA_FULL *
+:__JS_AALLOC                   # (n -- p)  zeroed.  A script's text and its parse leave the last
+  K 7 A K -8 P                 # JS_ARES bytes (__JS_ARES) to the rest, which is not always under __JS_PROTECT
+  D __JS_AP F A JS_AEND __JS_ARES F S ULT N __JSAA_FULL *
   __JS_AP F U K 0 z
   __JS_AP F Z U A __JS_AP T R
 :__JSAA_FULL
@@ -790,6 +791,7 @@
   &"too many nested try blocks" &"RangeError" __JS_ERRTHROW B
 
 :__JS_THROW                    # (v --)
+  K 0 __JS_ARES T
   __JS_EXC T
   __JS_NFR F N __JSTH_TOP *
   __JS_NFR F K 1 S D __JS_NFR T K 5 < __JS_FRAMES A __JS_FP T
@@ -2565,7 +2567,9 @@
   R
 
 :__JS_SRCCOPY                  # (cstr -- src)  the text into the arena, where it stays with its AST
-  D __STRLEN C K 1 A D __JS_AALLOC C D { Z MOVE } R
+  JS_ARES __JS_ARES T
+  D __STRLEN C K 1 A D __JS_AALLOC C D { Z MOVE }
+  K 0 __JS_ARES T R
 
 # ---------------------------------------------------------------------
 # data
@@ -2698,6 +2702,7 @@
 :__JS_NBUF   .zero 64
 :__JS_SCRB   .quad 0
 # everything from here to __JS_ROOTEND is read by the collector as roots
+:__JS_ARES   .quad 0
 :__JS_ROOTS  .quad 0
 :__JS_AP     .quad 0
 :__JS_HTOP   .quad 0

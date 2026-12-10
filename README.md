@@ -1090,3 +1090,9 @@ then `wget` it into the OS or put it on the disk):
 ```sh
 curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NM_000207&rettype=fasta&retmode=text"
 ```
+
+## License
+
+MIT, see [LICENSE.md](LICENSE.md). The root certificates in `lib/roots.aa`
+are under the Mozilla Public License 2.0, and the console font keeps its
+own terms (see [NOTICE.md](NOTICE.md)).

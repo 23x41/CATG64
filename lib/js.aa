@@ -274,8 +274,14 @@
   K 32 A F __JS_EXECBODY C
   K 0 __JS_CT T R
 
-:__JS_UNCAUGHT                 # an exception reached the top
-  K 0x0C __SETCOLOR C "Uncaught " __JS_EXC F __JS_SHOWERR C K 0x07 __SETCOLOR C CR R
+:__JS_UNCAUGHT                 # an exception reached the top: what, and the line of the statement that threw it
+  K 0x0C __SETCOLOR C "Uncaught " __JS_EXC F __JS_SHOWERR C
+  __JS_EXCLINE F D N __JSUC_0 *
+  " (line " __PUTU C ")" __JSUC_E B
+:__JSUC_0
+  !
+:__JSUC_E
+  K 0x07 __SETCOLOR C CR R
 
 :__JS_SHOWERR                  # (v --)  an Error as "Name: message", anything else as console.log shows it
   D __JS_ISERR C N __JSSE_V *
@@ -805,6 +811,12 @@
 
 :__JS_THROW                    # (v --)
   K 0 __JS_ARES T
+  D __JS_EXC F E __JSTH_SAME *                   # thrown again (finally, a rethrow): keep where it began
+  __JS_CURST F D N __JSTH_NL *
+  K 8 A F
+:__JSTH_NL
+  __JS_EXCLINE T
+:__JSTH_SAME
   __JS_EXC T
   __JS_NFR F N __JSTH_TOP *
   __JS_NFR F K 1 S D __JS_NFR T K 5 < __JS_FRAMES A __JS_FP T
@@ -1352,6 +1364,7 @@
   ! JV_UNDEF R
 :__JS_EXEC
   D N __JSEX_R *
+  D __JS_CURST T                                 # the statement running, for an uncaught error's line
   D F K 3 < JS_ETAB A F B
 :__JSEX_R
   ! R
@@ -2804,6 +2817,8 @@
 :__JS_CT     .quad 0
 :__JS_RV     .quad 0
 :__JS_EXC    .quad 0
+:__JS_EXCLINE .quad 0                # the line of the statement running when __JS_EXC was thrown (0: none)
+:__JS_CURST  .quad 0                 # the statement running (0: none, as while parsing)
 :__JSTH_IN   .quad 0         # __JSTH_TOP is showing the error
 :__JS_LASTV  .quad 0
 :__JS_ENV    .quad 0

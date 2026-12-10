@@ -5,12 +5,14 @@
 
 The JPEG files are made by Pillow (libjpeg) here: 4:4:4, 4:2:2, 4:2:0 and
 grey, odd sizes, high and low quality, optimized Huffman tables, restart
-markers, 16-bit quantization tables, Adobe's RGB marker, APP segments;
-and tests/data/jpeg-3scans.jpg, one scan per component (made once with
-jpegtran -scans).  Each is decoded on the emulator and compared with
+markers, 16-bit quantization tables, Adobe's RGB marker, APP segments,
+progressive files;
+and tests/data/jpeg-3scans.jpg, one scan per component, and
+jpeg-prog-al2.jpg, progressive with odd bands and two steps of
+successive approximation (both made once with jpegtran -scans).  Each is decoded on the emulator and compared with
 libjpeg's own reading of it: every channel of every pixel within 3 (the
-inverse DCTs round differently).  Then what must give 0 (progressive,
-CMYK, not a JPEG), a file cut short, and damaged files, which must not
+inverse DCTs round differently).  Then what must give 0 (CMYK, not a
+JPEG), a file cut short, and damaged files, which must not
 hang or crash.
 """
 import io, os, random, struct, sys
@@ -124,9 +126,19 @@ compare("one scan per component (tests/data/jpeg-3scans.jpg)",
 big = scene(160, 96, 3)
 compare("160x96, 4:2:0", jpeg(big, quality=75))
 
+print("progressive (SOF2)")
+pim = scene(37, 21, 5)
+for sub, sname in [(0, "4:4:4"), (1, "4:2:2"), (2, "4:2:0")]:
+    compare(f"progressive {sname}", jpeg(pim, quality=85, progressive=True, subsampling=sub))
+compare("progressive grey", jpeg(pim.convert("L"), quality=85, progressive=True))
+compare("progressive, optimized tables", jpeg(im, quality=80, progressive=True, optimize=True))
+compare("progressive, a restart marker every MCU", jpeg(im, quality=80, progressive=True, restart_marker_blocks=1))
+compare("progressive quality 100", jpeg(im, quality=100, progressive=True))
+compare("odd bands, two steps of refinement (tests/data/jpeg-prog-al2.jpg)",
+        open(os.path.join(ROOT, "tests", "data", "jpeg-prog-al2.jpg"), "rb").read())
+compare("progressive 160x96, 4:2:0", jpeg(big, quality=75, progressive=True))
+
 print("what gives 0")
-okv, w, h, px, info, need, why = decode(jpeg(im, progressive=True))
-ok(not info and not okv and why == "halted", "progressive (SOF2): not yet, 0 (the browser shows the alt text)")
 okv, w, h, px, info, need, why = decode(jpeg(Image.new("CMYK", (16, 16), (10, 20, 30, 40))))
 ok(not info and not okv, "CMYK: 0")
 okv, *_ = decode(b"\xff\xd8\xff\xd9" + bytes(20))
@@ -145,6 +157,9 @@ ok(okv and px[-1] & 0xFFFFFF == 0x808080, f"... and the rest grey ({px[-1] & 0xF
 em = None
 okv, w, h, px, info, need, why = decode(full, mx=160 * 96 * 4)
 ok(not okv and why == "halted", "max only enough for the pixels (not the planes): 0")
+pfull = jpeg(big, quality=75, progressive=True)
+okv, w, h, px, info, need, why = decode(pfull[:len(pfull) // 2])
+ok(okv and (w, h) == (160, 96) and why == "halted", "half a progressive file: the whole picture, less sharp")
 rnd = random.Random(64)
 small = jpeg(scene(24, 16, 1), quality=70, restart_marker_blocks=2)
 fine = 0

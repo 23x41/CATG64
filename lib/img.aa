@@ -63,7 +63,8 @@
 :__IMG_NEED                    # (-- bytes)  after __IMG_INFO: what __IMG_DECODE's max must be (at most)
   __IMG_W F __IMG_H F M K 3 <                     # the pixels
   __IMG_KIND F K 3 E N __IMNE_P *
-  __IMG_W F K 32 A __IMG_H F K 32 A M K 5 M A K 16 A R   # JPEG: three planes (whole MCUs), two upsampled
+  __IMG_W F K 32 A __IMG_H F K 32 A M __JP_PROG F K 6 M K 5 A M A K 16 A R
+                               # JPEG: three planes (whole MCUs), two upsampled; progressive: coefficients
 :__IMNE_P
   __IMG_KIND F K 1 E N __IMNE_R *
   __IMG_W F K 3 < K 1 A __IMG_H F M A K 64 A      # PNG: rows of up to 8 bytes a pixel and their filter bytes
@@ -961,15 +962,18 @@
   ! R
 
 # ---------------------------------------------------------------------
-# JPEG: baseline and extended sequential, Huffman-coded (SOF0, SOF1),
+# JPEG: baseline, extended sequential and progressive, Huffman-coded (SOF0, SOF1, SOF2),
 # 8 bits, grey or three components (YCbCr; RGB if Adobe's APP14 says so
 # or the components are named R G B), any sampling (4:4:4, 4:2:2, 4:2:0
 # ...; the colour is spread to the pixels it covers), 8- and 16-bit
 # quantization tables, restart markers.  Each component is decoded into
 # a plane of bytes after the pixels in out, then the planes become the
-# pixels.  Progressive (SOF2), arithmetic-coded and 12-bit files, and
-# CMYK, give 0.  A stream cut short gives the blocks that came, the rest
-# grey.
+# pixels.  Progressive files keep every block's coefficients (16 bits)
+# through all their scans (spectral selection and successive
+# approximation, end-of-band runs), then decode them all at the end.
+# Arithmetic-coded and 12-bit files, and CMYK, give 0.  A stream cut
+# short gives the blocks that came (progressive: as far as they came),
+# the rest grey.
 # ---------------------------------------------------------------------
 :__JP_P      .quad 0         # where we are in the file
 :__JP_M      .quad 0         # the marker there
@@ -1020,6 +1024,18 @@
 :__JP_C0     .quad 0
 :__JP_C1     .quad 0
 :__JP_C2     .quad 0
+:__JP_PROG   .quad 0         # 1: progressive (SOF2)
+:__JP_SS     .quad 0         # this scan's band, Ss..Se (zig-zag), and bits Ah Al
+:__JP_SE     .quad 0
+:__JP_AH     .quad 0
+:__JP_AL     .quad 0
+:__JP_NDC    .quad 0         # it needs DC tables, AC tables
+:__JP_NAC    .quad 0
+:__JP_EOBR   .quad 0         # blocks left in an end-of-band run
+:__JP_CF     .quad 0         # the block's coefficients (progressive: 64 x 16 bits, natural order)
+:__JP_P1     .quad 0         # 1 << Al, -1 << Al
+:__JP_M1     .quad 0
+:__JP_QN     .zero 512       # a quantization table in natural order
 :__JP_RE     .quad 0         # fancy upsampling's rounding: even columns, odd ones
 :__JP_RO     .quad 0
 :__JP_DW     .quad 0         # a component's own width and height
@@ -1027,6 +1043,7 @@
 :__JP_CMP    .zero 384       # 3 components, 128 bytes each: +0 id +8 h +16 v +24 quant table
                              #   +32 DC table +40 AC table +48 DC predictor +56 plane +64 its row
                              #   +72 +80 blocks across and down when it is alone in a scan
+                             #   +88 progressive: its coefficients  +96 blocks a row of them
 :__JP_SC     .zero 24        # this scan's components (records)
 :__JP_RPT    .zero 24        # each component's plane row for the pixel row being made
 :__JP_HDEF   .zero 64        # Huffman tables defined: DC 0-3, AC 0-3
@@ -1060,6 +1077,7 @@
   __JP_M F K 0xFF E __JPS_FILL *
   __JP_M F K 0xC0 E __JPS_SOF *
   __JP_M F K 0xC1 E __JPS_SOF *
+  __JP_M F K 0xC2 E __JPS_SOF *
   __JP_M F K 0xC4 E __JPS_SKIP *               # DHT
   __JP_M F K 0xCC E __JPS_SKIP *               # DAC
   __JP_M F K 0xC0 L N __JPS_1 *
@@ -1077,6 +1095,7 @@
 :__JPS_FILL
   __JP_P F K 1 A __JP_P T __JPS_L B
 :__JPS_SOF
+  __JP_M F K 0xC2 E __JP_PROG T
   __JP_P F K 10 A __IMG_END F G __JPS_NO *
   __JP_P F K 4 A f K 8 E N __JPS_NO *          # 8 bits a sample
   __JP_P F K 5 A __IMG_BE16 C __IMG_H T
@@ -1114,12 +1133,25 @@
   __JP_MCUX F __JP_C F K 8 A F M K 3 < D __JP_C F K 64 A T
   __JP_MCUY F __JP_C F K 16 A F M K 3 < M
   __JP_FREE F D __JP_C F K 56 A T A __JP_FREE T
+  __JP_C F K 64 A F K 3 > __JP_C F K 96 A T
+  __JP_FREE F __JP_C F K 88 A T
+  __JP_PROG F N __JPG_PL1 *
+  __JP_FREE F __JP_C F K 56 A F S K 1 < __JP_FREE F A __JP_FREE T
+:__JPG_PL1
   __IMG_W F __JP_C F K 8 A F M __JP_HMAX F D @ A K 1 S Z V K 7 A K 3 > __JP_C F K 72 A T
   __IMG_H F __JP_C F K 16 A F M __JP_VMAX F D @ A K 1 S Z V K 7 A K 3 > __JP_C F K 80 A T
   __JP_I F K 1 A __JP_I T __JPG_PL B
 :__JPG_PL2
   __JP_FREE F __IMG_OUT F __IMG_MAX F A G __JPG_NO *
   __JP_CMP K 56 A F __JP_FREE F __JP_CMP K 56 A F S K 128 z
+  __JP_PROG F N __JPG_PZ2 *
+  K 0 __JP_I T
+:__JPG_PZ                      # progressive: the coefficients start at 0
+  __JP_I F __JP_NF F L N __JPG_PZ2 *
+  __JP_I F K 7 < __JP_CMP A __JP_C T
+  __JP_C F K 88 A F __JP_C F K 64 A F __JP_MCUY F M __JP_C F K 16 A F M K 4 < K 0 z
+  __JP_I F K 1 A __JP_I T __JPG_PZ B
+:__JPG_PZ2
   __JP_HDEF K 64 K 0 z  K 0 __JP_RI T  K -1 __JP_ADOBE T  K 0 __JP_NSCAN T
   __IMG_SRC F K 2 A __JP_P T
 :__JPG_L                       # the segments, one after another
@@ -1149,6 +1181,9 @@
   !
 :__JPG_FIN
   __JP_NSCAN F N __JPG_NO *
+  __JP_PROG F N __JPG_UPS *
+  __JP_PFIN C
+:__JPG_UPS
   K 0 __JP_I T
 :__JPG_UP                      # 4:2:0 and 4:2:2 colour spread as libjpeg does it
   __JP_I F __JP_NF F L N __JPG_UP2 *
@@ -1247,14 +1282,37 @@
   __JP_A F f __JP_FINDC C D N __JPO_BAD1 *
   __JP_C T
   __JP_C F __JP_I F K 3 < __JP_SC A T
-  __JP_A F K 1 A f K 4 > K 3 P D __JP_C F K 32 A T
-  K 3 < __JP_HDEF A F N __JPO_BAD *
-  __JP_A F K 1 A f K 3 P D __JP_C F K 40 A T
-  K 4 A K 3 < __JP_HDEF A F N __JPO_BAD *
+  __JP_A F K 1 A f K 4 > K 3 P __JP_C F K 32 A T
+  __JP_A F K 1 A f K 3 P __JP_C F K 40 A T
   K 0 __JP_C F K 48 A T
   __JP_I F K 1 A D __JP_I T __JP_NS F L __JPO_C *
+  __JP_P F K 5 A __JP_NS F K 1 < A __JP_A T      # the band and the bits
+  __JP_A F K 3 A __JP_SEGE F G __JPO_BAD *
+  __JP_A F f __JP_SS T  __JP_A F K 1 A f __JP_SE T
+  __JP_A F K 2 A f D K 4 > __JP_AH T K 15 P __JP_AL T
+  __JP_PROG F __JPO_PV *
+  K 1 __JP_NDC T K 1 __JP_NAC T __JPO_TV B
+:__JPO_PV                      # progressive: DC alone (any components), or a band of AC (one)
+  __JP_SE F K 63 G __JPO_BAD *  __JP_SS F __JP_SE F G __JPO_BAD *  __JP_AL F K 13 G __JPO_BAD *
+  __JP_SS F __JPO_PAC *
+  __JP_SE F __JPO_BAD *
+  __JP_AH F N __JP_NDC T K 0 __JP_NAC T __JPO_TV B
+:__JPO_PAC
+  __JP_NS F K 1 E N __JPO_BAD *
+  K 0 __JP_NDC T K 1 __JP_NAC T
+:__JPO_TV                      # the tables it needs are there
+  K 0 __JP_I T
+:__JPO_TL
+  __JP_I F K 3 < __JP_SC A F __JP_C T
+  __JP_NDC F N __JPO_T1 *
+  __JP_C F K 32 A F K 3 < __JP_HDEF A F N __JPO_BAD *
+:__JPO_T1
+  __JP_NAC F N __JPO_T2 *
+  __JP_C F K 40 A F K 4 A K 3 < __JP_HDEF A F N __JPO_BAD *
+:__JPO_T2
+  __JP_I F K 1 A D __JP_I T __JP_NS F L __JPO_TL *
   __JP_SEGE F __JP_P T
-  K 0 __JP_BB T K 0 __JP_BC T  __JP_RI F __JP_RLEFT T
+  K 0 __JP_BB T K 0 __JP_BC T  __JP_RI F __JP_RLEFT T  K 0 __JP_EOBR T
   __JP_NSCAN F K 1 A __JP_NSCAN T
   __JP_NS F K 1 E __JPO_ONE *
   K 0 __JP_MY T                # interleaved: MCU by MCU, each component's blocks in it
@@ -1308,7 +1366,7 @@
   __JP_RLEFT F N __JPRS_DO *
   __JP_RLEFT F K 1 S __JP_RLEFT T R
 :__JPRS_DO
-  K 0 __JP_BB T K 0 __JP_BC T
+  K 0 __JP_BB T K 0 __JP_BC T K 0 __JP_EOBR T
   K 0 __JP_CMP K 48 A T  K 0 __JP_CMP K 176 A T  K 0 __JP_CMP K 304 A T
 :__JPRS_L
   __JP_P F K 1 A __IMG_END F L N __JPRS_X *
@@ -1404,9 +1462,135 @@
   R
 
 :__JP_DOBLK                    # (bx by --)  the next block of __JP_C, into its plane there
+  __JP_PROG F __JP_PBLK *
   K 3 < __JP_C F K 64 A F M Z K 3 < A __JP_C F K 56 A F A __JP_D T
   __JP_C F K 64 A F __JP_STR T
   __JP_BLOCK C __JP_IDCT B
+
+:__JP_PBLK                     # (bx by --)  progressive: this scan's part of that block's coefficients
+  __JP_C F K 96 A F M A K 7 < __JP_C F K 88 A F A __JP_CF T
+  __JP_SS F __JPP_AC *
+  __JP_AH F __JPP_DCR *
+  __JP_C F K 32 A F K 10 < __JP_HT A __JP_TB T   # DC, first: as in a baseline block, shifted up Al
+  __JP_HUFF C D N __JPP_D0 *
+  __JP_RECV C __JPP_D1 B
+:__JPP_D0
+  ! K 0
+:__JPP_D1
+  __JP_C F K 48 A F A D __JP_C F K 48 A T
+  __JP_AL F < __JP_CF F j R
+:__JPP_DCR                     # DC, refined: one more bit
+  __JP_BIT C N __JPP_R *
+  __JP_CF F h K 1 __JP_AL F < O __JP_CF F j
+:__JPP_R
+  R
+:__JPP_AC
+  __JP_C F K 40 A F K 4 A K 10 < __JP_HT A __JP_TB T
+  __JP_AH F __JPP_ACR *
+  __JP_EOBR F N __JPP_A0 *      # AC, first: Ss..Se, or a block of an end-of-band run
+  __JP_EOBR F K 1 S __JP_EOBR T R
+:__JPP_A0
+  __JP_SS F __JP_KK T
+:__JPP_AL
+  __JP_KK F __JP_SE F G __JPP_R *
+  __JP_HUFF C D K 15 P __JP_S T K 4 > __JP_R T
+  __JP_S F N __JPP_AZ *
+  __JP_KK F __JP_R F A D __JP_KK T K 63 G __JPP_R *
+  __JP_S F __JP_RECV C __JP_AL F < __JP_KK F __JP_CADR C j
+  __JP_KK F K 1 A __JP_KK T __JPP_AL B
+:__JPP_AZ
+  __JP_R F K 15 E __JPP_ZRL *
+  K 1 __JP_R F < K 1 S __JP_EOBR T               # end of band: this block and 2^r - 1 + r bits more
+  __JP_R F N __JPP_R *
+  __JP_R F __JP_BITS C __JP_EOBR F A __JP_EOBR T R
+:__JPP_ZRL
+  __JP_KK F K 16 A __JP_KK T __JPP_AL B
+:__JPP_ACR                     # AC, refined: new coefficients of +-1 << Al, a bit more of the others
+  K 1 __JP_AL F < __JP_P1 T  K -1 __JP_AL F < __JP_M1 T
+  __JP_SS F __JP_KK T
+  __JP_EOBR F __JPP_RE *
+:__JPP_RL
+  __JP_KK F __JP_SE F G __JPP_R *
+  __JP_HUFF C D K 15 P __JP_S T K 4 > __JP_R T
+  __JP_S F N __JPP_R0 *
+  __JP_BIT C N __JPP_RM *
+  __JP_P1 F __JP_S T __JPP_RSK B
+:__JPP_RM
+  __JP_M1 F __JP_S T __JPP_RSK B
+:__JPP_R0
+  __JP_R F K 15 E __JPP_RSK *                    # 16 zeros (s 0)
+  K 1 __JP_R F < __JP_EOBR T                     # end of band
+  __JP_R F N __JPP_RE *
+  __JP_R F __JP_BITS C __JP_EOBR F A __JP_EOBR T __JPP_RE B
+:__JPP_RSK                     # past the nonzero ones (refining them) and r zeros
+  __JP_KK F __JP_SE F G __JPP_RPUT *
+  __JP_KK F __JP_CADR C D h K 48 < K 48 a D N __JPP_RZ *
+  __JP_REFINE C __JPP_RNX B
+:__JPP_RZ
+  ! !
+  __JP_R F N __JPP_RPUT *
+  __JP_R F K 1 S __JP_R T
+:__JPP_RNX
+  __JP_KK F K 1 A __JP_KK T __JPP_RSK B
+:__JPP_RPUT                    # the new one goes here
+  __JP_S F N __JPP_RN2 *
+  __JP_KK F __JP_SE F G __JPP_RN2 *
+  __JP_S F __JP_KK F __JP_CADR C j
+:__JPP_RN2
+  __JP_KK F K 1 A __JP_KK T __JPP_RL B
+:__JPP_RE                      # in an end-of-band run: only the nonzero ones get a bit
+  __JP_KK F __JP_SE F G __JPP_RED *
+  __JP_KK F __JP_CADR C D h K 48 < K 48 a D N __JPP_REZ *
+  __JP_REFINE C __JPP_REN B
+:__JPP_REZ
+  ! !
+:__JPP_REN
+  __JP_KK F K 1 A __JP_KK T __JPP_RE B
+:__JPP_RED
+  __JP_EOBR F K 1 S __JP_EOBR T R
+
+:__JP_CADR                     # (k -- addr)  coefficient k (zig-zag) of the block at __JP_CF
+  __JP_ZZ A f K 1 < __JP_CF F A R
+
+:__JP_REFINE                   # (addr c --)  a nonzero coefficient: its next bit, away from 0
+  __JP_BIT C N __JPRF_X *
+  D __JP_P1 F P __JPRF_X *
+  D K 0 L __JPRF_N *
+  __JP_P1 F A Z j R
+:__JPRF_N
+  __JP_M1 F A Z j R
+:__JPRF_X
+  ! ! R
+
+:__JP_PFIN                     # progressive, after the scans: every block dequantized, inverse DCT
+  K 0 __JP_I T
+:__JPF2_C
+  __JP_I F __JP_NF F L N __JPF2_R *
+  __JP_I F K 7 < __JP_CMP A __JP_C T
+  __JP_C F K 24 A F K 9 < __JP_QT A __JP_Q T
+  K 0 __JP_KK T
+:__JPF2_Q
+  __JP_Q F __JP_KK F K 3 < A F __JP_ZZ __JP_KK F A f K 3 < __JP_QN A T
+  __JP_KK F K 1 A D __JP_KK T K 64 L __JPF2_Q *
+  __JP_C F K 64 A F __JP_STR T
+  K 0 __JP_MY T
+:__JPF2_Y
+  K 0 __JP_MX T
+:__JPF2_X
+  __JP_MY F __JP_C F K 96 A F M __JP_MX F A K 7 < __JP_C F K 88 A F A __JP_CF T
+  K 0 __JP_ACN T K 0 __JP_KK T
+:__JPF2_K
+  __JP_CF F __JP_KK F K 1 < A h K 48 < K 48 a
+  D N N __JP_KK F K 0 G P __JP_ACN F O __JP_ACN T
+  __JP_QN __JP_KK F K 3 < A F M __JP_K __JP_KK F K 3 < A T
+  __JP_KK F K 1 A D __JP_KK T K 64 L __JPF2_K *
+  __JP_C F K 56 A F __JP_MY F K 3 < __JP_STR F M A __JP_MX F K 3 < A __JP_D T
+  __JP_IDCT C
+  __JP_MX F K 1 A D __JP_MX T __JP_C F K 96 A F L __JPF2_X *
+  __JP_MY F K 1 A D __JP_MY T __JP_MCUY F __JP_C F K 16 A F M L __JPF2_Y *
+  __JP_I F K 1 A __JP_I T __JPF2_C B
+:__JPF2_R
+  R
 
 :__JP_CLAMP                    # (v -- 0..255)
   D K 0 L __JPL_0 *

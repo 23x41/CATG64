@@ -261,10 +261,10 @@ press("q", "browse: bye")
 ok(press("browse\n", "usage: browse"), "no address: how to use it")
 
 # ---------------------------------------------------------------------
-print("pictures (lib/brimg.aa: 256 MB of RAM, PNG and GIF from the disk)")
+print("pictures (lib/brimg.aa: 256 MB of RAM, PNG, GIF and JPEG from the disk)")
 C.EMU_MEM = 256 << 20
 DISK2 = E.disk_of("tests/browse/pics.html", "tests/browse/page2.html", "tests/browse/red.png",
-                  "tests/browse/dots.gif", "tests/browse/wide.png", "tests/browse/photo.jpg")
+                  "tests/browse/dots.gif", "tests/browse/wide.png", "tests/browse/photo.jpg", "tests/browse/sky.jpg")
 feed, out = Feed(), io.BytesIO()
 em = C.Emulator(items, out=out, inp=feed, timer=5000, disk=DISK2, bundle=bundle, video=(W, H))
 steps = 0
@@ -302,7 +302,7 @@ if len(ps) == 4:
     ok(px(x + 500, y + 4) == 0x00C800, "the wide one drawn")
     rs = runs()
     ok(line_has(rs, "[a photo]") and line_has(rs, "[gone]") and line_has(rs, "[no src]"),
-       "not a PNG or GIF, missing, or no src: the alt text")
+       "a broken JPEG, missing, or no src: the alt text")
     ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == ps[2]["link"], "Tab: the picture's link has the focus")
     x, y = on_screen(ps[2])
     ok(px(x - 1, y + 10) == LINK and px(x + 81, y + 10) == LINK, "a frame round the focused picture")
@@ -313,6 +313,15 @@ ok(press("browse red.png\n", "browse: drawn"), "browse red.png: a picture on its
 ps = pics()
 ok(cstr(em.mem, lab("__BR_TITLE")) == "red.png (40\u00d730)" and len(ps) == 1
    and rec(ps[0])[:2] == (40, 30), f"shown as a page: its name and size as the title ({cstr(em.mem, lab('__BR_TITLE'))!r})")
+press("q", "browse: bye")
+ok(press("browse sky.jpg\n", "browse: drawn"), "browse sky.jpg: a JPEG on its own")
+ps = pics()
+ok(cstr(em.mem, lab("__BR_TITLE")) == "sky.jpg (24\u00d716)" and len(ps) == 1, f"its name and size ({cstr(em.mem, lab('__BR_TITLE'))!r})")
+if len(ps) == 1:
+    x, y = on_screen(ps[0])
+    def near(a, b): return all(abs((a >> k & 255) - (b >> k & 255)) <= 8 for k in (0, 8, 16))
+    ok(near(px(x + 12, y + 3), 0x3060C0) and near(px(x + 12, y + 13), 0x30A040),
+       f"its pixels: blue above, green below ({px(x + 12, y + 3):06x} {px(x + 12, y + 13):06x})")
 press("q", "browse: bye")
 C.EMU_MEM = 128 << 20
 

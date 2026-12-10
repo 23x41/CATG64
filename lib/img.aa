@@ -1,5 +1,5 @@
 # =====================================================================
-# lib/img.aa -- pictures: PNG and GIF files into pixels
+# lib/img.aa -- pictures: PNG, GIF and JPEG files into pixels
 #
 #   __IMG_INFO   (src n -- ok)          the size only: __IMG_W __IMG_H
 #   __IMG_DECODE (src n out max -- ok)  the pixels into out, 4 bytes each,
@@ -24,7 +24,7 @@
 
 :__IMG_W     .quad 0         # the picture's size, after __IMG_INFO or __IMG_DECODE
 :__IMG_H     .quad 0
-:__IMG_KIND  .quad 0         # 1 PNG, 2 GIF
+:__IMG_KIND  .quad 0         # 1 PNG, 2 GIF, 3 JPEG
 :__IMG_SRC   .quad 0
 :__IMG_N     .quad 0
 :__IMG_END   .quad 0
@@ -42,6 +42,7 @@
   __IMG_N F K 13 L __IMGI_NO *
   __IMG_SRC F k K 0x474E5089 E __IMGI_PNG *       # 89 P N G
   __IMG_SRC F k K 0x38464947 E __IMGI_GIF *       # G I F 8
+  __IMG_SRC F h K 0xD8FF E __IMGI_JPG *            # FF D8: JPEG
 :__IMGI_NO
   K 0 R
 :__IMGI_PNG
@@ -61,6 +62,9 @@
 
 :__IMG_NEED                    # (-- bytes)  after __IMG_INFO: what __IMG_DECODE's max must be (at most)
   __IMG_W F __IMG_H F M K 3 <                     # the pixels
+  __IMG_KIND F K 3 E N __IMNE_P *
+  __IMG_W F K 32 A __IMG_H F K 32 A M K 5 M A K 16 A R   # JPEG: three planes (whole MCUs), two upsampled
+:__IMNE_P
   __IMG_KIND F K 1 E N __IMNE_R *
   __IMG_W F K 3 < K 1 A __IMG_H F M A K 64 A      # PNG: rows of up to 8 bytes a pixel and their filter bytes
   __IMG_H F K 2 < A                               # (Adam7: about twice as many rows, at most)
@@ -72,6 +76,7 @@
   __IMG_INFO C N __IMGD_NO *
   __IMG_KIND F K 1 E __PNG_DECODE *
   __IMG_KIND F K 2 E __GIF_DECODE *
+  __IMG_KIND F K 3 E __JPG_DECODE *
 :__IMGD_NO
   K 0 R
 
@@ -954,3 +959,617 @@
   R
 :__GFP_DROP
   ! R
+
+# ---------------------------------------------------------------------
+# JPEG: baseline and extended sequential, Huffman-coded (SOF0, SOF1),
+# 8 bits, grey or three components (YCbCr; RGB if Adobe's APP14 says so
+# or the components are named R G B), any sampling (4:4:4, 4:2:2, 4:2:0
+# ...; the colour is spread to the pixels it covers), 8- and 16-bit
+# quantization tables, restart markers.  Each component is decoded into
+# a plane of bytes after the pixels in out, then the planes become the
+# pixels.  Progressive (SOF2), arithmetic-coded and 12-bit files, and
+# CMYK, give 0.  A stream cut short gives the blocks that came, the rest
+# grey.
+# ---------------------------------------------------------------------
+:__JP_P      .quad 0         # where we are in the file
+:__JP_M      .quad 0         # the marker there
+:__JP_SEGE   .quad 0         # where its segment ends
+:__JP_SOFP   .quad 0         # the frame header (SOF0/SOF1), from __IMG_INFO
+:__JP_NF     .quad 0         # components in the frame
+:__JP_NS     .quad 0         # ... in this scan
+:__JP_HMAX   .quad 0
+:__JP_VMAX   .quad 0
+:__JP_MCUX   .quad 0         # MCUs across and down
+:__JP_MCUY   .quad 0
+:__JP_FREE   .quad 0
+:__JP_RI     .quad 0         # the restart interval (0: none)
+:__JP_RLEFT  .quad 0
+:__JP_ADOBE  .quad 0         # APP14's transform; -1 none
+:__JP_NSCAN  .quad 0
+:__JP_RGBM   .quad 0
+:__JP_BB     .quad 0         # entropy-coded bits held, the next highest
+:__JP_BC     .quad 0
+:__JP_N      .quad 0
+:__JP_S      .quad 0
+:__JP_R      .quad 0
+:__JP_TB     .quad 0         # the Huffman table in use
+:__JP_CODE   .quad 0
+:__JP_LEN    .quad 0
+:__JP_CNT    .quad 0
+:__JP_C      .quad 0         # the component in use (its record)
+:__JP_Q      .quad 0         # ... its quantization table
+:__JP_KK     .quad 0
+:__JP_ACN    .quad 0         # the block has AC coefficients
+:__JP_D      .quad 0         # where the block goes in its plane
+:__JP_STR    .quad 0         # ... a row of that plane
+:__JP_V      .quad 0
+:__JP_A      .quad 0
+:__JP_B      .quad 0
+:__JP_I      .quad 0
+:__JP_J      .quad 0
+:__JP_ID     .quad 0
+:__JP_PQ     .quad 0
+:__JP_X      .quad 0
+:__JP_Y      .quad 0
+:__JP_MX     .quad 0
+:__JP_MY     .quad 0
+:__JP_SI     .quad 0
+:__JP_BH     .quad 0
+:__JP_BV     .quad 0
+:__JP_O      .quad 0
+:__JP_C0     .quad 0
+:__JP_C1     .quad 0
+:__JP_C2     .quad 0
+:__JP_RE     .quad 0         # fancy upsampling's rounding: even columns, odd ones
+:__JP_RO     .quad 0
+:__JP_DW     .quad 0         # a component's own width and height
+:__JP_DH     .quad 0
+:__JP_CMP    .zero 384       # 3 components, 128 bytes each: +0 id +8 h +16 v +24 quant table
+                             #   +32 DC table +40 AC table +48 DC predictor +56 plane +64 its row
+                             #   +72 +80 blocks across and down when it is alone in a scan
+:__JP_SC     .zero 24        # this scan's components (records)
+:__JP_RPT    .zero 24        # each component's plane row for the pixel row being made
+:__JP_HDEF   .zero 64        # Huffman tables defined: DC 0-3, AC 0-3
+:__JP_QT     .zero 2048      # 4 quantization tables, 64 quads each, in zig-zag order
+:__JP_HT     .zero 8192      # 8 Huffman tables, 1 KB each: +0 mincode[l] +144 maxcode[l]
+                             #   +288 valptr[l] (l 1..16, quads) +432 the values
+:__JP_K      .zero 512       # a block's coefficients, in natural order, dequantized
+:__JP_TMP    .zero 512       # ... after the inverse DCT of its rows
+:__JP_ZZ     .byte 0 1 8 16 9 2 3 10 17 24 32 25 18 11 4 5 12 19 26 33 40 48 41 34 27 20 13 6 7 14 21 28 35 42 49 56 57 50 43 36 29 22 15 23 30 37 44 51 58 59 52 45 38 31 39 46 53 60 61 54 47 55 62 63
+.align 8
+:__JP_T                      # the IDCT's cosines: 4096 * C(u)/2 * cos((2x+1)u pi/16), [u][x]
+  .quad 1448 1448 1448 1448 1448 1448 1448 1448
+  .quad 2009 1703 1138 400 -400 -1138 -1703 -2009
+  .quad 1892 784 -784 -1892 -1892 -784 784 1892
+  .quad 1703 -400 -2009 -1138 1138 2009 400 -1703
+  .quad 1448 -1448 -1448 1448 1448 -1448 -1448 1448
+  .quad 1138 -2009 400 1703 -1703 -400 2009 -1138
+  .quad 784 -1892 1892 -784 -784 1892 -1892 784
+  .quad 400 -1138 1703 -2009 2009 -1703 1138 -400
+
+:__IMGI_JPG                    # from __IMG_INFO: FF D8, a JPEG
+  __JP_SOFSCAN C N __IMGI_NO *
+  K 3 __IMG_KIND T __IMGI_SIZE B
+
+:__JP_SOFSCAN                  # (-- ok)  the frame header: __IMG_W __IMG_H __JP_SOFP __JP_NF
+  __IMG_SRC F K 2 A __JP_P T
+:__JPS_L
+  __JP_P F K 4 A __IMG_END F G __JPS_NO *
+  __JP_P F f K 0xFF E N __JPS_NO *
+  __JP_P F K 1 A f __JP_M T
+  __JP_M F K 0xFF E __JPS_FILL *
+  __JP_M F K 0xC0 E __JPS_SOF *
+  __JP_M F K 0xC1 E __JPS_SOF *
+  __JP_M F K 0xC4 E __JPS_SKIP *               # DHT
+  __JP_M F K 0xCC E __JPS_SKIP *               # DAC
+  __JP_M F K 0xC0 L N __JPS_1 *
+  __JP_M F K 1 E __JPS_ALONE *
+  __JPS_SKIP B
+:__JPS_1
+  __JP_M F K 0xD0 L __JPS_NO *                 # another kind of frame: progressive, arithmetic ...
+  __JP_M F K 0xD8 L __JPS_ALONE *              # RSTn
+  __JP_M F K 0xD9 E __JPS_NO *                 # EOI
+  __JP_M F K 0xDA E __JPS_NO *                 # a scan before any frame
+:__JPS_SKIP
+  __JP_P F K 2 A __IMG_BE16 C __JP_P F A K 2 A __JP_P T __JPS_L B
+:__JPS_ALONE
+  __JP_P F K 2 A __JP_P T __JPS_L B
+:__JPS_FILL
+  __JP_P F K 1 A __JP_P T __JPS_L B
+:__JPS_SOF
+  __JP_P F K 10 A __IMG_END F G __JPS_NO *
+  __JP_P F K 4 A f K 8 E N __JPS_NO *          # 8 bits a sample
+  __JP_P F K 5 A __IMG_BE16 C __IMG_H T
+  __JP_P F K 7 A __IMG_BE16 C __IMG_W T
+  __JP_P F K 9 A f D __JP_NF T
+  D K 1 E Z K 3 E O N __JPS_NO *
+  __JP_P F K 10 A __JP_NF F K 3 M A __IMG_END F G __JPS_NO *
+  __JP_P F __JP_SOFP T K 1 R
+:__JPS_NO
+  K 0 R
+
+:__JPG_DECODE
+  K 0 __JP_HMAX T K 0 __JP_VMAX T K 0 __JP_I T
+:__JPG_C                       # the components: id, sampling, quantization table
+  __JP_I F __JP_NF F L N __JPG_C2 *
+  __JP_I F K 7 < __JP_CMP A __JP_C T
+  __JP_SOFP F K 10 A __JP_I F K 3 M A __JP_A T
+  __JP_A F f __JP_C F T
+  __JP_A F K 1 A f K 4 > D __JP_C F K 8 A T
+  D K 1 L Z K 4 G O __JPG_NO *
+  __JP_A F K 1 A f K 15 P D __JP_C F K 16 A T
+  D K 1 L Z K 4 G O __JPG_NO *
+  __JP_A F K 2 A f K 3 P __JP_C F K 24 A T
+  __JP_C F K 8 A F __JP_HMAX F __MAX C __JP_HMAX T
+  __JP_C F K 16 A F __JP_VMAX F __MAX C __JP_VMAX T
+  __JP_I F K 1 A __JP_I T __JPG_C B
+:__JPG_C2
+  __IMG_W F __JP_HMAX F K 3 < D @ A K 1 S Z V __JP_MCUX T
+  __IMG_H F __JP_VMAX F K 3 < D @ A K 1 S Z V __JP_MCUY T
+  __IMG_OUT F __IMG_W F __IMG_H F M K 2 < A K 7 A K -8 P __JP_FREE T
+  K 0 __JP_I T
+:__JPG_PL                      # each component's plane, after the pixels
+  __JP_I F __JP_NF F L N __JPG_PL2 *
+  __JP_I F K 7 < __JP_CMP A __JP_C T
+  __JP_MCUX F __JP_C F K 8 A F M K 3 < D __JP_C F K 64 A T
+  __JP_MCUY F __JP_C F K 16 A F M K 3 < M
+  __JP_FREE F D __JP_C F K 56 A T A __JP_FREE T
+  __IMG_W F __JP_C F K 8 A F M __JP_HMAX F D @ A K 1 S Z V K 7 A K 3 > __JP_C F K 72 A T
+  __IMG_H F __JP_C F K 16 A F M __JP_VMAX F D @ A K 1 S Z V K 7 A K 3 > __JP_C F K 80 A T
+  __JP_I F K 1 A __JP_I T __JPG_PL B
+:__JPG_PL2
+  __JP_FREE F __IMG_OUT F __IMG_MAX F A G __JPG_NO *
+  __JP_CMP K 56 A F __JP_FREE F __JP_CMP K 56 A F S K 128 z
+  __JP_HDEF K 64 K 0 z  K 0 __JP_RI T  K -1 __JP_ADOBE T  K 0 __JP_NSCAN T
+  __IMG_SRC F K 2 A __JP_P T
+:__JPG_L                       # the segments, one after another
+  __IMG_ERR F __JPG_FIN *
+  __JP_P F K 2 A __IMG_END F G __JPG_FIN *
+  __JP_P F f K 0xFF E N __JPG_FIN *
+  __JP_P F K 1 A f D __JP_M T
+  D K 0xFF E __JPG_FILL *
+  D K 0xD9 E __JPG_FIN1 *
+  D D K 0xF8 P K 0xD0 E Z K 1 E O __JPG_ALONE *
+  !
+  __JP_P F K 4 A __IMG_END F G __JPG_FIN *
+  __JP_P F K 2 A __IMG_BE16 C __JP_P F A K 2 A __JP_SEGE T
+  __JP_SEGE F __IMG_END F G __JPG_FIN *
+  __JP_M F K 0xDB E __JPG_DQT *
+  __JP_M F K 0xC4 E __JPG_DHT *
+  __JP_M F K 0xDD E __JPG_DRI *
+  __JP_M F K 0xEE E __JPG_ADB *
+  __JP_M F K 0xDA E __JPG_SOS *
+:__JPG_NEXT
+  __JP_SEGE F __JP_P T __JPG_L B
+:__JPG_FILL
+  ! __JP_P F K 1 A __JP_P T __JPG_L B
+:__JPG_ALONE
+  ! __JP_P F K 2 A __JP_P T __JPG_L B
+:__JPG_FIN1
+  !
+:__JPG_FIN
+  __JP_NSCAN F N __JPG_NO *
+  K 0 __JP_I T
+:__JPG_UP                      # 4:2:0 and 4:2:2 colour spread as libjpeg does it
+  __JP_I F __JP_NF F L N __JPG_UP2 *
+  __JP_I F K 7 < __JP_CMP A __JP_C T
+  __JP_FANCY C N __JPG_NO *
+  __JP_I F K 1 A __JP_I T __JPG_UP B
+:__JPG_UP2
+  __JP_COLOR C K 1 R
+:__JPG_NO
+  K 0 R
+:__JPG_DQT
+  __JP_DQT C __JPG_NEXT B
+:__JPG_DHT
+  __JP_DHT C __JPG_NEXT B
+:__JPG_DRI
+  __JP_P F K 4 A __IMG_BE16 C __JP_RI T __JPG_NEXT B
+:__JPG_ADB                     # Adobe's APP14: its colour transform (0: RGB, not YCbCr)
+  __JP_SEGE F __JP_P F S K 16 L __JPG_NEXT *
+  __JP_P F K 4 A k K 0x626F6441 E N __JPG_NEXT *  # A d o b
+  __JP_P F K 15 A f __JP_ADOBE T __JPG_NEXT B
+:__JPG_SOS
+  __JP_SOS C __JPG_L B
+
+:__JP_DQT                      # quantization tables
+  __JP_P F K 4 A __JP_A T
+:__JPQ_L
+  __JP_A F __JP_SEGE F L N __JPQ_R *
+  __JP_A F f D K 4 > __JP_PQ T K 3 P K 9 < __JP_QT A __JP_B T
+  __JP_A F K 1 A __JP_A T
+  __JP_A F K 64 __JP_PQ F K 1 A M A __JP_SEGE F G __JPQ_BAD *
+  K 0 __JP_I T
+:__JPQ_K
+  __JP_PQ F __JPQ_16 *
+  __JP_A F __JP_I F A f __JPQ_PUT B
+:__JPQ_16
+  __JP_A F __JP_I F K 1 < A __IMG_BE16 C
+:__JPQ_PUT
+  __JP_B F __JP_I F K 3 < A T
+  __JP_I F K 1 A D __JP_I T K 64 L __JPQ_K *
+  __JP_A F K 64 __JP_PQ F K 1 A M A __JP_A T __JPQ_L B
+:__JPQ_BAD
+  K 1 __IMG_ERR T
+:__JPQ_R
+  R
+
+:__JP_DHT                      # Huffman tables: the first and last code of each length
+  __JP_P F K 4 A __JP_A T
+:__JPHT_L
+  __JP_A F K 17 A __JP_SEGE F G __JPHT_R *
+  __JP_A F f D K 4 > K 1 P K 2 < Z K 3 P A       # class * 4 + number
+  D K 3 < __JP_HDEF A K 1 Z T
+  K 10 < __JP_HT A __JP_TB T
+  K 0 __JP_CODE T K 0 __JP_N T K 1 __JP_LEN T
+:__JPHT_C
+  __JP_A F __JP_LEN F A f __JP_CNT T
+  __JP_LEN F K 3 < __JP_TB F A __JP_B T
+  __JP_N F __JP_B F K 288 A T
+  __JP_CODE F __JP_B F T
+  __JP_CODE F __JP_CNT F A __JP_CODE T
+  __JP_N F __JP_CNT F A __JP_N T
+  __JP_CNT F N __JPHT_E *
+  __JP_CODE F K 1 S __JPHT_M B
+:__JPHT_E
+  K -1
+:__JPHT_M
+  __JP_B F K 144 A T
+  __JP_CODE F K 1 < __JP_CODE T
+  __JP_LEN F K 1 A D __JP_LEN T K 16 G N __JPHT_C *
+  __JP_N F K 256 G __JPHT_BAD *
+  __JP_A F K 17 A __JP_N F A __JP_SEGE F G __JPHT_BAD *
+  __JP_A F K 17 A __JP_TB F K 432 A __JP_N F m
+  __JP_A F K 17 A __JP_N F A __JP_A T __JPHT_L B
+:__JPHT_BAD
+  K 1 __IMG_ERR T
+:__JPHT_R
+  R
+
+:__JP_FINDC                    # (id -- rec | 0)  the frame's component with that id
+  __JP_ID T K 0 __JP_J T
+:__JPF_L
+  __JP_J F __JP_NF F L N __JPF_NO *
+  __JP_J F K 7 < __JP_CMP A D F __JP_ID F E __JPF_R *
+  ! __JP_J F K 1 A __JP_J T __JPF_L B
+:__JPF_NO
+  K 0
+:__JPF_R
+  R
+
+:__JP_SOS                      # a scan: its header, then its blocks; __JP_P ends at the next marker
+  __JP_P F K 4 A f D __JP_NS T
+  D K 1 L Z __JP_NF F G O __JPO_BAD *
+  K 0 __JP_I T
+:__JPO_C
+  __JP_P F K 5 A __JP_I F K 1 < A __JP_A T
+  __JP_A F K 1 A __JP_SEGE F L N __JPO_BAD *
+  __JP_A F f __JP_FINDC C D N __JPO_BAD1 *
+  __JP_C T
+  __JP_C F __JP_I F K 3 < __JP_SC A T
+  __JP_A F K 1 A f K 4 > K 3 P D __JP_C F K 32 A T
+  K 3 < __JP_HDEF A F N __JPO_BAD *
+  __JP_A F K 1 A f K 3 P D __JP_C F K 40 A T
+  K 4 A K 3 < __JP_HDEF A F N __JPO_BAD *
+  K 0 __JP_C F K 48 A T
+  __JP_I F K 1 A D __JP_I T __JP_NS F L __JPO_C *
+  __JP_SEGE F __JP_P T
+  K 0 __JP_BB T K 0 __JP_BC T  __JP_RI F __JP_RLEFT T
+  __JP_NSCAN F K 1 A __JP_NSCAN T
+  __JP_NS F K 1 E __JPO_ONE *
+  K 0 __JP_MY T                # interleaved: MCU by MCU, each component's blocks in it
+:__JPO_MY
+  K 0 __JP_MX T
+:__JPO_MX
+  __IMG_ERR F __JPO_END *
+  __JP_RST C
+  K 0 __JP_SI T
+:__JPO_SC
+  __JP_SI F K 3 < __JP_SC A F __JP_C T
+  K 0 __JP_BV T
+:__JPO_BV
+  K 0 __JP_BH T
+:__JPO_BH
+  __JP_MX F __JP_C F K 8 A F M __JP_BH F A
+  __JP_MY F __JP_C F K 16 A F M __JP_BV F A
+  __JP_DOBLK C
+  __JP_BH F K 1 A D __JP_BH T __JP_C F K 8 A F L __JPO_BH *
+  __JP_BV F K 1 A D __JP_BV T __JP_C F K 16 A F L __JPO_BV *
+  __JP_SI F K 1 A D __JP_SI T __JP_NS F L __JPO_SC *
+  __JP_MX F K 1 A D __JP_MX T __JP_MCUX F L __JPO_MX *
+  __JP_MY F K 1 A D __JP_MY T __JP_MCUY F L __JPO_MY *
+  __JPO_END B
+:__JPO_ONE                     # one component: its blocks row by row, each an MCU
+  __JP_SC F __JP_C T
+  K 0 __JP_MY T
+:__JPO_1Y
+  K 0 __JP_MX T
+:__JPO_1X
+  __IMG_ERR F __JPO_END *
+  __JP_RST C
+  __JP_MX F __JP_MY F __JP_DOBLK C
+  __JP_MX F K 1 A D __JP_MX T __JP_C F K 72 A F L __JPO_1X *
+  __JP_MY F K 1 A D __JP_MY T __JP_C F K 80 A F L __JPO_1Y *
+:__JPO_END                     # on to the marker after the scan's data
+  __JP_P F K 1 A __IMG_END F L N __JPO_R *
+  __JP_P F f K 0xFF E N __JPO_N *
+  __JP_P F K 1 A f D N Z K 0xF8 P K 0xD0 E O N __JPO_R *     # not FF00, not RSTn
+:__JPO_N
+  __JP_P F K 1 A __JP_P T __JPO_END B
+:__JPO_BAD1
+  !
+:__JPO_BAD
+  K 1 __IMG_ERR T
+:__JPO_R
+  R
+
+:__JP_RST                      # before each MCU: a restart marker due?
+  __JP_RI F N __JPRS_R *
+  __JP_RLEFT F N __JPRS_DO *
+  __JP_RLEFT F K 1 S __JP_RLEFT T R
+:__JPRS_DO
+  K 0 __JP_BB T K 0 __JP_BC T
+  K 0 __JP_CMP K 48 A T  K 0 __JP_CMP K 176 A T  K 0 __JP_CMP K 304 A T
+:__JPRS_L
+  __JP_P F K 1 A __IMG_END F L N __JPRS_X *
+  __JP_P F f K 0xFF E N __JPRS_N *
+  __JP_P F K 1 A f K 0xF8 P K 0xD0 E __JPRS_GOT *
+:__JPRS_N
+  __JP_P F K 1 A __JP_P T __JPRS_L B
+:__JPRS_GOT
+  __JP_P F K 2 A __JP_P T
+:__JPRS_X
+  __JP_RI F K 1 S __JP_RLEFT T
+:__JPRS_R
+  R
+
+:__JP_EBYTE                    # (-- b)  the next byte of coded data (FF 00 is FF); 0 and __IMG_ERR
+                               # at a marker or the end (a whole scan never reads that far)
+  __JP_P F __IMG_END F L N __JPE_END *
+  __JP_P F f D K 0xFF E __JPE_FF *
+  __JP_P F K 1 A __JP_P T R
+:__JPE_FF
+  __JP_P F K 1 A __IMG_END F L N __JPE_MARK *
+  __JP_P F K 1 A f __JPE_MARK *
+  __JP_P F K 2 A __JP_P T R
+:__JPE_MARK
+  !
+:__JPE_END
+  K 1 __IMG_ERR T K 0 R
+
+:__JP_BITS                     # (n -- v)  the next n bits (0..16), the first one highest
+  D N __JPB_Z *
+  __JP_N T
+:__JPB_F
+  __JP_BC F __JP_N F L N __JPB_H *
+  __JP_BB F K 8 < __JP_EBYTE C O __JP_BB T
+  __JP_BC F K 8 A __JP_BC T __JPB_F B
+:__JPB_H
+  __JP_BC F __JP_N F S D __JP_BC T
+  __JP_BB F Z > K 1 __JP_N F < K 1 S P
+:__JPB_Z
+  R
+
+:__JP_BIT                      # (-- 0 | 1)
+  __JP_BC F N __JPT_F *
+:__JPT_H
+  __JP_BC F K 1 S D __JP_BC T __JP_BB F Z > K 1 P R
+:__JPT_F
+  __JP_EBYTE C __JP_BB T K 8 __JP_BC T __JPT_H B
+
+:__JP_RECV                     # (s -- v)  s bits (1..16) as a signed value (JPEG's EXTEND)
+  D __JP_S T __JP_BITS C
+  D K 1 __JP_S F K 1 S < L N __JPR_R *
+  K -1 __JP_S F < K 1 A A
+:__JPR_R
+  R
+
+:__JP_HUFF                     # (-- symbol)  with the table at __JP_TB
+  K 0 __JP_CODE T K 1 __JP_LEN T
+:__JPH_L
+  __JP_CODE F K 1 < __JP_BIT C O __JP_CODE T
+  __JP_CODE F __JP_LEN F K 3 < __JP_TB F A K 144 A F G N __JPH_GOT *
+  __JP_LEN F K 1 A D __JP_LEN T K 16 G N __JPH_L *
+  K 1 __IMG_ERR T K 0 R                         # no such code
+:__JPH_GOT
+  __JP_LEN F K 3 < __JP_TB F A D K 288 A F Z F S __JP_CODE F A
+  __JP_TB F A K 432 A f R
+
+:__JP_BLOCK                    # the next block of component __JP_C into __JP_K
+  __JP_K K 512 K 0 z  K 0 __JP_ACN T
+  __JP_C F K 24 A F K 9 < __JP_QT A __JP_Q T
+  __JP_C F K 32 A F K 10 < __JP_HT A __JP_TB T
+  __JP_HUFF C D N __JPK_D0 *
+  __JP_RECV C __JPK_D1 B
+:__JPK_D0
+  ! K 0
+:__JPK_D1
+  __JP_C F K 48 A F A D __JP_C F K 48 A T
+  __JP_Q F F M __JP_K T
+  __JP_C F K 40 A F K 4 A K 10 < __JP_HT A __JP_TB T
+  K 1 __JP_KK T
+:__JPK_L
+  __JP_KK F K 64 L N __JPK_E *
+  __JP_HUFF C D K 15 P __JP_S T K 4 > __JP_R T
+  __JP_S F N __JPK_ZR *
+  __JP_KK F __JP_R F A D __JP_KK T K 63 G __JPK_E *
+  __JP_S F __JP_RECV C __JP_Q F __JP_KK F K 3 < A F M
+  __JP_ZZ __JP_KK F A f K 3 < __JP_K A T
+  K 1 __JP_ACN T
+  __JP_KK F K 1 A __JP_KK T __JPK_L B
+:__JPK_ZR
+  __JP_R F K 15 E N __JPK_E *                   # end of block
+  __JP_KK F K 16 A __JP_KK T __JPK_L B
+:__JPK_E
+  R
+
+:__JP_DOBLK                    # (bx by --)  the next block of __JP_C, into its plane there
+  K 3 < __JP_C F K 64 A F M Z K 3 < A __JP_C F K 56 A F A __JP_D T
+  __JP_C F K 64 A F __JP_STR T
+  __JP_BLOCK C __JP_IDCT B
+
+:__JP_CLAMP                    # (v -- 0..255)
+  D K 0 L __JPL_0 *
+  D K 255 G N __JPL_R *
+  ! K 255 R
+:__JPL_0
+  ! K 0
+:__JPL_R
+  R
+
+:__JP_ROWNZ                    # (a -- flag)  any of the 8 quads at a not 0
+  D F U K 8 A F O U K 16 A F O U K 24 A F O U K 32 A F O U K 40 A F O U K 48 A F O Z K 56 A F O R
+
+:__JP_DOTR                     # (a b -- sum)  a[i] (8 bytes apart) times b[i] (64 apart), i 0..7
+  K 0
+  K 2 ' F K 2 ' F M A
+  K 2 ' K 8 A F K 2 ' K 64 A F M A
+  K 2 ' K 16 A F K 2 ' K 128 A F M A
+  K 2 ' K 24 A F K 2 ' K 192 A F M A
+  K 2 ' K 32 A F K 2 ' K 256 A F M A
+  K 2 ' K 40 A F K 2 ' K 320 A F M A
+  K 2 ' K 48 A F K 2 ' K 384 A F M A
+  K 2 ' K 56 A F K 2 ' K 448 A F M A
+  Z ! Z ! R
+
+:__JP_DOTC                     # (a b -- sum)  a[i] times b[i], both 64 bytes apart, i 0..7
+  K 0
+  K 2 ' F K 2 ' F M A
+  K 2 ' K 64 A F K 2 ' K 64 A F M A
+  K 2 ' K 128 A F K 2 ' K 128 A F M A
+  K 2 ' K 192 A F K 2 ' K 192 A F M A
+  K 2 ' K 256 A F K 2 ' K 256 A F M A
+  K 2 ' K 320 A F K 2 ' K 320 A F M A
+  K 2 ' K 384 A F K 2 ' K 384 A F M A
+  K 2 ' K 448 A F K 2 ' K 448 A F M A
+  Z ! Z ! R
+
+:__JP_IDCT                     # __JP_K, inverse DCT, + 128, into the plane at __JP_D
+  __JP_ACN F __JPI_FULL *
+  __JP_K F K 1448 M K 1448 M K 0x800000 A K 24 a K 128 A __JP_CLAMP C __JP_V T
+  K 0 __JP_Y T                 # only the DC: one grey
+:__JPI_DCL
+  __JP_D F __JP_Y F __JP_STR F M A K 8 __JP_V F z
+  __JP_Y F K 1 A D __JP_Y T K 8 L __JPI_DCL *
+  R
+:__JPI_FULL
+  K 0 __JP_Y T                 # the rows, into __JP_TMP (a row of zeros stays zeros)
+:__JPI_P1
+  __JP_Y F K 6 < D __JP_K A __JP_A T __JP_TMP A __JP_B T
+  __JP_A F __JP_ROWNZ C __JPI_P1R *
+  __JP_B F K 64 K 0 z __JPI_P1N B
+:__JPI_P1R
+  K 0 __JP_X T
+:__JPI_P1X
+  __JP_A F __JP_X F K 3 < __JP_T A __JP_DOTR C __JP_B F __JP_X F K 3 < A T
+  __JP_X F K 1 A D __JP_X T K 8 L __JPI_P1X *
+:__JPI_P1N
+  __JP_Y F K 1 A D __JP_Y T K 8 L __JPI_P1 *
+  K 0 __JP_X T                 # then the columns, into the plane
+:__JPI_P2
+  K 0 __JP_Y T
+  __JP_D F __JP_X F A __JP_B T
+:__JPI_P2Y
+  __JP_X F K 3 < __JP_TMP A __JP_Y F K 3 < __JP_T A __JP_DOTC C
+  K 0x800000 A K 24 a K 128 A __JP_CLAMP C
+  __JP_B F t
+  __JP_B F __JP_STR F A __JP_B T
+  __JP_Y F K 1 A D __JP_Y T K 8 L __JPI_P2Y *
+  __JP_X F K 1 A D __JP_X T K 8 L __JPI_P2 *
+  R
+
+:__JP_FANCY                    # (-- ok)  component __JP_C, if it has half the columns (and the
+                               # rows, or half), to a plane of its own at full size ("fancy" upsampling:
+                               # each sample 3/4 its own, 1/4 its neighbour's, across and down)
+  __JP_C F K 8 A F K 1 < __JP_HMAX F E N __JPU_OK *
+  __JP_C F K 16 A F __JP_VMAX F E __JPU_1 *
+  __JP_C F K 16 A F K 1 < __JP_VMAX F E N __JPU_OK *
+  K 8 __JP_RE T K 7 __JP_RO T __JPU_2 B
+:__JPU_1
+  K 4 __JP_RE T K 8 __JP_RO T
+:__JPU_2
+  __IMG_W F __JP_C F K 8 A F M __JP_HMAX F D @ A K 1 S Z V __JP_DW T
+  __IMG_H F __JP_C F K 16 A F M __JP_VMAX F D @ A K 1 S Z V __JP_DH T
+  __JP_MCUX F __JP_HMAX F M K 3 < __JP_STR T
+  __JP_FREE F __JP_D T
+  __JP_FREE F __JP_STR F __IMG_H F M A __JP_FREE T
+  __JP_FREE F __IMG_OUT F __IMG_MAX F A G __JPU_NO *
+  K 0 __JP_Y T
+:__JPU_Y
+  __JP_C F K 16 A F __JP_VMAX F E __JPU_Y1 *
+  __JP_Y F K 1 > D __JP_R T                      # half the rows: the nearer one, and the next nearest
+  __JP_Y F K 1 P __JPU_DN *
+  K 1 S K 0 __MAX C __JPU_NB B
+:__JPU_DN
+  K 1 A __JP_DH F K 1 S __MIN C __JPU_NB B
+:__JPU_Y1
+  __JP_Y F D __JP_R T
+:__JPU_NB
+  __JP_C F K 64 A F M __JP_C F K 56 A F A __JP_B T
+  __JP_R F __JP_C F K 64 A F M __JP_C F K 56 A F A __JP_A T
+  __JP_D F __JP_Y F __JP_STR F M A __JP_O T
+  K 0 __JPU_CS C D __JP_C0 T __JP_C1 T             # C0 the column before, C1 this one
+  K 0 __JP_X T
+:__JPU_X
+  __JP_X F K 1 A D __JP_DW F L N __JPU_LAST *
+  __JPU_CS C __JPU_NX B
+:__JPU_LAST
+  ! __JP_C1 F
+:__JPU_NX
+  __JP_C2 T
+  __JP_C1 F K 3 M __JP_C0 F A __JP_RE F A K 4 > __JP_O F __JP_X F K 1 < A t
+  __JP_C1 F K 3 M __JP_C2 F A __JP_RO F A K 4 > __JP_O F __JP_X F K 1 < A K 1 A t
+  __JP_C1 F __JP_C0 T  __JP_C2 F __JP_C1 T
+  __JP_X F K 1 A D __JP_X T __JP_DW F L __JPU_X *
+  __JP_Y F K 1 A D __JP_Y T __IMG_H F L __JPU_Y *
+  __JP_HMAX F __JP_C F K 8 A T  __JP_VMAX F __JP_C F K 16 A T
+  __JP_D F __JP_C F K 56 A T  __JP_STR F __JP_C F K 64 A T
+:__JPU_OK
+  K 1 R
+:__JPU_NO
+  K 0 R
+:__JPU_CS                      # (c -- 3 * this row's sample + the other row's)
+  D __JP_A F A f K 3 M Z __JP_B F A f A R
+
+:__JP_COLOR                    # the planes into the pixels
+  K 0 __JP_RGBM T
+  __JP_NF F K 3 E N __JPC_GO *
+  __JP_ADOBE F N __JPC_RGB *
+  __JP_CMP F K 82 E __JP_CMP K 128 A F K 71 E P __JP_CMP K 256 A F K 66 E P __JPC_RGB *
+  __JPC_GO B
+:__JPC_RGB
+  K 1 __JP_RGBM T
+:__JPC_GO
+  __IMG_OUT F __JP_O T
+  K 0 __JP_Y T
+:__JPC_Y
+  K 0 __JP_I T
+:__JPC_RP                      # each component's plane row for this pixel row
+  __JP_I F __JP_NF F L N __JPC_RP2 *
+  __JP_I F K 7 < __JP_CMP A __JP_C T
+  __JP_Y F __JP_C F K 16 A F M __JP_VMAX F V __JP_C F K 64 A F M __JP_C F K 56 A F A
+  __JP_I F K 3 < __JP_RPT A T
+  __JP_I F K 1 A __JP_I T __JPC_RP B
+:__JPC_RP2
+  K 0 __JP_X T
+:__JPC_X
+  __JP_RPT F __JP_X F __JP_CMP K 8 A F M __JP_HMAX F V A f __JP_C0 T
+  __JP_NF F K 1 E __JPC_GREY *
+  __JP_RPT K 8 A F __JP_X F __JP_CMP K 136 A F M __JP_HMAX F V A f __JP_C1 T
+  __JP_RPT K 16 A F __JP_X F __JP_CMP K 264 A F M __JP_HMAX F V A f __JP_C2 T
+  __JP_RGBM F __JPC_PUT0 *
+  __JP_C1 F K 128 S __JP_C1 T  __JP_C2 F K 128 S __JP_C2 T
+  __JP_C0 F K 16 < __JP_C2 F K 91881 M A K 32768 A K 16 a __JP_CLAMP C K 16 <
+  __JP_C0 F K 16 < __JP_C1 F K 22554 M S __JP_C2 F K 46802 M S K 32768 A K 16 a __JP_CLAMP C K 8 < O
+  __JP_C0 F K 16 < __JP_C1 F K 116130 M A K 32768 A K 16 a __JP_CLAMP C O
+  __JPC_PUT B
+:__JPC_GREY
+  __JP_C0 F D K 8 < O D K 8 < O __JPC_PUT B
+:__JPC_PUT0
+  __JP_C0 F K 16 < __JP_C1 F K 8 < O __JP_C2 F O
+:__JPC_PUT
+  K 0xFF000000 O __JP_O F l
+  __JP_O F K 4 A __JP_O T
+  __JP_X F K 1 A D __JP_X T __IMG_W F L __JPC_X *
+  __JP_Y F K 1 A D __JP_Y T __IMG_H F L __JPC_Y *
+  R

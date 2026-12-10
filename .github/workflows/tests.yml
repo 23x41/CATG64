@@ -134,12 +134,16 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+      - name: Pillow (the picture tests compare with it)
+        run: pip install pillow
       - name: dna X.aa writes the program as DNA that decodes to the same bytes (shell and desktop)
         run: python3 tests/dnatest.py
       - name: the graphics calls, pixel by pixel on the emulator's framebuffer
         run: python3 tests/gfxtest.py
       - name: "pictures (lib/img.aa): PNG in every colour type, depth, filter and Adam7; GIF palettes, transparency, interlacing, LZW"
         run: python3 tests/imgtest.py
+      - name: "JPEG (lib/img.aa): 4:4:4, 4:2:2, 4:2:0, grey, restart markers, 16-bit tables, Adobe RGB, one scan per component, against libjpeg"
+        run: python3 tests/jpegtest.py
       - name: "pictures over the network: a real web server, the browser's fetch (lib/http.aa) and decoder on the emulator"
         run: python3 tests/imgnettest.py
   desktop:

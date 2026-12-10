@@ -3,8 +3,8 @@
 #
 #   __BI_FOR   (node -- rec | 0)  an <img>'s picture: fetched (http,
 #                                 https or the disk) and decoded the first
-#                                 time this page names it (lib/img.aa: PNG
-#                                 and GIF), sized, scaled; 0: show its alt
+#                                 time this page names it (lib/img.aa: PNG,
+#                                 GIF, JPEG), sized, scaled; 0: show its alt
 #   __BI_PLACE (rec --)           it in the line, as a run (style 0x10)
 #   __BI_DRAW  (run --)           it on the screen, at __BR_RY
 #   __BI_HIT   (run -- flag)      __BR_MX __BR_MY (page) on it
@@ -221,7 +221,7 @@
   "\e[38;2;90;100;140m    (no room left for it)\e[0m" CR R
 :__BIS_NO
   __BI_VERB F N __BIS_R *
-  "\e[38;2;90;100;140m    (not shown: not a PNG or GIF picture)\e[0m" CR
+  "\e[38;2;90;100;140m    (not shown: not a PNG, GIF or JPEG picture this browser reads)\e[0m" CR
 :__BIS_R
   R
 

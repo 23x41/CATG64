@@ -1412,7 +1412,10 @@
 :__JSE_THIS
   ! __JS_S_THIS F __JS_LOOKUP C D N __JSET_U *
   F R
-:__JSET_U
+:__JSET_U                      # no this around: a script's own top level, where it is the window (as in browsers)
+  ! __JS_WINO F D N __JSET_U0 *
+  R
+:__JSET_U0
   ! JV_UNDEF R
 
 :__JS_LOOKUP                   # (name -- slot | 0)  up the scopes

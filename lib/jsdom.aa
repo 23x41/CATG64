@@ -71,13 +71,15 @@
   __JSD_WANTED C N __JSDP_R *
   __AS_RAMTOP C JS_NEED L __JSDP_RAM *
   K 1 __JSD_LOADING T
-  __JS_RESET C __JSD_INIT C K 1 __JSD_ON T
-  __JSD_RUNALL C
-  __DM_ROOT F &"DOMContentLoaded" __JSD_FIREC C !
-  K 1 &"load" __JSD_FIREC C !
+  __JS_RESET C K 0 __JSD_PAGE1 __JSD_GUARD C
   K 0 __JSD_LOADING T K 0 __JSD_DIRTY T
 :__JSDP_R
   R
+:__JSD_PAGE1                   # (0 --)  under __JSD_GUARD (after __JS_RESET, which forgets the frames)
+  ! __JSD_INIT C K 1 __JSD_ON T
+  __JSD_RUNALL C
+  __DM_ROOT F &"DOMContentLoaded" __JSD_FIREC C !
+  K 1 &"load" __JSD_FIREC C ! R
 :__JSDP_RAM
   "  (scripts not run: JavaScript needs 96 MB of RAM)" CR R
 
@@ -137,6 +139,50 @@
 # ---------------------------------------------------------------------
 # running JavaScript from the browser
 # ---------------------------------------------------------------------
+# Each way in from the browser (__JSD_PAGE and the six below) runs under
+# __JSD_GUARD: an exception that gets out (scripts' own are caught where
+# they run, so this is a fault in this file or lib/js.aa) is shown with
+# what it was, the page's scripts stop, and the browser and the OS go on.
+# Without it lib/js.aa's __JSTH_TOP halts the machine.
+:__JSD_GUARD                   # (arg routine --)  routine (arg --) under __JS_PROTECT
+  __JS_READY F N __JSDGU_RAW *
+  __JS_PROTECT C N __JSDGU_R *
+  K 0 __JSD_ON T K 0 __JSD_DEPTH T K 0 __JSD_LOADING T K 0 __JSD_QUIET T
+  __JSD_HOOKED F N __JSDGU_1 *
+  K 0 __JSD_HOOKED T __JSD_OLDH F __OUTHOOK T
+:__JSDGU_1
+  K 0x0C __SETCOLOR C "js: an exception got out of the page's scripts: " K 0x07 __SETCOLOR C
+  __JS_EXC F __JS_SHOWERR __JS_PROTECT C N __JSDGU_2 *
+  "(it could not be shown)"
+:__JSDGU_2
+  CR "  (scripts stopped for this page; the browser goes on)" CR
+  &"js: an exception got out of the scripts; they stopped (see COM1)" __BR_MSG T K 1 __BR_DIRTY T
+:__JSDGU_R
+  R
+:__JSDGU_RAW
+  C R
+:__JSD_CLICKAT                 # (-- taken)
+  K 0 __JSD_GR T K 0 __JSDW_CLICKAT __JSD_GUARD C __JSD_GR F R
+:__JSDW_CLICKAT
+  ! __JSD_CLICKAT0 C __JSD_GR T R
+:__JSD_CLICKLINK               # (link -- taken)
+  K 0 __JSD_GR T __JSDW_CLICKLINK __JSD_GUARD C __JSD_GR F R
+:__JSDW_CLICKLINK
+  __JSD_CLICKLINK0 C __JSD_GR T R
+:__JSD_KEY                     # (-- taken)
+  K 0 __JSD_GR T K 0 __JSDW_KEY __JSD_GUARD C __JSD_GR F R
+:__JSDW_KEY
+  ! __JSD_KEY0 C __JSD_GR T R
+:__JSD_SUBMIT                  # (field -- taken)
+  K 0 __JSD_GR T __JSDW_SUBMIT __JSD_GUARD C __JSD_GR F R
+:__JSDW_SUBMIT
+  __JSD_SUBMIT0 C __JSD_GR T R
+:__JSD_INPUT                   # (field --)
+  __JSD_INPUT0 __JSD_GUARD B
+:__JSD_TICK                    # (--)
+  K 0 __JSDW_TICK __JSD_GUARD B
+:__JSDW_TICK
+  ! __JSD_TICK0 B
 :__JSD_IN                      # into JavaScript: its output to the message line (not while loading)
   __JSD_DEPTH F K 1 A D __JSD_DEPTH T K 1 E N __JSDIN_R *
   __JSD_LOADING F __JSDIN_R *
@@ -1787,7 +1833,7 @@
   R
 
 # ---- from the browser ------------------------------------------------
-:__JSD_CLICKAT                 # (-- taken)  the element under __BR_MX __BR_MY (page)
+:__JSD_CLICKAT0                 # (-- taken)  the element under __BR_MX __BR_MY (page)
   __JSD_ON F N __JSDCA0_NO *
   BR_RUNS __BR_NRUN F
 :__JSDCK_L                     # ( rec n )
@@ -1806,7 +1852,7 @@
 :__JSDCA0_NO
   K 0 R
 
-:__JSD_CLICKLINK               # (link -- taken)
+:__JSD_CLICKLINK0               # (link -- taken)
   __JSD_ON F N __JSDCL_NO *
   __BR_RUNOF C D N __JSDCK_NO1 *
   K 48 A F D N __JSDCK_NO1 *
@@ -1814,7 +1860,7 @@
 :__JSDCL_NO
   ! K 0 R
 
-:__JSD_KEY                     # (-- taken)  keydown, to the focused field or the body
+:__JSD_KEY0                     # (-- taken)  keydown, to the focused field or the body
   __JSD_ON F N __JSDCA0_NO *
   __JSD_KEYNAME C D N __JSDCK_NO1 *
   __JSD_EKEY T
@@ -1843,7 +1889,7 @@
 :__JSDKN_NO
   ! ! K 0 R
 
-:__JSD_SUBMIT                  # (field -- taken)  "submit" to its form
+:__JSD_SUBMIT0                  # (field -- taken)  "submit" to its form
   __JSD_ON F N __JSDCL_NO *
   K 96 A F
 :__JSDSU_L
@@ -1855,7 +1901,7 @@
 :__JSDSU_GOT
   &"submit" __JSD_FIREC B
 
-:__JSD_INPUT                   # (field --)
+:__JSD_INPUT0                   # (field --)
   __JSD_ON F N __JSDIP_NO *
   K 96 A F D N __JSDIP_NO *
   &"input" __JSD_FIREC C ! R
@@ -1865,7 +1911,7 @@
 # ---------------------------------------------------------------------
 # timers
 # ---------------------------------------------------------------------
-:__JSD_TICK
+:__JSD_TICK0
   __JSD_ON F N __JSDTK_R *
   __JSD_NAVP F __JSDTK_NAV *
   __JS_TIMERS F K 24 A F N __JSDTK_R *
@@ -2723,6 +2769,7 @@
 :__JSD_AWD     .quad 0
 :__JSD_EV      .quad 0
 :__JSD_GIVEN   .quad 0
+:__JSD_GR      .quad 0         # what a guarded way in gave back
 :__JSD_BUB     .quad 0
 :__JSD_CLM     .quad 0
 :__JSD_RES     .quad 0

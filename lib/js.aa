@@ -814,7 +814,7 @@
   __JS_FP F F K 17 SETREG
   K 1
   __JS_FP F K 8 A F K 16 SETREG R
-:__JSTH_TOP                    # no one to catch it (cannot happen inside __JS_RUN)
+:__JSTH_TOP                    # no one to catch it (cannot happen inside __JS_RUN, or the browser's __JSD_GUARD)
   "js: uncaught exception" CR H
 
 :__JS_ERRTHROW                 # (msg kind --)  C strings: a new Error thrown

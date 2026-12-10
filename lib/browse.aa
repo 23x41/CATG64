@@ -1,5 +1,5 @@
 # =====================================================================
-# browse.aa  --  a web browser: styled text, no images
+# browse.aa  --  a web browser: styled text and pictures
 #
 #   __BROWSE (url --)   browse http://...  https://...  a file on the
 #                       disk (page.html), or a bare host name
@@ -19,6 +19,11 @@
 #              runs: text at a place in one style (BR_RUNS, 48 bytes each)
 #   draw       the runs in view, with lib/gfx.aa: bold is drawn twice,
 #              links are cyan and underlined, the focused one lit up
+#
+# Pictures (lib/brimg.aa): an <img> that is a PNG or GIF is fetched while
+# the page is laid out, and becomes a run of its own (style 0x10, its
+# record where the text would be); others show [their alt text].  A
+# picture opened on its own is shown as a page holding it.
 #
 # Keys: arrows, PgUp/PgDn/Space, Home/End scroll; Tab picks the next
 # link or form field and Enter follows it; Backspace goes back; r loads
@@ -52,6 +57,7 @@
 .const BR_RSZ     56             # a run: +0 x  +8 y  +16 text  +24 style  +32 colour  +40 link
                                  #        +48 the element it is in (lib/jsdom.aa: clicks)
                                  # style: 1 bold, 2 underline, 4 a rule (text = its width),
+                                 #        8 a form field, 16 a picture (text = lib/brimg.aa's record),
                                  #        scale << 8, characters << 16
 .const BR_BARH    24             # the bars at the top and the bottom
 .const BR_SBW     14             # the scroll bar's width, at the right
@@ -117,6 +123,7 @@
 :__BRL_READ                    # ( id )
   K 0 BR_SRC BR_SRCMAX __FS_READ C D K 0 L __BRL_FERR *
   __BR_SLEN T
+  __BI_ISPIC C __BRL_PIC *                     # a picture: a page showing it
   K 1 __BR_PLAIN T
   __BR_NEW &".htm" __NK_FIND C N __BRL_OK *
   K 0 __BR_PLAIN T __BRL_OK B
@@ -146,6 +153,7 @@
   D K 0 L __BRL_NONE *
   __BR_SLEN T
   __HG_URL __BR_NEW __FX_SCPY C                # where the redirects ended
+  __BI_ISPIC C __BRL_PIC *
   __HG_CT FETCH8 N __BRL_OK *                  # no type: try it as HTML
   __HG_CT &"html" __NK_FIND C __BRL_OK *
   __HG_CT &"xml" __NK_FIND C __BRL_OK *
@@ -161,13 +169,19 @@
 :__BRL_OK
   K 0 BR_SRC __BR_SLEN F A STORE8
   __BR_NEW __BR_URL __FX_SCPY C
+  __BI_DIRECT F __BRL_KEEP *                   # a new page: its own pictures
+  __BI_RESET C
+:__BRL_KEEP
+  K 0 __BI_DIRECT T
   "laying out " __BR_SLEN F PUTN " bytes ..." CR
   __BR_PARSE C
   __JSD_PAGE C                                 # lib/jsdom.aa: its scripts run
-  __BR_LAYOUT C
+  K 1 __BI_VERB T __BR_LAYOUT C K 0 __BI_VERB T
   K 0 __BR_TOP T K 0 __BR_FOC T K 0 __BR_MSG T K 1 __BR_DIRTY T
   &"browse: page " __BR_SER C __BR_URL __BR_SER C &"\n" __BR_SER C
   K 1 R
+:__BRL_PIC
+  __BI_PAGE C __BRL_OK B
 :__BRL_POST
   __BR_NEW FOM_QRY __BR_PLEN F BR_SRC BR_SRCMAX __HTTP_POST C __BRL_GOT B
 :__BRL_NONE
@@ -572,6 +586,7 @@
   R
 
 :__BR_HIT                      # (rec -- flag)  is __BR_MX __BR_MY on it?
+  D K 24 A F K 16 P __BI_HIT *                   # a picture
   D K 24 A F K 8 P __FO_HIT *                    # a form field
   D __BR_HR T
   K 24 A F D K 8 > K 0xFF P __BR_K2 T  K 16 > K 0xFFFF P K 3 < __BR_K2 F M __BR_HW T
@@ -634,6 +649,7 @@
   __BR_DN F K 1 S __BR_DN T
   __BR_DR F K 8 A F __BR_TOP F S BR_BARH A __BR_RY T
   __BR_RY F __GFX_H C G __BRDR_BARS *          # the rest is further down
+  __BR_DR F K 24 A F K 16 P __BRDR_IMG *         # a picture (it may start far above)
   __BR_RY F K -40 L __BRDR_N *
   __BR_DR F K 24 A F D K 8 > K 0xFF P __BR_RS T  D K 16 > __BR_RC T  __BR_RF T
   __BR_RF F K 8 P __BRDR_FLD *
@@ -652,6 +668,8 @@
   __BRDR_N B
 :__BRDR_FLD
   __BR_DR F __FO_DRAW C __BRDR_N B
+:__BRDR_IMG
+  __BR_DR F __BI_DRAW C __BRDR_N B
 :__BRDR_RULE
   __BR_DR F F __BR_RY F __BR_DR F K 16 A F K 1 __BR_DR F K 32 A F __GFX_RECT C
 :__BRDR_N
@@ -1310,8 +1328,12 @@
   __BR_Y F K 14 A __BR_Y T K 1 __BR_BLANK T R
 :__BHH_F
   ! R
-:__BH_IMG                      # no pictures: [its alt text]
+:__BH_IMG                      # the picture (lib/brimg.aa), else [its alt text]
   __FO_CAPT F __BHI_R *                          # not inside a button or an option
+  __BR_EL F __BI_FOR C D N __BHI_ALT *
+  __BI_PLACE B
+:__BHI_ALT
+  !
   __BR_AV F N __BHI_R *
   __BR_AL F N __BHI_R *
   K 1 __BR_DIM T

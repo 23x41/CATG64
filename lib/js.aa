@@ -2720,7 +2720,15 @@
 .string "MutationObserver" .string "IntersectionObserver" .string "ResizeObserver" .string "scrollTo" .string "scrollBy"
 .string "HTMLElement" .string "Element" .string "Node" .string "requestIdleCallback" .string "crypto"
 .byte 0
-:JS_LAZYP3
+:JS_LAZYP3                     # DOM properties lib/jsweb.js makes from the natives (jQuery needs them)
+.string "createDocumentFragment" .string "createComment" .string "implementation" .string "ownerDocument"
+.string "compareDocumentPosition" .string "activeElement" .string "defaultView" .string "cloneNode" .string "replaceChild"
+.string "getAttributeNode" .string "webkitMatchesSelector" .string "getBoundingClientRect" .string "getClientRects"
+.string "offsetWidth" .string "offsetHeight" .string "offsetParent" .string "offsetTop" .string "offsetLeft"
+.string "clientWidth" .string "clientHeight" .string "clientTop" .string "clientLeft" .string "scrollWidth" .string "scrollHeight"
+.string "scrollTop" .string "scrollLeft" .string "namespaceURI" .string "outerHTML" .string "attributes"
+.string "defaultValue" .string "defaultChecked" .string "form" .string "select" .string "setSelectionRange"
+.string "hasChildNodes" .string "normalize" .string "location"
 .byte 0
 :JS_PRELUDE
 .incbin "jsprelude.js"

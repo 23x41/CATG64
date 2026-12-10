@@ -1,0 +1,956 @@
+# =====================================================================
+# lib/img.aa -- pictures: PNG and GIF files into pixels
+#
+#   __IMG_INFO   (src n -- ok)          the size only: __IMG_W __IMG_H
+#   __IMG_DECODE (src n out max -- ok)  the pixels into out, 4 bytes each,
+#                                       0xAARRGGBB (alpha 0 = see-through),
+#                                       row after row; __IMG_W __IMG_H
+#   __INFLATE    (out max -- n)         a zlib stream from __IB_BYTE (PNG's
+#                                       IDAT chunks), n bytes made
+#
+# PNG: every colour type (grey, RGB, palette, grey + alpha, RGBA) at every
+# bit depth (1, 2, 4, 8, 16; 16 keeps the high byte), tRNS transparency,
+# the five row filters, and Adam7 interlacing.  The inflated rows are put
+# at the end of out, so max must hold the pixels and those rows too
+# (__IMG_NEED says how much).  A stream cut short gives the rows that
+# came, the rest black.
+# GIF: the first picture, its palette (local or global) and transparent
+# colour, interlaced or not, on a canvas the size of the logical screen
+# (what it does not cover is see-through).
+# A file that is not a picture, or one bigger than IMG_MAXDIM either way,
+# gives 0.
+# =====================================================================
+.const IMG_MAXDIM 16384
+
+:__IMG_W     .quad 0         # the picture's size, after __IMG_INFO or __IMG_DECODE
+:__IMG_H     .quad 0
+:__IMG_KIND  .quad 0         # 1 PNG, 2 GIF
+:__IMG_SRC   .quad 0
+:__IMG_N     .quad 0
+:__IMG_END   .quad 0
+:__IMG_OUT   .quad 0
+:__IMG_MAX   .quad 0
+:__IMG_ERR   .quad 0         # the data ran out or was wrong
+
+# ---------------------------------------------------------------------
+# what it is
+# ---------------------------------------------------------------------
+:__IMG_INFO                    # (src n -- ok)
+  __IMG_N T __IMG_SRC T
+  __IMG_SRC F __IMG_N F A __IMG_END T
+  K 0 __IMG_W T K 0 __IMG_H T K 0 __IMG_KIND T K 0 __IMG_ERR T
+  __IMG_N F K 13 L __IMGI_NO *
+  __IMG_SRC F k K 0x474E5089 E __IMGI_PNG *       # 89 P N G
+  __IMG_SRC F k K 0x38464947 E __IMGI_GIF *       # G I F 8
+:__IMGI_NO
+  K 0 R
+:__IMGI_PNG
+  __IMG_N F K 33 L __IMGI_NO *
+  __IMG_SRC F K 12 A k K 0x52444849 E N __IMGI_NO *   # IHDR first
+  __IMG_SRC F K 16 A __IMG_BE32 C __IMG_W T
+  __IMG_SRC F K 20 A __IMG_BE32 C __IMG_H T
+  K 1 __IMG_KIND T __IMGI_SIZE B
+:__IMGI_GIF
+  __IMG_SRC F K 6 A __IMG_LE16 C __IMG_W T
+  __IMG_SRC F K 8 A __IMG_LE16 C __IMG_H T
+  K 2 __IMG_KIND T
+:__IMGI_SIZE
+  __IMG_W F K 1 L __IMGI_NO *  __IMG_W F IMG_MAXDIM G __IMGI_NO *
+  __IMG_H F K 1 L __IMGI_NO *  __IMG_H F IMG_MAXDIM G __IMGI_NO *
+  K 1 R
+
+:__IMG_NEED                    # (-- bytes)  after __IMG_INFO: what __IMG_DECODE's max must be (at most)
+  __IMG_W F __IMG_H F M K 3 <                     # the pixels
+  __IMG_KIND F K 1 E N __IMNE_R *
+  __IMG_W F K 3 < K 1 A __IMG_H F M A K 64 A      # PNG: rows of up to 8 bytes a pixel and their filter bytes
+  __IMG_H F K 2 < A                               # (Adam7: about twice as many rows, at most)
+:__IMNE_R
+  R
+
+:__IMG_DECODE                  # (src n out max -- ok)
+  __IMG_MAX T __IMG_OUT T
+  __IMG_INFO C N __IMGD_NO *
+  __IMG_KIND F K 1 E __PNG_DECODE *
+  __IMG_KIND F K 2 E __GIF_DECODE *
+:__IMGD_NO
+  K 0 R
+
+# ---------------------------------------------------------------------
+# little helpers
+# ---------------------------------------------------------------------
+:__IMG_BE32                    # (addr -- v)
+  D f K 24 <  U K 1 A f K 16 < O  U K 2 A f K 8 < O  Z K 3 A f O R
+:__IMG_BE16                    # (addr -- v)
+  D f K 8 < Z K 1 A f O R
+:__IMG_LE16                    # (addr -- v)
+  D f Z K 1 A f K 8 < O R
+:__IMG_ABS                     # (v -- |v|)
+  D K 0 L N __IMA_R *
+  ~
+:__IMA_R
+  R
+
+# ---------------------------------------------------------------------
+# the bits of a compressed stream, the first one lowest: PNG's zlib
+# data runs across its IDAT chunks, GIF's codes across sub-blocks
+# ---------------------------------------------------------------------
+:__IB_MODE   .quad 0         # 0 PNG chunks, 1 GIF sub-blocks
+:__IB_P      .quad 0         # the next byte
+:__IB_LEFT   .quad 0         # bytes left in this chunk or sub-block
+:__IB_BB     .quad 0         # bits held, the next lowest
+:__IB_BC     .quad 0         # how many
+:__IB_NEED   .quad 0
+
+:__IB_BYTE                     # (-- b)  0 and __IMG_ERR past the end
+  __IB_LEFT F __IBB_HAVE *
+  __IB_NEXT C N __IBB_EOF *
+:__IBB_HAVE
+  __IB_LEFT F K 1 S __IB_LEFT T
+  __IB_P F D K 1 A __IB_P T f R
+:__IBB_EOF
+  K 1 __IMG_ERR T K 0 R
+
+:__IB_NEXT                     # (-- ok)  on to the next chunk or sub-block with bytes in it
+  __IB_MODE F __IBN_GIF *
+:__IBN_PNG                     # __IB_P is at a chunk's CRC: past it, the next chunk
+  __IB_P F K 12 A __IMG_END F G __IBN_NO *
+  __IB_P F K 8 A k K 0x54414449 E N __IBN_NO *    # IDAT
+  __IB_P F K 4 A __IMG_BE32 C __IB_LEFT T
+  __IB_P F K 12 A __IB_P T
+  __IMG_END F __IB_P F S __IB_LEFT F __MIN C __IB_LEFT T
+  __IB_LEFT F N __IBN_PNG *
+  K 1 R
+:__IBN_GIF                     # __IB_P is at a sub-block's length
+  __IB_P F __IMG_END F L N __IBN_NO *
+  __IB_P F f D N __IBN_G0 *
+  __IB_LEFT T __IB_P F K 1 A __IB_P T
+  __IMG_END F __IB_P F S __IB_LEFT F __MIN C __IB_LEFT T
+  __IB_LEFT F N __IBN_NO *
+  K 1 R
+:__IBN_G0
+  !
+:__IBN_NO
+  K 0 R
+
+:__IB_BITS                     # (n -- v)  n bits (up to 24)
+  __IB_NEED T
+:__IBS_L
+  __IB_BC F __IB_NEED F L N __IBS_GOT *
+  __IB_BYTE C __IB_BC F < __IB_BB F O __IB_BB T
+  __IB_BC F K 8 A __IB_BC T __IBS_L B
+:__IBS_GOT
+  __IB_BB F K 1 __IB_NEED F < K 1 S P
+  __IB_BB F __IB_NEED F > __IB_BB T
+  __IB_BC F __IB_NEED F S __IB_BC T R
+
+# ---------------------------------------------------------------------
+# inflate (RFC 1950/1951), after Mark Adler's puff: canonical Huffman
+# codes as a count of each length and the symbols in order
+# A table: 16 counts, then 320 symbols, 8 bytes each, then a lookup of
+# the next 9 bits (lowest first): length << 16 | symbol, 0 for longer codes.
+# ---------------------------------------------------------------------
+:__IF_OUT    .quad 0
+:__IF_P      .quad 0
+:__IF_END    .quad 0
+:__IF_LAST   .quad 0
+:__IF_SN     .quad 0
+:__IF_LN     .quad 0
+:__IF_SRC    .quad 0
+:__IF_NLEN   .quad 0
+:__IF_NDIST  .quad 0
+:__IF_NCODE  .quad 0
+:__IF_NT     .quad 0
+:__IF_RV     .quad 0
+:__IH_BH     .quad 0
+:__IH_BL     .quad 0
+:__IH_BN     .quad 0
+:__IH_I      .quad 0
+:__IH_DH     .quad 0
+:__IH_CODE   .quad 0
+:__IH_FIRST  .quad 0
+:__IH_IDX    .quad 0
+:__IH_CNT    .quad 0
+:__IH_L      .quad 0
+:__IH_FC     .quad 0
+:__IH_FR     .quad 0
+:__IF_ORDER  .byte 16 17 18 0 8 7 9 6 10 5 11 4 12 3 13 2 14 1 15
+.align 8
+:__IF_LBASE  .quad 3 4 5 6 7 8 9 10 11 13 15 17 19 23 27 31 35 43 51 59 67 83 99 115 131 163 195 227 258
+:__IF_LEXT   .quad 0 0 0 0 0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4 5 5 5 5 0
+:__IF_DBASE  .quad 1 2 3 4 5 7 9 13 17 25 33 49 65 97 129 193 257 385 513 769 1025 1537 2049 3073 4097 6145 8193 12289 16385 24577
+:__IF_DEXT   .quad 0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13
+:__IH_OFFS   .zero 136
+:__IH_LENS   .zero 2560      # code lengths, a cell each
+:__IH_CLL    .zero 152       # the code-length code's 19 lengths
+:__IH_LEN    .zero 4736      # literals and lengths
+:__IH_DIST   .zero 4736      # distances
+:__IH_CLC    .zero 4736      # the code-length code
+
+:__INFLATE                     # (out max -- n)
+  U A __IF_END T D __IF_OUT T __IF_P T
+  K 0 __IB_BB T K 0 __IB_BC T
+  K 8 __IB_BITS C K 15 P K 8 E N __IFL_BAD *    # CM 8: deflate
+  K 8 __IB_BITS C K 32 P __IFL_BAD *            # FDICT: not for us
+:__IFL_BLK
+  K 1 __IB_BITS C __IF_LAST T
+  K 2 __IB_BITS C
+  D K 0 E __IFL_STORED *
+  D K 1 E __IFL_FIXED *
+  D K 2 E __IFL_DYN *
+  ! __IFL_BAD B
+:__IFL_STORED
+  ! __IF_STORED C __IFL_NEXT B
+:__IFL_FIXED
+  ! __IF_FIXED C __IF_CODES C __IFL_NEXT B
+:__IFL_DYN
+  ! __IF_DYNAMIC C __IMG_ERR F __IFL_NEXT *
+  __IF_CODES C
+:__IFL_NEXT
+  __IMG_ERR F __IFL_DONE *
+  __IF_LAST F N __IFL_BLK *
+:__IFL_DONE
+  __IF_P F __IF_OUT F S R
+:__IFL_BAD
+  K 1 __IMG_ERR T __IFL_DONE B
+
+:__IF_PUT                      # (b --)
+  __IF_P F __IF_END F L N __IFP_FULL *
+  __IF_P F t __IF_P F K 1 A __IF_P T R
+:__IFP_FULL
+  ! K 1 __IMG_ERR T R
+
+:__IF_STORED                   # a stored block: to a byte boundary, LEN, NLEN, the bytes
+  __IB_BC F K 7 P D __IB_BB F Z > __IB_BB T  __IB_BC F Z S __IB_BC T
+  K 16 __IB_BITS C __IF_SN T  K 16 __IB_BITS C !
+:__IFS_L
+  __IF_SN F N __IFS_R *
+  __IMG_ERR F __IFS_R *
+  __IF_SN F K 1 S __IF_SN T
+  K 8 __IB_BITS C __IF_PUT C __IFS_L B
+:__IFS_R
+  R
+
+:__IH_BUILD                    # (table lengths n --)  counts and symbols from n code lengths
+  __IH_BN T __IH_BL T __IH_BH T
+  __IH_BH F K 128 K 0 z
+  K 0 __IH_I T
+:__IHB_C
+  __IH_I F __IH_BN F L N __IHB_C1 *
+  __IH_BL F __IH_I F K 3 < A F K 15 P K 3 < __IH_BH F A D F K 1 A Z T
+  __IH_I F K 1 A __IH_I T __IHB_C B
+:__IHB_C1
+  K 0 __IH_OFFS K 8 A T
+  K 1 __IH_I T
+:__IHB_O
+  __IH_I F K 15 L N __IHB_O1 *
+  __IH_OFFS __IH_I F K 3 < A F  __IH_BH F __IH_I F K 3 < A F  A  __IH_OFFS __IH_I F K 1 A K 3 < A T
+  __IH_I F K 1 A __IH_I T __IHB_O B
+:__IHB_O1
+  K 0 __IH_I T
+:__IHB_S
+  __IH_I F __IH_BN F L N __IHB_R *
+  __IH_BL F __IH_I F K 3 < A F K 15 P D N __IHB_SN *
+  K 3 < __IH_OFFS A
+  D F
+  __IH_I F Z K 3 < __IH_BH F K 128 A A T
+  D F K 1 A Z T __IHB_SN2 B
+:__IHB_SN
+  !
+:__IHB_SN2
+  __IH_I F K 1 A __IH_I T __IHB_S B
+:__IHB_R                       # the lookup: each code of up to 9 bits, its bits reversed
+  __IH_BH F K 2688 A K 2048 K 0 z
+  K 0 __IH_FC T K 0 __IH_IDX T K 1 __IH_L T
+:__IHB_FL
+  __IH_L F K 9 G __IHB_FE *
+  __IH_BH F __IH_L F K 3 < A F __IH_CNT T
+:__IHB_FS
+  __IH_CNT F N __IHB_FN *
+  K 0 __IH_FR T  __IH_FC F __IH_L F
+:__IHB_RV                      # ( code n )  reversed into __IH_FR
+  D N __IHB_RE *
+  U K 1 P __IH_FR F K 1 < O __IH_FR T
+  Z K 1 > Z K 1 S __IHB_RV B
+:__IHB_RE
+  ! !
+  __IH_IDX F K 3 < __IH_BH F K 128 A A F __IH_L F K 16 < O
+  __IH_FR F
+:__IHB_FF                      # ( entry k )  every k = reversed + j << len
+  D K 512 L N __IHB_FX *
+  U U K 2 < __IH_BH F K 2688 A A l
+  K 1 __IH_L F < A __IHB_FF B
+:__IHB_FX
+  ! !
+  __IH_IDX F K 1 A __IH_IDX T  __IH_FC F K 1 A __IH_FC T
+  __IH_CNT F K 1 S __IH_CNT T __IHB_FS B
+:__IHB_FN
+  __IH_FC F K 1 < __IH_FC T
+  __IH_L F K 1 A __IH_L T __IHB_FL B
+:__IHB_FE
+  R
+
+:__IH_DECODE                   # (table -- symbol)  one code: 9 bits looked up, or a bit at a time
+  __IH_DH T
+:__IHF_FILL
+  __IB_BC F K 9 L N __IHF_LOOK *
+  __IB_LEFT F N __IHF_NEXT *
+:__IHF_ADD
+  __IB_LEFT F K 1 S __IB_LEFT T
+  __IB_P F D K 1 A __IB_P T f __IB_BC F < __IB_BB F O __IB_BB T
+  __IB_BC F K 8 A __IB_BC T __IHF_FILL B
+:__IHF_NEXT
+  __IB_NEXT C __IHF_ADD *
+  __IHD_SLOW B                 # the bytes ran out: the slow way says so if it needs more
+:__IHF_LOOK
+  __IB_BB F K 511 P K 2 < __IH_DH F K 2688 A A k D N __IHF_LONG *
+  D K 16 > D __IB_BB F Z > __IB_BB T __IB_BC F Z S __IB_BC T
+  K 0xFFFF P R
+:__IHF_LONG
+  !
+:__IHD_SLOW
+  K 0 __IH_CODE T K 0 __IH_FIRST T K 0 __IH_IDX T
+  K 1 __IH_L T
+:__IHD_L
+  __IB_BC F __IHD_HAVE *
+  __IB_BYTE C __IB_BB T K 8 __IB_BC T
+:__IHD_HAVE
+  __IB_BB F D K 1 > __IB_BB T K 1 P  __IB_BC F K 1 S __IB_BC T
+  __IH_CODE F O __IH_CODE T
+  __IH_DH F __IH_L F K 3 < A F __IH_CNT T
+  __IH_CODE F __IH_FIRST F S __IH_CNT F L N __IHD_NX *
+  __IH_IDX F __IH_CODE F A __IH_FIRST F S K 3 < __IH_DH F K 128 A A F R
+:__IHD_NX
+  __IH_IDX F __IH_CNT F A __IH_IDX T
+  __IH_FIRST F __IH_CNT F A K 1 < __IH_FIRST T
+  __IH_CODE F K 1 < __IH_CODE T
+  __IH_L F K 1 A D __IH_L T K 15 G N __IHD_L *
+  K 1 __IMG_ERR T K 256 R           # no such code: end the block
+
+:__IF_FIXED                    # the fixed codes of 3.2.6
+  K 0 __IH_I T
+:__IFF_L
+  __IH_I F K 288 L N __IFF_D *
+  K 8 __IH_I F K 144 L __IFF_S *
+  ! K 9 __IH_I F K 256 L __IFF_S *
+  ! K 7 __IH_I F K 280 L __IFF_S *
+  ! K 8
+:__IFF_S
+  __IH_LENS __IH_I F K 3 < A T
+  __IH_I F K 1 A __IH_I T __IFF_L B
+:__IFF_D
+  __IH_LEN __IH_LENS K 288 __IH_BUILD C
+  K 0 __IH_I T
+:__IFF_DL
+  __IH_I F K 30 L N __IFF_DB *
+  K 5 __IH_LENS __IH_I F K 3 < A T
+  __IH_I F K 1 A __IH_I T __IFF_DL B
+:__IFF_DB
+  __IH_DIST __IH_LENS K 30 __IH_BUILD C R
+
+:__IF_DYNAMIC                  # the codes sent with the block, 3.2.7
+  K 5 __IB_BITS C K 257 A __IF_NLEN T
+  K 5 __IB_BITS C K 1 A __IF_NDIST T
+  K 4 __IB_BITS C K 4 A __IF_NCODE T
+  __IF_NLEN F K 286 G __IFD_BAD *
+  __IF_NDIST F K 30 G __IFD_BAD *
+  __IH_CLL K 152 K 0 z
+  K 0 __IH_I T
+:__IFD_CL
+  __IH_I F __IF_NCODE F L N __IFD_CB *
+  K 3 __IB_BITS C  __IF_ORDER __IH_I F A f K 3 < __IH_CLL A T
+  __IH_I F K 1 A __IH_I T __IFD_CL B
+:__IFD_CB
+  __IH_CLC __IH_CLL K 19 __IH_BUILD C
+  K 0 __IH_I T
+  __IF_NLEN F __IF_NDIST F A __IF_NT T
+:__IFD_LL
+  __IH_I F __IF_NT F L N __IFD_BLD *
+  __IMG_ERR F __IFD_BAD *
+  __IH_CLC __IH_DECODE C
+  D K 16 L N __IFD_REP *
+  __IH_LENS __IH_I F K 3 < A T  __IH_I F K 1 A __IH_I T __IFD_LL B
+:__IFD_REP                     # ( sym )  16: the last length again; 17, 18: zeros
+  D K 16 E N __IFD_Z *
+  ! __IH_I F N __IFD_BAD *
+  __IH_LENS __IH_I F K 1 S K 3 < A F __IF_RV T
+  K 2 __IB_BITS C K 3 A __IFD_FILL B
+:__IFD_Z
+  K 0 __IF_RV T
+  K 17 E __IFD_Z3 *
+  K 7 __IB_BITS C K 11 A __IFD_FILL B
+:__IFD_Z3
+  K 3 __IB_BITS C K 3 A
+:__IFD_FILL                    # ( count )
+  D __IH_I F A __IF_NT F G __IFD_BAD2 *
+:__IFD_FL
+  D N __IFD_FE *
+  __IF_RV F __IH_LENS __IH_I F K 3 < A T  __IH_I F K 1 A __IH_I T
+  K 1 S __IFD_FL B
+:__IFD_FE
+  ! __IFD_LL B
+:__IFD_BAD2
+  !
+:__IFD_BAD
+  K 1 __IMG_ERR T R
+:__IFD_BLD
+  __IH_LENS K 256 K 3 < A F N __IFD_BAD *        # no end-of-block code
+  __IH_LEN __IH_LENS __IF_NLEN F __IH_BUILD C
+  __IH_DIST __IH_LENS __IF_NLEN F K 3 < A __IF_NDIST F __IH_BUILD C R
+
+:__IF_CODES                    # literals and copies until the end of the block
+  __IMG_ERR F __IFC_R *
+  __IH_LEN __IH_DECODE C
+  D K 256 L N __IFC_NL *
+  __IF_PUT C __IF_CODES B
+:__IFC_NL
+  D K 256 E __IFC_END *
+  K 257 S D K 29 L N __IFC_BAD *
+  D K 3 < __IF_LEXT A F __IB_BITS C Z K 3 < __IF_LBASE A F A __IF_LN T
+  __IH_DIST __IH_DECODE C D K 30 L N __IFC_BAD *
+  D K 3 < __IF_DEXT A F __IB_BITS C Z K 3 < __IF_DBASE A F A
+  D __IF_P F __IF_OUT F S G __IFC_BAD *          # further back than the start
+  __IF_P F Z S __IF_SRC T
+  __IF_P F __IF_LN F A __IF_END F G __IFC_BAD0 *
+:__IFC_CP
+  __IF_LN F N __IF_CODES *
+  __IF_SRC F f __IF_P F t
+  __IF_SRC F K 1 A __IF_SRC T __IF_P F K 1 A __IF_P T
+  __IF_LN F K 1 S __IF_LN T __IFC_CP B
+:__IFC_END
+  !
+:__IFC_R
+  R
+:__IFC_BAD
+  !
+:__IFC_BAD0
+  K 1 __IMG_ERR T R
+
+# ---------------------------------------------------------------------
+# PNG
+# ---------------------------------------------------------------------
+:__PN_DEPTH  .quad 0
+:__PN_CT     .quad 0         # colour type
+:__PN_IL     .quad 0         # 1 Adam7
+:__PN_CH     .quad 0         # samples a pixel
+:__PN_BPP    .quad 0         # bits a pixel
+:__PN_FB     .quad 0         # bytes a pixel for the filters (at least 1)
+:__PN_C      .quad 0
+:__PN_CL     .quad 0
+:__PN_CTY    .quad 0
+:__PN_IDAT   .quad 0
+:__PN_TRK    .quad 0         # a tRNS colour was given
+:__PN_TR     .quad 0
+:__PN_TG     .quad 0
+:__PN_TB     .quad 0
+:__PN_RSZ    .quad 0
+:__PN_RAW    .quad 0
+:__PN_RP     .quad 0
+:__PN_K      .quad 0
+:__PN_PA     .quad 0
+:__PN_X0     .quad 0
+:__PN_Y0     .quad 0
+:__PN_DX     .quad 0
+:__PN_DY     .quad 0
+:__PN_PW     .quad 0
+:__PN_PH     .quad 0
+:__PN_ROWB   .quad 0
+:__PN_ROW    .quad 0
+:__PN_PRV    .quad 0
+:__PN_FT     .quad 0
+:__PN_RE     .quad 0
+:__PN_Y      .quad 0
+:__PN_X      .quad 0
+:__PN_OP     .quad 0
+:__PN_OS     .quad 0
+:__PN_VA     .quad 0
+:__PN_VB     .quad 0
+:__PN_VC     .quad 0
+:__PN_QA     .quad 0
+:__PN_QB     .quad 0
+:__PN_QC     .quad 0
+:__PN_CHT    .byte 1 0 3 1 2 0 4 0
+.align 8
+:__PN_A7     .quad 0 0 8 8  4 0 8 8  0 4 4 8  2 0 4 4  0 2 2 4  1 0 2 2  0 1 1 2  0 0 1 1
+:__IMG_PAL   .zero 1024      # 256 colours, 0xAARRGGBB
+
+:__PNG_DECODE
+  __IMG_SRC F K 24 A f __PN_DEPTH T
+  __IMG_SRC F K 25 A f __PN_CT T
+  __IMG_SRC F K 28 A f __PN_IL T
+  __PN_CT F K 6 G __PNG_NO *
+  __PN_CHT __PN_CT F A f D __PN_CH T N __PNG_NO *
+  __PN_IL F K 1 G __PNG_NO *
+  __PN_DEPTH F K 16 E __PNG_D16 *
+  __PN_DEPTH F K 8 E __PNG_DOK *
+  __PN_CT F K 3 E __PNG_DLOW *                    # 1, 2, 4: grey and palette only
+  __PN_CT F __PNG_NO *
+:__PNG_DLOW
+  __PN_DEPTH F K 1 E __PNG_DOK *
+  __PN_DEPTH F K 2 E __PNG_DOK *
+  __PN_DEPTH F K 4 E __PNG_DOK *
+  __PNG_NO B
+:__PNG_D16
+  __PN_CT F K 3 E __PNG_NO *
+:__PNG_DOK
+  __PN_CH F __PN_DEPTH F M __PN_BPP T
+  __PN_BPP F K 7 A K 3 > __PN_FB T
+  __IMG_PAL K 256
+:__PNG_PL                      # ( p n )  the palette: opaque black
+  D N __PNG_PL1 *
+  K 0xFF000000 K 2 ' l  Z K 4 A Z K 1 S __PNG_PL B
+:__PNG_PL1
+  ! !
+  K 0 __PN_TRK T K 0 __PN_IDAT T
+  __IMG_SRC F K 8 A __PN_C T
+:__PNC_L                       # the chunks
+  __PN_C F K 12 A __IMG_END F G __PNC_E *
+  __PN_C F __IMG_BE32 C __PN_CL T
+  __PN_C F K 4 A k __PN_CTY T
+  __PN_CTY F K 0x54414449 E __PNC_IDAT *          # IDAT
+  __PN_C F K 12 A __PN_CL F A __IMG_END F G __PNC_E *
+  __PN_CTY F K 0x45544C50 E __PNC_PLTE *          # PLTE
+  __PN_CTY F K 0x534E5274 E __PNC_TRNS *          # tRNS
+  __PN_CTY F K 0x444E4549 E __PNC_E *             # IEND
+:__PNC_N
+  __PN_C F K 12 A __PN_CL F A __PN_C T __PNC_L B
+:__PNC_IDAT
+  __PN_IDAT F __PNC_N *
+  __PN_C F __PN_IDAT T __PNC_N B
+:__PNC_PLTE
+  __PN_C F K 8 A __IMG_PAL __PN_CL F K 3 V K 256 __MIN C
+:__PNCP_L                      # ( src dst n )
+  D N __PNCP_E *
+  K 2 ' f K 16 <  K 3 ' K 1 A f K 8 < O  K 3 ' K 2 A f O  K 0xFF000000 O
+  K 2 ' l  @ K 3 A @ K 4 A @ K 1 S __PNCP_L B
+:__PNCP_E
+  ! ! ! __PNC_N B
+:__PNC_TRNS
+  __PN_CT F K 3 E __PNCT_PAL *
+  K 1 __PN_TRK T
+  __PN_C F K 8 A __IMG_BE16 C __PN_TR T
+  __PN_C F K 10 A __IMG_BE16 C __PN_TG T
+  __PN_C F K 12 A __IMG_BE16 C __PN_TB T
+  __PNC_N B
+:__PNCT_PAL
+  __PN_C F K 8 A __IMG_PAL __PN_CL F K 256 __MIN C
+:__PNCT_L                      # ( src dst n )
+  D N __PNCP_E *
+  U k K 0xFFFFFF P  K 3 ' f K 24 < O  K 2 ' l
+  @ K 1 A @ K 4 A @ K 1 S __PNCT_L B
+:__PNC_E
+  __PN_IDAT F N __PNG_NO *
+  __PN_RAWSZ C __PN_RSZ T
+  __IMG_OUT F __IMG_MAX F A __PN_RSZ F S K -8 P __PN_RAW T
+  __PN_RAW F __IMG_OUT F __IMG_W F __IMG_H F M K 2 < A L __PNG_NO *
+  K 0 __IB_MODE T K 0 __IB_LEFT T __PN_IDAT F K 4 S __IB_P T
+  __PN_RAW F __PN_RSZ F __INFLATE C
+  D N __PNG_NO0 *
+  D __PN_RAW F A Z __PN_RSZ F Z S K 0 z           # what did not come: zeros
+  __PN_RAW F __PN_RP T
+  __PN_IL F N __PNG_ONE *
+  K 0 __PN_K T
+:__PNG_PASSES
+  __PN_K F __PN_PASS C
+  __PN_K F K 1 A D __PN_K T K 7 L __PNG_PASSES *
+  K 1 R
+:__PNG_ONE
+  K 7 __PN_PASS C K 1 R
+:__PNG_NO0
+  !
+:__PNG_NO
+  K 0 R
+
+:__PN_RB                       # (w -- bytes)  a row of w pixels, without its filter byte
+  __PN_BPP F M K 7 A K 3 > R
+
+:__PN_RAWSZ                    # (-- bytes)  every pass's rows, a filter byte each
+  __PN_IL F __PNR_IL *
+  __IMG_W F __PN_RB C K 1 A __IMG_H F M R
+:__PNR_IL
+  K 0 K 0 __PN_K T
+:__PNR_L
+  __PN_K F K 7 L N __PNR_E *
+  __PN_K F __PN_PASSDIM C
+  __PN_PW F N __PNR_N *  __PN_PH F N __PNR_N *
+  __PN_PW F __PN_RB C K 1 A __PN_PH F M A
+:__PNR_N
+  __PN_K F K 1 A __PN_K T __PNR_L B
+:__PNR_E
+  R
+
+:__PN_PASSDIM                  # (k --)  pass k (7: the whole picture) at x0 y0, every dx dy: pw x ph
+  K 5 < __PN_A7 A __PN_PA T
+  __PN_PA F F __PN_X0 T  __PN_PA F K 8 A F __PN_Y0 T
+  __PN_PA F K 16 A F __PN_DX T  __PN_PA F K 24 A F __PN_DY T
+  __IMG_W F __PN_X0 F S __PN_DX F A K 1 S __PN_DX F V __PN_PW T
+  __IMG_H F __PN_Y0 F S __PN_DY F A K 1 S __PN_DY F V __PN_PH T R
+
+:__PN_PASS                     # (k --)  pass k's rows at __PN_RP unfiltered, their pixels put in
+  __PN_PASSDIM C
+  __PN_PW F N __PNP_R *  __PN_PH F N __PNP_R *
+  __PN_PW F __PN_RB C __PN_ROWB T
+  K 0 __PN_PRV T K 0 __PN_Y T
+:__PNP_L
+  __PN_Y F __PN_PH F L N __PNP_R *
+  __PN_RP F f __PN_FT T  __PN_RP F K 1 A __PN_ROW T
+  __PN_UNFILTER C
+  __PN_ROWPIX C
+  __PN_ROW F __PN_PRV T
+  __PN_ROW F __PN_ROWB F A __PN_RP T
+  __PN_Y F K 1 A __PN_Y T __PNP_L B
+:__PNP_R
+  R
+
+:__PN_UNFILTER                 # the row at __PN_ROW, the one above at __PN_PRV (0: none)
+  __PN_FT F N __PNU_R *
+  __PN_PRV F N __PNU_NOPRV *
+  __PN_FT F K 1 E __PNU_SUB *
+  __PN_FT F K 2 E __PNU_UP *
+  __PN_FT F K 3 E __PNU_AVG *
+  __PN_FT F K 4 E __PNU_PAETH *
+:__PNU_R
+  R
+:__PNU_NOPRV                   # the first row: above it is all zeros
+  __PN_FT F K 1 E __PNU_SUB *
+  __PN_FT F K 3 E __PNU_AVG0 *
+  __PN_FT F K 4 E __PNU_SUB *
+  R
+:__PNU_SUB                     # + the byte a pixel back
+  __PN_ROW F __PN_ROWB F A __PN_RE T
+  __PN_ROW F __PN_FB F A
+:__PNUS_L                      # ( p )
+  D __PN_RE F L N __PNU_X *
+  D f U __PN_FB F S f A U t
+  K 1 A __PNUS_L B
+:__PNU_X
+  ! R
+:__PNU_UP                      # + the byte above
+  K 0
+:__PNUU_L                      # ( i )
+  D __PN_ROWB F L N __PNU_X *
+  D __PN_PRV F A f U __PN_ROW F A D f @ A Z t
+  K 1 A __PNUU_L B
+:__PNU_AVG                     # + the average of those two
+  K 0
+:__PNUA_L                      # ( i )
+  D __PN_ROWB F L N __PNU_X *
+  D __PN_PRV F A f
+  U __PN_FB F L __PNUA_1 *
+  U __PN_ROW F A __PN_FB F S f A
+:__PNUA_1
+  K 1 >  U __PN_ROW F A D f @ A Z t
+  K 1 A __PNUA_L B
+:__PNU_AVG0
+  __PN_ROW F __PN_ROWB F A __PN_RE T
+  __PN_ROW F __PN_FB F A
+:__PNUA0_L                     # ( p )
+  D __PN_RE F L N __PNU_X *
+  D f U __PN_FB F S f K 1 > A U t
+  K 1 A __PNUA0_L B
+:__PNU_PAETH                   # + whichever of left, above, above-left is nearest left + above - above-left
+  K 0
+:__PNUP_L                      # ( i )
+  D __PN_ROWB F L N __PNU_X *
+  D __PN_PRV F A f __PN_VB T
+  D __PN_FB F L __PNUP_0 *
+  D __PN_ROW F A __PN_FB F S f __PN_VA T
+  D __PN_PRV F A __PN_FB F S f __PN_VC T
+  __PN_PAETHV C __PNUP_ADD B
+:__PNUP_0
+  __PN_VB F
+:__PNUP_ADD                    # ( i predictor )
+  U __PN_ROW F A D f @ A Z t
+  K 1 A __PNUP_L B
+:__PN_PAETHV                   # (-- predictor)  of __PN_VA VB VC
+  __PN_VB F __PN_VC F S __IMG_ABS C __PN_QA T
+  __PN_VA F __PN_VC F S __IMG_ABS C __PN_QB T
+  __PN_VA F __PN_VB F A __PN_VC F K 1 < S __IMG_ABS C __PN_QC T
+  __PN_QA F __PN_QB F G __PNPV_NA *
+  __PN_QA F __PN_QC F G __PNPV_NA *
+  __PN_VA F R
+:__PNPV_NA
+  __PN_QB F __PN_QC F G __PNPV_C *
+  __PN_VB F R
+:__PNPV_C
+  __PN_VC F R
+
+:__PN_ROWPIX                   # the row's pixels into the picture
+  __PN_Y0 F __PN_Y F __PN_DY F M A __IMG_W F M __PN_X0 F A K 2 < __IMG_OUT F A __PN_OP T
+  __PN_DX F K 2 < __PN_OS T
+  __PN_DEPTH F K 8 E N __PNX_GEN *
+  __PN_TRK F __PNX_GEN *
+  __PN_ROW F __PN_PW F
+  __PN_CT F K 6 E __PNX_RGBA *
+  __PN_CT F K 2 E __PNX_RGB *
+  __PN_CT F K 3 E __PNX_PAL8 *
+  ! !
+:__PNX_GEN
+  K 0 __PN_X T
+:__PNX_L
+  __PN_X F __PN_PW F L N __PNX_R *
+  __PN_PIXEL C __PN_OP F l
+  __PN_OP F __PN_OS F A __PN_OP T
+  __PN_X F K 1 A __PN_X T __PNX_L B
+:__PNX_R
+  R
+:__PNX_RGBA                    # ( s n )  the common ones, straight
+  D N __PNXF_E *
+  U f K 16 <  K 2 ' K 1 A f K 8 < O  K 2 ' K 2 A f O  K 2 ' K 3 A f K 24 < O
+  __PN_OP F l  __PN_OP F __PN_OS F A __PN_OP T
+  Z K 4 A Z K 1 S __PNX_RGBA B
+:__PNXF_E
+  ! ! R
+:__PNX_RGB
+  D N __PNXF_E *
+  U f K 16 <  K 2 ' K 1 A f K 8 < O  K 2 ' K 2 A f O  K 0xFF000000 O
+  __PN_OP F l  __PN_OP F __PN_OS F A __PN_OP T
+  Z K 3 A Z K 1 S __PNX_RGB B
+:__PNX_PAL8
+  D N __PNXF_E *
+  U f K 2 < __IMG_PAL A k
+  __PN_OP F l  __PN_OP F __PN_OS F A __PN_OP T
+  Z K 1 A Z K 1 S __PNX_PAL8 B
+
+:__PN_PIXEL                    # (-- argb)  pixel __PN_X of the row
+  __PN_CT F K 3 E __PNPX_PAL *
+  __PN_CT F K 0 E __PNPX_G *
+  __PN_CT F K 4 E __PNPX_GA *
+  __PN_CT F K 2 E __PNPX_RGB *
+  K 0 __PN_S8 C K 16 <  K 1 __PN_S8 C K 8 < O  K 2 __PN_S8 C O  K 3 __PN_S8 C K 24 < O R
+:__PNPX_RGB
+  K 0 __PN_S8 C K 16 <  K 1 __PN_S8 C K 8 < O  K 2 __PN_S8 C O  K 0xFF000000 O
+  __PN_TRK F N __PNPX_R *
+  K 0 __PN_SAMP C __PN_TR F E N __PNPX_R *
+  K 1 __PN_SAMP C __PN_TG F E N __PNPX_R *
+  K 2 __PN_SAMP C __PN_TB F E N __PNPX_R *
+  K 0xFFFFFF P
+:__PNPX_R
+  R
+:__PNPX_G
+  K 0 __PN_SAMP C D __PN_GREY C
+  D K 16 < U K 8 < O O K 0xFF000000 O
+  Z __PN_TRK F N __PNPX_D *
+  __PN_TR F E N __PNPX_R *
+  K 0xFFFFFF P R
+:__PNPX_D
+  ! R
+:__PNPX_GA
+  K 0 __PN_S8 C D K 16 < U K 8 < O O  K 1 __PN_S8 C K 24 < O R
+:__PNPX_PAL
+  K 0 __PN_SAMP C K 255 P K 2 < __IMG_PAL A k R
+
+:__PN_SAMP                     # (i -- v)  sample i of pixel __PN_X, as it is (up to 16 bits)
+  __PN_DEPTH F K 8 E __PNSA_8 *
+  __PN_DEPTH F K 16 E __PNSA_16 *
+  ! __PN_X F __PN_DEPTH F M
+  D K 3 > __PN_ROW F A f
+  Z K 7 P K 8 Z S __PN_DEPTH F S
+  > K 1 __PN_DEPTH F < K 1 S P R
+:__PNSA_8
+  __PN_X F __PN_CH F M A __PN_ROW F A f R
+:__PNSA_16
+  __PN_X F __PN_CH F M A K 1 < __PN_ROW F A __IMG_BE16 C R
+:__PN_S8                       # (i -- v)  as 8 bits (8- and 16-bit pictures)
+  __PN_SAMP C __PN_DEPTH F K 16 E N __PNS8_R *
+  K 8 >
+:__PNS8_R
+  R
+:__PN_GREY                     # (v -- 0..255)  a grey sample of any depth
+  __PN_DEPTH F K 16 E __PNGY_16 *
+  __PN_DEPTH F K 8 E __PNGY_R *
+  K 255 M K 1 __PN_DEPTH F < K 1 S V
+:__PNGY_R
+  R
+:__PNGY_16
+  K 8 > R
+
+# ---------------------------------------------------------------------
+# GIF
+# ---------------------------------------------------------------------
+:__GF_P      .quad 0
+:__GF_TRANS  .quad 0         # the transparent colour, -1 none
+:__GF_IX     .quad 0         # the picture on the canvas: at IX IY, IW x IH
+:__GF_IY     .quad 0
+:__GF_IW     .quad 0
+:__GF_IH     .quad 0
+:__GF_ILACE  .quad 0
+:__GF_X      .quad 0         # the next pixel: column, row, interlace pass
+:__GF_Y      .quad 0
+:__GF_PASS   .quad 0
+:__GF_DONE   .quad 0
+:__GF_CLEAR  .quad 0
+:__GF_MCS    .quad 0
+:__GF_CSZ    .quad 0
+:__GF_NEXT   .quad 0
+:__GF_PREV   .quad 0
+:__GF_CODE   .quad 0
+:__GF_K      .quad 0
+:__GF_SP     .quad 0
+:__GF_ISTEP  .quad 8 8 4 2
+:__GF_ISTART .quad 0 4 2 1
+:__GF_PRE    .zero 8192      # each code: the code before it (16 bits) ...
+:__GF_SUF    .zero 4096      # ... the byte it adds ...
+:__GF_FST    .zero 4096      # ... and its first byte
+:__GF_STK    .zero 4100
+
+:__GF_PALETTE                  # (p n -- p')  n colours, RGB, into __IMG_PAL
+  __IMG_PAL Z
+:__GFPL_L                      # ( p dst n )
+  D N __GFPL_E *
+  K 2 ' f K 16 <  K 3 ' K 1 A f K 8 < O  K 3 ' K 2 A f O  K 0xFF000000 O
+  K 2 ' l  @ K 3 A @ K 4 A @ K 1 S __GFPL_L B
+:__GFPL_E
+  ! ! R
+
+:__GIF_DECODE
+  __IMG_PAL K 1024 K 0 z
+  __IMG_SRC F K 13 A __GF_P T
+  K -1 __GF_TRANS T
+  __IMG_SRC F K 10 A f D K 0x80 P N __GIF_NOG *
+  K 7 P K 2 Z < __GF_P F Z
+  D K 3 M __GF_P F A __IMG_END F G __GIF_NO2 *
+  __GF_PALETTE C __GF_P T __GIF_BL B
+:__GIF_NOG
+  !
+:__GIF_BL                      # the blocks, to the first picture
+  __GF_P F K 1 A __IMG_END F G __GIF_NO *
+  __GF_P F f D K 0x2C E __GIF_IMAGE *
+  D K 0x21 E N __GIF_NO1 *
+  !
+  __GF_P F K 1 A f K 0xF9 E N __GIF_SKIP *        # a graphic control extension:
+  __GF_P F K 6 A __IMG_END F G __GIF_SKIP *
+  __GF_P F K 3 A f K 1 P N __GIF_SKIP *          # its transparent colour
+  __GF_P F K 6 A f __GF_TRANS T
+:__GIF_SKIP                    # past the label and the sub-blocks
+  __GF_P F K 2 A __GF_P T
+:__GIFS_L
+  __GF_P F __IMG_END F L N __GIF_NO *
+  __GF_P F f D N __GIFS_E *
+  __GF_P F A K 1 A __GF_P T __GIFS_L B
+:__GIFS_E
+  ! __GF_P F K 1 A __GF_P T __GIF_BL B
+:__GIF_NO2
+  !
+:__GIF_NO1
+  !
+:__GIF_NO
+  K 0 R
+:__GIF_IMAGE                   # ( 0x2C )
+  !
+  __GF_P F K 11 A __IMG_END F G __GIF_NO *
+  __GF_P F K 1 A __IMG_LE16 C __GF_IX T
+  __GF_P F K 3 A __IMG_LE16 C __GF_IY T
+  __GF_P F K 5 A __IMG_LE16 C __GF_IW T
+  __GF_P F K 7 A __IMG_LE16 C __GF_IH T
+  __GF_P F K 9 A f D K 0x40 P __GF_ILACE T
+  __GF_P F K 10 A __GF_P T
+  D K 0x80 P N __GIF_NOL *
+  K 7 P K 2 Z < __GF_P F Z
+  D K 3 M __GF_P F A __IMG_END F G __GIF_NO2 *
+  __GF_PALETTE C __GF_P T K 0
+:__GIF_NOL
+  !
+  __GF_IW F N __GIF_NO *  __GF_IH F N __GIF_NO *
+  __IMG_W F __IMG_H F M K 2 < __IMG_MAX F G __GIF_NO *
+  __GF_TRANS F K 0 L __GIF_NT *
+  __GF_TRANS F K 2 < __IMG_PAL A D k K 0xFFFFFF P Z l
+:__GIF_NT
+  __IMG_OUT F __IMG_W F __IMG_H F M K 2 < K 0 z   # all see-through
+  __GF_P F __IMG_END F L N __GIF_NO *
+  __GF_P F f __GF_MCS T  __GF_P F K 1 A __GF_P T
+  __GF_MCS F K 1 L __GIF_NO *  __GF_MCS F K 11 G __GIF_NO *
+  K 1 __IB_MODE T __GF_P F __IB_P T K 0 __IB_LEFT T K 0 __IB_BB T K 0 __IB_BC T
+  K 1 __GF_MCS F < __GF_CLEAR T
+  K 0
+:__GIF_RT                      # the roots: each code below CLEAR is its own byte
+  D __GF_CLEAR F L N __GIF_RT1 *
+  D D __GF_SUF A t  D D __GF_FST A t
+  K 1 A __GIF_RT B
+:__GIF_RT1
+  !
+  K 0 __GF_X T K 0 __GF_Y T K 0 __GF_PASS T K 0 __GF_DONE T
+  __GF_RESET C
+:__GIF_L
+  __IMG_ERR F __GIF_OK *
+  __GF_DONE F __GIF_OK *
+  __GF_CSZ F __IB_BITS C __GF_CODE T
+  __GF_CODE F __GF_CLEAR F E __GIF_CLR *
+  __GF_CODE F __GF_CLEAR F K 1 A E __GIF_OK *    # end of information
+  __GF_PREV F K 0 L N __GIF_2 *
+  __GF_CODE F __GF_CLEAR F L N __GIF_OK *        # the first code must be a root
+  __GF_CODE F __GF_PIX C
+  __GF_CODE F __GF_PREV T __GIF_L B
+:__GIF_CLR
+  __GF_RESET C __GIF_L B
+:__GIF_2
+  __GF_CODE F __GF_NEXT F L N __GIF_KWK *
+  __GF_CODE F __GF_STR C
+  __GF_CODE F __GF_FST A f __GF_K T __GIF_ADD B
+:__GIF_KWK                     # the code being made: the last string and its first byte
+  __GF_CODE F __GF_NEXT F G __GIF_OK *
+  __GF_PREV F __GF_STR C
+  __GF_PREV F __GF_FST A f D __GF_K T __GF_PIX C
+:__GIF_ADD
+  __GF_NEXT F K 4096 L N __GIF_NA *
+  __GF_PREV F __GF_NEXT F K 1 < __GF_PRE A j
+  __GF_K F __GF_NEXT F __GF_SUF A t
+  __GF_PREV F __GF_FST A f __GF_NEXT F __GF_FST A t
+  __GF_NEXT F K 1 A D __GF_NEXT T
+  K 1 __GF_CSZ F < E N __GIF_NA *
+  __GF_CSZ F K 12 L N __GIF_NA *
+  __GF_CSZ F K 1 A __GF_CSZ T
+:__GIF_NA
+  __GF_CODE F __GF_PREV T __GIF_L B
+:__GIF_OK
+  K 1 R
+
+:__GF_RESET
+  __GF_MCS F K 1 A __GF_CSZ T
+  __GF_CLEAR F K 2 A __GF_NEXT T
+  K -1 __GF_PREV T R
+
+:__GF_STR                      # (code --)  its bytes, first to last
+  K 0 __GF_SP T
+:__GFST_L                      # ( c )
+  D __GF_CLEAR F L __GFST_ROOT *
+  __GF_SP F K 4096 L N __GFST_BAD *
+  D __GF_SUF A f __GF_STK __GF_SP F A t  __GF_SP F K 1 A __GF_SP T
+  K 1 < __GF_PRE A h __GFST_L B
+:__GFST_ROOT
+  __GF_PIX C
+:__GFST_O
+  __GF_SP F N __GFST_R *
+  __GF_SP F K 1 S D __GF_SP T __GF_STK A f __GF_PIX C __GFST_O B
+:__GFST_BAD
+  ! K 1 __IMG_ERR T
+:__GFST_R
+  R
+
+:__GF_PIX                      # (index --)  the next pixel of the picture
+  __GF_DONE F __GFP_DROP *
+  __GF_X F __GF_IX F A D __IMG_W F L N __GFP_OFF *
+  __GF_Y F __GF_IY F A D __IMG_H F L N __GFP_OFF2 *
+  __IMG_W F M A K 2 < __IMG_OUT F A
+  Z K 255 P K 2 < __IMG_PAL A k Z l __GFP_NX B
+:__GFP_OFF2
+  !
+:__GFP_OFF
+  ! !
+:__GFP_NX
+  __GF_X F K 1 A D __GF_X T __GF_IW F L __GFP_R *
+  K 0 __GF_X T
+  __GF_ILACE F __GFP_IL *
+  __GF_Y F K 1 A D __GF_Y T __GF_IH F L __GFP_R *
+  K 1 __GF_DONE T R
+:__GFP_IL
+  __GF_Y F __GF_ISTEP __GF_PASS F K 3 < A F A __GF_Y T
+:__GFP_ILL
+  __GF_Y F __GF_IH F L __GFP_R *
+  __GF_PASS F K 3 L N __GFP_END *
+  __GF_PASS F K 1 A D __GF_PASS T K 3 < __GF_ISTART A F __GF_Y T __GFP_ILL B
+:__GFP_END
+  K 1 __GF_DONE T
+:__GFP_R
+  R
+:__GFP_DROP
+  ! R

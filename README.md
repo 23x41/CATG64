@@ -103,7 +103,7 @@ playground's Biology tab (`tests/biokittest.py` checks them against
 `playground/bio.js`).
 
 `vbox` creates a VM named `CATG64` the first time: type Other/Unknown (64-bit),
-256 MB of RAM. A hard-disk image from `build` is converted to `os.img.vdi`
+4096 MB of RAM (a VM made earlier with less is raised to it). A hard-disk image from `build` is converted to `os.img.vdi`
 again on every run (so a rebuilt kernel is always picked up) and attached as
 IDE primary master, and the VM boots from it; the `--disk` disk goes behind it
 as primary slave. An image built with `--floppy` is attached as a floppy and

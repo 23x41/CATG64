@@ -54,7 +54,7 @@ $ python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/or
 $ python3 CATG64.py vbox os.img --disk apps.img
 </term>
 <p><code>build</code> prints the size: about 1.35 MB of the 16 MB the loader allows (a 617 KB kernel plus 728 KB of built-in programs). <code>vbox</code> makes a VM
-called <code>CATG64</code>: Other/Unknown 64-bit, 256 MB of RAM, an Intel E1000 network card on NAT and a PS/2 mouse. It attaches
+called <code>CATG64</code>: Other/Unknown 64-bit, 4096 MB of RAM, an Intel E1000 network card on NAT and a PS/2 mouse. It attaches
 the image as the boot disk and the data disk as the second IDE drive, then starts it. A second later:</p>
 <shot name="os-boot" class="os small">CATG64 OS after boot. The kernel found the data disk (CATG64FS, 254 MB free) and is waiting at the <code>catg&gt;</code> prompt.</shot>
 <p>Try a few commands:</p>

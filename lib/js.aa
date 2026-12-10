@@ -814,8 +814,11 @@
   __JS_FP F F K 17 SETREG
   K 1
   __JS_FP F K 8 A F K 16 SETREG R
-:__JSTH_TOP                    # no one to catch it (cannot happen inside __JS_RUN)
-  "js: uncaught exception" CR H
+:__JSTH_TOP                    # no one to catch it (cannot happen inside __JS_RUN, or the browser's __JSD_GUARD)
+  "js: uncaught exception" __JSTH_IN F __JSTHT_H *
+  K 1 __JSTH_IN T ": " __JS_EXC F __JS_SHOWERR C   # what it was (a throw while showing it: just halt)
+:__JSTHT_H
+  CR H
 
 :__JS_ERRTHROW                 # (msg kind --)  C strings: a new Error thrown
   __JS_CSTR C Z __JS_CSTR C
@@ -888,7 +891,7 @@
 :__JSTN_1
   ! K 3 R
 :__JSTN_O
-  __JS_TOSTR C __JS_TONUM B
+  __JS_TOPRIMN C __JS_TONUM B
 :__JSTN_R
   R
 
@@ -966,8 +969,22 @@
 :__JSAJ_E
   ! Z ! Z ! R
 
-:__JS_TOPRIM                   # (v -- v)  objects as strings
+:__JS_TOPRIM                   # (v -- v)  an object: as __JS_TOPRIMN, but a Date as its string
   D __JS_ISOBJ C N __JSTP_R *
+  D __JS_S_HT F __JS_PFIND C __JSTP_S *
+:__JS_TOPRIMN                  # (v -- v)  an object: its valueOf() if that is no object, else its string
+  D __JS_ISOBJ C N __JSTP_R *
+  D __JS_S_VALUEOF F __JS_GETPROP C              # ( o f )
+  D __JS_TYPE C K 5 E N __JSTP_CALL *
+  D K 8 A F __JSN_SELF E __JSTP_S0 *             # Object.prototype's: the object itself
+:__JSTP_CALL
+  D __JS_ISFN C N __JSTP_S0 *
+  U __JS_NEWARR C __JS_CALLV C
+  D __JS_ISOBJ C __JSTP_S0 *
+  Z ! R
+:__JSTP_S0
+  !
+:__JSTP_S
   __JS_TOSTR B
 :__JSTP_R
   R
@@ -1098,14 +1115,9 @@
   ! ! JV_UNDEF R
 :__JSOG_HY
   Z ! Z ! Z ! R
-:__JSOG_U                      # ( receiver key o )  not found: lib/jsprelude.js or jsregex.js may add it
-  ! __JS_PRELD2 F __JSOG_UU *
-  __JS_PRELD F __JSOG_U2 *
-  D JS_LAZYP __JS_INLIST C N __JSOG_U2 *
-  __JS_LOADPRE C __JS_OGET B
-:__JSOG_U2
-  D JS_LAZYP2 __JS_INLIST C N __JSOG_UU *
-  __JS_LOADPRE2 C __JS_OGET B
+:__JSOG_U                      # ( receiver key o )  not found: a lazily run file may add it
+  ! D K 8 __JS_LAZYK C N __JSOG_UU *
+  __JS_OGET B
 :__JSOG_UU
   ! ! JV_UNDEF R
 
@@ -1332,18 +1344,19 @@
   ! D __JS_LAZY C __JSEI_L *
   __JS_REFERR B
 
-:__JS_LAZY                     # (name -- flag)  one of lib/jsprelude.js's or jsregex.js's globals: it is run (once), 1
-  __JS_PRELD2 F __JSLZ_NO *
-  __JS_PRELD F __JSLZ_2 *
-  D JS_LAZYN __JS_INLIST C N __JSLZ_2 *
-  ! __JS_LOADPRE C K 1 R
-:__JSLZ_2
-  JS_LAZYN2 __JS_INLIST C N __JSLZ_R0 *
-  __JS_LOADPRE2 C K 1 R
+:__JS_LAZY                     # (name -- flag)  a global one of the lazily run files makes: it is run, 1
+  K 0
+:__JS_LAZYK                    # (name off -- flag)  in a file's list (off 0 globals, 8 properties): the file run, 1
+  JS_LAZYT
+:__JSLZ_L                      # ( name off e )
+  D F N __JSLZ_NO *
+  D K 24 A F F __JSLZ_N *
+  K 2 ' K 2 ' K 2 ' A F __JS_INLIST C N __JSLZ_N *
+  Z ! Z ! __JS_LOADX C K 1 R
+:__JSLZ_N
+  K 32 A __JSLZ_L B
 :__JSLZ_NO
-  !
-:__JSLZ_R0
-  K 0 R
+  ! ! ! K 0 R
 :__JS_INLIST                   # (name list -- flag)  name's text one of the list's (C strings, then a 0)
 :__JSINL_L
   D FETCH8 N __JSINL_NO *
@@ -1355,20 +1368,22 @@
   ! ! K 0 R
 :__JSINL_Y
   ! ! K 1 R
-:__JS_LOADPRE2                 # lib/jsregex.js (and lib/jsprelude.js first)
-  __JS_PRELD2 F __JSLP_R *
-  __JS_LOADPRE C
-  K 1 __JS_PRELD2 T JS_PRELUDE2 __JSLP_GO B
-:__JS_LOADPRE                  # lib/jsprelude.js run in the global scope
-  __JS_PRELD F __JSLP_R *
-  K 1 __JS_PRELD T JS_PRELUDE
-:__JSLP_GO
+:__JS_LOADPRE                  # lib/jsprelude.js
+  JS_LAZYT __JS_LOADX B
+:__JS_LOADPRE2                 # lib/jsregex.js
+  JS_LAZYT K 32 A
+:__JS_LOADX                    # (e --)  a JS_LAZYT file, run (once) in the global scope; lib/jsprelude.js first
+  D K 24 A F F __JSLD_R *
+  D JS_LAZYT E __JSLD_1 *
+  JS_LAZYT __JS_LOADX C
+:__JSLD_1
+  K 1 U K 24 A F T  K 16 A F
   __JS_ENV F { __JS_LASTV F { __JS_CT F {
   __JS_GENV F __JS_ENV T
   __JS_PARSE C __JS_EXECPROG C
-  } __JS_CT T } __JS_LASTV T } __JS_ENV T
-:__JSLP_R
-  R
+  } __JS_CT T } __JS_LASTV T } __JS_ENV T R
+:__JSLD_R
+  ! R
 
 :__JSE_THIS
   ! __JS_S_THIS F __JS_LOOKUP C D N __JSET_U *
@@ -1670,7 +1685,7 @@
 
 :__JS_CMP                      # (l r -- -1 | 0 | 1 | 2)  strings by their bytes, else as numbers; 2: NaN
   U __JS_ISSTR C U __JS_ISSTR C P __JSCM_S *
-  Z __JS_TOPRIM C Z __JS_TOPRIM C
+  Z __JS_TOPRIMN C Z __JS_TOPRIMN C
   U __JS_ISSTR C U __JS_ISSTR C P __JSCM_S *
   __JS_NUM2 C
   U U P K 1 P __JSCM_I *
@@ -2459,8 +2474,9 @@
   ! ! ! ! ! &" }" __PUTS B
 :__JSSH_OE0
   ! ! ! ! ! &"}" __PUTS B
-:__JS_COLLKIND                 # (o -- 0 | 1 a Map | 2 a Set | 3 a RegExp)  lib/jsprelude.js's
+:__JS_COLLKIND                 # (o -- 0 | 1 a Map | 2 a Set | 3 a RegExp | 4 a Date)  lib/jsprelude.js's ...
   D __JS_S_HC F __JS_PFIND C __JSCK_RX *
+  D __JS_S_HT F __JS_PFIND C __JSCK_DT *
   D __JS_S_HK F __JS_PFIND C N __JSCK_NO *
   __JS_CLSNAME C
   D __JS_S_MAPN F E __JSCK_M *
@@ -2469,6 +2485,8 @@
   ! K 1 R
 :__JSCK_RX
   ! K 3 R
+:__JSCK_DT
+  ! K 4 R
 :__JSCK_NO
   ! K 0 R
 :__JS_GONE                     # (v -- flag)  a deleted entry's mark
@@ -2478,6 +2496,7 @@
   ! ! K 0 R
 :__JSSH_COLL                   # ( o depth kind )  Map(1) { 'a' => 1 }, Set(1) { 'x' }, /re/g
   D K 3 E __JSSO_CRX *
+  D K 4 E __JSSO_CDT *
   D K 1 E __JSSO_CM *
   &"Set(" __JSSO_CH B
 :__JSSO_CM
@@ -2503,6 +2522,8 @@
   Z K 1 A Z __JSSO_CL B
 :__JSSO_CE
   ! ! ! ! ! ! ! &" }" __PUTS B
+:__JSSO_CDT                    # its o["#s"](): lib/jsweb.js's
+  ! ! D &"#s" __JS_NAME C __JS_GETPROP C Z __JS_NEWARR C __JS_CALLV C K 16 A __PUTS B
 :__JSSO_CRX
   ! ! __JS_TOSTR C K 16 A __PUTS B
 :__JSSO_CEMPTY
@@ -2591,6 +2612,7 @@
 .quad __JS_S_DONE S_JS_DONE  __JS_S_VALUE S_JS_VALUE  __JS_S_HA S_JS_HA  __JS_S_HP S_JS_HP
 .quad __JS_S_HK S_JS_HK  __JS_S_HV S_JS_HV  __JS_S_HN S_JS_HN  __JS_S_MAPN S_JS_MAPN  __JS_S_SETN S_JS_SETN
 .quad __JS_S_GONE S_JS_GONE  __JS_S_AWAIT S_JS_AWAIT  __JS_S_HC S_JS_HC
+.quad __JS_S_HT S_JS_HT  __JS_S_VALUEOF S_JS_VALUEOF
 .quad 0 0
 :S_JS_LENGTH    .string "length"
 :S_JS_PROTOTYPE .string "prototype"
@@ -2638,6 +2660,8 @@
 :S_JS_GONE      .string "__gone"
 :S_JS_AWAIT     .string "await"
 :S_JS_HC        .string "#c"
+:S_JS_HT        .string "#t"
+:S_JS_VALUEOF   .string "valueOf"
 :JS_LAZYN                      # the globals lib/jsprelude.js makes
 .string "Map" .string "Set" .string "WeakMap" .string "WeakSet" .string "WeakRef" .string "queueMicrotask"
 .string "globalThis" .string "structuredClone" .string "encodeURIComponent" .string "decodeURIComponent"
@@ -2649,7 +2673,7 @@
 .string "toSorted" .string "toReversed" .string "toSpliced" .string "with" .string "of" .string "fromEntries"
 .string "defineProperties" .string "is" .string "isFrozen" .string "isSealed" .string "seal" .string "groupBy"
 .string "preventExtensions" .string "isExtensible"
-.string "allSettled" .string "race" .string "any" .string "withResolvers" .string "valueOf" .string "isPrototypeOf"
+.string "allSettled" .string "race" .string "any" .string "withResolvers" .string "isPrototypeOf"
 .string "propertyIsEnumerable" .string "toLocaleString" .string "codePointAt" .string "normalize"
 .string "localeCompare" .string "fromCodePoint" .string "#@iterator"
 .byte 0
@@ -2659,11 +2683,29 @@
 :JS_LAZYP2
 .string "match" .string "matchAll" .string "search"
 .byte 0
+:JS_LAZYT                      # the files run when first needed: globals, properties, text, flag
+.quad JS_LAZYN JS_LAZYP JS_PRELUDE __JS_PRELD
+.quad JS_LAZYN2 JS_LAZYP2 JS_PRELUDE2 __JS_PRELD2
+.quad JS_LAZYN3 JS_LAZYP3 JS_PRELUDE3 __JS_PRELD3
+.quad 0
+:JS_LAZYN3                     # lib/jsweb.js's
+.string "Date" .string "localStorage" .string "sessionStorage" .string "Storage" .string "history"
+.string "XMLHttpRequest" .string "URL" .string "URLSearchParams" .string "Event" .string "CustomEvent"
+.string "performance" .string "innerWidth" .string "innerHeight" .string "screen" .string "devicePixelRatio"
+.string "matchMedia" .string "getComputedStyle" .string "TextEncoder" .string "TextDecoder" .string "AbortController"
+.string "MutationObserver" .string "IntersectionObserver" .string "ResizeObserver" .string "scrollTo" .string "scrollBy"
+.string "HTMLElement" .string "Element" .string "Node" .string "requestIdleCallback" .string "crypto"
+.byte 0
+:JS_LAZYP3
+.byte 0
 :JS_PRELUDE
 .incbin "jsprelude.js"
 .byte 0
 :JS_PRELUDE2
 .incbin "jsregex.js"
+.byte 0
+:JS_PRELUDE3
+.incbin "jsweb.js"
 .byte 0
 
 .align 8
@@ -2727,6 +2769,7 @@
 :__JS_CT     .quad 0
 :__JS_RV     .quad 0
 :__JS_EXC    .quad 0
+:__JSTH_IN   .quad 0         # __JSTH_TOP is showing the error
 :__JS_LASTV  .quad 0
 :__JS_ENV    .quad 0
 :__JS_GENV   .quad 0
@@ -2791,8 +2834,11 @@
 :__JS_S_GONE      .quad 0
 :__JS_S_AWAIT     .quad 0
 :__JS_S_HC        .quad 0
+:__JS_S_HT        .quad 0
+:__JS_S_VALUEOF   .quad 0
 :__JS_PRELD       .quad 0
 :__JS_PRELD2      .quad 0
+:__JS_PRELD3      .quad 0
 :__JS_SYMN        .quad 0
 :__JS_SYMITER     .quad 0
 :__JS_SYMREG      .quad 0

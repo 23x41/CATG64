@@ -146,7 +146,10 @@
 # Without it lib/js.aa's __JSTH_TOP halts the machine.
 :__JSD_GUARD                   # (arg routine --)  routine (arg --) under __JS_PROTECT
   __JS_READY F N __JSDGU_RAW *
-  __JS_PROTECT C N __JSDGU_R *
+  __JS_ENTER C                 # the outermost entry: a later __JS_ENTER would forget this frame
+  __JSD_GRT T __JSD_GA T
+  __JS_NEST F __JSD_GA F __JSD_GRT F __JS_PROTECT C N __JSDGU_OK *
+  __JS_NEST T                  # ( -- )  the nesting as it was here (a throw skips the inner leaves)
   K 0 __JSD_ON T K 0 __JSD_DEPTH T K 0 __JSD_LOADING T K 0 __JSD_QUIET T
   __JSD_HOOKED F N __JSDGU_1 *
   K 0 __JSD_HOOKED T __JSD_OLDH F __OUTHOOK T
@@ -157,8 +160,9 @@
 :__JSDGU_2
   CR "  (scripts stopped for this page; the browser goes on)" CR
   &"js: an exception got out of the scripts; they stopped (see COM1)" __BR_MSG T K 1 __BR_DIRTY T
-:__JSDGU_R
-  R
+  __JS_LEAVE B
+:__JSDGU_OK
+  ! __JS_LEAVE B
 :__JSDGU_RAW
   C R
 :__JSD_CLICKAT                 # (-- taken)
@@ -2770,6 +2774,8 @@
 :__JSD_EV      .quad 0
 :__JSD_GIVEN   .quad 0
 :__JSD_GR      .quad 0         # what a guarded way in gave back
+:__JSD_GA      .quad 0         # __JSD_GUARD's arg and routine, for a moment
+:__JSD_GRT     .quad 0
 :__JSD_BUB     .quad 0
 :__JSD_CLM     .quad 0
 :__JSD_RES     .quad 0

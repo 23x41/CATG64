@@ -815,7 +815,10 @@
   K 1
   __JS_FP F K 8 A F K 16 SETREG R
 :__JSTH_TOP                    # no one to catch it (cannot happen inside __JS_RUN, or the browser's __JSD_GUARD)
-  "js: uncaught exception" CR H
+  "js: uncaught exception" __JSTH_IN F __JSTHT_H *
+  K 1 __JSTH_IN T ": " __JS_EXC F __JS_SHOWERR C   # what it was (a throw while showing it: just halt)
+:__JSTHT_H
+  CR H
 
 :__JS_ERRTHROW                 # (msg kind --)  C strings: a new Error thrown
   __JS_CSTR C Z __JS_CSTR C
@@ -2766,6 +2769,7 @@
 :__JS_CT     .quad 0
 :__JS_RV     .quad 0
 :__JS_EXC    .quad 0
+:__JSTH_IN   .quad 0         # __JSTH_TOP is showing the error
 :__JS_LASTV  .quad 0
 :__JS_ENV    .quad 0
 :__JS_GENV   .quad 0

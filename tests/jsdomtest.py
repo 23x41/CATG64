@@ -140,6 +140,27 @@ got = out.getvalue().decode("utf-8", "replace")
 ok(why == "halted" and got.count("big ran") == 2 and "s3" in got and "script too big" not in got,
    "with 256 MB of RAM the big arena takes them all")
 
+# An exception that gets out of the scripts' own __JS_PROTECT (a fault in
+# lib/jsdom.aa or lib/js.aa) is caught by __JSD_GUARD: it is shown, the
+# page's scripts stop, and the machine goes on instead of halting.
+guardprog = C.assemble("""MAIN B
+:MAIN
+  K 0 __BR_PLAIN T __BR_PARSE C __JSD_PAGE C
+  "ON " __JSD_ON F __PUTU C CR
+  K 0 THROWER __JSD_GUARD C
+  "GOT PAST, ON " __JSD_ON F __PUTU C CR H
+:THROWER
+  ! &"forced from outside" &"TypeError" __JS_ERRTHROW B
+""", "<jsdomtest-guard>")
+out = io.BytesIO()
+em = C.Emulator(guardprog.items, out=out, inp=io.BytesIO())
+b = PAGE.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
+why = em.run(1_500_000_000)
+got = E.ANSI.sub("", out.getvalue().decode("utf-8", "replace"))
+ok(why == "halted" and "ON 1" in got and "TypeError: forced from outside" in got and "GOT PAST, ON 0" in got
+   and "uncaught exception" not in got,
+   "an exception that escapes the scripts is shown, scripts stop, the machine goes on" + ("" if "GOT PAST" in got else f"\n          got {got!r} ({why})"))
+
 print("scripts in the browser, in the OS (1024x768)")
 W, H = 1024, 768
 DISK = E.disk_of("tests/browse/js.html", "tests/browse/page2.html", "tests/browse/net.html",

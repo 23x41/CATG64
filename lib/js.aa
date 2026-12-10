@@ -52,6 +52,8 @@
 #
 # Memory (only while a script runs; the same as a program that is run):
 #   0x4000000  tokens (4 MB)          0x4400000  the arena: AST, names
+#              (with 224 MB of RAM or more, __JS_PLACE puts them at
+#              0x8000000, 32 MB of tokens, and 0xA000000, a 64 MB arena)
 #   0x4800000  the heap (16 MB)       0x5800000  object-start bitmap
 #   0x5820000  the mark stack         0x5E00000  scratch for strings
 # =====================================================================
@@ -67,6 +69,11 @@
 .const JS_SCR     0x5E00000
 .const JS_SCREND  0x5FFFF00
 .const JS_NEED    0x6000000
+.const JS_BTOK    0x8000000      # with 224 MB of RAM or more: 1M tokens (32 MB) ...
+.const JS_BTOKEND 0x9FFFF00
+.const JS_BARENA  0xA000000      # ... and a 64 MB arena
+.const JS_BAEND   0xDFFFF00
+.const JS_BIGEND  0xE000000
 .const JS_ARES    0x40000        # arena kept back while a script is copied and parsed
 
 .const JV_UNDEF   2
@@ -201,7 +208,7 @@
 # ---------------------------------------------------------------------
 :__JS_RESET                    # (--)  everything forgotten
   __JS_ROOTS __JS_ROOTEND U S K 0 z
-  JS_ARENA __JS_AP T  JS_HEAP __JS_HTOP T
+  __JS_PLACE C __JS_ARB F __JS_AP T  JS_HEAP __JS_HTOP T
   JS_BITS K 0x20000 K 0 z
   __JS_FL K 1040 K 0 z
   K 32768 __JS_AALLOC C __JS_ITAB T          # interned strings: 4096 buckets
@@ -210,6 +217,12 @@
   K 0 __JS_NEWENV C __JS_GENV T  __JS_GENV F __JS_ENV T
   __JS_LIBINIT C                             # lib/jslib.aa: prototypes, console, Math ...
   K 1 __JS_READY T R
+
+:__JS_PLACE                    # (--)  the tokens and the arena: big ones above 128 MB if there is the RAM
+  __AS_RAMTOP C JS_BIGEND L __JSPL_LOW *
+  JS_BTOK __JS_TOKB T JS_BTOKEND __JS_TOKE T JS_BARENA __JS_ARB T JS_BAEND __JS_ARE T R
+:__JSPL_LOW
+  JS_TOK __JS_TOKB T JS_TOKEND __JS_TOKE T JS_ARENA __JS_ARB T JS_AEND __JS_ARE T R
 
 :__JS_RAMOK                    # (-- flag)  enough memory for a script; says so if not
   __AS_RAMTOP C JS_NEED L N R
@@ -275,7 +288,7 @@
 # ---------------------------------------------------------------------
 :__JS_AALLOC                   # (n -- p)  zeroed.  A script's text and its parse leave the last
   K 7 A K -8 P                 # JS_ARES bytes (__JS_ARES) to the rest, which is not always under __JS_PROTECT
-  D __JS_AP F A JS_AEND __JS_ARES F S ULT N __JSAA_FULL *
+  D __JS_AP F A __JS_ARE F __JS_ARES F S ULT N __JSAA_FULL *
   __JS_AP F U K 0 z
   __JS_AP F Z U A __JS_AP T R
 :__JSAA_FULL
@@ -2664,6 +2677,10 @@
 :__JS_SCRB   .quad 0
 # everything from here to __JS_ROOTEND is read by the collector as roots
 :__JS_ARES   .quad 0
+:__JS_TOKB   .quad 0           # where __JS_PLACE put the tokens
+:__JS_TOKE   .quad 0
+:__JS_ARB    .quad 0           # and the arena
+:__JS_ARE    .quad 0
 :__JS_ROOTS  .quad 0
 :__JS_AP     .quad 0
 :__JS_HTOP   .quad 0

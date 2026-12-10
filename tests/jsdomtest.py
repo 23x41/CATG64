@@ -114,6 +114,18 @@ why = em.run(3_000_000_000)
 got = out.getvalue().decode("utf-8", "replace")
 ok(why == "halted" and "PAGE DONE" in got and "uncaught exception" not in got and "script too big" in got,
    "scripts too big for the arena are RangeErrors, and the page still loads")
+# With 256 MB of RAM the tokens and the arena are above 128 MB, and big: the same scripts run.
+mem0 = C.EMU_MEM
+C.EMU_MEM = 256 << 20
+page = page.replace("<script>" + BIG + "</script>", "<script>" + BIG + "; console.log('big ran')</script>")
+out = io.BytesIO()
+em = C.Emulator(bigprog.items, out=out, inp=io.BytesIO())
+b = page.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
+why = em.run(6_000_000_000)
+C.EMU_MEM = mem0
+got = out.getvalue().decode("utf-8", "replace")
+ok(why == "halted" and got.count("big ran") == 2 and "s3" in got and "script too big" not in got,
+   "with 256 MB of RAM the big arena takes them all")
 
 print("scripts in the browser, in the OS (1024x768)")
 W, H = 1024, 768

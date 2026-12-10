@@ -36,7 +36,8 @@
 #             removeProperty.  Only display: none changes the layout.
 #   classList add remove toggle contains length value
 #   window    addEventListener dispatchEvent, its properties are the globals; location
-#             (href, assign, replace, reload), navigator.userAgent,
+#             (href, assign, replace, reload), navigator (userAgent
+#             language(s) platform cookieEnabled plugins mimeTypes),
 #             setTimeout setInterval clearTimeout clearInterval
 #             requestAnimationFrame alert confirm prompt
 #   selectors tag #id .class [attr] [attr=value] (and ^= $= *= ~= |=) *
@@ -127,6 +128,13 @@
   __JS_OPROTO F __JS_NEWOBJ C
   D &"userAgent" __JS_NAME C &"CATG64 browse" __JS_CSTR C __JS_PSET C
   D &"language" __JS_NAME C &"en" __JS_CSTR C __JS_PSET C
+  D &"platform" __JS_NAME C &"CATG64" __JS_CSTR C __JS_PSET C       # SWFObject lowercases it
+  D &"vendor" __JS_NAME C &"" __JS_CSTR C __JS_PSET C
+  D &"cookieEnabled" __JS_NAME C JV_TRUE __JS_PSET C
+  D &"onLine" __JS_NAME C JV_TRUE __JS_PSET C
+  D &"languages" __JS_NAME C __JS_NEWARR C D &"en" __JS_CSTR C __JS_APUSH C __JS_PSET C
+  D &"plugins" __JS_NAME C __JS_NEWARR C __JS_PSET C                 # no plugins, no Flash
+  D &"mimeTypes" __JS_NAME C __JS_NEWARR C __JS_PSET C
   __JS_GENV F Z &"navigator" __JS_NAME C Z __JS_PSET C R
 
 :__JSD_INTERN                  # (table --)  records: variable, name (aligned): the name interned into it

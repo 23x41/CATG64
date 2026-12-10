@@ -9,7 +9,7 @@ tests/browse/.  The program runs on the emulator, and its TCP (lib/net.aa:
 connect, send, poll, close) is a stand-in whose bytes this test carries to
 and from a real socket on that server.  So everything above TCP is the
 real thing: the request, the server's headers, the body as it comes in
-pieces, a 404.  Each picture is decoded on the emulator and compared,
+pieces, a 404.  Each picture (PNG, GIF, JPEG) is decoded on the emulator and compared,
 pixel by pixel, with Pillow's reading of the same file (if Pillow is
 installed; else with the sizes only).
 """
@@ -71,7 +71,7 @@ STUB = """
   R
 """
 BUF0, BUFMAX, OUT0, OUTSZ = 0x7000000, 0x100000, 0x8000000, 0x400000
-FILES = ["red.png", "dots.gif", "wide.png", "missing.png", "notes.txt"]
+FILES = ["red.png", "dots.gif", "wide.png", "sky.jpg", "missing.png", "notes.txt"]
 URLS = [f"http://127.0.0.1:{PORT}/{f}" for f in FILES]
 
 src = "MAIN B\n" + STUB
@@ -176,8 +176,10 @@ for i, f in enumerate(FILES):
     if Image:
         im = Image.open(io.BytesIO(data)).convert("RGBA")
         want = [a << 24 | r << 16 | g << 8 | b for r, g, b, a in (im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata())]
-        diff = next((k for k in range(len(want)) if px[k] != want[k]), None) if (w, h) == im.size else 0
-        ok((w, h) == im.size and diff is None, f"{f}: {w}x{h}, every pixel as Pillow reads it" +
+        tol = 3 if f.endswith(".jpg") else 0             # JPEG: the inverse DCTs round differently
+        diff = next((k for k in range(len(want)) if any(abs((px[k] >> s_ & 255) - (want[k] >> s_ & 255)) > tol
+                                                        for s_ in (0, 8, 16, 24))), None) if (w, h) == im.size else 0
+        ok((w, h) == im.size and diff is None, f"{f}: {w}x{h}, every pixel as Pillow reads it" + (" (within 3)" if tol else "") +
            ("" if diff is None else f" (pixel {diff}: {px[diff]:08x} not {want[diff]:08x})" if (w, h) == im.size
             else f" (Pillow: {im.size})"))
     else:

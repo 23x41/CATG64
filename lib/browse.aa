@@ -20,7 +20,7 @@
 #   draw       the runs in view, with lib/gfx.aa: bold is drawn twice,
 #              links are cyan and underlined, the focused one lit up
 #
-# Pictures (lib/brimg.aa): an <img> that is a PNG or GIF is fetched while
+# Pictures (lib/brimg.aa): an <img> that is a PNG, GIF or JPEG is fetched while
 # the page is laid out, and becomes a run of its own (style 0x10, its
 # record where the text would be); others show [their alt text].  A
 # picture opened on its own is shown as a page holding it.

@@ -1095,4 +1095,4 @@ curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db
 
 MIT, see [LICENSE.md](LICENSE.md). The root certificates in `lib/roots.aa`
 are under the Mozilla Public License 2.0, and the console font keeps its
-own terms (both listed there).
+own terms (see [NOTICE.md](NOTICE.md)).

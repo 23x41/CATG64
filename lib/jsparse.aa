@@ -651,11 +651,15 @@
   __JS_PEXPR C K 32 __JS_SETF C K ')' __JS_NEEDP C
 :__JSFR_B
   __JS_PSTMT C K 40 __JS_SETF C R
-:__JSFR_OF
+:__JSFR_OF                     # for (x of a): one assignment expression after of
   K 1 K 48 __JS_SETF C
-:__JSFR_IN
   D JN_FORIN Z T
-  __JS_PASSIGN C K 32 __JS_SETF C K ')' __JS_NEEDP C __JSFR_B B
+  __JS_PASSIGN C __JSFR_RT B
+:__JSFR_IN                     # for (x in a, b): a whole expression, commas too (jQuery has one)
+  D JN_FORIN Z T
+  __JS_PEXPR C
+:__JSFR_RT
+  K 32 __JS_SETF C K ')' __JS_NEEDP C __JSFR_B B
 
 :__JS_PVAR                     # (-- node)  var/let/const a = 1, b
   JN_VAR __JS_NODE C __JS_TV C K 16 __JS_SETF C __JS_NEXT C K 0 K 0

@@ -140,6 +140,8 @@ jobs:
         run: python3 tests/gfxtest.py
       - name: "pictures (lib/img.aa): PNG in every colour type, depth, filter and Adam7; GIF palettes, transparency, interlacing, LZW"
         run: python3 tests/imgtest.py
+      - name: "pictures over the network: a real web server, the browser's fetch (lib/http.aa) and decoder on the emulator"
+        run: python3 tests/imgnettest.py
   desktop:
     name: the desktop
     runs-on: ubuntu-latest

@@ -1,0 +1,370 @@
+# =====================================================================
+# lib/brimg.aa -- pictures in the browser (lib/browse.aa)
+#
+#   __BI_FOR   (node -- rec | 0)  an <img>'s picture: fetched (http,
+#                                 https or the disk) and decoded the first
+#                                 time this page names it (lib/img.aa: PNG
+#                                 and GIF), sized, scaled; 0: show its alt
+#   __BI_PLACE (rec --)           it in the line, as a run (style 0x10)
+#   __BI_DRAW  (run --)           it on the screen, at __BR_RY
+#   __BI_HIT   (run -- flag)      __BR_MX __BR_MY (page) on it
+#   __BI_RESET (--)               a new page: none kept
+#   __BI_ISPIC (-- flag)          the page that came (BR_SRC) is a picture
+#   __BI_PAGE  (--)               ... then BR_SRC becomes a page showing it
+#
+# Size: width= and height= (in pixels) as the page gives them, one of
+# them keeping the shape, else the picture's own; never wider than the
+# page (it is scaled down, nearest pixel).  The pixels are kept as shown,
+# already over the page's background, so drawing is one copy.
+#
+# Memory: from 224 MB (above lib/js.aa's big arena) to 1 MB below the top
+# of RAM: 64 records, the file as it comes (4 MB), then the pictures as
+# shown, with the next one decoded after them.  With less than 240 MB of
+# RAM there are no pictures, only their alt text.
+# =====================================================================
+.const BI_TAB    0xE000000      # 64 records of 1 KB: +0 width +8 height (as shown) +16 pixels
+                                #   +24 1 shown, 2 not  +32 the address and the size asked for
+.const BI_MAXN   64
+.const BI_FBUF   0xE010000      # the file as fetched
+.const BI_FMAX   0x3FFF00
+.const BI_STORE  0xE410000      # the pictures as shown
+.const BI_RAMMIN 0xF000000
+
+:__BI_N      .quad 0
+:__BI_TOP    .quad 0         # where the next picture's pixels go
+:__BI_VERB   .quad 0         # 1: say on the console what is fetched (while a page loads)
+:__BI_DIRECT .quad 0         # the page is a picture: its record is made already
+:__BI_REC    .quad 0
+:__BI_NODE   .quad 0
+:__BI_FSRC   .quad 0
+:__BI_FN     .quad 0
+:__BI_AW     .quad 0
+:__BI_AH     .quad 0
+:__BI_DW     .quad 0
+:__BI_DH     .quad 0
+:__BI_MW     .quad 0
+:__BI_WORK   .quad 0
+:__BI_Y      .quad 0
+:__BI_DP     .quad 0
+:__BI_SROW   .quad 0
+:__BI_SX     .quad 0
+:__BI_STEP   .quad 0
+:__BI_A      .quad 0
+:__BI_PR     .quad 0
+:__BI_G      .quad 0
+:__BI_DRR    .quad 0
+:__BI_FX     .quad 0
+:__BI_FY     .quad 0
+:__BI_HR     .quad 0
+:__BI_HQ     .quad 0
+:__BI_CD     .quad 0
+:__BI_URL    .zero 1000      # the picture's address, resolved
+:__BI_KB     .zero 1040      # ... and the size the page asks for: what a record is kept by
+:__BI_T1     .zero 1000
+:__BI_NB     .zero 24
+
+:__BI_RESET
+  K 0 __BI_N T BI_STORE __BI_TOP T R
+
+:__BI_ON                       # (-- flag)  enough RAM for pictures
+  __AS_RAMTOP C BI_RAMMIN L N R
+
+:__BI_END                      # (-- addr)  where they must stop
+  __AS_RAMTOP C K 0x100000 S R
+
+# ---------------------------------------------------------------------
+# an <img>
+# ---------------------------------------------------------------------
+:__BI_ATTR                     # (name -- cstr | 0)  the node's attribute, copied to __BI_T1
+  __BI_NODE F N __BIA_NN *
+  __BI_NODE F Z __DM_GETATTR C D N __BIA_R *
+  D K 16 A F D N __BIA_0 *
+  Z K 24 A F K 990 __MIN C
+  D { __BI_T1 Z MOVE } K 0 Z __BI_T1 A STORE8
+  __BI_T1 R
+:__BIA_0
+  ! ! K 0 R
+:__BIA_NN
+  ! K 0
+:__BIA_R
+  R
+
+:__BI_NUM                      # (name -- n)  a number of pixels (0: none, or a percentage)
+  __BI_ATTR C D N __BIN_R *
+  K 0 Z
+:__BIN_L                       # ( n p )
+  D FETCH8 K 48 S D K 10 ULT N __BIN_E *
+  @ K 10 M A K 100000 __MIN C Z K 1 A __BIN_L B
+:__BIN_E                       # ( n p d )
+  ! FETCH8 K '%' E N __BIN_R *
+  ! K 0
+:__BIN_R
+  R
+
+:__BI_KEY                      # (cstr --)  its address against the page's, to __BI_URL
+  D __BR_RESOLVE C N __BIK_RAW *
+  ! __BR_TGT
+:__BIK_RAW
+  __BI_URL K 990
+:__BIK_L                       # ( src dst n )  copied, at most 990 bytes
+  D N __BIK_E *
+  K 2 ' FETCH8 D N __BIK_E0 *
+  K 2 ' STORE8  @ K 1 A @ K 1 A @ K 1 S __BIK_L B
+:__BIK_E0
+  !
+:__BIK_E
+  ! K 0 Z STORE8 ! R
+
+:__BI_KBUILD                   # __BI_URL, a space, and width x height as asked: __BI_KB
+  __BI_URL __BI_KB __FX_SCPY C
+  &" " __BI_KB __HG_CAT C __BI_AW F __BI_KB __BI_CATN C
+  &"x" __BI_KB __HG_CAT C __BI_AH F __BI_KB __BI_CATN B
+
+:__BI_FIND                     # (-- rec | 0)  __BI_KB kept already
+  BI_TAB __BI_N F
+:__BIFI_L                      # ( rec n )
+  D N __BIFI_NO *
+  U K 32 A __BI_KB __STREQ C __BIFI_Y *
+  K 1 S Z K 1024 A Z __BIFI_L B
+:__BIFI_Y
+  ! R
+:__BIFI_NO
+  ! ! K 0 R
+
+:__BI_NEWREC                   # (-- ok)  a record for __BI_KB, not shown yet
+  __BI_N F BI_MAXN L N __BINR_NO *
+  __BI_N F K 10 < BI_TAB A D __BI_REC T K 32 K 0 z
+  K 2 __BI_REC F K 24 A T
+  __BI_KB __BI_REC F K 32 A __FX_SCPY C
+  __BI_N F K 1 A __BI_N T K 1 R
+:__BINR_NO
+  K 0 R
+
+:__BI_FOR                      # (node -- rec | 0)
+  __BI_NODE T
+  __BI_ON C N __BIF_NO *
+  &"src" __BI_ATTR C D N __BIF_NO1 *
+  D &"data:" __BR_PFX C __BIF_NO1 *              # not yet
+  __BI_KEY C
+  &"width" __BI_NUM C __BI_AW T  &"height" __BI_NUM C __BI_AH T
+  __BI_KBUILD C
+  __BI_FIND C D __BIF_HAVE *
+  ! __BI_NEWREC C N __BIF_NO *
+  __BI_FETCH C D K 1 L __BIF_NO1 *
+  BI_FBUF __BI_FSRC T __BI_SHOW C
+  __BI_REC F
+:__BIF_HAVE                    # ( rec )
+  D K 24 A F K 1 E N __BIF_NO1 *
+  R
+:__BIF_NO1
+  !
+:__BIF_NO
+  K 0 R
+
+:__BI_FETCH                    # (-- n | -1)  __BI_URL into BI_FBUF
+  &"browse: picture " __BR_SER C __BI_URL __BR_SER C &"\n" __BR_SER C
+  __BI_VERB F N __BIFE_Q *
+  "\e[38;2;90;100;140m  picture " __BI_URL PUTS "\e[0m" CR
+:__BIFE_Q
+  __BI_URL &"file:" __BR_PFX C __BIFE_FILE *
+  __BI_URL &"://" __NK_FIND C N __BIFE_D0 *
+  __NET_UP C N __BIFE_NO *
+  __BI_URL BI_FBUF BI_FMAX __HTTP_GET C R
+:__BIFE_FILE
+  __BI_URL K 5 A __BI_T1 __FX_SCPY C
+  __BI_T1 K '?' __AS_STRCHR C D N __BIFE_NQ *
+  K 0 Z STORE8 K 0
+:__BIFE_NQ
+  ! __BI_T1 __BIFE_DISK B
+:__BIFE_D0
+  __BI_URL
+:__BIFE_DISK                   # ( path )
+  __FS_READY C N __BIFE_NO1 *
+  __FS_FIND C D N __BIFE_NO1 *
+  K 0 BI_FBUF BI_FMAX __FS_READ C R
+:__BIFE_NO1
+  !
+:__BIFE_NO
+  K -1 R
+
+:__BI_SHOW                     # (n --)  the file at __BI_FSRC decoded, sized and scaled into __BI_REC
+  __BI_FN T
+  __BI_FSRC F __BI_FN F __IMG_INFO C N __BIS_NO *
+  __IMG_W F __BI_DW T __IMG_H F __BI_DH T
+  __BI_AW F N __BIS_NOW *
+  __BI_AW F __BI_DW T
+  __BI_AH F __BIS_HAVEH *
+  __IMG_H F __BI_AW F M __IMG_W F V __BI_DH T __BIS_FIT B
+:__BIS_HAVEH
+  __BI_AH F __BI_DH T __BIS_FIT B
+:__BIS_NOW
+  __BI_AH F N __BIS_FIT *
+  __BI_AH F __BI_DH T
+  __IMG_W F __BI_AH F M __IMG_H F V __BI_DW T
+:__BIS_FIT                     # no wider than the page
+  __BR_RM F __BR_LM F S K 16 __MAX C __BI_MW T
+  __BI_DW F __BI_MW F G N __BIS_2 *
+  __BI_DH F __BI_MW F M __BI_DW F V __BI_DH T
+  __BI_MW F __BI_DW T
+:__BIS_2
+  __BI_DW F K 1 __MAX C __BI_DW T
+  __BI_DH F K 1 __MAX C K 8192 __MIN C __BI_DH T
+  __BI_TOP F __BI_DW F __BI_DH F M K 2 < A K 15 A K -16 P __BI_WORK T
+  __IMG_NEED C __BI_WORK F A __BI_END C G __BIS_ROOM *
+  __BI_FSRC F __BI_FN F __BI_WORK F __IMG_NEED C __IMG_DECODE C N __BIS_NO *
+  __BI_SCALE C
+  __BI_DW F __BI_REC F T  __BI_DH F __BI_REC F K 8 A T  __BI_TOP F __BI_REC F K 16 A T
+  K 1 __BI_REC F K 24 A T
+  __BI_WORK F __BI_TOP T R
+:__BIS_ROOM
+  __BI_VERB F N __BIS_R *
+  "\e[38;2;90;100;140m    (no room left for it)\e[0m" CR R
+:__BIS_NO
+  __BI_VERB F N __BIS_R *
+  "\e[38;2;90;100;140m    (not shown: not a PNG or GIF picture)\e[0m" CR
+:__BIS_R
+  R
+
+:__BI_SCALE                    # __IMG_W x __IMG_H at __BI_WORK to __BI_DW x __BI_DH at __BI_TOP
+  K 0 __BI_Y T  __BI_TOP F __BI_DP T
+  __IMG_W F K 16 < __BI_DW F V __BI_STEP T
+:__BISC_Y
+  __BI_Y F __BI_DH F L N __BISC_R *
+  __BI_Y F __IMG_H F M __BI_DH F V __IMG_W F M K 2 < __BI_WORK F A __BI_SROW T
+  K 0 __BI_SX T
+  __BI_DW F
+:__BISC_X                      # ( n )
+  D N __BISC_NY *
+  __BI_SX F K 16 > K 2 < __BI_SROW F A FETCH32 __BI_BLEND C __BI_DP F STORE32
+  __BI_DP F K 4 A __BI_DP T  __BI_SX F __BI_STEP F A __BI_SX T
+  K 1 S __BISC_X B
+:__BISC_NY
+  ! __BI_Y F K 1 A __BI_Y T __BISC_Y B
+:__BISC_R
+  R
+
+:__BI_BLEND                    # (argb -- rgb)  over the page's background
+  D K 24 > D K 255 E __BIB_OP *
+  D N __BIB_BG *
+  __BI_A T
+  D K 16 > K 255 P BRC_BG K 16 > K 255 P __BI_MIX C K 16 <
+  U K 8 > K 255 P BRC_BG K 8 > K 255 P __BI_MIX C K 8 < O
+  Z K 255 P BRC_BG K 255 P __BI_MIX C O R
+:__BIB_OP
+  ! K 0xFFFFFF P R
+:__BIB_BG
+  ! ! BRC_BG R
+:__BI_MIX                      # (s b -- c)  (s a + b (255 - a)) / 255
+  K 255 __BI_A F S M Z __BI_A F M A K 255 V R
+
+# ---------------------------------------------------------------------
+# on the page
+# ---------------------------------------------------------------------
+:__BI_PLACE                    # (rec --)
+  __BI_PR T
+  __BR_FLUSH C
+  K 0 __BI_G T
+  __BR_LINEW F N __BIP_FIT *
+  K 4 __BI_G T
+  __BR_X F K 4 A __BI_PR F F A __BR_RM F G N __BIP_FIT *
+  __BR_NL C K 0 __BI_G T
+:__BIP_FIT
+  __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BIP_NO0 *
+  __BR_Q T
+  __BR_X F __BI_G F A __BR_Q F T
+  __BR_Y F __BR_Q F K 8 A T
+  __BI_PR F __BR_Q F K 16 A T
+  K 0x110 __BR_Q F K 24 A T                      # a picture (scale 1)
+  K 0 __BR_Q F K 32 A T
+  __BR_LINK F __BR_Q F K 40 A T
+  __BR_EL F __BR_Q F K 48 A T
+  __BR_NRUN __BR_INC C
+  __BR_X F __BI_G F A __BI_PR F F A __BR_X T
+  __BI_PR F K 8 A F K 4 A __BR_LH F __MAX C __BR_LH T
+  K 1 __BR_LINEW T K 0 __BR_BLANK T K 0 __BR_RUN T K 0 __BR_SP T R
+:__BIP_NO0
+  ! R
+
+:__BI_DRAW                     # (run --)  at __BR_RY on the screen
+  D __BI_DRR T K 16 A F __BI_PR T
+  __BR_RY F __BI_PR F K 8 A F A K 0 L __BIDR_R *   # above the view
+  __BI_PR F K 16 A F  __BI_DRR F F  __BR_RY F  __BI_PR F F  __BI_PR F K 8 A F  __GFX_BLIT C
+  __BR_FOC F N __BIDR_R *
+  __BI_DRR F K 40 A F __BR_FOC F E N __BIDR_R *  # the focused link: a frame round it
+  __BI_DRR F F K 2 S __BI_FX T  __BR_RY F K 2 S __BI_FY T
+  __BI_FX F __BI_FY F __BI_PR F F K 4 A K 2 BRC_LINK __GFX_RECT C
+  __BI_FX F __BI_FY F __BI_PR F K 8 A F A K 2 A __BI_PR F F K 4 A K 2 BRC_LINK __GFX_RECT C
+  __BI_FX F __BI_FY F K 2 __BI_PR F K 8 A F K 4 A BRC_LINK __GFX_RECT C
+  __BI_FX F __BI_PR F F A K 2 A __BI_FY F K 2 __BI_PR F K 8 A F K 4 A BRC_LINK __GFX_RECT C
+:__BIDR_R
+  R
+
+:__BI_HIT                      # (run -- flag)
+  D K 16 A F __BI_HR T  __BI_HQ T
+  __BR_MX F __BI_HQ F F S D K 0 L Z __BI_HR F F L N O __BIH_NO *
+  __BR_MY F __BI_HQ F K 8 A F S D K 0 L Z __BI_HR F K 8 A F L N O N R
+:__BIH_NO
+  K 0 R
+
+# ---------------------------------------------------------------------
+# a picture as the page
+# ---------------------------------------------------------------------
+:__BI_ISPIC                    # (-- flag)
+  BR_SRC __BR_SLEN F __IMG_INFO B
+
+:__BI_PAGE                     # BR_SRC (__BR_SLEN bytes, from __BR_NEW) shown as a page
+  __BI_RESET C K 1 __BI_DIRECT T
+  __BR_NEW __BR_URL __FX_SCPY C                  # so its address resolves as the page's will
+  K 0 __BI_NODE T K 0 __BI_AW T K 0 __BI_AH T
+  __BR_NEW __BI_KEY C __BI_KBUILD C
+  __BI_ON C N __BIPG_HTML *
+  __BI_NEWREC C N __BIPG_HTML *
+  K 16 __BR_LM T  __GFX_W C K 16 S BR_SBW S __BR_RM T   # the page's width, as __BR_LAYOUT will have it
+  BR_SRC __BI_FSRC T __BR_SLEN F __BI_SHOW C
+:__BIPG_HTML
+  __BR_NEW __BR_LASTSL C D N __BIPG_NS *
+  K 1 A __BI_T1 __FX_SCPY C __BIPG_T B
+:__BIPG_NS
+  ! __BR_NEW __BI_T1 __FX_SCPY C
+:__BIPG_T
+  &"<html><head><title>" BR_SRC __FX_SCPY C
+  __BI_T1 __BI_CATESC C
+  &" (" BR_SRC __HG_CAT C __IMG_W F BR_SRC __BI_CATN C &"\xC3\x97" BR_SRC __HG_CAT C __IMG_H F BR_SRC __BI_CATN C
+  &")</title></head><body><img src=\"" BR_SRC __HG_CAT C
+  __BR_NEW __BI_CATESC C
+  &"\" alt=\"" BR_SRC __HG_CAT C
+  __BI_T1 __BI_CATESC C
+  &"\"></body></html>" BR_SRC __HG_CAT C
+  BR_SRC __STRLEN C __BR_SLEN T K 0 __BR_PLAIN T R
+
+:__BI_CATN                     # (n dst --)  in decimal, onto the string at dst
+  __BI_CD T
+  __BI_NB K 23 A K 0 U STORE8
+:__BICN_L                      # ( n p )
+  K 1 S U K 10 % K 48 A U STORE8
+  Z K 10 V D N __BICN_E *
+  Z __BICN_L B
+:__BICN_E
+  ! __BI_CD F __HG_CAT B
+
+:__BI_CATESC                   # (s --)  onto BR_SRC, & < > " written as entities
+  BR_SRC __STRLEN C BR_SRC A
+:__BICE_L                      # ( s dst )
+  U FETCH8 D N __BICE_E *
+  D K '&' E __BICE_AMP *
+  D K '<' E __BICE_LT *
+  D K '>' E __BICE_LT *
+  D K '"' E __BICE_Q *
+  U STORE8 K 1 A
+:__BICE_N
+  Z K 1 A Z __BICE_L B
+:__BICE_AMP
+  ! &"&amp;" __BICE_PUT B
+:__BICE_LT
+  ! &"&lt;" __BICE_PUT B
+:__BICE_Q
+  ! &"&quot;"
+:__BICE_PUT                    # ( s dst entity )
+  U __FX_SCPY C D __STRLEN C A __BICE_N B
+:__BICE_E
+  Z STORE8 ! R

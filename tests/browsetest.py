@@ -169,8 +169,8 @@ def runs():
     out = []
     for i in range(q(lab("__BR_NRUN"))):
         x, y, t, st, col, ln = struct.unpack_from("<6q", em.mem, 0x7D80000 + 56 * i)
-        out.append(dict(x=x, y=y, st=st & 0xFFFF, n=st >> 16, col=col, link=ln,
-                        text=None if st & 4 else cstr(em.mem, t), w=t if st & 4 else None))
+        out.append(dict(x=x, y=y, st=st & 0xFFFF, n=st >> 16, col=col, link=ln, t=t,
+                        text=None if st & 0x14 else cstr(em.mem, t), w=t if st & 4 else None))
     return out
 
 
@@ -259,6 +259,62 @@ ok(press("browse notes.txt\n", "browse: drawn"), "a text file")
 ok(find(runs(), "plain <b>text</b> &amp;") and find(runs(), "  indented line"), "shown as it is, no tags")
 press("q", "browse: bye")
 ok(press("browse\n", "usage: browse"), "no address: how to use it")
+
+# ---------------------------------------------------------------------
+print("pictures (lib/brimg.aa: 256 MB of RAM, PNG and GIF from the disk)")
+C.EMU_MEM = 256 << 20
+DISK2 = E.disk_of("tests/browse/pics.html", "tests/browse/page2.html", "tests/browse/red.png",
+                  "tests/browse/dots.gif", "tests/browse/wide.png", "tests/browse/photo.jpg")
+feed, out = Feed(), io.BytesIO()
+em = C.Emulator(items, out=out, inp=feed, timer=5000, disk=DISK2, bundle=bundle, video=(W, H))
+steps = 0
+BG, LINK = 0x0A0814, 0x00F0FF
+
+
+def pics():
+    return [r for r in runs() if r["st"] & 0x10]
+
+
+def rec(r): return struct.unpack_from("<3q", em.mem, r["t"])
+
+
+def on_screen(r): return r["x"], r["y"] - q(lab("__BR_TOP")) + 24
+
+
+until("catg> ")
+ok(press("browse pics.html\n", "browse: drawn"), "browse pics.html draws a page with pictures")
+ok(text().count("browse: picture ") == 6, f"six pictures fetched ({text().count('browse: picture ')}): red.png twice, at two sizes")
+ps = pics()
+ok(len(ps) == 4, f"four of them shown ({len(ps)})")
+if len(ps) == 4:
+    (w0, h0, _), (w1, h1, _), (w2, h2, _), (w3, h3, _) = [rec(r) for r in ps]
+    ok((w0, h0, w1, h1) == (40, 30, 20, 10) and ps[0]["y"] == ps[1]["y"] and ps[1]["x"] > ps[0]["x"] + 40,
+       f"a PNG and a GIF on one line, their own size ({w0}x{h0}, {w1}x{h1})")
+    ok((w2, h2) == (80, 60) and ps[2]["link"] > 0, f"width=80: the shape kept ({w2}x{h2}), in a link")
+    ok((w3, h3) == (W - 46, 20 * (W - 46) // 2000), f"2000 pixels wide: scaled to the page ({w3}x{h3})")
+    x, y = on_screen(ps[0])
+    ok(px(x + 20, y + 20) == 0xFF0000 and px(x + 20, y + 12) == 0x0000FF and px(x + 3, y + 3) == BG,
+       f"the PNG's pixels: red, the blue band, see-through on the page ({px(x + 20, y + 20):06x} {px(x + 20, y + 12):06x} {px(x + 3, y + 3):06x})")
+    x, y = on_screen(ps[1])
+    ok(px(x + 1, y + 1) == 0xFFFF00 and px(x + 3, y + 1) == 0x00FFFF and px(x + 1, y + 9) == BG,
+       "the GIF's pixels: its palette, its transparent colour")
+    x, y = on_screen(ps[3])
+    ok(px(x + 500, y + 4) == 0x00C800, "the wide one drawn")
+    rs = runs()
+    ok(line_has(rs, "[a photo]") and line_has(rs, "[gone]") and line_has(rs, "[no src]"),
+       "not a PNG or GIF, missing, or no src: the alt text")
+    ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == ps[2]["link"], "Tab: the picture's link has the focus")
+    x, y = on_screen(ps[2])
+    ok(px(x - 1, y + 10) == LINK and px(x + 81, y + 10) == LINK, "a frame round the focused picture")
+    ok(press2("\n", "browse: page", "browse: drawn") and find(runs(), "Page two"), "Enter follows it")
+    ok(press("\x7f", "browse: drawn") and len(pics()) == 4, "Backspace: the pictures again")
+press("q", "browse: bye")
+ok(press("browse red.png\n", "browse: drawn"), "browse red.png: a picture on its own")
+ps = pics()
+ok(cstr(em.mem, lab("__BR_TITLE")) == "red.png (40\u00d730)" and len(ps) == 1
+   and rec(ps[0])[:2] == (40, 30), f"shown as a page: its name and size as the title ({cstr(em.mem, lab('__BR_TITLE'))!r})")
+press("q", "browse: bye")
+C.EMU_MEM = 128 << 20
 
 print(f"failures: {bad}")
 sys.exit(1 if bad else 0)

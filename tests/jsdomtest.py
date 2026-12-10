@@ -81,6 +81,8 @@ CASES = [
  # what lib/jsweb.js adds for libraries such as jQuery: fragments, cloneNode, outerHTML, attributes ...
  ('var f=document.createDocumentFragment(); f.appendChild(document.createElement("i")); f.appendChild(document.createElement("b")); var m=document.getElementById("main"), n=m.children.length; m.appendChild(f); console.log(f.nodeType, m.children.length-n, f.childNodes.length, m.lastElementChild.tagName); var c=document.getElementById("p").cloneNode(true); console.log(c.id, c.textContent, c.parentNode, c.outerHTML); var h=document.getElementById("h"), p=document.getElementById("p"); console.log(h.compareDocumentPosition(p), p.compareDocumentPosition(h), m.compareDocumentPosition(h), h.ownerDocument===document, document.ownerDocument, window.getComputedStyle===getComputedStyle, document.getElementById("c").attributes.map(function(a){return a.name}).join(), document.getElementById("t").defaultValue)',
   '11 2 0 B\np hidden null <p id="p" style="color: red; display:none">hidden</p>\n4 2 20 true null true type,id,checked abc'),
+ # a script's top-level this is the window (Underscore and Backbone: (function(){ var root = this ... }).call(this))
+ ('console.log(this === window, (function(){ return this }).call(this) === window, (() => this)() === window)', 'true true true'),
 ]
 
 

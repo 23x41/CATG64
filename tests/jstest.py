@@ -57,6 +57,9 @@ CASES = [
      "[ 'a', 'b' ] [ 1, 2 ] [ [ 'a', 1 ] ]\n"),
     ("let o2={}; for (let k in {p:1,q:2}) o2[k]=k; console.log(o2); for (const v of [7,8]) console.log(v)",
      "{ p: 'p', q: 'q' }\n7\n8\n"),
+    # for-in takes a whole expression, commas too (jQuery 3.4: for(e in d=se.support={},i=...,T=...))
+    ("var e,a,b; for (e in a={x:1}, b={y:2}, {z:3}) console.log(e); console.log(a.x, b.y)",
+     "z\n1 2\n"),
     ("switch(3){ case 1: console.log(\"one\"); break; case 3: console.log(\"three\"); case 4: console.log(\"four\"); break; default: console.log(\"d\") }",
      "three\nfour\n"),
     ("function P(n){ this.n=n } P.prototype.get=function(){ return this.n }; let p=new P(5); console.log(p.get(), p instanceof P)",

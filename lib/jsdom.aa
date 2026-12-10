@@ -1431,9 +1431,14 @@
   ! JV_UNDEF K 1 R
 :__JSDS_DS
   ! __JSD_DSNAME C __JSD_N F JSD_SB2 __JSD_V F __JSD_SETATTRV C __JSD_TOUCH C K 1 R
-:__JSDG_WIN                    # window: the global of that name
-  ! __JS_GENV F __JSD_PKEY F __JS_PFIND C D N __JSD_NO0 *
-  F K 1 R
+:__JSDG_WIN                    # window: the global of that name (one a lazily run file makes too)
+  ! __JSD_PKEY F                                 # kept here: the file's own scripts use the hooks
+:__JSDGW_L                     # ( key )
+  __JS_GENV F U __JS_PFIND C D N __JSDGW_LZ *
+  Z ! F K 1 R
+:__JSDGW_LZ                    # ( key 0 )
+  ! D __JS_LAZY C __JSDGW_L *
+  ! K 0 R
 :__JSD_NO0
   ! K 0 R
 
@@ -2081,6 +2086,23 @@
   ! ! __JS_EVPROTO F R
 :__JSDN_ELPROTO                # __elproto(): what elements inherit (HTMLElement.prototype)
   ! ! __JS_ELPROTO F R
+:__JSDN_ATTRS                  # __attrs(el): [name, value, name, value ...] in the order written
+  Z ! K 0 __JS_AGET C __JSD_NODEOF C __JS_NEWARR C Z     # ( arr node )
+  D N __JSDAT_E *
+  D __DM_ISEL C N __JSDAT_E *
+  K 40 A F
+:__JSDAT_L                     # ( arr attribute )
+  D N __JSDAT_E *
+  U U K 8 A F __JS_CSTR C __JS_APUSH C
+  U U __JSD_AVSTR C __JS_APUSH C
+  F __JSDAT_L B
+:__JSDAT_E
+  ! R
+:__JSD_AVSTR                    # (attribute -- string)  its value, "" if it has none
+  D K 16 A F D N __JSDVS_E *
+  Z K 24 A F __JS_NEWSTR B
+:__JSDVS_E
+  ! ! __JS_S_EMPTY F R
 :__JSDN_STOP
   ! ! K 1 __JSD_STOP T JV_UNDEF R
 
@@ -2595,6 +2617,9 @@
 .align 8
 .quad __JS_GENV __JSDN_ELPROTO
 .string "__elproto"
+.align 8
+.quad __JS_GENV __JSDN_ATTRS
+.string "__attrs"
 .align 8
 .quad __JS_WINPROTO __JSDN_REMEV
 .string "removeEventListener"

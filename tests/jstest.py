@@ -118,7 +118,9 @@ CASES = [
     ("console.log(String(-2), -15 + \"\", [3, -40].join(), (-7).toString(), `${-1}`)",
      "-2 -15 3,-40 -7 -1\n"),
     ("throw 5",
-     "Uncaught 5\n"),
+     "Uncaught 5 (line 1)\n"),
+    ("var a = 1;\nfunction f(o) {\n  try { return o.x.y }\n  finally { a = 2 }\n}\nf({})",
+     "Uncaught TypeError: cannot read a property of undefined or null: y (line 3)\n"),
     # the collector: ~130 KB strings made and dropped, far more than the 16 MB heap holds
     ("let s=\"x\"; for(let i=0;i<17;i++) s=s+s; let keep=[], objs=[]; for(let i=0;i<300;i++){ let t=s+i; if(i%50==0){ keep.push(t.slice(-4)); objs.push({n:i, a:[i,\"q\"+i]}) } } console.log(s.length, keep, objs[5].a[1], objs.length)",
      "131072 [ 'xxx0', 'xx50', 'x100', 'x150', 'x200', 'x250' ] q250 6\n"),

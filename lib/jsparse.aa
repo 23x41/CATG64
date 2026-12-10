@@ -21,6 +21,7 @@
 
 :__JS_PARSE                    # (src -- program)
   JS_ARES __JS_ARES T
+  K 0 __JS_CURST T                               # a SyntaxError says its own line
   __JS_LEX C
   __JS_TOKB F __JS_TP T
   __JS_PPROGRAM C

@@ -2414,7 +2414,7 @@ def main(argv=None):
     p.add_argument("--floppy", action="store_true", help="build: a 1.44 MB floppy image instead of a hard disk")
     p.add_argument("--no-pad", action="store_true", help="build: don't pad the image (to whole MB, or to 1.44 MB with --floppy)")
     p.add_argument("--name", default="CATG64", help="vbox: VM name")
-    p.add_argument("--memory", type=int, default=256, help="vbox: RAM in MB (a new VM)")
+    p.add_argument("--memory", type=int, default=4096, help="vbox: RAM in MB (an older VM with less is raised to it)")
     p.add_argument("--no-net", action="store_true", help="vbox: no network card")
     p.add_argument("--keep-net", action="store_true",
                    help="vbox: leave the VM's network card as it is (a NAT Network such as catgnet)")

@@ -20,9 +20,11 @@
 # =====================================================================
 
 :__JS_PARSE                    # (src -- program)
+  JS_ARES __JS_ARES T
   __JS_LEX C
-  JS_TOK __JS_TP T
-  __JS_PPROGRAM B
+  __JS_TOKB F __JS_TP T
+  __JS_PPROGRAM C
+  K 0 __JS_ARES T R
 
 # ---------------------------------------------------------------------
 # the lexer
@@ -83,7 +85,7 @@
   ! &"unterminated template" __JS_LXERR B
 
 :__JS_EMIT                     # (type value --)
-  __JS_NTOK F K 5 < JS_TOK A D JS_TOKEND ULT N __JSEM_FULL *
+  __JS_NTOK F K 5 < __JS_TOKB F A D __JS_TOKE F ULT N __JSEM_FULL *
   D { K 8 A T } D { T }
   __JS_LNO F U K 16 A T  __JS_NLF F Z K 24 A T
   K 0 __JS_NLF T __JS_NTOK F K 1 A __JS_NTOK T R
@@ -275,7 +277,7 @@
 # (lib/jsprelude.js makes and caches the RegExp)
 :__JS_RXOK                     # (-- flag)
   __JS_NTOK F N __JSRK_Y *
-  __JS_NTOK F K 1 S K 5 < JS_TOK A D F
+  __JS_NTOK F K 1 S K 5 < __JS_TOKB F A D F
   D K 5 E __JSRK_P *
   D K 4 E __JSRK_K *
   ! ! K 0 R
@@ -1082,7 +1084,7 @@
   D K 8 A F K 24 A F __JS_ADDVARS C F __JSAV_OL B
 
 :__JS_ISNODE                   # (x -- flag)  an AST node (in the arena), not a name
-  JS_ARENA S K 0x400000 ULT R
+  __JS_ARB F S __JS_ARE F __JS_ARB F S ULT R
 
 :__JS_NEXTPV                   # (-- punctuator | 0)  the token after this one
   __JS_TP F K 32 A D F K 5 E N __JSNP_0 *

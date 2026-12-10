@@ -83,6 +83,8 @@ CASES = [
   '11 2 0 B\np hidden null <p id="p" style="color: red; display:none">hidden</p>\n4 2 20 true null true type,id,checked abc'),
  # a script's top-level this is the window (Underscore and Backbone: (function(){ var root = this ... }).call(this))
  ('console.log(this === window, (function(){ return this }).call(this) === window, (() => this)() === window)', 'true true true'),
+ # navigator: what SWFObject and whatsmybrowser.org read
+ ('console.log(navigator.platform.toLowerCase(), navigator.languages[0], navigator.cookieEnabled, navigator.plugins.length, typeof navigator.mimeTypes["application/x-shockwave-flash"])', 'catg64 en true 0 undefined'),
 ]
 
 

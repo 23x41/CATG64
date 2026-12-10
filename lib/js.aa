@@ -1213,11 +1213,35 @@
   K 2 ' __JS_TYPE C
   D K 4 E __JSCV_FUN *
   K 5 E __JSCV_NAT *
-  ! ! &" is not a function" &"TypeError" __JS_ERR2 B
+  ! !                                            # ( f )  not a function: named by the call, if one set it
+  __JS_CALLN F D N __JSCV_B0 *
+  K 0 __JS_CALLN T
+  __JS_CALLNM C D N __JSCV_B0 *
+  Z ! &" is not a function" &"TypeError" __JS_ERR2 B
+:__JSCV_B0
+  ! &" is not a function" &"TypeError" __JS_ERR2 B
 :__JSCV_NAT
+  K 0 __JS_CALLN T
   @ D __JS_CALLEE T K 8 A F B
 :__JSCV_FUN
+  K 0 __JS_CALLN T
   ! __JS_CALLJS B
+
+:__JS_CALLNM                   # (callee node -- s | 0)  "e.foo", "this.foo", ".foo" or "foo"
+  D F JN_IDENT E __JSCN_ID *
+  D F JN_MEMBER E __JSCN_M *
+  ! K 0 R
+:__JSCN_ID
+  K 16 A F R
+:__JSCN_M
+  D K 24 A F Z K 16 A F                          # ( prop object-node )
+  D F JN_IDENT E __JSCN_MI *
+  D F JN_THIS E __JSCN_MT *
+  ! &"." __JS_CSTR C Z __JS_CONCAT B
+:__JSCN_MI
+  K 16 A F &"." __JS_CSTR C __JS_CONCAT C Z __JS_CONCAT B
+:__JSCN_MT
+  ! &"this." __JS_CSTR C Z __JS_CONCAT B
 
 :__JS_CALLJS                   # (f this args -- v)  a function written in JavaScript
   K 2 ' K 8 A F K 40 A F K 32 P __JSCJ_ASYNC *
@@ -1842,8 +1866,8 @@
 :__JSEC_GO                     # ( node f this )  f?.(): nothing called if f is null or undefined
   K 2 ' K 32 A F N __JSEC_G2 *
   U __JS_NULLISH C __JSEC_U *
-:__JSEC_G2
-  @ K 24 A F __JS_EVARGS C __JS_CALLV B
+:__JSEC_G2                     # the callee's node in __JS_CALLN, for "x.y is not a function"
+  @ D { K 24 A F __JS_EVARGS C } K 16 A F __JS_CALLN T __JS_CALLV B
 :__JSEC_U
   ! ! ! JV_UNDEF R
 :__JSEC_M
@@ -2778,6 +2802,7 @@
 :__JS_EK     .quad 0
 :__JS_EO     .quad 0
 :__JS_EK2    .quad 0
+:__JS_CALLN  .quad 0                 # the node a call came from (0: none), until __JS_CALLV takes it
 :__JS_HOOKGET .quad 0
 :__JS_HOOKSET .quad 0
 :__JS_OPROTO .quad 0

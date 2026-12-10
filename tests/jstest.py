@@ -60,6 +60,9 @@ CASES = [
     # for-in takes a whole expression, commas too (jQuery 3.4: for(e in d=se.support={},i=...,T=...))
     ("var e,a,b; for (e in a={x:1}, b={y:2}, {z:3}) console.log(e); console.log(a.x, b.y)",
      "z\n1 2\n"),
+    # "is not a function" names what was called, as browsers do
+    ("var e={}, u, m=[]; var o={f:function(){ return this.g() }}; [function(){ e.foo(1) }, function(){ u() }, function(){ o.f() }, function(){ [1].forEach(u) }].forEach(function(t){ try { t() } catch (x) { m.push(x.message) } }); console.log(m.join('|'))",
+     "e.foo is not a function|u is not a function|this.g is not a function|undefined is not a function\n"),
     ("switch(3){ case 1: console.log(\"one\"); break; case 3: console.log(\"three\"); case 4: console.log(\"four\"); break; default: console.log(\"d\") }",
      "three\nfour\n"),
     ("function P(n){ this.n=n } P.prototype.get=function(){ return this.n }; let p=new P(5); console.log(p.get(), p instanceof P)",

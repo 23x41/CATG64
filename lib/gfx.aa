@@ -316,3 +316,4 @@
 :__G_K      .quad 0
 :__G_BITS   .quad 0
 :__G_P2     .quad 0
+:__G_VEND                      # (lib/task.aa: the graphics' variables end here)

@@ -834,7 +834,7 @@ def resolve(prog: Program):
         else: missing.setdefault(it.ref, it.where)
     return missing
 
-LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "edit.aa",
+LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "task.aa", "edit.aa",
              "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsrx.aa", "jsdom.aa", "img.aa", "browse.aa", "brform.aa", "brimg.aa", "gui.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
@@ -2017,10 +2017,29 @@ class Emulator:
         self.wr(self.rbx, 8, v)
     def op_SETREG(self, _):
         sel = self.pop(); v = self.pop()
-        if sel in self.cr: self.cr[sel] = v
+        if sel == 3: self.cr[3] = v; self.remap()
+        elif sel in self.cr: self.cr[sel] = v
         elif sel == 16: self.rsp = v
         elif sel == 17: self.rbx = v
         elif sel == 18: self.iflag = bool(v & 0x200)
+    def remap(self):
+        """CR3 was loaded: lib/task.aa may have pointed the 2 MB pages of 0x200000-0xFFFFFF
+        (page directory at 0x3000) somewhere else.  This memory is flat, so the page's
+        bytes move instead: back to where they really live, and the new ones in."""
+        res = self.__dict__.setdefault("_pages", {i: i << 21 for i in range(1, 8)})
+        keep = self.__dict__.setdefault("_kept", {})       # identity pages while away
+        for i in range(1, 8):
+            v = i << 21
+            e = struct.unpack_from("<Q", self.mem, 0x3000 + i * 8)[0]
+            if not e & 1: continue
+            p = e & 0xFFFFFFE00000
+            old = res[i]
+            if p == old or p + 0x200000 > len(self.mem): continue
+            if old == v: keep[v] = bytes(self.mem[v:v + 0x200000])
+            else: self.mem[old:old + 0x200000] = self.mem[v:v + 0x200000]
+            self.mem[v:v + 0x200000] = keep.pop(v) if p == v else self.mem[p:p + 0x200000]
+            res[i] = p
+            if self.dyn: self.touch(v, 0x200000)
     def op_RDMSR(self, _):
         m = self.rd(self.rbx, 8) & 0xFFFFFFFF
         v = self.steps * 7 + 1000 if m == 0x10 else self.msr.get(m, 0)

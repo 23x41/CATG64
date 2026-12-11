@@ -1,0 +1,16 @@
+# tests/tasktest.py: a program that waits for four keys and checks that its
+# memory (the same addresses as the other test program's) stays its own
+MAIN B
+:MAIN
+  K 11 TAG T  K 0 CNT T
+:LOOP
+  CNT F K 4 L N DONE *
+  GETC "a" PUTC
+  TAG F K 11 E N BAD *
+  CNT F K 1 A CNT T LOOP B
+:BAD
+  " A-CORRUPT" CR R
+:DONE
+  " A-done" CR R
+:TAG .quad 0
+:CNT .quad 0

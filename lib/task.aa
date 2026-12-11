@@ -1,0 +1,257 @@
+# =====================================================================
+# task.aa  --  CATG64 tasks: several programs at once
+#
+#   __TK_INIT (-- ok)       ready the table; slot 0 is whoever calls it
+#                           (the desktop).  0: not enough RAM for tasks
+#   __TK_NEW (entry arg -- slot | -1)
+#                           a new task that will run entry (arg --) on
+#                           its own stacks and in its own memory
+#   __TK_SWITCH (slot --)   run that task until it gives the CPU back
+#   __TK_YIELD (--)         give the CPU back to slot 0 (in a task)
+#   __TK_RUNALL (--)        slot 0: let every live task run once
+#   __TK_PUSH (event slot --)  an input event into a task's inbox
+#   __TK_STATE (slot -- s)  0 free, 1 running, 2 ended
+#   __TK_FREE (slot --)     forget an ended task
+#   __TK_CUR                the slot running now (a variable)
+#
+# Every task sees the same addresses: its own copy of 0x200000-0xFFFFFF
+# (14 MB: a program at APP_BASE, its stacks, the console's cells and the
+# task's own kernel stacks at 0xF00000-0x1000000).  A switch points the
+# seven 2 MB page-directory entries for that range at the task's memory
+# (TK_PHYS + 14 MB each), and swaps the variables that belong to one
+# program: the console's (lib/term.aa), the graphics' (lib/gfx.aa), the
+# program loader's (lib/disk.aa) and a few of lib/std.aa's.  Slot 0 keeps
+# the memory that is really there.
+#
+# Switching is cooperative: a task gives the CPU back when it waits for
+# input (__TERM_EVENT with an empty inbox) and every TK_SLICE ticks while
+# it prints (__TERM_PUTC).  Keys reach a task only through its inbox.
+# =====================================================================
+
+.const TK_MAX   8
+.const TK_PHYS  0x10000000     # task 1's memory; task k's at TK_PHYS + (k-1) * TK_SPAN
+.const TK_SPAN  0xE00000       # 0x200000 .. 0xFFFFFF: seven 2 MB pages
+.const TK_PDE   0x3008         # the page-directory entry for 0x200000
+.const TK_REC   64             # +0 ctx (rsp rbx)  +16 state  +24 entry  +32 arg  +40 status
+.const TK_SAVE  2048           # the variables of a task, while another one runs
+.const TK_INQN  128            # inbox: events per task
+.const TK_DSTK  0xF80000       # a task's kernel data stack (top), in its own memory
+.const TK_RSTK  0xFFFFF0       # ... and return stack
+.const TK_SLICE 2              # ticks a printing task keeps the CPU (100 Hz)
+
+:__TK_INIT
+  TK_TAB TK_MAX TK_REC M K 0 FILL
+  TK_INH K 64 K 0 FILL  TK_INT K 64 K 0 FILL
+  K 0 __TK_CUR T  K 1 TK_TAB K 16 A T  K 0 __TK_ON T
+  __AS_RAMTOP C  TK_PHYS TK_MAX K 1 S TK_SPAN M A  ULT __TKI_NO *
+  K 1 __TK_ON T K 1 R
+:__TKI_NO
+  K 0 R
+
+:__TK_REC                      # (slot -- record)
+  TK_REC M TK_TAB A R
+:__TK_STATE
+  __TK_REC C K 16 A F R
+:__TK_FREE
+  K 0 Z __TK_REC C K 16 A T R
+:__TK_BASE                     # (slot -- physical address of its 0x200000)
+  K 1 S TK_SPAN M TK_PHYS A R
+:__TK_AREA                     # (slot -- its save area)
+  TK_SAVE M TK_SV A R
+
+:__TK_NEW                      # (entry arg -- slot | -1)
+  __TK_NA T __TK_NE T
+  __TK_ON F N __TKN_NO *
+  __TK_CUR F __TKN_NO *                            # only slot 0 makes tasks
+  K 1
+:__TKN_L
+  D TK_MAX L N __TKN_FULL *
+  D __TK_STATE C N __TKN_GOT *
+  K 1 A __TKN_L B
+:__TKN_FULL
+  !
+:__TKN_NO
+  K -1 R
+:__TKN_GOT                     # ( slot )
+  D __TK_NS T  __TK_REC C __TK_NR T
+  __TK_NE F __TK_NR F K 24 A T  __TK_NA F __TK_NR F K 32 A T  K 0 __TK_NR F K 40 A T
+  __TK_NS F __TK_BASE C TK_SPAN K 0 FILL           # clean memory
+  K 0 __TK_NS F K 3 < TK_INH A T  K 0 __TK_NS F K 3 < TK_INT A T
+  __TK_SAVEV C                                     # it starts with slot 0's console, graphics ...
+  K 0 __TK_AREA C  __TK_NS F __TK_AREA C  TK_SAVE MOVE
+  TK_DSTK  __TK_NS F __TK_AREA C __TK_DSOFF C A  T # ... but its own data stack
+  __TK_TRAMP  __TK_NS F __TK_BASE C TK_RSTK A K 0x200000 S  T   # its first switch "returns" here
+  TK_RSTK __TK_NR F T  TK_DSTK __TK_NR F K 8 A T
+  K 1 __TK_NR F K 16 A T
+  __TK_NS F R
+
+:__TK_DSOFF                    # (-- offset of __DSTOP in a save area)
+  K 0 TK_VARS
+:__TKDO_L                      # ( off p )
+  D F N __TKDO_E *
+  D F __DSTOP E __TKDO_Y *
+  D K 8 A F  U F  S  @ A  Z K 16 A __TKDO_L B
+:__TKDO_Y
+  ! R
+:__TKDO_E
+  ! R
+
+:__TK_TRAMP                    # a new task's first code
+  K 0 __T_WMHOOK T
+  __TK_CUR F __TK_REC C D K 32 A F Z K 24 A F C
+  __TK_CUR F __TK_REC C __TK_NR T
+  K 2 __TK_NR F K 16 A T
+:__TKT_L                       # ended: never runs again
+  __TK_YIELD C __TKT_L B
+
+:__TK_SAVEV                    # the variables now -> the running slot's save area
+  __TK_CUR F __TK_AREA C K 1 __TK_VCOPY B
+:__TK_LOADV                    # (slot --)  its save area -> the variables
+  __TK_AREA C K 0 __TK_VCOPY B
+:__TK_VCOPY                    # ( area out? )
+  __TK_VO T __TK_VA T TK_VARS
+:__TKV_L                       # ( p )
+  D F N __TKV_E *
+  D F  U K 8 A F  U S          # ( p start len )
+  __TK_VO F N __TKV_IN *
+  __TK_VA F Z MOVE __TKV_NX B
+:__TKV_IN
+  __TK_VA F @ @ MOVE
+:__TKV_NX
+  D K 8 A F U F S  __TK_VA F A __TK_VA T
+  K 16 A __TKV_L B
+:__TKV_E
+  ! R
+
+:__TK_MAP                      # (slot --)  the slot's memory at 0x200000
+  D N __TKM_ID *
+  __TK_BASE C __TKM_GO B
+:__TKM_ID
+  ! K 0x200000
+:__TKM_GO                      # ( phys )
+  K 0
+:__TKM_L                       # ( phys i )
+  D K 7 L N __TKM_E *
+  U U K 21 < A K 0x83 O  U K 3 < TK_PDE A T
+  K 1 A __TKM_L B
+:__TKM_E
+  ! !
+  K 3 GETREG K 3 SETREG R                          # the TLB forgets the old pages
+
+# Slot 0 runs on the stacks below 2 MB, which never move.  A task's stacks
+# are in its own memory, so the memory is switched only on slot 0's
+# stacks: before going into a task, and after coming back from one.
+:__TK_SWITCH                   # (slot --)
+  D __TK_CUR F E __TKS_SAME *
+  D __TK_STATE C K 1 E N __TKS_SAME *
+  D K 0 E __TK_CUR F K 0 E O N __TKS_SAME *        # a task only gives way to slot 0
+  K 18 GETREG Z CLI
+  __TK_SW2 C
+  __TK_CUR F __TKS_NM *
+  K 0 __TK_MAP C                                   # back in slot 0: its own memory
+:__TKS_NM
+  K 18 SETREG R
+:__TKS_SAME
+  ! R
+:__TK_SW2                      # (slot --)  interrupts off
+  __TK_SAVEV C
+  D __TK_LOADV C
+  __TK_CUR F __TK_REC C __TK_FROM T
+  D __TK_CUR T
+  __TICKS F __TK_T0 T
+  K 0 __T_TKPOP T  K 0 __T_TKTICK T               # slot 0 reads the keyboard itself
+  D N __TKS2_0 *
+  __TK_EVENT __T_TKPOP T  __TK_TICK __T_TKTICK T    # a task: its inbox, and it gives way
+  D __TK_MAP C
+:__TKS2_0
+  __TK_REC C __TK_FROM F Z CTXSW R
+
+:__TK_YIELD
+  __TK_CUR F N __TKY_E *
+  K 0 __TK_SWITCH C
+:__TKY_E
+  R
+
+:__TK_TICK                     # (--)  __TERM_PUTC: a task that has printed long enough gives way
+  __TICKS F __TK_T0 F S TK_SLICE L __TKTK_E *
+  __TK_YIELD C
+:__TKTK_E
+  R
+
+:__TK_EVENT                    # (-- event | -1)  __TERM_EVENT in a task: its inbox, else give way once
+  __TK_POP C D K -1 E N __TKE_R *
+  ! __TK_YIELD C __TK_POP C
+:__TKE_R
+  R
+
+:__TK_RUNALL
+  __TK_CUR F __TKRA_E *
+  K 1
+:__TKRA_L
+  D TK_MAX L N __TKRA_X *
+  D __TK_SWITCH C
+  K 1 A __TKRA_L B
+:__TKRA_X
+  !
+:__TKRA_E
+  R
+
+:__TK_PUSH                     # (event slot --)
+  D __TK_PS T  K 3 < TK_INH A __TK_PH T
+  __TK_PH F F K 1 A TK_INQN K 1 S P __TK_PN T
+  __TK_PN F  __TK_PS F K 3 < TK_INT A F  E __TKP_FULL *
+  __TK_PS F TK_INQN M __TK_PH F F A K 3 < TK_INQ A T
+  __TK_PN F __TK_PH F T R
+:__TKP_FULL
+  ! R
+
+:__TK_POP                      # (-- event | -1)  from the running task's inbox
+  __TK_CUR F K 3 < D TK_INT A __TK_QT T  TK_INH A F
+  __TK_QT F F E __TKO_NONE *
+  __TK_CUR F TK_INQN M __TK_QT F F A K 3 < TK_INQ A F
+  __TK_QT F F K 1 A TK_INQN K 1 S P __TK_QT F T R
+:__TKO_NONE
+  K -1 R
+
+:__TK_VSIZE                    # (-- bytes)  how much a save area holds
+  K 0 TK_VARS
+:__TKVS_L
+  D F N __TKVS_E *
+  D K 8 A F U F S @ A Z K 16 A __TKVS_L B
+:__TKVS_E
+  ! R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:TK_VARS                       # what belongs to one program: start, end (end excluded)
+.quad __T_ORG __T_PHOOK        # lib/term.aa: where the console is, its hook ...
+.quad __TW_X __T_EVH           # ... its size, cursor, colours, escape parser
+.quad __GFX_ON __G_VEND        # lib/gfx.aa
+.quad __ARGS __XR_FLAGS        # lib/disk.aa: the running program
+.quad __XR_DSTOP __BN_MAGIC
+.quad __ATTR __SHIFT           # lib/std.aa
+.quad __KBHOOK __NOECHO
+.quad __OUTHOOK __TICKS
+.quad __DSTOP __RSEED
+.quad 0
+:__TK_CUR   .quad 0
+:__TK_ON    .quad 0
+:__TK_T0    .quad 0
+:__TK_FROM  .quad 0
+:__TK_NS    .quad 0
+:__TK_NR    .quad 0
+:__TK_NA    .quad 0
+:__TK_NE    .quad 0
+:__TK_VA    .quad 0
+:__TK_VO    .quad 0
+:__TK_PS    .quad 0
+:__TK_PH    .quad 0
+:__TK_PN    .quad 0
+:__TK_QT    .quad 0
+:TK_TAB     .zero 512          # TK_MAX x TK_REC
+:TK_INH     .zero 64           # inbox heads (written by __TK_PUSH)
+:TK_INT     .zero 64           # ... and tails (read by __TK_POP)
+:TK_INQ     .zero 8192         # TK_MAX x TK_INQN events
+:TK_SV      .zero 16384        # TK_MAX x TK_SAVE

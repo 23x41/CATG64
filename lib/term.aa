@@ -34,6 +34,10 @@
 # __T_PHOOK (--) runs before the console touches the screen (to take a
 # mouse pointer off it); __T_NOMP 1 = don't draw the console's own
 # pointer.
+#
+# Tasks (lib/task.aa) set __T_TKPOP (-- event | -1) while a task runs: it
+# reads that task's own inbox instead of the keyboard, and __T_TKTICK
+# (--), which __TERM_PUTC calls so a printing task gives the CPU away.
 # =====================================================================
 
 # ---------------------------------------------------------------------
@@ -411,6 +415,9 @@
 # output: UTF-8 + escape sequences
 # ---------------------------------------------------------------------
 :__TERM_PUTC                   # (byte --)
+  __T_TKTICK F D __TP_TICK *
+  !
+:__TP_GO
   K 0xFF P
   __T_ST F D __TP_S0 J
   D K 1 E __TP_ESC *
@@ -706,7 +713,7 @@
 # ---------------------------------------------------------------------
 :__T_PUSH                      # (event --)  into the ring (interrupts are off in handlers)
   __T_EVH F K 1 A K 255 P D __T_EVT F E __TPU_FULL *
-  Z __T_EVH F K 3 < TERM_EVQ A T  __T_EVH T R
+  Z __T_EVH F K 3 < __T_EVQ A T  __T_EVH T R
 :__TPU_FULL
   ! ! R
 
@@ -714,6 +721,8 @@
   K 18 GETREG Z CLI __T_PUSH C K 18 SETREG R
 
 :__TERM_EVENT                  # (-- event | -1)
+  __T_TKPOP F D __TE_TASK *
+  !
   __T_WMHOOK F D __TE_WM *
   !
 :__TE_GO
@@ -724,8 +733,12 @@
   R
 :__TE_WM
   C __TE_GO B
+:__TE_TASK                     # in a task: its inbox
+  C R
+:__TP_TICK
+  C __TP_GO B
 :__TE_HAVE
-  __T_EVT F K 3 < TERM_EVQ A F
+  __T_EVT F K 3 < __T_EVQ A F
   __T_EVT F K 1 A K 255 P __T_EVT T R
 
 :__TERM_GETCH                  # (-- c | -1)  for READLINE: characters only
@@ -1047,7 +1060,6 @@
 # ---------------------------------------------------------------------
 .const TERM_MAIN 0xE20000      # cells of the main screen (240 x 67 x 8 = 128640 bytes at most: 1920 x 1080)
 .const TERM_ALT  0xE40000      # ... and of the alternate screen
-.const TERM_EVQ  0xE60000      # 256 input events
 .const TERM_TMP  0xE80000      # cells while the console changes size
 .align 8
 :__T_ON      .quad 0
@@ -1124,6 +1136,8 @@
 :__TD_A      .quad 0
 :__TD_B      .quad 0
 :__T_EVH     .quad 0
+:__T_TKPOP   .quad 0           # set by lib/task.aa while a task runs
+:__T_TKTICK  .quad 0
 :__T_EVT     .quad 0
 :__T_E0      .quad 0
 :__T_SHIFT   .quad 0
@@ -1167,5 +1181,6 @@
 .dword 0x000000 0x0000AA 0x00AA00 0x00AAAA 0xAA0000 0xAA00AA 0xAA5500 0xAAAAAA
 .dword 0x555555 0x5555FF 0x55FF55 0x55FFFF 0xFF5555 0xFF55FF 0xFFFF55 0xFFFFFF
 :__T_PAL     .zero 1024
+:__T_EVQ     .zero 2048        # 256 input events (not in a task's memory: interrupts fill it)
 :__T_PAL16   .zero 256
 :__T_FONT    .incbin "font.bin"

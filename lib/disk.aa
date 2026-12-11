@@ -284,11 +284,14 @@
 
 :__APP_RUN                     # (-- status)  run the program loaded at APP_BASE
   __API_TAB API_TABLE __API_END __API_TAB S MOVE   # publish the kernel routines
+  __DSTOP F __XR_DSTOP T
+  __APP_N F __XR_SAVED *                         # another task's program runs: it saved them
   K 18 GETREG __XR_FLAGS T                       # save what a program may change
   HANDLERS __XR_HANDLERS K 2048 MOVE
   K 0x21 INB __XR_PIC1 T  K 0xA1 INB __XR_PIC2 T
   __KBHOOK F __XR_KB T  __IDLE F __XR_IDLE T  __ATTR F __XR_ATTR T
-  __DSTOP F __XR_DSTOP T
+:__XR_SAVED
+  __APP_N F K 1 A __APP_N T
   K 0
 :__XR_V                        # exceptions 0..31 end the program, not the machine
   D __APP_FAULT Z __SETVEC C
@@ -307,12 +310,15 @@
   K 0 __APP_BAD T  K 1 __APP_ON T
   __APP_GO C                                     # ... and back here when it ends
   K 0 __APP_ON T
+  __XR_DSTOP F __DSTOP T
+  __APP_N F K 1 S __APP_N T
+  __APP_N F __XR_RESTED *                        # the last program to end puts them back
   CLI
   __XR_HANDLERS HANDLERS K 2048 MOVE
   __XR_PIC1 F K 0x21 OUTB  __XR_PIC2 F K 0xA1 OUTB
   __XR_KB F __KBHOOK T  __XR_IDLE F __IDLE T  __XR_ATTR F __ATTR T
-  __XR_DSTOP F __DSTOP T
   __XR_FLAGS F K 18 SETREG                       # interrupts on again if they were
+:__XR_RESTED
   __APP_BAD F N __XR_OK *
   K -5 R
 :__XR_OK
@@ -375,6 +381,8 @@
 :__APP_CTX     .zero 16
 :__BN_MAGIC    .byte "CATG64BN"
 :__NOARGS      .byte 0
+.align 8
+:__APP_N       .quad 0             # programs running (in all tasks)
 .align 8
 :__ATA_ID      .zero 512
 :__XR_HANDLERS .zero 2048

@@ -143,6 +143,21 @@ check(px(wx + 20, wy + 10) == TILEH and px(wx + ww // 2, wy + wh - 1) == EDGE,
       "the window: a title bar, a border (grey now that hello has finished)")
 check(px(10, H - 60) != px(wx + 40, wy + wh - 30), "the desktop still shows around it")
 check(any(px(cx + i, cy + j) != NIGHT for i in range(0, 64) for j in range(0, 16)), "hello's text is in the window")
+
+print("dragging the window by its title bar")
+mark = len(text())
+move(wx + 200, wy + 12); poke("__T_MOLD", 1); steps += 60_000_000; em.run(steps)
+move(wx + 100, wy + 62); steps += 300_000_000; em.run(steps)
+poke("__T_MOLD", 0); steps += 60_000_000; em.run(steps)
+check("gui: drag" in text()[mark:] and f"gui: moved {wx - 100} {wy + 50}" in text()[mark:],
+      "pressing on the title bar and moving drags the window")
+check(px(wx - 100 + 20, wy + 50 + 10) == TILEH, "its title bar is drawn where it went")
+check(any(px(cx - 100 + i, cy + 50 + j) != NIGHT for i in range(0, 64) for j in range(0, 16)), "hello's text went with it")
+check(px(wx + ww - 50, wy + 10) != TILEH, "and the desktop shows where its corner was")
+mark = len(text())
+move(wx + 300, wy + 300); steps += 200_000_000; em.run(steps)
+check("gui: moved" not in text()[mark:], "with the button up, moving the pointer leaves it")
+wx, wy, cx, cy = wx - 100, wy + 50, cx - 100, cy + 50
 check(press("\x1b", "gui: shut"), "Esc closes the window")
 check(px(wx + 20, wy + 10) != TILEH, "and it is gone")
 check(px(*tile_xy(1)) == PINK, "hello's tile still selected")

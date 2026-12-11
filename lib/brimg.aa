@@ -69,8 +69,11 @@
 :__BI_ON                       # (-- flag)  enough RAM for pictures
   __AS_RAMTOP C BI_RAMMIN L N R
 
-:__BI_END                      # (-- addr)  where they must stop
-  __AS_RAMTOP C K 0x100000 S R
+:__BI_END                      # (-- addr)  where they must stop: below the tasks' memory
+  __AS_RAMTOP C  __TK_ON F N __BIE_R *             # (lib/task.aa, from TK_PHYS) when there are tasks
+  TK_PHYS __MIN C
+:__BIE_R
+  K 0x100000 S R
 
 # ---------------------------------------------------------------------
 # an <img>

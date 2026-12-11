@@ -147,6 +147,7 @@ mark = len(gtext())
 check(press("d", "gui: done 2"), "d translates it in a window of its own, beside neon")
 check("checked: it decodes to the same machine code" in gtext()[mark:] and "gui: done 1" not in gtext()[mark:],
       "dna's report is there, and neon is still waiting")
+check(until("gui: / 13 items", mark), "the desktop shows the new mix.fa tile without leaving the folder")
 
 print("all passed" if ok else "FAILED")
 sys.exit(0 if ok else 1)

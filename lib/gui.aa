@@ -174,6 +174,16 @@
 # ---------------------------------------------------------------------
 # what is in the folder
 # ---------------------------------------------------------------------
+:__GU_RESCAN                  # the folder again (a file was added), keeping the selection
+  __GU_SEL F __GU_RSS T  __GU_PAGE F __GU_RSP T
+  __GU_SCAN C
+  __GU_RSS F __GU_N F L N __GU_RS_R *
+  __GU_RSS F __GU_SEL T  __GU_RSP F __GU_PAGE T
+:__GU_RS_R
+  R
+:__GU_RSS  .quad 0
+:__GU_RSP  .quad 0
+
 :__GU_SCAN
   K 0 __GU_N T  K 0 __GU_SEL T  K 0 __GU_PAGE T
   __FS_READY C N __GU_SC_SYS *
@@ -799,7 +809,7 @@
   ! __GU_N F N __GU_CK_NONE0 *
   __GU_SEL F __GU_KIND C GK_SRC E N __GU_CK_NONE0 *
   __GU_SEL F __GU_ITEM C  K 3 __GU_ED T  __GU_RUN C  K 0 __GU_ED T
-  __GU_SCAN C __GU_COMPOSE C R
+  __GU_RESCAN C __GU_COMPOSE C R
 :__GU_K_RIGHT  ! K 1 __GU_MOVE B
 :__GU_K_LEFT   ! K -1 __GU_MOVE B
 :__GU_K_UPK    ! __GU_COLS F ~ __GU_MOVE B
@@ -1405,8 +1415,21 @@
   &"gui: open " __GU_SER C GUI_RUNNAME __GU_SER C &" in " __GU_SER C __GU_FOC F __GU_NUM C __GU_SER C &"\n" __GU_SER C
   __GU_COMPOSE C
   __GU_PHIDE C __GU_WFRAME C __GU_PSHOW B
-:__GMRN_FULL
-  ! ! &"gui: full\n" __GU_SER C R
+:__GM_EK  .quad 0
+:__GMRN_FULL                  # ( name -1 )  no room: a finished window makes way, or none can
+  ! __GM_REAP C __GMRN_NEW *
+  ! &"gui: full\n" __GU_SER C R
+
+:__GM_REAP                     # ( -- 1 | 0 )  closes the window furthest back whose program has finished
+  K 0
+:__GMRP_L                      # ( i )
+  D __GU_NZ F L N __GMRP_0 *
+  D K 3 < GUI_ZS A F D __GM_REC C D F Z K 8 A F N P N __GMRP_NX *   # open, and not running
+  Z ! __GM_CLOSE C K 1 R
+:__GMRP_NX
+  ! K 1 A __GMRP_L B
+:__GMRP_0
+  ! K 0 R
 
 :__GM_TENTRY                   # (arg --)  the first thing a window's task does
   ! __TK_CUR F __GM_REC C __GM_ME T
@@ -1469,8 +1492,10 @@
   D __GM_REC C K 8 A K 0 Z T
   __GU_FOC F __GM_GET C
   D __GM_REC C K 24 A F __GMEN_KILLED *
+  D __GM_REC C K 104 A F __GM_EK T                  # +104 its kind
   &"gui: done " __GU_SER C __GU_NUM C __GU_SER C &"\n" __GU_SER C
-  __GU_WKIND F K 3 E N __GM_REPAINT *
+  __GM_EK F K 3 E N __GM_REPAINT *                   # 3: DNA
+  __GU_RESCAN C                                      # its .fa file shows up on the desktop
   __GU_WALL C __GM_REPAINT B                         # the assembler's tables are where the wallpaper is
 :__GMEN_KILLED
   __GM_CLOSE B

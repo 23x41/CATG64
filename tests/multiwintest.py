@@ -64,7 +64,20 @@ def until(marker, budget=3_000_000_000, after=0):
         if not why.startswith("step limit"): raise SystemExit(f"the kernel stopped: {why}\n{text()[-2000:]}")
     steps += 5_000_000                                   # let it finish drawing
     em.run(steps)
+    settle()
     return marker in text()[after:]
+
+
+def settle():
+    """step on a little while the pointer is off the screen: once a tick the
+    taskbar's clock is redrawn with it taken off, and a check that reads the
+    screen then would find the pointer missing"""
+    global steps
+    a = em.addrs[meta.labels["__T_PUP"]]
+    for _ in range(50):
+        if em.mem[a] or not em.mem[em.addrs[meta.labels["__G_FULL"]]]: return
+        steps += 2_000
+        em.run(steps)
 
 
 def press(keys, marker, budget=3_000_000_000):

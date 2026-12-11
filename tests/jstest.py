@@ -21,6 +21,10 @@ CASES = [
      "ab 1 number string object undefined object function\n"),
     ("var a=[1,2,3]; a.push(4); console.log(a, a.length, a[0], a[9])",
      "[ 1, 2, 3, 4 ] 4 1 undefined\n"),
+    # length = n cut or grew the array but dropped one value too many off the stack, so the
+    # loop around it ran forever (jQuery.merge does e.length=i: whatsmybrowser.org froze)
+    ("function m(e,t){for(var n=+t.length,r=0,i=e.length;r<n;r++)e[i++]=t[r];return e.length=i,e} var c=[1,2,3]; c.length=1; var g=[7]; g.length=3; g.push(9); for(var k=0;k<3;k++){ var z=[1,2]; z.length=k } console.log(m([0],[5,6]), c, c.length, g.length, g[3], z.length)",
+     "[ 0, 5, 6 ] [ 1 ] 1 4 9 2\n"),
     ("let o={x:1, y:\"two\", z:[1,2]}; console.log(o, o.x, o[\"y\"])",
      "{ x: 1, y: 'two', z: [ 1, 2 ] } 1 two\n"),
     ("function f(n){ return n<2?n:f(n-1)+f(n-2) } console.log(f(15))",

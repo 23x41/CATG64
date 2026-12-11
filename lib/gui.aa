@@ -659,7 +659,11 @@
 :__GU_HV_GO
   __GU_MX F __GU_MY F __GU_HIT C D K 0 L __GU_HV_X *
   D __GU_SEL F E __GU_HV_X *
-  __GU_SEL T __GU_SELSAY C __GU_COMPOSE C R
+  __GU_SEL T __GU_SELSAY C
+  __GU_MT F N __GU_HV_C *  __GU_FOC F N __GU_HV_C *
+  K 0 __GM_FOCUS C                               # a tile picked on the desktop: the keys are the desktop's (d, e, Enter)
+:__GU_HV_C
+  __GU_COMPOSE C R
 :__GU_HV_X
   !
 :__GU_HV_E
@@ -1354,7 +1358,7 @@
   __GU_WDIRTY F N __GU_CM_PTR *
   K 0 __GU_WDIRTY T  __GM_DRAWALL C  __GU_CM_PTR B
 
-:__GM_FINDKIND                 # ( -- slot | 0 )  the window of an editor, browser or assembler already running (one at a time)
+:__GM_FINDKIND                 # ( -- slot | 0 )  a running window of the same class (__GM_CLASS) as __GU_ED's
   K 1
 :__GMFK_L
   D K 8 L N __GMFK_0 *
@@ -1366,14 +1370,15 @@
 :__GMFK_0
   ! K 0 R
 
-:__GM_CLASS                    # ( kind -- 0 a program off the disk | 1 the editor, browser or assembler )
-  K 0 E N R                                        # those keep buffers at fixed places that overlap
-                                                   # (0x3000000: the assembler's tables and the wallpaper;
-                                                   # 0x6000000: the editor's text and the browser's network)
+:__GM_CLASS                    # ( kind -- 0 a program off the disk | 1 the editor or browser | 2 to DNA )
+  D K 3 E __GMCS_2 *                               # the editor's text and the browser's network buffers
+  K 0 E N R                                        # are both at 0x6000000: one of them at a time
+:__GMCS_2                                          # the assembler's tables (0x2C00000..0x3C80000) are
+  ! K 2 R                                          # its own: one DNA at a time, beside either
 
 :__GM_RUN                      # ( name -- )  a new window, its program in a task of its own
   __GU_ED F N __GMRN_NEW *
-  __GM_PUT C __GM_FINDKIND C D N __GMRN_NONE *     # the editor, the browser, the assembler: one at a time
+  __GM_PUT C __GM_FINDKIND C D N __GMRN_NONE *     # the editor or the browser, and DNA: one at a time
   Z ! &"gui: busy\n" __GU_SER C __GM_FOCUS B
 :__GMRN_NONE
   !

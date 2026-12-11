@@ -3,7 +3,7 @@
 
 The genome must decode (in the kernel, and on the host) to the very machine
 code the kernel's assembler built, and run the same."""
-import io, os, sys, tempfile
+import io, os, struct, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.dirname(HERE))
 import emu as E  # noqa: E402
@@ -121,6 +121,32 @@ check("gui: run mix.aa" in gtext()[mark:] and "checked: it decodes to the same m
       "the window shows dna's report")
 check(until(f"gui: / {before + 1} items", mark), f"and the desktop has a new tile ({before} -> {before + 1})")
 check(C.FS2(bytes(g.ata.d)).lookup("/mix.fa") is not None, "mix.fa is on the disk")
+
+print("the desktop with several windows: d while another program runs")
+C.EMU_MEM = 512 << 20                                    # room for lib/task.aa: every program in a task
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, "mix.aa"); open(p, "w").write(MIX)
+    img, _ = C.make_disk([p, os.path.join(os.path.dirname(HERE), "examples", "apps", "neon.aa")], keep_src=True)
+feed, gout, steps = Feed(), io.BytesIO(), 0
+g = C.Emulator(items, out=gout, inp=feed, timer=5000, disk=img, bundle=bundle, video=(1024, 768))
+def poke(name, v): struct.pack_into("<Q", g.mem, g.addrs[C.load_program.meta.labels[name]], v)
+until("catg> ")
+check(press("gui\n", "items\n"), "the desktop lists /")
+for _ in range(12):
+    if gtext().splitlines()[-1].endswith(" neon") or press("\x1b[C", "gui: sel") and gtext().splitlines()[-1].endswith(" neon"): break
+mark = len(gtext())
+check(press("\n", "gui: open neon in 1"), "neon runs in a window, waiting for a key (its window has the keys)")
+steps += 300_000_000; g.run(steps)
+mark = len(gtext())
+poke("__T_MX", 62); poke("__T_MY", 146)                  # onto the first tile, left of neon's window
+check(until("gui: focus 0", mark, 600_000_000), "the pointer picking a tile on the desktop gives the keys back to it")
+for _ in range(12):
+    if "mix.aa" in gtext().splitlines()[-1] or press("\x1b[C", "gui: sel") and "mix.aa" in gtext().splitlines()[-1]: break
+check("mix.aa" in gtext().splitlines()[-1], "the arrows (the desktop's now) reach mix.aa")
+mark = len(gtext())
+check(press("d", "gui: done 2"), "d translates it in a window of its own, beside neon")
+check("checked: it decodes to the same machine code" in gtext()[mark:] and "gui: done 1" not in gtext()[mark:],
+      "dna's report is there, and neon is still waiting")
 
 print("all passed" if ok else "FAILED")
 sys.exit(0 if ok else 1)

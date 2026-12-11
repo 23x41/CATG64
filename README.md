@@ -84,9 +84,12 @@ the window in front while its program runs. A click on the desktop gives them
 back to the desktop, so you can open another program while the first one
 waits for a key. A window that another covers pauses its drawing until it is
 uncovered. The tasks take turns (when one waits for input, and every couple
-of ticks while one prints). The editor, the browser and DNA output keep
-buffers at fixed places that overlap, so only one of those runs at a time:
-opening a second brings the first to the front. With less RAM the desktop runs
+of ticks while one prints). The editor and the browser keep buffers at
+the same fixed place, so only one of the two runs at a time (opening the other
+brings it to the front), and DNA output runs one at a time too (the
+assembler's tables); each can run beside the others and any number of disk
+programs. Pointing at a tile on the desktop gives the keys back to the
+desktop, so `d`, `e` and Enter work on it even while a program waits. With less RAM the desktop runs
 one program at a time, as before. Esc leaves the desktop once every window is
 closed.
 

@@ -1211,10 +1211,10 @@
   Z K 1 a Z __JS_ASET B
 :__JSSP_AL                     # length = n: cut, or grown with undefined
   Z ! __JS_TOINT C K 0 __MAX C
-  U K 24 A F U L __JSSP_GROW *
-  ! Z K 24 A T R
+  U K 24 A F U L __JSSP_GROW *                   # ( array n ): the old length is used up by the test
+  Z K 24 A T R
 :__JSSP_GROW
-  ! K 1 S JV_UNDEF __JS_ASET B
+  K 1 S JV_UNDEF __JS_ASET B
 :__JSSP_FUN
   ! @ __JS_FPROPS C @ @ Z __JS_TOKEY C Z __JS_PSET B
 

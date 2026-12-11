@@ -32,7 +32,7 @@
 .const TK_PHYS  0x10000000     # task 1's memory; task k's at TK_PHYS + (k-1) * TK_SPAN
 .const TK_SPAN  0xE00000       # 0x200000 .. 0xFFFFFF: seven 2 MB pages
 .const TK_PDE   0x3008         # the page-directory entry for 0x200000
-.const TK_REC   64             # +0 ctx (rsp rbx)  +16 state  +24 entry  +32 arg  +40 status
+.const TK_REC   64             # +0 ctx (rsp rbx)  +16 state  +24 entry  +32 arg  +40 status  +48 kill  +56 waiting
 .const TK_SAVE  2048           # the variables of a task, while another one runs
 .const TK_INQN  128            # inbox: events per task
 .const TK_DSTK  0xF80000       # a task's kernel data stack (top), in its own memory
@@ -82,7 +82,7 @@
   TK_DSTK  __TK_NS F __TK_AREA C __TK_DSOFF C A  T # ... but its own data stack
   __TK_TRAMP  __TK_NS F __TK_BASE C TK_RSTK A K 0x200000 S  T   # its first switch "returns" here
   TK_RSTK __TK_NR F T  TK_DSTK __TK_NR F K 8 A T
-  K 1 __TK_NR F K 16 A T
+  K 1 __TK_NR F K 16 A T  K 0 __TK_NR F K 56 A T
   __TK_NS F R
 
 :__TK_DSOFF                    # (-- offset of __DSTOP in a save area)
@@ -162,7 +162,7 @@
   __TICKS F __TK_T0 T
   K 0 __T_TKPOP T  K 0 __T_TKTICK T  K 0 __YIELDHOOK T   # slot 0 reads the keyboard itself
   D N __TKS2_0 *
-  __TK_EVENT __T_TKPOP T  __TK_TICK __T_TKTICK T  __TK_YIELD __YIELDHOOK T   # a task: its inbox, and it gives way
+  __TK_EVENT __T_TKPOP T  __TK_TICK __T_TKTICK T  __TK_WAIT __YIELDHOOK T    # a task: its inbox, and it gives way
   D __TK_MAP C
 :__TKS2_0
   __TK_REC C __TK_FROM F Z CTXSW R
@@ -172,6 +172,9 @@
   K 0 __TK_SWITCH C
 :__TKY_E
   R
+
+:__TK_WAIT                     # (--)  __YIELDHOOK: blocked for a key; not run again until one comes
+  K 1 __TK_CUR F __TK_REC C K 56 A T  __TK_YIELD B
 
 :__TK_TICK                     # (--)  __TERM_PUTC: a task that has printed long enough gives way
   __TICKS F __TK_T0 F S TK_SLICE L __TKTK_E *
@@ -190,7 +193,9 @@
   K 1
 :__TKRA_L
   D TK_MAX L N __TKRA_X *
+  D __TK_REC C K 56 A F __TKRA_NX *              # waiting for a key that has not come
   D __TK_SWITCH C
+:__TKRA_NX
   K 1 A __TKRA_L B
 :__TKRA_X
   !
@@ -202,7 +207,8 @@
   __TK_PH F F K 1 A TK_INQN K 1 S P __TK_PN T
   __TK_PN F  __TK_PS F K 3 < TK_INT A F  E __TKP_FULL *
   __TK_PS F TK_INQN M __TK_PH F F A K 3 < TK_INQ A T
-  __TK_PN F __TK_PH F T R
+  __TK_PN F __TK_PH F T
+  K 0 __TK_PS F __TK_REC C K 56 A T R             # it can go on
 :__TKP_FULL
   ! R
 

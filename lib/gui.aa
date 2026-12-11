@@ -127,8 +127,12 @@
   __GU_HOVER C
   __GU_PSHOW C
 :__GU_NOMOVE
+  __GU_MB F K 1 P __GU_HELD *                    # the left button up: a drag ends
+  K 0 __GU_DRAG T
+:__GU_HELD
   __GU_MB F __GU_PB F  __GU_MB F __GU_PB T       # ( now before )
   U K 1 P N N  U K 1 P N  P N __GU_NOCLICK *
+  __GU_MX F __GU_MY F __GU_DRAGGO C __GU_NOCLICK *   # on the title bar: the window moves
   __GU_MX F __GU_MY F __GU_CLICK C
 :__GU_NOCLICK
   K 2 P N  Z K 2 P N N  P N __GU_NORCLICK *          # the right button: a program's arguments
@@ -629,6 +633,7 @@
   R
 
 :__GU_HOVER                    # the pointer moved: what is under it now
+  __GU_DRAG F __GU_DRAGMV *                      # or the window it is dragging
   __GU_ABOUT F __GU_HV_E *
   __GU_MENU F __GU_HV_MENU *
   __GU_WOPEN F N __GU_HV_GO *
@@ -982,6 +987,7 @@
   __GU_BXX F __GU_BW F A K 2 S __GU_BYY F K 2 __GU_BH F __GU_BC F __GFX_RECT C R
 
 :__GU_WTOGGLE                  # maximize, or make it smaller again
+  K 0 __GU_DRAG T
   __GU_WMAX F N __GU_WMAX T
   &"gui: max\n" &"gui: small\n" __GU_WMAX F __GU_PICK C __GU_SER C
   __GU_PHIDE C
@@ -991,8 +997,32 @@
   __T_REDRAW C
   __GU_PSHOW C R
 
+:__GU_DRAGGO                   # ( x y -- flag )  a press on the title bar (not its buttons): the window moves
+  __GU_MENU F __GU_ABOUT F O __GU_WMAX F O __GU_DG_NO *
+  U U __GU_WHIT C K 3 E N __GU_DG_NO *
+  D __GU_WY F S GUI_TT ULT N __GU_DG_NO *
+  __GU_WY F S __GU_DGY T  __GU_WX F S __GU_DGX T
+  K 1 __GU_DRAG T  &"gui: drag\n" __GU_SER C  K 1 R
+:__GU_DG_NO
+  ! ! K 0 R
+
+:__GU_DRAGMV                   # the pointer moved while dragging: the window follows it, kept on the screen
+  __GU_MX F __GU_DGX F S K 0 __MAX C __GU_W F __GU_WW F S __MIN C __GU_NX T
+  __GU_MY F __GU_DGY F S K 0 __MAX C __GU_H F GUI_TB S __GU_WH F S __MIN C __GU_NY T
+  __GU_NX F __GU_WX F E  __GU_NY F __GU_WY F E  P __GU_DM_E *
+  __GU_PHIDE C
+  __GU_WY F __GU_OWY T
+  __GU_NX F __GU_WX T  __GU_NY F __GU_WY T
+  __GU_WX F GUI_BD A GUI_PAD A __GU_CX T  __GU_WY F GUI_TT A GUI_PAD A __GU_CY T
+  __GU_WTERM C                                   # the console follows (its text is kept)
+  __GU_OWY F D __GU_WH F A __GU_FLIP C           # the desktop where it was (not where it is now)
+  __GU_WFRAME C  __T_REDRAW C
+  &"gui: moved " __GU_SER C __GU_WX F __GU_NUM C __GU_SER C &" " __GU_SER C __GU_WY F __GU_NUM C __GU_SER C &"\n" __GU_SER C
+:__GU_DM_E
+  R
+
 :__GU_WCLOSE                   # the window goes (its program has ended)
-  K 0 __GU_WOPEN T
+  K 0 __GU_WOPEN T  K 0 __GU_DRAG T
   __GU_PHIDE C __TERM_FULL C
   &"gui: shut\n" __GU_SER C
   __GU_COMPOSE C R
@@ -1010,10 +1040,16 @@
   __GU_RAWM C __GU_MB T __GU_MY T __GU_MX T
   __GU_MX F __GU_PX F E  __GU_MY F __GU_PY F E  P __GU_WM_NM *
   __GU_PHIDE C  __GU_MX F __GU_PX T  __GU_MY F __GU_PY T
+  __GU_DRAG F N __GU_WM_NM *
+  __GU_DRAGMV C
 :__GU_WM_NM
+  __GU_MB F K 1 P __GU_WM_HELD *
+  K 0 __GU_DRAG T
+:__GU_WM_HELD
   __GU_MB F K 1 P  __GU_PB F K 1 P N  P
   __GU_MB F __GU_PB T
   N __GU_WM_E *
+  __GU_MX F __GU_MY F __GU_DRAGGO C __GU_WM_E *
   __GU_MX F __GU_MY F __GU_WHIT C
   D K 1 E __GU_WM_MAX *
   K 2 E __GU_WSTOP *
@@ -1173,6 +1209,12 @@
 :__GU_WDIRTY .quad 0
 :__GU_ASK   .quad 0
 :__GU_WX    .quad 0
+:__GU_DRAG  .quad 0           # 1 while the title bar is being dragged
+:__GU_DGX   .quad 0           # where in the window it was taken
+:__GU_DGY   .quad 0
+:__GU_NX    .quad 0
+:__GU_NY    .quad 0
+:__GU_OWY   .quad 0
 :__GU_WY    .quad 0
 :__GU_WW    .quad 0
 :__GU_WH    .quad 0

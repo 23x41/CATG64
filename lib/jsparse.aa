@@ -161,15 +161,9 @@
 :__JS_ISDIG                    # (c -- flag)
   K 48 S K 10 ULT R
 :__JS_ISIDS                    # (c -- flag)  a letter, _ $, or any byte of a UTF-8 character
-  D K 0x80 L N __JSIS_Y *
-  D K '_' E __JSIS_Y *
-  D K '$' E __JSIS_Y *
-  K 32 O K 97 S K 26 ULT R
-:__JSIS_Y
-  ! K 1 R
-:__JS_ISIDC                    # (c -- flag)
-  D __JS_ISDIG C __JSIS_Y *
-  __JS_ISIDS B
+  K 255 P JS_CC A FETCH8 K 1 P R
+:__JS_ISIDC                    # (c -- flag)  ... or a digit
+  K 255 P JS_CC A FETCH8 K 1 > K 1 P R
 
 :__JSLX_NUM                    # ( c )  decimal (lib/float.aa reads it), 0x 0o 0b
   ! __JS_LP F FETCH8 K '0' E N __JSLN_DEC *
@@ -362,22 +356,27 @@
   K 4 Z __JS_EMIT C __JSLX_L B
 
 :__JS_KWFIND                   # (cstr -- keyword | 0)
-  JS_KWS K 1
-:__JSKF_L                      # ( s p n )  16 bytes a keyword
-  U FETCH8 N __JSKF_NO *
-  U FETCH8 K 3 ' FETCH8 E N __JSKF_NX *
-  K 2 ' K 2 ' __STREQ C __JSKF_Y *
-:__JSKF_NX
-  Z K 16 A Z K 1 A __JSKF_L B
-:__JSKF_Y
+  D K 1 A FETCH8 N __JSKF_NO1 *                    # every keyword has two letters or more,
+  D FETCH8 K 'a' S D K 26 ULT N __JSKF_NO2 *        # the first one small (most names in minified code are not)
+  K 3 < JS_KWFIRST A                               # ( s q )  the keywords with that first letter
+:__JSKF_L
+  D FETCH8 D N __JSKF_NO *                         # ( s q n )
+  D K 1 S K 4 < JS_KWS A  K 3 ' __STREQ C __JSKF_Y *
+  ! K 1 A __JSKF_L B
+:__JSKF_Y                      # ( s q n )
   Z ! Z ! R
 :__JSKF_NO
   ! ! ! K 0 R
+:__JSKF_NO2
+  !
+:__JSKF_NO1
+  ! K 0 R
 
 :__JS_KWNAME                   # (keyword -- interned name)  for obj.default, x.new ...
   K 1 S K 4 < JS_KWS A __JS_NAME B
 
 :__JS_LEXPUNCT                 # the longest punctuator here
+  __JS_LP F K 1 A FETCH8 JS_CC A FETCH8 K 4 P N __JSLP_FAST *   # (every longer one goes on with = * < > . & | ? + -)
   JS_PUNCTS
 :__JSLP_L                      # 8 bytes a punctuator
   D FETCH8 N __JSLP_ONE *
@@ -385,11 +384,13 @@
   D __JS_LP F Z __BR_PFX C __JSLP_GOT *
 :__JSLP_NX
   K 8 A __JSLP_L B
+:__JSLP_FAST
+  K 0 __JSLP_ONE B
 :__JSLP_GOT
   D __STRLEN C __JS_LP F A __JS_LP T
   __JS_PACK C K 5 Z __JS_EMIT B
 :__JSLP_ONE
-  ! &"{}()[];,<>+-*/%&|^!~?:=." __JS_LP F FETCH8 __AS_STRCHR C N __JSLP_BAD *
+  ! __JS_LP F FETCH8 JS_CC A FETCH8 K 8 P N __JSLP_BAD *         # one of {}()[];,<>+-*/%&|^!~?:=.
   __JS_LP F FETCH8
   D K '{' E N __JSLP_1 *
   __JS_BDEP F K 1 A __JS_BDEP T
@@ -1092,10 +1093,11 @@
 
 :__JS_ASSIGNOP                 # (-- op | 0)  = gives 1, += gives +, ... (taken)
   __JS_TT C K 5 E N __JSIP_NO0 *
+  __JS_TV C D __JS_LTV T  K 255 P JS_CC A FETCH8 K 16 P N __JSIP_NO0 *
   JS_ASSIGNS
 :__JSAO_L
   D F D N __JSAO_NO *
-  __JS_TV C E __JSAO_Y *
+  __JS_LTV F E __JSAO_Y *
   K 16 A __JSAO_L B
 :__JSAO_Y
   K 8 A F __JS_NEXT C R
@@ -1210,10 +1212,11 @@
 :__JSBO_IOF
   JP_INSTOF __JS_BOP T JN_BINARY __JS_BKIND T K 8 R
 :__JSBO_P
+  __JS_TV C D __JS_LTV T  K 255 P JS_CC A FETCH8 K 16 P N __JSIP_NO0 *   # ) , ; ] } ... are none
   JS_BINTAB
 :__JSBO_L
   D F D N __JSAO_NO *
-  __JS_TV C E __JSBO_Y *
+  __JS_LTV F E __JSBO_Y *
   K 24 A __JSBO_L B
 :__JSBO_Y
   D K 16 A F __JS_BKIND T  D F __JS_BOP T  K 8 A F R
@@ -1585,6 +1588,34 @@
 # data
 # ---------------------------------------------------------------------
 .align 16
+:JS_KWFIRST                    # for each first letter a..z, the keywords (numbers) that start with it
+.byte 0 0 0 0 0 0 0 0     # a
+.byte 11 0 0 0 0 0 0 0     # b
+.byte 3 12 24 27 30 0 0 0     # c
+.byte 10 14 28 0 0 0 0 0     # d
+.byte 7 0 0 0 0 0 0 0     # e
+.byte 4 8 21 25 0 0 0 0     # f
+.byte 0 0 0 0 0 0 0 0     # g
+.byte 0 0 0 0 0 0 0 0     # h
+.byte 6 16 17 0 0 0 0 0     # i
+.byte 0 0 0 0 0 0 0 0     # j
+.byte 0 0 0 0 0 0 0 0     # k
+.byte 2 0 0 0 0 0 0 0     # l
+.byte 0 0 0 0 0 0 0 0     # m
+.byte 13 19 0 0 0 0 0 0     # n
+.byte 0 0 0 0 0 0 0 0     # o
+.byte 0 0 0 0 0 0 0 0     # p
+.byte 0 0 0 0 0 0 0 0     # q
+.byte 5 0 0 0 0 0 0 0     # r
+.byte 26 31 0 0 0 0 0 0     # s
+.byte 15 18 20 22 23 0 0 0     # t
+.byte 0 0 0 0 0 0 0 0     # u
+.byte 1 29 0 0 0 0 0 0     # v
+.byte 9 0 0 0 0 0 0 0     # w
+.byte 0 0 0 0 0 0 0 0     # x
+.byte 0 0 0 0 0 0 0 0     # y
+.byte 0 0 0 0 0 0 0 0     # z
+.align 16
 :JS_KWS                         # 16 bytes each
 .string "var" .align 16
 .string "let" .align 16
@@ -1620,6 +1651,18 @@
 .byte 0
 
 .align 8
+:JS_CC                         # a byte's kind: 1 starts a name, 2 in a name, 4 second byte of a longer
+.byte 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+.byte 0 24 0 0 3 24 28 0 8 8 28 28 8 28 12 24 2 2 2 2 2 2 2 2 2 2 8 8 28 28 28 28
+.byte 0 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 8 0 8 24 3
+.byte 0 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 8 28 8 8 0
+.byte 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+.byte 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+.byte 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+.byte 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+                               # punctuator, 8 a punctuator by itself, 16 an operator starts with it
+.align 8
+:__JS_LTV    .quad 0           # the token's value, while __JS_BINOP / __JS_ASSIGNOP look it up
 :JS_PUNCTS                     # longest first, 8 bytes each
 .string ">>>=" .align 8
 .string "===" .align 8

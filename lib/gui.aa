@@ -1385,9 +1385,13 @@
 :__GMFK_0
   ! K 0 R
 
-:__GM_CLASS                    # ( kind -- 0 a program off the disk | 1 the editor or browser | 2 to DNA )
+:__GM_CLASS                    # ( kind -- 0 a program off the disk | 1 the editor or browser | 2 to DNA | 3 the editor )
   D K 3 E __GMCS_2 *                               # the editor's text and the browser's network buffers
-  K 0 E N R                                        # are both at 0x6000000: one of them at a time
+  D K 2 E N __GMCS_1 *                             # are both at 0x6000000 when RAM is short: one of them
+  __ED_HIGHON C N __GMCS_1 *                       # at a time; with room the editor's are above the
+  ! K 3 R                                          # tasks' memory (lib/edit.aa __ED_BASE): one editor,
+:__GMCS_1                                          # beside the browser
+  K 0 E N R
 :__GMCS_2                                          # the assembler's tables (0x2C00000..0x3C80000) are
   ! K 2 R                                          # its own: one DNA at a time, beside either
 

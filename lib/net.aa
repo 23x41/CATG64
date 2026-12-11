@@ -238,6 +238,9 @@
   R
 
 :__NET_POLL                    # every frame that has arrived
+  __T_TKTICK F D __NPO_TK *    # in a task (lib/task.aa): every wait loop polls, so it gives way
+  !                            # now and then and the desktop keeps going during a download
+:__NPO_GO
   __N_CARD F N __NPO_R *
   K 32
 :__NPO_L
@@ -261,6 +264,23 @@
 # ---------------------------------------------------------------------
 # Ethernet, ARP
 # ---------------------------------------------------------------------
+:__NPO_TK
+  C __NPO_GO B
+
+:__NET_LOCK                    # (--)  in a task: wait until no other task is using the network
+  K 1 __NETLOCKH F D __NLK_GO *
+  ! ! R
+:__NLK_GO
+  B
+:__NET_FREE                    # (--)  ... and let the next one have it
+  K 0 __NETLOCKH F D __NLK_GO *
+  ! ! R
+:__NET_FREEIDLE                # (--)  ... when no TCP connection is open
+  __TQ_ST F __NFI_R *
+  __NET_FREE B
+:__NFI_R
+  R
+
 :__N_FRAME                     # (buf len --)  one received frame
   __NF_L T __NF_B T
   __NF_L F K 14 L __NF_R *
@@ -600,6 +620,8 @@
 # bringing it up
 # ---------------------------------------------------------------------
 :__NET_UP                      # (-- ok)  once; later calls say how that went
+  __NET_LOCK C __NET_UP0 C __NET_FREEIDLE B
+:__NET_UP0
   __N_STATE F D __NU_R *
   !
   "network: " __N_CALIB C
@@ -690,6 +712,8 @@
   K 0 R
 
 :__N_DNSQ                      # (len server port -- 1 | 0 timed out | -2 no route)
+  __NET_LOCK C __N_DNSQ0 C __NET_FREEIDLE B
+:__N_DNSQ0
   __NDQ_P T __NDQ_S T __NDQ_LN T
   K 0 __NDQ_TRY T
 :__NDQ_L
@@ -937,6 +961,7 @@
   R
 
 :__TCP_CONNECT                 # (ip port ms -- 1 ok | 0 timed out | -1 refused | -2 no route | -3 cancelled)
+  __NET_LOCK C                 # until __TCP_CLOSE
   K 10 V K 1 __MAX C __TQC_TK T __TQ_RPORT T D __TQ_RIP T
   __N_HOP C __N_ARP C D N __TQC_NR *
   __TQ_RMAC K 6 MOVE
@@ -1003,6 +1028,8 @@
   ! ! K 0 R
 
 :__TCP_CLOSE                   # FIN, and wait a little for the other side
+  __TCP_CLOSE0 C __NET_FREE B
+:__TCP_CLOSE0
   __TLS_CLOSE C                # close_notify first, if TLS is on
   __TQ_ST F K 2 E __TQX_FIN *
   __TQ_ST F K 5 E __TQX_LAST *
@@ -1024,6 +1051,7 @@
   K 0 __TQ_ST T R
 
 :__TCP_LISTEN                  # (port ms -- 1 connected | 0 timed out | -3 cancelled)
+  __NET_LOCK C
   K 10 V __TICKS F A __TQL_END T __TQ_LPORT T
   K 0 __TQ_RXN T K 0 __TQ_FIN T K 0 __TQ_RST T K 0 __TQ_RCV T
   K 7 __TQ_ST T

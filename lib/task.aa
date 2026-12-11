@@ -16,6 +16,7 @@
 #   __TK_VIEW (slot --)     slot 0: that task's memory and variables, on
 #   __TK_UNVIEW (--)        slot 0's stacks (to draw its console), and back
 #   __TK_VSET (value var slot --)  a variable of a task that is not running
+#   __TK_VGET (var slot -- value)  read one
 #   __TK_KILL (slot --)     ask a task to end: when it next gets the CPU,
 #                           __TK_ONKILL (--) runs in it (if set)
 #
@@ -215,6 +216,18 @@
   D K 8 A F U F S @ A Z K 16 A __TKSE_L B
 :__TKSE_NO
   ! ! ! R
+
+:__TK_VGET                     # (var slot -- value)  a variable of a task that is not running
+  __TK_AREA C __TK_VS2 T __TK_VS1 T
+  K 0 TK_VARS
+:__TKVG_L                      # ( off p )
+  D F N __TKVG_NO *
+  D F __TK_VS1 F G  K 1 ' K 8 A F __TK_VS1 F G N  O __TKVG_NX *
+  F __TK_VS1 F Z S A __TK_VS2 F A F R              # inside this range
+:__TKVG_NX
+  D K 8 A F U F S @ A Z K 16 A __TKVG_L B
+:__TKVG_NO
+  ! ! K 0 R
 
 :__TK_WAIT                     # (--)  __YIELDHOOK: blocked for a key; not run again until one comes
   K 1 __TK_CUR F __TK_REC C K 56 A T  __TK_YIELD B

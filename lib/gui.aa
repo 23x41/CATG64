@@ -108,6 +108,7 @@
   __GU_COMPOSE C
   __EPOCH C __GU_SEC T
 :__GU_LOOP
+  K 1 __T_MTRACK T                               # clicks as events, always: __GM_TOTASK gives them to a window that asked
   __GU_QUIT F __GU_LEAVE *
   __EPOCH C D __GU_SEC F E __GU_SAMESEC *      # once a second: the clock
   __GU_SEC T
@@ -120,7 +121,10 @@
 :__GU_KEYS
   __TERM_EVENT C D K -1 E __GU_MOUSE *
   __GM_TOTASK C __GU_KEYS *                      # the window in front takes it
-  K 0xFFFF P __GU_KEY C
+  K 0xFFFF P D K 2000 L __GU_KEYK *
+  ! __GU_KEYS B                                  # a click event no program wanted
+:__GU_KEYK
+  __GU_KEY C
   __GU_QUIT F __GU_LEAVE *
   __GU_KEYS B
 :__GU_MOUSE
@@ -165,7 +169,7 @@
   __GU_WOPEN F N __GU_UN_W *
   K 0 __GU_WOPEN T __TERM_FULL C
 :__GU_UN_W
-  K 0 __T_PHOOK T  K 0 __T_NOMP T  K 0 __G_FULL T  K 0 __T_WMHOOK T
+  K 0 __T_PHOOK T  K 0 __T_NOMP T  K 0 __G_FULL T  K 0 __T_WMHOOK T  K 0 __T_MTRACK T
   "\e[0m\e[?25h" R
 
 :__GU_RAWM                     # (-- x y buttons)  the mouse on the whole screen
@@ -1549,6 +1553,7 @@
   __GU_FOC F N __GMTT_NO *  __GU_WRUN F N __GMTT_NO *
   __GU_MENU F __GU_ABOUT F O __GMTT_NO *
   D K 0xFFFF P K 2000 L __GMTT_KEY *
+  __T_MWANT __GU_FOC F __TK_VGET C N __GMTT_OUT1 *   # its program did not ask for the mouse
   D K 16 > K 0xFFFF P K 1 S K 3 < __GU_CX F S          # the mouse: cells of its console
   U K 32 > K 0xFFFF P K 1 S K 4 < __GU_CY F S          # ( ev px py )
   U K 0 L U K 0 L O __GMTT_OUT *
@@ -1560,6 +1565,8 @@
   __GU_FOC F __TK_PUSH C K 1 R
 :__GMTT_OUT
   ! ! ! K 1 R
+:__GMTT_OUT1
+  ! K 1 R
 :__GMTT_NO
   K 0 R
 

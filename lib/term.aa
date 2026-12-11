@@ -623,7 +623,7 @@
 
 :__T_RESET                     # ESC c
   K 7 __T_FG T K 0 __T_BG T K 0 __T_BOLD T K 0 __T_REV T
-  K 1 __T_WRAP T K 1 __T_CURON T K 0 __T_MTRACK T
+  K 1 __T_WRAP T K 1 __T_CURON T K 0 __T_MTRACK T K 0 __T_MWANT T
   __T_HIDE C __T_CLEARALL C R
 
 :__CSI_SGR                     # colours and attributes
@@ -708,7 +708,7 @@
   ! K 1 A __TPR_L B
 :__TPR_25    __TPR_V F __T_CURON T __TPR_NEXT B
 :__TPR_7     __TPR_V F __T_WRAP T __TPR_NEXT B
-:__TPR_MOUSE __TPR_V F __T_MTRACK T __TPR_NEXT B
+:__TPR_MOUSE __TPR_V F D __T_MTRACK T __T_MWANT T __TPR_NEXT B
 :__TPR_ALT
   __TPR_V F __T_ALT F E __TPR_NEXT *          # already there
   __TPR_V F __T_ALT T
@@ -1146,6 +1146,7 @@
 :__TN_IX     .quad 0
 :__TD_A      .quad 0
 :__TD_B      .quad 0
+:__T_MWANT   .quad 0           # this console asked for mouse events (\e[?1000h); the desktop asks __T_MTRACK for all
 :__T_EVH     .quad 0
 :__T_TKPOP   .quad 0           # set by lib/task.aa while a task runs
 :__T_TKTICK  .quad 0

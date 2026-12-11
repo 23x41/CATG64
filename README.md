@@ -79,7 +79,8 @@ buttons work. Drag a window by its title bar to move it.
 every program opens in a window of its own and runs in a **task** of its own
 (`lib/task.aa`): its own 14 MB copy of the memory from 2 MB to 16 MB, so each
 program still runs at `APP_BASE` and two copies of it don't collide. Open as
-many as eight. A click on a window brings it to the front, and the keys go to
+many as seven; when all seven are taken, the window furthest back whose
+program has finished closes to make room. A click on a window brings it to the front, and the keys go to
 the window in front while its program runs. A click on the desktop gives them
 back to the desktop, so you can open another program while the first one
 waits for a key. A window that another covers pauses its drawing until it is

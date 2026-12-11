@@ -263,10 +263,14 @@
   __IDLEWAIT C __GETC B
 
 :__IDLEWAIT                    # (--)  nothing to do: run the idle hook (network), then hlt
+  __YIELDHOOK F D __IW_Y *                     # in a task (lib/task.aa): give the CPU away instead
+  !
   __IDLEHOOK F D __IW_H *
   ! WAIT R
 :__IW_H
   C WAIT R
+:__IW_Y
+  C R
 :__GC_R
   R
 
@@ -476,7 +480,8 @@
 :__OUTHOOK .quad 0             # (c --) screen output instead of the VGA text code
 :__TICKS  .quad 0              # timer ticks, counted by whoever runs the timer
 :__HZ     .quad 100
-:__IDLEHOOK .quad 0            # (--) run while waiting for a key, or 0 (lib/net.aa answers the network)            # ... at this rate
+:__IDLEHOOK .quad 0
+:__YIELDHOOK .quad 0           # (--) set while a task runs (lib/task.aa), or 0            # (--) run while waiting for a key, or 0 (lib/net.aa answers the network)            # ... at this rate
 :__EP_BASE .quad 0
 :__EP_T0   .quad 0
 :__RTC_B   .quad 0

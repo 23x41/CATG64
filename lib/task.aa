@@ -97,6 +97,7 @@
   ! R
 
 :__TK_TRAMP                    # a new task's first code
+  STI                                              # (the switch that started it had them off)
   K 0 __T_WMHOOK T
   __TK_CUR F __TK_REC C D K 32 A F Z K 24 A F C
   __TK_CUR F __TK_REC C __TK_NR T
@@ -159,9 +160,9 @@
   __TK_CUR F __TK_REC C __TK_FROM T
   D __TK_CUR T
   __TICKS F __TK_T0 T
-  K 0 __T_TKPOP T  K 0 __T_TKTICK T               # slot 0 reads the keyboard itself
+  K 0 __T_TKPOP T  K 0 __T_TKTICK T  K 0 __YIELDHOOK T   # slot 0 reads the keyboard itself
   D N __TKS2_0 *
-  __TK_EVENT __T_TKPOP T  __TK_TICK __T_TKTICK T    # a task: its inbox, and it gives way
+  __TK_EVENT __T_TKPOP T  __TK_TICK __T_TKTICK T  __TK_YIELD __YIELDHOOK T   # a task: its inbox, and it gives way
   D __TK_MAP C
 :__TKS2_0
   __TK_REC C __TK_FROM F Z CTXSW R

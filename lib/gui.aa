@@ -54,6 +54,7 @@
 .const GUI_PAD 6              # between the border and the text
 .const GUI_BTW 34
 .const GUI_ARGMAX 60
+.const GUI_WREC 240            # a window (see __GU_WCUR)
 
 # colours
 .const GC_PINK  0xFF2BD6
@@ -96,6 +97,9 @@
   __GU_COLS F __GU_ROWS F M __GU_PER T
   K 0 __GU_QUIT T  K 0 __GU_MENU T  K 0 __GU_ABOUT T  K -1 __GU_MHOV T
   K 0 __GU_WOPEN T  K 0 __GU_WRUN T  K 0 __GU_ASK T  K 0 __T_PUP T
+  __GU_WCUR GUI_WREC K 0 FILL  GUI_WINS GUI_WREC K 8 M K 0 FILL
+  K 0 __GU_FOC T  K 0 __GU_NZ T  K 0 __GM_FRDIRTY T
+  __TK_INIT C __GU_MT T  __GM_ONKILL __TK_ONKILL T
   __GFX_BEGIN C
   K 1 __G_FULL T  K 1 __T_NOMP T  __GU_PHIDE __T_PHOOK T
   __GU_WALL C
@@ -115,6 +119,7 @@
   !
 :__GU_KEYS
   __TERM_EVENT C D K -1 E __GU_MOUSE *
+  __GM_TOTASK C __GU_KEYS *                      # the window in front takes it
   K 0xFFFF P __GU_KEY C
   __GU_QUIT F __GU_LEAVE *
   __GU_KEYS B
@@ -132,15 +137,24 @@
 :__GU_HELD
   __GU_MB F __GU_PB F  __GU_MB F __GU_PB T       # ( now before )
   U K 1 P N N  U K 1 P N  P N __GU_NOCLICK *
+  __GU_MX F __GU_MY F __GM_PRESS C               # the window under it comes to the front
   __GU_MX F __GU_MY F __GU_DRAGGO C __GU_NOCLICK *   # on the title bar: the window moves
   __GU_MX F __GU_MY F __GU_CLICK C
 :__GU_NOCLICK
   K 2 P N  Z K 2 P N N  P N __GU_NORCLICK *          # the right button: a program's arguments
   __GU_MX F __GU_MY F __GU_RCLICK C
 :__GU_NORCLICK
+  __GU_MT F N __GU_NOSTEP *
+  __GM_STEP C                                    # every task's turn
+  __GU_PSHOW C
+:__GU_NOSTEP
   WAIT                                           # until the next interrupt: timer, keys, mouse
   __GU_LOOP B
 :__GU_LEAVE
+  __GU_MT F N __GU_LV_GO *
+  __GU_NZ F N __GU_LV_GO *
+  K 0 __GU_QUIT T  &"gui: windows open\n" __GU_SER C  __GU_LOOP B
+:__GU_LV_GO
   __GU_UNDO C
   __GFX_END C CLS
   &"gui: bye\n" __GU_SER C
@@ -394,6 +408,7 @@
 :__GU_CM_NOA
   K 0 __GFX_TARGET C
   K 0 __GU_H F __GU_FLIP C                       # (not where the window is)
+  __GU_MT F __GM_CMP *
   __GU_WOPEN F N __GU_CM_PTR *
   __GU_WFRAME C
   __GU_MENU F __GU_ABOUT F O __GU_CM_OVER *
@@ -636,6 +651,9 @@
   __GU_DRAG F __GU_DRAGMV *                      # or the window it is dragging
   __GU_ABOUT F __GU_HV_E *
   __GU_MENU F __GU_HV_MENU *
+  __GU_MT F N __GU_HV_1 *
+  __GU_MX F __GU_MY F __GM_PICK C __GU_HV_E * __GU_HV_GO B
+:__GU_HV_1
   __GU_WOPEN F N __GU_HV_GO *
   __GU_MX F __GU_MY F __GU_INWIN C __GU_HV_E *   # tiles under the window don't count
 :__GU_HV_GO
@@ -690,6 +708,9 @@
 :__GU_RCLICK                   # ( x y -- )  a program, with arguments
   __GU_ABOUT F __GU_MENU F O __GU_RC_NO *
   U U __GU_WHIT C __GU_RC_NO *
+  __GU_MT F N __GU_RC_1 *
+  U U __GM_PICK C __GU_RC_NO *
+:__GU_RC_1
   D __GU_H F GUI_TB S L N __GU_RC_NO *
   __GU_HIT C D K 0 L __GU_CK_NONE *
   D __GU_SEL T __GU_SELSAY C
@@ -835,6 +856,7 @@
   R
 
 :__GU_RUN                      # ( name -- )  in a window over the desktop
+  __GU_MT F __GM_RUN *                           # several windows: a task of its own
   GUI_RUNNAME K 40 MOVE  K 0 GUI_RUNNAME K 39 A STORE8
   K 0 GUI_ARGS STORE8
   K 0 __GU_WKILL T  K 1 __GU_WOPEN T  K 1 __GU_WRUN T
@@ -988,6 +1010,7 @@
 
 :__GU_WTOGGLE                  # maximize, or make it smaller again
   K 0 __GU_DRAG T
+  __GU_MT F __GM_TOGGLE *
   __GU_WMAX F N __GU_WMAX T
   &"gui: max\n" &"gui: small\n" __GU_WMAX F __GU_PICK C __GU_SER C
   __GU_PHIDE C
@@ -1014,14 +1037,21 @@
   __GU_WY F __GU_OWY T
   __GU_NX F __GU_WX T  __GU_NY F __GU_WY T
   __GU_WX F GUI_BD A GUI_PAD A __GU_CX T  __GU_WY F GUI_TT A GUI_PAD A __GU_CY T
+  __GU_MT F __GM_MOVED *
   __GU_WTERM C                                   # the console follows (its text is kept)
   __GU_OWY F D __GU_WH F A __GU_FLIP C           # the desktop where it was (not where it is now)
   __GU_WFRAME C  __T_REDRAW C
+:__GU_DM_LOG
   &"gui: moved " __GU_SER C __GU_WX F __GU_NUM C __GU_SER C &" " __GU_SER C __GU_WY F __GU_NUM C __GU_SER C &"\n" __GU_SER C
 :__GU_DM_E
   R
+:__GM_MOVED                    # several windows: its task's console follows, the rest is drawn again
+  __GM_PUT C __GM_RETERM C __GM_COVER C
+  __GU_OWY F D __GU_WH F A __GM_FLIP C
+  __GM_DRAWALL C  __GU_DM_LOG B
 
 :__GU_WCLOSE                   # the window goes (its program has ended)
+  __GU_MT F __GM_WX *
   K 0 __GU_WOPEN T  K 0 __GU_DRAG T
   __GU_PHIDE C __TERM_FULL C
   &"gui: shut\n" __GU_SER C
@@ -1135,9 +1165,365 @@
   R
 
 # ---------------------------------------------------------------------
+# several windows at once (when lib/task.aa has the RAM: __GU_MT)
+#
+# Every program runs in a task of its own (its own memory at APP_BASE, its
+# own console), in a window of its own.  GUI_WINS keeps a window for each
+# task slot; __GU_WCUR holds the one in front (__GU_FOC), so the code for
+# a single window (frame, buttons, dragging) works on it.  GUI_ZS orders
+# them back to front.  The desktop is copied to the screen around all of
+# them, and a window that another one covers draws nothing (its task's
+# __T_NODRAW) until it is uncovered.  Keys go to the window in front while
+# its program runs; a click elsewhere gives them back to the desktop.
+# ---------------------------------------------------------------------
+:__GM_REC                      # (slot -- its window in GUI_WINS)
+  GUI_WREC M GUI_WINS A R
+:__GM_PUT                      # the window in front back into the table (not its name and
+  __GU_FOC F N __GMP_E *                           # arguments: its task may have just been given them)
+  __GU_WCUR __GU_FOC F __GM_REC C K 128 MOVE
+:__GMP_E
+  R
+:__GM_GET                      # (slot --)  that window into __GU_WCUR (0: none)
+  D N __GMG_0 *
+  __GM_REC C __GU_WCUR GUI_WREC MOVE R
+:__GMG_0
+  ! __GU_WCUR GUI_WREC K 0 FILL R
+
+:__GM_ZDEL                     # (slot --)  out of the order
+  __GM_K T K 0
+:__GMZ_L                       # ( i )
+  D __GU_NZ F L N __GMZ_E *
+  D K 3 < GUI_ZS A F __GM_K F E __GMZ_GOT *
+  K 1 A __GMZ_L B
+:__GMZ_GOT                     # ( i )  the rest moves down one
+  D K 1 A K 3 < GUI_ZS A  U K 3 < GUI_ZS A  __GU_NZ F K 1 S K 3 ' S K 3 < MOVE
+  ! __GU_NZ F K 1 S __GU_NZ T R
+:__GMZ_E
+  ! R
+:__GM_RAISE                    # (slot --)  to the front
+  D N __GMR_0 *
+  D __GM_ZDEL C
+  __GU_NZ F K 3 < GUI_ZS A T  __GU_NZ F K 1 A __GU_NZ T R
+:__GMR_0
+  ! R
+:__GM_TOP                      # (-- slot | 0)  the window in front
+  __GU_NZ F D N __GMT_0 *
+  K 1 S K 3 < GUI_ZS A F R
+:__GMT_0
+  R
+
+:__GM_PICK                     # ( x y -- slot | 0 )  the frontmost window there
+  __GM_PUT C  __GM_NY T __GM_FX T
+  __GU_NZ F
+:__GMK_L                       # ( i )
+  D N __GMK_0 *
+  K 1 S
+  D K 3 < GUI_ZS A F D __GM_REC C __GM_RP T       # ( i slot )
+  __GM_FX F __GM_RP F K 32 A F S __GM_RP F K 48 A F ULT
+  __GM_NY F __GM_RP F K 40 A F S __GM_RP F K 56 A F ULT  P __GMK_Y *
+  ! __GMK_L B
+:__GMK_Y
+  Z ! R
+:__GMK_0
+  R
+
+:__GM_FOCUS                    # (slot --)  in front, with the keys (0: the desktop)
+  D __GU_FOC F E __GMF_SAME *
+  __GM_PUT C
+  D __GU_FOC T  D __GM_RAISE C  __GM_GET C
+  __GM_COVER C
+  &"gui: focus " __GU_SER C __GU_FOC F __GU_NUM C __GU_SER C &"\n" __GU_SER C
+  __GU_FOC F N __GMF_E *
+  __GU_PHIDE C  __GU_WFRAME C __GM_TEXT C          # now on top: all of it shows
+:__GMF_E
+  __GU_COMPOSE B                                   # the taskbar says which
+:__GMF_SAME
+  ! R
+
+:__GM_PRESS                    # ( x y -- )  a press: the window under it comes in front
+  __GU_MENU F __GU_ABOUT F O __GMPR_NO *
+  __GM_PICK C __GM_FOCUS B
+:__GMPR_NO
+  ! ! R
+
+:__GM_RECTS                    # the open windows' rectangles into GUI_RECTS (__GM_NR of them)
+  K 0 __GM_NR T K 0
+:__GMRC_L                      # ( k )
+  D __GU_NZ F L N __GMRC_E *
+  D K 3 < GUI_ZS A F __GM_REC C K 32 A  __GM_NR F K 5 < GUI_RECTS A  K 32 MOVE
+  __GM_NR F K 1 A __GM_NR T
+  K 1 A __GMRC_L B
+:__GMRC_E
+  ! R
+
+:__GM_FLIP                     # ( y0 y1 -- )  rows of the desktop onto the screen, around every window
+  __GU_PHIDE C __GM_PUT C __GM_RECTS C
+  __GU_FY1 T
+:__GMFL_L                      # ( y )
+  D __GU_FY1 F L N __GMFL_E *
+  K 0 __GM_FX T
+:__GMFL_X                      # ( y )  the next window along this row
+  D __GM_NEXT C D K 0 L __GMFL_END *
+  K 5 < GUI_RECTS A __GM_RP T                      # ( y )
+  __GM_RP F F __GM_FX F G N __GMFL_NG *            # a gap before it
+  D __GM_FX F  __GM_RP F F __GM_FX F S __GU_FROW C
+:__GMFL_NG
+  __GM_RP F F __GM_RP F K 16 A F A __GM_FX F __MAX C __GM_FX T
+  __GMFL_X B
+:__GMFL_END
+  ! D __GM_FX F __GU_W F __GM_FX F S __GU_FROW C
+  K 1 A __GMFL_L B
+:__GMFL_E
+  ! R
+:__GM_NEXT                     # ( y -- i | -1 )  of the windows on row y that reach past __GM_FX, the leftmost
+  __GM_NY T  K -1 __GM_BI T  K 0
+:__GMN_L                       # ( i )
+  D __GM_NR F L N __GMN_E *
+  D K 5 < GUI_RECTS A __GM_A T
+  __GM_NY F __GM_A F K 8 A F S __GM_A F K 24 A F ULT N __GMN_NX *
+  __GM_A F F __GM_A F K 16 A F A __GM_FX F G N __GMN_NX *
+  __GM_BI F K 0 L __GMN_BEST *
+  __GM_A F F  __GM_BI F K 5 < GUI_RECTS A F  L N __GMN_NX *
+:__GMN_BEST
+  D __GM_BI T
+:__GMN_NX
+  K 1 A __GMN_L B
+:__GMN_E
+  ! __GM_BI F R
+:__GM_FLIPALL                  # ( y0 y1 -- )  rows of the desktop, over the windows too
+  __GU_PHIDE C __GU_FY1 T
+:__GMFA_L
+  D __GU_FY1 F L N __GMFA_E *
+  D K 0 __GU_W F __GU_FROW C  K 1 A __GMFA_L B
+:__GMFA_E
+  ! R
+
+:__GM_OVER                     # ( reca recb -- flag )  do they overlap?
+  __GM_A T __GM_RP T
+  __GM_RP F K 32 A F  __GM_A F K 32 A F __GM_A F K 48 A F A L
+  __GM_A F K 32 A F  __GM_RP F K 32 A F __GM_RP F K 48 A F A L P
+  __GM_RP F K 40 A F  __GM_A F K 40 A F __GM_A F K 56 A F A L P
+  __GM_A F K 40 A F  __GM_RP F K 40 A F __GM_RP F K 56 A F A L P R
+
+:__GM_COVER                    # every window's task: draw (nothing in front of it) or not
+  __GM_PUT C K 0
+:__GMC_L                       # ( k )
+  D __GU_NZ F L N __GMC_E *
+  K 0 __GM_K T
+  D K 1 A
+:__GMC_J                       # ( k j )
+  D __GU_NZ F L N __GMC_SET *
+  U K 3 < GUI_ZS A F __GM_REC C  U K 3 < GUI_ZS A F __GM_REC C  __GM_OVER C __GM_K F O __GM_K T
+  K 1 A __GMC_J B
+:__GMC_SET
+  ! __GM_K F __T_NODRAW  K 2 ' K 3 < GUI_ZS A F __TK_VSET C
+  K 1 A __GMC_L B
+:__GMC_E
+  ! R
+
+:__GM_TEXT                     # the console of the window in __GU_WCUR, drawn from its task
+  __GU_WSLOT F __TK_VIEW C
+  __T_NODRAW F  K 0 __T_NODRAW T  __T_REDRAW C  __T_NODRAW T
+  __TK_UNVIEW B
+:__GM_RETERM                   # its task's console takes the window's place and size
+  __GU_WSLOT F __TK_VIEW C
+  __GU_CX F __GU_CY F __GU_CC F __GU_CR F __TERM_WINDOW C
+  __TK_UNVIEW B
+
+:__GM_DRAWALL                  # every window, back to front
+  __GM_PUT C __GU_PHIDE C K 0
+:__GMD_L
+  D __GU_NZ F L N __GMD_E *
+  D K 3 < GUI_ZS A F __GM_GET C
+  __GU_WFRAME C __GM_TEXT C
+  K 1 A __GMD_L B
+:__GMD_E
+  ! __GU_FOC F __GM_GET C R
+:__GM_REPAINT                  # the desktop around the windows, then the windows
+  __GU_COMPOSE C __GM_DRAWALL C __GU_PSHOW B
+
+:__GM_CMP                      # __GU_COMPOSE's end: panels over the windows
+  __GU_MENU F __GU_ABOUT F O N __GMCM_NP *
+  K 1 __GU_WDIRTY T
+  __GU_MENU F N __GMCM_NM *
+  __GU_MENUDRAW C
+:__GMCM_NM
+  __GU_ABOUT F N __GU_CM_PTR *
+  __GU_ABOUTDRAW C __GU_CM_PTR B
+:__GMCM_NP
+  __GU_WDIRTY F N __GU_CM_PTR *
+  K 0 __GU_WDIRTY T  __GM_DRAWALL C  __GU_CM_PTR B
+
+:__GM_FINDKIND                 # ( -- slot | 0 )  the window of an editor, browser or assembler already running (one at a time)
+  K 1
+:__GMFK_L
+  D K 8 L N __GMFK_0 *
+  D __GM_REC C D F Z K 8 A F P N __GMFK_NX *        # open and running
+  D __GM_REC C K 104 A F __GM_CLASS C  __GU_ED F __GM_CLASS C  E N __GMFK_NX *
+  R
+:__GMFK_NX
+  K 1 A __GMFK_L B
+:__GMFK_0
+  ! K 0 R
+
+:__GM_CLASS                    # ( kind -- 0 a program off the disk | 1 the editor, browser or assembler )
+  K 0 E N R                                        # those keep buffers at fixed places that overlap
+                                                   # (0x3000000: the assembler's tables and the wallpaper;
+                                                   # 0x6000000: the editor's text and the browser's network)
+
+:__GM_RUN                      # ( name -- )  a new window, its program in a task of its own
+  __GU_ED F N __GMRN_NEW *
+  __GM_PUT C __GM_FINDKIND C D N __GMRN_NONE *     # the editor, the browser, the assembler: one at a time
+  Z ! &"gui: busy\n" __GU_SER C __GM_FOCUS B
+:__GMRN_NONE
+  !
+:__GMRN_NEW
+  __GM_PUT C
+  __GM_TENTRY K 0 __TK_NEW C D K 0 L __GMRN_FULL *
+  __GU_WCUR GUI_WREC K 0 FILL
+  D __GU_WSLOT T __GU_FOC T                        # ( name )
+  GUI_RUNNAME K 40 MOVE  K 0 GUI_RUNNAME K 39 A STORE8
+  K 1 __GU_WOPEN T  K 1 __GU_WRUN T  __GU_ED F __GU_WKIND T  __GU_ASK F __GU_WASK T
+  K 0 __GU_MENU T  K 0 __GU_ABOUT T
+  __GU_WLAYOUT C
+  __GU_NZ F K 32 M D __GU_WX F A __GU_W F __GU_WW F S __MIN C __GU_WX T      # a little apart from the others
+  __GU_WY F A __GU_H F GUI_TB S __GU_WH F S __MIN C __GU_WY T
+  __GU_WX F GUI_BD A GUI_PAD A __GU_CX T  __GU_WY F GUI_TT A GUI_PAD A __GU_CY T
+  __GU_FOC F __GM_RAISE C  __GU_WCUR __GU_FOC F __GM_REC C GUI_WREC MOVE
+  __GU_WSLOT F __TK_VIEW C                         # its console, in the window
+  __GU_CX F __GU_CY F __GU_CC F __GU_CR F __TERM_WINDOW C
+  K 0 __T_NODRAW T  K 0 __T_WMHOOK T
+  K 0 __GFX_USED T  K 0 __GFX_ON T  K 0 __GFX_DST T  K 0 __G_FULL T
+  "\e[0m\e[?25h" __T_CLEARALL C
+  __TK_UNVIEW C
+  __GM_COVER C
+  &"gui: open " __GU_SER C GUI_RUNNAME __GU_SER C &" in " __GU_SER C __GU_FOC F __GU_NUM C __GU_SER C &"\n" __GU_SER C
+  __GU_COMPOSE C
+  __GU_PHIDE C __GU_WFRAME C __GU_PSHOW B
+:__GMRN_FULL
+  ! ! &"gui: full\n" __GU_SER C R
+
+:__GM_TENTRY                   # (arg --)  the first thing a window's task does
+  ! __TK_CUR F __GM_REC C __GM_ME T
+  __GM_ME F K 112 A F N __GMTE_GO *                # its arguments first
+  "\e[38;2;255;43;214m\xE2\x97\x88 \e[38;2;240;246;255m" __GM_ME F K 128 A __PUTS C
+  " \e[38;2;90;100;140m"  &"file to edit (new or old):" &"arguments:" __GM_ME F K 104 A F __GU_PICK C
+  &"address (example.com, https://..., page.html):" Z __GM_ME F K 104 A F K 4 E __GU_PICK C __PUTS C  "\e[0m "
+  &"gui: ask\n" __GU_SER C
+  __GM_ME F K 176 A GUI_ARGMAX READLINE !
+  __TK_CUR F __TK_REC C K 48 A F __GMTE_END *      # closed instead
+  __T_CLEARALL C  K 1 __GM_FRDIRTY T               # the title shows them
+:__GMTE_GO
+  &"gui: run " __GU_SER C __GM_ME F K 128 A __GU_SER C
+  __GM_ME F K 176 A FETCH8 N __GMTE_NOA *
+  &" " __GU_SER C __GM_ME F K 176 A __GU_SER C
+:__GMTE_NOA
+  &"\n" __GU_SER C
+  __GM_ME F K 176 A __NOARGS __GM_ME F K 176 A FETCH8 __GU_PICK C __ARGS T
+  K 0 __GFX_USED T  K 0 __GFX_ON T  K 0 __GFX_DST T  K 0 __G_FULL T
+  __GM_ME F K 104 A F D N __GMTE_PROG *
+  D K 3 E __GMTE_DNA *
+  D K 4 E __GMTE_WEB *
+  K 2 E  __GM_ME F K 176 A Z  __GM_ME F K 128 A Z __GU_PICK C __EDIT C __GMTE_END B
+:__GMTE_PROG
+  ! __GM_ME F K 128 A __GUI_RUNHOOK F C __GMTE_END B
+:__GMTE_WEB
+  ! __GM_ME F K 176 A &"example.com" __GM_ME F K 176 A FETCH8 __GU_PICK C __BROWSE C __GMTE_END B
+:__GMTE_DNA
+  ! __GM_ME F K 128 A __FS_FIND C __GM_ME F K 128 A __GM_ME F K 176 A __AS_DNA C !
+:__GMTE_END
+  __T_ALT F N __GMTE_MAIN *
+  "\e[?1049l"
+:__GMTE_MAIN
+  "\e[0m\e[?25l\e[?1000l\e[?1002l\e[?1003l\e[?1006l" R
+
+:__GM_ONKILL                   # (--)  in a task whose window was closed (lib/task.aa __TK_ONKILL)
+  __APP_ON F __GMOK_APP *
+  K 10 __TK_CUR F __TK_PUSH C  K 27 __TK_CUR F __TK_PUSH C R     # asking, or in the editor or browser: Enter, Esc
+:__GMOK_APP
+  K 0 __T_WMHOOK T  __EXIT C R                     # a program: it ends as if it had
+
+:__GM_STEP                     # the loop: every task runs once; windows whose program ended
+  __TK_RUNALL C
+  __GM_PUT C K 1
+:__GMS_L                       # ( slot )
+  D K 8 L N __GMS_E *
+  D __GM_REC C D F Z K 8 A F P N __GMS_NX *         # open and running
+  D __TK_STATE C K 2 E N __GMS_NX *
+  D __GM_ENDED C
+:__GMS_NX
+  K 1 A __GMS_L B
+:__GMS_E
+  !
+  __GM_FRDIRTY F N __GMS_R *
+  K 0 __GM_FRDIRTY T  __GU_FOC F __GM_GET C  __GM_DRAWALL C __GU_PSHOW C
+:__GMS_R
+  R
+
+:__GM_ENDED                    # (slot --)  its program has ended
+  D __GM_REC C K 8 A K 0 Z T
+  __GU_FOC F __GM_GET C
+  D __GM_REC C K 24 A F __GMEN_KILLED *
+  &"gui: done " __GU_SER C __GU_NUM C __GU_SER C &"\n" __GU_SER C
+  __GU_WKIND F K 3 E N __GM_REPAINT *
+  __GU_WALL C __GM_REPAINT B                         # the assembler's tables are where the wallpaper is
+:__GMEN_KILLED
+  __GM_CLOSE B
+
+:__GM_CLOSE                    # (slot --)  its window goes (its task has ended)
+  __GM_PUT C
+  D __GM_REC C K 0 Z T
+  D __TK_FREE C
+  D __GM_ZDEL C
+  &"gui: shut " __GU_SER C D __GU_NUM C __GU_SER C &"\n" __GU_SER C
+  K 0 __GU_DRAG T
+  __GU_FOC F E N __GMCL_NF *
+  K 0 __GU_FOC T  __GM_TOP C D __GU_FOC T __GM_GET C
+  __GM_COVER C __GM_REPAINT B
+:__GMCL_NF
+  __GU_FOC F __GM_GET C
+  __GM_COVER C __GM_REPAINT B
+
+:__GM_WX                       # the close button (or Esc) on the window in front
+  __GU_FOC F N __GMWX_E *
+  __GU_WRUN F __GMWX_STOP *
+  __GU_FOC F __GM_CLOSE B
+:__GMWX_STOP                   # still running: ask its task to end; the window goes when it has
+  K 1 __GU_WKILL T  __GM_PUT C
+  &"gui: stop\n" __GU_SER C
+  __GU_WSLOT F __TK_KILL C
+:__GMWX_E
+  R
+
+:__GM_TOGGLE                   # maximize or make smaller, for the window in front
+  __GU_WMAX F N __GU_WMAX T
+  &"gui: max\n" &"gui: small\n" __GU_WMAX F __GU_PICK C __GU_SER C
+  __GU_WLAYOUT C __GM_PUT C __GM_RETERM C __GM_COVER C __GM_REPAINT B
+
+:__GM_TOTASK                   # ( event -- event 0 | 1 )  keys and mouse to the window in front, while its program runs
+  __GU_MT F N __GMTT_NO *
+  __GU_FOC F N __GMTT_NO *  __GU_WRUN F N __GMTT_NO *
+  __GU_MENU F __GU_ABOUT F O __GMTT_NO *
+  D K 0xFFFF P K 2000 L __GMTT_KEY *
+  D K 16 > K 0xFFFF P K 1 S K 3 < __GU_CX F S          # the mouse: cells of its console
+  U K 32 > K 0xFFFF P K 1 S K 4 < __GU_CY F S          # ( ev px py )
+  U K 0 L U K 0 L O __GMTT_OUT *
+  D __GU_CR F K 4 < L N __GMTT_OUT *
+  U __GU_CC F K 3 < L N __GMTT_OUT *
+  K 4 > K 1 A K 32 <  Z K 3 > K 1 A K 16 < O
+  Z K 0xFFFF00000000FFFF P O
+:__GMTT_KEY
+  __GU_FOC F __TK_PUSH C K 1 R
+:__GMTT_OUT
+  ! ! ! K 1 R
+:__GMTT_NO
+  K 0 R
+
+# ---------------------------------------------------------------------
 # small things
 # ---------------------------------------------------------------------
 :__GU_FLIP                     # ( y0 y1 -- )  rows of the buffer onto the screen, around the window
+  __GU_MT F __GM_FLIP *
   __GU_PHIDE C
   __GU_FY1 T
 :__GU_FL_L                     # ( y )
@@ -1202,26 +1588,14 @@
 :GUI_ARROW                     # X edge, o fill
 .string "X...........XX..........XoX.........XooX........XoooX.......XooooX......XoooooX.....XooooooX....XoooooooX...XooooooooX..XoooooooooX.XooooooXXXXXXoooXooX....XooX.XooX...XoX..XooX...XX....XooX..X.....XooX.........XoX..........X..."
 :__GUI_RUNHOOK .quad 0
-:__GU_WOPEN .quad 0
-:__GU_WRUN  .quad 0
-:__GU_WMAX  .quad 0
-:__GU_WKILL .quad 0
 :__GU_WDIRTY .quad 0
 :__GU_ASK   .quad 0
-:__GU_WX    .quad 0
 :__GU_DRAG  .quad 0           # 1 while the title bar is being dragged
 :__GU_DGX   .quad 0           # where in the window it was taken
 :__GU_DGY   .quad 0
 :__GU_NX    .quad 0
 :__GU_NY    .quad 0
 :__GU_OWY   .quad 0
-:__GU_WY    .quad 0
-:__GU_WW    .quad 0
-:__GU_WH    .quad 0
-:__GU_CX    .quad 0
-:__GU_CY    .quad 0
-:__GU_CC    .quad 0
-:__GU_CR    .quad 0
 :__GU_SVF   .quad 0
 :__GU_SVD   .quad 0
 :__GU_FN    .quad 0
@@ -1233,6 +1607,40 @@
 :__GU_BC    .quad 0
 :__GU_W     .quad 0
 :__GU_H     .quad 0
+:__GU_WCUR                     # the window being worked on (GUI_WREC bytes; a copy of one in GUI_WINS)
+:__GU_WOPEN .quad 0            # +0
+:__GU_WRUN  .quad 0            # +8   its program runs
+:__GU_WMAX  .quad 0            # +16
+:__GU_WKILL .quad 0            # +24  closed while it ran: stop it
+:__GU_WX    .quad 0            # +32  the frame
+:__GU_WY    .quad 0
+:__GU_WW    .quad 0
+:__GU_WH    .quad 0
+:__GU_CX    .quad 0            # +64  the console inside it
+:__GU_CY    .quad 0
+:__GU_CC    .quad 0
+:__GU_CR    .quad 0
+:__GU_WSLOT .quad 0            # +96  its task (lib/task.aa)
+:__GU_WKIND .quad 0            # +104 __GU_ED when it opened
+:__GU_WASK  .quad 0            # +112 ask for the arguments first
+:__GU_WPAD  .quad 0
+:GUI_RUNNAME .zero 48          # +128
+:GUI_ARGS   .zero 64           # +176
+:__GU_MT    .quad 0            # 1: several windows, each program a task (lib/task.aa)
+:__GU_FOC   .quad 0            # the slot of the window in front with the keys, 0 = the desktop
+:__GU_NZ    .quad 0            # windows open
+:__GM_FX    .quad 0
+:__GM_NY    .quad 0
+:__GM_BI    .quad 0
+:__GM_RP    .quad 0
+:__GM_NR    .quad 0
+:__GM_ME    .quad 0
+:__GM_FRDIRTY .quad 0
+:__GM_K     .quad 0
+:__GM_A     .quad 0
+:GUI_ZS     .zero 64           # the windows' slots, back to front
+:GUI_RECTS  .zero 256          # x y w h of each, while the desktop is copied around them
+:GUI_WINS   .zero 1920         # TK_MAX x GUI_WREC
 :__GU_COLS  .quad 0
 :__GU_ROWS  .quad 0
 :__GU_PER   .quad 0
@@ -1316,8 +1724,6 @@
 :GUI_LBL    .zero 16
 :GUI_NUMB   .zero 24
 :GUI_CPU    .zero 16
-:GUI_RUNNAME .zero 48
-:GUI_ARGS   .zero 64
 :GUI_PSAVE  .zero 912
 :GUI_IDS    .zero 4096
 :GUI_ITEMS  .zero 24576

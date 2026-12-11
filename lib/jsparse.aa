@@ -554,7 +554,9 @@
 :__JSST_VAR
   ! __JS_PVAR C __JS_SEMI C R
 :__JSST_FUN
-  ! JN_FUNDECL __JS_NODE C __JS_PFUNC C K 16 __JS_SETF C R
+  ! JN_FUNDECL __JS_NODE C __JS_PFUNC C
+  D K 40 A D F K 64 O Z T                        # +40 64: declared, so its name lives outside it
+  K 16 __JS_SETF C R
 :__JSST_IF
   ! __JS_NEXT C JN_IF __JS_NODE C
   K '(' __JS_NEEDP C __JS_PEXPR C K 16 __JS_SETF C K ')' __JS_NEEDP C

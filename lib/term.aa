@@ -38,6 +38,8 @@
 # Tasks (lib/task.aa) set __T_TKPOP (-- event | -1) while a task runs: it
 # reads that task's own inbox instead of the keyboard, and __T_TKTICK
 # (--), which __TERM_PUTC calls so a printing task gives the CPU away.
+# __T_NODRAW 1: the cells change but nothing is drawn (a window that
+# another one covers; __T_REDRAW with it 0 shows them later).
 # =====================================================================
 
 # ---------------------------------------------------------------------
@@ -177,6 +179,7 @@
   __TDR_X F __T_MDX F E  __TDR_Y F __T_MDY F E P __TDR_MINV T
 :__TDR_NOM
   __TDR_CELL F K 0xFFFFFFFF P __TDR_CP T
+  __T_NODRAW F __TDR_OFF *                     # covered by another window: the cell waits
   __T_FB F __T_DRAWFB *
   # text mode: character byte + attribute
   __TDR_CP F D K 0x2600 ULT N __TDT_Q *
@@ -191,6 +194,9 @@
 :__TDT_GO
   __TDR_FG F __T_PAL16 A FETCH8  __TDR_BG F __T_PAL16 A FETCH8 K 4 < O K 8 < O
   __TDR_Y F K 80 M __TDR_X F A K 1 < K 0xB8000 A STORE16 R
+
+:__TDR_OFF
+  R
 
 :__T_CURSWAP                   # swap the colours being drawn
   __TDR_FG F __TDR_BG F __TDR_FG T __TDR_BG T R
@@ -245,6 +251,7 @@
 :__T_FILLROWS                  # (y0 y1 --)  rows y0..y1-1 = blank cells (buffer + screen)
   __TFR_Y1 T __TFR_Y0 T
   K 0 __TFR_Y0 F __T_CELL C  __TFR_Y1 F __TFR_Y0 F S __T_COLS F M  __T_BLANK C __T_FILLCELLS C
+  __T_NODRAW F __TDR_OFF *
   __T_FB F __TFR_FB *
   __TFR_Y0 F
 :__TFR_TXT                     # text mode: draw them
@@ -295,6 +302,7 @@
 :__T_SCROLL                    # up one line
   __T_HIDE C
   K 0 K 1 __T_CELL C  K 0 K 0 __T_CELL C  __T_ROWS F K 1 S __T_COLS F M K 3 < MOVE
+  __T_NODRAW F __TSC_WE0 *                     # covered: only the cells move
   __T_FB F N __TSC_TXT *
   __T_PCHK C
   __T_WIN F __TSC_WIN *
@@ -307,7 +315,9 @@
   D K 16 A __T_PITCH F M __T_ORG F A  U __T_PITCH F M __T_ORG F A  __T_COLS F K 5 < MOVE
   K 1 A __TSC_WL B
 :__TSC_WE
-  ! __T_ROWS F K 1 S __T_ROWS F __T_FILLROWS C R
+  !
+:__TSC_WE0
+  __T_ROWS F K 1 S __T_ROWS F __T_FILLROWS C R
 
 :__T_PCHK                      # a window manager's pointer comes off the screen first
   __T_PUP F N __TPK_E *
@@ -1101,6 +1111,7 @@
 :__T_PEND    .quad 0
 :__T_CURON   .quad 1
 :__T_ALT     .quad 0
+:__T_NODRAW  .quad 0           # 1 = keep the cells, draw nothing
 :__T_ST      .quad 0
 :__T_UL      .quad 0
 :__T_UCP     .quad 0

@@ -13,6 +13,11 @@
 #   __TK_STATE (slot -- s)  0 free, 1 running, 2 ended
 #   __TK_FREE (slot --)     forget an ended task
 #   __TK_CUR                the slot running now (a variable)
+#   __TK_VIEW (slot --)     slot 0: that task's memory and variables, on
+#   __TK_UNVIEW (--)        slot 0's stacks (to draw its console), and back
+#   __TK_VSET (value var slot --)  a variable of a task that is not running
+#   __TK_KILL (slot --)     ask a task to end: when it next gets the CPU,
+#                           __TK_ONKILL (--) runs in it (if set)
 #
 # Every task sees the same addresses: its own copy of 0x200000-0xFFFFFF
 # (14 MB: a program at APP_BASE, its stacks, the console's cells and the
@@ -82,7 +87,7 @@
   TK_DSTK  __TK_NS F __TK_AREA C __TK_DSOFF C A  T # ... but its own data stack
   __TK_TRAMP  __TK_NS F __TK_BASE C TK_RSTK A K 0x200000 S  T   # its first switch "returns" here
   TK_RSTK __TK_NR F T  TK_DSTK __TK_NR F K 8 A T
-  K 1 __TK_NR F K 16 A T  K 0 __TK_NR F K 56 A T
+  K 1 __TK_NR F K 16 A T  K 0 __TK_NR F K 56 A T  K 0 __TK_NR F K 48 A T
   __TK_NS F R
 
 :__TK_DSOFF                    # (-- offset of __DSTOP in a save area)
@@ -170,8 +175,42 @@
 :__TK_YIELD
   __TK_CUR F N __TKY_E *
   K 0 __TK_SWITCH C
+  __TK_CUR F __TK_REC C K 48 A F N __TKY_E *     # asked to end
+  __TK_ONKILL F D N __TKY_N *
+  C R
+:__TKY_N
+  !
 :__TKY_E
   R
+
+:__TK_KILL                     # (slot --)
+  D K 1 Z __TK_REC C K 48 A T
+  K 0 Z __TK_REC C K 56 A T R                      # run it, so it sees
+
+:__TK_VIEW                     # (slot --)
+  __TK_CUR F __TKVW_NO *
+  D __TK_VIEWS T
+  __TK_SAVEV C  D __TK_LOADV C  __TK_MAP C R
+:__TKVW_NO
+  ! R
+:__TK_UNVIEW
+  __TK_CUR F __TKUV_E *
+  __TK_VIEWS F __TK_AREA C K 1 __TK_VCOPY C
+  K 0 __TK_LOADV C  K 0 __TK_MAP C
+:__TKUV_E
+  R
+
+:__TK_VSET                     # (value var slot --)
+  __TK_AREA C __TK_VS2 T __TK_VS1 T
+  K 0 TK_VARS
+:__TKSE_L                      # ( value off p )
+  D F N __TKSE_NO *
+  D F __TK_VS1 F G  K 1 ' K 8 A F __TK_VS1 F G N  O __TKSE_NX *
+  F __TK_VS1 F Z S A __TK_VS2 F A T R              # inside this range
+:__TKSE_NX
+  D K 8 A F U F S @ A Z K 16 A __TKSE_L B
+:__TKSE_NO
+  ! ! ! R
 
 :__TK_WAIT                     # (--)  __YIELDHOOK: blocked for a key; not run again until one comes
   K 1 __TK_CUR F __TK_REC C K 56 A T  __TK_YIELD B
@@ -257,6 +296,10 @@
 :__TK_PH    .quad 0
 :__TK_PN    .quad 0
 :__TK_QT    .quad 0
+:__TK_VIEWS .quad 0
+:__TK_VS1   .quad 0
+:__TK_VS2   .quad 0
+:__TK_ONKILL .quad 0
 :TK_TAB     .zero 512          # TK_MAX x TK_REC
 :TK_INH     .zero 64           # inbox heads (written by __TK_PUSH)
 :TK_INT     .zero 64           # ... and tails (read by __TK_POP)

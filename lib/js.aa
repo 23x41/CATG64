@@ -1285,6 +1285,7 @@
   K 2 ' K 8 A F K 2 __JS_BIND C
 :__JSCJ_PE
   ! ! !
+  D K 8 A F K 40 A F K 64 P __JSCJ_NN0 *         # a declared function's name is outside it (p = ... from inside changes that one)
   D K 8 A F K 16 A F D N __JSCJ_NN *             # a named function expression sees its own name
   __JS_ENV F U __JS_PFIND C __JSCJ_NN *
   __JS_ENV F Z K 2 ' __JS_PSET C __JSCJ_NN0 B

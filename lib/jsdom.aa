@@ -2123,6 +2123,12 @@
   ! ! ! JV_UNDEF R
 :__JSDAE_BAD
   ! ! JV_UNDEF R
+:__JSDN_GADDEV                 # addEventListener(...) etc. as globals: on window
+  Z ! __JS_WINO F Z __JSDN_ADDEV B
+:__JSDN_GREMEV
+  Z ! __JS_WINO F Z __JSDN_REMEV B
+:__JSDN_GDISP
+  Z ! __JS_WINO F Z __JSDN_DISPATCH B
 :__JSDN_REMEV                  # removeEventListener(type, fn)
   Z __JSD_NODEOF C D N __JSDAE_BAD *
   __JSD_LN T
@@ -2631,6 +2637,15 @@
 .align 8
 .quad __JS_WINPROTO __JSDN_REMEV
 .string "removeEventListener"
+.align 8
+.quad __JS_GENV __JSDN_GADDEV
+.string "addEventListener"
+.align 8
+.quad __JS_GENV __JSDN_GREMEV
+.string "removeEventListener"
+.align 8
+.quad __JS_GENV __JSDN_GDISP
+.string "dispatchEvent"
 .align 8
 .quad __JS_ELPROTO __JSDN_ADDEV
 .string "addEventListener"

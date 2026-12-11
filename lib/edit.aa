@@ -13,14 +13,31 @@
 # it with MOVE.  The screen is redrawn row by row, and only the rows that
 # changed are sent to the terminal (__ED_SHADOW holds what is shown).
 # =====================================================================
-.const __ED_BUF     0x6000000         # the text (15 MB)
-.const __ED_MAX     0xF00000
-.const __ED_CUT     0x6F00000         # cut lines (1 MB)
-.const __ED_CUTMAX  0x100000
-.const __ED_SHADOW  0x7000000         # what every screen row shows now
-.const __ED_ROW     0x7010000         # the row being drawn
+.const __ED_MAX     0xF00000          # the text: 15 MB at __ED_BUF
+.const __ED_CUTMAX  0x100000          # cut lines: 1 MB at __ED_CUT
+.const __ED_LOW     0x6000000         # where the four go when RAM is short (beside the browser's JS)
+.const __ED_HIGH    0x16400000        # ... and above the tasks' memory (lib/task.aa) when there is room,
+.const __ED_HIEND   0x17500000        # so the editor and the browser can run at once
+.const __ED_SPAN    0x1020000         # text, cut lines, shadow (64 KB), row
+
+:__ED_SETBUF                   # __ED_BUF, __ED_CUT, __ED_SHADOW (what every screen row shows), __ED_ROW (the row being drawn)
+  __ED_BASE C D __ED_BUF T
+  D K 0xF00000 A __ED_CUT T
+  D K 0x1000000 A __ED_SHADOW T
+  K 0x1010000 A __ED_ROW T R
+
+:__ED_BASE                     # ( -- address )
+  __AS_RAMTOP C __ED_HIEND L __EDB_LOW *
+  __ED_HIGH R
+:__EDB_LOW
+  __ED_LOW R
+
+:__ED_HIGHON                   # ( -- flag )  the editor's memory is its own (lib/gui.aa __GM_CLASS)
+  __AS_RAMTOP C __ED_HIEND L N R
+
 
 :__EDIT                        # (path --)
+  __ED_SETBUF C
   D FETCH8 N __EDI_USAGE *
   __ED_NAME __FX_SCPY C
   __FS_READY C N __EDI_NOFS *
@@ -31,7 +48,7 @@
   __FS_E K 40 A FETCH8 K 1 E N __EDI_NOTF *
   __FS_E K 48 A F D __ED_MAX G __EDI_BIG *
   __ED_LEN T
-  __ED_BUF __FS_LOAD C N __EDI_RERR *
+  __ED_BUF F __FS_LOAD C N __EDI_RERR *
   K 0 __ED_LEN F __ED_NLS C __ED_NLINES T
   K 0 __ED_MSGB STORE8
   __EDI_GO B
@@ -105,7 +122,7 @@
 # ---------------------------------------------------------------------
 # the text
 # ---------------------------------------------------------------------
-:__ED_AT  __ED_BUF A FETCH8 R  # (p -- byte)
+:__ED_AT  __ED_BUF F A FETCH8 R  # (p -- byte)
 
 :__ED_LSTART                   # (p -- start of its line)
   D N __EDLS_R *
@@ -161,8 +178,8 @@
 
 :__ED_INS                      # (byte --)  at the cursor
   __ED_LEN F __ED_MAX L N __EDIN_FULL *
-  __ED_BUF __ED_POS F A D K 1 A __ED_LEN F __ED_POS F S MOVE
-  D __ED_BUF __ED_POS F A STORE8
+  __ED_BUF F __ED_POS F A D K 1 A __ED_LEN F __ED_POS F S MOVE
+  D __ED_BUF F __ED_POS F A STORE8
   K 10 E __ED_NLINES F A __ED_NLINES T
   __ED_LEN F K 1 A __ED_LEN T __ED_POS F K 1 A __ED_POS T
   K 1 __ED_DIRTY T R
@@ -176,7 +193,7 @@
   __ED_T4 F __ED_TOP F L N __EDDA_M *
   __ED_TOP F K 1 S __ED_TOP T __ED_TOPLINE F __ED_T5 F S __ED_TOPLINE T
 :__EDDA_M
-  __ED_BUF __ED_T4 F A D K 1 A Z __ED_LEN F __ED_T4 F S K 1 S MOVE
+  __ED_BUF F __ED_T4 F A D K 1 A Z __ED_LEN F __ED_T4 F S K 1 S MOVE
   __ED_LEN F K 1 S __ED_LEN T K 1 __ED_DIRTY T R
 
 # ---------------------------------------------------------------------
@@ -255,10 +272,10 @@
   K 0 __ED_CUTN T
 :__EDCU_ADD
   __ED_CUTN F __ED_CN F A __ED_CUTMAX G __EDCU_FULL *
-  __ED_BUF __ED_CS F A __ED_CUT __ED_CUTN F A __ED_CN F MOVE
+  __ED_BUF F __ED_CS F A __ED_CUT F __ED_CUTN F A __ED_CN F MOVE
   __ED_CUTN F __ED_CN F A __ED_CUTN T
   __ED_NLINES F __ED_CS F __ED_CE F __ED_NLS C S __ED_NLINES T
-  __ED_BUF __ED_CE F A __ED_BUF __ED_CS F A __ED_LEN F __ED_CE F S MOVE
+  __ED_BUF F __ED_CE F A __ED_BUF F __ED_CS F A __ED_LEN F __ED_CE F S MOVE
   __ED_LEN F __ED_CN F S __ED_LEN T
   __ED_CS F __ED_POS T K 1 __ED_DIRTY T
   __ED_NLINES F K 1 __MAX C __ED_NLINES T
@@ -269,8 +286,8 @@
 :__ED_PASTE                    # ^U: the cut buffer goes in at the cursor
   __ED_CUTN F N __EDM_R *
   __ED_LEN F __ED_CUTN F A __ED_MAX G __EDPA_FULL *
-  __ED_BUF __ED_POS F A D __ED_CUTN F A __ED_LEN F __ED_POS F S MOVE
-  __ED_CUT __ED_BUF __ED_POS F A __ED_CUTN F MOVE
+  __ED_BUF F __ED_POS F A D __ED_CUTN F A __ED_LEN F __ED_POS F S MOVE
+  __ED_CUT F __ED_BUF F __ED_POS F A __ED_CUTN F MOVE
   __ED_LEN F __ED_CUTN F A __ED_LEN T
   __ED_NLINES F __ED_POS F D __ED_CUTN F A __ED_NLS C A __ED_NLINES T
   __ED_POS F __ED_CUTN F A __ED_POS T K 1 __ED_DIRTY T
@@ -282,7 +299,7 @@
 # commands
 # ---------------------------------------------------------------------
 :__ED_SAVE                     # ^S
-  __ED_NAME __ED_BUF __ED_LEN F K 0 __FS_SAVE C D __EDS_ERR *
+  __ED_NAME __ED_BUF F __ED_LEN F K 0 __FS_SAVE C D __EDS_ERR *
   ! K 0 __ED_DIRTY T
   &"saved " __ED_SAY C __ED_LEN F __ED_SAYN C &" bytes" __ED_SAYS B
 :__EDS_ERR
@@ -356,7 +373,7 @@
   __ED_KEY C !
   "\e[?1049h" __ED_FORGET C
   __ED_NAME __FS_FIND C D N __EDR_GONE *        # a big program may have used this memory:
-  __ED_BUF __FS_LOAD C N __EDR_GONE0 *          # the text comes back from the disk
+  __ED_BUF F __FS_LOAD C N __EDR_GONE0 *          # the text comes back from the disk
   K 0 __ED_LEN F __ED_NLS C K 1 A __ED_NLINES T
   __ED_POS F __ED_LEN F __MIN C __ED_POS T
   K 0 __ED_TOP T K 0 __ED_TOPLINE T K 1 __ED_CENTER T
@@ -406,7 +423,7 @@
 # the screen
 # ---------------------------------------------------------------------
 :__ED_FORGET                   # the screen is unknown: draw every row next time
-  __ED_SHADOW K 16384 K 0 FILL R
+  __ED_SHADOW F K 16384 K 0 FILL R
 
 :__ED_GOTO                     # (row col --)  move the terminal's cursor
   K 27 __PUTC C K '[' __PUTC C
@@ -454,7 +471,7 @@
   __ED_RY F __ED_FLUSH C
   __ED_RY F K 1 A __ED_RY T __EDD_ROW B
 :__EDD_STATUS
-  __ED_ROW __ED_COLS F K 32 FILL
+  __ED_ROW F __ED_COLS F K 32 FILL
   K 1 __ED_NAME __ED_RSTR C
   __ED_DIRTY F N __EDD_S1 *
   &" (modified)" __ED_RSTR C
@@ -466,7 +483,7 @@
   K 3 A __ED_MSGB __ED_RSTR C
 :__EDD_S2
   ! K 1 __ED_ATTR T __ED_TROWS F __ED_FLUSH C
-  __ED_ROW __ED_COLS F K 32 FILL
+  __ED_ROW F __ED_COLS F K 32 FILL
   K 1 &"^S save  ^Q quit  ^F find  ^G go to line  ^K cut line  ^U paste  ^R save+run" __ED_RSTR C !
   K 0 __ED_ATTR T __ED_TROWS F K 1 A __ED_FLUSH C
   __ED_CURLINE F __ED_TOPLINE F S __ED_CCOL F __ED_HSCR F S __ED_GOTO B
@@ -474,7 +491,7 @@
 :__ED_RSTR                     # (col s -- col')  into the row being drawn, as far as it fits
   D FETCH8 N __EDRS_E *
   U __ED_COLS F L N __EDRS_SK *
-  D FETCH8 @ D K 1 A { __ED_ROW A STORE8 } Z
+  D FETCH8 @ D K 1 A { __ED_ROW F A STORE8 } Z
 :__EDRS_SK
   K 1 A __ED_RSTR B
 :__EDRS_E
@@ -483,7 +500,7 @@
   __ED_NUMB __NK_ITOA C __ED_NUMB __ED_RSTR B
 
 :__ED_COMPOSE                  # one line of text -> __ED_ROW; __ED_RP moves to the next line (-1: none)
-  __ED_ROW __ED_COLS F K 32 FILL
+  __ED_ROW F __ED_COLS F K 32 FILL
   __ED_RP F K 0 L __EDC_R *
   K 0 __ED_C T __ED_RP F
 :__EDC_L                       # ( p )
@@ -502,7 +519,7 @@
   K 32 __ED_C F __ED_PUT C __ED_C F K 1 A D __ED_C T K 7 P __EDC_TL *
   K 1 A __EDC_L B
 :__EDC_LONG                    # past the right edge: skip to the end of the line
-  K '>' __ED_ROW __ED_COLS F K 1 S A STORE8
+  K '>' __ED_ROW F __ED_COLS F K 1 S A STORE8
   __ED_LEND C D __ED_LEN F L N __EDC_EOF *
   K 1 A __ED_RP T R
 :__EDC_NL
@@ -515,15 +532,15 @@
 :__ED_PUT                      # (byte column --)  column of the text -> place on the screen
   __ED_HSCR F S D K 0 L __EDPT_NO *
   D __ED_COLS F L N __EDPT_OVER *
-  __ED_ROW A STORE8 R
+  __ED_ROW F A STORE8 R
 :__EDPT_OVER
-  ! ! K '>' __ED_ROW __ED_COLS F K 1 S A STORE8 R
+  ! ! K '>' __ED_ROW F __ED_COLS F K 1 S A STORE8 R
 :__EDPT_NO
   ! ! R
 
 :__ED_FLUSH                    # (row --)  send __ED_ROW there if it is not what is shown
-  D __ED_COLS F M __ED_SHADOW A __ED_SP T __ED_FY T
-  __ED_ROW __ED_SP F __ED_COLS F __ED_MEMEQ C __EDFL_SAME *
+  D __ED_COLS F M __ED_SHADOW F A __ED_SP T __ED_FY T
+  __ED_ROW F __ED_SP F __ED_COLS F __ED_MEMEQ C __EDFL_SAME *
   __ED_FY F K 0 __ED_GOTO C
   "\e[0m"
   __ED_ATTR F N __EDFL_P *
@@ -532,10 +549,10 @@
   K 0
 :__EDFL_L
   D __ED_COLS F L N __EDFL_E *
-  D __ED_ROW A FETCH8 __PUTC C K 1 A __EDFL_L B
+  D __ED_ROW F A FETCH8 __PUTC C K 1 A __EDFL_L B
 :__EDFL_E
   ! "\e[0m"
-  __ED_ROW __ED_SP F __ED_COLS F MOVE
+  __ED_ROW F __ED_SP F __ED_COLS F MOVE
 :__EDFL_SAME
   R
 
@@ -575,6 +592,10 @@
 :__ED_K       .quad 0
 :__ED_LASTK   .quad 0
 :__ED_CUTN    .quad 0
+:__ED_BUF     .quad 0x6000000
+:__ED_CUT     .quad 0x6F00000
+:__ED_SHADOW  .quad 0x7000000
+:__ED_ROW     .quad 0x7010000
 :__ED_CS      .quad 0
 :__ED_CE      .quad 0
 :__ED_CN      .quad 0

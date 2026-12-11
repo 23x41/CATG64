@@ -16,6 +16,7 @@
 #   __TK_VIEW (slot --)     slot 0: that task's memory and variables, on
 #   __TK_UNVIEW (--)        slot 0's stacks (to draw its console), and back
 #   __TK_VSET (value var slot --)  a variable of a task that is not running
+#   __TK_VGET (var slot -- value)  read one
 #   __TK_KILL (slot --)     ask a task to end: when it next gets the CPU,
 #                           __TK_ONKILL (--) runs in it (if set)
 #
@@ -58,6 +59,9 @@
 :__TK_STATE
   __TK_REC C K 16 A F R
 :__TK_FREE
+  D __TK_NETOWN F E N __TKF_GO *                   # it had the network: the slot's next task must not
+  K 0 __TK_NETOWN T
+:__TKF_GO
   K 0 Z __TK_REC C K 16 A T R
 :__TK_BASE                     # (slot -- physical address of its 0x200000)
   K 1 S TK_SPAN M TK_PHYS A R
@@ -165,9 +169,9 @@
   __TK_CUR F __TK_REC C __TK_FROM T
   D __TK_CUR T
   __TICKS F __TK_T0 T
-  K 0 __T_TKPOP T  K 0 __T_TKTICK T  K 0 __YIELDHOOK T   # slot 0 reads the keyboard itself
+  K 0 __T_TKPOP T  K 0 __T_TKTICK T  K 0 __YIELDHOOK T  K 0 __NETLOCKH T   # slot 0 reads the keyboard itself
   D N __TKS2_0 *
-  __TK_EVENT __T_TKPOP T  __TK_TICK __T_TKTICK T  __TK_WAIT __YIELDHOOK T    # a task: its inbox, and it gives way
+  __TK_EVENT __T_TKPOP T  __TK_TICK __T_TKTICK T  __TK_WAIT __YIELDHOOK T  __TK_NETLOCK __NETLOCKH T    # a task: its inbox, and it gives way
   D __TK_MAP C
 :__TKS2_0
   __TK_REC C __TK_FROM F Z CTXSW R
@@ -175,7 +179,8 @@
 :__TK_YIELD
   __TK_CUR F N __TKY_E *
   K 0 __TK_SWITCH C
-  __TK_CUR F __TK_REC C K 48 A F N __TKY_E *     # asked to end
+  __TK_CUR F __TK_REC C K 48 A F K 1 E N __TKY_E *   # asked to end, and not told yet
+  K 2 __TK_CUR F __TK_REC C K 48 A T               # told once: 2
   __TK_ONKILL F D N __TKY_N *
   C R
 :__TKY_N
@@ -212,8 +217,39 @@
 :__TKSE_NO
   ! ! ! R
 
+:__TK_VGET                     # (var slot -- value)  a variable of a task that is not running
+  __TK_AREA C __TK_VS2 T __TK_VS1 T
+  K 0 TK_VARS
+:__TKVG_L                      # ( off p )
+  D F N __TKVG_NO *
+  D F __TK_VS1 F G  K 1 ' K 8 A F __TK_VS1 F G N  O __TKVG_NX *
+  F __TK_VS1 F Z S A __TK_VS2 F A F R              # inside this range
+:__TKVG_NX
+  D K 8 A F U F S @ A Z K 16 A __TKVG_L B
+:__TKVG_NO
+  ! ! K 0 R
+
 :__TK_WAIT                     # (--)  __YIELDHOOK: blocked for a key; not run again until one comes
   K 1 __TK_CUR F __TK_REC C K 56 A T  __TK_YIELD B
+
+:__TK_NETLOCK                  # (1 take | 0 let go --)  __NETLOCKH (lib/net.aa): one task on the network at a time
+  N __TKNL_FREE *
+:__TKNL_L
+  __TK_NETOWN F D N __TKNL_GET *                   # nobody has it
+  D __TK_CUR F E __TKNL_HAVE *                     # we have it
+  __TK_STATE C K 1 E N __TKNL_GET0 *               # its task has ended
+  __TK_YIELD C __TKNL_L B                          # another task is using it: wait our turn
+:__TKNL_GET0
+  K 0
+:__TKNL_GET
+  ! __TK_CUR F __TK_NETOWN T R
+:__TKNL_HAVE
+  ! R
+:__TKNL_FREE
+  __TK_NETOWN F __TK_CUR F E N __TKNL_R *
+  K 0 __TK_NETOWN T
+:__TKNL_R
+  R
 
 :__TK_TICK                     # (--)  __TERM_PUTC: a task that has printed long enough gives way
   __TICKS F __TK_T0 F S TK_SLICE L __TKTK_E *
@@ -283,6 +319,7 @@
 .quad __DSTOP __RSEED
 .quad 0
 :__TK_CUR   .quad 0
+:__TK_NETOWN .quad 0           # the task using the network (__TK_NETLOCK), or 0
 :__TK_ON    .quad 0
 :__TK_T0    .quad 0
 :__TK_FROM  .quad 0

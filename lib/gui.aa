@@ -108,6 +108,7 @@
   __GU_COMPOSE C
   __EPOCH C __GU_SEC T
 :__GU_LOOP
+  K 1 __T_MTRACK T                               # clicks as events, always: __GM_TOTASK gives them to a window that asked
   __GU_QUIT F __GU_LEAVE *
   __EPOCH C D __GU_SEC F E __GU_SAMESEC *      # once a second: the clock
   __GU_SEC T
@@ -120,7 +121,10 @@
 :__GU_KEYS
   __TERM_EVENT C D K -1 E __GU_MOUSE *
   __GM_TOTASK C __GU_KEYS *                      # the window in front takes it
-  K 0xFFFF P __GU_KEY C
+  K 0xFFFF P D K 2000 L __GU_KEYK *
+  ! __GU_KEYS B                                  # a click event no program wanted
+:__GU_KEYK
+  __GU_KEY C
   __GU_QUIT F __GU_LEAVE *
   __GU_KEYS B
 :__GU_MOUSE
@@ -165,7 +169,7 @@
   __GU_WOPEN F N __GU_UN_W *
   K 0 __GU_WOPEN T __TERM_FULL C
 :__GU_UN_W
-  K 0 __T_PHOOK T  K 0 __T_NOMP T  K 0 __G_FULL T  K 0 __T_WMHOOK T
+  K 0 __T_PHOOK T  K 0 __T_NOMP T  K 0 __G_FULL T  K 0 __T_WMHOOK T  K 0 __T_MTRACK T
   "\e[0m\e[?25h" R
 
 :__GU_RAWM                     # (-- x y buttons)  the mouse on the whole screen
@@ -1337,7 +1341,12 @@
 
 :__GM_TEXT                     # the console of the window in __GU_WCUR, drawn from its task
   __GU_WSLOT F __TK_VIEW C
+  __GFX_ON F __GMTX_GFX *
   __T_NODRAW F  K 0 __T_NODRAW T  __T_REDRAW C  __T_NODRAW T
+  __TK_UNVIEW B
+:__GMTX_GFX                    # its program draws pixels, which are not in the cells: an empty
+  K 0 K 0 __GFX_W C __GFX_H C K 0x0A0814 __GFX_RECT C    # window, and it draws them again (__GFX_LOST)
+  K 1 __GFX_LOST T
   __TK_UNVIEW B
 :__GM_RETERM                   # its task's console takes the window's place and size
   __GU_WSLOT F __TK_VIEW C
@@ -1380,9 +1389,14 @@
 :__GMFK_0
   ! K 0 R
 
-:__GM_CLASS                    # ( kind -- 0 a program off the disk | 1 the editor or browser | 2 to DNA )
-  D K 3 E __GMCS_2 *                               # the editor's text and the browser's network buffers
-  K 0 E N R                                        # are both at 0x6000000: one of them at a time
+:__GM_CLASS                    # ( kind -- 0 a program off the disk | 1 the browser | 2 to DNA | 3 the editor )
+  D K 3 E __GMCS_2 *                               # kinds (__GU_ED): 1 and 2 the editor, 3 DNA, 4 the browser
+  D K 4 E __GMCS_1 *
+  D N __GMCS_1 *
+  __ED_HIGHON C N __GMCS_1 *                       # the editor's text is above the tasks' memory (lib/edit.aa
+  ! K 3 R                                          # __ED_BASE): one editor, beside the browser
+:__GMCS_1                                          # short of RAM it shares 0x6000000 with the browser's
+  K 0 E N R                                        # network buffers: one of the two at a time
 :__GMCS_2                                          # the assembler's tables (0x2C00000..0x3C80000) are
   ! K 2 R                                          # its own: one DNA at a time, beside either
 
@@ -1467,7 +1481,11 @@
 
 :__GM_ONKILL                   # (--)  in a task whose window was closed (lib/task.aa __TK_ONKILL)
   __APP_ON F __GMOK_APP *
-  K 10 __TK_CUR F __TK_PUSH C  K 27 __TK_CUR F __TK_PUSH C R     # asking, or in the editor or browser: Enter, Esc
+  K 0 __T_WMHOOK T                                 # asking, or in the editor or browser: it ends here
+  __GMTE_END C                                     # the console as it was
+  K 2 __TK_CUR F __TK_REC C K 16 A T               # ended, as __TK_TRAMP does; __GM_STEP closes the window
+:__GMOK_L
+  __TK_YIELD C __GMOK_L B
 :__GMOK_APP
   K 0 __T_WMHOOK T  __EXIT C R                     # a program: it ends as if it had
 
@@ -1535,6 +1553,7 @@
   __GU_FOC F N __GMTT_NO *  __GU_WRUN F N __GMTT_NO *
   __GU_MENU F __GU_ABOUT F O __GMTT_NO *
   D K 0xFFFF P K 2000 L __GMTT_KEY *
+  __T_MWANT __GU_FOC F __TK_VGET C N __GMTT_OUT1 *   # its program did not ask for the mouse
   D K 16 > K 0xFFFF P K 1 S K 3 < __GU_CX F S          # the mouse: cells of its console
   U K 32 > K 0xFFFF P K 1 S K 4 < __GU_CY F S          # ( ev px py )
   U K 0 L U K 0 L O __GMTT_OUT *
@@ -1546,6 +1565,8 @@
   __GU_FOC F __TK_PUSH C K 1 R
 :__GMTT_OUT
   ! ! ! K 1 R
+:__GMTT_OUT1
+  ! K 1 R
 :__GMTT_NO
   K 0 R
 

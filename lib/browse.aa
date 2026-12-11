@@ -340,7 +340,11 @@
   "\e[?1000h"                                     # mouse clicks and the wheel, as events
 :__BRV_L
   __BR_QUIT F __BRV_Q *
+  __GFX_LOST F N __BRV_NL *                       # the desktop wiped our window (lib/gui.aa)
+  K 0 __GFX_LOST T K 1 __BR_DIRTY T
+:__BRV_NL
   __BR_DIRTY F N __BRV_EV *
+  __T_NODRAW F __BRV_EV *                         # another window covers ours: draw when it is gone
   K 0 __BR_DIRTY T __BR_DRAW C K 0 __BR_PON T
 :__BRV_EV
   __BR_PTR C

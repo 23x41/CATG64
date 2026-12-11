@@ -159,3 +159,14 @@ jobs:
           python-version: "3.13"
       - name: the desktop, driven with keys and the mouse
         run: python3 tests/guitest.py
+  windows:
+    name: several windows at once
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: "the desktop with tasks: two programs in two windows, focus, keys, closing and stopping"
+        run: python3 tests/multiwintest.py

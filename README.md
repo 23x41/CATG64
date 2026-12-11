@@ -73,8 +73,26 @@ go up, Tab for the start menu (About, Shell, Reboot, Halt), Esc back to
 `catg>`. It is `lib/gui.aa`; `lib/term.aa` keeps the console in the window's
 rectangle (`__TERM_WINDOW`) and calls the desktop back whenever the program
 waits for input, which is when the pointer moves, the clock ticks and the
-buttons work (one program runs at a time). `tests/guitest.py` drives it on
-the emulator with keys and the mouse.
+buttons work. Drag a window by its title bar to move it.
+
+**Several windows at once.** With 354 MB of RAM or more (the VM gets 4096 MB),
+every program opens in a window of its own and runs in a **task** of its own
+(`lib/task.aa`): its own 14 MB copy of the memory from 2 MB to 16 MB, so each
+program still runs at `APP_BASE` and two copies of it don't collide. Open as
+many as eight. A click on a window brings it to the front, and the keys go to
+the window in front while its program runs. A click on the desktop gives them
+back to the desktop, so you can open another program while the first one
+waits for a key. A window that another covers pauses its drawing until it is
+uncovered. The tasks take turns (when one waits for input, and every couple
+of ticks while one prints). The editor, the browser and DNA output keep
+buffers at fixed places that overlap, so only one of those runs at a time:
+opening a second brings the first to the front. With less RAM the desktop runs
+one program at a time, as before. Esc leaves the desktop once every window is
+closed.
+
+`tests/guitest.py` drives the desktop on the emulator with keys and the mouse,
+`tests/multiwintest.py` several windows at once, and `tests/tasktest.py` the
+tasks.
 
 The screen is 1920 x 1080 (a 240 x 67 character console). `vbox` registers
 that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.

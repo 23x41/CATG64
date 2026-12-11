@@ -1337,7 +1337,12 @@
 
 :__GM_TEXT                     # the console of the window in __GU_WCUR, drawn from its task
   __GU_WSLOT F __TK_VIEW C
+  __GFX_ON F __GMTX_GFX *
   __T_NODRAW F  K 0 __T_NODRAW T  __T_REDRAW C  __T_NODRAW T
+  __TK_UNVIEW B
+:__GMTX_GFX                    # its program draws pixels, which are not in the cells: an empty
+  K 0 K 0 __GFX_W C __GFX_H C K 0x0A0814 __GFX_RECT C    # window, and it draws them again (__GFX_LOST)
+  K 1 __GFX_LOST T
   __TK_UNVIEW B
 :__GM_RETERM                   # its task's console takes the window's place and size
   __GU_WSLOT F __TK_VIEW C
@@ -1467,7 +1472,11 @@
 
 :__GM_ONKILL                   # (--)  in a task whose window was closed (lib/task.aa __TK_ONKILL)
   __APP_ON F __GMOK_APP *
-  K 10 __TK_CUR F __TK_PUSH C  K 27 __TK_CUR F __TK_PUSH C R     # asking, or in the editor or browser: Enter, Esc
+  K 0 __T_WMHOOK T                                 # asking, or in the editor or browser: it ends here
+  __GMTE_END C                                     # the console as it was
+  K 2 __TK_CUR F __TK_REC C K 16 A T               # ended, as __TK_TRAMP does; __GM_STEP closes the window
+:__GMOK_L
+  __TK_YIELD C __GMOK_L B
 :__GMOK_APP
   K 0 __T_WMHOOK T  __EXIT C R                     # a program: it ends as if it had
 

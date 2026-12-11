@@ -175,7 +175,8 @@
 :__TK_YIELD
   __TK_CUR F N __TKY_E *
   K 0 __TK_SWITCH C
-  __TK_CUR F __TK_REC C K 48 A F N __TKY_E *     # asked to end
+  __TK_CUR F __TK_REC C K 48 A F K 1 E N __TKY_E *   # asked to end, and not told yet
+  K 2 __TK_CUR F __TK_REC C K 48 A T               # told once: 2
   __TK_ONKILL F D N __TKY_N *
   C R
 :__TKY_N

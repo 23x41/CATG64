@@ -287,6 +287,7 @@
 :__GFX_ON   .quad 0
 :__GFX_USED .quad 0                            # set by GBEGIN, cleared by whoever wants to know
 :__GFX_DST  .quad 0
+:__GFX_LOST .quad 0                            # 1: the desktop wiped the window; draw it all again
 :__G_FULL   .quad 0
 :__G_SC     .quad 1
 :__G_X      .quad 0

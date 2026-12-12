@@ -61,5 +61,7 @@ def main():
     run(f"{bt}/apksigner", "verify", "--min-sdk-version", MIN_SDK, apk)
     for f in os.listdir(OUT):
         if f != "CATG64-Trainer.apk": (shutil.rmtree if os.path.isdir(o(f)) else os.remove)(o(f))
+    shelf = os.path.join(os.path.dirname(HERE), "APK"); os.makedirs(shelf, exist_ok=True)      # the copy kept in the repository
+    apk = shutil.copy(apk, shelf)
     print(f"{apk}  {os.path.getsize(apk) // 1024} KB, version {VERSION}")
 if __name__ == "__main__": main()

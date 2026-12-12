@@ -1129,7 +1129,8 @@ x86 and the OS to the amino acids and genes.
 
 **[Download CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.0/CATG64-Trainer.apk)**
 on the phone and open it. Android asks once to allow installing apps from your
-browser; allow it and tap Install. The app works offline and asks for no
+browser; allow it and tap Install. The same file is in the [`APK/`](APK) folder.
+The app works offline and asks for no
 permissions.
 
 - **Quizzes**: multiple choice, typed answers, predict the stack, find the bug,
@@ -1146,7 +1147,7 @@ Progress stays on the phone; save it to a file before uninstalling
 To rebuild it after changing the project (needs a JDK, node and the Android SDK):
 
 ```sh
-python3 trainer/build.py      # trainer/build/CATG64-Trainer.apk
+python3 trainer/build.py      # APK/CATG64-Trainer.apk
 python3 trainer/test.py       # the app's stepper against CATG64.py's emulator
 ```
 

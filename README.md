@@ -1,22 +1,12 @@
-python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/orbit.aa -o apps.img
-
-
-
-python3 CATG64.py build examples/kernel.aa -o os.img  
-
-
-
-python3 CATG64.py vbox os.img --disk apps.img --fresh   
-
 # CATG64
 
 **64 codons → 64 opcodes → real x86-64 machine code → boots in VirtualBox.**
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (126 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (136 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
-**All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the coder's manual, the developer's manual, and the three books below.
+**All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
 **[The compiler](MANUALS/CATG64-compiler.pdf)** (PDF, 114 pages): `CATG64.py` explained from zero, with every line of the compiler shown and explained: tokenizer, assembler, libraries, code generation, the bootable image and DNA. `python3 tools/mkcompilerbook.py` rebuilds it from `tools/compilerbook/`.
 
@@ -40,19 +30,55 @@ loading and context switching.
               └──► genome (.fa) ───────────────┘   (ATG … codons … TAA)
 ```
 
+## What it can do
+
+- **A compiler**: `CATG64.py`, one Python file, turns `.aa` source or DNA into x86-64 machine code and a bootable image.
+- **An operating system**: a shell, a file system, a desktop with several windows, a text editor, its own assembler and a debugger.
+- **A network stack**: e1000 driver, DHCP, DNS, TCP and TLS 1.3, with `wget` and `netkit`.
+- **A web browser** with forms, pictures and JavaScript.
+- **DNA**: every program can be written as a genome and run from it. 192 real genes are on every disk, with programs that read them.
+- **A browser playground** with a debugger, biology tools and CRISPR design.
+- **An Android app** to learn all of it.
+
+Everything in the OS is CATG64 code, apart from the boot sector and runtime and the parts of JavaScript that are written in JavaScript.
+
+**Contents:**
+[Quick start](#quick-start) ·
+[Desktop](#the-desktop) ·
+[Shell](#the-shell) ·
+[Web browser](#the-web-browser) ·
+[JavaScript](#javascript) ·
+[Trainer app](#catg64-trainer-study-the-system-on-a-phone) ·
+[Playground](#browser-playground) ·
+[Commands](#commands) ·
+[Opcodes](#the-64-opcodes) ·
+[Machine](#machine-model) ·
+[Genomes](#genome-format) ·
+[Disk](#disk-and-programs) ·
+[Programs in the OS](#making-and-running-programs-inside-the-os) ·
+[Networking](#networking) ·
+[Genes](#real-genes-from-ncbi-dna-on-every-disk) ·
+[Testing](#testing) ·
+[Limits](#limits)
+
 ## Quick start
 
-```sh
-python3 CATG64.py build examples/kernel.aa -o os.img   # bootable hard-disk image (--floppy: 1.44 MB floppy)
-python3 CATG64.py vbox os.img                          # create/refresh VM "CATG64" and start it
-python3 CATG64.py run examples/kernel.aa --timer 5000  # or emulate it in the terminal
-```
-
-With a hard disk full of programs:
+You need Python 3 and VirtualBox. From the project's folder:
 
 ```sh
 python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/orbit.aa -o apps.img
-python3 CATG64.py vbox os.img --disk apps.img
+python3 CATG64.py build examples/kernel.aa -o os.img
+python3 CATG64.py vbox os.img --disk apps.img --fresh
+```
+
+The first line makes a disk of programs, the second the OS, and the third
+starts them in a VM named "CATG64". `--fresh` starts with a new disk: leave it
+out later to keep the files you saved in the OS.
+
+Without VirtualBox, run it in the terminal:
+
+```sh
+python3 CATG64.py run examples/kernel.aa --timer 5000 --disk apps.img
 ```
 
 At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
@@ -62,9 +88,13 @@ At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `games/hangman`, `games/bulls`, `games/dice`). See
 [Disk and programs](#disk-and-programs).
 
+Every disk also has `/dna` (192 real genes) and `/examples` (one program per opcode).
+
+## The desktop
+
 **`gui`** opens the desktop: a DNA wallpaper (two double helices with colour-coded base pairs over a rain of A, T, G and C), a tile for every program,
 folder, `.aa` source, DNA and text file in the current folder (and, at `/`, the six
-programs built into the kernel and **edit**, the text editor), and a taskbar with a start menu, the running
+programs built into the kernel, **edit**, the text editor, and the web browser), and a taskbar with a start menu, the running
 program, the folder, the free disk space and a clock. One click opens a tile:
 a folder becomes the current folder, anything else runs in a **window** over
 the desktop. A right click (or Shift+Enter) asks for the program's arguments
@@ -109,47 +139,106 @@ tasks.
 The screen is 1920 x 1080 (a 240 x 67 character console). `vbox` registers
 that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.
 
-Every disk also has `/examples`: the coder's manual's 64 opcode examples,
-one `.aa` file per opcode (`01-lit.aa` to `64-ctxsw.aa`, each starting with
-a comment on what the opcode does; `examples/README.txt` lists them). They
-come from `tools/coders_ops.py` through `tools/mkopexamples.py`, which
-writes `examples/opcodes/`; `--no-examples` leaves them off a disk.
+## The shell
 
-Every disk also has 96 real genes in `/dna`, and three programs read them:
+`help` lists the commands:
 
-```
-catg> gc dna/small/human-beta-globin.fa          # length, A C G T, GC content
-catg> orf dna/small/human-beta-globin.fa         # open reading frames, longest first
-    #  strand  frame     start       end      aa
-    1       +      3        51       494     147
-    2       -     -3       401         3     133  no stop: runs off the end
-catg> translate dna/small/human-beta-globin.fa 3 # ...HNCVH*QPQTDTMVHLTPEEKSAVTALWGKVNV...
-```
+| | |
+|---|---|
+| **System** | `help` `clear` `echo TEXT` `uptime` `mem` `cpu` `regs` `tasks` `color N` `reboot` `halt` `crash` |
+| **Genome** | `codon XYZ` `codons` |
+| **Files** | `disk` `ls [FOLDER]` `cd [FOLDER]` `pwd` `cat NAME` `edit FILE` `sector N` |
+| **Programs** | `gui` `programs` `NAME ARGS` (or `run NAME ARGS`) `X.aa ARGS` `X.fa` `asm X.aa [NAME]` `dna X.aa [Y.fa]` `debug NAME` `mon` |
+| **Network** | `net` `ping HOST [N]` `host NAME` `dig NAME [TYPE] [@SERVER]` `wget URL [FILE]` `browse URL\|FILE` `js [FILE]` |
 
-`orf FILE [MIN [SHOW]]` lists ORFs of at least MIN amino acids (50), the
-longest SHOW of them (20; 0 lists all). `translate FILE [FRAME]` reads frame
-1, 2 or 3, or -1, -2, -3 on the other strand. Their numbers are the same as the
-playground's Biology tab (`tests/biokittest.py` checks them against
-`playground/bio.js`).
+Six programs are built into the kernel (`programs` lists them). They were
+converted from GATC and their source is in `gatc/`:
 
-`vbox` creates a VM named `CATG64` the first time: type Other/Unknown (64-bit),
-4096 MB of RAM (a VM made earlier with less is raised to it). A hard-disk image from `build` is converted to `os.img.vdi`
-again on every run (so a rebuilt kernel is always picked up) and attached as
-IDE primary master, and the VM boots from it; the `--disk` disk goes behind it
-as primary slave. An image built with `--floppy` is attached as a floppy and
-the VM boots from that, as before; `vbox` switches a VM either way. Every run also
-gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
-32 MB of video memory, and offers the kernel's `.video` size as a custom VESA mode. Later runs power it off if it's running, attach the new
-image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
-a file), `--name`, `--memory`, `--no-start`, `--no-net`, `--disk X.img` (attach
-a hard disk, see below), `--fresh` (rebuild that disk from `X.img`),
-`--disk-size N` (grow that disk to N MB, keeping its files).
+| program | |
+|---|---|
+| `shell` | SAK, a file shell |
+| `dnakit` | DNA tools, such as the reverse complement |
+| `life` | Conway's Game of Life |
+| `paint` | a paint program for keyboard and mouse; pictures save as DNA |
+| `hexeditor FILE` | a hex editor |
+| `netkit` | 12 network tools |
 
-To set up a VM by hand: type **Other/Unknown (64-bit)**, convert the image with
-`VBoxManage convertfromraw os.img os.vdi`, attach it to an IDE controller as
-primary master and boot from hard disk (or, for a `--floppy` image: add a floppy
-controller, attach the `.img` file and boot from floppy). A 32-bit VM type stops
-at boot with "this CPU/VM has no 64-bit long mode".
+## The web browser
+
+`browse example.com` (or the browser's tile on the desktop) opens a page over
+HTTP or HTTPS; `browse page.html` opens a file on the disk. The code is
+`lib/browse.aa`, with the page tree in `lib/dom.aa`.
+
+* **Pages**: headings, lists, preformatted text, links, bold and italic. CSS is
+  not applied, apart from an element's own `display: none`.
+* **Address bar**: click it, or press `g`, `o` or Ctrl+L, then type an address.
+* **Forms** (`lib/brform.aa`): text boxes, text areas, checkboxes, radio
+  buttons, drop-down lists and buttons, sent with GET or POST.
+* **Pictures** (`lib/img.aa`, `lib/brimg.aa`): PNG, GIF (the first frame) and
+  JPEG, progressive ones too. They need 240 MB of RAM; with less, the page
+  shows their alt text.
+* **JavaScript**: scripts run, can change the page, and get clicks, keys, form
+  events and timers. See below.
+
+| key | |
+|---|---|
+| arrows, PgUp PgDn Space, Home End, mouse wheel, scroll bar | scroll |
+| Tab, Enter | next link or field, follow it |
+| Backspace | back |
+| `r` | load the page again |
+| `q`, Esc | leave |
+
+## JavaScript
+
+`js FILE` runs a script and `js` alone opens a prompt (`.exit` leaves). The
+same engine runs the scripts in web pages. It was written from scratch for
+CATG64: a parser (`lib/jsparse.aa`), an evaluator that walks the tree, with a
+garbage collector (`lib/js.aa`), and doubles in software (`lib/float.aa`),
+because the machine has no floating-point opcodes.
+
+* **Language**: closures, classes, destructuring, getters and setters,
+  iterators, `async`/`await`, exceptions and regular expressions.
+* **Built in**: `Math`, `JSON`, `Date` (UTC), `Map`, `Set`, `Symbol`,
+  `Promise`, and the usual string and array methods.
+* **In a page** (`lib/jsdom.aa`, `lib/jsweb.js`): the DOM, CSS selectors,
+  events, timers, `fetch`, `XMLHttpRequest`, `localStorage`, `history`, `URL`.
+* **Missing**: `document.write`, modules and generators. `fetch` holds
+  everything else up until its answer has arrived. Many large sites need more
+  than this engine has.
+
+## CATG64 Trainer: study the system on a phone
+
+An Android app for learning this project away from the computer. It teaches the
+four things CATG64 is made of: the biology of codons, a stack language, x86-64
+and how an OS works. It starts from the basics, so it also suits someone new to
+the project.
+
+<p>
+<img src="trainer/screenshots/home.png" width="190" alt="Home screen">
+<img src="trainer/screenshots/quiz.png" width="190" alt="A stack question with its explanation">
+<img src="trainer/screenshots/codon.png" width="190" alt="The sickle-cell mutation in the codon lab">
+<img src="trainer/screenshots/step.png" width="190" alt="Factorial running one opcode at a time">
+</p>
+
+**[Download CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.0/CATG64-Trainer.apk)**
+on the phone (Android 8.0 or newer) and open it. Android asks once to allow
+installing apps from your browser; allow it and tap Install. The same file is in
+the [`APK/`](APK) folder. The app works offline, with no account and no
+permissions.
+
+- **854 questions** in seven tracks: AA language, opcodes, compiler, assembly,
+  system, OS and biology. Every one has an explanation; many show the stack step
+  by step, an example, and the line in this repository it comes from.
+- **Reviews**: what you miss comes back soon, what you know comes back after
+  days, then weeks. Also exams, flashcards and a one-minute codon sprint.
+- **Labs**: run `.aa` code one opcode at a time with both stacks in view, mutate
+  a codon, read DNA in six frames, follow the boot in 17 steps, and read 22
+  pieces of the real source with notes.
+- **Look up**: the 64 opcodes, the amino acids, the 192 genes, macros and a
+  glossary, with one search box.
+
+**[The full guide](trainer/README.md)** has where to start, every feature, how to
+back up your progress, the limits, and how to build the app or add questions.
 
 ## Browser playground
 
@@ -212,30 +301,16 @@ The first visit downloads about 10 MB of Python; browsers cache it after
 that. `.github/workflows/playground.yml` publishes the site with GitHub Pages
 on every push to `main`.
 
-**Tests.** `.github/workflows/tests.yml` runs the whole suite on every pull
-request and every push to `main`:
-
-* `selftest` (with nasm);
-* the OS kernel build;
-* `tests/fuzz.py` (emulator vs native x86-64);
-* `tests/fstest.py`, `tests/edittest.py` and `tests/pulltest.py`;
-* `node tests/biotest.js` and `node tests/ncbitest.js`;
-* `tests/machinetest.py`, `tests/debugtest.py` (the step debugger),
-  `tests/x86test.py` (x86.js in lockstep with the emulator) and
-  `tests/x86debugtest.py` (instruction stepping with the two machines paired);
-* a playground build.
-
-The same commands run locally in about two minutes.
-
 ## Commands
 
 | command | what it does |
 |---|---|
 | `build SRC -o X.img` | bootable image (SRC = `.aa` source or a `.fa` genome) |
 | `vbox X.img` | run the image in VirtualBox |
-| `run SRC` | run in the built-in emulator (`--timer N` delivers IRQ0 every N steps, `--screen` dumps the VGA text screen, `--trace`, `--disk X.img` attaches an emulated ATA disk) |
-| `disk FILES -o X.img` | hard-disk image with a CATG64FS file system: `.aa` files become programs, anything else is stored as a file (`--src` also stores each `.aa` source next to its program; `--disk-size N`, default 256, at most 4096 MB) |
+| `run SRC` | run in the built-in emulator (`--timer N` delivers IRQ0 every N steps, `--screen` dumps the VGA text screen, `--png X.png` gives it a framebuffer and saves the screen, `--trace`, `--disk X.img` attaches an emulated ATA disk) |
+| `disk FILES -o X.img` | hard-disk image with a CATG64FS file system (`/dna` and `/examples` are added; `--no-dna` and `--no-examples` leave them out): `.aa` files become programs, anything else is stored as a file (`--src` also stores each `.aa` source next to its program; `--disk-size N`, default 256, at most 4096 MB) |
 | `pull X.img [PATHS] -o DIR` | copy files out of a disk (the VM's `X.img.vdi` when there is one) into a folder |
+| `port X.aa … -o DIR` | convert GATC programs to CATG64 |
 | `compile SRC -o X.fa` | write the program as a DNA genome (`--bin` = flat machine code, `--app` = as a disk program) |
 | `disasm SRC` | listing: address, codon, opcode, operand (`--app` = as a disk program) |
 | `translate X.fa` | read DNA codon by codon |
@@ -248,6 +323,27 @@ LIT/INT take the next codon as their value. Anything that could jump wild, hang
 or touch hardware is replaced by a harmless equivalent with the same stack
 effect, and memory accesses are folded into a 4 KB sandbox. Real FASTA runs
 anyway, even on bare metal. `--gene` forces this mode.
+
+### The VM
+
+`vbox` creates a VM named `CATG64` the first time: type Other/Unknown (64-bit),
+4096 MB of RAM (a VM made earlier with less is raised to it). A hard-disk image from `build` is converted to `os.img.vdi`
+again on every run (so a rebuilt kernel is always picked up) and attached as
+IDE primary master, and the VM boots from it; the `--disk` disk goes behind it
+as primary slave. An image built with `--floppy` is attached as a floppy and
+the VM boots from that, as before; `vbox` switches a VM either way. Every run also
+gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
+32 MB of video memory, and offers the kernel's `.video` size as a custom VESA mode. Later runs power it off if it's running, attach the new
+image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
+a file), `--name`, `--memory`, `--no-start`, `--no-net`, `--keep-net` (leave the network card as it is), `--disk X.img` (attach
+a hard disk, see below), `--fresh` (rebuild that disk from `X.img`),
+`--disk-size N` (grow that disk to N MB, keeping its files).
+
+To set up a VM by hand: type **Other/Unknown (64-bit)**, convert the image with
+`VBoxManage convertfromraw os.img os.vdi`, attach it to an IDE controller as
+primary master and boot from hard disk (or, for a `--floppy` image: add a floppy
+controller, attach the `.img` file and boot from floppy). A 32-bit VM type stops
+at boot with "this CPU/VM has no 64-bit long mode".
 
 ## The 64 opcodes
 
@@ -276,7 +372,7 @@ Cells are 64-bit and true is 1. Branch and call targets come from the stack:
 | ATA | `M` | MUL | 14 | (a b -- a*b) |
 | AGC | `V` | DIV | 38 | (a b -- a/b) signed, b=0 -> 0 |
 | CCT | `%` | MOD | 31 | (a b -- a%b) signed, b=0 -> 0 |
-| TAT |  | UDIVMOD | 28 | (u1 u2 -- rem quot) unsigned |
+| TAT | `v` | UDIVMOD | 28 | (u1 u2 -- rem quot) unsigned |
 | CCC | `~` | NEG | 3 | (a -- -a) |
 | | | **Bits** | | |
 | TGG | `P` | AND | 10 | (a b -- a&b) |
@@ -285,12 +381,12 @@ Cells are 64-bit and true is 1. Branch and call targets come from the stack:
 | GCT | `\` | INV | 3 | (a -- ~a) |
 | CAT | `<` | SHL | 10 | (a n -- a<<n) |
 | CAC | `>` | SHR | 10 | (a n -- a>>n) logical |
-| ATC |  | SAR | 10 | (a n -- a>>n) arithmetic |
+| ATC | `a` | SAR | 10 | (a n -- a>>n) arithmetic |
 | | | **Compare (true = 1)** | | |
 | AAC | `E` | EQ | 18 | (a b -- a==b) |
 | TTC | `L` | LT | 18 | (a b -- a<b) signed |
 | TTG | `G` | GT | 18 | (a b -- a>b) signed |
-| ATT |  | ULT | 18 | (a b -- a<b) unsigned |
+| ATT | `u` | ULT | 18 | (a b -- a<b) unsigned |
 | AAT | `N` | NOT | 12 | (a -- a==0) |
 | | | **Control** | | |
 | TTA | `B` | JMP | 9 | (addr --) |
@@ -302,36 +398,36 @@ Cells are 64-bit and true is 1. Branch and call targets come from the stack:
 | | | **Memory** | | |
 | TTT | `F` | FETCH | 9 | (addr -- q) 64-bit |
 | CTT | `T` | STORE | 14 | (q addr --) 64-bit |
-| GAT |  | FETCH8 | 9 | (addr -- b) |
-| GAC |  | STORE8 | 13 | (b addr --) |
-| GAA |  | FETCH16 | 9 | (addr -- w) |
-| GAG |  | STORE16 | 14 | (w addr --) |
-| GCC |  | FETCH32 | 8 | (addr -- d) |
-| GCA |  | STORE32 | 13 | (d addr --) |
-| GCG |  | MOVE | 48 | (src dst n --) memmove |
-| GTT |  | FILL | 18 | (dst n byte --) |
+| GAT | `f` | FETCH8 | 9 | (addr -- b) |
+| GAC | `t` | STORE8 | 13 | (b addr --) |
+| GAA | `h` | FETCH16 | 9 | (addr -- w) |
+| GAG | `j` | STORE16 | 14 | (w addr --) |
+| GCC | `k` | FETCH32 | 8 | (addr -- d) |
+| GCA | `l` | STORE32 | 13 | (d addr --) |
+| GCG | `m` | MOVE | 48 | (src dst n --) memmove |
+| GTT | `z` | FILL | 18 | (dst n byte --) |
 | | | **Port I/O** | | |
-| GGT |  | INB | 9 | (port -- b) |
-| GGC |  | OUTB | 12 | (b port --) |
-| GGA |  | INW | 10 | (port -- w) |
-| GGG |  | OUTW | 13 | (w port --) |
-| GTC |  | INL | 9 | (port -- d) |
-| AGA |  | OUTL | 12 | (d port --) |
+| GGT | `i` | INB | 9 | (port -- b) |
+| GGC | `o` | OUTB | 12 | (b port --) |
+| GGA | `I` | INW | 10 | (port -- w) |
+| GGG | `p` | OUTW | 13 | (w port --) |
+| GTC | `y` | INL | 9 | (port -- d) |
+| AGA | `Y` | OUTL | 12 | (d port --) |
 | | | **CPU / system** | | |
 | ATG | `_` | START | 1 | (--) start codon, no-op |
-| TGA |  | WAIT | 1 | (--) stop codon: hlt until interrupt |
-| ACT |  | CLI | 1 | (--) interrupts off |
-| ACC |  | STI | 1 | (--) interrupts on |
-| ACA |  | INT | 2 | (--) software interrupt n — takes an immediate |
-| ACG |  | LIDT | 10 | (addr --) load IDTR from 10 bytes |
-| CGG |  | LGDT | 10 | (addr --) load GDTR from 10 bytes |
-| CGT |  | LTR | 10 | (selector --) load task register |
-| CAA |  | GETREG | 118 | (sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS, 19 RDRAND |
-| CAG |  | SETREG | 97 | (val sel --) |
-| CCG |  | RDMSR | 15 | (msr -- q) |
-| TCG |  | WRMSR | 20 | (q msr --) |
-| TCC |  | CPUID | 40 | (leaf sub -- eax ebx ecx edx) |
-| TAC |  | CTXSW | 25 | (save load --) swap RSP/RBX contexts |
+| TGA | `w` | WAIT | 1 | (--) stop codon: hlt until interrupt |
+| ACT | `c` | CLI | 1 | (--) interrupts off |
+| ACC | `e` | STI | 1 | (--) interrupts on |
+| ACA | `n` | INT | 2 | (--) software interrupt n — takes an immediate |
+| ACG | `d` | LIDT | 10 | (addr --) load IDTR from 10 bytes |
+| CGG | `b` | LGDT | 10 | (addr --) load GDTR from 10 bytes |
+| CGT | `r` | LTR | 10 | (selector --) load task register |
+| CAA | `g` | GETREG | 118 | (sel -- val) CR0/2/3/4/8, 16 RSP, 17 DSP, 18 RFLAGS, 19 RDRAND |
+| CAG | `s` | SETREG | 97 | (val sel --) |
+| CCG | `q` | RDMSR | 15 | (msr -- q) |
+| TCG | `W` | WRMSR | 20 | (q msr --) |
+| TCC | `Q` | CPUID | 40 | (leaf sub -- eax ebx ecx edx) |
+| TAC | `x` | CTXSW | 25 | (save load --) swap RSP/RBX contexts |
 
 Each template obeys two rules that make it safe to interrupt at any
 instruction: nothing is written below RBX before RBX moves down, and nothing is
@@ -368,17 +464,17 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 
 | symbol / name | expands to |
 |---|---|
-| `W` PUTC, `Y` PUTN, `?` GETC, `I` IN, `CR` | console (VGA screen + COM1, keyboard + COM1) |
+| PUTC PUTN IN CR, `?` GETC | console (VGA screen + COM1, keyboard + COM1) |
 | `+` INC, `-` DEC, `=` NE, `/` GE, `^` LE, `&` NIP, `` ` `` TUCK, `[` DDUP, `]` DDROP, `(` ZERO, `)` ONE | inline opcodes |
 | `\|` MAX, `;` MIN, `.` ABS, `,` DEPTH, `$` RAND, SIGN | std library calls |
-| `Q` QUIT | `DROP HALT` |
+| QUIT | `DROP HALT` |
 | UGT UGE ULE BOOL RDROP RFETCH NROLL UNDER TSWP PSTO MADD | inline opcodes |
 | PUTS PUTU PUTHEX READLINE READNUM ATOI STREQ STRLEN CLS SETCOLOR POLLC SCAN | std library |
 | SETVEC IRQON IRQOFF EOI PITHZ | interrupt helpers |
 | DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD FSSIZE EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
 | EPOCH | seconds since 1970, from the CMOS clock plus the ticks since (`examples/apps/date.aa`) |
 | EVENT COLS ROWS | one terminal event (keys the arrows included, and the mouse), and the size of the screen (`lib/term.aa`) |
-| GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
+| GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GTEXTS GTARGET GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
 `__NAMES`, and only then.
@@ -410,6 +506,12 @@ that when a timer interrupt is running.
 | `0x1000000`–`0x2000000` | `PROGRAM_BASE`: **your program** (code + data), then its built-in programs; together up to 16 MB (`KERNEL_LIMIT`) |
 | `0x2000000`–`0x2900000` | the kernel's file system and network buffers (`lib/fs.aa`, `lib/net.aa`, …) |
 | `0x2C00000`–`0x3C80000` | the OS assembler's tables while it builds (`lib/asm.aa`) |
+| `0x4000000`–`0x7000000` | JavaScript while a script runs (`lib/js.aa`, `lib/jsnet.aa`) |
+| `0x7100000`–`0x7A00000` | the desktop's back buffer (`lib/gui.aa`) |
+| `0x7A00000`–`0x7FDF000` | the web browser: page, links, history, forms |
+| `0x8000000`–`0xE000000` | more room for JavaScript, with 224 MB of RAM or more |
+| `0xE000000`+ | the browser's pictures, with 240 MB or more |
+| `0x10000000`–`0x16200000` | the desktop's seven tasks, 14 MB each, with 354 MB or more (`lib/task.aa`) |
 
 The boot sector loads only the runtime. The runtime then reads your program
 and the built-in programs into a 24 KB buffer in low memory, a piece at a
@@ -458,7 +560,8 @@ holds the entry address, plus a fresh data stack. The first switch "returns"
 into the entry. A task first reached from inside an interrupt handler starts
 with interrupts off, so its first opcode should be `STI`.
 `examples/kernel.aa` (`tasks`) shows cooperative switching, and
-`tests/hwtest.aa` shows preemptive switching from the timer interrupt.
+`tests/hwtest.aa` shows preemptive switching from the timer interrupt. The
+desktop runs its programs as tasks with their own memory (`lib/task.aa`).
 
 ## Genome format
 
@@ -557,12 +660,38 @@ A `.vdi`, `.vmdk` or `.vhd` given to `--disk` is attached as it is. `run --disk`
 the emulator the same disk. Writes there stay in memory and the image file is
 not changed.
 
+### What is on every disk
+
+Every disk also has `/examples`: the coder's manual's 64 opcode examples,
+one `.aa` file per opcode (`01-lit.aa` to `64-ctxsw.aa`, each starting with
+a comment on what the opcode does; `examples/README.txt` lists them). They
+come from `tools/coders_ops.py` through `tools/mkopexamples.py`, which
+writes `examples/opcodes/`; `--no-examples` leaves them off a disk.
+
+Every disk also has 192 real genes in `/dna`, and three programs read them:
+
+```
+catg> gc dna/small/human-beta-globin.fa          # length, A C G T, GC content
+catg> orf dna/small/human-beta-globin.fa         # open reading frames, longest first
+    #  strand  frame     start       end      aa
+    1       +      3        51       494     147
+    2       -     -3       401         3     133  no stop: runs off the end
+catg> translate dna/small/human-beta-globin.fa 3 # ...HNCVH*QPQTDTMVHLTPEEKSAVTALWGKVNV...
+```
+
+`orf FILE [MIN [SHOW]]` lists ORFs of at least MIN amino acids (50), the
+longest SHOW of them (20; 0 lists all). `translate FILE [FRAME]` reads frame
+1, 2 or 3, or -1, -2, -3 on the other strand. Their numbers are the same as the
+playground's Biology tab (`tests/biokittest.py` checks them against
+`playground/bio.js`).
+
 ## Examples
 
 * `examples/hello.aa`: printing, arithmetic, hex, CPUID vendor
-* `examples/kernel.aa`: the bare-bones OS. 100 Hz timer, IRQ keyboard
-  driver with a ring buffer, `hlt` idle, shell (`help clear echo uptime mem cpu
-  regs tasks codon codons color disk ls run cat edit wget sector reboot halt crash`)
+* `examples/kernel.aa`: the OS. 100 Hz timer, IRQ keyboard
+  driver with a ring buffer, `hlt` idle, [shell](#the-shell), and everything in `lib/`
+* `examples/opcodes/`: one small program per opcode
+* `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
@@ -572,109 +701,15 @@ not changed.
   `maze` and `mandel` play on the terminal with `EVENT`, `COLS`, `ROWS` and the
   kernel's tick counter; `tictactoe` searches the whole game, `reversi` looks
   three moves ahead, `nim` plays the nim-sum, and `mandel` does the Mandelbrot
-  set in fixed point because the machine has no floating point at all.
+  set in fixed point because the machine has no floating-point opcodes.
   `games/readme.txt` says what a game needs from the kernel.
 * `examples/orbit.aa`: a GATC64 program ported (see below)
 * `tests/hwtest.aa`: checks every privileged feature on a real VM
 * `tests/disktest.aa`: checks the disk driver (reads, writes, errors) and the loader
 
-## Porting GATC64 programs
+## Making and running programs inside the OS
 
-Most code carries over: the letters, labels, strings, `K LABEL B/J/*`, and
-`? ,`. `W Y I Q` are opcodes now: write `PUTC PUTN IN QUIT`. Old programs that never touch memory run as they are (`newops.aa`,
-`selfmul.aa`). The one real change is **memory**. GATC64 had 4096 numbered
-cells, while CATG64 has real byte-addressed RAM. Replace cell numbers with
-variables: `K 0 K 5 T` becomes `K 0 COUNT T` with `:COUNT .quad 0` (see
-`examples/orbit.aa`). Other differences: `/` and `%` truncate toward zero like
-the CPU, true is 1, and GETC no longer has a terminal echoing for it (READLINE
-echoes).
-
-## Testing
-
-```sh
-python3 CATG64.py selftest       # tables, genome round trip, blobs == nasm output
-python3 tests/fuzz.py 2000 1     # random programs: emulator vs native x86-64 (needs gcc + nasm)
-python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.img --serial hw.log --headless
-python3 tests/apptest.py         # calc, date and games/snake, in the emulator
-python3 tests/gametest.py        # the twelve games, judged by Python: nim-sum,
-                                 # negamax, the genetic code, a flood fill of the maze
-python3 tests/cryptotest.py      # SHA-2, HMAC, HKDF, ChaCha20, Poly1305, the AEAD,
-                                 # X25519 and RSA against RFC 8439, 5869, 8446, 7748
-                                 # and signatures made by OpenSSL
-python3 tests/x509test.py        # certificates: parsing, host names, dates, chains
-python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
-python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
-python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless
-```
-
-`tests/fuzz.py` runs the generated machine code natively in a Linux process
-(`tests/harness.c`) and requires the final stacks and memory to match the
-emulator's exactly. `hwtest` covers what user space can't reach: CR/MSR/RFLAGS,
-INT and IDT frames, LIDT, page-fault recovery, PCI and VGA port I/O, LGDT with
-LTR and a TSS, timer IRQ with WAIT, and preemptive multitasking.
-
-## Changing the machine code
-
-The templates live as assembly text in `TEMPLATE_ASM` in `CATG64.py`, and the
-boot sector + runtime live in `runtime.asm`. Users don't need nasm, because the
-assembled bytes are embedded. After editing either one:
-
-```sh
-python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
-```
-
-## Limits / next steps
-
-* single CPU, everything runs in ring 0 (the GDT has user segments, and LTR,
-  frame editing and the U bit in your own page tables are the path to ring 3)
-* the kernel and its built-in programs boot from a hard disk and can take up
-  to 16 MB together (about 1.35 MB is used now: a 617 KB kernel + 728 KB of
-  built-ins; `tests/bigboot.aa` boots a 12 MB one). Programs on the data disk
-  can be up to about 12 MB.
-* only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
-* one program at a time, and a program can't EXEC another one
-* `https://` needs a server that takes X25519 or P-256 and ChaCha20-Poly1305 or
-  AES-128-GCM, with an RSA, ECDSA P-256 or ECDSA P-384 certificate chain
-  (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and
-  servers that insist on P-384 or another key exchange don't work); the editor holds
-  up to 15 MB and has no undo
-* networking: one network card (Intel e1000), IPv4 only, one TCP connection
-  at a time
-* the emulator models the CPU, COM1, the PIC masks, a timer (`--timer`), a PCI
-  host bridge, the VGA CRTC registers and one ATA disk. It has no keyboard IRQ
-  and no network card: its console input arrives over COM1 from your terminal.
-  Code loaded at run time (disk programs) is decoded from the template bytes.
-
-## Version 1.2 (work in progress): GATC programs, terminal, writable disk
-
-```sh
-python3 CATG64.py port ../GATC/*.aa -o gatc        # GATC -> CATG64 (already done, in gatc/)
-python3 CATG64.py build examples/kernel.aa -o os.img   # kernel + 6 built-in programs
-python3 CATG64.py disk examples/apps ../ebola.fa ../human.fa -o apps.img
-python3 CATG64.py vbox os.img --disk apps.img      # graphics console
-```
-
-At `catg>`: `programs`, `shell` (SAK file shell), `dnakit`, `life`, `paint`
-(keyboard + PS/2 mouse), `hexeditor FILE`, `ls`, `cd`, `pwd`, `cat`.
-Use VM type with `--mouse ps2` for the mouse (set it in the VM settings).
-
-* lib/term.aa: framebuffer terminal (256 colours, UTF-8, xterm escapes), keyboard, mouse
-* lib/fs.aa: CATG64FS v2, writable, folders, symlinks (no hard links)
-* lib/gatc*.aa: GATC console, --tty, --fs and --file bridges
-* netkit is built in; with a network card it uses the network (see Version 1.3)
-
-Tests: `python3 tests/fstest.py`, `python3 tests/gatcdiff.py ../GATC/GATCnux.py PROG.aa INPUT [--fs DIR]`.
-
-## Version 1.3: the OS builds and runs source and DNA, a debugger, networking
-
-```sh
-python3 CATG64.py build examples/kernel.aa -o vm/os.img
-python3 CATG64.py disk --src examples/apps examples/src ../GATC/*.fa ../human.fa -o vm/disk.img
-python3 CATG64.py vbox vm/os.img --disk vm/disk.img --name CATG64-OS
-```
-
-**Running and making programs inside the OS.** The kernel has its own
-toolchain (`lib/asm.aa`, tables in `lib/asmtab.aa`):
+The kernel has its own toolchain (`lib/asm.aa`, tables in `lib/asmtab.aa`):
 
 * `X.aa ARGS` (or `run X.aa ARGS`): the OS assembles the CATG64 source and runs
   it. The in-OS assembler takes the whole language a disk program uses (opcodes,
@@ -703,16 +738,15 @@ Files made with the programs run this way: the SAK `shell` (`cat > hello.aa`,
 `echo ... > x.aa`), `hexeditor`, `paint` (saves `.fa`) and `dnakit`
 (`revcomp` writes `.fa`).
 
-**Genes no longer underflow.** Gene code is straight-line, so the stack depth
-is known at every codon. A codon that would pop an empty stack gets zeros
-pushed first, a `PICK` index is masked to what is below it, and past 50,000
-items the top is dropped before a push. Before this, `human.fa` and `ebola.fa`
-ended 281 and 3,544 items below the bottom of the stack, which on bare metal
-wrote over the return stack. The host (`CATG64.py run`) and the OS translate
-genes the same way, and the gene sandbox moved to `0xDFF000` (away from
-`APP_BASE`, where the gene's own code lives in the OS).
+**Genes can't underflow.** Gene code is straight-line, so the stack depth is
+known at every codon. A codon that would pop an empty stack gets zeros pushed
+first, a `PICK` index is masked to what is below it, and past 50,000 items the
+top is dropped before a push. The host (`CATG64.py run`) and the OS translate
+genes the same way.
 
-**The monitor (debugger)**, `lib/mon.aa`: `debug NAME ARGS` runs any program
+### The monitor (debugger)
+
+`lib/mon.aa`: `debug NAME ARGS` runs any program
 (a disk program, a built-in, `X.aa`, `X.fa`) and stops before its first
 opcode; `mon` opens the monitor without a program. It works on CATG64 opcodes:
 
@@ -734,44 +768,7 @@ bytes; a step decodes the opcode at RIP and puts a temporary breakpoint where it
 goes next (JMP/JZ/JNZ/CALL/RET targets come from the program's stacks), and
 calls into the kernel are stepped over.
 
-**Networking**, `lib/net.aa` + `lib/gatcnet.aa`: an Intel e1000 driver
-(polled, its interrupt masked), Ethernet, ARP, IPv4, ICMP echo, UDP, a DHCP
-client (falls back to VirtualBox's NAT defaults), DNS, and TCP (one connection,
-with retransmission). The receive path sends replies from its own buffer and
-never polls. The kernel commands are `net`, `ping HOST [N]`, `host NAME` and
-`dig NAME [TYPE] [@SERVER]`, and `netkit` has all 12 of its tools: ping, dig,
-whois (following referrals), nc, listen, http (HEAD), tcp port checks, resolve
-and rev. Their output matches GATCnux's NetKit. `nc ... tls` and `https://`
-speak TLS 1.3 (`lib/tls.aa`, below). To reach `listen` from the host, forward a NAT
-port: `VBoxManage controlvm CATG64-OS natpf1 "nc,tcp,127.0.0.1,5555,,7777"`.
-
-Tests: `python3 CATG64.py disk --src examples/apps/*.aa gatc/*.aa examples/orbit.aa -o t.img`
-then `python3 CATG64.py run tests/asmtest.aa --disk t.img`; `selftest` also
-checks that `lib/asmtab.aa` matches `CATG64.py` (`python3 tools/mkasmtab.py`
-rewrites it).
-
-**Two machines on one network.** `CATG64-OS` and its clone `CATG64-OS-2` share
-the VirtualBox NAT Network `catgnet` (10.0.3.0/24, DHCP), so they reach each
-other and the internet. Each needs its own boot image and disk (VirtualBox
-locks media a running VM uses): `vm/os.img` + `vm/disk.img` and `vm/os-2.img` +
-the clone's disk. The OS no longer fits on a 1.44 MB floppy, so both boot from
-hard-disk images; `--keep-net` stops `vbox` from resetting their card to plain NAT:
-
-```sh
-python3 CATG64.py build examples/kernel.aa -o vm/os.img && cp vm/os.img vm/os-2.img
-python3 CATG64.py vbox vm/os.img --disk vm/disk.img --name CATG64-OS --keep-net
-python3 CATG64.py vbox vm/os-2.img --disk "$HOME/VirtualBox VMs/CATG64-OS-2/CATG64-OS-2-disk2.vdi" --name CATG64-OS-2 --keep-net
-```
-
-An idle machine answers pings and ARP: `GETC` runs
-`__IDLEHOOK` (set to `__NET_IDLE`) before each `hlt`.
-
-## Version 1.4: a text editor and wget
-
-```sh
-python3 CATG64.py build examples/kernel.aa -o vm/os.img
-python3 CATG64.py vbox vm/os.img --disk vm/disk.img
-```
+### The text editor
 
 **`edit FILE`** is a full-screen editor built into the kernel (`lib/edit.aa`),
 so programs can be written, run and fixed without leaving CATG64 OS. It opens
@@ -792,6 +789,38 @@ messages and the keys:
 | `^R` | save and run the file (`X.aa`, DNA, or a program), then a key brings you back |
 
 Lines wider than the screen scroll sideways and are marked with `>`.
+
+It holds up to 15 MB and has no undo.
+
+## Networking
+
+`lib/net.aa` + `lib/gatcnet.aa`: an Intel e1000 driver
+(polled, its interrupt masked), Ethernet, ARP, IPv4, ICMP echo, UDP, a DHCP
+client (falls back to VirtualBox's NAT defaults), DNS, and TCP (one connection,
+with retransmission). The receive path sends replies from its own buffer and
+never polls. The kernel commands are `net`, `ping HOST [N]`, `host NAME` and
+`dig NAME [TYPE] [@SERVER]`, and `netkit` has all 12 of its tools: ping, dig,
+whois (following referrals), nc, listen, http (HEAD), tcp port checks, resolve
+and rev. Their output matches GATCnux's NetKit. `nc ... tls` and `https://`
+speak TLS 1.3 (`lib/tls.aa`, below). To reach `listen` from the host, forward a NAT
+port: `VBoxManage controlvm CATG64-OS natpf1 "nc,tcp,127.0.0.1,5555,,7777"`.
+
+**Two machines on one network.** `CATG64-OS` and its clone `CATG64-OS-2` share
+the VirtualBox NAT Network `catgnet` (10.0.3.0/24, DHCP), so they reach each
+other and the internet. Each needs its own boot image and disk (VirtualBox
+locks media a running VM uses): `vm/os.img` + `vm/disk.img` and `vm/os-2.img` +
+the clone's disk. `--keep-net` stops `vbox` from resetting their card to plain NAT:
+
+```sh
+python3 CATG64.py build examples/kernel.aa -o vm/os.img && cp vm/os.img vm/os-2.img
+python3 CATG64.py vbox vm/os.img --disk vm/disk.img --name CATG64-OS --keep-net
+python3 CATG64.py vbox vm/os-2.img --disk "$HOME/VirtualBox VMs/CATG64-OS-2/CATG64-OS-2-disk2.vdi" --name CATG64-OS-2 --keep-net
+```
+
+An idle machine answers pings and ARP: `GETC` runs
+`__IDLEHOOK` (set to `__NET_IDLE`) before each `hlt`.
+
+### wget
 
 **`wget URL [FILE]`** downloads over HTTP into a file (`lib/http.aa`). With no
 FILE the name comes from the URL (`index.html` if it has none), and `-` shows
@@ -814,25 +843,11 @@ catg> wget http://10.0.2.2:8000/ebola.fa
 catg> edit hello.aa
 ```
 
-**Fixed: disk writes broke the network.** The file system kept its "FAT
-sector needs writing" bytes at `0x2400000`, the same memory as the e1000's
-receive descriptors, so every file written while the network was up corrupted
-the card's ring and TCP crawled (19 KB/s). They now live at `0x24F0000`, and
-the GATC file bridge's folder snapshots, which sat on the card's receive
-buffers, moved to `0x2440000`.
-
-Tests: `python3 tests/edittest.py` boots the kernel in the emulator, types
-into the editor over the serial console and checks the saved files and the
-screen (14 checks). `wget` needs a network card, so it was tested in
-VirtualBox against a local server: plain and redirected downloads, a 3 MB
-binary byte for byte, a body with no Content-Length, 404, https, and
-`http://example.com/`.
-
 ## Cryptography: lib/crypto.aa
 
 The primitives a TLS 1.3 client needs, written in codon assembly and
-checked against published test vectors by `python3 tests/cryptotest.py`
-(93 checks, about fifteen minutes on the emulator, most of it X25519 and RSA):
+checked against published test vectors by `tests/cryptotest.py` and
+`tests/gcmecdsatest.py` (many minutes on the emulator, most of it X25519, RSA and ECDSA):
 
 | routine | what it is |
 | --- | --- |
@@ -1029,7 +1044,7 @@ Python emulator it takes minutes, mostly X25519 and the signature checks.
     against a fake NCBI (`--live` also asks the real one).
 * **The playground's Biology tab** reads whatever DNA is in the editor the
   way a cell would. It has:
-  * a short note on each of the 96 genes (`tools/genenotes.py`);
+  * a short note on each of the 192 genes (`tools/genenotes.py`);
   * base composition, GC content and GC skew, with a GC-along-the-sequence chart;
   * open reading frames on all six frames, with the standard or a
     mitochondrial genetic code (mitochondrial genomes pick theirs
@@ -1121,39 +1136,95 @@ then `wget` it into the OS or put it on the disk):
 curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NM_000207&rettype=fasta&retmode=text"
 ```
 
-## CATG64 Trainer: study the system on a phone
+## Porting GATC64 programs
 
-An Android app for learning this project away from the computer. It teaches the
-four things CATG64 is made of: the biology of codons, a stack language, x86-64
-and how an OS works. It starts from the basics, so it also suits someone new to
-the project.
+Most code carries over: the letters, labels, strings, `K LABEL B/J/*`, and
+`? ,`. `W Y I Q` are opcodes now: write `PUTC PUTN IN QUIT`. Old programs that never touch memory otherwise run as they are. The one real change is **memory**. GATC64 had 4096 numbered
+cells, while CATG64 has real byte-addressed RAM. Replace cell numbers with
+variables: `K 0 K 5 T` becomes `K 0 COUNT T` with `:COUNT .quad 0` (see
+`examples/orbit.aa`). Other differences: `/` and `%` truncate toward zero like
+the CPU, true is 1, and GETC no longer has a terminal echoing for it (READLINE
+echoes).
 
-<p>
-<img src="trainer/screenshots/home.png" width="190" alt="Home screen">
-<img src="trainer/screenshots/quiz.png" width="190" alt="A stack question with its explanation">
-<img src="trainer/screenshots/codon.png" width="190" alt="The sickle-cell mutation in the codon lab">
-<img src="trainer/screenshots/step.png" width="190" alt="Factorial running one opcode at a time">
-</p>
+## Testing
 
-**[Download CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.0/CATG64-Trainer.apk)**
-on the phone (Android 8.0 or newer) and open it. Android asks once to allow
-installing apps from your browser; allow it and tap Install. The same file is in
-the [`APK/`](APK) folder. The app works offline, with no account and no
-permissions.
+```sh
+python3 CATG64.py selftest       # tables, genome round trip, blobs == nasm output
+python3 tests/fuzz.py 2000 1     # random programs: emulator vs native x86-64 (needs gcc + nasm)
+```
 
-- **854 questions** in seven tracks: AA language, opcodes, compiler, assembly,
-  system, OS and biology. Every one has an explanation; many show the stack step
-  by step, an example, and the line in this repository it comes from.
-- **Reviews**: what you miss comes back soon, what you know comes back after
-  days, then weeks. Also exams, flashcards and a one-minute codon sprint.
-- **Labs**: run `.aa` code one opcode at a time with both stacks in view, mutate
-  a codon, read DNA in six frames, follow the boot in 17 steps, and read 22
-  pieces of the real source with notes.
-- **Look up**: the 64 opcodes, the amino acids, the 192 genes, macros and a
-  glossary, with one search box.
+The other tests are run the same way (`python3 tests/NAME.py`, `node
+tests/NAME.js`). Most boot the kernel or a program on the emulator:
 
-**[The full guide](trainer/README.md)** has where to start, every feature, how to
-back up your progress, the limits, and how to build the app or add questions.
+| tests | what they check |
+|---|---|
+| `symtest` `packtest` `dnatest` | one symbol per opcode, genome packing, `dna X.aa` |
+| `fstest` `edittest` `pulltest` `montest` | the file system, the editor, copying files out, the monitor |
+| `apptest` `gametest` `biokittest` | calc, date and snake; the twelve games; the DNA programs |
+| `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |
+| `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |
+| `browsetest` `domtest` `jstest` `jsdomtest` | the browser, the page tree, JavaScript (against node's output), scripts in pages |
+| `imgtest` `jpegtest` `imgnettest` | PNG and GIF, JPEG, pictures over the network (need Pillow) |
+| `machinetest` `debugtest` `x86test` `x86debugtest` | the playground's machine state, debugger and x86 interpreter |
+| `biotest.js` `ncbitest.js` `crisprtest.js` | the playground's biology, NCBI loading and CRISPR |
+| `trainer/test.py` | the Android app's stepper (after `trainer/data.py`) |
+
+`.github/workflows/tests.yml` runs nearly all of them on every pull request and
+every push to `main`, in eight jobs side by side. The desktop tests are the
+slowest, at over half an hour.
+
+Three programs test what needs a real VM or a disk:
+
+```sh
+python3 CATG64.py build tests/hwtest.aa -o hw.img && python3 CATG64.py vbox hw.img --serial hw.log --headless
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt -o apps.img
+python3 CATG64.py run tests/disktest.aa --disk apps.img      # then the same in VirtualBox:
+python3 CATG64.py build tests/disktest.aa -o dt.img && python3 CATG64.py vbox dt.img --disk apps.img --serial dt.log --headless
+python3 CATG64.py disk --src examples/apps/*.aa gatc/*.aa examples/orbit.aa -o t.img
+python3 CATG64.py run tests/asmtest.aa --disk t.img          # the OS's assembler against CATG64.py
+```
+
+`tests/fuzz.py` runs the generated machine code natively in a Linux process
+(`tests/harness.c`) and requires the final stacks and memory to match the
+emulator's exactly. `hwtest` covers what user space can't reach: CR/MSR/RFLAGS,
+INT and IDT frames, LIDT, page-fault recovery, PCI and VGA port I/O, LGDT with
+LTR and a TSS, timer IRQ with WAIT, and preemptive multitasking.
+
+## Changing the machine code
+
+The templates live as assembly text in `TEMPLATE_ASM` in `CATG64.py`, and the
+boot sector + runtime live in `runtime.asm`. Users don't need nasm, because the
+assembled bytes are embedded. After editing either one:
+
+```sh
+python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
+```
+
+## Limits
+
+* single CPU, everything runs in ring 0 (the GDT has user segments, and LTR,
+  frame editing and the U bit in your own page tables are the path to ring 3)
+* the kernel and its built-in programs boot from a hard disk and can take up
+  to 16 MB together (about 2.8 MB is used now: a 2.1 MB kernel + 0.7 MB of
+  built-ins; `tests/bigboot.aa` boots a 12 MB one). Programs on the data disk
+  can be up to about 12 MB.
+* only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
+* the desktop runs up to seven programs at once, the shell one; they take turns
+  when they wait for input or print, so one that only computes holds up the
+  rest. A program can't EXEC another one
+* `https://` needs a server that takes X25519 or P-256 and ChaCha20-Poly1305 or
+  AES-128-GCM, with an RSA, ECDSA P-256 or ECDSA P-384 certificate chain
+  (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and
+  servers that insist on P-384 or another key exchange don't work); the editor holds
+  up to 15 MB and has no undo
+* the browser applies no CSS, and its JavaScript lacks some of the language and
+  of what browsers offer, so many modern sites only partly work
+* networking: one network card (Intel e1000), IPv4 only, one TCP connection
+  at a time
+* the emulator models the CPU, COM1, the PIC masks, a timer (`--timer`), a PCI
+  host bridge, the VGA CRTC registers and one ATA disk. It has no keyboard IRQ
+  and no network card: its console input arrives over COM1 from your terminal.
+  Code loaded at run time (disk programs) is decoded from the template bytes.
 
 ## License
 

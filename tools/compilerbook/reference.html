@@ -1,0 +1,159 @@
+kick: Chapter 13
+tag: look it up
+title: Reference
+toc: All opcodes, macros, functions and error messages, and a glossary
+lede: For use after you have read the book, with the source open next to it.
+---
+<h2>The 64 opcodes</h2>
+<table class="num"><thead><tr><th>Symbol</th><th>Name</th><th>Byte</th><th>Codon</th><th>Length</th><th>Stack effect</th></tr></thead>
+@OPTABLE@
+</table>
+<h2>The built-in macros</h2>
+<table class="num"><thead><tr><th>Symbol</th><th>Name</th><th>Stands for</th></tr></thead>
+@MACROS@
+</table>
+<h2>Functions and classes of the compiler</h2>
+<p>The functions of the second half of the file are in chapter 11.</p>
+<fns>
+codon_value, value_codon | Codon to number and back.
+runtime_bytes | Unpack the boot sector and runtime, and check them.
+CATGError | The type of every error about your program.
+warn | Print a warning once.
+Token, Token.where | One word of the source, and its position as text.
+tokenize | Text to tokens.
+Item | One piece of the program.
+op | Make an opcode item.
+Program, Program.__init__ | Items, labels, constants, macros, texts.
+Stream, Stream.__init__ | Where the next token comes from.
+Stream.push, Stream.next, Stream.peek, Stream.tags | Add a list, take a token, look at one, list what is open.
+macro_tokens | A built-in macro as tokens, remembered.
+int_range | Check that a number fits and make it unsigned.
+Assembler, Assembler.__init__ | Tokens to items.
+Assembler.where | A token's position.
+Assembler.include | Read another file, once.
+Assembler.line_args | The arguments of a directive.
+Assembler.value_of | The number a token stands for.
+Assembler.define | Check that a name is free and allowed.
+Assembler.string_label | The label of a text.
+Assembler.run | The main loop.
+Assembler.expand | Push the tokens of a built-in macro.
+Assembler.directive | All directives.
+latin1 | Text to bytes.
+resolve | Names to numbers and item numbers.
+lib_labels | The names a library file defines.
+appify | Adapt a program for running from a disk.
+assemble | Source text to a finished Program, with libraries.
+layout | The address of every item.
+item_value | The number that belongs into an item.
+codegen | Items to machine code.
+build_bundle | Compile and pack the built-in programs.
+bundle_address | Where the bundle will be in memory.
+build_image | The bootable disk.
+_varint | Write a number as codons.
+_zz, _unzz | Zigzag and back.
+items_to_codons, codons_to_items | Items to codon values and back.
+pack_items | Cut runs of zeros out of the data.
+items_to_dna, dna_to_items | Items to letters and back.
+strip_to_bases | Keep only the letters of DNA.
+packed_body | Recognise a CATG64 genome.
+_gene_unit | Stack needs of a short sequence.
+gene_items, gene_program | Any DNA to a safe program.
+load_program | Read any kind of source file.
+</fns>
+<h2>Every error message of the compiler</h2>
+<p>With the line that raises it. Parts in braces are filled in. Most messages start with the position, which is left out here.</p>
+<errs>
+480 | The generated block is missing from the file. Run <code>tools/regen.py</code>.
+482 | The packed runtime was changed by accident. Restore the file, or run <code>tools/regen.py</code>.
+519 | <code>\x</code> needs two hexadecimal digits.
+521 | No such escape. Allowed are n t r 0 e b x, the backslash and both quotes.
+534 | The closing quote is missing on this line.
+538 | The file ends in the middle of an escape.
+569 | Letters are stuck to a number. Put a blank between them.
+584 | A character with no meaning, often from another keyboard layout or copied from a web page.
+642 | The number is too big for this directive. Use a wider one.
+654 | A file to be read does not exist.
+670 | A constant is needed here, and it must be defined earlier.
+671 | Something other than a number stands where a number is needed. Often a one-letter name, or a comma.
+675 | Choose another name.
+677 | The same name twice. Labels, constants and macros share their names.
+711 | A macro of yours uses itself, directly or through another one.
+719 | The file ends after K or INT.
+724 | An interrupt number cannot be a label, or the constant is defined too late.
+727 | K and INT must be followed by a number or name.
+730 | There are only 256 interrupts.
+735 | Too many macros inside each other.
+743 | The correct form of the directive.
+748 | Neither next to the source nor in <code>lib/</code>.
+752 | One-letter names are opcodes. Use a longer name.
+753 | The correct form: a name and one value.
+761 | Text is only possible in <code>.byte</code>.
+764 | The directive has no values.
+768 | The same for <code>.quad</code>.
+776 | Exactly one text.
+781 | Exactly one number.
+783 | Negative, or an alignment of 0.
+788 | Something else is on the line of the <code>.macro</code>.
+793 | <code>.endm</code> was forgotten.
+795 | Use jumps outside the macro.
+796 | Define the inner macro separately.
+799 | There was no <code>.macro</code> before it.
+803 | The correct form.
+808 | The file does not exist.
+810 | <code>.incbin</code> takes only the file.
+816 | Two numbers.
+818 | Misspelled, or a dot that does not belong there.
+822 | Characters such as € cannot be used in texts.
+860 | Call the routine instead of storing its address.
+885 | A file is missing from <code>lib/</code>. The installation is incomplete.
+888 | This name is used by the compiler.
+910 | The routine exists only inside the kernel and is not in the table, or the name is misspelled.
+911 | A name that nobody defines. Very often two opcodes without a blank between them.
+927 | A mistake in the compiler, not in your program.
+936 | Like line 480.
+960 | Put the others on a disk.
+965 | Choose a shorter name without blanks.
+966 | Give one of them another name.
+970 | The program is larger than about 10 MB.
+992 | The runtime and the constants disagree.
+997 | Too big. Use fixed addresses for large buffers instead of <code>.zero</code>.
+1001 | Too big for the boot loader's counter.
+1010 | Build a hard-disk image.
+1064 | The genome was cut off.
+1068 | The genome is damaged.
+1077 | The genome was cut off inside data.
+1086 | The genome is damaged.
+1089 | The genome is damaged, or was made by a newer version.
+1097 | The genome is damaged.
+1138 | More than 68 billion codons. You will not see this one.
+1157 | The text is DNA, but not a CATG64 genome.
+1202 | The file contains none of the letters A, C, G, T.
+1249 | <code>--app</code> needs source code.
+</errs>
+<h2>Glossary</h2>
+<dl>
+<dt>alignment</dt><dd>Starting something at an address that is a multiple of a number, usually 8 or 16.</dd>
+<dt>attempt</dt><dd>One complete run of the assembler with a certain list of libraries.</dd>
+<dt>bundle</dt><dd>The built-in programs, packed behind the kernel in the image.</dd>
+<dt>codon</dt><dd>Three bases. 64 are possible, one for each opcode.</dd>
+<dt>directive</dt><dd>An instruction to the compiler, starting with a dot.</dd>
+<dt>emulator</dt><dd>The part that runs a program in Python instead of on a processor.</dd>
+<dt>gene</dt><dd>DNA that is not a CATG64 genome and is run in the sandbox.</dd>
+<dt>genome</dt><dd>A CATG64 program written as DNA.</dd>
+<dt>immediate</dt><dd>A number that is part of an instruction. Only LIT and INT have one.</dd>
+<dt>item</dt><dd>One piece of a program: opcode, data, zero, align or addr.</dd>
+<dt>kernel</dt><dd>The program in the boot image, which starts all others.</dd>
+<dt>label</dt><dd>A name for a position. Written with a colon where it is defined.</dd>
+<dt>little-endian</dt><dd>Lowest byte first.</dd>
+<dt>macro</dt><dd>A name that stands for a piece of source text.</dd>
+<dt>opcode</dt><dd>One of the 64 basic operations.</dd>
+<dt>runtime</dt><dd>The code from <code>runtime.asm</code> that starts the computer and handles interrupts.</dd>
+<dt>sandbox</dt><dd>The 4 KB of memory a gene may use.</dd>
+<dt>sector</dt><dd>512 bytes, the unit in which disks are read.</dd>
+<dt>target</dt><dd>The number of the item whose address will be filled in.</dd>
+<dt>template</dt><dd>The fixed machine code of an opcode.</dd>
+<dt>token</dt><dd>One word of the source.</dd>
+<dt>two's complement</dt><dd>How negative numbers are stored: −1 is all ones.</dd>
+<dt>varint</dt><dd>A number written with as many codons as it needs.</dd>
+<dt>zigzag</dt><dd>An order of numbers, 0 −1 1 −2 2, that keeps small negative ones small.</dd>
+</dl>

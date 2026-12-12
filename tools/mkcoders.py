@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the coder's manual: coders/CATG64-coders-manual.pdf
+"""Build the coder's manual: MANUALS/CATG64-coders-manual.pdf
 
     python3 tools/mkcoders.py
 
@@ -24,7 +24,7 @@ import CATG64 as C          # noqa: E402
 import coders_ops           # noqa: E402
 from mkpdf import Chrome, Quiet, CHROME   # noqa: E402
 
-OUT = os.path.join(ROOT, "coders", "CATG64-coders-manual.pdf")
+OUT = os.path.join(ROOT, "MANUALS", "CATG64-coders-manual.pdf")
 esc = html.escape
 
 # ---------------------------------------------------------------------

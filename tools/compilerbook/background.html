@@ -1,0 +1,88 @@
+kick: Chapter 2
+tag: from zero
+title: What you need to know first
+toc: Numbers and bytes, stack machines, registers, and the Python used in the file
+lede: This chapter collects the ideas the rest of the book takes for granted. Skip what you know. Nothing here is specific to CATG64 except the examples.
+---
+<h2>Bytes and hexadecimal</h2>
+<p>A byte is a number from 0 to 255. Programmers write bytes in <b>hexadecimal</b>, base 16, because then every byte is exactly two digits: <code>00</code> to <code>FF</code>. The digits after 9 are A to F. In Python and in CATG64, <code>0x</code> in front means "this is hexadecimal".</p>
+<py title="the same numbers, two ways">
+>>> 0x10, 0xFF, 0x1000000
+>>> hex(255), hex(48)
+>>> bytes([72, 105]), bytes([72, 105]).hex()
+</py>
+<h3>Little-endian</h3>
+<p>A 64-bit number needs 8 bytes. x86 processors store the <b>smallest</b> part first. The number 2 is <code>02 00 00 00 00 00 00 00</code>. It looks backwards, but it is only a convention, and the compiler must follow it.</p>
+<py title="to_bytes does the work">
+>>> (2).to_bytes(8, "little").hex(" ")
+>>> (0x1000022).to_bytes(8, "little").hex(" ")
+</py>
+<h3>Negative numbers</h3>
+<p>There is no minus sign in memory. With 64 bits you can count up to 2<sup>64</sup> − 1 and then you are back at 0, like a car's odometer. So −1 is stored as the number just before 0: all bits 1. This is <b>two's complement</b>. The compiler gets there with a mask:</p>
+<py title="masking to 64 bits">
+>>> C.M64 == 2**64 - 1
+>>> hex(-1 & C.M64), hex(-5 & C.M64)
+</py>
+<p><code>&amp;</code> is "and, bit by bit". Python's own integers have no size limit, so the compiler often has to cut them to 64 bits itself.</p>
+
+<h2>A stack machine</h2>
+<p>A stack is a pile of numbers. You can <b>push</b> a new one on top or <b>pop</b> the top one off. In a stack machine, operations have no names for their inputs. They take whatever is on top.</p>
+<table class="num"><thead><tr><th>Source</th><th>Happens</th><th>Stack afterwards, top on the right</th></tr></thead>
+<tr><td>2</td><td>push 2</td><td>2</td></tr><tr><td>3</td><td>push 3</td><td>2 3</td></tr><tr><td>A</td><td>pop two, push the sum</td><td>5</td></tr><tr><td>PUTN</td><td>pop one, print it</td><td></td></tr></table>
+<p>The comment <code>(a b -- a+b)</code> describes this. Left of the dashes is the stack before, right is the stack after, and the top is on the right.</p>
+<run show="emu" title="run in the emulator">2 3 A PUTN H</run>
+<p>CATG64 has two stacks. The <b>data stack</b> holds the values you work with. The <b>return stack</b> remembers where to go back to when a routine ends.</p>
+
+<h2>Just enough x86-64</h2>
+<p>The processor has 16 general registers, small stores inside the chip, each 64 bits wide. The templates in chapter 4 use a few of them:</p>
+<table><thead><tr><th>Register</th><th>Its job in CATG64</th></tr></thead>
+<tr><td><code>RBX</code></td><td>The address of the top of the data stack. It belongs to the stack and to nothing else.</td></tr>
+<tr><td><code>RSP</code></td><td>The address of the top of the return stack. The processor's own <code>push</code>, <code>pop</code>, <code>call</code> and <code>ret</code> use it.</td></tr>
+<tr><td><code>RAX</code>, <code>RCX</code>, <code>RDX</code></td><td>Scratch. Any opcode may overwrite them, and nobody relies on them afterwards.</td></tr>
+<tr><td><code>RSI</code>, <code>RDI</code></td><td>Scratch as well. They are source and destination for copying.</td></tr></table>
+<p>Four things to know when reading the instructions:</p>
+<ul>
+<li><code>mov rax,[rbx]</code> copies from right to left. Square brackets mean "the memory at this address".</li>
+<li>Both stacks grow <b>downwards</b>. Pushing means <code>sub rbx,8</code>, popping means <code>add rbx,8</code>. A cell is 8 bytes.</li>
+<li><code>EAX</code> is the lower half of <code>RAX</code>, <code>AX</code> the lowest 16 bits and <code>AL</code> the lowest 8. Writing to a 32-bit register sets the upper half to zero.</li>
+<li><code>cmp</code> and <code>test</code> compare and set flags. A jump such as <code>jz</code> ("jump if zero") then looks at the flags.</li>
+</ul>
+
+<h2>Labels and why they need two steps</h2>
+<p>A program often jumps forwards, to a place that has not been compiled yet:</p>
+<run show="items" title="DONE is used before it exists">1 DONE J 7 ! :DONE H</run>
+<p>When the compiler reaches <code>DONE</code> the first time, it cannot know its address. So it writes down a note, "put the address of DONE here", and carries on. At the end, when every label is known, it goes back and fills in the notes. Almost every compiler works like this. In the output above it has already happened: <code>target=</code> is the number of the item the label points to.</p>
+
+<h2>The Python you will meet</h2>
+<p>The file uses a compact style of Python. These are the parts that may look unfamiliar.</p>
+<table><thead><tr><th>You see</th><th>It means</th></tr></thead>
+<tr><td><code>{d[1]: d[2] for d in OPDEF}</code></td><td>Build a dictionary: for each row of the table, map its second entry to its third. A dictionary answers "what belongs to this key?" at once.</td></tr>
+<tr><td><code>[x for x in xs if x &gt; 3]</code></td><td>Build a list in the same way, keeping only some.</td></tr>
+<tr><td><code>f"{w}: bad {v}"</code></td><td>A string with values filled in.</td></tr>
+<tr><td><code>a if test else b</code></td><td><code>a</code> when the test is true, otherwise <code>b</code>.</td></tr>
+<tr><td><code>src[j+1:j+3]</code></td><td>A slice: from position j+1 up to, but not including, j+3. Going past the end is allowed and gives a shorter piece. <code>src[j]</code> past the end is an error.</td></tr>
+<tr><td><code>x = y = 0; i += 1</code></td><td>Several statements on one line. This file does it a lot.</td></tr>
+<tr><td><code>def err(msg)</code> inside another function</td><td>A helper that can see the outer function's variables. <code>nonlocal i</code> lets it change them too.</td></tr>
+<tr><td><code>raise</code>, <code>try</code>, <code>except</code></td><td><code>raise</code> abandons the work and reports an error. <code>except</code> catches it further up.</td></tr>
+<tr><td><code>bytearray</code></td><td>Like <code>bytes</code>, but it can be changed and extended.</td></tr>
+<tr><td><code>struct.pack_into("&lt;II", buf, 8, a, b)</code></td><td>Write <code>a</code> and <code>b</code> into <code>buf</code> at position 8 as two little-endian 32-bit numbers. <code>B</code> is 8 bits, <code>H</code> 16, <code>I</code> 32, <code>Q</code> 64.</td></tr>
+<tr><td><code>-(-a // b)</code></td><td>Divide and round <b>up</b>. <code>//</code> rounds down, so doing it to the negative number rounds the other way.</td></tr>
+<tr><td><code>(-a) % n</code></td><td>How much must be added to <code>a</code> to reach the next multiple of <code>n</code>. This is padding, and it is everywhere in the compiler.</td></tr></table>
+<py title="the padding trick">
+>>> (-13) % 8, (-16) % 8
+>>> 13 + (-13) % 8
+</py>
+<h3>A dataclass</h3>
+<p><code>@dataclass</code> above a class tells Python to write the boring parts. You list the fields, and you get a constructor and a readable printout for free. The compiler has two: <code>Token</code> and <code>Item</code>.</p>
+
+<h2>Words used in this book</h2>
+<table><thead><tr><th>Word</th><th>Meaning</th></tr></thead>
+<tr><td>source</td><td>the text you write, in a file ending in <code>.aa</code></td></tr>
+<tr><td>token</td><td>one word of the source: a number, a name, a string</td></tr>
+<tr><td>item</td><td>one piece of the program: an opcode, some data, some space</td></tr>
+<tr><td>immediate</td><td>a number that is part of the instruction itself</td></tr>
+<tr><td>template</td><td>the fixed machine code for one opcode</td></tr>
+<tr><td>label</td><td>a name for a position in the program</td></tr>
+<tr><td>resolve</td><td>replace a name with what it stands for</td></tr>
+<tr><td>relocation</td><td>an address that can only be filled in once the program's position is known</td></tr>
+<tr><td>genome</td><td>a whole CATG64 program written as DNA</td></tr></table>

@@ -496,7 +496,7 @@ def build(out):
     os.makedirs(out)
     shutil.copytree(os.path.join(MAN, "assets"), os.path.join(out, "assets"))
     shutil.copytree(os.path.join(MAN, "img"), os.path.join(out, "img"))
-    shutil.copy(os.path.join(MAN, "CATG64-manual.pdf"), out)     # the whole manual as one PDF
+    shutil.copy(os.path.join(ROOT, "MANUALS", "CATG64-manual.pdf"), out)     # the whole manual as one PDF
     index = []
     for ch in chs:
         body, toc = expand(ch["body"], ch, chs, used, errors)

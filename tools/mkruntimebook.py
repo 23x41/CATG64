@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the runtime.asm book: coders/CATG64-runtime-asm.pdf
+"""Build the runtime.asm book: MANUALS/CATG64-runtime-asm.pdf
 
     python3 tools/mkruntimebook.py
 
@@ -33,7 +33,7 @@ from mkpdf import Chrome, Quiet, CHROME                              # noqa: E40
 
 SRC = os.path.join(ROOT, "tools", "runtimebook")
 ASM = os.path.join(ROOT, "runtime.asm")
-OUT = os.path.join(ROOT, "coders", "CATG64-runtime-asm.pdf")
+OUT = os.path.join(ROOT, "MANUALS", "CATG64-runtime-asm.pdf")
 SOURCE_SHA = "2252c809fd5674557f40851cb51edac999de57706a56fc8a13251828e4a9f64c"
 FIRST = 50                                                           # the code starts here; above it is the header comment
 esc = html.escape
@@ -188,7 +188,7 @@ def helix(h, seed, col):
             f'<polyline points="{" ".join(b)}" stroke="#a07bff" stroke-opacity=".55"/></g>')
 
 
-def underlay(info):
+def underlay(info, name="RUNTIME.ASM"):
     """One full-bleed dark page per page of the book: (header text, accent colour, cover?)."""
     out = []
     for i, (head, col, cover) in enumerate(info):
@@ -199,7 +199,7 @@ def underlay(info):
         p.append(f'<g transform="translate({690 if cover else 12} 0){" scale(1.5 1)" if cover else ""}" opacity="{0.95 if cover else 0.6}">{helix(H, i * 1.3, col)}</g>')
         if not cover:
             p.append(f'<path d="M91 60H726" stroke="{col}" stroke-opacity=".55"/><g font-family="DejaVu Sans" font-size="8.5" letter-spacing="1.6" fill="#8f89b8">'
-                     f'<text x="91" y="50">CATG64 · RUNTIME.ASM</text><text x="726" y="50" text-anchor="end" fill="{col}">{esc(head.upper())}</text></g>'
+                     f'<text x="91" y="50">CATG64 · {name}</text><text x="726" y="50" text-anchor="end" fill="{col}">{esc(head.upper())}</text></g>'
                      f'<text x="726" y="1082" font-family="Fira Code" font-size="11" fill="{col}" text-anchor="end">{i + 1}</text>')
         out.append("".join(p) + "</svg>")
     return ('<!doctype html><meta charset="utf-8"><style>@page{size:A4;margin:0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}'

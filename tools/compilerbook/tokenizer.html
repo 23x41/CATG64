@@ -1,0 +1,102 @@
+kick: Chapter 5 · lines 485 to 585
+tag: text → tokens
+title: The tokenizer
+toc: Errors and warnings, then how characters become numbers, names, strings and symbols
+lede: To a computer a source file is one long row of characters. The tokenizer walks along it once, from left to right, and cuts it into words. It notes where each one came from, so that errors can point to the right place.
+---
+<h2>Errors and warnings</h2>
+<src lines="485-494" title="two ways to complain"/>
+<walk>
+488 | The compiler's own kind of error. Having a separate type lets <code>main</code> tell "your program has a mistake" from "the compiler has a bug". It shows the first as one clean line.
+489-493 | A warning does not stop anything. Each one is printed only once, and messages count as the same when their first 60 characters match. It goes to the error output, so it never mixes with a program that prints to the normal one.
+</walk>
+
+<h2>What a token is</h2>
+<src lines="496-509" title="Token and the character sets"/>
+<walk>
+498-504 | The kind, the value, and the position in three parts. There are seven kinds, listed in the comment.
+505 | The position as <code>file:line:column</code>, the form most editors understand.
+507 | What may follow a backslash inside a string. <code>\n</code> is a new line and <code>\e</code> the escape character that starts terminal colour codes.
+508-509 | Names start with a letter or underscore, and digits may come after that. They are sets, because "is this character in it?" is then answered at once.
+</walk>
+<table><thead><tr><th>Kind</th><th>Looks like</th><th>Value</th></tr></thead>
+<tr><td><code>NUM</code></td><td><code>42</code> <code>-5</code> <code>0xFF</code> <code>0b101</code> <code>'A'</code></td><td>the number</td></tr>
+<tr><td><code>STR</code></td><td><code>"hello\n"</code></td><td>the text, escapes already replaced</td></tr>
+<tr><td><code>SADDR</code></td><td><code>&amp;"hello"</code></td><td>the text; means "its address, do not print it"</td></tr>
+<tr><td><code>LABEL</code></td><td><code>:LOOP</code></td><td>the name, in capitals</td></tr>
+<tr><td><code>DIR</code></td><td><code>.byte</code></td><td>the directive's name, in small letters</td></tr>
+<tr><td><code>WORD</code></td><td><code>LOOP</code> <code>dup</code></td><td>the name, in capitals</td></tr>
+<tr><td><code>SYM</code></td><td><code>A</code> <code>a</code> <code>%</code></td><td>the single character, unchanged</td></tr></table>
+<run show="tokens" title="all seven kinds">:LOOP &amp;"hi" "yo" dup D 'A' .byte 0xFF</run>
+<note kind="warn"><p>Words ignore case, single letters do not. <code>dup</code>, <code>Dup</code> and <code>DUP</code> are all DUP. But <code>D</code> is DUP and <code>d</code> is LIDT, which loads an interrupt table. Two very different things.</p></note>
+
+<h2>The loop</h2>
+<src lines="511-528" title="set-up, blanks and comments"/>
+<walk>
+511-512 | <code>i</code> is the position in the text, <code>n</code> its length, <code>line</code> the current line number and <code>lstart</code> where that line began. The column is <code>i</code> minus <code>lstart</code>, plus 1 because people count from 1.
+513 | A helper that raises an error with the current position in front.
+514-515 | Reads what comes after a backslash. <code>j</code> points at the character behind it. It returns the resulting character and the position after it.
+516-519 | <code>\x41</code> is a character given by its hexadecimal code. Take two characters and let Python convert them. If that fails, it was not hexadecimal.
+520-521 | Otherwise look it up in the table, or complain.
+522-523 | The main loop. Each turn looks at one character and decides from it alone which kind of token starts here.
+524 | A new line: count it and remember where it starts. <code>continue</code> goes straight back to the top.
+525 | Blanks only separate things.
+526-528 | <code>#</code> starts a comment. Skip to the end of the line, but not past it, so that line 524 still gets to count it.
+</walk>
+<h3>Strings</h3>
+<src lines="529-541" title="quoted text"/>
+<walk>
+529-531 | A string starts with <code>"</code> or with <code>&amp;"</code>. <code>&amp;</code> alone is a symbol (the macro NIP), so the next character decides. Then step over the opening one or two characters.
+532-533 | Collect the characters in a list. Joining them at the end is faster than growing a string.
+534 | A string must end on the line where it started. Otherwise a forgotten quote would swallow the rest of the file, and the error would appear far away from the mistake.
+535-536 | A quote ends it.
+537-539 | A backslash: let the helper read the escape and continue after it.
+540 | Anything else is copied.
+541 | One token for the whole string. <code>line</code> and <code>col</code> are the position of its beginning.
+</walk>
+<h3>Characters, or PICK</h3>
+<src lines="542-550" title="the apostrophe has two meanings"/>
+<walk>
+542 | <code>'</code> is either the start of a character such as <code>'A'</code> or the opcode PICK.
+544-545 | If there is another apostrophe two places further on, it is a character. <code>ord</code> gives its number, so <code>'A'</code> becomes the number 65.
+546-549 | The same for an escape such as <code>'\n'</code>, which is longer.
+550 | Neither fits, so it is PICK.
+</walk>
+<h3>Labels and directives</h3>
+<src lines="551-558" title="a colon or a dot, then a name"/>
+<walk>
+551-554 | A colon directly followed by a name defines a label. Read on while the characters may belong to a name. The name is stored in capitals.
+555-558 | A dot directly followed by a letter is a directive. Without the letter, the dot falls through to the end of the loop and becomes the symbol for ABS.
+</walk>
+<h3>Numbers</h3>
+<src lines="559-570" title="decimal, hexadecimal, binary"/>
+<walk>
+559 | A digit, or a minus with a digit directly behind it.
+560-562 | Take everything that could belong to a word, letters too. This way <code>5A</code> is read as one piece and rejected, instead of silently becoming 5 and A.
+563-565 | Split off the sign, and ignore case in the prefix.
+566-568 | <code>0x</code> is base 16, <code>0b</code> base 2, and everything else base 10.
+569 | Python refused to convert it. <code>{text!r}</code> prints it in quotes.
+570 | Put the sign back.
+</walk>
+<run show="err" title="letters stuck to a number">5A H</run>
+<h3>Words and symbols</h3>
+<src lines="571-585" title="everything else"/>
+<walk>
+571-574 | A letter or underscore starts a word. Read to its end.
+575-576 | A single character that is in the table is a symbol, and its case is kept. All 52 letters are.
+577-578 | The same for the underscore. These two lines never run: <code>_</code> is the symbol of START, so line 575 has caught it already.
+579-581 | Longer than one character: a word, in capitals.
+582-583 | Punctuation such as <code>%</code> or <code>{</code>.
+584 | Nothing fits. For example <code>€</code>.
+585 | The finished list.
+</walk>
+<note kind="key"><p>Letters must be separated by blanks. <code>D D A</code> is three opcodes, and <code>DDA</code> is one unknown word. Punctuation needs no blanks: <code>@@</code> is ROT twice.</p></note>
+<run show="err" title="what happens without blanks">2 DDA H</run>
+
+<h2>Quirks of the tokenizer</h2>
+<note kind="quirk"><p><b>Underscores in numbers.</b> <code>1_000</code> works and means 1000, because Python's own <code>int</code> allows it. It is not written down as a feature anywhere in the file.</p></note>
+<note kind="quirk"><p><b>A crash at the very end.</b> If a file ends with an apostrophe and a backslash, <code>read_escape</code> looks one character past the end of the text. You get a Python error instead of a tidy message. It is harmless, since such a file is wrong anyway. The string case, line 538, has the check that is missing here.</p></note>
+<py title="both, tried out">
+>>> C.tokenize("1_000")[0].value
+>>> C.tokenize("'\\")
+</py>

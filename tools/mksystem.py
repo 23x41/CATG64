@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the system opcode book: coders/CATG64-system-opcodes.pdf
+"""Build the system opcode book: MANUALS/CATG64-system-opcodes.pdf
 
     python3 tools/mksystem.py              build the PDF
     python3 tools/mksystem.py --hw         first run every new or changed hw example on
@@ -39,7 +39,7 @@ from mkcoders import AMINO, CODE, OP, ORDER, SYM, gene_note, hl, x86_bytes   # n
 
 SRC = os.path.join(ROOT, "tools", "sysbook")
 HWFILE = os.path.join(SRC, "hw.json")
-OUT = os.path.join(ROOT, "coders", "CATG64-system-opcodes.pdf")
+OUT = os.path.join(ROOT, "MANUALS", "CATG64-system-opcodes.pdf")
 TITLE = "CATG64: CPU & System Opcodes"
 VMNAME = "catg64-sysbook-check"
 esc = html.escape

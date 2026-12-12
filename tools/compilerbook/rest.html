@@ -1,0 +1,138 @@
+kick: Chapter 11 · lines 1267 to 2551
+tag: the toolbox
+title: The rest of the file
+toc: Disks, the emulator, the disassembler, the self-test, VirtualBox and the command line
+lede: The second half of the file is not the compiler, but it works with what the compiler makes. This chapter goes function by function and shows the code only where it teaches something.
+---
+<h2>Disks: class FS2</h2>
+<p>The CATG64 system keeps its files on a disk with its own format, CATG64FS version 2. <code>FS2</code> builds and reads such a disk completely in memory. The format is a relative of the FAT format once used by every PC.</p>
+<strip cap="A CATG64FS disk.">
+amber | superblock | sector 0 | 1.4
+violet | FAT | one number per cluster | 2.4
+cyan | clusters | 4 KB each: files and folders | 6
+</strip>
+<ul>
+<li>The <b>superblock</b> holds the mark <code>CATG64FS</code>, the version and the sizes of everything.</li>
+<li>The disk is divided into <b>clusters</b> of 4 KB. A file takes as many as it needs, and they do not have to be next to each other.</li>
+<li>The <b>FAT</b> has one number for each cluster: 0 means free, 1 means last of its file, and anything else is the number of the cluster that follows.</li>
+<li>A <b>folder</b> is a file full of 64-byte entries. Each has a name, a type, a size, a time and the first cluster.</li>
+</ul>
+<src lines="1313-1332" title="finding, following and filling clusters"/>
+<p>Look at <code>chain</code>: start at the first cluster and keep asking the FAT for the next one. The second condition ends the loop even if a damaged FAT leads round in a circle. <code>write_data</code> does the opposite. It takes a free cluster for every 4 KB and hooks it on to the one before.</p>
+<fns>
+FS2 | A whole disk in memory.
+FS2.__init__ | Make an empty disk of a given size, or open an existing one. For a new disk it must find out how large the FAT is, which depends on the number of clusters, which depends on the room the FAT leaves. It starts too high and counts down until everything fits.
+FS2.off | The byte position of a cluster. Numbering starts at 2, because 0 and 1 have special meanings in the FAT.
+FS2.chain | All clusters of a file, in order.
+FS2.alloc | Find a free cluster, mark it as used and clear it.
+FS2.write_data | Store bytes in new clusters and return the first one.
+FS2.entries | Everything in one folder.
+FS2.add | Add a file, folder or link. Checks the name (1 to 39 characters, no slash, not used twice) and extends the folder if it is full.
+FS2.lookup | Follow a path such as <code>/dna/small/x.fa</code> one folder at a time.
+FS2.read, FS2.file_data | A file's contents. The last cluster is cut to the real size.
+FS2.size_mb, FS2.used_clusters | Size and fill level.
+FS2.copy_into | Copy everything to another disk. Used to move to a bigger one.
+FS2.tree | All paths, sorted, with folders before their contents. A generator: it uses <code>yield</code> to deliver them one by one.
+FS2.pack, FS2.to_bytes | Write the FAT into the image and return it.
+resize_disk | A new disk of another size with the same files.
+write_image | Write a disk to a file, skipping long runs of zeros. The file system fills the gaps, so a 256 MB disk that is nearly empty takes little real space.
+read_disk_image | Read a raw image or a VirtualBox <code>.vdi</code> file. A <code>.vdi</code> stores only the blocks that were ever written, with a table saying where each one is.
+disk_image_mb | The size, without reading the whole file.
+cmd_pull | The command <code>pull</code>: copy files out of a disk into a folder on your computer.
+disk_file | Prepare one file for the disk. An <code>.aa</code> file is compiled as a disk program, and all others are copied.
+make_disk | The command <code>disk</code>: collect files and folders, calculate the size, and fill an <code>FS2</code>.
+</fns>
+
+<h2>The emulator</h2>
+<p>The emulator runs a program without a virtual machine. It does not imitate an x86 processor. That would need thousands of instructions. It knows the 64 <b>opcodes</b> and does in Python what each template does in machine code.</p>
+<src lines="1880-1897" title="the heart of it"/>
+<p>One turn of this loop is one opcode:</p>
+<ol>
+<li>Stop if the limit is reached. The default of 50 million steps catches endless loops.</li>
+<li>If a timer was asked for and it is time, deliver a timer interrupt, provided that interrupts are on.</li>
+<li>Look up the opcode at the current address. If nothing is known there, try to recognise one.</li>
+<li>Move the program counter to the next opcode, then call the function with the opcode's name. <code>getattr(self, "op_" + name)</code> finds <code>op_ADD</code> for ADD. There is no long list of cases anywhere.</li>
+</ol>
+<src lines="1917-1936" title="opcodes as Python"/>
+<p>Compare <code>op_DIV</code> with its template in chapter 4: the same two special cases. Python rounds divisions down while the processor rounds towards zero, so −7 ÷ 2 would be −4 here and −3 there. That is why the function divides the positive values and puts the sign back afterwards.</p>
+<h3>Recognising machine code</h3>
+<p>The emulator gets a list of items, so it knows every opcode of the main program in advance. But the CATG64 system loads programs from its disk, and those are only bytes.</p>
+<src lines="1738-1763" title="decode and touch"/>
+<p><code>decode</code> compares the bytes at an address with all 64 templates, longest first, leaving out the places where a number goes. Longest first matters, because HALT begins with the same byte as CLI. This works only because every opcode always produces the same bytes: the compiler's simplicity pays off again. <code>touch</code> forgets what was recognised when memory is overwritten, in case a new program is loaded to the same place.</p>
+<fns>
+Stop | Raised to end the run, with the reason as its text.
+_PageFault | Raised when a program touches memory that does not exist and has its own handler for that.
+s64 | The same 64 bits read as a signed number.
+EmuATA | A pretend hard disk, connected to the same ports as a real one.
+EmuATA.__init__ | Keep the disk's bytes and set the registers to their starting state.
+EmuATA.master, EmuATA.fail, EmuATA.idle | Is our drive selected? Report an error. Nothing to do.
+EmuATA.identify | The 512 bytes with which a drive describes itself.
+EmuATA.next_sector | Make the next sector ready for reading.
+EmuATA.command | Carry out read, write, identify or flush.
+EmuATA.port_in, EmuATA.port_out | What happens when the program reads or writes one of the disk's ports.
+_decode_table | The templates sorted from longest to shortest, with the place of their number.
+Emulator | The machine: 128 MB of memory, two stacks, a few devices.
+Emulator.__init__ | Compile the items, place them in memory, and leave the same information the real boot loader leaves.
+Emulator.framebuffer, Emulator.png | The picture on the graphics screen, and saving it as a PNG file.
+Emulator.chk, Emulator.rd, Emulator.wr | Check an address, read memory, write memory. Everything goes through these.
+Emulator.decode, Emulator.touch | Recognise an opcode from its bytes, and forget it when they change.
+Emulator.push, Emulator.pop | The data stack, with a warning when it runs over or empty.
+Emulator.push_r, Emulator.pop_r | The return stack.
+Emulator.flags | The processor flags, of which only "interrupts on" is real.
+Emulator.emit | Send a character to the output.
+Emulator.port_in, Emulator.port_out | The devices: serial port, interrupt controller, PCI, clock, disk.
+Emulator.cmos | The clock chip, filled from your computer's clock in UTC.
+Emulator.exception | Stop and report.
+Emulator.interrupt, Emulator.iret | Enter an interrupt handler with the same frame the runtime would build, and return from it.
+Emulator.jump | Go to an address. Two special addresses mean "the program returned" and "the interrupt handler returned".
+Emulator.run, Emulator._loop | Run until something stops the program.
+Emulator._bin, Emulator._ld, Emulator._st, Emulator._in, Emulator._out | The shared patterns, like <code>_BIN2</code> and the others in chapter 4.
+Emulator.op_* | One short function per opcode, and <code>op_BRK</code> for breakpoints.
+Emulator.remap | Imitate paging for the system's multitasking, by moving blocks of 2 MB around when CR3 changes.
+Emulator.screen | The text screen as lines of text.
+</fns>
+<note kind="warn"><p>The emulator is not exact about everything. Time is counted in opcodes, not in seconds. <code>GETREG</code> 19, the hardware random generator, always gives 0. CPUID reports the maker <code>CATGuCPU64Em</code>. Writing to its disk does not change the file. Anything that touches hardware should also be tried in a virtual machine.</p></note>
+
+<h2>Reading programs back</h2>
+<fns>
+disasm | A readable listing: address, codon, name and number for each item, with labels where they are known.
+translate | The command <code>translate</code>: explain a piece of DNA codon by codon. A genome is unpacked and listed instead.
+cmd_opcodes | The command <code>opcodes</code>: print the opcode table and the macros.
+</fns>
+<run show="asm" title="disasm">:AGAIN 6 7 M ! AGAIN B</run>
+
+<h2>The self-test</h2>
+<p><code>python3 CATG64.py selftest</code> checks that the file agrees with itself: that there are 64 opcodes with 64 different codons, that the runtime has the right shape, that a program survives the journey to DNA and back, that a small kernel can load and run a program from an emulated disk, and that nasm still produces exactly the stored bytes. If nasm is not installed, the last part is skipped and the test says so.</p>
+<fns>
+nasm_bytes | Assemble a text with nasm in a temporary folder and return the bytes.
+template_source | One template with the lines nasm needs around it.
+cmd_selftest | All the checks. Returns 0 if everything passed and 1 otherwise, so other programs can ask.
+</fns>
+
+<h2>VirtualBox</h2>
+<p>None of this is difficult. It runs the program <code>VBoxManage</code> with the right words, in the right order, and is careful with your files.</p>
+<fns>
+boot_kind | Is this image a floppy or a hard disk? It also checks that the file is an image at all.
+vbox | The command <code>vbox</code>: create the virtual machine if it does not exist, switch it off if it is running, set memory, network and screen size, attach the disks, and start it.
+vbox_boot_disk | Convert the image to VirtualBox's format. This is done every time, so a newly built kernel is always picked up.
+vbox_disk | Attach the disk with your files. This one is converted only <b>once</b>, so that what the system saved is kept. <code>--fresh</code> starts again from the image.
+vbox_grow | Make that disk bigger. The new one is built beside the old one and compared file by file. Only then do they change places, and the old one is kept as a backup.
+</fns>
+
+<h2>The command line</h2>
+<fns>
+cmd_port | The command <code>port</code>: translate a program from the older GATC language. The work is done in another file, <code>gatcport.py</code>.
+main | Define all options, then do what the command asks.
+</fns>
+<table><thead><tr><th>Command</th><th>Does</th><th>Goes through</th></tr></thead>
+<tr><td><code>build</code></td><td>source to bootable image</td><td>load_program, build_bundle, build_image</td></tr>
+<tr><td><code>run</code></td><td>run in the emulator</td><td>load_program, Emulator</td></tr>
+<tr><td><code>compile</code></td><td>source to DNA, or with <code>--bin</code> to machine code</td><td>load_program, items_to_dna or codegen</td></tr>
+<tr><td><code>disasm</code></td><td>list a program</td><td>load_program, disasm</td></tr>
+<tr><td><code>disk</code></td><td>files to a disk image</td><td>make_disk, write_image</td></tr>
+<tr><td><code>pull</code></td><td>files out of a disk image</td><td>read_disk_image, FS2</td></tr>
+<tr><td><code>vbox</code></td><td>start an image in VirtualBox</td><td>vbox</td></tr>
+<tr><td><code>port</code></td><td>GATC source to CATG64 source</td><td>gatcport.py</td></tr>
+<tr><td><code>translate</code></td><td>explain DNA</td><td>translate</td></tr>
+<tr><td><code>opcodes</code>, <code>selftest</code>, <code>version</code>, <code>help</code></td><td>information and checks</td><td></td></tr></table>
+<p>One habit of <code>main</code> is worth copying. The whole body is in a single <code>try</code>. A <code>CATGError</code> is printed as one line, <code>error: file:line:column: what is wrong</code>, and the exit code is 1. Any other exception is a mistake in the compiler, so Python shows its full report.</p>

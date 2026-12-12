@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No permissions at all: the app never touches the network. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.catg64.trainer">
+  <application android:label="CATG64 Trainer" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false" android:hasCode="true">
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
+      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+  </application>
+</manifest>

@@ -1,0 +1,82 @@
+kick: Chapter 9 · lines 778 to 867
+tag: 0E ERR RIP
+title: The crash screen
+toc: The code that prints it, and how to find a bug from one line of hex
+lede: If a program does something impossible and has no handler for it, the last thing the machine does is print one red line. That line contains everything you need to find the bug, once you can read it.
+---
+<h2>What you see</h2>
+<p>This program reads an address that does not exist:</p>
+<rec name="crash_pf" title="read past the end of the map"/>
+<figure><img class="shot" src="crash.png"><figcaption>The same report on the screen, as captured. The line is 103 characters long and the screen 80 wide, so it wraps.</figcaption></figure>
+<table><thead><tr><th>Field</th><th>Value here</th><th>Meaning</th></tr></thead>
+<tr><td><b>EXCEPTION</b></td><td><code>0E</code></td><td>the vector, in hex. 0x0E = 14, page fault</td></tr>
+<tr><td><b>ERR</b></td><td><code>0</code></td><td>the error code. For a page fault: bit 0 = page was present, bit 1 = it was a write, bit 2 = from user mode, bit 4 = it was an instruction fetch. So 0 is "a read from a page that is not there"</td></tr>
+<tr><td><b>RIP</b></td><td><code>100006A</code></td><td>the instruction that failed</td></tr>
+<tr><td><b>CR2</b></td><td><code>100000000</code></td><td>the address it wanted: 4 GB. <b>Only meaningful for vector 0E</b>; for others it is left over from an earlier fault</td></tr>
+<tr><td><b>DSP</b></td><td><code>17FFF8</code></td><td>the data stack pointer. (0x180000 − 0x17FFF8) / 8 = <b>1 item</b> on the stack</td></tr></table>
+
+<h2>From RIP to the line in your program</h2>
+<ol>
+<li><b>Subtract the start.</b> 0x100006A − 0x1000000 = 0x6A, so the fault is 106 bytes into the program. If RIP is <em>not</em> between 0x1000000 and the end of your program, the program jumped somewhere wrong. Suspect a damaged return stack. (For a program started from disk, the base is 0x400000.)</li>
+<li><b>List the machine code.</b> Run <code>python3 CATG64.py disasm yourprogram.aa</code> and find the last address that is not above RIP.</li>
+<li><b>Match.</b> Here an <code>F</code> (fetch) starts at 0x1000067. It compiles to three instructions, and the second, at 0x100006A, is the one that reads from the address it was given.</li>
+<li><b>Look at the inputs.</b> CR2 says the address was 0x100000000, and the item just before the <code>F</code> is that number. Found.</li>
+</ol>
+<note kind="key" title="Quick diagnosis"><p><b>0E</b>: bad pointer, look at CR2. <b>0D</b>: an address so odd that no page table could hold it (the upper 16 bits are not a copy of bit 47), or a bad selector. <b>06</b>: the processor is executing data. <b>08</b>: the stack pointer is broken. <b>DSP above 180000</b>: more items were taken from the stack than were put on it.</p></note>
+
+<h2>Printing the report</h2>
+<src lines="778-810" title=".exception"/>
+<walk>
+778-779 | Keep the frame's address in <code>RBP</code>. The print routines use the stack, but <code>RBP</code> stays still.
+780 | <code>RDI</code> is the place on screen: 0xB8000, the top left corner.
+781-782 | Print "CATG64 EXCEPTION ". Writing to <code>ESI</code> is enough, since the address is small and the upper half becomes 0.
+783-785 | The vector from +120, as 2 hex digits.
+786-790 | " ERR " and the error code from +128, 16 digits.
+791-795 | " RIP " and the address from +136.
+796-800 | " CR2 " and the register itself. This one is not in the frame. The processor keeps it separately.
+801-805 | " DSP " and the program's <code>RBX</code> from +8.
+806-809 | Carriage return and line feed, only on the serial port. On screen they would appear as two odd symbols.
+810 | Stop for good.
+</walk>
+
+<h2>The four small routines</h2>
+<src lines="812-832" title="print text, print hex"/>
+<walk>
+812-815 | The same loop as in the boot sector, now in 64-bit code: take a letter, stop at 0.
+816-819 | Print it and repeat, or return.
+821-822 | Print <code>R9</code> digits of <code>RDX</code>. First count down, so that for 16 digits the first position is 15.
+823-824 | Position × 4 is how far to shift, since a hex digit is 4 bits.
+825-827 | Copy the number, shift the wanted digit to the bottom, and cut off the rest. Shifting by a variable amount only works with <code>CL</code>.
+828 | Use the digit as an index into the text "0123456789ABCDEF".
+829 | Print it.
+830-832 | Digits left? Repeat. This goes from the highest digit to the lowest, which is the order we read in.
+</walk>
+<p><b>Trace it once.</b> Print vector 0x0E with 2 digits. First round: R9 = 1, shift by 4, 0x0E → 0, prints "0". Second round: R9 = 0, shift by 0, 0x0E and 15 = 14, prints "E". R9 is 0, so return.</p>
+<src lines="834-857" title="one letter to the screen and the serial port"/>
+<walk>
+834-835 | On the text screen each character takes two bytes: the letter and its colour. 0x4F is background 4 (red), foreground F (white).
+836 | Both bytes are written with one store.
+837 | Move to the next position. There is <b>no</b> <code>ret</code>: execution falls through into <code>exc_ser</code>. So <code>exc_putc</code> prints to both, and <code>exc_ser</code> can also be called on its own.
+838-841 | Save what this routine changes.
+842 | Patience: at most 100,000 tries.
+843 | 0x3FD is the status port of COM1.
+844-847 | Bit 5 is "ready for the next byte". If it is set, go.
+848-849 | Otherwise try again until patience runs out. Without this limit, a machine with a stuck serial port would hang here and never finish the report on screen.
+850-853 | <code>in</code> destroyed <code>AL</code>, so get the letter back from where line 839 saved it: two values up. Then send it to the data port.
+854-857 | Restore and return.
+</walk>
+<note kind="quirk" title="In graphics mode the screen stays black"><p>The report is written to 0xB8000, the memory of the <b>text</b> screen. In a graphics mode nobody displays that memory. We tested it with the same crash at 1024 × 768: the screen showed nothing, and the serial port received the complete line. So when a graphical program freezes without a word, attach a serial log: <code>CATG64.py vbox os.img --serial crash.log</code>. Programs started from the CATG64 OS are a different case: the OS installs its own handlers for them and reports the crash itself.</p></note>
+
+<h2>Text and padding</h2>
+<src lines="859-867" title="the end of the file"/>
+<walk>
+859-863 | The labels of the report.
+864 | The digits for line 828.
+866 | The end of real content, at 0x9514.
+867 | Zeros up to exactly 9,216 bytes. This is the second size alarm: a runtime larger than 17 sectors does not assemble. 2,796 bytes are free.
+</walk>
+
+<h2>Remember</h2>
+<ul><li>EXCEPTION says <b>what</b>, RIP says <b>where</b>, CR2 says <b>which address</b> (page faults only), DSP says <b>how many items</b> were on the stack.</li>
+<li>RIP − 0x1000000 = position in your program.</li>
+<li>Always keep a serial log when working with graphics.</li></ul>

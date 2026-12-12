@@ -1,0 +1,123 @@
+kick: Chapter 8 · lines 694 to 776
+tag: always on
+title: Interrupts, from the key press to iretq
+toc: The stubs, the saved frame, calling a handler, going back, and the default handler
+lede: This is the part of the file that keeps working after the boot. Its promise is simple and hard to keep: a program can be stopped between any two instructions, and it will never know.
+---
+<h2>Two tables, two jobs</h2>
+<p>When vector 33 (the keyboard) arrives, this happens:</p>
+<figure><svg viewBox="0 0 720 150"><g font-size="10.6" fill="#fff" text-anchor="middle"><g fill-opacity=".13"><rect x="4" y="44" width="104" height="52" rx="6" fill="#8f89b8" stroke="#8f89b8"/><rect x="152" y="44" width="110" height="52" rx="6" fill="#39ff8e" stroke="#39ff8e"/><rect x="306" y="44" width="110" height="52" rx="6" fill="#a07bff" stroke="#a07bff"/><rect x="460" y="44" width="110" height="52" rx="6" fill="#ff2bd6" stroke="#ff2bd6"/><rect x="614" y="44" width="102" height="52" rx="6" fill="#00f0ff" stroke="#00f0ff"/></g>
+<text x="56" y="66">key press</text><text x="56" y="83" font-size="9" fill="#b7b1dc">vector 33</text><text x="207" y="66">IDT[33]</text><text x="207" y="83" font-size="9" fill="#b7b1dc">read by the CPU</text><text x="361" y="66">stub 33</text><text x="361" y="83" font-size="9" fill="#b7b1dc">push 33, jump</text><text x="515" y="66">isr_common</text><text x="515" y="83" font-size="9" fill="#b7b1dc">HANDLERS[33]</text><text x="665" y="66">handler</text><text x="665" y="83" font-size="9" fill="#b7b1dc">your code</text>
+<g stroke="#8f89b8" stroke-width="1.5"><path d="M108 70H148M262 70H302M416 70H456M570 70H610"/></g><path d="M665 100V126H56V100" stroke="#00f0ff" fill="none"/><text class="lab" x="361" y="142" font-size="9.5" fill="#b7b1dc">ret, isr_return, iretq: back to exactly where the program was</text></g></svg></figure>
+<p>Why not put your handler straight into the IDT? Because a handler there would have to save every register, deal with a missing error code and end with a special instruction. The runtime does all of that <b>once</b>, for everyone. A CATG64 handler can then be an ordinary word that ends with an ordinary return. Installing one is a single 8-byte store.</p>
+
+<h2>What the processor does by itself</h2>
+<p>Before the first instruction of ours runs, the processor has already:</p>
+<ol><li>rounded <code>RSP</code> down to a multiple of 16;</li>
+<li>pushed <code>SS</code>, the old <code>RSP</code>, <code>RFLAGS</code>, <code>CS</code> and <code>RIP</code>;</li>
+<li>for <b>some</b> exceptions, pushed an <b>error code</b> as well;</li>
+<li>turned interrupts off, and jumped to the address in the gate.</li></ol>
+<p>Two things are missing. It does not say <b>which</b> vector it was, and the error code is there only sometimes. The stubs fix both.</p>
+
+<h2>256 stubs from one pattern</h2>
+<src lines="694-718" title="code that writes code"/>
+<walk>
+703-704 | The stubs start at 0x8370, a multiple of 16.
+705-706 | <code>v</code> is a variable of the <em>assembler</em>. Repeat everything up to <code>%endrep</code> 256 times. The address column is empty here, since these lines become 256 different pieces of code.
+707-709 | For these vectors the processor has pushed an error code already. Two <code>nop</code>s fill the same space as the instruction in the other branch.
+710-712 | For all other vectors, push a 0 as a stand-in. Now the stack has the same layout in every case.
+713-714 | Push the vector number. It is written as raw bytes, the opcode 0x68 and a 4-byte number. NASM would choose a shorter form for small numbers, and then the stubs would differ in size.
+715 | Continue in the shared code. <code>near</code> forces the 5-byte jump, again to keep the size fixed.
+716 | Fill up to 16 bytes with 0xCC, the breakpoint instruction. If something ever jumps into the filler, it causes an exception instead of running on.
+717-718 | Next number, next copy.
+</walk>
+<bits width="16" offsets cap="One stub. 2 + 5 + 5 + 4 = 16 bytes. The fixed size is what lets line 647 say add rsi, 16.">
+15 14 amber push 0
+13 9 violet push vector
+8 4 pink jmp isr_common
+3 0 dim CC filler
+</bits>
+<table><thead><tr><th>Vector</th><th>Name</th><th>Error code</th><th>Typical cause</th></tr></thead>
+<tr><td>0</td><td>divide error</td><td>no</td><td>division by 0 in machine code. (CATG64's <code>V</code> checks first and gives 0.)</td></tr>
+<tr><td>3</td><td>breakpoint</td><td>no</td><td>the byte 0xCC</td></tr>
+<tr><td>6</td><td>invalid opcode</td><td>no</td><td>jumped into data</td></tr>
+<tr><td>8</td><td>double fault</td><td>yes, 0</td><td>an exception while starting another one</td></tr>
+<tr><td>13</td><td>general protection</td><td>yes</td><td>an impossible address, a bad selector</td></tr>
+<tr><td>14</td><td>page fault</td><td>yes</td><td>an address that is not mapped: here, 4 GB or above</td></tr>
+<tr><td>10, 11, 12, 17, 21, 29, 30</td><td>rarer exceptions</td><td>yes</td><td>bad task segment, missing segment, stack, alignment, and newer security features</td></tr></table>
+
+<h2>Saving everything</h2>
+<src lines="720-736" title="isr_common, first half"/>
+<walk>
+720-735 | Push all 15 general registers (<code>RSP</code> itself was saved by the processor). The order is chosen so that <code>RAX</code> ends up at the lowest address. The interrupted program was in the middle of something, and any of these registers may matter to it.
+736 | A handler may expect string instructions to run forwards, and the interrupted program might have been going backwards. The old setting is safe in the saved flags.
+</walk>
+<p>The stack now contains a complete picture of the stopped program. It is called the <b>frame</b>:</p>
+<figure><svg viewBox="0 0 720 316"><g font-size="10.6" fill="#fff"><g fill-opacity=".14">
+<rect x="200" y="14" width="260" height="104" fill="#00f0ff" stroke="#00f0ff"/><rect x="200" y="120" width="260" height="24" fill="#ffc94d" stroke="#ffc94d"/><rect x="200" y="146" width="260" height="24" fill="#a07bff" stroke="#a07bff"/><rect x="200" y="172" width="260" height="128" fill="#ff2bd6" stroke="#ff2bd6"/></g>
+<text x="212" y="31">SS</text><text x="212" y="51">RSP  of the program</text><text x="212" y="71">RFLAGS</text><text x="212" y="91">CS</text><text x="212" y="111">RIP  where to continue</text><text x="212" y="137">error code, or 0</text><text x="212" y="163">vector</text><text x="212" y="191">R15 ... R8</text><text x="212" y="215">RBP RDI RSI RDX RCX</text><text x="212" y="245">RBX  the data stack pointer</text><text x="212" y="275">RAX</text>
+<g fill="#ffc94d" text-anchor="end"><text x="190" y="31">+168</text><text x="190" y="51">+160</text><text x="190" y="71">+152</text><text x="190" y="91">+144</text><text x="190" y="111">+136</text><text x="190" y="137">+128</text><text x="190" y="163">+120</text><text x="190" y="191">+112 ... +56</text><text x="190" y="215">+48 ... +16</text><text x="190" y="245">+8</text><text x="190" y="275">+0</text></g>
+<g class="lab" font-size="9.8" fill="#b7b1dc"><text x="474" y="68">pushed by the processor</text><text x="474" y="130">pushed by the processor, or the stub</text><text x="474" y="162">pushed by the stub</text><text x="474" y="238">pushed by isr_common</text><text x="474" y="292" fill="#fff">RSP points here: "the frame"</text></g><path d="M470 289H462" stroke="#fff"/><text class="lab" x="20" y="31" font-size="9.5" fill="#8f89b8">higher address</text><text class="lab" x="20" y="292" font-size="9.5" fill="#8f89b8">lower address</text></g></svg>
+<figcaption>22 values of 8 bytes: 176 bytes. All 256 vectors use this same layout.</figcaption></figure>
+
+<h2>Finding and calling the handler</h2>
+<src lines="737-744" title="isr_common, second half"/>
+<walk>
+737 | Read the vector back. It is 15 registers × 8 = 120 bytes up.
+738 | The handler's address: HANDLERS + vector × 8. The processor can do this multiplication inside the address.
+739-740 | 0 means that nobody installed one. Use the default.
+741 | Make room for two items on the <b>data</b> stack. <code>RBX</code> still points to the interrupted program's data stack, and we simply build on top of it.
+742-743 | The first argument is the address of the frame. The second, on top, is the vector. In CATG64 notation: <code>( frame vector -- )</code>.
+744 | Call it. The handler ends with <code>R</code>, which is <code>ret</code>, and comes back to the next line.
+</walk>
+<note kind="key" title="A handler cannot spoil the data stack"><p>A handler should remove its two arguments, but nothing breaks if it forgets. The program's <code>RBX</code> is restored from the frame, so whatever the handler left is simply forgotten.</p></note>
+
+<h2>Going back</h2>
+<src lines="745-762" title="isr_return"/>
+<walk>
+745-760 | The same 15 registers, in reverse order. The last one in is the first one out.
+761 | Skip the vector and the error code. The processor does not expect to find them.
+762 | <code>iretq</code> takes the remaining five values in one step: <code>RIP</code>, <code>CS</code>, <code>RFLAGS</code>, <code>RSP</code>, <code>SS</code>. The old flags also bring back the old interrupt setting. The program continues.
+</walk>
+<note kind="key" title="The frame is the program"><p><code>isr_return</code> does not remember anything. It loads whatever the frame <b>now</b> says. So a handler that <em>changes</em> the frame changes the program:</p>
+<ul><li>Write a new <code>RIP</code> at +136, and the program continues somewhere else. This is how CATG64 OS survives a crashing app: its exception handler points <code>RIP</code> at the exit routine and gives the program clean stacks.</li>
+<li>Switch <code>RSP</code> to <b>another</b> frame, and another program continues. That is the opcode <code>CTXSW</code>, and it is all that multitasking is.</li></ul></note>
+
+<h2>One interrupt, start to finish</h2>
+<p>This program raises vector 0x80 itself and prints the frame from inside the handler. Then it does the same with vector 14, where something interesting goes wrong.</p>
+<rec name="frame" part="src" title="look at the frame from inside"/>
+<rec name="frame" part="out" title="what it printed"/>
+<p>Check the first one against the diagram.</p>
+<table><thead><tr><th>Step</th><th>RSP</th><th>Why</th></tr></thead>
+<tr><td>before <code>INT 0x80</code></td><td><code>1FFFF8</code></td><td>one return address on the stack</td></tr>
+<tr><td>processor rounds down</td><td><code>1FFFF0</code></td><td>to a multiple of 16</td></tr>
+<tr><td>five pushes</td><td><code>1FFFC8</code></td><td>40 bytes</td></tr>
+<tr><td>stub: 0 and the vector</td><td><code>1FFFB8</code></td><td>16 bytes</td></tr>
+<tr><td>15 registers</td><td><code>1FFF40</code></td><td>120 bytes: exactly the frame address printed</td></tr></table>
+<p><b>RBX</b> in the frame is <code>17FFF8</code>: one item on the data stack, the 7. <b>RIP</b> at +136 is <code>1000212</code>, which is the label <code>AFTER</code>. <b>RFLAGS</b> is <code>200012</code>. And after the return, the 7 is still there.</p>
+<note kind="quirk" title="INT 14 is not a real page fault"><p>In the second half everything has moved by one place. +128 should be the error code but holds the return address, and +136 should be <code>RIP</code> but holds 8, the code segment. The reason: the processor pushes an error code only for <b>real</b> exceptions, never for the instruction <code>int 14</code>. The stub for vector 14 trusts that it is there. If this handler had returned normally, <code>iretq</code> would have jumped to address 8. So do not use <code>INT</code> with vectors 8, 10 to 14, 17, 21, 29 or 30.</p></note>
+
+<h2>When nobody handles it</h2>
+<src lines="764-776" title="isr_default"/>
+<walk>
+764-766 | Below 32: a processor exception. The program cannot continue, so report it and stop (chapter 9).
+767-768 | 48 and above: somebody ran <code>INT</code> for a vector without a handler. Harmless. Just return.
+769-772 | 32 to 47 are hardware. For 40 to 47 the second chip must be told "done" first. 0x20 is the command <b>EOI</b>, end of interrupt.
+773-776 | The first chip must always be told, because the second one reports through it. Then return.
+</walk>
+<p>If the EOI were missing, the chip would believe that we are still busy and never send that interrupt, or any less important one, again. The machine would look frozen.</p>
+<note kind="warn" title="Your handler must do this itself"><p>The default code sends EOI only when there is <b>no</b> handler. If you install your own hardware handler, it has to send EOI. The library has a word for it, <code>__EOI</code>. Forgetting it is the classic bug: the first tick arrives, and then never another.</p></note>
+<p>Both cases, tried on a real processor:</p>
+<rec name="irq" title="the default handler, then our own"/>
+<p>Line 2 opens the timer without installing a handler. Five <code>WAIT</code>s (the <code>hlt</code> instruction) each sleep until an interrupt. The program gets past all five, so the default handler answered each tick properly. Then <code>TICK</code> takes over. It drops its two arguments, counts, and sends the EOI itself.</p>
+<note kind="quirk"><p>PICs sometimes report an interrupt that vanished before it could be read, a <b>spurious</b> IRQ 7 or 15. Strictly, the first chip should not get an EOI for IRQ 7 in that case. The default code does not check. With all unused lines blocked this hardly ever matters.</p></note>
+
+<h2>What is not saved</h2>
+<p>Only the general registers are saved. The SSE registers are not. CATG64's opcodes never use them, and SSE is not switched on, so that is correct today. If someone ever switches SSE on and uses it in both a program and a handler, this is the code that must change.</p>
+<p>There is also no separate emergency stack. The handler runs on the stack of whatever was interrupted. If <code>RSP</code> itself is broken, for example pointing above 4 GB, the processor cannot push the frame. That gives a double fault, and then a triple fault and a reset. Real systems give vector 8 its own stack through a table called the TSS. The fields for it exist (lines 598 to 601 and the gate's "special stack" bits), but the runtime does not use them.</p>
+
+<h2>Remember</h2>
+<ul><li>CPU pushes 5 values, or 6; the stub makes it 7; <code>isr_common</code> adds 15. Always 22 values.</li>
+<li>The IDT is for the processor, HANDLERS is for you.</li>
+<li>A handler gets <code>( frame vector -- )</code> and ends with a plain return.</li>
+<li>Change the frame and you change the program. All of crash recovery and multitasking rests on that.</li></ul>

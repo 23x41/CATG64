@@ -1,0 +1,95 @@
+kick: Chapter 7 · lines 613 to 692
+tag: 64-bit
+title: Getting ready for your program
+toc: Segments, stacks, the interrupt table, the interrupt chips, and the call
+lede: The processor is now 64-bit but has no stack it can trust and no way to handle an interrupt. About 60 short instructions fix that, and then your program runs.
+---
+<h2>Segments and stacks</h2>
+<src lines="613-625" title="long_entry"/>
+<walk>
+613 | From here on, produce 64-bit machine code.
+614 | In 64-bit code, <code>[x]</code> can be stored as a fixed address or as a distance from the current instruction. This selects fixed addresses. They work because the runtime always sits at the same place.
+615-619 | The jump loaded <code>CS</code>. These load the others with 0x10, kernel data.
+620-622 | <code>FS</code> and <code>GS</code> get 0, the empty entry. 64-bit systems use them for other purposes, and we do not need them. Note that <code>eax</code> is now 0 as well.
+623 | The return stack, at 2 MB, growing down. The old 16-bit stack at 0x7C00 is abandoned.
+624 | The data stack. <code>RBX</code> belongs to CATG64 from this moment on.
+625 | String instructions run forwards.
+</walk>
+
+<h2>An empty handler table</h2>
+<src lines="627-631" title="256 zeros"/>
+<walk>
+628-631 | Store 256 qwords of 0 at 0x101000. <code>rep stosq</code> writes <code>RAX</code> to <code>[RDI]</code> and moves on by 8, <code>RCX</code> times. A zero means "no handler: do the default". This has to be done by hand, because memory contains random values after power-on.
+</walk>
+
+<h2>The interrupt table (IDT)</h2>
+<p>The processor demands a table of 256 <b>gates</b>, 16 bytes each. A gate is an address plus some settings. The address is in three pieces, again for historical reasons:</p>
+<bits width="128" offsets cap="A 64-bit interrupt gate, 16 bytes, with bits numbered from the left as stored in memory. Each row is 4 bytes.">
+127 112 cyan address, low 16
+111 96 green selector 0x08
+95 80 pink settings 0x8E00
+79 64 cyan address, middle 16
+63 32 cyan address, high 32
+31 0 dim reserved, 0
+</bits>
+<src lines="633-652" title="fill in 256 gates"/>
+<walk>
+634 | Where the gates go.
+635 | Where the code they point to starts: 256 small stubs, each exactly 16 bytes.
+636 | The vector number, from 0.
+637-639 | The low 16 bits of the stub's address.
+640 | The code segment to use: 0x08.
+641 | 0x8E00 in bits is <code>1 00 0 1110 00000 000</code>: present; privilege 0; type 14, an <b>interrupt gate</b>; no special stack. "Interrupt gate" means that the processor turns interrupts off while the handler runs.
+642-643 | Move the next 16 bits of the address down and store them.
+644-645 | And the upper 32 bits.
+646 | The reserved part must be 0.
+647-648 | Next stub, next gate. Both happen to be 16 bytes apart.
+649-651 | 256 times.
+652 | Load the table's address and size into the processor. Exceptions can be handled from this instruction on.
+</walk>
+<note kind="hw"><p>Decode gate 0 from its two qwords: <code>00008E0000088370</code>. From the right: address low 8370, selector 0008, settings 8E00, address middle 0000. So vector 0 goes to 0x8370. Gate 32 goes to 0x8570, which is 32 × 16 = 0x200 further on.</p></note>
+<rec name="dump" part="out" title="three of the 256 gates" grep="^idt"/>
+
+<h2>Moving the hardware interrupts</h2>
+<p>Two old chips, the <b>PICs</b>, collect interrupt signals from devices. Each has 8 inputs. The second chip is connected to input 2 of the first, which makes 15 usable lines:</p>
+<table><thead><tr><th>IRQ</th><th>Device</th><th>Vector we use</th><th>Vector the BIOS used</th></tr></thead>
+<tr><td>0</td><td>timer</td><td>0x20 (32)</td><td>0x08</td></tr><tr><td>1</td><td>keyboard</td><td>0x21 (33)</td><td>0x09</td></tr><tr><td>2</td><td>the second chip</td><td>—</td><td>—</td></tr><tr><td>4</td><td>serial port COM1</td><td>0x24 (36)</td><td>0x0C</td></tr><tr><td>8</td><td>real-time clock</td><td>0x28 (40)</td><td>0x70</td></tr><tr><td>12</td><td>PS/2 mouse</td><td>0x2C (44)</td><td>0x74</td></tr></table>
+<p>The last column is the problem. The processor uses vectors 0 to 31 for its own exceptions, and 8 is "double fault". With the BIOS setting, every timer tick would look like a disaster. So the chips must be told to use 32 and up.</p>
+<src lines="654-679" title="reprogram both chips"/>
+<walk>
+655-659 | 0x11 starts the setup and announces that three more bytes will follow. It goes to the command port of each chip: 0x20 and 0xA0.
+660-662 | Byte two for chip 1: its first vector is 0x20.
+663-665 | Byte two for chip 2: its first vector is 0x28.
+666-668 | Byte three for chip 1: a bit mask. 4 = bit 2, "the other chip is on my input 2".
+669-671 | Byte three for chip 2: a number this time, "I am on input 2".
+672-676 | Byte four for both: 1, "you are in an x86 PC".
+677-679 | Block all lines. Your program opens the ones it wants.
+</walk>
+<note kind="hist" title="Why out 0x80, al?"><p>Port 0x80 shows progress codes while a PC tests itself. Nothing listens to it later, but writing to it still takes about a microsecond. These chips were designed in the 1970s, and on old machines they needed that pause between two commands. Writing to 0x80 is the traditional way to wait a moment when no timer is running yet.</p></note>
+
+<h2>The call</h2>
+<src lines="681-692" title="run the program"/>
+<walk>
+682-683 | Call your program at 16 MB. It is a <code>call</code> and not a <code>jmp</code>, so a program that ends with a return comes back here instead of jumping to a random address.
+684-687 | And "here" is a full stop: sleep forever.
+689 | Place the pointer on a multiple of 8.
+690-692 | What line 652 loads: the size minus 1 (4,095) and the address of the IDT. The address is a qword now that the mode is 64-bit.
+</walk>
+<p>This is the state your program starts with. You can rely on it:</p>
+<table><thead><tr><th>Thing</th><th>State at the first instruction</th></tr></thead>
+<tr><td><code>RIP</code></td><td><code>0x1000000</code></td></tr>
+<tr><td><code>RSP</code></td><td><code>0x1FFFF8</code>: one entry, the way back to <code>halt_forever</code></td></tr>
+<tr><td><code>RBX</code></td><td><code>0x180000</code>: an empty data stack</td></tr>
+<tr><td>Interrupts</td><td>off in the processor, and all lines blocked in the PICs</td></tr>
+<tr><td>Exceptions</td><td>handled: they print a report and stop</td></tr>
+<tr><td>Memory</td><td>the first 4 GB, each address to itself, all writable</td></tr>
+<tr><td>Privilege</td><td>ring 0: every instruction is allowed</td></tr>
+<tr><td>Vector instructions (SSE)</td><td>not switched on. <code>CR4</code> contains only PAE.</td></tr></table>
+<note kind="hw"><p>Printed by the first lines of a test program. Bit 9 of RFLAGS is the interrupt flag. In 0x200046 it is 0: interrupts are off.</p></note>
+<rec name="dump" part="out" title="at the start of a program" grep="^(rsp|pic|efer)"/>
+
+<h2>Remember</h2>
+<ul><li>Two stacks: <code>RSP</code> from 2 MB, <code>RBX</code> from 1.5 MB.</li>
+<li>Two tables: the IDT at 0x100000 for the processor, HANDLERS at 0x101000 for programs.</li>
+<li>Hardware interrupts are moved to vectors 32 to 47, because 0 to 31 belong to the processor.</li>
+<li>To receive a hardware interrupt, a program has to do three things: install a handler, unblock the line in the PIC, and run <code>STI</code>.</li></ul>

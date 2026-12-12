@@ -1,0 +1,132 @@
+kick: Chapter 2
+tag: the basics
+title: Everything you need first
+toc: Hex, registers, memory, stacks, the BIOS, processor modes, interrupts
+lede: This chapter assumes nothing. It covers the ideas the code relies on, each in a few paragraphs, with the exact form they take in this file.
+---
+<h2>Numbers: bits, bytes and hex</h2>
+<p>A <b>bit</b> is a 0 or a 1. Eight bits are a <b>byte</b>, which holds 0 to 255. Programmers write bytes in <b>hexadecimal</b> because one hex digit is exactly four bits: <code>0xFF</code> is <code>1111 1111</code> is 255.</p>
+<table class="num"><thead><tr><th>Name in the code</th><th>Bytes</th><th>Bits</th><th>Declared with</th><th>Largest value</th></tr></thead>
+<tr><td>byte</td><td>1</td><td>8</td><td>db</td><td>0xFF = 255</td></tr>
+<tr><td>word</td><td>2</td><td>16</td><td>dw</td><td>0xFFFF = 65,535</td></tr>
+<tr><td>dword (double word)</td><td>4</td><td>32</td><td>dd</td><td>about 4.29 billion</td></tr>
+<tr><td>qword (quad word)</td><td>8</td><td>64</td><td>dq</td><td>about 18 quintillion</td></tr></table>
+<p>Three sizes to recognise on sight: <code>0x200</code> is 512, one disk sector. <code>0x100000</code> is 1 MB. <code>0x200000</code> is 2 MB, one large memory page.</p>
+<p><b>Little-endian.</b> x86 stores the smallest byte first. The number <code>0x7C00</code> sits in memory as <code>00 7C</code>. The boot signature is written <code>dw 0xAA55</code> in this file and appears on disk as <code>55 AA</code>.</p>
+<p><b>Bit tricks.</b> Four of them appear again and again:</p>
+<table><thead><tr><th>Code</th><th>Effect</th><th>Used for</th></tr></thead>
+<tr><td><code>or eax, 0x20</code></td><td>sets bit 5, leaves the rest alone</td><td>turning a feature on</td></tr>
+<tr><td><code>and al, 0xFE</code></td><td>clears bit 0, leaves the rest alone</td><td>turning a feature off</td></tr>
+<tr><td><code>test al, 2</code></td><td>checks bit 1 without changing anything</td><td>asking a question</td></tr>
+<tr><td><code>shl ax, 5</code></td><td>moves bits left 5 places: multiplies by 32</td><td>converting units</td></tr></table>
+
+<h2>Registers</h2>
+<p>A register is a storage slot inside the processor. There are 16 general ones. Each can be used whole or in part, and the name says how much of it you mean:</p>
+<bits width="64" cap="One register, four names. EAX is the low half of RAX, AX is the low half of EAX, and AX splits into AH (high byte) and AL (low byte).">
+63 32 dim RAX is all 64 bits
+31 16 blue EAX is the low 32
+15 8 amber AH
+7 0 pink AL
+</bits>
+<note kind="warn"><p>In 64-bit mode, writing to a 32-bit name such as <code>EAX</code> sets the upper 32 bits to <b>zero</b>. Writing to <code>AX</code> or <code>AL</code> leaves the other bits alone. The code uses this constantly: <code>xor eax, eax</code> is the short way to clear all of <code>RAX</code>.</p></note>
+<table><thead><tr><th>Registers</th><th>How this file uses them</th></tr></thead>
+<tr><td><code>AX</code> / <code>RAX</code></td><td>Scratch. In a BIOS call, <code>AH</code> holds the function number.</td></tr>
+<tr><td><code>CX</code> / <code>RCX</code></td><td>Counts: <code>loop</code> and <code>rep</code> count down in it.</td></tr>
+<tr><td><code>DX</code></td><td>Port numbers; <code>DL</code> is the drive in a disk call.</td></tr>
+<tr><td><code>SI</code>, <code>DI</code></td><td>Source and destination of string copies.</td></tr>
+<tr><td><code>SP</code> / <code>RSP</code></td><td>Top of the processor's stack.</td></tr>
+<tr><td><code>RBX</code></td><td>In compiled CATG64 code: top of the <b>data stack</b>. Nothing else may use it there.</td></tr>
+<tr><td><code>CS DS ES FS GS SS</code></td><td>Segment registers. See section 4.</td></tr>
+<tr><td><code>CR0 CR2 CR3 CR4</code></td><td>Control registers: switches and addresses for the processor itself.</td></tr>
+<tr><td><code>IP</code> / <code>RIP</code></td><td>Address of the next instruction.</td></tr>
+<tr><td><code>FLAGS</code></td><td>One-bit results and settings, described next.</td></tr></table>
+
+<h2>Flags and jumps</h2>
+<p>Assembly has no <code>if</code>. Instead, an instruction leaves a result in the flags and the next instruction jumps or does not.</p>
+<table><thead><tr><th>Flag</th><th>Set when</th><th>Jumps that read it</th></tr></thead>
+<tr><td><b>ZF</b> zero</td><td>the result was zero, or two compared values were equal</td><td><code>jz</code>/<code>je</code> if set, <code>jnz</code>/<code>jne</code> if clear</td></tr>
+<tr><td><b>CF</b> carry</td><td>an unsigned sum or difference did not fit. The BIOS also uses it to say "that failed".</td><td><code>jc</code>/<code>jb</code> if set, <code>jnc</code>/<code>jae</code> if clear</td></tr>
+<tr><td><b>CF or ZF</b></td><td>below or equal, unsigned</td><td><code>jbe</code></td></tr>
+<tr><td><b>IF</b> interrupt</td><td>set by <code>sti</code>, cleared by <code>cli</code></td><td>none: decides whether hardware may interrupt</td></tr>
+<tr><td><b>DF</b> direction</td><td>cleared by <code>cld</code></td><td>none: decides whether string copies run forwards</td></tr></table>
+<p>Read <code>cmp ax, 64</code> then <code>jbe .ok</code> as: "if ax is below or equal to 64, go to .ok". <code>cmp</code> subtracts and throws the answer away, keeping only the flags.</p>
+
+<h2>Memory addresses in 16-bit mode</h2>
+<p>A 16-bit register can count to 65,535, so on its own it reaches 64 KB. The first PC had 1 MB. Intel's answer was to use two registers:</p>
+<p style="text-align:center;font-size:16px"><code>address = segment × 16 + offset</code></p>
+<p>It is written <code>segment:offset</code>. So <code>0x07E0:0x0000</code> means 0x07E0 × 16 + 0 = <b>0x7E00</b>. Shifting a hex number left by one digit multiplies by 16, so you can do it by eye: write a zero after the segment, then add the offset.</p>
+<p>Two consequences matter here:</p>
+<ul>
+<li><b>Many names, one place.</b> <code>0x0000:0x7C00</code> and <code>0x07C0:0x0000</code> are the same byte. Line 87 exists because different BIOSes choose differently.</li>
+<li><b>16 bytes is a "paragraph".</b> Adding 1 to a segment moves 16 bytes. One 512-byte sector is 32 paragraphs, which is <code>0x20</code>. That number turns up in both disk loops.</li></ul>
+<p>Every memory access uses a segment register, even when none is written: normally <code>DS</code>, or <code>SS</code> for the stack, or <code>ES</code> for the destination of a string copy. This file sets them all to 0, so offsets are plain addresses.</p>
+
+<h2>The two stacks</h2>
+<p>A stack is a pile: the last thing put on is the first thing taken off. On x86 it grows <b>downwards</b>. <code>push</code> lowers the pointer and stores; <code>pop</code> reads and raises it. <code>call</code> pushes the address to come back to, and <code>ret</code> pops it.</p>
+<p>CATG64 programs have <b>two</b> stacks, and the runtime creates both:</p>
+<table><thead><tr><th>Stack</th><th>Pointer</th><th>Starts at</th><th>Holds</th></tr></thead>
+<tr><td>Return stack</td><td><code>RSP</code></td><td><code>0x200000</code></td><td>return addresses, interrupt frames</td></tr>
+<tr><td>Data stack</td><td><code>RBX</code></td><td><code>0x180000</code></td><td>the numbers your program works on</td></tr></table>
+<p>Keeping them apart is what lets a CATG64 word leave any number of results: the return address is not in the way. It is the design of the Forth language.</p>
+
+<h2>The BIOS and its calls</h2>
+<p>The <b>BIOS</b> is a program in a chip on the motherboard. It offers services through software interrupts: load a function number into <code>AH</code> (or <code>AX</code>), fill other registers, and run <code>int</code> with the service's number.</p>
+<table><thead><tr><th>Call</th><th>Service</th><th>Line</th></tr></thead>
+<tr><td><code>int 0x13</code>, AH=0</td><td>reset the disk</td><td>124, 182, 413, 450</td></tr>
+<tr><td><code>int 0x13</code>, AH=2</td><td>read sectors by cylinder, head, sector</td><td>178, 446</td></tr>
+<tr><td><code>int 0x13</code>, AH=8</td><td>ask for the drive's geometry</td><td>142, 364</td></tr>
+<tr><td><code>int 0x13</code>, AH=0x41</td><td>are the modern disk functions present?</td><td>99, 350</td></tr>
+<tr><td><code>int 0x13</code>, AH=0x42</td><td>read sectors by number (LBA)</td><td>120, 409</td></tr>
+<tr><td><code>int 0x15</code>, EAX=0xE820</td><td>list the memory</td><td>254</td></tr>
+<tr><td><code>int 0x15</code>, AX=0x2401</td><td>open the A20 gate</td><td>274</td></tr>
+<tr><td><code>int 0x10</code>, AH=0x0E</td><td>print one character</td><td>205</td></tr>
+<tr><td><code>int 0x10</code>, AX=0x4F00/01/02</td><td>graphics: list modes, describe one, set one</td><td>507, 526, 548</td></tr></table>
+<p>For the disk calls used here, carry clear means it worked. The BIOS is free to change registers it does not document, which is why the code reloads <code>DL</code> before every single disk call.</p>
+
+<h2>Sectors: LBA and CHS</h2>
+<p>A disk is read in <b>sectors</b> of 512 bytes. There are two ways to name one.</p>
+<p><b>LBA</b> (logical block address) simply counts: sector 0, 1, 2, and so on. <b>CHS</b> is older and describes the physical disk: which ring (cylinder), which side (head), which slice (sector). Slices are numbered from <b>1</b>, not 0. To convert:</p>
+<term lang="arithmetic" title="LBA to CHS">
+track    = lba / sectors_per_track       sector = lba % sectors_per_track + 1
+cylinder = track / heads                 head   = track % heads
+
+floppy, 18 sectors per track, 2 heads, LBA 40:
+track = 40 / 18 = 2     sector = 40 % 18 + 1 = 5
+cylinder = 2 / 2 = 1    head = 2 % 2 = 0      ->  cylinder 1, head 0, sector 5
+</term>
+<p>The runtime prefers LBA and keeps CHS for floppies and old machines.</p>
+
+<h2>The processor's modes</h2>
+<table><thead><tr><th>Mode</th><th>Since</th><th>Memory it reaches</th><th>Notes</th></tr></thead>
+<tr><td><b>Real mode</b></td><td>1978</td><td>about 1 MB</td><td>Every PC processor starts here. BIOS calls work. No protection.</td></tr>
+<tr><td><b>Protected mode</b></td><td>1982 / 1985</td><td>4 GB</td><td>32-bit. Segments become entries in a table.</td></tr>
+<tr><td><b>Unreal mode</b></td><td>a trick</td><td>4 GB</td><td>Real mode with protected mode's segment limits left over. Chapter 5.</td></tr>
+<tr><td><b>Long mode</b></td><td>2003</td><td>far more</td><td>64-bit. Needs paging. No BIOS calls.</td></tr></table>
+<p>The processor boots into real mode to this day so that software from the first PCs could still start. The price is that every BIOS boot loader must climb this ladder itself.</p>
+
+<h2>Paging in two paragraphs</h2>
+<p>With <b>paging</b> on, an address in your program is not a place in the memory chips. The processor looks it up in tables first, and the tables give the real address. The tables are just numbers in ordinary memory, and the register <code>CR3</code> says where they start.</p>
+<p>This gives an operating system great power, but the runtime wants none of it. It only wants 64-bit mode, which insists on paging. So it builds the plainest possible tables, in which every address maps to itself. That is an <b>identity map</b>.</p>
+
+<h2>Interrupts, exceptions and ports</h2>
+<p>An <b>interrupt</b> makes the processor drop what it is doing, run a piece of code, and then carry on as if nothing had happened. Each kind has a number from 0 to 255, its <b>vector</b>. There are three sources:</p>
+<ul>
+<li><b>Hardware</b>: the timer, the keyboard. These are called <b>IRQs</b>. <code>cli</code> holds them back.</li>
+<li><b>Exceptions</b>: the processor itself reports a problem, such as memory that does not exist. <code>cli</code> does not stop these.</li>
+<li><b>Software</b>: the instruction <code>int n</code>.</li></ul>
+<p>In 64-bit mode a table called the <b>IDT</b> says which code to run for each vector.</p>
+<p><b>Ports</b> are a second, small address space used to talk to devices: <code>out 0x20, al</code> sends a byte to the device at port 0x20, and <code>in al, dx</code> reads one.</p>
+
+<h2>Reading NASM</h2>
+<table><thead><tr><th>You see</th><th>It means</th></tr></thead>
+<tr><td><code>mov ax, 5</code></td><td>destination first: put 5 in ax</td></tr>
+<tr><td><code>mov ax, [x]</code></td><td>brackets mean "the memory at": load the word stored at x</td></tr>
+<tr><td><code>mov si, x</code></td><td>no brackets: load the <b>address</b> of x</td></tr>
+<tr><td><code>name:</code></td><td>a label, a name for this address</td></tr>
+<tr><td><code>.retry:</code></td><td>a local label. It belongs to the last full label above it, so the name can be used again elsewhere</td></tr>
+<tr><td><code>x equ 5</code></td><td>a constant. It takes no memory</td></tr>
+<tr><td><code>db</code> <code>dw</code> <code>dd</code> <code>dq</code></td><td>put these bytes here: 1, 2, 4 or 8 bytes each</td></tr>
+<tr><td><code>times N x</code></td><td>repeat x N times</td></tr>
+<tr><td><code>$</code> and <code>$$</code></td><td>this address, and the address where the file began</td></tr>
+<tr><td><code>align 8</code></td><td>add filler until the address is a multiple of 8</td></tr>
+<tr><td><code>%rep</code>, <code>%assign</code>, <code>%if</code></td><td>instructions to the <em>assembler</em>: they generate code and are gone at run time</td></tr></table>

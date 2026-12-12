@@ -1,0 +1,75 @@
+kick: Chapter 1
+tag: start here
+title: The big picture
+toc: What runtime.asm is for, and everything it does in order
+lede: When a PC is switched on it knows nothing about CATG64. It can run 16-bit code from 1978 and load 512 bytes from a disk. Your program needs a 64-bit processor, megabytes of memory, two stacks and working interrupts. runtime.asm is the bridge between the two.
+---
+<h2>One file, two jobs</h2>
+<p>Everything in <code>runtime.asm</code> belongs to one of two jobs.</p>
+<ol>
+<li><b>Boot the machine.</b> Load the program from disk, change the processor from 16-bit to 64-bit mode, and call the program. This runs once and takes a moment.</li>
+<li><b>Stay behind and catch events.</b> Whenever a key is pressed, the timer ticks or the program crashes, the processor stops what it is doing and jumps into this file. This part stays in memory for as long as the machine is on.</li>
+</ol>
+<p>The word <b>runtime</b> means the code that is always present underneath a program while it runs. A C program has one too; it calls <code>main</code>. Here there is no operating system below it, so this runtime has to do far more.</p>
+
+<h2>The whole journey</h2>
+<figure><svg viewBox="0 0 720 330"><g font-size="11" fill="#fff">
+<g fill-opacity=".13" stroke-width="1.2">
+<rect x="4" y="30" width="120" height="84" rx="7" fill="#8f89b8" stroke="#8f89b8"/><rect x="152" y="30" width="120" height="84" rx="7" fill="#ffc94d" stroke="#ffc94d"/><rect x="300" y="30" width="120" height="84" rx="7" fill="#ff2bd6" stroke="#ff2bd6"/><rect x="448" y="30" width="120" height="84" rx="7" fill="#39ff8e" stroke="#39ff8e"/><rect x="596" y="30" width="120" height="84" rx="7" fill="#00f0ff" stroke="#00f0ff"/>
+<rect x="448" y="206" width="268" height="84" rx="7" fill="#a07bff" stroke="#a07bff"/></g>
+<g class="lab" font-size="12" font-weight="700"><text x="14" y="52">BIOS</text><text x="162" y="52">Stage 1</text><text x="310" y="52">Stage 2</text><text x="458" y="52">64-bit entry</text><text x="606" y="52">Your kernel</text><text x="458" y="228">Interrupt code</text></g>
+<g fill="#b7b1dc" font-size="9.6"><text x="14" y="72">tests hardware</text><text x="14" y="87">loads 1 sector</text><text x="14" y="102">to 0x7C00</text>
+<text x="162" y="72">loads the next</text><text x="162" y="87">17 sectors</text><text x="162" y="102">to 0x7E00</text>
+<text x="310" y="72">memory map, A20</text><text x="310" y="87">loads kernel</text><text x="310" y="102">graphics, paging</text>
+<text x="458" y="72">stacks, IDT</text><text x="458" y="87">interrupt chips</text><text x="458" y="102">call program</text>
+<text x="606" y="72">runs at</text><text x="606" y="87">0x1000000</text>
+<text x="458" y="248">save 15 registers, find the handler,</text><text x="458" y="263">call it, restore, go back</text><text x="458" y="278">or print the crash and stop</text></g>
+<g stroke="#8f89b8" fill="none" stroke-width="1.6"><path d="M124 72H146M272 72H294M420 72H442M568 72H590"/><path d="M688 114V200" stroke="#a07bff"/><path d="M630 206V120" stroke="#a07bff"/></g>
+<g fill="#8f89b8"><path d="M152 72l-8 -4v8zM300 72l-8 -4v8zM448 72l-8 -4v8zM596 72l-8 -4v8z"/><path d="M688 206l-4 -8h8zM630 114l-4 8h8z" fill="#a07bff"/></g>
+<text class="lab" x="696" y="162" font-size="9" fill="#a07bff" text-anchor="start">key</text><text class="lab" x="576" y="162" font-size="9" fill="#a07bff">iretq</text>
+<g class="lab" font-size="9.5" fill="#8f89b8"><path d="M152 134H420" stroke="#ffc94d"/><text x="152" y="150">16-BIT REAL MODE</text><path d="M448 134H566" stroke="#39ff8e"/><text x="448" y="150">64-BIT</text></g>
+<g fill="#b7b1dc" font-size="10"><text x="4" y="228">runtime.asm is the three</text><text x="4" y="244">boxes in colour between</text><text x="4" y="260">the BIOS and your kernel,</text><text x="4" y="276">plus the one underneath.</text></g></g></svg>
+<figcaption>Read left to right for booting. The violet loop on the right repeats for as long as the machine is on.</figcaption></figure>
+
+<p>In words, step by step:</p>
+<table><thead><tr><th>#</th><th>Step</th><th>Lines</th><th>Why it has to happen</th></tr></thead>
+<tr><td class="ln">1</td><td>The BIOS loads sector 0 at <code>0x7C00</code> and jumps to it</td><td class="ln">71</td><td>That is all a BIOS does. The rest is up to us.</td></tr>
+<tr><td class="ln">2</td><td>Set the segments and the stack, remember the boot drive</td><td class="ln">80–93</td><td>The BIOS leaves registers in an unknown state.</td></tr>
+<tr><td class="ln">3</td><td>Load 17 more sectors to <code>0x7E00</code></td><td class="ln">95–195</td><td>512 bytes cannot hold the rest of this file.</td></tr>
+<tr><td class="ln">4</td><td>Check for a 64-bit CPU</td><td class="ln">233–241</td><td>Better a clear message than a silent reset.</td></tr>
+<tr><td class="ln">5</td><td>Ask the BIOS which memory exists</td><td class="ln">243–270</td><td>Only the BIOS knows, and we are about to leave it.</td></tr>
+<tr><td class="ln">6</td><td>Open the A20 gate</td><td class="ln">272–280</td><td>Otherwise every other megabyte of memory is unreachable.</td></tr>
+<tr><td class="ln">7</td><td>Load the kernel to <code>0x1000000</code> (16 MB)</td><td class="ln">337–492</td><td>Memory below 640 KB is too small for it.</td></tr>
+<tr><td class="ln">8</td><td>Choose a graphics mode</td><td class="ln">495–574</td><td>Only the BIOS can do this easily.</td></tr>
+<tr><td class="ln">9</td><td>Interrupts off, build page tables</td><td class="ln">288–312</td><td>64-bit mode cannot run without paging.</td></tr>
+<tr><td class="ln">10</td><td>Switch on long mode and jump</td><td class="ln">314–329</td><td>The processor is now 64-bit.</td></tr>
+<tr><td class="ln">11</td><td>Set up stacks, interrupt table, interrupt chips</td><td class="ln">615–679</td><td>The program expects all three.</td></tr>
+<tr><td class="ln">12</td><td><code>call 0x1000000</code></td><td class="ln">682–683</td><td>Your program starts.</td></tr></table>
+
+<note kind="key"><p>The order is not a matter of taste. Steps 3 to 8 need the BIOS, and the BIOS works only in 16-bit mode. So everything the BIOS can do for us must be finished <em>before</em> step 10. There is no easy way back.</p></note>
+
+<h2>How it gets into your image</h2>
+<p>You never run <code>runtime.asm</code> yourself. It is assembled ahead of time into 9,216 bytes of machine code, and those bytes are stored as text inside <code>CATG64.py</code>. When you type <code>build</code>, the tool does this:</p>
+<ol>
+<li>compile your program to machine code;</li>
+<li>take the 9,216 runtime bytes and write five numbers into them, such as how many sectors to load;</li>
+<li>put your program right behind them and save the result as a disk image.</li>
+</ol>
+<p>That is why CATG64 users do not need an assembler, and why every CATG64 image starts with the same code. Chapter 10 covers this in detail.</p>
+
+<h2>What is inside, by size</h2>
+<table class="num"><thead><tr><th>Part</th><th>Addresses</th><th>Bytes</th><th>Mode</th></tr></thead>
+<tr><td>Stage 1, the boot sector</td><td>7C00–7DFF</td><td class="ln">512</td><td>16-bit</td></tr>
+<tr><td>Stage 2: code, variables, messages, GDT</td><td>7E00–82A3</td><td>1,188</td><td>16-bit</td></tr>
+<tr><td>64-bit setup, up to the interrupt stubs</td><td>82A4–836F</td><td class="ln">204</td><td>64-bit</td></tr>
+<tr><td>256 interrupt stubs, 16 bytes each</td><td>8370–936F</td><td>4,096</td><td>64-bit</td></tr>
+<tr><td>Interrupt and crash code, messages</td><td class="ln">9370–9513</td><td class="ln">420</td><td>64-bit</td></tr>
+<tr><td>Empty space for future code</td><td>9514–9FFF</td><td>2,796</td><td>—</td></tr>
+<tr><td><b>Total</b></td><td>7C00–9FFF</td><td>9,216</td><td></td></tr></table>
+<p>Almost half of the file is one small pattern repeated 256 times. The part you actually have to understand is about 2,200 bytes.</p>
+
+<note kind="bio"><p>A fertilised egg starts with machinery it did not make: ribosomes and messages put there by the mother. Their job is to keep things going until the embryo's own genes switch on. <code>runtime.asm</code> has that role. The BIOS is the mother cell, the runtime is the maternal machinery, and <code>call 0x1000000</code> is the moment the new genome takes over.</p></note>
+
+<h2>In one breath</h2>
+<p class="say">"The BIOS loads 512 bytes. Those load the rest of the runtime. The runtime uses the BIOS to find memory, load the kernel and set the screen, then builds page tables and switches the CPU to 64-bit. It sets up the stacks and interrupts and calls the kernel. After that it only wakes up for interrupts and crashes."</p>
+<p>If you can say that and answer "why?" to each sentence, you understand the file. The next chapters are the answers.</p>

@@ -1,0 +1,21 @@
+SHOW 0x80 SETVEC
+"dsp " 17 GETREG PUTHEX " rsp " 16 GETREG PUTHEX CR
+7 INT 0x80
+:AFTER "back, top of stack is still " PUTN CR
+"after " AFTER PUTHEX CR
+SHOW 14 SETVEC
+"int 14 from software" CR
+INT 14
+:AFTER2 "unexpected" CR H
+:SHOW
+  "vector " PUTN " frame " D PUTHEX CR
+  FP T
+  "RAX " 0 AT C " RBX " 8 AT C CR
+  "+120 " 120 AT C " +128 " 128 AT C CR
+  "+136 " 136 AT C " +144 " 144 AT C CR
+  "+152 " 152 AT C " +160 " 160 AT C " +168 " 168 AT C CR
+  N2 F N2 F 1 A N2 T STOP * R
+:STOP "AFTER2 " AFTER2 PUTHEX CR H
+:AT FP F A F PUTHEX R
+:FP .quad 0
+:N2 .quad 0

@@ -1,0 +1,145 @@
+kick: Chapter 11
+tag: your turn
+title: Explain it yourself
+toc: A talk you can give, a one-page summary, "what breaks if", and 30 questions
+lede: You understand something when you can explain it to someone else without notes. This chapter is for practising exactly that. The answers to the questions are at the back of the book.
+---
+<h2>The five-minute talk</h2>
+<p>Read this aloud once. Then close the book and tell it in your own words.</p>
+<div class="say">
+<p><b>Minute 1: the problem.</b> "A PC starts as a 16-bit machine from 1978. Its BIOS loads 512 bytes from the disk to address 0x7C00 and jumps there. CATG64 programs are 64-bit and can be several megabytes in size. <code>runtime.asm</code> closes that gap, and then stays in memory to handle interrupts."</p>
+<p><b>Minute 2: stage 1.</b> "The first 512 bytes set the segments and the stack, save the boot drive's number, and load the next 17 sectors to 0x7E00. They ask the BIOS for modern reading by sector number, and if it is missing they calculate cylinder, head and sector themselves. Every read gets three attempts."</p>
+<p><b>Minute 3: stage 2.</b> "Now there is room. It checks for a 64-bit CPU, asks the BIOS for the memory list, and opens A20. The kernel has to go to 16 MB, where the BIOS cannot write. So the BIOS reads 24 KB at a time into a low buffer, and we copy it up in unreal mode, which is real mode with a 4 GB limit left over from a short visit to protected mode. Last, it sets the graphics mode."</p>
+<p><b>Minute 4: the switch.</b> "Interrupts off. Build page tables that map 4 GB to itself with 2 MB pages. Then the recipe: CR3, PAE, the LME bit, paging and protection on together, far jump. Now we are 64-bit. Set up two stacks and the interrupt table, move the hardware interrupts to 32 and up, and call the program at 16 MB."</p>
+<p><b>Minute 5: interrupts.</b> "All 256 vectors have a 16-byte stub that pushes the vector number. The shared code saves 15 registers, looks in the HANDLERS table and calls the handler with the frame's address and the vector. Then it restores everything from the frame. If a handler changes the frame, the program continues differently, and that gives us crash recovery and multitasking. An exception without a handler prints a red line and stops."</p></div>
+
+<h2>The one-page summary</h2>
+<table><thead><tr><th>Part</th><th>Lines</th><th>One sentence</th><th>Key idea</th></tr></thead>
+<tr><td>Constants</td><td class="ln">50–66</td><td>Every fixed address in one place</td><td>must match <code>CATG64.py</code></td></tr>
+<tr><td>Header</td><td class="ln">71–78</td><td>Five numbers filled in at build time</td><td>jump over your data</td></tr>
+<tr><td>Setup</td><td class="ln">80–93</td><td>Segments 0, stack at 0x7C00, save DL</td><td>trust nothing you were given</td></tr>
+<tr><td>LBA loop</td><td class="ln">95–135</td><td>Read up to 64 sectors per call</td><td>a request form in memory</td></tr>
+<tr><td>CHS loop</td><td class="ln">137–190</td><td>Read one sector per call</td><td>divide twice</td></tr>
+<tr><td>CPU check</td><td class="ln">232–241</td><td>Ask cpuid for the LM bit</td><td>check before you ask</td></tr>
+<tr><td>E820</td><td class="ln">243–270</td><td>Collect the memory list at 0x600</td><td>a continuation token in EBX</td></tr>
+<tr><td>A20</td><td class="ln">272–280</td><td>Free address line 20</td><td>a relic of 1984</td></tr>
+<tr><td>load_high</td><td class="ln">337–464</td><td>Disk to buffer to 16 MB, 24 KB at a time</td><td>bounce buffer</td></tr>
+<tr><td>copy_high</td><td class="ln">466–492</td><td>Copy above 1 MB from 16-bit code</td><td>unreal mode</td></tr>
+<tr><td>set_video</td><td class="ln">495–574</td><td>Find a 32-bit mode with a framebuffer</td><td>fall back to 1024 × 768, then text</td></tr>
+<tr><td>Page tables</td><td class="ln">294–312</td><td>2,048 pages of 2 MB, each to itself</td><td>identity map</td></tr>
+<tr><td>The switch</td><td class="ln">314–329</td><td>CR3, PAE, LME, PG + PE, far jump</td><td>permission, trigger, effect</td></tr>
+<tr><td>GDT</td><td class="ln">595–608</td><td>Null, kernel code and data, user data and code</td><td>the L bit</td></tr>
+<tr><td>long_entry</td><td class="ln">613–692</td><td>Stacks, IDT, PICs, call</td><td>IRQs move to 32–47</td></tr>
+<tr><td>Stubs</td><td class="ln">703–718</td><td>256 copies: push the number, jump</td><td>equal size, equal layout</td></tr>
+<tr><td>isr_common</td><td class="ln">720–762</td><td>Save, call, restore, iretq</td><td>the frame is the program</td></tr>
+<tr><td>Default</td><td class="ln">764–776</td><td>EOI for hardware, report for exceptions</td><td>always acknowledge</td></tr>
+<tr><td>Report</td><td class="ln">778–864</td><td>One red line, on screen and COM1</td><td>what, where, which address</td></tr></table>
+
+<h2>What breaks if you delete this line?</h2>
+<p>This is the best test of understanding. Cover the right-hand column and predict.</p>
+<table><thead><tr><th>Delete</th><th>What happens</th></tr></thead>
+<tr><td>72 <code>jmp short boot_main</code></td><td>The processor executes the header as instructions. The bytes <code>11 00 73 15</code> mean something to it, just nothing sensible. The machine hangs or resets.</td></tr>
+<tr><td>91 <code>mov [BOOT_DRIVE], dl</code></td><td>Drive 0 might be used by luck, since 0x500 is often 0. Booting from a floppy may still work, while a hard disk gives "disk read error".</td></tr>
+<tr><td>90 <code>cld</code></td><td>Usually nothing, until a BIOS leaves the flag set. Then messages print backwards from their first letter, and copies run the wrong way. That is the worst kind of bug: rare.</td></tr>
+<tr><td>279 <code>and al, 0xFE</code></td><td>Usually nothing. If bit 0 happens to read as 1, the machine resets on line 280, and again on every boot.</td></tr>
+<tr><td>299 <code>rep stosw</code></td><td>Old kernel bytes stay in the page tables. The entries we set are fine, though their upper halves may not be. Likely a reset at line 328.</td></tr>
+<tr><td>321 <code>mov cr4, eax</code></td><td>Without PAE the processor refuses long mode: a fault at line 328, with an empty interrupt table, so a reset.</td></tr>
+<tr><td>325 <code>wrmsr</code></td><td>Paging starts in a 32-bit format that reads our tables wrongly. Reset or nonsense.</td></tr>
+<tr><td>490 the <code>a32</code> prefix</td><td>The copy uses <code>SI</code>, <code>DI</code> and <code>CX</code>. The low 16 bits of 0x1000000 are 0, so it overwrites address 0, the BIOS's own vector table. The next BIOS call crashes.</td></tr>
+<tr><td>631 <code>rep stosq</code></td><td>HANDLERS contains whatever was in memory. The first interrupt without its own handler calls a random address.</td></tr>
+<tr><td>660–665, the new vectors</td><td>The initialisation sequence shifts by one byte, so the chips take the wrong values. Timer ticks arrive as some other vector, or not at all.</td></tr>
+<tr><td>709 one <code>nop</code></td><td>Nothing. The stub is a byte shorter, and <code>align 16</code> fills the gap. Surprised? The <code>nop</code>s are for neatness. The <b>align</b> is what matters.</td></tr>
+<tr><td>761 <code>add rsp, 16</code></td><td><code>iretq</code> takes the vector number as the return address. It jumps to address 33 after a key press.</td></tr>
+<tr><td>775 <code>out 0x20, al</code></td><td>The first unhandled hardware interrupt is also the last. No more timer.</td></tr></table>
+
+<h2>The honest list of limits</h2>
+<p>If you explain this file to someone experienced, they will ask about these. It is better to bring them up yourself. None of them is a problem for the way CATG64 is used today.</p>
+<table><thead><tr><th>Limit</th><th>Detail</th></tr></thead>
+<tr><td>BIOS only</td><td>A PC that offers only UEFI cannot boot this. It needs "legacy" or "CSM" mode.</td></tr>
+<tr><td>One processor core</td><td>The other cores are never started.</td></tr>
+<tr><td>4 GB of memory</td><td>RAM above 4 GB appears in the E820 list but is not mapped.</td></tr>
+<tr><td>No protection</td><td>Everything runs in ring 0 and all memory is writable. Null pointers and stack overflows are not caught.</td></tr>
+<tr><td>No emergency stack</td><td>A broken <code>RSP</code> means a reset, not a report.</td></tr>
+<tr><td>Crashes invisible in graphics mode</td><td>Serial port only (chapter 9).</td></tr>
+<tr><td>A20 not verified</td><td>Chapter 5.</td></tr>
+<tr><td>Partial reads when an LBA retry succeeds</td><td>Chapter 5, <code>bn_read</code>.</td></tr>
+<tr><td>Nothing checks the kernel</td><td>No checksum. A bad sector that reads without an error is simply executed.</td></tr></table>
+
+<h2>Questions</h2>
+<h3>Warm-up</h3>
+<ol class="q">
+<li>Why is the boot sector exactly 512 bytes, and what must its last two bytes be?</li>
+<li>Which address is <code>0x07E0:0x0010</code>?</li>
+<li>What is the difference between <code>mov si, dap</code> and <code>mov ax, [dap_count]</code>?</li>
+<li>Name the three parts of a disk image, in order, and who loads each one.</li>
+<li>What does CF = 1 mean after <code>int 0x13</code>?</li>
+<li>Which register is the data stack pointer, and which is the return stack pointer?</li>
+</ol>
+<h3>Booting</h3>
+<ol class="q" start="7">
+<li>Why does the code reload <code>DL</code> before each disk call?</li>
+<li>Convert LBA 100 to CHS for a 1.44 MB floppy.</li>
+<li>Why can line 133 multiply by 32 with a shift, and why by 32?</li>
+<li>An image has <code>high_sectors</code> = 100. How many times does the loop in <code>load_high</code> run, and how many sectors are in the last trip?</li>
+<li>Why must <code>set_video</code> run before the page tables are built, and after <code>load_high</code>? Give two separate reasons.</li>
+<li>Why can't the BIOS read the kernel straight to 16 MB?</li>
+<li>Explain unreal mode in two sentences.</li>
+<li>What does the kernel find at 0x520 if no graphics mode was set, and what does it do then?</li>
+</ol>
+<h3>Long mode</h3>
+<ol class="q" start="15">
+<li>Put in order: far jump, LME, page tables, PG + PE, PAE, CR3. Which of them could change places without harm?</li>
+<li>Why must the page tables map the runtime's own code to itself?</li>
+<li>What does the entry <code>0x0000000000600083</code> map, and with which flags?</li>
+<li>How many bytes of page tables would be needed for 8 GB in the same style?</li>
+<li>In <code>0x00CF92000000FFFF</code>, which part says "data, not code"?</li>
+<li>What is the value of <code>EFER</code> after the switch, and who set which bit?</li>
+</ol>
+<h3>Interrupts</h3>
+<ol class="q" start="21">
+<li>Where does gate 14 point? Calculate the address.</li>
+<li>Why does the stub for vector 13 not push a 0?</li>
+<li>At which address is the HANDLERS entry for the keyboard?</li>
+<li>A handler wants to skip the 4-byte instruction that failed. What does it do?</li>
+<li>Your timer handler runs once and never again. What did you forget?</li>
+<li>Why does <code>isr_common</code> save 15 registers and not 16?</li>
+<li>How can two programs share the processor with no more than the timer, the frame and <code>CTXSW</code>?</li>
+</ol>
+<h3>Detective work</h3>
+<ol class="q" start="28">
+<li><code>CATG64 EXCEPTION 06 ERR 0 RIP 0000000000180008 CR2 0 DSP 000000000017FFF0</code>. What happened?</li>
+<li><code>CATG64 EXCEPTION 0E ERR 2 RIP 0000000001002345 CR2 0000000123456000 DSP 0000000000180008</code>. Say everything you can.</li>
+<li>The machine shows the BIOS logo, goes black, and shows the logo again, endlessly. Your last change was in the page-table code. What is happening, and how do you find the place?</li>
+</ol>
+<answer><ol class="q">
+<li>The BIOS loads one sector, and a sector is 512 bytes. The last two must be <code>55 AA</code>, written <code>dw 0xAA55</code>.</li>
+<li>0x07E0 × 16 + 0x10 = <b>0x7E10</b>.</li>
+<li>The first loads the <b>address</b> of the packet. The second loads the <b>contents</b> of the memory at <code>dap_count</code>.</li>
+<li>Boot sector (BIOS), runtime (stage 1), program with its bundle (stage 2).</li>
+<li>The disk call failed.</li>
+<li><code>RBX</code> is the data stack, <code>RSP</code> the return stack.</li>
+<li>The BIOS may change it, and in the CHS code <code>DX</code> is also used by the divisions. The only safe copy is at 0x500.</li>
+<li>100 / 18 = 5 remainder 10, so track 5, sector <b>11</b>. 5 / 2 = 2 remainder 1: <b>cylinder 2, head 1, sector 11</b>.</li>
+<li>Shifting left by 1 doubles a number, so by 5 it multiplies by 2⁵ = 32. A sector is 512 bytes and a segment step is 16 bytes: 512 / 16 = 32.</li>
+<li><b>3 times</b>: 48, 48, and <b>4</b> sectors.</li>
+<li>Before the page tables, because it uses the memory at 0x1000, where the tables go. (It also needs the BIOS, so it must come before long mode.) After <code>load_high</code>, because both use that buffer and the order keeps them apart. Once the graphics mode is set, the error text of a failed load might not be visible either.</li>
+<li>BIOS calls work in real mode, and their addresses, segment × 16 + offset, end just above 1 MB.</li>
+<li>Go to protected mode, load <code>DS</code> and <code>ES</code> with a 4 GB segment, and go back to real mode. The processor keeps the hidden 4 GB limit, so 16-bit code can reach all of it with 32-bit addresses.</li>
+<li>Zero. It uses the text screen at 0xB8000.</li>
+<li>Page tables, CR3, PAE, LME, PG + PE, far jump. The first four can be done in any order, as long as all are finished before PG + PE. The far jump must be last.</li>
+<li>Because the next instruction after switching paging on is fetched through the tables.</li>
+<li>Physical address 0x600000, the 2 MB from 6 MB to 8 MB. 0x83: present, writable, 2 MB page.</li>
+<li>8 GB needs 8 page directories: 1 + 1 + 8 = 10 tables × 4,096 = <b>40,960 bytes</b>. They would no longer fit below 0x7000.</li>
+<li>The access byte <code>92</code> = 1001 0010. Bit 3 of it, the "executable" bit, is 0. In code (<code>9A</code>) it is 1.</li>
+<li>0x500. We set bit 8 (LME). The processor set bit 10 (LMA) when paging was switched on.</li>
+<li>0x8370 + 14 × 16 = 0x8370 + 0xE0 = <b>0x8450</b>.</li>
+<li>For vector 13 the processor has already pushed a real error code. A second value would shift the frame.</li>
+<li>0x101000 + 33 × 8 = 0x101000 + 0x108 = <b>0x101108</b>.</li>
+<li>Add 4 to the value at frame + 136, the saved <code>RIP</code>, and return.</li>
+<li>The EOI: <code>0x20</code> to port <code>0x20</code>.</li>
+<li>The 16th is <code>RSP</code>. The processor has saved it already, at frame + 160.</li>
+<li>Each program has its own stacks. At a timer tick, the running program's frame is on its stack. The handler calls <code>CTXSW</code>, which stores that program's <code>RSP</code> and <code>RBX</code> and loads the other's. The rest of the handler now runs on the other program's stack, so <code>isr_return</code> restores the <b>other</b> frame. At the next tick, the same in reverse.</li>
+<li>Vector 6, invalid opcode. RIP is inside the <b>return stack's</b> memory, not the program. So the program jumped to data: most likely a <code>return</code> that took a wrong value from a damaged return stack. There were 2 items on the data stack.</li>
+<li>A page fault on a <b>write</b> (ERR bit 1) to a page that is not there (bit 0 is 0). The instruction is 0x2345 bytes into the program. It tried to write to 0x123456000, which is above 4 GB. DSP is 8 bytes <b>above</b> the start of the stack, so one item too many was taken. That is probably the cause: the store took an address that was never put there.</li>
+<li>A triple fault: an exception at a moment when the interrupt table is still empty. To find it, put <code>cli</code> / <code>hlt</code> / <code>jmp $-1</code> at some point in the code. If the machine now stops quietly instead of rebooting, the fault comes later; move the stop further down. In VirtualBox, the log file also lists the registers at the moment of the triple fault.</li>
+</ol></answer>

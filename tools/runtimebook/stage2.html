@@ -1,0 +1,219 @@
+kick: Chapter 5 · lines 232 to 286, 331 to 593
+tag: BIOS work
+title: Stage 2: last chance to ask the BIOS
+toc: 64-bit check, memory list, A20, loading the kernel through unreal mode, graphics
+lede: Stage 2 has room to work in, and a deadline. Once the processor is in 64-bit mode the BIOS is gone, so everything only the BIOS can tell us or do for us happens here.
+---
+<h2>Is this a 64-bit processor?</h2>
+<src lines="232-241" title="ask the CPU about itself"/>
+<walk>
+232-235 | <code>cpuid</code> is an instruction that answers questions about the processor. You put a question number in <code>EAX</code>. Question 0x80000000 is "what is your highest extended question?"
+236-237 | If the answer is below 0x80000001, the next question does not exist, and such an old processor cannot be 64-bit. Always check before asking: an unknown question returns rubbish, not an error.
+238-239 | Ask question 0x80000001: extended features.
+240-241 | Bit 29 of <code>EDX</code> is the <b>LM</b> bit, for long mode. <code>1 &lt;&lt; 29</code> is worked out by NASM, not at run time. If it is 0, print a message and stop.
+</walk>
+<note kind="hist" title="32-bit registers in 16-bit code?"><p>Yes. From the 386 onwards, real-mode code may use <code>EAX</code> and friends. NASM adds a prefix byte, <code>66</code>, to each such instruction. "16-bit mode" only decides what is normal when there is no prefix.</p></note>
+
+<h2>The memory list (E820)</h2>
+<p>A PC's memory has holes: areas for video, for firmware, for devices. The only reliable way to find the usable parts is to ask the BIOS. Each call returns one entry and a token to continue with.</p>
+<bits width="24" offsets cap="One entry, 24 bytes. The code asks for all 24; some BIOSes fill in only the first 20.">
+23 16 cyan start address
+15 8 green length
+7 4 amber type
+3 0 violet attributes
+</bits>
+<src lines="243-270" title="collect every entry"/>
+<walk>
+244-245 | Entries go to <code>ES:DI</code>, so the segment is 0.
+246 | <code>EBX</code> is the continuation token. 0 means "start at the beginning".
+247-248 | <code>DI</code> points to the first slot, 0x600. <code>BP</code> counts the entries.
+249-250 | The function number that gives the call its name.
+251 | The letters "SMAP" as a number. It proves that the caller means this function.
+252 | Room for 24 bytes.
+253 | Set the attributes to 1, "valid", before asking. If the BIOS writes only 20 bytes, the field still holds something sensible.
+254-255 | Ask. Carry set means finished, or not supported.
+256-257 | A proper answer returns "SMAP" in <code>EAX</code>. Anything else: stop.
+258-260 | Combine the two halves of the length with <code>or</code>. The result is 0 only if both are 0. Empty entries are ignored.
+261-262 | Keep it: count one more and move to the next slot. If an entry is skipped these lines do not run, and the next answer overwrites it.
+263-265 | The BIOS returned a new token. 0 means that was the last entry.
+266-267 | Space for more? Go round again. At 32 entries we stop, so that the list cannot run into other data.
+268-270 | Store the count as a dword: the low half from <code>BP</code>, the high half 0. If the function did not exist, the count is 0 and the kernel can see that.
+</walk>
+<note kind="hw"><p>The list on the test machine, read by a CATG64 program. Type 1 is free to use, 2 is reserved, 3 holds tables that can be reclaimed after reading. Note the hole between 640 KB and 1 MB, and the large block starting at 1 MB. That one is your RAM.</p></note>
+<rec name="dump" part="out" title="start, length, type" grep="^(boot|E820|0000)"/>
+
+<h2>The A20 gate</h2>
+<src lines="272-286" title="open A20, save the bundle address, call the two helpers"/>
+<walk>
+273-274 | Ask the BIOS to open it. The result is not checked, since the next lines also do it directly.
+275 | Port 0x92 is a small control register on the motherboard.
+276-277 | Bit 1 is the A20 gate. Open already? Then leave the port alone.
+278 | Set bit 1.
+279 | Clear bit 0. On this port, writing a 1 to bit 0 <b>resets the computer</b>. This line is a safety measure.
+280 | Write it back.
+281-284 | Copy the bundle's address from the header to its public place. A qword is expected there, so the upper half is set to 0.
+285 | Load the kernel. It must come after A20 is open, because it writes above 1 MB.
+286 | Choose the graphics mode. It comes after the loading, since it uses the bounce buffer as scratch space.
+</walk>
+<note kind="hist" title="What is A20?"><p>The first PC had 20 address lines, A0 to A19, so addresses past 1 MB wrapped round to 0. Some programs relied on that. When the 1984 PC/AT got more lines, IBM added a switch that holds line A20 at zero to keep those programs working, and wired it to a spare pin on the keyboard controller. While that gate is shut, address bit 20 is always 0. Writing to 0x1000000 would work, but 0x1100000 would silently land on 0x1000000. The kernel would be written over itself.</p></note>
+<note kind="quirk"><p>The code never tests whether the gate really opened. Two methods cover practically every machine, and VMs normally start with it open. A stricter loader would write to one address, check whether the byte 1 MB higher changed too, and try the keyboard controller as a third method.</p></note>
+
+<h2>No long mode: the polite exit</h2>
+<src lines="331-334" title="the message for 32-bit machines"/>
+<walk>
+331-332 | Allow interrupts, in case a BIOS left them off.
+333-334 | Print the text with stage 1's routine, which never returns. We are still in real mode, so the BIOS can print for us.
+</walk>
+
+<h2>The kernel problem</h2>
+<p>The kernel has to go to 16 MB. The BIOS can read the disk, but it writes only to <code>segment:offset</code> addresses, which end at about 1 MB. Protected mode reaches 16 MB, but there the BIOS does not work. Neither can do the job alone.</p>
+<p>The answer has two parts:</p>
+<ol><li>a <b>bounce buffer</b>: the BIOS reads 24 KB into low memory, then we copy it up, over and over;</li>
+<li><b>unreal mode</b>: a state in which 16-bit code can write anywhere in the first 4 GB.</li></ol>
+<figure><svg viewBox="0 0 720 128"><g font-size="11" fill="#fff" text-anchor="middle"><g fill-opacity=".13"><rect x="4" y="38" width="120" height="50" rx="6" fill="#ffc94d" stroke="#ffc94d"/><rect x="262" y="38" width="170" height="50" rx="6" fill="#ff2bd6" stroke="#ff2bd6"/><rect x="572" y="38" width="144" height="50" rx="6" fill="#00f0ff" stroke="#00f0ff"/></g>
+<text x="64" y="68">disk</text><text x="347" y="60">bounce buffer</text><text x="347" y="77" fill="#b7b1dc" font-size="9.5">0x1000, 24 KB</text><text x="644" y="60">kernel</text><text x="644" y="77" fill="#b7b1dc" font-size="9.5">0x1000000 and up</text>
+<path d="M124 63H256M432 63H566" stroke="#8f89b8" stroke-width="1.6"/><path d="M262 63l-8 -4v8zM572 63l-8 -4v8z" fill="#8f89b8"/>
+<g class="lab" font-size="9.5" fill="#b7b1dc"><text x="192" y="52">bn_read (BIOS)</text><text x="500" y="52">copy_high (unreal)</text></g><path d="M644 94V112H64V94" stroke="#39ff8e" fill="none"/><path d="M64 88l-4 8h8z" fill="#39ff8e"/><text class="lab" x="347" y="126" font-size="9.5" fill="#39ff8e">repeat until nothing is left</text></g></svg>
+<figcaption>The CATG64 OS is 5,491 sectors. At 48 per trip, the loop goes round 115 times.</figcaption></figure>
+
+<h3>load_high: the loop in charge</h3>
+<src lines="337-371" title="prepare: count, start, which disk functions"/>
+<walk>
+337-340 | Is there a program at all? If not, return.
+341 | <code>bn_left</code> will count down. The "bn" in these names is short for bundle, though the routine loads the kernel as well.
+342-344 | The first sector to read is the one after the runtime: 17 + 1 = <b>18</b>. It is calculated, not fixed, so the runtime may grow.
+345 | The first destination is 16 MB.
+346 | Assume that LBA is not available.
+347-356 | The same question as in stage 1. If all three checks pass, set <code>bn_ext</code> to 1. It cannot borrow stage 1's answer, because stage 1 did not keep it.
+357-359 | Geometry: start with the floppy's.
+360-365 | Ask for the real geometry. If the call fails, carry on with the default.
+366-371 | The same unpacking as in stage 1: the low 6 bits are sectors per track, and the last head plus 1 is the number of heads. With LBA these values are never used.
+</walk>
+<src lines="372-395" title="read 24 KB, copy 24 KB, repeat"/>
+<walk>
+372-374 | <code>ES</code> = 0 again, since the geometry call may have changed it.
+375-377 | Nothing left: done.
+378-382 | The smaller of "what is left" and 48. The last trip is usually shorter.
+383 | Disk to bounce buffer.
+384-385 | Sectors to bytes: a shift left by 9 multiplies by 512. 48 sectors become 24,576 bytes.
+386 | Bounce buffer to high memory. It takes the length in <code>ECX</code> and moves the destination forward by itself.
+387-388 | Less to go.
+389-390 | Move the disk position forward.
+391 | Next trip.
+392-395 | Restore <code>ES</code> and return.
+</walk>
+
+<h3>bn_read: the same two routes</h3>
+<src lines="397-416" title="LBA version"/>
+<walk>
+397-399 | Choose the route that <code>load_high</code> found.
+400-403 | Fill in this routine's own packet. The buffer address in it never changes.
+404 | Three attempts.
+405-410 | Extended read. Success: return.
+411-416 | Reset, retry, or give up with a message.
+</walk>
+<src lines="417-460" title="CHS version"/>
+<walk>
+417-418 | <code>BP</code> is the number of the sector within this trip, 0 to 47.
+419-421 | All done? Return.
+422 | Three attempts for this sector.
+423-426 | Sector on disk = start of this trip + <code>BP</code>. Everything is 32 bits wide here, because a large kernel lies beyond sector 65,535 on no floppy but might on a disk.
+427-429 | Divide <code>EDX:EAX</code> by sectors per track. As always, clear the upper half first.
+430-431 | The remainder plus 1 is the CHS sector.
+432-434 | Divide by the number of heads. <code>ESI</code> is used because <code>CL</code> is already taken.
+435-438 | Pack head and cylinder exactly as in stage 1.
+439 | The drive.
+440-443 | The destination segment: 0x100 (the buffer's address divided by 16) plus 0x20 for each sector.
+444-447 | Read one sector at offset 0.
+448-453 | Reset, retry, or give up.
+454-456 | Next sector.
+457-460 | The common exit for both routes: <code>ES</code> = 0, return.
+</walk>
+<src lines="462-464" title="failure"/>
+<walk>
+462-464 | Print "cannot read the kernel" and stop.
+</walk>
+<note kind="quirk" title="A weak spot in the LBA retry"><p>When a read fails halfway, the BIOS is allowed to write the number of sectors it <em>did</em> manage into the packet's count field. Stage 1 copes with that: line 129 reads the count back from the packet and advances by only that much. <code>bn_read</code> does not. It sets the count once, at line 401, before the retry loop. A retry could then read fewer sectors and report success, while <code>load_high</code> still moves on by the full amount. It would take a failing disk and a BIOS that does this, so you may never see it. The cure is small: set <code>bdap_count</code> inside the loop, after <code>.lba_retry:</code>.</p></note>
+
+<h2>Unreal mode, step by step</h2>
+<p>Each segment register has a visible part, the number you load, and a <b>hidden</b> part, which the processor really uses: a base address, a limit and access rights.</p>
+<ul><li>In real mode, loading a segment register sets the hidden base to number × 16 and <b>does not touch the limit</b>, which is normally 64 KB.</li>
+<li>In protected mode, loading it copies base, limit and rights from a table, the GDT. Our data entry has a limit of 4 GB.</li></ul>
+<p>So: go to protected mode, load the registers, come back. The 4 GB limit stays behind. The manufacturers never planned this as a feature, but processors have worked this way since the 386.</p>
+<src lines="466-492" title="copy_high"/>
+<walk>
+466-467 | Save the byte count, because <code>ECX</code> is needed later and this is the safe way to keep it.
+468 | No interrupts. In protected mode an interrupt would be looked up in a table that we have not made. The machine would reset.
+469 | Tell the processor where the GDT is (lines 596 to 605).
+470-472 | Bit 0 of <code>CR0</code> is <b>PE</b>, protection enable. Setting it turns on protected mode.
+473 | A jump to the next instruction. It makes the processor throw away instructions it fetched before the mode changed.
+474-477 | Load <code>DS</code> and <code>ES</code> with 0x10, the data entry. This is the moment the hidden limits become 4 GB. It is the only reason for going to protected mode at all.
+478-480 | Clear PE: back to real mode, after about six instructions. Then the same kind of jump again.
+481-484 | Load 0, as real-mode code expects. The base becomes 0, and the limit stays 4 GB.
+485 | Interrupts on again, for the BIOS.
+486-487 | Get the byte count back and divide by 4, since we copy dwords.
+488-489 | From the bounce buffer, to the current destination.
+490 | Copy <code>ECX</code> dwords from <code>DS:ESI</code> to <code>ES:EDI</code>. The prefix <code>a32</code> says "use the 32-bit address registers". Without it, 16-bit code would use <code>SI</code> and <code>DI</code> and never leave the first 64 KB.
+491-492 | <code>EDI</code> has moved along with the copy and now points just past the end: the perfect starting point for the next trip.
+</walk>
+<note kind="key" title="Why do it again for every 24 KB?"><p>Between two copies we call the BIOS, and the BIOS may visit protected mode itself and leave ordinary 64 KB limits behind. Setting it up fresh each time costs almost nothing and removes the doubt.</p></note>
+<note kind="hw"><p>After loading the 47-sector test program from a hard disk, the variables read as below. The next sector would be 18 + 47 = 65. The destination moved by 47 × 512 = 0x5E00 bytes. 63 sectors and 16 heads is the geometry of the virtual disk.</p></note>
+<rec name="dump" part="out" title="the loader's variables afterwards" grep="^bn_"/>
+
+<h2>Choosing a graphics mode</h2>
+<p>Graphics cards speak through a BIOS extension called <b>VBE</b>. We want one thing from it: a mode of the requested size in which the screen is simply a large array in memory, 4 bytes per pixel. That array is the <b>linear framebuffer</b>. To find it, go through the card's list of modes one by one.</p>
+<src lines="495-513" title="get the list of modes"/>
+<walk>
+495-499 | First write "no graphics": width 0 and framebuffer address 0. If anything below fails, the kernel sees zeros and uses text mode.
+500-501 | Width 0 in the header means the program did not ask for graphics.
+502-504 | The answer goes to <code>ES:DI</code>, the bounce buffer, which is free by now.
+505 | Write "VBE2" there first. It tells the card that we know version 2 and have room for the longer answer. NASM turns the four letters into a dword.
+506-509 | Function 0x4F00, "describe yourself". Every VBE call returns 0x004F in <code>AX</code> when it worked.
+510-513 | At offset 14 of the answer is a far pointer to the mode list: offset first, then segment. Keep it in <code>FS:SI</code>.
+</walk>
+<src lines="514-543" title="examine each mode"/>
+<walk>
+514-518 | Take the next mode number and step forward. 0xFFFF ends the list.
+519 | Remember the number.
+520-521 | Save our place in the list. The comment gives the reason: the BIOS may change <code>FS</code>.
+522-526 | Function 0x4F01, "describe mode CX". The answer goes 512 bytes further on, so that it does not overwrite the first answer. The mode list is often stored inside that one.
+527-528 | Restore our place.
+529-530 | This mode cannot be described: next.
+531-534 | Bit 0: the hardware supports it. Bit 7: it has a linear framebuffer. 0x81 is both bits together, and <b>both</b> must be set. Comparing after the <code>and</code> checks exactly that.
+535-540 | Right width? Right height?
+541-542 | 32 bits per pixel.
+543-544 | Memory model 6 is "direct colour": the pixel value is the colour itself, not an index into a palette.
+</walk>
+<src lines="544-574" title="set the mode, or try 1024 x 768"/>
+<walk>
+545-546 | A match. Adding bit 14 to the mode number asks for the linear framebuffer.
+547-550 | Function 0x4F02, "set this mode". The screen changes here. If it fails, give up and stay with text.
+551-554 | Tell the kernel: width and height.
+555-556 | Bytes per row, also called the <b>pitch</b>. It can be more than width × 4, so a program must use it to find the next row.
+557 | Bits per pixel: always 32.
+558-559 | The address of the pixels. It is often near the top of the first 4 GB, which is one reason why the page tables cover all 4 GB.
+560 | Done.
+561-565 | The list ended without a match. If we were already looking for 1024 × 768, accept defeat.
+566-569 | Otherwise change the wish to 1024 × 768 and search again from the start.
+570-574 | Clean up the segment registers.
+</walk>
+<note kind="hw"><p>Asked for 1024 × 768, the machine chose mode 0x144. The pitch is 1024 × 4 = 4096, and the pixels are at 3.5 GB.</p></note>
+<rec name="dump" part="out" title="what the kernel is told" grep="^video"/>
+<note kind="quirk"><p>Line 555 reads the pitch at offset 16. Cards with VBE version 3 also give a separate pitch for the linear framebuffer, at offset 50. The two are almost always equal. If a picture ever comes out slanted on a real PC, look here first.</p></note>
+
+<h2>Stage 2's variables and messages</h2>
+<src lines="576-593" title="data"/>
+<walk>
+576-577 | Sectors left, and sectors in this trip.
+578-581 | Geometry, the LBA flag, and attempts left.
+582 | The graphics mode being examined.
+583-585 | The next sector to read and the next destination, both 32 bits and placed on a multiple of 4.
+586-589 | The second disk address packet. Line 588 is its buffer: offset 0x1000, segment 0.
+590-593 | The two messages. The second says what is wrong <em>and</em> how to fix it. The usual cause is a virtual machine that was created as 32-bit.
+</walk>
+
+<h2>Remember</h2>
+<ul><li>Order: CPU check, memory list, A20, load, graphics. A20 must come before loading, and graphics after it.</li>
+<li>The BIOS writes low, we copy high. The bounce buffer sits between.</li>
+<li>Unreal mode is real mode with 4 GB segment limits left over from a short visit to protected mode.</li>
+<li>If graphics fail, the framebuffer address stays 0 and the kernel runs in text mode.</li></ul>

@@ -1,0 +1,9 @@
+"unmasking IRQ0 with no handler" CR
+0xFE 0x21 OUTB STI
+WAIT WAIT WAIT WAIT WAIT
+"5 timer interrupts came and went" CR
+TICK 32 SETVEC
+:LP WAIT N3 F 5 L LP *
+CLI "handler counted " N3 F PUTN CR H
+:TICK ! ! N3 F 1 A N3 T 0x20 0x20 OUTB R
+:N3 .quad 0

@@ -1,0 +1,120 @@
+kick: Chapter 6 · lines 288 to 329, 595 to 608
+tag: the jump
+title: From 16 to 64 bits
+toc: Page tables, the GDT decoded bit by bit, and the fifteen instructions of the switch
+lede: Four things must be ready before the processor accepts 64-bit mode: page tables, a feature called PAE, a permission bit, and a table entry that describes 64-bit code. Then one jump does it.
+---
+<h2>Silence first</h2>
+<src lines="288-292" title="no interrupts from here on"/>
+<walk>
+289 | No more hardware interrupts. The BIOS's handlers are 16-bit code and will be useless in a moment.
+290-292 | Also tell both interrupt chips to keep quiet: a 1 in this register blocks a line, and 0xFF blocks all eight. Port 0xA1 is the second chip, 0x21 the first.
+</walk>
+<p>From this point the runtime is on its own. Interrupts stay off until your program turns them on.</p>
+
+<h2>Page tables: how an address is looked up</h2>
+<p>In long mode the processor splits every address into pieces. Each piece is an index into one level of a tree of tables. Each table has 512 entries of 8 bytes, so it is 4 KB in size.</p>
+<bits width="48" per="48" cap="A 48-bit address with 2 MB pages. 9 bits choose one of 512 entries; 21 bits choose one of 2,097,152 bytes.">
+47 39 violet PML4 index
+38 30 pink PDPT index
+29 21 amber PD index
+20 0 cyan offset inside the 2 MB page
+</bits>
+<figure><svg viewBox="0 0 720 190"><g font-size="10.5" fill="#fff"><g fill-opacity=".13"><rect x="4" y="60" width="70" height="36" rx="5" fill="#8f89b8" stroke="#8f89b8"/><rect x="118" y="40" width="126" height="76" rx="5" fill="#a07bff" stroke="#a07bff"/><rect x="290" y="40" width="126" height="96" rx="5" fill="#ff2bd6" stroke="#ff2bd6"/><rect x="462" y="20" width="110" height="140" rx="5" fill="#ffc94d" stroke="#ffc94d"/><rect x="620" y="20" width="96" height="140" rx="5" fill="#00f0ff" stroke="#00f0ff"/></g>
+<text x="14" y="75">CR3</text><text x="14" y="89" font-size="9" fill="#b7b1dc">0x1000</text><text x="128" y="32" font-size="9.5" fill="#b7b1dc">PML4 at 0x1000</text><text x="128" y="62">[0]</text><text x="128" y="82" fill="#8f89b8">[1] to [511]</text><text x="128" y="98" fill="#8f89b8">empty</text><text x="300" y="32" font-size="9.5" fill="#b7b1dc">PDPT at 0x2000</text><text x="300" y="60">[0]  0 to 1 GB</text><text x="300" y="78">[1]  1 to 2 GB</text><text x="300" y="96">[2]  2 to 3 GB</text><text x="300" y="114">[3]  3 to 4 GB</text><text x="472" y="14" font-size="9.5" fill="#b7b1dc">4 PDs, 0x3000-0x6FFF</text><text x="472" y="46">4 x 512 =</text><text x="472" y="62">2,048 entries</text><text x="472" y="90" fill="#b7b1dc" font-size="9.5">each maps</text><text x="472" y="104" fill="#b7b1dc" font-size="9.5">2 MB</text><text x="630" y="14" font-size="9.5" fill="#b7b1dc">memory</text><text x="630" y="46">0 to 4 GB</text><text x="630" y="74" fill="#b7b1dc" font-size="9.5">address in</text><text x="630" y="88" fill="#b7b1dc" font-size="9.5">= address out</text>
+<g stroke="#8f89b8" stroke-width="1.5" fill="none"><path d="M74 78C96 78 96 58 114 58M166 58C230 58 260 57 286 57M394 57C430 57 440 40 458 40M572 80H616"/></g></g></svg>
+<figcaption>Six tables of 4 KB. With 4 KB pages, the same 4 GB would need 2,048 more tables.</figcaption></figure>
+
+<src lines="294-312" title="build the six tables"/>
+<walk>
+295-297 | Fill from 0x1000.
+298 | 0x3000 = 12,288 <b>words</b>, which are 0x6000 = 24,576 bytes: six tables.
+299 | Store 0 that many times. This wipes the last piece of kernel out of the bounce buffer. A leftover byte here would look like a page-table entry.
+300 | The first entry of the PML4 points to the PDPT. 0x2000 is the address and the 3 is two flag bits: <b>present</b> and <b>writable</b>. Tables are always at multiples of 4096, so the low 12 bits of an address are free to hold flags.
+301-304 | Four PDPT entries point to the four page directories, 1 GB each.
+305 | The first directory.
+306 | 0x83 = <code>1000 0011</code>: present, writable, and bit 7, <b>page size</b>. Bit 7 means "stop here, this entry is a 2 MB page". The address part is 0.
+307 | 2,048 entries.
+308-310 | Write an entry; the next page starts 2 MB higher. Only the low 4 bytes are written, as the high 4 are already 0.
+311-312 | The next entry is 8 bytes further on. <code>loop</code> subtracts 1 from <code>CX</code> and jumps if it is not 0.
+</walk>
+<bits width="64" cap="Entry 8 of the first directory, where the kernel is: 0x00000000010000E3. The flags E3 are 1110 0011: the loader's 83, plus the A (accessed) and D (dirty) bits, which the processor sets by itself.">
+63 32 dim upper address bits: 0
+31 21 cyan address 16 MB
+20 8 dim 0
+7 7 pink PS
+6 6 amber D
+5 5 amber A
+4 2 dim 0
+1 1 green W
+0 0 green P
+</bits>
+<p><b>Follow one address by hand.</b> Where does <code>0x1000000</code> lead? The PML4 index is 0 and the PDPT index is 0. The PD index is 0x1000000 / 0x200000 = 8. The offset is 0. Entry 8 contains 8 × 2 MB = 0x1000000. In and out are equal, and that is true for every address below 4 GB.</p>
+<note kind="hw"><p>The tables as a running program finds them. 23 instead of 03, and E3 instead of 83, are the accessed and dirty bits again. The entry for 2 MB still says 83, because nothing has used that memory yet.</p></note>
+<rec name="dump" part="out" title="page tables" grep="^(pml4|pdpt|pd )"/>
+<note kind="warn" title="What this map does not protect"><p>Every page below 4 GB is present and writable, <b>including address 0</b>. A program that follows a null pointer does not crash here: it quietly reads or overwrites the old BIOS table. On the test machine, reading address 0 returned <code>F000FF53F000FF53</code>. There are no guard pages around the stacks either. Only addresses of 4 GB and above cause a page fault.</p></note>
+
+<h2>The GDT</h2>
+<p>The <b>Global Descriptor Table</b> lists the kinds of memory segments that exist. In 64-bit mode the addresses in it are mostly ignored, but the processor still insists on having one, since the entry for code is what says "this is 64-bit".</p>
+<src lines="595-608" title="five descriptors and two pointers"/>
+<walk>
+595 | Descriptors are fastest on a multiple of 8.
+596-597 | Entry 0 must be empty. Using it by mistake causes an error, which is exactly its purpose.
+598 | 0x08, kernel code, 64-bit.
+599 | 0x10, kernel data. Unreal mode gets its 4 GB limit from this entry as well.
+600-601 | 0x18 and 0x20, the same two for user programs with fewer rights. The runtime does not use them itself. They are in this order because the instruction <code>sysret</code> demands it.
+602-605 | What <code>lgdt</code> reads: the size of the table <b>minus 1</b>, then its address. Five entries are 40 bytes, so the size field says 39.
+606-608 | A pointer to an empty interrupt table: size 0, address 0.
+</walk>
+<h3>Reading 0x00AF9A000000FFFF</h3>
+<bits width="64" cap="The kernel code descriptor. The address and the limit are cut into pieces for historical reasons.">
+63 56 dim base 00
+55 52 green flags A
+51 48 dim limit F
+47 40 pink access 9A
+39 16 dim base 000000
+15 0 dim limit FFFF
+</bits>
+<table><thead><tr><th>Part</th><th>Bits</th><th>Meaning</th></tr></thead>
+<tr><td>Access <code>9A</code></td><td><code>1 00 1 1 0 1 0</code></td><td>present; privilege 0 (kernel); normal segment; <b>code</b>; not conforming; readable; not used yet</td></tr>
+<tr><td>Flags <code>A</code></td><td><code>1 0 1 0</code></td><td>limit counted in 4 KB; not 32-bit; <b>L = 1: 64-bit code</b>; unused</td></tr>
+<tr><td>Base</td><td>0</td><td>the segment starts at 0</td></tr>
+<tr><td>Limit <code>FFFFF</code></td><td>× 4 KB</td><td>4 GB</td></tr></table>
+<p>The others are small variations. Data is <code>92</code> instead of <code>9A</code>: the code bit is 0. Its flags are <code>C</code> instead of <code>A</code>: 32-bit, not 64-bit, which data segments do not care about. The user versions are <code>F2</code> and <code>FA</code>: the privilege is 3 instead of 0.</p>
+<p>The <b>selector</b> is the number you load into a segment register. It is the entry's position in bytes, so entry 1 is 0x08 and entry 2 is 0x10. The lowest three bits have other uses and are 0 here.</p>
+
+<h2>The switch</h2>
+<src lines="314-329" title="the most important fifteen instructions in the file"/>
+<walk>
+315 | Load the <b>empty</b> interrupt table. If something goes wrong in the next few instructions, the machine resets at once instead of running BIOS code in the wrong mode.
+316 | Load the GDT.
+317-318 | <code>CR3</code> = 0x1000, the address of the PML4. Paging is still off; this only says where the tables are.
+319-321 | Set bit 5 of <code>CR4</code>: <b>PAE</b>, the paging format with 8-byte entries. Long mode requires it.
+322-325 | <code>EFER</code> is a special register without a name in assembly. You reach it by number, through <code>ECX</code>, with <code>rdmsr</code> and <code>wrmsr</code>. Bit 8 is <b>LME</b>, long mode enable. It is a permission: nothing happens yet.
+326-328 | Set two bits in <code>CR0</code> at once: bit 0, <b>PE</b>, protection, and bit 31, <b>PG</b>, paging. The processor sees paging being turned on while LME is set, and <b>enters long mode</b>. It confirms this by setting another bit in EFER, LMA.
+329 | A far jump loads <code>CS</code> with 0x08, our 64-bit code entry. The first instruction at <code>long_entry</code> is decoded as 64-bit.
+</walk>
+<table><thead><tr><th>After line</th><th>Mode</th><th>What changed</th></tr></thead>
+<tr><td>316</td><td>real mode, 16-bit</td><td>the tables are known but not used</td></tr>
+<tr><td>321</td><td>real mode, 16-bit</td><td>PAE paging chosen</td></tr>
+<tr><td>325</td><td>real mode, 16-bit</td><td>long mode permitted</td></tr>
+<tr><td>328</td><td><b>long mode</b>, running 16-bit code</td><td>paging is on; the old code segment is still loaded</td></tr>
+<tr><td>329</td><td><b>long mode, 64-bit</b></td><td>the new code segment is in effect</td></tr></table>
+<note kind="key" title="Why the identity map has to be there"><p>Between lines 328 and 329 the processor must fetch one more instruction: the jump. Paging is already on, so its address goes through the new tables. If address 0x7F37 did not map to itself, the processor would fetch something else and crash. The tables must be correct <em>before</em> the switch, at least for the code that does the switching.</p></note>
+<note kind="hist" title="A shortcut"><p>The processor manuals describe the long way: first protected mode, then long mode. Setting PE and PG together skips the middle step. It is a well-known technique in small loaders, and works on both Intel and AMD processors.</p></note>
+<note kind="hw"><p>Read back by a 64-bit program. CR0 has bits 31 (PG), 4 (always 1) and 0 (PE). CR4 has bit 5, PAE. EFER is 0x500: bit 8, LME, which we set, and bit 10, <b>LMA</b>, "long mode active", which the processor set.</p></note>
+<rec name="dump" part="out" title="control registers" grep="^(cr0|efer)"/>
+
+<h2>If it goes wrong</h2>
+<p>There is no error message for a mistake in this chapter. With an empty interrupt table, any fault becomes a <b>triple fault</b>: the processor cannot report the problem, cannot report that it could not report it, and resets. On a PC you see an endless reboot. VirtualBox stops and calls it a "guru meditation".</p>
+<table><thead><tr><th>Mistake</th><th>When it dies</th></tr></thead>
+<tr><td>PAE not set, or <code>CR3</code> wrong</td><td>at line 328, or on the very next fetch</td></tr>
+<tr><td>Rubbish in the page tables</td><td>line 328, or later, when that address is used</td></tr>
+<tr><td>L bit missing in the code descriptor</td><td>after the jump: 64-bit code is decoded as 32-bit and does something random</td></tr>
+<tr><td>GDT size one entry too small</td><td>line 329</td></tr>
+<tr><td>Interrupts still enabled</td><td>at the next timer tick, at most 55 thousandths of a second later</td></tr></table>
+
+<h2>Remember</h2>
+<ul><li>The recipe: <b>tables, CR3, PAE, LME, PG + PE, far jump</b>. Say it until you know it by heart.</li>
+<li>LME gives permission, PG triggers the switch, and the far jump makes the code 64-bit.</li>
+<li>6 tables, 24 KB, 4 GB, every address to itself.</li></ul>

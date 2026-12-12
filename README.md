@@ -1123,36 +1123,37 @@ curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db
 
 ## CATG64 Trainer: study the system on a phone
 
-An Android app (8.0 or newer) for learning this project away from the computer:
-854 questions with answers, explanations and examples, from the compiler, the
-x86 and the OS to the amino acids and genes.
+An Android app for learning this project away from the computer. It teaches the
+four things CATG64 is made of: the biology of codons, a stack language, x86-64
+and how an OS works. It starts from the basics, so it also suits someone new to
+the project.
+
+<p>
+<img src="trainer/screenshots/home.png" width="190" alt="Home screen">
+<img src="trainer/screenshots/quiz.png" width="190" alt="A stack question with its explanation">
+<img src="trainer/screenshots/codon.png" width="190" alt="The sickle-cell mutation in the codon lab">
+<img src="trainer/screenshots/step.png" width="190" alt="Factorial running one opcode at a time">
+</p>
 
 **[Download CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.0/CATG64-Trainer.apk)**
-on the phone and open it. Android asks once to allow installing apps from your
-browser; allow it and tap Install. The same file is in the [`APK/`](APK) folder.
-The app works offline and asks for no
+on the phone (Android 8.0 or newer) and open it. Android asks once to allow
+installing apps from your browser; allow it and tap Install. The same file is in
+the [`APK/`](APK) folder. The app works offline, with no account and no
 permissions.
 
-- **Quizzes**: multiple choice, typed answers, predict the stack, find the bug,
-  put in order, explain it. What you miss comes back sooner.
-- **Exams, flashcards** and a one-minute codon sprint.
-- **Labs**: a stack stepper that runs `.aa` code one opcode at a time, a codon
-  lab for mutations, a DNA reader, the boot timeline, annotated source, the
-  memory map and a number lab.
-- **Look up**: the 64 opcodes, amino acids, 192 genes, macros and a glossary.
+- **854 questions** in seven tracks: AA language, opcodes, compiler, assembly,
+  system, OS and biology. Every one has an explanation; many show the stack step
+  by step, an example, and the line in this repository it comes from.
+- **Reviews**: what you miss comes back soon, what you know comes back after
+  days, then weeks. Also exams, flashcards and a one-minute codon sprint.
+- **Labs**: run `.aa` code one opcode at a time with both stacks in view, mutate
+  a codon, read DNA in six frames, follow the boot in 17 steps, and read 22
+  pieces of the real source with notes.
+- **Look up**: the 64 opcodes, the amino acids, the 192 genes, macros and a
+  glossary, with one search box.
 
-Progress stays on the phone; save it to a file before uninstalling
-(Progress, Backup).
-
-To rebuild it after changing the project (needs a JDK, node and the Android SDK):
-
-```sh
-python3 trainer/build.py      # APK/CATG64-Trainer.apk
-python3 trainer/test.py       # the app's stepper against CATG64.py's emulator
-```
-
-The questions are in `trainer/content/`. The build looks up every source
-reference and runs the example programs, and stops if one no longer holds.
+**[The full guide](trainer/README.md)** has where to start, every feature, how to
+back up your progress, the limits, and how to build the app or add questions.
 
 ## License
 

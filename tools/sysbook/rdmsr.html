@@ -1,0 +1,99 @@
+full: Read a model-specific register
+lede: When the designers ran out of registers with names, they started numbering them. Today a processor has hundreds: the clock, the temperature, the entrance for system calls. RDMSR reads any of them, if you know its number.
+---
+<h2>The idea</h2>
+<p>A <b>model-specific register</b>, or MSR, is a 64-bit register identified by a 32-bit number. At first these really were specific to one model of processor. Many have since become part of the architecture and are the same on every x86-64 CPU, but the name has stayed. RDMSR takes a number and gives the contents.</p>
+<plain>A hotel with very many numbered safes. Some hold things that every hotel has in the same place (the main key, the clock). Others exist <em>only in this hotel</em>. If you ask for a number that is not there, an alarm goes off.</plain>
+
+<h2>Inside the CPU</h2>
+<h3>What happens</h3>
+<p>The number goes in <code>ECX</code>, and the result comes back in two halves, <code>EDX</code> (high) and <code>EAX</code> (low), a leftover from 32-bit days. Ring 0 is required. A number the CPU does not have raises <b>#GP</b>.</p>
+<p>CATG64 joins the halves for you and leaves one 64-bit value on the stack.</p>
+<h3>The ones worth knowing</h3>
+<table><thead><tr><th>Number</th><th>Name</th><th>What it holds</th></tr></thead>
+<tr><td><code>0x10</code></td><td><b>TSC</b></td><td>the time-stamp counter: a clock that ticks billions of times a second</td></tr>
+<tr><td><code>0x1B</code></td><td>APIC_BASE</td><td>where this core's interrupt controller is, and whether it is on</td></tr>
+<tr><td><code>0x277</code></td><td>PAT</td><td>how kinds of memory are cached</td></tr>
+<tr><td><code>0xC0000080</code></td><td><b>EFER</b></td><td>the switches for 64-bit mode, syscall and no-execute</td></tr>
+<tr><td><code>0xC0000081</code></td><td>STAR</td><td>segment selectors for syscall and sysret</td></tr>
+<tr><td><code>0xC0000082</code></td><td><b>LSTAR</b></td><td>the address syscall jumps to</td></tr>
+<tr><td><code>0xC0000084</code></td><td>SFMASK</td><td>which flags syscall clears</td></tr>
+<tr><td><code>0xC0000100</code></td><td>FS_BASE</td><td>per-thread data of user programs</td></tr>
+<tr><td><code>0xC0000101</code></td><td>GS_BASE</td><td>per-core data of the kernel</td></tr>
+<tr><td><code>0xC0000102</code></td><td>KERNEL_GS_BASE</td><td>the one waiting to be swapped in by <code>swapgs</code></td></tr></table>
+<h3>EFER in detail</h3>
+<bits width="12" per="12" cap="The low bits of EFER, the extended feature enable register. SCE: syscall enabled. LME: long mode enabled. LMA: long mode active. NXE: no-execute enabled.">
+11 11 pink NXE
+10 10 green LMA
+9 9 dim
+8 8 green LME
+7 1 dim
+0 0 cyan SCE
+</bits>
+<p>LME is a <em>request</em>: "64-bit mode, when paging is turned on". LMA is the <em>answer</em>, set by the CPU itself. They are separate because changing the mode takes several steps, and the request has to come first.</p>
+<plain>LME is ticking the box "I would like to". LMA is the light that comes on when it <em>has happened</em>.</plain>
+<h3>The time-stamp counter</h3>
+<p>The TSC counts up from power-on. Originally it counted the core's own clock cycles. On modern CPUs it runs at a constant rate, whatever the core is doing, which makes it a very good clock. Programs usually read it with <code>rdtsc</code>, which works in ring 3 unless the kernel forbids it.</p>
+<plain>A stopwatch in the processor that <em>never stops</em>. To time something, look before, look after, and subtract.</plain>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>The middle is the interesting part. <code>shl rdx, 32</code> moves the upper half up, and <code>or rax, rdx</code> joins the two. That is safe because RDMSR clears the upper 32 bits of both registers in 64-bit mode.</p>
+<cc title="the usual C wrapper">
+#include <stdint.h>
+
+static inline uint64_t rdmsr(uint32_t msr)
+{
+    uint32_t lo, hi;
+    asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr));
+    return (uint64_t)hi << 32 | lo;
+}
+</cc>
+
+<h2>Where it is used in the real world</h2>
+<ul><li><b>Sensors.</b> On Intel processors, tools that show the CPU's temperature read it from MSRs such as 0x19C.</li>
+<li><b>Profilers.</b> <code>perf</code> and VTune program the performance counters through MSRs and read them back.</li>
+<li><b>Crash analysis.</b> After a machine check, banks of MSRs say which part of the hardware reported the error.</li>
+<li><b>Linux from the command line.</b> With the <code>msr</code> module loaded, root can read them: <code>rdmsr 0xC0000080</code>, from the package <code>msr-tools</code>.</li>
+<li><b>Hypervisors.</b> They intercept most MSR accesses and decide what the guest may see. A guest can be told almost anything.</li></ul>
+
+<h2>Worked examples</h2>
+<h3>Example 1: are we really in 64-bit mode?</h3>
+<run id="rdmsr-1" title="EFER, bit by bit" hw expect="LMA  long mode active   1"/>
+<p>CATG64's boot loader turned on LME, and the CPU answered with LMA. It uses neither syscall nor no-execute pages, so those two are 0. The WRMSR chapter turns both on.</p>
+<h3>Example 2: a stopwatch, and a surprise</h3>
+<p>This measures three things with the time-stamp counter: nothing at all, a hundred STARTs, and one CPUID.</p>
+<run id="rdmsr-2" title="measuring in clock cycles" hw expect="nothing:"/>
+<p>Timing <em>nothing</em> takes thousands of cycles on the "real CPU" side. That is the cost of measuring. The program runs in a virtual machine, and there each RDMSR is an <b>exit</b>: the CPU leaves the guest, the hypervisor works out the answer, and the guest goes on. The hundred NOPs disappear in the noise, and CPUID, which also causes an exit, costs thousands more. On bare metal, <code>rdtsc</code> takes a few dozen cycles.</p>
+<plain>Weighing a feather while standing on the scales with it. First find out <em>what you weigh yourself</em>, then subtract.</plain>
+<note kind="tip" title="Three rules for timing"><p>Measure the empty case and subtract it. Repeat, and take the <b>smallest</b> value, because interruptions only ever add time. And remember that modern CPUs reorder instructions, so serious measurements put a fence such as <code>lfence</code> around <code>rdtsc</code>.</p></note>
+<h3>Example 3: ask without crashing</h3>
+<p>You cannot always know whether an MSR exists. The answer is to try and to catch the #GP. The handler sets a flag and moves the saved RIP past <code>rdmsr</code>, which is 2 bytes long.</p>
+<run id="rdmsr-3" title="a safe probe" hw expect="MSR" hwexpect="does not exist"/>
+<p>The first one exists. Its value, <code>FEE00900</code>, says: the interrupt controller is at 0xFEE00000, it is enabled (bit 11), and this is the core that booted the machine (bit 8). The emulator raises no faults here and returns 0.</p>
+<plain>Try the door handle with someone <em>ready to catch you</em>. Linux has a function for exactly this, <code>rdmsr_safe</code>.</plain>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Unknown number</td><td>#GP. An unprepared kernel crashes, perhaps only on <em>one</em> model of CPU.</td></tr>
+<tr><td>Forgetting the upper half</td><td>Addresses come out cut to 32 bits.</td></tr>
+<tr><td>Assuming all cores agree</td><td>Most MSRs exist once per core, some per processor. Read the one you mean, on the core you mean.</td></tr>
+<tr><td>Timing without allowing for exits</td><td>Nonsense inside a virtual machine, as seen above</td></tr></table>
+<note kind="sec"><p>LSTAR holds the address of a kernel function. Anyone who can read it knows where the kernel is in memory and has defeated address randomisation. That alone is reason enough to keep RDMSR in ring 0.</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>All four CC codons make proline, the amino acid with a fixed kink. Proline is a <em>structural</em> choice. It hardly reacts with anything, but it decides how a protein folds. MSRs are similar: they compute nothing, and they shape everything.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>An MSR is a <b>numbered</b> 64-bit register. RDMSR reads one, in ring 0 only.</li>
+<li>Unknown numbers raise <b>#GP</b>. Probe with a handler in place.</li>
+<li><b>EFER</b> has the 64-bit switches, <b>LSTAR</b> the system-call entrance, <b>0x10</b> is the clock.</li>
+<li>In a virtual machine, the hypervisor answers, and it takes its time.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>EFER reads <code>0xD01</code> on a Linux machine. Which features are on?</li>
+<li>Two TSC readings on a 3 GHz counter differ by 1,500,000. How much time has passed?</li>
+<li>Why does the handler in Example 3 add 2 to RIP? What would happen without it?</li></ol>
+<answer><li><code>1101 0000 0001</code>: NXE, LMA, LME and SCE. <b>No-execute, 64-bit mode enabled and active, and syscall.</b></li>
+<li>1,500,000 ÷ 3,000,000,000 = 0.0005 seconds, or <b>half a millisecond</b>.</li>
+<li>For a fault, the saved RIP points <em>at</em> the failing instruction. Without the change, the CPU would run <code>rdmsr</code> again and fault again, <b>forever</b>.</li></answer>

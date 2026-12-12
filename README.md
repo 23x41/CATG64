@@ -16,6 +16,8 @@ python3 CATG64.py vbox os.img --disk apps.img --fresh
 
 **[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (126 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
+**[CPU & System Opcodes](coders/CATG64-system-opcodes.pdf)** (PDF, 121 pages): a book about the 14 opcodes that run the machine itself, START to CTXSW: interrupts, descriptor tables, control registers, MSRs, CPUID and context switching, each explained twice, technically and in plain words. It is written for anyone learning x86-64, and its examples were run on a real CPU. `python3 tools/mksystem.py` rebuilds it from `tools/sysbook/`.
+
 CATG64 is the successor of HolyGATC/GATC64. The language keeps the same feel:
 a stack machine with one-letter opcodes, `:LABELS`, `K` literals and `"strings"`.
 Programs no longer run inside a Python VM. `CATG64.py` translates every opcode

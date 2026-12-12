@@ -1,0 +1,150 @@
+full: Load the Interrupt Descriptor Table register
+lede: Something happens: a key press, a bad pointer, a tick of the clock. Where does the CPU go? It looks in a table of 256 entries, and LIDT tells it where that table is. Until you have loaded one, every surprise is fatal.
+---
+<h2>The idea</h2>
+<p>The <b>Interrupt Descriptor Table</b>, or IDT, is an array in memory. Entry <em>n</em> is a <b>gate</b>: it holds the address of the code to run when event <em>n</em> happens, and the conditions under which it may be used. The CPU finds the array through a hidden register, the <b>IDTR</b>, and LIDT loads it, just as LGDT loads the GDTR.</p>
+<plain>It is the emergency list by the telephone. "Fire: call this number. Burst pipe: call that one." LIDT is sticking the list on the wall. You write it <em>before</em> there is a fire.</plain>
+<note kind="key"><p>The GDT says who may do what. The IDT says what to do when something happens. A kernel needs both before its first STI.</p></note>
+
+<h2>Inside the CPU</h2>
+<h3>The register</h3>
+<p>LIDT reads the same 10-byte structure as LGDT: a 16-bit limit and a 64-bit base. For a full table the limit is 256 × 16 − 1 = <b>4095</b>. The instruction is privileged, and it does not look at the table.</p>
+<h3>A gate: 16 bytes</h3>
+<bits width="64" cap="The first 8 bytes of a gate. The second 8 hold bits 63:32 of the handler's address, then 32 reserved bits.">
+63 48 cyan handler address 31:16
+47 47 green P
+46 45 pink DPL
+44 44 dim 0
+43 40 amber type
+39 35 dim 0
+34 32 violet IST
+31 16 blue selector
+15 0 cyan handler address 15:0
+</bits>
+<table><thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tr><td><b>handler address</b></td><td>64 bits in three pieces, for the same historical reasons as in the GDT</td></tr>
+<tr><td><b>selector</b></td><td>the code segment the handler runs in. This is how the GDT comes into every interrupt.</td></tr>
+<tr><td><b>type</b></td><td><code>0xE</code> interrupt gate (clears IF), <code>0xF</code> trap gate (leaves IF alone)</td></tr>
+<tr><td><b>DPL</b></td><td>which rings may use it with <code>INT n</code>. Hardware and exceptions ignore it.</td></tr>
+<tr><td><b>IST</b></td><td>0, or 1 to 7: switch to a special known-good stack (see LTR)</td></tr>
+<tr><td><b>P</b></td><td>present. If 0, the event becomes #NP instead.</td></tr></table>
+<plain>Each line of the list says: whom to call, which badge they wear, whether the phones go off during the call, and who is allowed to dial this number <em>for fun</em>.</plain>
+<h3>The vectors</h3>
+<p>Intel reserved the first 32 for the CPU itself. The rest are yours.</p>
+<table><thead><tr><th>Vector</th><th>Name</th><th>When</th><th>Error code</th></tr></thead>
+<tr><td>0</td><td>#DE</td><td>division by zero, or a quotient that does not fit</td><td></td></tr>
+<tr><td>1</td><td>#DB</td><td>debug: single step, hardware breakpoint</td><td></td></tr>
+<tr><td>2</td><td>NMI</td><td>non-maskable interrupt</td><td></td></tr>
+<tr><td>3</td><td>#BP</td><td><code>int3</code></td><td></td></tr>
+<tr><td>6</td><td>#UD</td><td>invalid opcode</td><td></td></tr>
+<tr><td>8</td><td>#DF</td><td>double fault: an exception while delivering an exception</td><td>always 0</td></tr>
+<tr><td>13</td><td>#GP</td><td>general protection: almost any broken rule</td><td>selector or 0</td></tr>
+<tr><td>14</td><td>#PF</td><td>page fault; the address is in CR2</td><td>bit flags</td></tr>
+<tr><td>32-255</td><td></td><td>devices, system calls, whatever the kernel decides</td><td></td></tr></table>
+<p>The full list is in the reference tables at the back.</p>
+<h3>Double and triple faults</h3>
+<p>If the CPU fails to start a handler, say because the gate is missing, it tries vector 8 instead. If that fails as well, nothing is left to try. The CPU shuts down, and the mainboard takes that as a request to <b>reset</b>.</p>
+<plain>You call the plumber: no answer. You call the emergency line: no answer either. Then the main breaker trips and the lights go out. That is a <em>triple fault</em>.</plain>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>It differs from LGDT in a single byte: <code>18</code> instead of <code>10</code>. That last byte holds the number 3 where LGDT has 2. One wrong bit loads the wrong table.</p>
+<p>The instruction is the easy part. The table is the work. Here is how a kernel in C fills in one gate:</p>
+<cc title="building and loading an IDT">
+#include <stdint.h>
+
+struct gate {
+    uint16_t offset_lo;
+    uint16_t selector;
+    uint8_t  ist;
+    uint8_t  type_attr;                 // 0x8E: present, DPL 0, interrupt gate
+    uint16_t offset_mid;
+    uint32_t offset_hi;
+    uint32_t reserved;
+} __attribute__((packed));
+
+static struct gate idt[256] __attribute__((aligned(16)));
+
+void set_gate(int v, void (*handler)(void), uint8_t type_attr)
+{
+    uint64_t a = (uint64_t)handler;
+    idt[v] = (struct gate){ a & 0xFFFF, 0x08, 0, type_attr,
+                            (a >> 16) & 0xFFFF, a >> 32, 0 };
+}
+
+void idt_load(void)
+{
+    struct { uint16_t limit; uint64_t base; } __attribute__((packed))
+        r = { sizeof idt - 1, (uint64_t)idt };
+    asm volatile("lidt %0" : : "m"(r));
+}
+</cc>
+<h3>Why handlers start in assembly</h3>
+<p>The CPU saves five values and nothing else. A handler written directly in C would overwrite registers that the interrupted code is still using. So each gate points to a small assembly <b>stub</b>. CATG64's runtime has 256 of them. Each pushes its vector number, and a dummy error code if the CPU did not push one, then jumps to common code that saves all 15 general registers:</p>
+<nasm title="shortened from runtime.asm">
+stub_33:                      ; the keyboard: vector 33
+    push 0                    ; no error code from the CPU: push a dummy
+    push 33                   ; which vector
+    jmp  isr_common
+
+isr_common:
+    push rax
+    push rbx
+    push rcx                  ; ... and so on, all 15
+    ; call the handler written in a high-level language
+    pop  rcx
+    pop  rbx
+    pop  rax
+    add  rsp, 16              ; drop the vector and the error code
+    iretq
+</nasm>
+<plain>The CPU saves your bookmark, but <em>not what is in your hands</em>. The first thing every helper does is to put your things carefully aside, and the last is to hand them back.</plain>
+
+<h2>Where it is used in the real world</h2>
+<ul><li><b>Boot.</b> Kernels often load several tables in turn: a minimal one that only reports early crashes, then the real one. Linux calls <code>load_idt</code> at several points while it starts.</li>
+<li><b>Rebooting.</b> If nothing gentler works, load an <em>empty</em> table and raise an interrupt. The triple fault resets the machine. Linux can do this on purpose, and Example 3 does too.</li>
+<li><b>Crash dumps.</b> Vector 14 and its relatives are where "blue screens" and kernel oopses begin.</li>
+<li><b>Hypervisors.</b> Each virtual CPU has its own IDTR, and VT-x and AMD-V swap it on every entry and exit.</li></ul>
+<note kind="hist"><p>In real mode the table was fixed at address 0, with 4 bytes per entry. DOS programs simply overwrote entries to "hook" interrupts, which made resident programs possible, and viruses.</p>
+<p>In 1997 an invalid instruction, nicknamed <b>F00F</b> after its first bytes, was found to freeze Pentium processors, even from an ordinary program. The workaround was pure IDT trickery: place the table so that its first entries lie in a write-protected page. The CPU then raised a page fault instead of hanging.</p></note>
+
+<h2>Worked examples</h2>
+<h3>Example 1: read the live table</h3>
+<p>CATG64's runtime builds an IDT at address <code>IDT_BASE</code>. This program takes two of its gates apart.</p>
+<run id="lidt-1" title="two gates, decoded" hw expect="vector 14" hwexpect="selector 8, IST 0, type 14, DPL 0, present 1"/>
+<note kind="hw"><p>The emulator has no table in memory. It looks handlers up in a list of its own, so every field reads 0. On the real CPU both are interrupt gates (type 14, or <code>0xE</code>) into the 64-bit kernel code segment.</p></note>
+<h3>Example 2: replace the table</h3>
+<p>This copies the table, changes one gate in the copy, and loads the copy. Gate 0x81 now leads to a hand-written stub that adds 1 to a counter. The same interrupt is raised before and after.</p>
+<run id="lidt-2" title="a second IDT" hw expect="old table: 0" hwexpect="new table: 1"/>
+<p>The stub is in raw bytes, because CATG64 has no opcode for <code>iretq</code>. It is about the smallest correct handler there is: it uses one register, and saves and restores it.</p>
+<h3>Example 3: how to reset a PC</h3>
+<run id="lidt-3" title="the last resort" hw noemu="Not run here: the emulator does not use the table, so it cannot triple-fault." hwexpect="triple fault"/>
+<plain>Take the emergency list off the wall, then start a small fire. <em>The building shuts down by itself.</em> Crude, but it works even when nothing else does.</plain>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Table freed, moved or overwritten</td><td>Triple fault at some random later moment. The CPU reads it on <em>every</em> interrupt.</td></tr>
+<tr><td>Wrong selector in the gates</td><td>#GP, whose handler has the same wrong selector, and so a triple fault.</td></tr>
+<tr><td>Ignoring error codes</td><td>Eight bytes too many on the stack for vectors 8, 10 to 14, 17 and 21. <code>iretq</code> then pops nonsense.</td></tr>
+<tr><td>PIC not remapped</td><td>The timer arrives as vector 8 and looks like a double fault.</td></tr>
+<tr><td>One core only</td><td>Each core has its own IDTR. They may share a table, but each must load it.</td></tr></table>
+<note kind="sec"><p>Whoever can write to the IDT controls the machine, because every key press goes through it. Rootkits used to hook entries to hide, so modern kernels map the table read-only and Windows checks it for changes.</p>
+<p>The instruction <code>sidt</code>, which only reads the register, used to work in ring 3. In 2004 a demonstration called <b>Red Pill</b> used it to detect virtual machines: the table's address looked different inside one.</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>All four codons that start with AC make threonine, and in CATG64 they form one family: ACA is INT, ACC is STI, ACG is LIDT and ACT is CLI. Everything about interrupts sits in a single box of the codon table.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>LIDT loads a <b>base and a limit</b>; 4095 for 256 gates of 16 bytes.</li>
+<li>A gate holds an <b>address</b>, a <b>selector</b>, a <b>type</b>, a <b>DPL</b> and an <b>IST</b> number.</li>
+<li>The first 32 vectors belong to the CPU.</li>
+<li>The table must stay valid for as long as the machine runs.</li>
+<li>No valid gate for an event means a double fault, then a triple fault, then a reset.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>A gate's type byte is <code>0xEF</code>. Decode it. What might this gate be for?</li>
+<li>At what address is the gate for the keyboard (vector 33) if the table starts at <code>0x100000</code>?</li>
+<li>You want a table with the 32 CPU exceptions only. What limit do you load, and what happens on a timer tick at vector 32?</li></ol>
+<answer><li><code>1 11 0 1111</code>: present, <b>DPL 3</b>, <b>trap gate</b>. Ring 3 may use it and interrupts stay on, so it is most likely a <b>system call</b>.</li>
+<li>0x100000 + 33 × 16 = <b>0x100210</b>.</li>
+<li>32 × 16 − 1 = <b>511</b>. Vector 32 is past the limit, so the CPU raises <b>#GP</b> instead.</li></answer>

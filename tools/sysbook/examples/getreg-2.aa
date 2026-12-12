@@ -1,0 +1,8 @@
+PF 14 SETVEC
+"reading a page that does not exist" CR
+0x123456789000 F               # not mapped: page fault
+:BACK "and we survived" CR H
+:PF !                          # ( frame -- )
+  "page fault at " 2 g PUTHEX  # CR2: the address it wanted
+  ", error code " D FRAME_ERR A F PUTN CR
+  BACK Z FRAME_RIP A T R       # resume somewhere safe

@@ -1,0 +1,55 @@
+kick: At the back
+title: Glossary
+lede: Short definitions. Where a word has a chapter of its own, the chapter says more.
+---
+<dl>
+<dt>APIC</dt><dd>Advanced Programmable Interrupt Controller. The modern successor to the PIC, one for each core.</dd>
+<dt>Canonical address</dt><dd>An address whose upper bits are all copies of bit 47. All others are invalid.</dd>
+<dt>Codon</dt><dd>Three letters of DNA. Each of the 64 codons is one CATG64 opcode.</dd>
+<dt>Context</dt><dd>Everything the CPU holds for a running program. Saving and restoring it lets programs take turns.</dd>
+<dt>Control register</dt><dd>CR0, CR2, CR3, CR4 and CR8: registers that configure the processor itself.</dd>
+<dt>CPL</dt><dd>Current privilege level: the ring the CPU is in now, the low two bits of CS.</dd>
+<dt>Critical section</dt><dd>A piece of code that must not be interrupted halfway, usually because it changes shared data.</dd>
+<dt>Descriptor</dt><dd>An 8- or 16-byte entry in the GDT that describes a segment or a TSS.</dd>
+<dt>Double fault</dt><dd>An exception that happens while the CPU is trying to deliver another. Vector 8.</dd>
+<dt>DPL</dt><dd>Descriptor privilege level. In a gate, the least privileged ring that may use it with INT.</dd>
+<dt>EFER</dt><dd>The MSR that holds the switches for 64-bit mode, syscall and no-execute.</dd>
+<dt>EOI</dt><dd>End of interrupt: the message to the interrupt controller that a handler has finished.</dd>
+<dt>Error code</dt><dd>An extra value that some exceptions push. It gives details of the cause.</dd>
+<dt>Exception</dt><dd>An event caused by the current instruction, such as a page fault. CLI does not hold it back.</dd>
+<dt>Frame</dt><dd>The values saved on the stack when an interrupt arrives. Changing them changes where and how the program goes on.</dd>
+<dt>Gate</dt><dd>An entry in the IDT: the address of a handler and the conditions for using it.</dd>
+<dt>GDT</dt><dd>Global Descriptor Table. Lists the kinds of code and data segments, and the TSS.</dd>
+<dt>Handler</dt><dd>The code that runs when an interrupt or exception arrives. Also called an interrupt service routine.</dd>
+<dt>Hypervisor</dt><dd>Software that runs virtual machines and decides what each of them sees of the real hardware.</dd>
+<dt>Identity mapping</dt><dd>Page tables in which every virtual address equals its physical address.</dd>
+<dt>IDT</dt><dd>Interrupt Descriptor Table. 256 gates, one for each vector.</dd>
+<dt>IF</dt><dd>The interrupt flag, bit 9 of RFLAGS. STI sets it and CLI clears it.</dd>
+<dt>IOPL</dt><dd>A field in RFLAGS. Rings above this number may not use CLI and STI.</dd>
+<dt>IRQ</dt><dd>Interrupt request: a line from a device to the interrupt controller.</dd>
+<dt>IST</dt><dd>Interrupt Stack Table: up to seven emergency stacks, listed in the TSS.</dd>
+<dt>Kernel</dt><dd>The core of an operating system, running in ring 0.</dd>
+<dt>Long mode</dt><dd>The x86-64 processor's 64-bit mode.</dd>
+<dt>MSR</dt><dd>Model-specific register: one of hundreds of numbered registers, read with RDMSR.</dd>
+<dt>NMI</dt><dd>Non-maskable interrupt. Arrives even when interrupts are off. Often means a hardware problem.</dd>
+<dt>NX</dt><dd>No-execute: a page-table bit that forbids running code from a page.</dd>
+<dt>Page fault</dt><dd>Exception 14: an address could not be translated, or the access was not allowed.</dd>
+<dt>Page table</dt><dd>The tree of tables that translates virtual into physical addresses.</dd>
+<dt>PIC</dt><dd>Programmable Interrupt Controller: the classic chip between devices and the CPU.</dd>
+<dt>Preemption</dt><dd>Taking the CPU from a program without its consent, usually on a timer tick.</dd>
+<dt>Race condition</dt><dd>A bug whose result depends on which of two things happens first.</dd>
+<dt>Ring</dt><dd>A privilege level. Ring 0 may do everything, ring 3 very little.</dd>
+<dt>RPL</dt><dd>Requested privilege level: the low two bits of a selector.</dd>
+<dt>Segment</dt><dd>Once a window into memory. In 64-bit mode, mainly a statement of mode and ring.</dd>
+<dt>Selector</dt><dd>A 16-bit number that picks a descriptor from the GDT.</dd>
+<dt>Serializing instruction</dt><dd>One that waits until everything before it is completely finished.</dd>
+<dt>Stack</dt><dd>Memory used last-in, first-out, for return addresses and temporary values.</dd>
+<dt>System call</dt><dd>A program's request to the kernel, by INT or syscall.</dd>
+<dt>TLB</dt><dd>Translation lookaside buffer: the CPU's memory of recent address translations.</dd>
+<dt>Trap gate</dt><dd>A gate that leaves interrupts on, in contrast to an interrupt gate.</dd>
+<dt>Triple fault</dt><dd>Failure to deliver even a double fault. The machine resets.</dd>
+<dt>TSC</dt><dd>Time-stamp counter: a fast, steady counter in the CPU, used as a clock.</dd>
+<dt>TSS</dt><dd>Task-state segment: in 64-bit mode, a list of stack addresses and the I/O map base.</dd>
+<dt>Vector</dt><dd>The number of an interrupt or exception, 0 to 255.</dd>
+<dt>Virtual address</dt><dd>The address a program uses, before translation.</dd>
+</dl>

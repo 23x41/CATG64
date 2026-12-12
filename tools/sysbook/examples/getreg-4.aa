@@ -1,0 +1,6 @@
+"rolls:" 8
+:LP " " ROLL C PUTN  1 S D LP *  ! CR H
+:ROLL                          # ( -- 1..6 )
+  19 g D NONE J                # RDRAND; 0 means it failed
+  6 v ! 1 A R                  # unsigned remainder, plus 1
+:NONE R

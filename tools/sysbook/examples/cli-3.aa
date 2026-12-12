@@ -1,0 +1,5 @@
+ON 0x80 SETVEC  ON 3 SETVEC
+c
+"interrupts are off" CR
+n 0x80  n 3 H
+:ON "vector " PUTN " arrived anyway" CR ! R

@@ -1,0 +1,27 @@
+TASKB B_R 8 S T                # B's first switch "returns" to TASKB
+B_R 8 S CTXB T   B_D CTXB 8 A T
+TICK 0x20 SETVEC  100 PITHZ  0 IRQON  e
+:TASKA                         # the main program is task A
+  'A' MARK C
+  TICKS F 16 L TASKA *
+c LOG 1 A PUTS CR H              # tick 1 onwards
+:TASKB e                       # a new task arrives with IF = 0
+:BL 'B' MARK C  BL B           # never yields, never ends
+
+:MARK                          # ( letter -- )  note who saw this tick
+  TICKS F LOG A t R
+:TICK ! !
+  TICKS F 1 A TICKS T  0 EOI
+  CUR F TO_A *
+  1 CUR T  CTXA CTXB x R       # freeze A, thaw B
+:TO_A
+  0 CUR T  CTXB CTXA x R       # freeze B, thaw A
+:TICKS .quad 0
+:CUR   .quad 0
+:CTXA  .zero 16
+:CTXB  .zero 16
+:LOG   .zero 32
+.zero 4096
+:B_R .quad 0
+.zero 4096
+:B_D .quad 0

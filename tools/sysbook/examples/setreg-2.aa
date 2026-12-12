@@ -1,0 +1,13 @@
+PF 14 SETVEC
+PAGE 111 Z T
+PDE F 2 \ P PDE T              # clear bit 1: read-only
+3 g 3 s                        # reload CR3: flush the TLB
+0 g 0x10000 \ P 0 s            # CR0.WP = 0
+"WP = 0: " 222 PAGE T PAGE F PUTN CR
+0 g 0x10000 O 0 s              # CR0.WP = 1
+"WP = 1: " 333 PAGE T
+:NEXT PAGE F PUTN CR H
+:PF ! "[page fault, error code " D FRAME_ERR A F PUTN "] "
+  NEXT Z FRAME_RIP A T R
+.const PAGE 0x4000000          # 64 MB: entry 32 of the directory
+.const PDE  0x3100

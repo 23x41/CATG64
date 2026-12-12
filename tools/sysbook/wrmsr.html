@@ -1,0 +1,111 @@
+full: Write a model-specific register
+lede: This is how a kernel decides where every system call goes, forbids data from being run as code, and gives each core its own private memory. Two bytes of machine code, and some of the most sensitive settings in the machine.
+---
+<h2>The idea</h2>
+<p>WRMSR writes a 64-bit value to a numbered register. The numbers are the same as in the RDMSR chapter. Some are passive storage, such as the base addresses for FS and GS. Others are switches, and writing them changes what the CPU does from then on.</p>
+<plain>RDMSR looks into the safe, WRMSR <em>puts something in</em>. Some of these safes are wired: put the right thing in and the lights in the whole building change.</plain>
+<note kind="key" title="Read, change, write"><p>Most MSRs hold several unrelated settings and some reserved bits. Intel's rule for those: write back what you have read. So: RDMSR, set or clear your bit, WRMSR.</p></note>
+
+<h2>Inside the CPU</h2>
+<h3>What happens</h3>
+<ol><li>The number is in <code>ECX</code>, the value in <code>EDX</code> (high half) and <code>EAX</code> (low half).</li>
+<li>#GP if not in ring 0, if the number does not exist, if a reserved bit is set, or if an address register is given an impossible address.</li>
+<li>The register is written.</li>
+<li>With a few exceptions, the instruction is <b>serializing</b>: everything before it is finished first. That makes it slow, often a hundred cycles or more.</li></ol>
+<h3>Canonical addresses</h3>
+<p>Addresses are 64 bits wide, but most CPUs use only 48. The upper 16 must be copies of bit 47. An address that breaks this rule is <b>non-canonical</b>, and WRMSR refuses it for registers that hold addresses.</p>
+<bits width="64" per="64" cap="A canonical address: bits 63 to 48 all equal bit 47. User programs live in the lower half (zeros), kernels in the upper half (ones).">
+63 48 red copies of bit 47
+47 47 pink S
+46 0 cyan 47 address bits
+</bits>
+<plain>A telephone number has a fixed form. If yours has an impossible area code, the exchange tells you <em>when you save it</em>, not years later when you call.</plain>
+<h3>Two famous switches</h3>
+<p><b>EFER.NXE</b> (bit 11) gives meaning to bit 63 of every page-table entry: <em>no-execute</em>. Memory that holds data can then not be run as code. <b>EFER.SCE</b> (bit 0) turns on <code>syscall</code>, the fast way into the kernel.</p>
+<h3>How syscall uses the MSRs</h3>
+<figure><svg viewBox="0 0 720 152"><g font-size="11" fill="#fff" text-anchor="middle">
+<rect x="10" y="44" width="150" height="54" rx="7" fill="#00f0ff" fill-opacity=".1" stroke="#00f0ff"/><text x="85" y="67">syscall</text><text x="85" y="85" font-size="9.5" fill="#a49ecb">in ring 3</text>
+<rect x="215" y="8" width="290" height="126" rx="7" fill="#ffc94d" fill-opacity=".07" stroke="#ffc94d"/><g font-size="10.5" text-anchor="start"><text x="230" y="32">RCX = RIP, the way back</text><text x="230" y="52">R11 = RFLAGS</text><text x="230" y="72">RFLAGS: clear the bits in SFMASK</text><text x="230" y="92">CS, SS from STAR</text><text x="230" y="112">RIP = LSTAR</text></g>
+<rect x="560" y="44" width="150" height="54" rx="7" fill="#ff2bd6" fill-opacity=".1" stroke="#ff2bd6"/><text x="635" y="67">kernel entry</text><text x="635" y="85" font-size="9.5" fill="#a49ecb">in ring 0</text>
+<g fill="#8f89b8" font-size="18"><text x="188" y="77">›</text><text x="532" y="77">›</text></g></g></svg>
+<figcaption>No table in memory is read and nothing is pushed. Everything comes from registers that WRMSR filled in advance. Note what is missing: RSP does not change.</figcaption></figure>
+<plain>Instead of looking up the number in the directory each time, the kernel's entrance is on <em>speed dial</em>. LSTAR is the speed-dial button.</plain>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>The copy and shift split the 64-bit value into the two halves the instruction wants. Here is how a kernel sets up its system-call entrance:</p>
+<cc title="arming syscall">
+#include <stdint.h>
+
+static inline void wrmsr(uint32_t msr, uint64_t v)
+{
+    asm volatile("wrmsr" : : "c"(msr), "a"((uint32_t)v), "d"((uint32_t)(v >> 32)));
+}
+static inline uint64_t rdmsr(uint32_t msr)
+{
+    uint32_t lo, hi;
+    asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr));
+    return (uint64_t)hi << 32 | lo;
+}
+
+extern void syscall_entry(void);        // written in assembly
+
+void syscall_init(void)
+{
+    wrmsr(0xC0000081, 0x10ULL << 48 | 0x08ULL << 32);   // STAR: selectors
+    wrmsr(0xC0000082, (uint64_t)syscall_entry);         // LSTAR: the address
+    wrmsr(0xC0000084, 0x200);                           // SFMASK: IF off
+    wrmsr(0xC0000080, rdmsr(0xC0000080) | 1);           // EFER.SCE
+}
+</cc>
+<p>The numbers in STAR explain the GDT order seen in the LGDT chapter: returning to ring 3, the CPU takes 0x10, adds 8 for the data segment (0x18) and 16 for the code segment (0x20).</p>
+
+<h2>Where it is used in the real world</h2>
+<table><thead><tr><th>Purpose</th><th>Registers</th></tr></thead>
+<tr><td><b>System calls</b> on 64-bit Linux, Windows, macOS and the BSDs</td><td>STAR, LSTAR, SFMASK, EFER</td></tr>
+<tr><td><b>Thread-local storage.</b> <code>errno</code> in C is found this way: FS points to the current thread's data.</td><td>FS_BASE</td></tr>
+<tr><td><b>Per-core data in kernels</b></td><td>GS_BASE, KERNEL_GS_BASE</td></tr>
+<tr><td><b>Timers.</b> "Wake me when the TSC reaches this value."</td><td>TSC_DEADLINE, 0x6E0</td></tr>
+<tr><td><b>Protection against Spectre</b></td><td>SPEC_CTRL 0x48, PRED_CMD 0x49</td></tr>
+<tr><td><b>Memory types</b>: which areas may be cached</td><td>PAT, MTRRs</td></tr></table>
+<plain>Each thread needs a private drawer for its own things. FS_BASE says <em>where this thread's drawer is</em>. On each switch, the kernel points it at another one.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: data is not code</h3>
+<p>The program writes a single instruction, <code>ret</code>, into a page and calls it. That works. Then it turns on NXE, marks the page no-execute, and calls it again.</p>
+<run id="wrmsr-1" title="turning on no-execute" hw expect="before: ran" hwexpect="blocked, error code 0000000000000011"/>
+<note kind="hw"><p>Error code 0x11 has two bits set: the page is present (bit 0), and it was an instruction fetch (bit 4). This one bit ended a whole era of attacks in which programs were fed machine code as input. The emulator does not check the bit.</p></note>
+<plain>Until then, anyone could slip a <em>letter</em> into the pile of work orders, and it would be carried out. NX stamps the letters: "for reading only".</plain>
+<h3>Example 2: an impossible address</h3>
+<run id="wrmsr-2" title="canonical or not" hw expect="reads back" hwexpect="(#GP)"/>
+<p>The second value is refused, and the register still holds the first.</p>
+<h3>Example 3: your own system call</h3>
+<p>Four writes arm the mechanism, then the raw bytes <code>0F 05</code>, <code>syscall</code>, use it. The CPU leaves the return address in RCX. The entry code pushes it, and CATG64's <code>R</code> pops it: an ordinary return.</p>
+<run id="wrmsr-3" title="syscall, from scratch" hw noemu="Not run here: the emulator knows CATG64's own opcodes, not raw machine code such as syscall." hwexpect="[kernel entry] back"/>
+<p>For simplicity, this stays in ring 0 the whole time. A real kernel returns with <code>sysretq</code>, which also goes down to ring 3.</p>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Setting bit 63 in a page table without NXE</td><td>The bit is then <em>reserved</em>. Every access to the page faults, with bit 3 in the error code.</td></tr>
+<tr><td>Writing only on one core</td><td>Programs crash or not, depending on which core they run on. Each core has its own MSRs.</td></tr>
+<tr><td>LSTAR not set, SCE on</td><td><code>syscall</code> jumps to address 0 in ring 0.</td></tr>
+<tr><td>IF missing from SFMASK</td><td>An interrupt can arrive while the kernel is still on the user's stack.</td></tr>
+<tr><td>Swapped halves</td><td>An address such as <code>0x80000000FFFFFFFF</code>: non-canonical, so #GP</td></tr></table>
+<note kind="sec"><p>Whoever controls LSTAR sees every system call on the machine, which is why rootkits wanted it and why modern systems watch it. In 2012 a subtle difference made headlines: with a non-canonical return address, Intel's <code>sysret</code> raises its fault while <em>still in ring 0</em>, but on the user's stack. Several operating systems had overlooked that and could be taken over (CVE-2012-0217).</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>TCG becomes the stop codon TAG through one change in the middle letter. The pair C and G next to each other, as in T<b>CG</b>, is a hot spot in our own genome: cells attach a small chemical tag to such Cs, called <em>methylation</em>, which switches genes off without changing the sequence. It is a setting, not code: the cell's own model-specific register.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>WRMSR writes a <b>numbered</b> register. <b>Read, change, write</b>, and leave reserved bits alone.</li>
+<li><b>EFER</b> switches on syscall and no-execute, and <b>LSTAR</b> says where syscall goes.</li>
+<li>Addresses must be <b>canonical</b>.</li>
+<li>Do it on <b>every core</b>.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>Is <code>0xFFFF800000000000</code> canonical? And <code>0x0000800000000000</code>?</li>
+<li>Write the CATG64 code that turns NXE <em>off</em> and leaves everything else alone.</li>
+<li>Why must the kernel's syscall entry not push anything before it has changed RSP?</li></ol>
+<answer><li>The first is: bit 47 is 1, and so are all bits above it. It is the lowest address of the upper half. The second is <b>not</b>: bit 47 is 1, but the bits above are 0.</li>
+<li><code>0xC0000080 q 0x800 \ P 0xC0000080 W</code></li>
+<li><code>syscall</code> does not change RSP, so it still holds whatever the <b>user program</b> put there. It may point to unmapped memory, or to the kernel's own data.</li></answer>

@@ -1,0 +1,5 @@
+0 LAND C  5 LAND C  9 LAND C H
+:LAND                          # ( n -- )  jump n bytes into the sled
+  "entering at byte " D PUTN " ... " SLED A B
+:SLED _ _ _ _ _ _ _ _ _ _       # ten STARTs: ten 0x90 bytes
+  "landed" CR R

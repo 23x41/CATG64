@@ -1,0 +1,12 @@
+0x1234567 WALK C  0xFEE00020 WALK C H
+:WALK                          # ( virtual -- )
+  V_ T  V_ F PUTHEX " -> "
+  3 g 39 STEP C                # CR3 -> PML4 entry
+  30 STEP C                    # -> PDPT entry
+  21 STEP C                    # -> page directory entry
+  0xFFFFFFFE00000 P            # the 2 MB page's address
+  V_ F 0x1FFFFF P O PUTHEX CR R
+:STEP                          # ( table shift -- entry )
+  V_ F Z > 511 P  8 M          # nine bits of the address pick
+  Z 0xFFFFFFFFFF000 P A F R    # one of 512 entries
+:V_ .quad 0

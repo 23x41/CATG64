@@ -1,0 +1,7 @@
+TICK 0x20 SETVEC  100 PITHZ  0 IRQON
+PEND C  e w    c "e w:   woke at tick " TICKS F PUTN CR
+PEND C  e _ w  c "e _ w: woke at tick " TICKS F PUTN CR H
+:PEND c  0 TICKS T  3000000    # CLI, then dawdle until a tick
+:DL 1 S D DL *  ! R            # is waiting at the door
+:TICK ! ! TICKS F 1 A TICKS T 0 EOI R
+:TICKS .quad 0

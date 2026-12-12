@@ -1,0 +1,96 @@
+full: Sleep until the next interrupt (x86 HLT)
+lede: A computer that is "idle" is not running an empty loop. It is asleep, stopped in the middle of its program by this instruction, and it wakes for every interrupt. WAIT is why your laptop's battery lasts longer than an hour.
+---
+<h2>The idea</h2>
+<p>Most of the time a computer has nothing to do. It could check over and over whether something has happened, which is called <b>busy waiting</b> or <b>polling</b>. Or it could stop and let the hardware wake it. WAIT does the second. It is x86's <code>hlt</code>: the core stops fetching instructions until an interrupt arrives, runs the handler, and then continues with the instruction <em>after</em> the <code>hlt</code>.</p>
+<plain>You are expecting a visitor. You can stand at the window and look out every second, or you can sit down and wait for the doorbell. Both work. One of them is <em>exhausting</em>.</plain>
+<note kind="key"><p><code>hlt</code> does not mean "stop the computer". It means "nothing to do until something happens". What ends the sleep is an interrupt, so whoever goes to sleep must first make sure that one can arrive.</p></note>
+
+<h2>Inside the CPU</h2>
+<h3>What happens on HLT</h3>
+<ol><li>Check for ring 0. Otherwise raise #GP.</li>
+<li>Stop executing. The core enters a low-power state, called <b>C1</b>: its clock is gated, but registers and caches keep their contents.</li>
+<li>Stay there until a wake-up event.</li>
+<li>Handle the event. The saved return address points <em>after</em> the <code>hlt</code>, so the program does not go back to sleep by itself.</li></ol>
+<table><thead><tr><th>Event</th><th>Wakes it?</th></tr></thead>
+<tr><td>Maskable interrupt (timer, keyboard, disk), interrupts <b>on</b></td><td>yes</td></tr>
+<tr><td>The same, interrupts <b>off</b> (after CLI)</td><td><b>no</b></td></tr>
+<tr><td>NMI, the non-maskable interrupt</td><td>yes, always</td></tr>
+<tr><td>SMI (firmware), INIT, reset</td><td>yes</td></tr></table>
+<plain>Sleep is fine as long as the doorbell works. Switch off the bell (CLI) and then fall asleep, and you will <em>sleep until someone breaks down the door</em>.</plain>
+<h3>Only this core sleeps</h3>
+<p>Each logical processor halts on its own. On an eight-core machine, seven may be asleep while one works, and the sleeping ones let the busy one draw more power and run faster.</p>
+<h3>Deeper sleep</h3>
+<p>C1 is the lightest nap. With <code>mwait</code>, an operating system can ask for deeper states (C3, C6 and so on) that switch off caches and eventually the core's power. Deeper sleep saves more but takes longer to leave, up to around a hundred microseconds or more. The kernel has to guess how long it will be idle.</p>
+<plain>Closing your eyes, taking a nap, or going to bed. Bed is the best rest, but you would not go to bed if the bus comes in <em>two minutes</em>.</plain>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>One byte. The interesting part is what surrounds it. The classic idle loop in a kernel looks like this:</p>
+<nasm title="an idle loop">
+idle:
+    cli                   ; look at the work list undisturbed
+    cmp  qword [rel work], 0
+    jne  .busy
+    sti                   ; these two must stay together
+    hlt                   ; sleep; wake on any interrupt
+    jmp  idle
+.busy:
+    sti
+    ret
+
+section .data
+work: dq 0
+</nasm>
+<p>The order <code>sti</code>, <code>hlt</code> with nothing in between is deliberate. Interrupts stay blocked for one more instruction after <code>sti</code>, so nothing can slip in between the two. Linux's kernel contains exactly this pair. The STI chapter shows on a real CPU what happens without it.</p>
+
+<h2>Where it is used in the real world</h2>
+<ul><li><b>Every operating system's idle task.</b> When Task Manager says "97% idle", that is mostly time spent in <code>hlt</code> or <code>mwait</code>.</li>
+<li><b>Virtual machines.</b> When a guest executes <code>hlt</code>, the hypervisor takes over and gives the physical CPU to somebody else. A guest that spins instead wastes a whole core of its host.</li>
+<li><b>The end of the road.</b> A kernel that cannot continue runs <code>cli</code> and then <code>hlt</code> in a loop. CATG64's HALT opcode does this: <code>FA F4 EB FD</code>.</li>
+<li><b>Starting other cores.</b> On a multi-core PC, waiting processors sit halted until the first one wakes them.</li></ul>
+<note kind="hist"><p>The 8086 had <code>hlt</code> in 1978, but DOS and Windows 95 did not use it when idle. They ran in a loop, and processors stayed hot doing nothing. Small utilities were popular whose only job was to run <code>hlt</code> in the background. Early Linux had a <code>no-hlt</code> boot option for machines on which halting caused hangs.</p></note>
+<plain>For years, PCs burned full power to display an unmoving desktop. The fix was a <em>one-byte instruction</em> that had been there all along.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: wait for something, properly</h3>
+<p>A timer handler counts ticks. The main program sleeps until there have been five.</p>
+<run id="wait-1" title="sleep in a loop" hw timer expect="five ticks"/>
+<note kind="key" title="Always sleep in a loop"><p>WAIT returns after <em>any</em> interrupt: the one you wanted, or a key press, or a network packet. So the pattern is never "sleep, then go on" but "sleep, look, and sleep again if it is not time yet".</p></note>
+<h3>Example 2: how much work is doing nothing?</h3>
+<p>The same wait, done twice. First the program polls the tick counter as fast as it can, then it sleeps between looks. It counts how many times round the loop each needs for five ticks.</p>
+<run id="wait-2" title="polling against sleeping" hw timer expect="sleeping: 5 passes"/>
+<p>In about a quarter of a second, the real CPU went round the first loop some <b>89 million</b> times. The second loop ran <b>5</b> times and got the same answer.</p>
+<plain>Asking "are we there yet?" eighty-nine million times, or asking <em>five</em> times because someone nudges you at each stop.</plain>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>WAIT with interrupts off</td><td>The machine freezes for good, and uses no CPU while doing so. That last part is a useful clue.</td></tr>
+<tr><td>WAIT with no interrupt source unmasked</td><td>The same freeze.</td></tr>
+<tr><td>Check, then <code>sti</code>, then something else, then <code>hlt</code></td><td>The <b>lost wake-up</b>: the event arrives just before the sleep, and you sleep through it.</td></tr>
+<tr><td>Not looking again after waking</td><td>The program goes on too early, because a different interrupt woke it.</td></tr>
+<tr><td>Forgetting EOI in the handler</td><td>One tick arrives and no more ever do. The next WAIT never ends.</td></tr></table>
+<figure><svg viewBox="0 0 720 124"><g font-size="10.5" fill="#fff"><path d="M60 44H700M60 94H700" stroke="#3a3560"/>
+<text x="4" y="48" font-size="9.5" fill="#8f89b8">main</text><text x="4" y="98" font-size="9.5" fill="#8f89b8">device</text>
+<g text-anchor="middle"><rect x="80" y="30" width="130" height="28" rx="5" fill="#00f0ff" fill-opacity=".15" stroke="#00f0ff"/><text x="145" y="48">nothing to do?</text>
+<rect x="340" y="30" width="345" height="28" rx="5" fill="#ff5a5a" fill-opacity=".15" stroke="#ff5a5a"/><text x="512" y="48">hlt ... and the event has already been</text>
+<rect x="228" y="80" width="96" height="28" rx="5" fill="#ffc94d" fill-opacity=".18" stroke="#ffc94d"/><text x="276" y="98">interrupt</text></g><path d="M276 78V44" stroke="#ffc94d" stroke-dasharray="3 3"/></g></svg>
+<figcaption>The lost wake-up. The interrupt lands between the check and the sleep. The cure is to check with interrupts off and to use the <code>sti</code>, <code>hlt</code> pair.</figcaption></figure>
+<note kind="sec"><p><code>hlt</code> is privileged for a simple reason: a program that could halt the CPU with interrupts off could freeze the machine for everyone. Newer processors offer ring 3 programs a limited version, <code>tpause</code>, whose sleep always has a time limit that the kernel can set.</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>TGA is the most ambiguous of the three stop codons, also called <em>opal</em>. Usually it ends a protein, but in some genes the cell reads it as a rare 21st amino acid, selenocysteine. In the mitochondria of animals it means tryptophan. A stop that is not always final suits an instruction that stops only until something happens.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>WAIT is <code>hlt</code>: stop this core until an interrupt, then go on with the <b>next</b> instruction.</li>
+<li>Interrupts must be <b>on</b>, and at least one source unmasked.</li>
+<li>Sleep in a <b>loop</b> that looks at the condition again.</li>
+<li>Use <code>sti</code> directly before <code>hlt</code>, with nothing between them.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>A virtual machine shows 100% CPU use on its host although its screen says "idle". What is the guest probably doing?</li>
+<li>Why does a kernel that has crashed use <code>cli</code> before <code>hlt</code>, and why in a loop?</li>
+<li>In Example 2, the timer runs at about 18.2 ticks a second. Roughly how many loop passes per second did the polling version make?</li></ol>
+<answer><li>It is <b>polling</b> instead of executing <code>hlt</code>, so the host never gets the CPU back.</li>
+<li><code>cli</code> so that no ordinary interrupt runs any more code. The loop is for the <b>NMI</b>, which wakes the CPU even so.</li>
+<li>Five ticks take about 5 ÷ 18.2 = 0.27 seconds. 89 million ÷ 0.27 is roughly <b>330 million</b> per second.</li></answer>

@@ -1,0 +1,100 @@
+kick: At the back
+title: Reference tables
+lede: Everything you will want to look up again, in one place. The numbers are the same on Intel and AMD processors unless a note says otherwise.
+---
+<h2>The fourteen opcodes</h2>
+<optable/>
+<p class="small">"Ring 3?" says whether an ordinary program may execute the underlying instruction under a normal operating system. SETREG 18 works in ring 3, but changes to IF are silently ignored there.</p>
+
+<h2>Exceptions: vectors 0 to 31</h2>
+<table><thead><tr><th>No.</th><th>Name</th><th>Meaning</th><th>Saved RIP</th><th>Error code</th></tr></thead>
+<tr><td>0</td><td>#DE</td><td>divide error</td><td>the instruction</td><td>no</td></tr>
+<tr><td>1</td><td>#DB</td><td>debug: single step, hardware breakpoint</td><td>depends on the cause</td><td>no</td></tr>
+<tr><td>2</td><td>NMI</td><td>non-maskable interrupt</td><td>the next one</td><td>no</td></tr>
+<tr><td>3</td><td>#BP</td><td>breakpoint, <code>int3</code></td><td>the next one</td><td>no</td></tr>
+<tr><td>4</td><td>#OF</td><td>overflow, <code>into</code>; not in 64-bit mode</td><td>the next one</td><td>no</td></tr>
+<tr><td>5</td><td>#BR</td><td>bound range exceeded</td><td>the instruction</td><td>no</td></tr>
+<tr><td>6</td><td>#UD</td><td>invalid opcode</td><td>the instruction</td><td>no</td></tr>
+<tr><td>7</td><td>#NM</td><td>floating-point unit not available (CR0.TS or EM)</td><td>the instruction</td><td>no</td></tr>
+<tr><td>8</td><td>#DF</td><td>double fault</td><td>undefined; cannot be resumed</td><td>yes, 0</td></tr>
+<tr><td>10</td><td>#TS</td><td>invalid TSS</td><td>the instruction</td><td>yes, selector</td></tr>
+<tr><td>11</td><td>#NP</td><td>segment or gate not present</td><td>the instruction</td><td>yes, selector</td></tr>
+<tr><td>12</td><td>#SS</td><td>stack segment fault</td><td>the instruction</td><td>yes</td></tr>
+<tr><td>13</td><td>#GP</td><td>general protection fault</td><td>the instruction</td><td>yes, selector or 0</td></tr>
+<tr><td>14</td><td>#PF</td><td>page fault; address in CR2</td><td>the instruction</td><td>yes, flags</td></tr>
+<tr><td>16</td><td>#MF</td><td>x87 floating-point error</td><td>the next x87 one</td><td>no</td></tr>
+<tr><td>17</td><td>#AC</td><td>alignment check</td><td>the instruction</td><td>yes, 0</td></tr>
+<tr><td>18</td><td>#MC</td><td>machine check: hardware error</td><td>depends</td><td>no</td></tr>
+<tr><td>19</td><td>#XM</td><td>SSE floating-point error</td><td>the instruction</td><td>no</td></tr>
+<tr><td>20</td><td>#VE</td><td>virtualization exception (Intel)</td><td>the instruction</td><td>no</td></tr>
+<tr><td>21</td><td>#CP</td><td>control protection: shadow stack, <code>endbr64</code></td><td>the instruction</td><td>yes</td></tr>
+<tr><td>28-30</td><td></td><td>used by AMD for encrypted virtual machines</td><td></td><td>29 and 30: yes</td></tr></table>
+<p class="small">The rest of 0 to 31 is reserved. 32 to 255 are free for the operating system.</p>
+
+<h2>Error codes</h2>
+<h3>Page fault</h3>
+<table><thead><tr><th>Bit</th><th>0 means</th><th>1 means</th></tr></thead>
+<tr><td>0, P</td><td>page not present</td><td>page present, access not allowed</td></tr>
+<tr><td>1, W/R</td><td>read</td><td>write</td></tr>
+<tr><td>2, U/S</td><td>from rings 0 to 2</td><td>from ring 3</td></tr>
+<tr><td>3, RSVD</td><td></td><td>a reserved bit was set in a table</td></tr>
+<tr><td>4, I/D</td><td>data</td><td>instruction fetch</td></tr>
+<tr><td>5, PK</td><td></td><td>refused by a protection key</td></tr></table>
+<h3>Selector errors: #TS, #NP, #SS, #GP</h3>
+<table><thead><tr><th>Bits</th><th>Meaning</th></tr></thead>
+<tr><td>15-3</td><td>index in the table</td></tr><tr><td>2, TI</td><td>0 for the GDT, 1 for the LDT; only if bit 1 is 0</td></tr>
+<tr><td>1, IDT</td><td>the index is in the IDT</td></tr><tr><td>0, EXT</td><td>caused by something outside the program, such as a device interrupt</td></tr></table>
+
+<h2>Control registers and flags</h2>
+<table><thead><tr><th>CR0</th><th></th><th>CR4</th><th></th><th>RFLAGS</th><th></th></tr></thead>
+<tr><td>0 PE</td><td>protected mode</td><td>2 TSD</td><td>rdtsc only in ring 0</td><td>0 CF</td><td>carry</td></tr>
+<tr><td>1 MP</td><td>monitor FPU</td><td>4 PSE</td><td>large pages, 32-bit</td><td>2 PF</td><td>parity</td></tr>
+<tr><td>2 EM</td><td>no FPU, emulate</td><td>5 PAE</td><td>needed for 64-bit</td><td>4 AF</td><td>auxiliary carry</td></tr>
+<tr><td>3 TS</td><td>task switched</td><td>7 PGE</td><td>global pages</td><td>6 ZF</td><td>zero</td></tr>
+<tr><td>5 NE</td><td>FPU errors as #MF</td><td>9 OSFXSR</td><td>SSE allowed</td><td>7 SF</td><td>sign</td></tr>
+<tr><td>16 WP</td><td>ring 0 obeys read-only</td><td>11 UMIP</td><td>hide tables from ring 3</td><td>8 TF</td><td>single step</td></tr>
+<tr><td>18 AM</td><td>alignment checks</td><td>12 LA57</td><td>5-level paging</td><td>9 IF</td><td>interrupts on</td></tr>
+<tr><td>29 NW</td><td>not write-through</td><td>17 PCIDE</td><td>tagged TLB</td><td>10 DF</td><td>string direction</td></tr>
+<tr><td>30 CD</td><td>cache off</td><td>18 OSXSAVE</td><td>AVX possible</td><td>11 OF</td><td>overflow</td></tr>
+<tr><td>31 PG</td><td>paging</td><td>20 SMEP</td><td>no running user code</td><td>12-13 IOPL</td><td>ring allowed CLI</td></tr>
+<tr><td></td><td></td><td>21 SMAP</td><td>no touching user data</td><td>21 ID</td><td>CPUID exists</td></tr></table>
+
+<h2>Model-specific registers</h2>
+<table><thead><tr><th>Number</th><th>Name</th><th>Holds</th></tr></thead>
+<tr><td><code>0x10</code></td><td>TSC</td><td>time-stamp counter</td></tr>
+<tr><td><code>0x1B</code></td><td>APIC_BASE</td><td>address of the interrupt controller; bit 8 boot core, bit 11 enabled</td></tr>
+<tr><td><code>0x48</code>, <code>0x49</code></td><td>SPEC_CTRL, PRED_CMD</td><td>protection against speculative-execution attacks; ask CPUID first</td></tr>
+<tr><td><code>0x174</code> to <code>0x176</code></td><td>SYSENTER_CS, ESP, EIP</td><td>the older fast system call</td></tr>
+<tr><td><code>0x277</code></td><td>PAT</td><td>memory caching types</td></tr>
+<tr><td><code>0x6E0</code></td><td>TSC_DEADLINE</td><td>timer interrupt when the TSC reaches this value; ask CPUID first</td></tr>
+<tr><td><code>0xC0000080</code></td><td>EFER</td><td>bit 0 SCE, 8 LME, 10 LMA, 11 NXE</td></tr>
+<tr><td><code>0xC0000081</code></td><td>STAR</td><td>bits 47-32 selectors for syscall, 63-48 for sysret</td></tr>
+<tr><td><code>0xC0000082</code></td><td>LSTAR</td><td>where syscall goes from 64-bit code</td></tr>
+<tr><td><code>0xC0000083</code></td><td>CSTAR</td><td>the same for 32-bit code; AMD only</td></tr>
+<tr><td><code>0xC0000084</code></td><td>SFMASK</td><td>flags that syscall clears</td></tr>
+<tr><td><code>0xC0000100</code> to <code>0xC0000102</code></td><td>FS_BASE, GS_BASE, KERNEL_GS_BASE</td><td>per-thread and per-core data</td></tr>
+<tr><td><code>0xC0000103</code></td><td>TSC_AUX</td><td>value returned by <code>rdtscp</code>, usually the core number</td></tr></table>
+
+<h2>Tables in memory</h2>
+<h3>Ready-made GDT descriptors</h3>
+<table><thead><tr><th>Value</th><th>What it is</th></tr></thead>
+<tr><td><code>0x00AF9A000000FFFF</code></td><td>64-bit code, ring 0</td></tr><tr><td><code>0x00CF92000000FFFF</code></td><td>data, ring 0</td></tr>
+<tr><td><code>0x00AFFA000000FFFF</code></td><td>64-bit code, ring 3</td></tr><tr><td><code>0x00CFF2000000FFFF</code></td><td>data, ring 3</td></tr>
+<tr><td><code>0x00CFFA000000FFFF</code></td><td>32-bit code, ring 3</td></tr></table>
+<h3>Type bytes for gates in the IDT</h3>
+<table><thead><tr><th>Byte</th><th>Gate</th><th>Use</th></tr></thead>
+<tr><td><code>0x8E</code></td><td>interrupt gate, DPL 0</td><td>devices and most exceptions</td></tr><tr><td><code>0x8F</code></td><td>trap gate, DPL 0</td><td>exceptions that may run long</td></tr>
+<tr><td><code>0xEE</code></td><td>interrupt gate, DPL 3</td><td>breakpoints, system calls</td></tr><tr><td><code>0xEF</code></td><td>trap gate, DPL 3</td><td>system calls with interrupts on</td></tr></table>
+<h3>Page-table entry bits</h3>
+<table><thead><tr><th>Bit</th><th>Name</th><th>Meaning</th></tr></thead>
+<tr><td>0</td><td>P</td><td>present</td></tr><tr><td>1</td><td>R/W</td><td>writable</td></tr><tr><td>2</td><td>U/S</td><td>ring 3 may use it; must be set at <em>every</em> level</td></tr>
+<tr><td>3, 4</td><td>PWT, PCD</td><td>caching</td></tr><tr><td>5</td><td>A</td><td>accessed; set by the CPU</td></tr><tr><td>6</td><td>D</td><td>dirty: written to; set by the CPU</td></tr>
+<tr><td>7</td><td>PS</td><td>this entry is a large page (2 MB or 1 GB)</td></tr><tr><td>8</td><td>G</td><td>global: survives a CR3 reload, if CR4.PGE is set</td></tr><tr><td>63</td><td>NX</td><td>no code may run here, if EFER.NXE is set</td></tr></table>
+
+<h2>The classic PC interrupt lines</h2>
+<table><thead><tr><th>IRQ</th><th>Device</th><th>CATG64 vector</th><th>IRQ</th><th>Device</th><th>CATG64 vector</th></tr></thead>
+<tr><td>0</td><td>timer</td><td>32</td><td>8</td><td>real-time clock</td><td>40</td></tr>
+<tr><td>1</td><td>keyboard</td><td>33</td><td>12</td><td>PS/2 mouse</td><td>44</td></tr>
+<tr><td>2</td><td>link to the second PIC</td><td></td><td>13</td><td>FPU (old)</td><td>45</td></tr>
+<tr><td>4</td><td>serial port 1</td><td>36</td><td>14</td><td>first IDE disk channel</td><td>46</td></tr>
+<tr><td>6</td><td>floppy disk</td><td>38</td><td>15</td><td>second IDE channel</td><td>47</td></tr></table>

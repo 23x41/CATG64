@@ -1,0 +1,10 @@
+0x00AF9A000000FFFF GDT 8 A T
+7 GDTR j                # wrong: room for the null entry only
+GDT GDTR 2 A T
+GDTR b
+"LGDT was happy" CR
+n 0x80                  # the gate asks for selector 0x08 ...
+"never printed" CR H
+:GDTR .zero 10
+.align 8
+:GDT .zero 16

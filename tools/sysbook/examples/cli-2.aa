@@ -1,0 +1,6 @@
+c NAIVE C  "naive:  IF = " IF_ C   # we had interrupts off ...
+c NICE  C  "polite: IF = " IF_ C H
+:NAIVE c  e R                  # always turns them on: wrong
+:NICE  18 g  c                 # remember RFLAGS, then CLI
+  18 s R                       # put back exactly what was there
+:IF_ 18 g 9 > 1 P PUTN CR R

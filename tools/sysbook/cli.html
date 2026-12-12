@@ -1,0 +1,124 @@
+full: Clear the interrupt flag
+lede: Some jobs must not be interrupted halfway. CLI closes the door: until it is opened again, no timer, key press or network card can break in. It is the simplest lock there is, and the easiest one to hold for too long.
+---
+<h2>The idea</h2>
+<p>Interrupts arrive between any two instructions. Usually that is harmless, because a handler puts everything back as it found it. It stops being harmless when the program and the handler both use the <em>same data</em>. CLI clears one bit, the <b>interrupt flag</b> (IF) in <code>RFLAGS</code>, and the CPU then ignores maskable hardware interrupts until the flag is set again.</p>
+<plain>Hanging "Do not disturb" on the door while you count money. If someone talks to you in the middle, you lose count. Take the sign down <em>as soon as you have finished</em>, because people are waiting outside.</plain>
+
+<h3>The bug it prevents: the lost update</h3>
+<p>Adding 1 to a variable looks like one step. It is three: read, add, write. Watch what happens if the timer handler adds 1 to the same variable in between:</p>
+<figure><svg viewBox="0 0 720 148"><g font-size="10.5" fill="#fff" text-anchor="middle"><path d="M70 50H706M70 112H706" stroke="#3a3560"/>
+<g font-size="9.5" fill="#8f89b8" text-anchor="start"><text x="4" y="54">main</text><text x="4" y="116">handler</text></g>
+<g><rect x="80" y="34" width="120" height="32" rx="5" fill="#00f0ff" fill-opacity=".14" stroke="#00f0ff"/><text x="140" y="54">read 7</text>
+<rect x="225" y="96" width="250" height="32" rx="5" fill="#ffc94d" fill-opacity=".14" stroke="#ffc94d"/><text x="350" y="116">read 7, add 1, write 8</text>
+<rect x="500" y="34" width="200" height="32" rx="5" fill="#ff5a5a" fill-opacity=".16" stroke="#ff5a5a"/><text x="600" y="54">add 1, write 8</text></g>
+<text x="600" y="84" font-size="9.5" fill="#ff9c9c">should be 9</text><text x="350" y="84" font-size="9.5" fill="#ffc94d">interrupt</text></g></svg>
+<figcaption>Two additions, but the counter went up by one. The program still holds the old value, 7, and overwrites the handler's work.</figcaption></figure>
+<plain>Two people edit the same document. Both open it, both make a change, both save. The second save <em>silently wipes out</em> the first.</plain>
+
+<h2>Inside the CPU</h2>
+<h3>The flag</h3>
+<bits width="32" cap="The low half of RFLAGS. IF is bit 9. Bit 1 is always 1.">
+31 22 dim reserved
+21 12 dim ID VIP VIF AC VM RF NT IOPL
+11 11 dim OF
+10 10 dim DF
+9 9 red IF
+8 8 amber TF
+7 7 dim SF
+6 6 dim ZF
+5 5 dim 0
+4 4 dim AF
+3 3 dim 0
+2 2 dim PF
+1 1 dim 1
+0 0 dim CF
+</bits>
+<h3>What it stops, and what it does not</h3>
+<table><thead><tr><th>Event</th><th>Held back by IF = 0?</th></tr></thead>
+<tr><td>Timer, keyboard, disk, network: all ordinary device interrupts</td><td><b>yes</b></td></tr>
+<tr><td>Interrupts from other cores (IPIs)</td><td><b>yes</b>, except those sent as NMI</td></tr>
+<tr><td>Exceptions: page fault, #GP, invalid opcode</td><td>no</td></tr>
+<tr><td><code>int n</code></td><td>no</td></tr>
+<tr><td>NMI, SMI, machine check</td><td>no</td></tr>
+<tr><td><b>Other cores</b> touching the same data</td><td><b>no</b></td></tr></table>
+<p>An exception cannot be postponed, because the instruction that caused it cannot be finished. And the flag belongs to <em>one</em> core. The others do not know about it.</p>
+<plain>The sign on the door stops visitors. It does not stop <em>you</em> from tripping over the carpet (exceptions), it does not stop the fire alarm (NMI), and it does nothing about the <em>other people already in the room</em> (other cores).</plain>
+<h3>Held back, not thrown away</h3>
+<p>While IF is 0, the interrupt controller remembers that a line has fired and delivers it later. But it remembers only <em>one</em> per line. If the timer fires three times during a long CLI, you get one tick and have lost two.</p>
+<plain>The receptionist takes a note saying "someone called". If the same person calls three times, there is still just <em>one note</em>.</plain>
+<h3>Who is allowed</h3>
+<p>CLI needs a ring at least as privileged as the <b>IOPL</b> field in <code>RFLAGS</code> (bits 12 and 13). Operating systems keep IOPL at 0, so in ring 3 CLI raises #GP.</p>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>One byte. But bare <code>cli</code> and <code>sti</code> are rarely what a kernel writes, because the code may have been called with interrupts <em>already</em> off. The proper form saves the old state and puts that back:</p>
+<nasm title="save, disable, restore">
+    pushfq                ; remember RFLAGS, with the old IF
+    cli
+    ; ... the critical section ...
+    popfq                 ; on again only if they were on before
+</nasm>
+<cc title="the same as two C functions">
+typedef unsigned long irqflags_t;
+
+static inline irqflags_t irq_save(void)
+{
+    irqflags_t f;
+    asm volatile("pushfq; popq %0; cli" : "=r"(f) : : "memory");
+    return f;
+}
+
+static inline void irq_restore(irqflags_t f)
+{
+    asm volatile("pushq %0; popfq" : : "r"(f) : "memory", "cc");
+}
+</cc>
+<p>The <code>"memory"</code> part matters. It tells the compiler not to move reads and writes across the boundary. Without it, the compiler may quietly slide your critical section outside the lock.</p>
+
+<h2>Where it is used in the real world</h2>
+<table><thead><tr><th>Where</th><th>Why</th></tr></thead>
+<tr><td><b>Boot code</b></td><td>The first instruction of most boot loaders and kernels is <code>cli</code>. Until there is an IDT, an interrupt would be fatal.</td></tr>
+<tr><td><b>Linux</b></td><td><code>spin_lock_irqsave()</code> turns off local interrupts <em>and</em> takes a lock that other cores respect. You need both.</td></tr>
+<tr><td><b>Windows</b></td><td>Mostly uses a finer tool: the interrupt <em>level</em> in CR8 blocks less important interrupts and lets urgent ones through.</td></tr>
+<tr><td><b>Every interrupt handler</b></td><td>An interrupt gate clears IF automatically on entry. The handler runs as if it had begun with CLI.</td></tr>
+<tr><td><b>Context switches</b></td><td>CATG64's own task switcher turns interrupts off around CTXSW.</td></tr></table>
+<plain>One sign per door is enough if there is one door. With several doors (cores), you also need a <em>lock on the thing itself</em>.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: catch the lost updates</h3>
+<p>The main program and a timer handler both add 1 to <code>COUNT</code>. Each also keeps a private tally. If nothing is lost, the two tallies add up to <code>COUNT</code>. The test runs for 300 ticks, first without protection and then with it.</p>
+<run id="cli-1" title="a race, measured" hw timer expect="with CLI:    0 counts lost"/>
+<p>Without CLI, roughly one tick in three landed inside the read-add-write and was lost. Nothing crashed and nothing complained. The number was just wrong.</p>
+<note kind="warn" title="Why this kind of bug is feared"><p>With the timer at 18 ticks a second and a busy program, such a bug may show up once a day. It vanishes when you add a print statement, because that changes the timing. The only real defence is to look at shared data and ask, every time: who else writes this?</p></note>
+<h3>Example 2: do not open a door you did not close</h3>
+<p>The caller has interrupts off and calls a function that has a critical section of its own. The naive one ends with STI. The polite one restores what it found.</p>
+<run id="cli-2" title="nested critical sections" hw expect="polite: IF = 0"/>
+<p>After the naive function, the caller's protection is gone, although the caller did nothing wrong.</p>
+<h3>Example 3: what CLI does not stop</h3>
+<run id="cli-3" title="interrupts off, interrupts arriving" hw expect="vector 3 arrived anyway"/>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Holding it too long</td><td>The mouse stutters, sound crackles, the clock runs slow. Network cards drop packets. Aim for microseconds.</td></tr>
+<tr><td>Leaving by an early <code>return</code> without restoring</td><td>The machine freezes at the next WAIT.</td></tr>
+<tr><td>CLI, then a page fault in the critical section</td><td>The fault arrives anyway, and its handler may turn interrupts on behind your back.</td></tr>
+<tr><td>Trusting CLI on a multi-core machine</td><td>The race is still there, between cores. Use a spinlock or an atomic instruction such as <code>lock add</code>.</td></tr></table>
+<note kind="sec"><p>If a program in ring 3 could execute CLI, it could keep the CPU for itself forever: the timer is the only thing that lets a kernel take it back. That is why it is privileged. The last part of this book has a ring 3 program try it.</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>Cells need critical sections as well. While DNA is being copied, the cell blocks the next division until the copy is complete; these are the <em>checkpoints</em> of the cell cycle. A cell that has lost its checkpoints divides with half-finished work, which is one of the ways cancer begins.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>CLI clears <b>IF</b>, bit 9 of RFLAGS. Device interrupts wait; exceptions, <code>int n</code> and NMIs do not.</li>
+<li>Use it around data that a handler also <b>writes</b>, and keep it <b>short</b>.</li>
+<li><b>Save and restore</b> the flag. Do not end with a blind STI.</li>
+<li>It protects against interrupts on <b>this core</b> only.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>In Example 1, <code>MINE</code> and <code>N_</code> are not protected. Why is that safe?</li>
+<li>The timer runs at 1000 Hz and a driver keeps interrupts off for 5 milliseconds. How many ticks are lost?</li>
+<li>Could you fix the lost update without CLI, on a single core?</li></ol>
+<answer><li>Each has only <b>one writer</b>: only the main program writes <code>MINE</code>, and only the handler writes <code>N_</code>.</li>
+<li>About five ticks fire and one is remembered, so about <b>four</b> are lost.</li>
+<li>Yes. An interrupt can only arrive <em>between</em> instructions, so a single <code>add qword [count], 1</code> cannot be split. With several cores it also needs the <code>lock</code> prefix.</li></answer>

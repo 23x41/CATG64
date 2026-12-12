@@ -1,0 +1,6 @@
+TICK 0x20 SETVEC  0 IRQON  e
+0 TICKS T
+:LP w TICKS F 5 L LP *         # sleep, then look at the condition
+"five ticks have passed" CR H
+:TICK ! ! TICKS F 1 A TICKS T 0 EOI R
+:TICKS .quad 0

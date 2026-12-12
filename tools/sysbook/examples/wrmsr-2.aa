@@ -1,0 +1,8 @@
+GP 13 SETVEC
+0x00007FFF12345678 TRY C
+0x1234567812345678 TRY C H
+:TRY                           # ( address -- )
+  D PUTHEX  0xC0000102 W       # KERNEL_GS_BASE
+  " reads back " 0xC0000102 q PUTHEX CR R
+:GP ! " (#GP)"
+  FRAME_RIP A D F 2 A Z T R    # step over the 2-byte wrmsr

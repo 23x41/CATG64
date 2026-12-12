@@ -1,0 +1,13 @@
+GP 13 SETVEC
+0x1B       TRY C               # the APIC's address: real
+0xDEADBEEF TRY C               # nobody's
+H
+:TRY                           # ( msr -- )
+  0 BAD T  "MSR " D PUTHEX
+  q  BAD F NO *
+  " = " PUTHEX CR R
+:NO ! " does not exist" CR R
+:GP !                          # ( frame -- )  a #GP
+  1 BAD T
+  FRAME_RIP A D F 2 A Z T R    # step over the 2-byte rdmsr
+:BAD .quad 0

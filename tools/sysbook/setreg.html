@@ -1,0 +1,100 @@
+full: Write a control register, a stack pointer or RFLAGS
+lede: GETREG reads the dashboard. SETREG turns the knobs. With one value in one register you can change what every address means, take away write protection, jump to another stack, or make the CPU stop after every single instruction.
+---
+<h2>The idea</h2>
+<p>SETREG takes a value and a register number, the same numbers as GETREG, and writes. The instructions underneath are the mirror image: <code>mov cr3, rax</code> instead of <code>mov rax, cr3</code>. But while reading is harmless, writing takes effect <b>at once</b>, from the very next instruction, on everything that core does.</p>
+<plain>Changing a setting in an app affects the app. Changing one here is like changing <em>gravity</em>: it applies to everything, immediately, including to the hand that turned the knob.</plain>
+<note kind="key" title="Change one bit, keep the others"><p>Control registers are collections of unrelated switches. Never write a constant. Read, change your bit, write back: <code>0 g 0x10000 O 0 s</code> sets WP and leaves the rest of CR0 alone.</p></note>
+
+<h2>Inside the CPU</h2>
+<h3>Writing CR3: a new world</h3>
+<p>A new value in CR3 selects another set of page tables. That is how a kernel gives each process its own memory: switching process means writing CR3. Because all remembered translations are now wrong, the CPU also <b>flushes the TLB</b>, except for pages marked global. Writing the <em>same</em> value back is therefore useful as well. It is the simplest way to say "forget what you remember".</p>
+<p>The flush is costly. The next access to each page has to walk the tables again. Newer CPUs can tag entries with a process number (<b>PCID</b>), so a switch need not throw everything away.</p>
+<plain>CR3 is the address book in use. Swap the book and <em>every address means something else</em>. The CPU also wipes off the addresses it had noted on its hand, because they came from the old book.</plain>
+<note kind="warn"><p>The instruction after <code>mov cr3</code> is fetched through the <em>new</em> tables. If the code you are running is not mapped there at the same address, the machine is gone. That is why kernels map themselves into every process.</p></note>
+<h3>Writing CR0 and CR4: rules of the house</h3>
+<p>Some combinations are forbidden and raise #GP: paging without protection, turning paging off in 64-bit mode, or any reserved bit in CR4. Others work and change the rules. The most instructive is <b>WP</b>, bit 16 of CR0:</p>
+<table><thead><tr><th>Read-only page, written by ...</th><th>WP = 0</th><th>WP = 1</th></tr></thead>
+<tr><td>ring 3</td><td>page fault</td><td>page fault</td></tr>
+<tr><td>ring 0</td><td><b>allowed</b></td><td>page fault</td></tr></table>
+<p>Kernels run with WP = 1. Without it, the kernel could overwrite its own code by mistake, and a technique called <b>copy-on-write</b> would fail whenever the kernel writes on a program's behalf.</p>
+<plain>WP = 0 means "staff may ignore the <em>do not touch</em> signs". Convenient, until a tired member of staff leans on the wrong thing.</plain>
+<h3>Writing RFLAGS</h3>
+<p>RFLAGS can only be written through the stack: push a value, then <code>popfq</code>. Apart from IF, the bit worth knowing is <b>TF</b>, the trap flag, bit 8. With TF set, the CPU raises vector 1 after <em>every instruction</em>. That is single-stepping, in hardware.</p>
+<plain>TF makes the CPU ask "and now?" after each step. <em>Very</em> slow, and exactly what you want when you are trying to see where things go wrong.</plain>
+<h3>Writing the stack pointers</h3>
+<p>Number 16 is RSP, where the return addresses are. Number 17 is RBX, the data stack. Moving them does not move any data. It just makes another place count as the stack. That is half of a context switch (see CTXSW).</p>
+
+<h2>The machine code underneath</h2>
+<p>The template is a chain of comparisons like GETREG's, 97 bytes long. It takes both arguments off the stack <em>before</em> it writes:</p>
+<nasm title="the structure of SETREG">
+    mov  rcx, [rbx]           ; which register
+    mov  rax, [rbx + 8]       ; the new value
+    add  rbx, 16              ; drop both, BEFORE changing anything
+    cmp  rcx, 3
+    jne  .not_cr3
+    mov  cr3, rax             ; 0F 22 D8
+    jmp  .done
+.not_cr3:                     ; ... the others ...
+    cmp  rcx, 18
+    jne  .done
+    push rax                  ; RFLAGS again by way of the stack
+    popfq
+.done:
+</nasm>
+<p>The order matters. If register 17 were written first and the stack adjusted afterwards, the new pointer would be 16 bytes off.</p>
+
+<h2>Where it is used in the real world</h2>
+<table><thead><tr><th>Register</th><th>Use</th></tr></thead>
+<tr><td><b>CR3</b></td><td>Every switch between processes. Since the <b>Meltdown</b> flaw of 2018, on many CPUs also every system call: the kernel keeps most of itself out of the tables that programs run with.</td></tr>
+<tr><td><b>CR0.WP</b></td><td>Cleared for an instant to patch read-only kernel code. Linux and others now avoid that and map a second, writable view instead.</td></tr>
+<tr><td><b>CR4</b></td><td>Set once at boot for each core: SMEP, SMAP, UMIP and whatever else the CPU offers.</td></tr>
+<tr><td><b>CR8</b></td><td>64-bit Windows uses it for its interrupt levels (IRQL).</td></tr>
+<tr><td><b>TF</b></td><td>The "step" button in every debugger</td></tr></table>
+<p>CATG64's desktop can run several programs at once, each believing it lives at the same address. Its task switcher rewrites seven page-directory entries and then runs <code>3 GETREG 3 SETREG</code>: read CR3, write it back, and the old translations are forgotten.</p>
+<plain>Two programs both say "my data is at address 2,000,000". They are both right, because the kernel <em>swaps the address book</em> each time one of them takes its turn.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: empty the stack in one stroke</h3>
+<run id="setreg-1" title="move the pointer, not the data" hw expect="depth 0"/>
+<p>The three numbers are still in memory. They are just no longer part of the stack. CATG64's shell does this after a program has crashed, to begin again cleanly.</p>
+<h3>Example 2: read-only, except for the boss</h3>
+<p>The program makes a page read-only, then writes to it twice: once with WP off, once with WP on.</p>
+<run id="setreg-2" title="what CR0.WP decides" hw expect="WP = 0: 222" hwexpect="[page fault, error code 3] 222"/>
+<note kind="hw"><p>On the real CPU the second write is refused. Error code 3 is <code>011</code>: the page is present, and it was a write. The value stays 222. The emulator does not check page permissions, so there both writes succeed.</p></note>
+<h3>Example 3: catch the CPU remembering</h3>
+<p>Two pages hold 111 and 222. The program changes the page table so that the first address leads to the second page, and reads it before and after reloading CR3.</p>
+<run id="setreg-3" title="a stale translation" hw expect="CR3 reloaded:    222"/>
+<p>The table in memory had already changed, and the CPU still delivered the old page. This is not a fault in the processor. The manuals say plainly that software must flush. Forgetting it produces some of the hardest bugs there are, because most of the time the old entry happens to be gone already.</p>
+<plain>You have moved house and corrected the address book. The postman knows your street <em>by heart</em> and keeps going to the old one, until somebody says so.</plain>
+<h3>Example 4: a debugger's step button</h3>
+<p>The program sets TF and lets the CPU run through <code>2 3 A</code>. The handler for vector 1 prints how far into the code each stop is.</p>
+<run id="setreg-4" title="one trap per instruction" hw expect="2 + 3 = 5" hwexpect="+10 +14 +17 +27 +31 +34 +37 +41"/>
+<p>The numbers are instruction boundaries. <code>2</code> is compiled to three instructions of 10, 4 and 3 bytes, so the first stops are at 10, 14 and 17. The same again for <code>3</code>, to 34. Then come the pieces of <code>A</code>. You are looking at the machine code's skeleton, measured by the CPU itself.</p>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Writing a constant to CR0 or CR4</td><td>You switch off something you did not know was on.</td></tr>
+<tr><td>A reserved bit in CR4</td><td>#GP. Check CPUID before setting a feature bit.</td></tr>
+<tr><td>Page-table change without a flush</td><td>Works now and then</td></tr>
+<tr><td>Flushing only your own core</td><td>The others still have the old entry. Kernels send them an interrupt to make them flush: a <b>TLB shootdown</b>.</td></tr>
+<tr><td>Flushing too much</td><td>Correct but slow. For one page, use <code>invlpg</code>.</td></tr>
+<tr><td>Moving RSP with interrupts on</td><td>An interrupt in the middle of a two-step change writes to a half-valid stack.</td></tr></table>
+<note kind="sec"><p>An attacker who can run code in ring 0 first tries to clear WP, SMEP or SMAP. Linux therefore <em>pins</em> these bits: the function that writes CR0 and CR4 checks them and puts them back. Hypervisors can also refuse such writes from outside, where the guest cannot interfere.</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>CAG differs from the stop codon TAG in its first letter only. That change, C to T, is one of the commonest mutations, because C turns into T through ordinary chemical decay. It makes a <em>nonsense mutation</em>: the protein breaks off in the middle. One tool of modern gene therapy, the cytosine base editor, makes exactly this change on purpose.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>SETREG takes effect on the <b>next instruction</b>, for the whole core.</li>
+<li><b>Read, change, write.</b> Never store constants in CR0 or CR4.</li>
+<li>Writing <b>CR3</b> selects the page tables and <b>flushes the TLB</b>.</li>
+<li><b>WP</b> decides whether ring 0 respects read-only pages. <b>TF</b> gives you single-stepping.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>Write the CATG64 code that sets bit 7 (PGE) in CR4 without changing the others.</li>
+<li>In Example 3, the second line could have printed 222 without the CPU doing anything wrong. How?</li>
+<li>In Example 4, why does the handler clear TF in the <em>frame</em> and not with <code>18 s</code>?</li></ol>
+<answer><li><code>4 g 0x80 O 4 s</code></li>
+<li>The TLB is small and may drop entries at any time. If the old one had been <b>evicted</b>, the CPU would have walked the new table. "May be stale" does not mean "is stale".</li>
+<li>When the handler returns, <code>iretq</code> loads RFLAGS from the <b>frame</b>. A change made inside the handler is overwritten at that moment.</li></answer>

@@ -1,0 +1,144 @@
+kick: Part 1
+title: Before we start
+lede: This book is about fourteen instructions that ordinary programs never use and no operating system can live without. You do not need to have written a kernel, and you do not need to know CATG64. This part covers the ideas the rest of the book leans on.
+---
+<h2>How to read this book</h2>
+<p>Every technical explanation here comes twice. The main text gives the real names, the real bit numbers and the real rules. Next to it, a box says the same thing without jargon:</p>
+<plain>Boxes like this one hold the simple version. If you are new, read only these the first time through, then come back for the details. If you know the subject, skip them.</plain>
+<p>Each opcode has its own chapter with the same parts: the idea, what happens inside the CPU, the machine code underneath, where real systems use it, worked examples, what goes wrong, the genetics, a summary and exercises. Answers are at the back, with reference tables and a glossary.</p>
+<p>The examples are real programs. Each was run in both places below, unless the page says why not:</p>
+<table><thead><tr><th>Column</th><th>What it is</th></tr></thead>
+<tr><td><b>Emulator prints</b></td><td>CATG64's own emulator, a program that imitates the machine. It is quick and safe, but it models only part of a real CPU.</td></tr>
+<tr><td><b>Real CPU prints</b></td><td>A modern AMD processor, with the program booted directly (no operating system) inside a VirtualBox virtual machine.</td></tr></table>
+<p>Where the two disagree, the difference is usually the most interesting thing on the page, and the text explains it.</p>
+
+<h2>What a processor does all day</h2>
+<p>A CPU repeats one loop: fetch the bytes at the address in the <b>instruction pointer</b> (<code>RIP</code>), work out which instruction they are, carry it out, and move <code>RIP</code> on to the next. Its working storage is a small set of <b>registers</b>, 64 bits each. Everything else is in memory, a long row of numbered bytes.</p>
+<table><thead><tr><th>Register</th><th>Job</th></tr></thead>
+<tr><td><code>RAX RBX RCX RDX RSI RDI RBP R8</code>-<code>R15</code></td><td>general purpose: numbers and addresses</td></tr>
+<tr><td><code>RSP</code></td><td>the stack pointer: the address of the newest item on the stack</td></tr>
+<tr><td><code>RIP</code></td><td>the address of the next instruction</td></tr>
+<tr><td><code>RFLAGS</code></td><td>single-bit flags: results of comparisons, and the <b>interrupt flag</b> IF</td></tr></table>
+<plain>Picture a cook with a recipe book, a small worktop and a huge pantry. The finger on the current line of the recipe is <em>RIP</em>. The worktop is the registers: tiny, but within reach. The pantry is memory: big, but it takes a walk.</plain>
+
+<h3>The stack</h3>
+<p>A stack is an area of memory used last-in, first-out. On x86-64 it grows <em>downwards</em>: pushing subtracts 8 from <code>RSP</code> and writes there; popping reads and adds 8. <code>call</code> pushes the address to come back to, and <code>ret</code> pops it into <code>RIP</code>. So a return address is just a number in memory, and whoever changes it decides where the program goes next. Several chapters use that fact.</p>
+<plain>A pile of plates. You add to the top and take from the top. "Call" puts down a note saying <em>where was I?</em>, and "return" picks the note up and goes there.</plain>
+
+<h2>Rings: who may do what</h2>
+<p>Some instructions can take over or stop the whole machine. The CPU therefore always runs at a <b>privilege level</b>, called a ring. x86 has four, but nearly every system uses two: <b>ring 0</b> for the kernel and <b>ring 3</b> for programs. The current ring is the low two bits of the <code>CS</code> register, known as the <b>CPL</b>.</p>
+<figure><svg viewBox="0 0 720 206"><g text-anchor="middle" fill="#fff">
+<circle cx="130" cy="103" r="96" fill="#00f0ff" fill-opacity=".07" stroke="#00f0ff"/><circle cx="130" cy="103" r="72" fill="none" stroke="#3a3560"/><circle cx="130" cy="103" r="55" fill="none" stroke="#3a3560"/><circle cx="130" cy="103" r="37" fill="#ff2bd6" fill-opacity=".2" stroke="#ff2bd6"/>
+<text x="130" y="101" font-size="11">ring 0</text><text x="130" y="115" font-size="9" fill="#ffb3ef">kernel</text><text x="130" y="24" font-size="10.5" fill="#8df3ff">ring 3</text></g>
+<g font-size="11.5" fill="#fff"><rect x="270" y="20" width="440" height="72" rx="7" fill="#ff2bd6" fill-opacity=".09" stroke="#ff2bd6"/><rect x="270" y="112" width="440" height="72" rx="7" fill="#00f0ff" fill-opacity=".07" stroke="#00f0ff"/>
+<text x="284" y="43">Ring 0 may do anything:</text><text x="284" y="62" fill="#b7b1dc" font-size="10.5">hlt  cli  sti  lidt  lgdt  ltr  rdmsr  wrmsr</text><text x="284" y="79" fill="#b7b1dc" font-size="10.5">mov to and from control registers</text>
+<text x="284" y="135">Ring 3 may compute, and ask:</text><text x="284" y="154" fill="#b7b1dc" font-size="10.5">nop  cpuid  int (if the gate allows it)  syscall</text><text x="284" y="171" fill="#b7b1dc" font-size="10.5">anything else privileged raises #GP</text></g></svg>
+<figcaption>Rings 1 and 2 exist but are almost never used. A ring 3 program that tries a privileged instruction does not damage anything: the CPU refuses and tells the kernel.</figcaption></figure>
+<plain>Visitors and staff in a building. Visitors (programs) can walk around the lobby and ring the bell. Staff (the kernel) have keys to the machine room. A visitor who tries the machine-room door sets off an alarm, and staff come to see who it was.</plain>
+<p>CATG64 programs run in <b>ring 0</b>, with nothing underneath them. That is why they can use all fourteen opcodes, and why a mistake can stop the machine.</p>
+
+<h2>Memory is not what it seems</h2>
+<p>The addresses a program uses are <b>virtual</b>. Before each access, the CPU translates them to <b>physical</b> addresses through a tree of tables in memory, the <b>page tables</b>. The register <code>CR3</code> holds the address of the top table. In 64-bit mode a 48-bit virtual address is cut into four 9-bit indexes and an offset:</p>
+<bits width="48" per="48" cap="A virtual address with 4 KB pages. With 2 MB pages, which CATG64 uses, the PT level is skipped and the offset is 21 bits.">
+47 39 pink PML4
+38 30 violet PDPT
+29 21 blue PD
+20 12 green PT
+11 0 amber offset
+</bits>
+<p>Every table entry also carries permission bits: <b>P</b> (present), <b>R/W</b> (writable), <b>U/S</b> (ring 3 may use it) and <b>NX</b> (no code may run here). A translation that fails, or breaks a permission, raises a <b>page fault</b>, vector 14, and puts the address in <code>CR2</code>.</p>
+<p>Walking four tables for every access would be slow, so the CPU remembers recent translations in the <b>TLB</b> (translation lookaside buffer). If you change a table entry, the TLB may still hold the old answer until you flush it. The SETREG chapter catches a real CPU doing this.</p>
+<plain>Every program has its own address book. "House 5" in my book and "House 5" in yours can be different houses. Looking things up takes time, so the CPU writes recent answers on its hand. If the book changes, what is on its hand can be <em>out of date</em>.</plain>
+
+<h2>Tables the CPU reads by itself</h2>
+<p>Besides page tables, three structures in ordinary memory are read directly by the processor. You build them, then tell the CPU where they are. Much of this book is about that.</p>
+<table><thead><tr><th>Table</th><th>Answers</th><th>Loaded by</th></tr></thead>
+<tr><td><b>GDT</b>, global descriptor table</td><td>What kinds of code exist, and in which ring?</td><td><code>LGDT</code></td></tr>
+<tr><td><b>IDT</b>, interrupt descriptor table</td><td>When event number <em>n</em> happens, where do I go?</td><td><code>LIDT</code></td></tr>
+<tr><td><b>TSS</b>, task-state segment</td><td>When I enter the kernel, which stack is safe?</td><td><code>LTR</code></td></tr>
+<tr><td><b>Page tables</b></td><td>Where is this address really, and who may use it?</td><td><code>SETREG</code> 3 (CR3)</td></tr></table>
+<plain>The badge list (GDT), the emergency phone list (IDT), the key to the safe room (TSS) and the address book (page tables). The CPU does not write them for you. It just expects them to be <em>right</em>.</plain>
+
+<h2>Interrupts and exceptions</h2>
+<p>Normally the next instruction is the one that follows. Three kinds of event break that rule. All of them use a number from 0 to 255, the <b>vector</b>, to find a handler in the IDT.</p>
+<table><thead><tr><th>Kind</th><th>Caused by</th><th>Example</th><th>Stopped by CLI?</th></tr></thead>
+<tr><td><b>Hardware interrupt</b></td><td>a device, at any moment</td><td>timer tick, key press</td><td>yes</td></tr>
+<tr><td><b>Exception</b></td><td>the current instruction</td><td>page fault, invalid opcode</td><td>no</td></tr>
+<tr><td><b>Software interrupt</b></td><td>the program, on purpose</td><td><code>int 0x80</code></td><td>no</td></tr></table>
+<p>Whatever the cause, the CPU saves where it was by pushing five values, jumps to the handler, and later picks them up again with <code>iretq</code>:</p>
+<figure><svg viewBox="0 0 720 150"><g font-size="11" fill="#fff" text-anchor="middle">
+<g fill="#0d0a1d" stroke="#3a3560"><rect x="8" y="30" width="150" height="76" rx="7"/><rect x="200" y="30" width="150" height="76" rx="7" stroke="#ffc94d"/><rect x="392" y="30" width="150" height="76" rx="7" stroke="#00f0ff"/><rect x="584" y="30" width="128" height="76" rx="7"/></g>
+<text x="83" y="62">program</text><text x="83" y="82" font-size="9.5" fill="#a49ecb">running along</text>
+<text x="275" y="50">CPU pushes</text><text x="275" y="69" font-size="9.5" fill="#ffc94d">SS  RSP  RFLAGS</text><text x="275" y="84" font-size="9.5" fill="#ffc94d">CS  RIP</text><text x="275" y="98" font-size="8.5" fill="#a49ecb">(+ error code, sometimes)</text>
+<text x="467" y="62">handler</text><text x="467" y="82" font-size="9.5" fill="#a49ecb">address from IDT[vector]</text>
+<text x="648" y="62">iretq</text><text x="648" y="82" font-size="9.5" fill="#a49ecb">pops all five</text>
+<g fill="#8f89b8" font-size="17"><text x="179" y="73">›</text><text x="371" y="73">›</text><text x="563" y="73">›</text></g>
+<path d="M648 106V132H83V110" fill="none" stroke="#39ff8e" stroke-dasharray="4 3"/><text x="366" y="146" font-size="9.5" fill="#39ff8e">back to the program, as if nothing had happened</text></g></svg></figure>
+<p>Names like <b>#GP</b> and <b>#PF</b> are the CPU manuals' short forms. The ones you will meet most are <b>#UD</b> (invalid opcode, 6), <b>#DF</b> (double fault, 8), <b>#GP</b> (general protection, 13) and <b>#PF</b> (page fault, 14). If the CPU cannot deliver even the double fault, it gives up. That is a <b>triple fault</b>, and it resets the machine.</p>
+<plain>You are reading and the doorbell rings. You put in a bookmark, answer the door, come back and go on from the bookmark. The bookmark is those five saved values. An exception is the same, except that it is the <em>book</em> that made you stop.</plain>
+
+<h3>How a device gets the CPU's attention</h3>
+<p>A classic PC has an <b>interrupt controller</b>, the PIC, between the devices and the CPU. Each device has a numbered line, an <b>IRQ</b>: 0 is the timer, 1 the keyboard. The PIC can mask each line, and turns IRQ <em>n</em> into a vector (CATG64 uses 32 + <em>n</em>). After handling one, you must tell the PIC you are done by sending an <b>EOI</b> (end of interrupt), or that line stays silent. Modern machines use the <b>APIC</b>, one per core, on the same principles.</p>
+<plain>The PIC is a receptionist. Callers (devices) go through them, and they put calls through one at a time. You have to say "finished, next please" (EOI), or they assume you are <em>still busy</em>.</plain>
+
+<h2>From power-on to 64-bit</h2>
+<p>An x86 PC that boots through a BIOS starts up as if it were 1978 and has to be walked forward in time. Nearly every step uses an instruction from this book.</p>
+<figure><svg viewBox="0 0 720 118"><g text-anchor="middle" fill="#fff" font-size="10.5">
+<path d="M20 48H700" stroke="#3a3560" stroke-width="2"/>
+<g><circle cx="70" cy="48" r="8" fill="#ffc94d"/><circle cx="215" cy="48" r="8" fill="#00f0ff"/><circle cx="360" cy="48" r="8" fill="#a07bff"/><circle cx="505" cy="48" r="8" fill="#ff2bd6"/><circle cx="650" cy="48" r="8" fill="#39ff8e"/></g>
+<text x="70" y="26">real mode</text><text x="215" y="26">a GDT</text><text x="360" y="26">page tables</text><text x="505" y="26">mode switch</text><text x="650" y="26">the kernel</text>
+<g font-size="9.3" fill="#a49ecb"><text x="70" y="76">16-bit, BIOS runs</text><text x="70" y="90">cpuid: 64-bit CPU?</text><text x="215" y="76">cli, lgdt</text><text x="360" y="76">cr3, cr4.PAE</text><text x="505" y="76">wrmsr EFER.LME</text><text x="505" y="90">cr0.PG, far jump</text><text x="650" y="76">lidt, ltr</text><text x="650" y="90">sti, then hlt</text></g></g></svg>
+<figcaption>The path CATG64's boot loader takes. It goes straight from real mode to 64-bit mode; many kernels stop in 32-bit protected mode on the way.</figcaption></figure>
+<plain>A modern PC wakes up believing it is its own great-grandfather. The boot loader's job is to <em>explain the last forty years</em> to it, one step at a time.</plain>
+
+<h2>Reading CATG64</h2>
+<p>CATG64 is a small language with exactly 64 instructions, one for each DNA codon. It compiles directly to x86-64 machine code. It is a good laboratory for this subject because each system opcode is a thin wrapper around one real CPU instruction, with nothing in between.</p>
+<p>It is a <b>stack language</b>. There are no variables in expressions: numbers are pushed, and each opcode takes its inputs from the top of the stack and leaves its result there. To add 2 and 3 you write <code>2 3 A</code>. Comments start with <code>#</code>, and a note such as <code>( a b -- c )</code> means "takes a and b, with b on top, and leaves c".</p>
+<plain>It works like an old desk calculator that wants the numbers first and the button last: <em>2, 3, plus</em>. Nothing is ever waiting for a closing bracket.</plain>
+<table><thead><tr><th>Write</th><th>To</th><th>Write</th><th>To</th></tr></thead>
+<tr><td><code>42</code> <code>0x80</code> <code>'A'</code></td><td>push a number</td><td><code>:NAME</code></td><td>mark a place in the program</td></tr>
+<tr><td><code>NAME</code></td><td>push that place's address</td><td><code>"text"</code></td><td>print text</td></tr>
+<tr><td><code>D</code> <code>!</code> <code>Z</code></td><td>duplicate, drop, swap</td><td><code>U</code> <code>@</code></td><td>copy the second item, bring up the third</td></tr>
+<tr><td><code>A</code> <code>S</code> <code>M</code></td><td>add, subtract, multiply</td><td><code>V</code> <code>%</code></td><td>divide, remainder</td></tr>
+<tr><td><code>P</code> <code>O</code> <code>\</code></td><td>AND, OR, invert all bits</td><td><code>&lt;</code> <code>&gt;</code></td><td>shift left, shift right</td></tr>
+<tr><td><code>E</code> <code>L</code> <code>u</code> <code>N</code></td><td>equal, less, less (unsigned), not</td><td><code>B</code> <code>J</code> <code>*</code></td><td>jump; jump if 0; jump if not 0</td></tr>
+<tr><td><code>F</code> <code>T</code></td><td>fetch, store 64 bits</td><td><code>f h</code> <code>t j l</code></td><td>fetch 8, 16; store 8, 16, 32 bits</td></tr>
+<tr><td><code>C</code> <code>R</code> <code>H</code></td><td>call, return, halt</td><td><code>m</code> <code>z</code></td><td>copy memory, fill memory</td></tr>
+<tr><td><code>PUTN</code> <code>PUTHEX</code></td><td>print a number, print it in hex</td><td><code>CR</code> <code>PUTC</code></td><td>new line, print one character</td></tr>
+<tr><td><code>.quad</code> <code>.byte</code></td><td>data in memory: 64 bits, 8 bits</td><td><code>.zero n</code></td><td>n bytes of zeros</td></tr></table>
+<p>The fourteen system opcodes also have one letter each, such as <code>e</code> for STI and <code>b</code> for LGDT. Capital and small letters are different opcodes.</p>
+
+<h3>How it uses the CPU</h3>
+<p>CATG64 has <b>two</b> stacks. <code>RBX</code> points at the <b>data stack</b>, where the numbers are, and <code>RSP</code> at the <b>return stack</b>, where <code>C</code> and <code>R</code> keep return addresses. Between opcodes nothing is kept in any other register. That makes the whole state of a running program just two numbers, which pays off in the CTXSW chapter.</p>
+
+<h3>Writing an interrupt handler</h3>
+<p>A handler is an ordinary function that ends in <code>R</code>. CATG64's runtime saves all the registers, then calls it with two values on the stack, <code>( frame vector -- )</code>. The <b>frame</b> is the address where the interrupted program's registers were saved. The handler can read them, or change them before they are restored.</p>
+<table><thead><tr><th>Write</th><th>To</th></tr></thead>
+<tr><td><code>H_ 0x20 SETVEC</code></td><td>make <code>H_</code> the handler for vector 0x20</td></tr>
+<tr><td><code>FRAME_RIP A F</code></td><td>with the frame on top, read the saved RIP. Also <code>FRAME_CS</code>, <code>FRAME_RSP</code>, <code>FRAME_RFLAGS</code>, <code>FRAME_ERR</code> and others</td></tr>
+<tr><td><code>0 IRQON</code> &nbsp; <code>0 EOI</code></td><td>let the timer's line through the PIC; tell the PIC we have finished with it</td></tr>
+<tr><td><code>100 PITHZ</code></td><td>set the timer to 100 ticks a second</td></tr></table>
+
+<h2>Genetics for programmers</h2>
+<p>DNA is a string over four letters: A, C, G and T. A cell reads a gene three letters at a time. Each triplet, a <b>codon</b>, stands for one amino acid, the building blocks of proteins. Four letters in threes give 4 × 4 × 4 = <b>64 codons</b>, and that is where the 64 in CATG64 comes from: every codon is one opcode.</p>
+<p>There are only 20 amino acids, so most have several codons. A change of one letter that still gives the same amino acid is a <b>silent mutation</b>. In CATG64 no mutation is silent, because every codon is a different instruction. One codon, <b>ATG</b>, marks where to start, and three, <b>TAA</b>, <b>TAG</b> and <b>TGA</b>, mark where to stop.</p>
+<plain>DNA is a program written in three-letter words from a four-letter alphabet. Nature has <em>many words for the same thing</em>, which protects it from typing errors. CATG64 does not: here each word means something different.</plain>
+
+<h2>The fourteen, on one map</h2>
+<figure><svg viewBox="0 0 720 246"><g font-size="11.5" fill="#fff" text-anchor="middle">
+<g fill-opacity=".08"><rect x="6" y="24" width="228" height="96" rx="9" fill="#ffc94d" stroke="#ffc94d"/><rect x="246" y="24" width="228" height="96" rx="9" fill="#a07bff" stroke="#a07bff"/><rect x="486" y="24" width="228" height="96" rx="9" fill="#ff2bd6" stroke="#ff2bd6"/><rect x="6" y="142" width="348" height="84" rx="9" fill="#00f0ff" stroke="#00f0ff"/><rect x="366" y="142" width="348" height="84" rx="9" fill="#39ff8e" stroke="#39ff8e"/></g>
+<text class="lab" x="120" y="45" font-size="9.5" fill="#ffc94d">WHEN THINGS HAPPEN</text><text x="120" y="72">CLI   STI   INT</text><text x="120" y="96">WAIT   START</text>
+<text class="lab" x="360" y="45" font-size="9.5" fill="#a07bff">TABLES FOR THE CPU</text><text x="360" y="72">LIDT   LGDT</text><text x="360" y="96">LTR</text>
+<text class="lab" x="600" y="45" font-size="9.5" fill="#ff2bd6">WHO IS RUNNING</text><text x="600" y="84">CTXSW</text>
+<text class="lab" x="180" y="163" font-size="9.5" fill="#00f0ff">THE MACHINE'S SETTINGS</text><text x="180" y="188">GETREG   SETREG</text><text x="180" y="210">RDMSR   WRMSR</text>
+<text class="lab" x="540" y="163" font-size="9.5" fill="#39ff8e">WHAT MACHINE IS THIS?</text><text x="540" y="198">CPUID</text></g></svg></figure>
+<p>The chapters follow the order of the opcodes' own numbers, 0x33 to 0x40. That also happens to be a good order for learning: first time and interrupts, then the tables, then the machine's registers, and finally switching between programs.</p>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>A program in ring 3 executes <code>hlt</code>. What happens, and does the machine stop?</li>
+<li>What does <code>10 4 S 3 M</code> leave on the stack?</li>
+<li>You change a page-table entry, but reads still return the old data. What is remembering it?</li>
+<li>Which of these can CLI hold back: a key press, a page fault, <code>int 0x80</code>?</li></ol>
+<answer><li><code>hlt</code> is privileged, so the CPU raises <b>#GP</b> and the kernel takes over. The machine does not stop; usually only the program is ended.</li>
+<li>10 − 4 is 6, and 6 × 3 is <b>18</b>.</li><li>The <b>TLB</b>, the CPU's memory of recent translations. Reloading CR3 clears it.</li>
+<li>Only the <b>key press</b>. Exceptions and software interrupts are not affected by the interrupt flag.</li></answer>

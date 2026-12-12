@@ -1,0 +1,8 @@
+14 SHOW C  0x80 SHOW C H
+:SHOW                          # ( vector -- )
+  "vector " D PUTN  16 M IDT_BASE A
+  ": selector " D 2 A h PUTN
+  ", IST " D 4 A f 7 P PUTN
+  ", type " D 5 A f 15 P PUTN
+  ", DPL " D 5 A f 5 > 3 P PUTN
+  ", present " 5 A f 7 > PUTN CR R

@@ -1,0 +1,16 @@
+TICK 0x20 SETVEC  1000 PITHZ  0 IRQON
+UNSAFE "without CLI: " TRY C
+SAFE   "with CLI:    " TRY C H
+:TRY                           # ( function -- )
+  0 N_ T  0 COUNT T  0 MINE T  JOB T  e
+:LP JOB F C  MINE F 1 A MINE T
+  N_ F 300 L LP *  c
+  MINE F N_ F A  COUNT F S  PUTN " counts lost" CR R
+:UNSAFE COUNT F 1 A COUNT T R
+:SAFE c COUNT F 1 A COUNT T e R
+:TICK ! !                      # the handler counts in COUNT too
+  COUNT F 1 A COUNT T  N_ F 1 A N_ T  0 EOI R
+:COUNT .quad 0
+:MINE  .quad 0
+:N_    .quad 0
+:JOB   .quad 0

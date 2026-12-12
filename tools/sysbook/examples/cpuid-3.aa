@@ -1,0 +1,10 @@
+1 0 Q ! ! ! S_ T               # EAX of leaf 1: the signature
+"signature " S_ F PUTHEX CR
+"family    " 8 4 FLD C D 15 E N SMALL *
+  20 8 FLD C A                 # family 15 means: add the extension
+:SMALL PUTN CR
+"model     " 4 4 FLD C  16 4 FLD C 4 < O PUTN CR
+"stepping  " 0 4 FLD C PUTN CR H
+:FLD                           # ( low width -- field )
+  1 Z < 1 S  S_ F @ > P R
+:S_ .quad 0

@@ -1,0 +1,41 @@
+# 1. Descriptors: a TSS, so the CPU can find the kernel's stack
+TSS 0xFFFFFF P 16 <  103 O  0x89 40 < O
+TSS 24 > 0xFF P 56 < O  GDT 40 A T   TSS 32 > GDT 48 A T
+KSTACK TSS 4 A T  104 TSS 102 A j    # TSS.RSP0, and no I/O map
+55 GDTR j  GDT GDTR 2 A T  GDTR b  0x28 r
+# 2. Gates: only vector 0x80 may be raised from ring 3
+0xEE IDT_BASE 0x80 16 M A 5 A t      # present, DPL 3, type 14
+SYS 0x80 SETVEC  GP 13 SETVEC  DROPDOWN 0x81 SETVEC
+# 3. Paging: let ring 3 touch the 2 MB page we live in
+0x1000 USER_OK C  0x2000 USER_OK C  0x3040 USER_OK C  3 g 3 s
+"kernel: going down" CR
+n 0x81
+:HOME "kernel: home again" CR H
+
+:USER                                # this runs in ring 3
+  'h' n 0x80 !  'i' n 0x80 !
+  c                                  # CLI: not allowed here
+
+:USER_OK D F 4 O Z T R               # set the U/S bit of an entry
+:DROPDOWN !                          # ( frame -- ) rewrite the way back
+  USER   U FRAME_RIP A T   0x23 U FRAME_CS A T
+  USTACK U FRAME_RSP A T   0x1B U FRAME_SS A T
+  UDATA  Z FRAME_RBX A T R           # iretq does the rest
+:SYS !                               # ( char frame -- )
+  FRAME_CS A F 3 P "  ring " PUTN " says " PUTC CR R
+:GP ! "  #GP from ring " D FRAME_CS A F 3 P PUTN
+  ", instruction byte " D FRAME_RIP A F f PUTHEX CR
+  HOME U FRAME_RIP A T     0x08 U FRAME_CS A T
+  RSTACK_TOP U FRAME_RSP A T  0x10 U FRAME_SS A T
+  DSTACK_TOP Z FRAME_RBX A T R
+.align 8
+:GDT .quad 0 0x00AF9A000000FFFF 0x00CF92000000FFFF
+     .quad 0x00CFF2000000FFFF 0x00AFFA000000FFFF 0 0
+:GDTR .zero 10
+.align 16
+:TSS .zero 104
+.align 16
+.zero 4096
+:KSTACK .zero 4096
+:USTACK .zero 4096
+:UDATA .quad 0

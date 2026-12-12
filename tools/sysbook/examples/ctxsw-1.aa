@@ -1,0 +1,14 @@
+CO TOP_R 8 S T                 # where its first switch "returns"
+TOP_R 8 S THEM T   TOP_D THEM 8 A T
+1
+:ML "main " D PUTN "   "  ME THEM GO C
+  1 A D 4 L ML *  ! CR H
+:GO x R
+:CO 100                        # the coroutine: its own stack
+:CL "co " D PUTN CR  THEM ME GO C  1 A CL B
+:ME   .zero 16
+:THEM .zero 16
+.zero 4096
+:TOP_R .quad 0
+.zero 4096
+:TOP_D .quad 0

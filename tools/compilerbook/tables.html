@@ -1,0 +1,107 @@
+kick: Chapter 3 · lines 17 to 250
+tag: the rules
+title: The tables everything uses
+toc: Where things live in memory, the 64 opcodes, the codons, the macros, the kernel's routines
+lede: The first 250 lines hardly compute anything. They are facts: addresses, names, codes. The rest of the compiler looks them up. If you want to change the language, this is usually where you do it.
+---
+<h2>The start of the file</h2>
+<src lines="1-36" title="header, imports, folders"/>
+<walk>
+17 | Lets type notes like <code>list[Item]</code> be written without Python evaluating them when the file loads.
+18-20 | Only modules that come with Python. <code>base64</code>, <code>zlib</code> and <code>hashlib</code> unpack the boot code in chapter 4, <code>re</code> searches text, <code>struct</code> writes binary fields, and <code>subprocess</code> starts nasm and VirtualBox. <code>field</code> is imported but never used.
+22-30 | The version, and the picture printed by <code>help</code> and <code>run</code>. <code>r"""</code> is a raw string: backslashes stay backslashes, which this picture needs.
+31-32 | <code>__file__</code> is the path of this file. The libraries are found next to it, so the compiler works from any folder.
+33-35 | The folders with genes and example programs that go on every disk. <code>STD_LIB</code> is left over: nothing uses it any more.
+</walk>
+<note kind="quirk"><p>The text at the top says "version 1.1.0" while <code>VERSION</code> says 1.3.0. The second is the true one. It is what <code>python3 CATG64.py version</code> prints.</p></note>
+
+<h2>The memory map</h2>
+<src lines="37-67" title="addresses and limits"/>
+<walk>
+40-41 | Your program starts at 16 MB, and the program with its built-in programs must end by 32 MB. The comment matters: the same numbers appear in <code>runtime.asm</code>, and the two files must agree.
+42 | The runtime after the boot sector: 0x2200 is 8,704 bytes, or 17 sectors of 512.
+43-44 | The processor's interrupt table, and CATG64's own table with one handler address for each of the 256 interrupts.
+45-48 | The two stacks. Stacks grow down, so each one starts at its TOP. The data stack has 0x70000 bytes, which is 57,344 cells, and the return stack 0x80000.
+49 | Memory a program may use as it likes.
+50-51 | A 1.44 MB floppy is exactly 1,474,560 bytes. Hard disk images are rounded up to whole megabytes. <code>1 &lt;&lt; 20</code> is 2<sup>20</sup>, one megabyte.
+53-58 | Addresses for programs that the running system loads from a disk. They get their own pair of stacks, start at 4 MB, and must end by 14 MB.
+59 | Where converted programs from the older GATC language keep their cells. It begins where the space for programs ends.
+60-61 | The boot loader leaves the address of the built-in programs here, and <code>CATG64BN</code> marks their beginning.
+62 | What the boot loader writes about the graphics mode.
+63-66 | Constants of the disk format. Lines 64 and 65 belong to its first version, and chapter 11 describes the current one.
+67 | 64 ones. <code>x &amp; M64</code> keeps the lowest 64 bits of <code>x</code>.
+</walk>
+<strip cap="Low memory, not to scale. Your program itself lives higher up, from 16 MB to 32 MB.">
+dim | BIOS, boot info | 0 | 2
+violet | IDT, handlers | 0x100000 | 2
+cyan | data stack | 0x110000 | 2.4
+pink | return stack | 0x180000 | 2.4
+green | free | 0x200000 | 2
+amber | app stacks | 0x300000 | 2
+blue | disk programs | 0x400000 | 3
+dim | GATC cells | 0xE00000 | 2
+</strip>
+<h3>Names every program already has</h3>
+<src lines="69-88" title="PREDEFINED constants"/>
+<walk>
+69-78 | A dictionary from name to number. Every new program starts with a copy, so source code can say <code>COM1</code> or <code>VGA_TEXT</code> without defining it. Most come straight from the constants above.
+79 | <code>TRUE</code> is 1, because comparisons in CATG64 give 1.
+80-82 | Numbers for the <code>GETREG</code> and <code>SETREG</code> opcodes. 0 to 8 match the processor's own control registers CR0 to CR8. From 16 on they are invented.
+83-88 | When an interrupt happens, the runtime saves all registers in a block called the frame. These are the distances inside it.
+</walk>
+
+<h2>The 64 opcodes</h2>
+<p>This table is the heart of the file. Each row holds everything that defines one opcode, except its machine code:</p>
+<src lines="90-167" title="OPDEF"/>
+<walk>
+94-167 | Six facts per row: the one-letter symbol, the full name, a byte number, whether a number follows it, the codon, and the stack effect. The stack effect is only for people, and the compiler merely prints it. Just two opcodes have <code>True</code> in the fourth place: <code>LIT</code> and <code>INT</code>.
+</walk>
+<h3>Why these codons?</h3>
+<p>There are 4 × 4 × 4 = 64 codons and 64 opcodes, so each gets exactly one. Four are chosen to mean what they mean in biology: <code>ATG</code> starts, and the three stop codons <code>TAA</code>, <code>TAG</code> and <code>TGA</code> are <code>HALT</code>, <code>RET</code> and <code>WAIT</code>, the three opcodes that stop something. Here they all are, arranged as in a biology textbook, first base down and second base across:</p>
+@CODONS@
+<note kind="bio"><p>Nature uses the same 64 codons for only 20 amino acids and "stop", so most amino acids have several spellings. CATG64 has no spare spellings. Change a single letter in a CATG64 genome and you always get a different opcode.</p></note>
+
+<h3>Lookup tables</h3>
+<src lines="168-183" title="the same facts, indexed in every direction"/>
+<walk>
+168-175 | Rearranged copies of the table, one for each question the compiler asks: which opcode has this symbol, which codon has this opcode, and so on. Building them from <code>OPDEF</code> means a fact is written down only once.
+176-178 | Other names you may use in the source. They become the real name at once, so the rest of the compiler never sees them.
+180-181 | A base is worth two bits: A is 0, C is 1, G is 2, T is 3.
+182 | Three bases make six bits, a number from 0 to 63. <code>&lt;&lt; 4</code> moves the first base to the top, and <code>|</code> joins the pieces.
+183 | The way back: take the bits out two at a time with <code>&amp; 3</code> and look up the letters.
+</walk>
+<py title="codons as numbers">
+>>> C.codon_value("AAA"), C.codon_value("AAG"), C.codon_value("TTT")
+>>> C.value_codon(2), C.CODON_TO_OP["AAG"]
+</py>
+<bits width="6" per="6" cap="codon_value: two bits per base. ATG is 00 11 10, which is 14.">
+5 4 cyan first base
+3 2 pink second base
+1 0 green third base
+</bits>
+
+<h2>Macros: short names for common sequences</h2>
+<src lines="185-217" title="MACROS"/>
+<walk>
+189-217 | Each entry is a name and the source text it stands for. <code>INC</code> is <code>K 1 A</code>: push 1, add. The compiler does not treat these specially. It reads the text as if you had typed it there.
+</walk>
+<p>There are two kinds. Some are made only of opcodes, such as <code>NIP</code> = <code>SWAP DROP</code>. The others call a routine from the library: <code>PUTN</code> is <code>__PUTN C</code>, "push the address of __PUTN, then call it". Names starting with two underscores belong to the library. Using one is what makes the compiler go and fetch the library, as chapter 7 explains.</p>
+
+<h2>The kernel's routines for other programs</h2>
+<src lines="219-250" title="API_NAMES, aliases, macro symbols"/>
+<walk>
+223-241 | A program loaded from disk cannot contain the address of the kernel's <code>__PUTC</code>, because the kernel may have been rebuilt since. Instead both agree on this list. The kernel writes the addresses into a table in this order.
+242 | So each name has a fixed slot: the table's address plus 8 bytes for each position. The comment above the list gives the rule that keeps this working: <b>append only</b>. Insert a name in the middle and every program already on a disk calls the wrong routine.
+243-244 | More names for macros. Stack languages traditionally write <code>2DUP</code>, so they are listed, though the tokenizer reads anything starting with a digit as a number and reports an error.
+246-249 | The symbols that were still free after the opcodes took all 52 letters. Each is shorthand for a macro: <code>+</code> is <code>INC</code>, <code>=</code> is <code>NE</code>.
+250 | Every character that means something alone. The tokenizer asks this set.
+</walk>
+<py title="the first slots, and how many there are">
+>>> [(n, hex(C.API_SLOT[n])) for n in C.API_NAMES[:4]]
+>>> len(C.API_NAMES), len(C.MACROS), len(C.PREDEFINED)
+</py>
+<note kind="quirk"><p>Some of the symbols surprise people. <code>=</code> means <b>not</b> equal, and <code>+</code> adds 1 instead of two numbers. <code>-</code> subtracts 1, unless a digit follows directly: then it is a minus sign. So <code>3 -5</code> pushes two numbers, and <code>3 - 5</code> pushes 3, subtracts 1, and pushes 5.</p></note>
+<run show="items" title="one space makes the difference">3 -5  3 - 5 H</run>
+<note kind="quirk"><p><code>2DUP</code>, <code>2DROP</code> and <code>2SWAP</code> are in the alias table but cannot be reached from source code:</p></note>
+<run show="err" title="a digit first means a number">1 2 2DUP H</run>
+<p>Use <code>DDUP</code>, <code>DDROP</code> and <code>TSWP</code>, or the symbols <code>[</code> and <code>]</code>.</p>

@@ -1,0 +1,101 @@
+kick: Chapter 7 · lines 824 to 913
+tag: ref → target
+title: Names and libraries
+toc: Looking names up, fetching library files by itself, and programs that run from a disk
+lede: The assembler left notes behind: "here goes the address of __PUTN". This chapter settles them. It also contains the nicest idea in the compiler: when a name is missing, it goes and finds out who knows it.
+---
+<h2>resolve: settling the notes</h2>
+<src lines="824-835" title="resolve"/>
+<walk>
+824-827 | Go through all items and skip those without an open name.
+828-831 | The name is a constant. An <code>addr</code> item turns into plain data of 8 bytes. An opcode gets the value as its <code>imm</code>. Either way the <code>ref</code> is gone.
+832-833 | The name is a label. The item gets the <b>number of the item</b> the label stands for.
+834 | Neither. Remember the name, and where it was first used. <code>setdefault</code> keeps the first place and ignores later ones.
+835 | Return what is missing. No error yet, because the caller may be able to help.
+</walk>
+<note kind="key"><p>Why an item number and not an address? Because items can still move. In this chapter one item is replaced by three, and in chapter 10 one data item is cut into several. Item numbers are easy to adjust. The address can wait until nothing moves any more.</p></note>
+
+<h2>Who defines this name?</h2>
+<src lines="837-847" title="LIB_FILES and lib_labels"/>
+<walk>
+837-839 | The 33 library files, in the order in which they are added. The second line is a cache.
+841-847 | Which labels does a library file define? A search pattern finds every <code>:__NAME</code>, without compiling the file. The pattern wants a blank or the start of a line before the colon. The answer is kept, since the question comes up again and again.
+</walk>
+<py title="asking by hand">
+>>> sorted(C.lib_labels("std.aa"))[:6]
+>>> [f for f in C.LIB_FILES if "__PUTN" in C.lib_labels(f)]
+>>> [f for f in C.LIB_FILES if "__SHA256" in C.lib_labels(f)]
+</py>
+
+<h2>assemble: try, look, try again</h2>
+<src lines="870-898" title="one attempt"/>
+<walk>
+870-872 | The main entrance to the compiler. <code>prefix_items</code> is used by gene mode (chapter 10) and <code>app</code> by disk programs.
+873-875 | An attempt always starts from nothing: new program, new assembler. <code>libs</code> is the list of library files to add this time.
+876 | Mark the main file as included, so that a file including it cannot read it twice.
+877 | Tokenize the source, put it on the stream, run the assembler.
+878-880 | A disk program gets a HALT at its end, so that running off the end is a clean exit. Then <code>appify</code>, explained below.
+881-883 | If library code follows, put a HALT in front of it. Otherwise a program that forgot its own <code>H</code> would run straight into the library.
+884-886 | Add each library file the same way: push its tokens and run the assembler.
+887-894 | Only when the disk library is in use: build the table of kernel routines. For each name in <code>API_NAMES</code> write the routine's address, or 8 zero bytes if it is not part of this kernel. Two labels mark the beginning and the end of the table.
+895-897 | Last come all the texts, each with a zero at its end. The label is the one made up earlier.
+898 | Return the program and the list of missing names.
+</walk>
+<src lines="899-913" title="the loop around it"/>
+<walk>
+899-900 | The first attempt uses no libraries at all.
+901-902 | Names are missing. Find every library file that defines at least one of them. <code>&amp;</code> between sets means "what do they share?"
+903 | Nobody knows them. Give up.
+904 | Combine old and new, always in the order of <code>LIB_FILES</code>.
+905 | Start again from the beginning with the longer list.
+906-908 | Still missing. Report the first name and say how many more there are.
+909-910 | In a disk program a name starting with <code>__</code> was probably meant to be a kernel routine, so the message says so.
+911 | Otherwise, simply unknown.
+912-913 | An empty file becomes a single HALT. Done.
+</walk>
+<p>Library files need other library files. That is why this is a loop. Here is the CATG64 kernel, measured:</p>
+<table class="num"><thead><tr><th>Attempt</th><th>Items</th><th>Names missing afterwards</th><th>For example</th></tr></thead>
+<tr><td>1</td><td>2,535</td><td>77</td><td>__TERM_INIT</td></tr>
+<tr><td>2</td><td>59,861</td><td>139</td><td>__GXF_RESET</td></tr>
+<tr><td>3</td><td>103,831</td><td>26</td><td>__HK_EXPL</td></tr>
+<tr><td>4</td><td>124,062</td><td>1</td><td>__ROOTS</td></tr>
+<tr><td>5</td><td>126,131</td><td>0</td><td></td></tr></table>
+<p>The kernel's own source is the first row. Everything below it arrived because some name was missing.</p>
+<run show="size" title="nothing needed">2 3 A H</run>
+<run show="size" title="one text, and the print library comes along">"hi" H</run>
+<note kind="hist"><p>Starting again from scratch looks wasteful. The alternative would be to insert new code into a half-finished program and correct everything that points past it. Starting again cannot leave anything half corrected, and even for the kernel it takes only a second or two.</p></note>
+<note kind="quirk"><p>A library file is added whole or not at all. <code>"hi" H</code> needs one routine and gets all of <code>std.aa</code>, 15,582 bytes in total. A <b>linker</b> in a larger system would pick out single routines.</p></note>
+<note kind="quirk"><p>Avoid labels called <code>__STR0</code>, <code>__STR1</code> and so on. Lines 895 to 897 set them without checking whether you already used the name, so your label would silently point at a text.</p></note>
+
+<h3>Without the guard</h3>
+<p>The HALT of line 883 only exists when a library follows. A program without libraries and without <code>H</code> runs off its end:</p>
+<run show="emu" title="no H, no library">5</run>
+<run show="emu" title="no H, but a library, so the guard stops it">"hi"</run>
+<p>The emulator notices. A real processor would simply run whatever bytes come next, so always end with <code>H</code>.</p>
+
+<h2>appify: programs that live on a disk</h2>
+<p>The kernel is one program. Programs on the disk are others, compiled separately, perhaps weeks apart. They want to print text too, and it would be a waste for each to carry its own copy of the library. So they call the kernel's routines through the table at 0xC00.</p>
+<src lines="849-868" title="appify"/>
+<walk>
+849-852 | Build a new list. <code>remap</code> records where each old item has gone.
+853-855 | Before handling item number i, note the present length of the new list. That is its new number.
+856-857 | HALT would stop the whole computer. A disk program should only end itself. So HALT becomes "fetch the address of <code>__EXIT</code> from the table, call it".
+858-861 | The item refers to a kernel routine. A fixed <code>.quad __PUTC</code> is impossible, since the address is only known while the program runs.
+862 | Push the slot's address and fetch what is in it. Before, the LIT pushed the routine's address, and now these two opcodes do. The <code>CALL</code> that follows is unchanged.
+863 | Everything else is copied.
+864 | One more entry, for labels at the very end of the program.
+865-866 | Items that already have a target: translate it.
+867-868 | Translate all labels, and replace the list.
+</walk>
+<run show="items" title="an ordinary program calls the routine itself" limit="5">7 PUTN H</run>
+<run show="items" app="1" title="the same as a disk program: through the table">7 PUTN H</run>
+<py title="3088 is the slot of __PUTN">
+>>> C.API_SLOT["__PUTN"], C.API_TABLE + 8 * C.API_NAMES.index("__PUTN")
+</py>
+<flow cap="How a disk program finds a kernel routine.">
+green | slot address | K 3088, fixed
+amber | FETCH | read the table
+cyan | routine address | wherever it is today
+pink | CALL | go there
+</flow>
+<note kind="bio"><p>A virus carries only its own genes and uses the machinery of the cell it enters. A CATG64 disk program does the same with the kernel, though it is better behaved and gives the cell back when it is finished.</p></note>

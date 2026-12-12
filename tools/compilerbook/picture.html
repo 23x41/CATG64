@@ -1,0 +1,64 @@
+kick: Chapter 1
+tag: the idea
+title: The big picture
+toc: What the compiler does, its stages, and one program followed through all of them
+lede: CATG64.py reads a text file and writes a disk that a PC can boot. In between there are no mysteries: a few simple passes over a list, each one making the program a little less like text and a little more like machine code.
+---
+<h2>What it is for</h2>
+<p>A processor only understands bytes. <code>48 01 03</code> means "add the register RAX to the number in memory at the address in RBX". Nobody wants to write that. In CATG64 you write <code>A</code>, and something has to turn the <code>A</code> into those bytes, put them at the right address, and surround them with whatever a PC needs to start. That something is <code>CATG64.py</code>.</p>
+<p>It is one Python file of 2,551 lines, and it needs nothing except Python itself. About half of it is the compiler. The rest are the tools that go with it: a builder for disks, an emulator, a disassembler, a self-test and a helper that sets up VirtualBox.</p>
+<table><thead><tr><th>Lines</th><th>Part</th><th>Chapter</th></tr></thead>
+<tr><td class="ln">1–249</td><td>Tables: memory addresses, the 64 opcodes, the codons, the macros</td><td>3</td></tr>
+<tr><td class="ln">251–483</td><td>Templates: the x86-64 instructions behind every opcode</td><td>4</td></tr>
+<tr><td class="ln">485–585</td><td>Errors and the tokenizer: text to words</td><td>5</td></tr>
+<tr><td class="ln">587–822</td><td>The assembler: words to a list of items</td><td>6</td></tr>
+<tr><td class="ln">824–913</td><td>Names, libraries and disk programs</td><td>7</td></tr>
+<tr><td class="ln">915–952</td><td>Layout and code generation: items to bytes</td><td>8</td></tr>
+<tr><td class="ln">954–1015</td><td>The bootable image</td><td>9</td></tr>
+<tr><td class="ln">1017–1265</td><td>DNA: genomes, genes, and loading any kind of source</td><td>10</td></tr>
+<tr><td class="ln">1267–2551</td><td>Disks, emulator, disassembler, self-test, VirtualBox, command line</td><td>11</td></tr></table>
+
+<h2>The assembly line</h2>
+<flow cap="From a source file to a disk image. If resolve finds a name missing, a library is added and the first three steps run again.">
+amber | tokenize | text to tokens
+cyan | Assembler.run | tokens to items
+violet | resolve | names to positions
+green | layout | positions to addresses
+pink | codegen | items to bytes
+blue | build_image | add the boot code
+</flow>
+<p>The word to remember is <b>item</b>. An item is one thing in the finished program: an opcode, a block of data, some empty space. The middle of the compiler is nothing but a Python list of items. Everything before it is about building that list, and everything after it is about writing the list down in some form.</p>
+<note kind="key"><p>One list, many outputs. The same items can be written as machine code, as DNA or as a readable listing, or be executed by the emulator. That is why the compiler can offer all of these without being large.</p></note>
+
+<h2>One program, all the way through</h2>
+<p>Here is a complete program. It pushes 2, pushes 3, adds them and halts:</p>
+<run show="tokens" title="stage 1: tokens">2 3 A H</run>
+<p>The tokenizer has cut the text into four pieces. It knows that two are numbers and two are symbols. It does not yet know what the symbols mean.</p>
+<run show="items" title="stage 2: items">2 3 A H</run>
+<p>Now they mean something. A number by itself became a <code>LIT</code>, the opcode that pushes a number. <code>A</code> became <code>ADD</code> and <code>H</code> became <code>HALT</code>. This program uses no names, so stage 3 has nothing to do.</p>
+<run show="code" title="stages 4 and 5: addresses and bytes">2 3 A H</run>
+<p>Each opcode has been replaced by its fixed bytes, one after another, starting at address 0x1000000. Look for the <code>02</code> and the <code>03</code>: they are the numbers from the source, dropped into the middle of an instruction. 17 + 17 + 10 + 4 is 48 bytes.</p>
+<run show="dna" title="or written as DNA">2 3 A H</run>
+<p>And the same list as a genome. It starts with <code>ATG</code> and ends with <code>TAA</code>, like a real gene. Just before the end you can find <code>AAG</code>, the codon for <code>ADD</code>, and <code>TAA</code>, the codon for <code>HALT</code>.</p>
+
+<h2>What it does not do</h2>
+<ul>
+<li><b>No syntax tree.</b> Most compilers must work out that <code>2 + 3 * 4</code> means "multiply first". CATG64 writes operations in the order they happen, <code>2 3 4 M A</code>, so there is nothing to work out.</li>
+<li><b>No register allocation.</b> Values live on a stack in memory. Every opcode takes its inputs from there and puts its result back.</li>
+<li><b>No optimiser.</b> <code>2 3 A</code> is compiled as two pushes and an addition. It is never shortened to "push 5".</li>
+<li><b>No types.</b> Everything is a 64-bit number. Whether it is a count, a letter or an address is up to you.</li>
+</ul>
+<p>These are choices. They cost speed, and they buy something valuable: you can look at any CATG64 program and say exactly which bytes it will become.</p>
+<note kind="bio"><p>A cell works in much the same way. It reads an mRNA three letters at a time, and each codon stands for one amino acid, always the same one, whatever its neighbours are. In CATG64 each codon stands for one block of machine code, always the same one. A "template" here is close to what a biologist would expect the word to mean.</p></note>
+
+<h2>Compiler or assembler?</h2>
+<p>Both words fit. An <b>assembler</b> translates instructions nearly one for one. A <b>compiler</b> translates a language for people into a different, lower one. CATG64 is nearly one-for-one like an assembler, but its opcodes are not the processor's instructions: one <code>DIV</code> becomes 14 of them. It also pulls in libraries by itself, which a plain assembler does not do. The class in the source is called <code>Assembler</code>. This book says "compiler" for the whole file and "assembler" for that stage.</p>
+<h2>How big a job?</h2>
+<p>The same stages handle the CATG64 operating system. These are the figures for <code>examples/kernel.aa</code> in version 1.3.0:</p>
+<table class="num"><thead><tr><th>Measure</th><th>2 3 A H</th><th>hello.aa</th><th>kernel.aa</th></tr></thead>
+<tr><td>Library files added</td><td>0</td><td>1</td><td>33</td></tr>
+<tr><td>Times assembled</td><td>1</td><td>2</td><td>5</td></tr>
+<tr><td>Items</td><td>4</td><td>1,248</td><td>126,131</td></tr>
+<tr><td>Labels</td><td>0</td><td>158</td><td>11,303</td></tr>
+<tr><td>Machine code and data, bytes</td><td>48</td><td>16,834</td><td>2,082,056</td></tr></table>
+<p>On the computer that built this book, assembling the kernel took between one and two seconds.</p>

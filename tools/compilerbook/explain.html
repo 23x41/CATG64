@@ -1,0 +1,141 @@
+kick: Chapter 12
+tag: your turn
+title: Explain it yourself
+toc: A five-minute talk, a one-page summary, "what breaks if", two small projects and 30 questions
+lede: You understand something when you can explain it to someone else without notes. This chapter is for practising that. The answers to the questions are at the back of the book.
+---
+<h2>The five-minute talk</h2>
+<p>Read this aloud once. Then close the book and tell it in your own words.</p>
+<div class="say">
+<p><b>Minute 1: the idea.</b> "CATG64 is a language with 64 opcodes, one for each DNA codon. <code>CATG64.py</code> turns a program into real machine code for a PC. Every opcode has one fixed block of x86-64 code, called a template. Compiling means putting the blocks in order and filling in the numbers."</p>
+<p><b>Minute 2: from text to items.</b> "The tokenizer cuts the text into words and remembers where each one was. The assembler looks at each word and builds a list of items: opcodes, data, empty space. Includes and macros are easy, because the tokens come from a stack of lists: to include something, you push its tokens on top."</p>
+<p><b>Minute 3: names.</b> "A name may be used before it is defined, so it is first written down as a note. Afterwards <code>resolve</code> replaces each name with the number of the item it stands for. If a name is missing, the compiler searches its library files for it, adds the right file, and starts again from the beginning. For the kernel this happens five times."</p>
+<p><b>Minute 4: bytes.</b> "Every item has a length that is known in advance, so one pass gives all the addresses. A second pass copies the templates and writes addresses and numbers into them. Then the boot sector and the runtime go in front, a few header fields are filled in, and the result is a disk that starts."</p>
+<p><b>Minute 5: DNA.</b> "The same list of items can be written as codons. It contains item numbers instead of addresses, and it turns back into identical machine code. Any other DNA can be run too: dangerous opcodes are replaced by harmless ones with the same effect on the stack, and memory access is limited to 4 KB."</p></div>
+
+<h2>The one-page summary</h2>
+<table><thead><tr><th>Part</th><th>Lines</th><th>One sentence</th><th>Key idea</th></tr></thead>
+<tr><td>Tables</td><td class="ln">17–250</td><td>Addresses, opcodes, codons, macros</td><td>each fact is written once</td></tr>
+<tr><td>Templates</td><td class="ln">251–484</td><td>Fixed machine code for each opcode</td><td>RBX and RSP are the two stacks</td></tr>
+<tr><td>tokenize</td><td class="ln">511–585</td><td>Characters to tokens</td><td>the first character decides</td></tr>
+<tr><td>Stream</td><td class="ln">617–632</td><td>Where tokens come from</td><td>a stack of lists</td></tr>
+<tr><td>Assembler</td><td class="ln">645–818</td><td>Tokens to items</td><td>unknown names become notes</td></tr>
+<tr><td>resolve</td><td class="ln">824–835</td><td>Names to item numbers</td><td>not to addresses yet</td></tr>
+<tr><td>appify</td><td class="ln">849–868</td><td>Programs that run from a disk</td><td>call through a table</td></tr>
+<tr><td>assemble</td><td class="ln">870–913</td><td>Add libraries until nothing is missing</td><td>start again rather than repair</td></tr>
+<tr><td>layout</td><td class="ln">918–929</td><td>Items to addresses</td><td>lengths never depend on addresses</td></tr>
+<tr><td>codegen</td><td class="ln">935–952</td><td>Items to bytes</td><td>copy, then fill in</td></tr>
+<tr><td>build_image</td><td class="ln">988–1015</td><td>Boot code, program, bundle</td><td>header shared with runtime.asm</td></tr>
+<tr><td>Genome</td><td class="ln">1025–1158</td><td>Items to codons and back</td><td>ATG also means "special"</td></tr>
+<tr><td>Gene mode</td><td class="ln">1164–1236</td><td>Run any DNA</td><td>safe by construction</td></tr></table>
+
+<h2>What breaks if you change this?</h2>
+<p>Cover the right-hand column and predict.</p>
+<table><thead><tr><th>Change</th><th>What happens</th></tr></thead>
+<tr><td>268, swap the last two steps of DUP, so it writes to <code>[rbx-8]</code> before moving RBX</td><td>It nearly always works. Now and then an interrupt arrives in between and overwrites the new value. That is the worst kind of bug: rare.</td></tr>
+<tr><td>223, insert a name in the middle of <code>API_NAMES</code></td><td>New programs work. Every program compiled before calls the wrong routine after that point.</td></tr>
+<tr><td>524, forget <code>lstart = i</code></td><td>Programs compile as before, but the column in error messages grows and grows.</td></tr>
+<tr><td>534, remove the check for a new line</td><td>A forgotten quote swallows everything up to the next quote, perhaps many lines later. The error then appears somewhere that is perfectly correct.</td></tr>
+<tr><td>608, use <code>PREDEFINED</code> itself instead of a copy</td><td>The first attempt at assembling adds the program's constants to the shared table. The second attempt finds them "already defined" and fails.</td></tr>
+<tr><td>652, include files every time</td><td>Two files that include the same third file fail with "already defined". Two files that include each other may never finish.</td></tr>
+<tr><td>883, remove the guard</td><td>Nothing, as long as every program ends with <code>H</code>. One that does not runs into the library.</td></tr>
+<tr><td>865, do not translate the targets</td><td>Disk programs jump to wrong places, as soon as anything before the target was replaced.</td></tr>
+<tr><td>940, remove the <code>assert</code></td><td>Nothing today. But if someone adds a new kind of item to <code>layout</code> and not to <code>codegen</code>, the mistake now shows up as a crashing program instead of a clear stop.</td></tr>
+<tr><td>944, remove <code>&amp; M64</code></td><td>Python refuses to convert a negative number, so <code>-5</code> can no longer be compiled.</td></tr>
+<tr><td>1042, write START as ATG alone</td><td>When the genome is read back, the codon behind it is taken for the kind number.</td></tr>
+<tr><td>1133, do not correct targets after packing</td><td>The genome looks fine, but after reading it back its jumps lead to the wrong items.</td></tr></table>
+
+<h2>Project 1: add a macro</h2>
+<p>The easiest change. Suppose you want <code>SQUARE</code>, which multiplies a number by itself. In CATG64 that is <code>DUP MUL</code>. Add one entry to <code>MACROS</code>, after line 190:</p>
+<term lang="CATG64.py" title="one line">"SQUARE": "DUP MUL",</term>
+<p>That is all. The tokenizer already reads <code>SQUARE</code> as a word, line 709 finds it in the table, and <code>expand</code> pushes its tokens. <code>RESERVED</code> includes it by itself. It can be tried without touching the file:</p>
+<py title="trying it">
+>>> C.MACROS["SQUARE"] = "DUP MUL"
+>>> [i.name for i in C.assemble("9 SQUARE H").items]
+>>> del C.MACROS["SQUARE"]
+</py>
+<h2>Project 2: add a directive</h2>
+<p>Suppose you want <code>.repeat 3 0xAA</code>, which writes the same byte several times. Find the place for <code>.zero</code> in <code>directive</code> and put this in front of it:</p>
+<term lang="CATG64.py" title="five lines">if d == "repeat":
+    args = self.line_args(t)
+    if len(args) != 2: raise CATGError(f"{w}: .repeat count byte")
+    n, v = self.value_of(args[0]), int_range(self.value_of(args[1]), 8, args[1])
+    p.items.append(Item("data", data=bytes([v]) * n, where=w)); return</term>
+<p>Notice what you did <b>not</b> have to change. The tokenizer reads any <code>.name</code>. Layout, code generation, DNA and the disassembler already know <code>data</code> items. A new kind of <b>item</b> would be much more work, because all of those would have to learn it.</p>
+<h2>Why there is no project 3: add an opcode</h2>
+<p>You cannot, and it is worth knowing why. There are 64 codons, and all of them are taken. A new opcode would need a 65th. You can <b>change</b> an opcode, though: edit its entry in <code>TEMPLATE_ASM</code>, run <code>tools/regen.py</code>, change the matching <code>op_</code> function in the emulator, and run the self-test.</p>
+
+<h2>Limits to admit</h2>
+<p>Someone experienced will ask about these. It is better to bring them up yourself.</p>
+<table><thead><tr><th>Limit</th><th>Detail</th></tr></thead>
+<tr><td>Speed</td><td>Every value passes through memory. A compiler that uses registers would produce much faster code.</td></tr>
+<tr><td>Size</td><td>Pushing the number 1 takes 17 bytes, and libraries are added whole.</td></tr>
+<tr><td>One error at a time</td><td>The compiler stops at the first mistake. Most large compilers carry on and list several.</td></tr>
+<tr><td>No checks on the stack</td><td>Source code that takes two values from a stack holding one compiles without a warning. Only gene mode follows the depth.</td></tr>
+<tr><td>16 MB</td><td>The kernel and its built-in programs must fit between 16 and 32 MB.</td></tr></table>
+
+<h2>30 questions</h2>
+<ol class="q">
+<li>What is an item, and which five kinds are there?</li>
+<li>Name the six stages from source file to image.</li>
+<li>Why does this compiler need no syntax tree?</li>
+<li>What do RBX and RSP point at?</li>
+<li>Why must a push move RBX before it writes?</li>
+<li>Why is the number in LIT always 8 bytes, even for 1?</li>
+<li>Which two divisions does the DIV template treat specially, and why?</li>
+<li>Why does the file contain both <code>TEMPLATE_ASM</code> and <code>TEMPLATE_HEX</code>?</li>
+<li>What is the difference between <code>D</code> and <code>d</code>? Between <code>dup</code> and <code>DUP</code>?</li>
+<li>What does <code>3 - 5</code> do?</li>
+<li>Why is <code>5A</code> an error and not 5 followed by A?</li>
+<li>What do <code>"hi"</code> and <code>&amp;"hi"</code> become?</li>
+<li>How does <code>Stream</code> make includes and macros simple?</li>
+<li>Where is the only place in the language where a line break matters?</li>
+<li>What is the difference between <code>imm</code>, <code>ref</code> and <code>target</code>?</li>
+<li>Why does a label stand for an item number and not for an address?</li>
+<li>How does the compiler know which library to add?</li>
+<li>Why can it take several attempts?</li>
+<li>What is the guard HALT for?</li>
+<li>How does a disk program call a routine in the kernel?</li>
+<li>Why may names only be added at the end of <code>API_NAMES</code>?</li>
+<li>Why is one pass enough for <code>layout</code>?</li>
+<li>What does the <code>assert</code> in <code>codegen</code> protect against?</li>
+<li>Which parts does the image consist of, in order?</li>
+<li>What is in the first 15 bytes of the image, after the jump?</li>
+<li>Why is START written as two codons in a genome?</li>
+<li>What is zigzag good for?</li>
+<li>Why does packing not change the machine code?</li>
+<li>What happens to a JMP in gene mode, and why exactly that?</li>
+<li>How does the emulator recognise programs that were loaded from a disk?</li>
+</ol>
+<answer><ol class="q">
+<li>One piece of the finished program. Opcode, data, zero, align, addr.</li>
+<li>tokenize, Assembler.run, resolve, layout, codegen, build_image.</li>
+<li>Operations are written in the order in which they happen, so there is no precedence to work out.</li>
+<li>RBX at the top of the data stack, RSP at the top of the return stack.</li>
+<li>An interrupt handler uses the memory below RBX. A value written there first could be overwritten.</li>
+<li>So that every LIT has the same length. Layout can then work without knowing any values, and the number is always in the same place.</li>
+<li>By 0, which would raise an exception, so the result is 0. By −1, because the most negative number has no positive counterpart and <code>idiv</code> would raise one too, so <code>neg</code> is used.</li>
+<li>One is readable, the other is used. With the bytes in the file nobody needs nasm to compile a program, and the self-test checks that the two agree.</li>
+<li><code>D</code> is DUP and <code>d</code> is LIDT. There is none between <code>dup</code> and <code>DUP</code>: only single letters depend on case.</li>
+<li>Pushes 3, subtracts 1, pushes 5. The lone <code>-</code> is the macro DEC.</li>
+<li>The tokenizer takes everything that could belong to a word and then finds that it is not a number. A typing mistake is reported instead of doing something unexpected.</li>
+<li>The first becomes three items: push the address, push the address of <code>__PUTS</code>, call. The second only pushes the address.</li>
+<li>It is a stack of token lists. Pushing a list makes it the next thing to be read, and when it is used up reading continues below it.</li>
+<li>In the arguments of a directive, in <code>line_args</code>. (Comments and strings also end with the line, but that is in the tokenizer.)</li>
+<li>A finished number, a name not yet looked up, and the number of an item whose address will go there.</li>
+<li>Items can still move or be replaced. Item numbers are easy to correct, and addresses are calculated once at the end.</li>
+<li>It searches all library files for <code>:__NAME</code> and takes those that define a missing name.</li>
+<li>The added library files use names from other library files.</li>
+<li>It stands between your program and the library, so a program without <code>H</code> stops instead of running into library code.</li>
+<li>It pushes a fixed slot address, fetches the routine's address from there and calls it.</li>
+<li>A slot's position is its meaning. Programs compiled earlier have the old positions built in.</li>
+<li>No item's length depends on an address, except for alignment, and that only looks at the address just reached.</li>
+<li>Against <code>layout</code> and <code>codegen</code> disagreeing about a length, which would make every later address wrong.</li>
+<li>Boot sector, runtime, program, built-in programs, zeros.</li>
+<li>The number of runtime sectors, the number of program sectors, screen width, screen height, and the bundle's address.</li>
+<li>ATG also introduces data, empty space, alignment and addresses. The second codon, 0, says "really START".</li>
+<li>It keeps small negative numbers small, so they need few codons.</li>
+<li>A <code>zero</code> item produces the same bytes at the same address as zeros inside a data item. Only the spelling in the genome changes.</li>
+<li>It becomes DROP. JMP takes one value from the stack, and so does DROP, so everything after it finds the stack as expected.</li>
+<li>It compares the bytes with the 64 templates, longest first. Every opcode always has the same bytes, so this is reliable.</li>
+</ol></answer>

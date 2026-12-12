@@ -1,0 +1,71 @@
+kick: Chapter 9 · lines 954 to 1015
+tag: bytes → disk
+title: Building the bootable image
+toc: The boot code, your program and the built-in programs in one file
+lede: Machine code alone does not start. A PC loads the first 512 bytes of a disk and knows nothing about the rest. So the compiler puts the runtime in front of your program and fills in a few numbers that tell it what to load.
+---
+<h2>What is on the disk</h2>
+<strip cap="The image for a hard disk, not to scale.">
+amber | boot sector | 512 bytes | 1.3
+pink | runtime | 8,704 bytes | 1.6
+cyan | your program | whole sectors | 3
+green | built-in programs | whole sectors | 2
+dim | zeros | to a whole MB | 1.3
+</strip>
+<p>The first two parts are <code>runtime.asm</code>, taken from the packed block in chapter 4. The BIOS loads the boot sector, the boot sector loads the runtime, and the runtime loads your program to 16 MB, switches the processor to 64 bits and calls it.</p>
+
+<h2>build_image</h2>
+<src lines="988-1015" title="build_image"/>
+<walk>
+988-991 | Take a fresh copy of the boot sector and runtime.
+992 | Check the length, and the two bytes <code>55 AA</code> at the end of the boot sector. Without them a BIOS does not accept the disk.
+993-994 | Compile the program and fill it up to whole sectors. Disks can only be read in units of 512 bytes.
+995 | The same for the built-in programs.
+996-999 | Do both fit between 16 MB and 32 MB? If not, the message gives the sizes and the usual cure: big empty buffers do not belong in the image. Give their addresses with <code>.const</code> instead.
+1000-1001 | How many sectors must be loaded? The boot loader keeps this number in 16 bits.
+1002-1006 | Write the five header fields: runtime sectors, program sectors, screen width, screen height, and the address of the built-in programs, or 0.
+1007 | Put the parts together.
+1008-1012 | For a floppy: it must fit, and it is filled to exactly 1,474,560 bytes.
+1013-1014 | For a hard disk: fill up to a whole megabyte.
+1015 | The image, and the addresses for the report.
+</walk>
+<h3>The header in the boot sector</h3>
+<table class="num"><thead><tr><th>Bytes</th><th>Field</th><th>2 3 A H</th><th>the kernel</th></tr></thead>
+<tr><td>3–4</td><td>runtime sectors</td><td>17</td><td>17</td></tr>
+<tr><td>5–6</td><td>program and bundle sectors</td><td>1</td><td>5,491</td></tr>
+<tr><td>7–8</td><td>screen width</td><td>0</td><td>1,920</td></tr>
+<tr><td>9–10</td><td>screen height</td><td>0</td><td>1,080</td></tr>
+<tr><td>11–14</td><td>bundle address</td><td>0</td><td>0x11FC600</td></tr></table>
+<py title="the smallest bootable CATG64 disk, without padding">
+>>> p = C.assemble("2 3 A H")
+>>> img, addrs = C.build_image(p.items, pad=False)
+>>> len(img), img[:15].hex(" "), img[510:512].hex(" ")
+>>> img[9216:9264] == C.codegen(p.items)[0]
+</py>
+<p>9,728 bytes are 19 sectors: 1 for the boot sector, 17 for the runtime and 1 for the program. The last line confirms that the 48 bytes from chapter 1 are in there unchanged, starting at byte 9,216.</p>
+
+<h2>build_bundle: programs inside the kernel</h2>
+<p><code>.builtin "apps/calc.aa"</code> adds a program to the image that the system can start without any disk. All of them together are the <b>bundle</b>.</p>
+<src lines="954-986" title="build_bundle and bundle_address"/>
+<walk>
+954-960 | No built-in programs, no bundle. 63 is the limit.
+961-962 | The programs come after a header of 64 bytes and one 64-byte entry for each.
+963-967 | Check each name: 1 to 31 visible characters, and no name twice.
+968-969 | Compile it, with this same compiler, as a disk program for address 4 MB. The compiler calls itself here.
+970 | It must fit into the space for programs.
+971-974 | Start each program at a multiple of 16, then note its name, position and length.
+975-977 | The header: the mark <code>CATG64BN</code>, the number of programs, the total size.
+978-981 | One entry each: the name, then position, length and the type 1 for "program".
+982 | Header and programs in one piece.
+984-986 | The boot loader reads everything in one go, so the bundle lands right behind the kernel, at the start of the next sector.
+</walk>
+<py title="a bundle with one tiny program">
+>>> import tempfile, os
+>>> f = os.path.join(tempfile.mkdtemp(), "five.aa"); n = open(f, "w").write("5 PUTN H")
+>>> b = C.build_bundle([("five", f, "here")])
+>>> b[:16], len(b)
+>>> b[64:69], int.from_bytes(b[96:100], "little"), int.from_bytes(b[100:104], "little")
+>>> os.remove(f); os.rmdir(os.path.dirname(f))
+</py>
+<p>The bundle starts with its mark, followed by the number of programs, 1. At byte 64 comes the first entry, with the name, then the position (128, right after header and entry) and the length.</p>
+<note kind="key"><p>Two files have to agree about every number in this chapter. <code>build_image</code> writes the header and <code>runtime.asm</code> reads it. Change one and you must change the other. That is why both carry a comment saying so.</p></note>

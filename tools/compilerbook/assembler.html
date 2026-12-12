@@ -1,0 +1,178 @@
+kick: Chapter 6 · lines 587 to 822
+tag: tokens → items
+title: The assembler
+toc: Items, the token stream, macros, and every directive
+lede: The assembler reads tokens one by one and decides what each means. Opcodes and data are added to the list. Definitions are remembered. Names it does not know yet are written down for later.
+---
+<h2>The item</h2>
+<src lines="587-602" title="Item: one piece of the program"/>
+<walk>
+590-599 | One class for every sort of item. <code>kind</code> says which sort it is, and only the fields that make sense for it are used. <code>where</code> is the place in the source, kept for error messages.
+601-602 | Nearly all items are opcodes, so there is a short way to make one.
+</walk>
+<table><thead><tr><th>Kind</th><th>Comes from</th><th>Uses</th><th>Takes up</th></tr></thead>
+<tr><td><code>op</code></td><td>any opcode</td><td><code>name</code>, and <code>imm</code>, <code>ref</code> or <code>target</code></td><td>its template's length</td></tr>
+<tr><td><code>data</code></td><td><code>.byte</code>, <code>.string</code>, text</td><td><code>data</code></td><td>the length of the data</td></tr>
+<tr><td><code>zero</code></td><td><code>.zero</code></td><td><code>n</code></td><td>n bytes of 0</td></tr>
+<tr><td><code>align</code></td><td><code>.align</code></td><td><code>n</code></td><td>as much as is needed to reach a multiple of n</td></tr>
+<tr><td><code>addr</code></td><td><code>.quad LABEL</code></td><td><code>ref</code>, then <code>target</code></td><td>8 bytes</td></tr></table>
+<p>A number in an item passes through up to three stages. <code>imm</code> is a finished number. <code>ref</code> is a name nobody has looked up yet. <code>target</code> is the position, in the list, of the item the name belongs to. Chapter 7 turns the second into the third, and chapter 8 the third into an address.</p>
+
+<h2>The program</h2>
+<src lines="604-615" title="Program: everything known so far"/>
+<walk>
+604-606 | The list of items, the main result.
+607 | Label name to item number. Not to an address, since nobody knows addresses yet.
+608 | Constants. They start as a <b>copy</b> of the predefined ones, so that one program cannot change the next one's.
+609 | Macros defined with <code>.macro</code>, as lists of tokens.
+610 | Every different text in the program, with the label made up for it.
+611 | Files already read, so that none is read twice.
+612-613 | Built-in programs and the screen size, for the image (chapter 9).
+615 | Names you may not use for your own labels. <code>|</code> joins sets.
+</walk>
+
+<h2>The stream: a stack of token lists</h2>
+<src lines="617-632" title="Stream"/>
+<walk>
+617-619 | Tokens can come from your file, from an included file, or from a macro. The stream hides the difference.
+620 | Push a new list of tokens on top. The middle value, 0, is the position in that list.
+621 | Lists what is open. Nothing calls it.
+622-628 | Give the next token from the topmost list. When that list is used up, throw it away and continue with the one below. When nothing is left, the source is finished.
+629-632 | Look at the next token without taking it.
+</walk>
+<strip cap="While the body of PUTN is being read: the top list is read first, and then reading continues below it, exactly where it stopped.">
+pink | __PUTN C | macro, read now | 2
+cyan | 2 3 A ▸PUTN H | your file, waits | 4
+</strip>
+<note kind="key"><p>This little class makes includes and macros almost free. To include a file, push its tokens. To expand a macro, push its body. The main loop never notices. Macros inside macros work too, without any extra code.</p></note>
+<src lines="634-643" title="two helpers"/>
+<walk>
+634-638 | A built-in macro is stored as text. Turn it into tokens the first time it is needed and keep them. The kernel uses some macros thousands of times.
+640-642 | Check that a number fits. For 8 bits everything from −128 to 255 is accepted, because you may be thinking of signed or of unsigned numbers.
+643 | Negative numbers become their two's complement form: −1 in 8 bits is 255.
+</walk>
+
+<h2>The Assembler's tools</h2>
+<src lines="645-681" title="include, line_args, value_of, define, string_label"/>
+<walk>
+645-648 | The assembler owns a program and a stream. <code>where</code> is a leftover helper.
+650-652 | Include a file, but only the first time. <code>realpath</code> gives each file one true name, so that two different paths to the same file are recognised.
+653-654 | It does not exist: report the place of the <code>.include</code>.
+655-656 | Remember it, and push its tokens on the stream.
+658-663 | Collect the arguments of a directive: all following tokens <b>on the same line of the same file</b>, up to the next directive or label. This is the only place where line breaks matter. Everywhere else a new line is just a blank.
+665-666 | What number does this token stand for? A number stands for itself.
+667-671 | A word must be a constant that is already defined. <code>allow_ref</code> is for <code>.quad</code>, which can also take a label: it gets <code>None</code> and deals with the name itself.
+673-677 | Before a name is defined: it must not be an opcode or a macro, and it must not be taken. Labels, constants and macros share one set of names.
+679-681 | Give a text a label, <code>__STR0</code>, <code>__STR1</code> and so on. The same text gets the same label, so it is stored only once however often you print it.
+</walk>
+<run show="asm" app="1" title="one text, used twice, stored once (a disk program, so it stays short)">&amp;"ab" &amp;"ab" &amp;"cd"</run>
+
+<h2>The main loop</h2>
+<src lines="683-732" title="Assembler.run"/>
+<walk>
+683-688 | Take tokens until there are none. <code>w</code> is the position, for the item and for errors.
+689-690 | A label: check the name, then note that it stands for the item that comes <b>next</b>. Its number is the present length of the list. The label itself takes up no space.
+691-692 | A number alone means "push it", so it becomes a LIT.
+693-695 | A string alone means "print it": push its address, push the address of the print routine, call. Three items for <code>"hi"</code>.
+696-697 | <code>&amp;"hi"</code> only pushes the address.
+698-699 | Directives have their own function.
+701-702 | Only words and symbols are left.
+703-705 | A symbol is an opcode or the sign of a macro. <code>name</code> is set only for an opcode.
+706-709 | A word. First the opcodes, then their other names, then the built-in macros.
+710-712 | Your own macros: push the body on the stream. A macro that uses itself would never end, so 200 levels is the limit.
+713-716 | None of these: the name of a constant or a label. A constant is known, so push its value. Anything else is taken for a label, perhaps a later one, and left as a <code>ref</code>.
+717-719 | Here we have an opcode. LIT and INT need a number behind them.
+720 | A number.
+721-724 | A word that is not an opcode: a constant is replaced by its value. For LIT it may be a label. For INT it may not, because an interrupt number must be known now.
+725-726 | <code>K &amp;"hi"</code>, the same as <code>&amp;"hi"</code>.
+727 | Anything else cannot follow.
+728-730 | Interrupt numbers go from 0 to 255.
+731-732 | All other opcodes: one token, one item.
+</walk>
+<note kind="key"><p>The order of the questions decides what a word means. Opcodes come first, so they can never be redefined. An unknown name is not an error here. It becomes one only in chapter 7, if nobody defines it.</p></note>
+<run show="items" title="plain numbers, K, constants: all become LIT" limit="6">5 K 5 COM1 TRUE H</run>
+
+<h3>Expanding a built-in macro</h3>
+<src lines="734-737" title="expand"/>
+<walk>
+734-735 | The same limit on nesting.
+736 | Copy the tokens, but with the position of the place where the macro was <b>used</b>. An error then points at your line, not at a line inside the compiler.
+737 | Push them, and the main loop reads them next.
+</walk>
+<p>Your own macros work slightly differently. Their tokens keep the position where you wrote the macro, so an error inside the body points there:</p>
+<run show="err" title="the error is reported on line 2, inside the macro">.macro BAD
+  K DUP
+.endm
+1 BAD H</run>
+
+<h2>The directives</h2>
+<p>A directive is an instruction to the compiler, not to the processor. It starts with a dot. There are 15 of them, counting <code>.endm</code>.</p>
+<src lines="739-755" title=".include and .const"/>
+<walk>
+739-740 | <code>d</code> is the name of the directive. The function is a long list of "is it this one?"
+741-743 | <code>.include</code> wants exactly one string.
+744-745 | Look first in the folder of the file that contains the <code>.include</code>. For text that did not come from a file, use the current folder.
+746-748 | Then in <code>lib/</code>. The first file that exists wins.
+749-750 | <code>.const NAME value</code>
+751-753 | A one-letter name would be an opcode, and this mistake gets its own message. Otherwise: a word and one value.
+754-755 | Check the name, store the value. The value may be another constant, if that one is already defined.
+</walk>
+<src lines="756-784" title="data: .byte .word .dword .quad .string .ascii .zero .align"/>
+<walk>
+756-758 | Three directives that differ only in size: 8, 16 and 32 bits.
+759-762 | Each argument is a value. <code>.byte</code> takes strings as well.
+763 | A number: check that it fits, then write it in little-endian order.
+764-765 | Nothing given is a mistake. Otherwise all the bytes become one data item.
+766-769 | <code>.quad</code>, 64 bits. This one may hold labels.
+770-771 | A name that is no constant becomes an <code>addr</code> item: 8 bytes whose content is known only after layout. This is how jump tables are made.
+772-773 | A number becomes ordinary data.
+774-778 | <code>.string</code> adds a zero byte at the end, which is how the library finds the end of a text. <code>.ascii</code> does not.
+779-782 | <code>.zero n</code> and <code>.align n</code> take one number.
+783 | A negative size makes no sense, and nothing is a multiple of 0.
+784 | The item's kind has the same name as the directive.
+</walk>
+<run show="addrs" title="one item per line, with addresses">:T1 .byte 1 2 "ab"
+.align 8
+.quad T1 7
+.string "hi"
+.zero 100</run>
+<src lines="785-799" title=".macro and .endm"/>
+<walk>
+785-788 | <code>.macro NAME</code> must be alone on its line. If the body started there, it would be mistaken for arguments, so the message explains what to do.
+789-790 | Check the name and start collecting.
+791-793 | Take tokens straight from the stream. If it runs out, <code>.endm</code> was forgotten.
+794 | Finished.
+795-796 | No labels inside: using the macro twice would define them twice. And no macro inside a macro.
+797-798 | Keep the tokens. Nothing has been compiled yet. That happens each time the macro is used.
+799 | An <code>.endm</code> that belongs to nothing.
+</walk>
+<src lines="800-822" title=".builtin, .incbin, .video, and strings to bytes"/>
+<walk>
+800-803 | <code>.incbin "file"</code> puts a file's bytes into the program. <code>.builtin "file.aa" name</code> adds a program to the kernel's image. They share the code that finds the file.
+804-808 | The folder of the source first, then <code>lib/</code>.
+809-811 | For <code>.incbin</code>, the bytes become one data item.
+812-813 | For <code>.builtin</code>, only note it down. Without a name, the file's name without its ending is used. The program is compiled later, in chapter 9.
+814-817 | <code>.video 1920 1080</code> asks the boot loader for a graphics mode.
+818 | No such directive.
+820-822 | Text to bytes, one byte for each character. Only the first 256 characters of Unicode fit, the set called Latin-1.
+</walk>
+<table><thead><tr><th>Directive</th><th>Example</th><th>Result</th></tr></thead>
+<tr><td><code>.include</code></td><td><code>.include "util.aa"</code></td><td>reads that file here, once</td></tr>
+<tr><td><code>.const</code></td><td><code>.const SIZE 64</code></td><td>a name for a number</td></tr>
+<tr><td><code>.byte .word .dword .quad</code></td><td><code>.word 1 2 0x300</code></td><td>numbers of 1, 2, 4 or 8 bytes</td></tr>
+<tr><td><code>.string .ascii</code></td><td><code>.string "hi"</code></td><td>text, with or without a zero at the end</td></tr>
+<tr><td><code>.zero .align</code></td><td><code>.zero 4096</code></td><td>empty space, or padding</td></tr>
+<tr><td><code>.macro .endm</code></td><td>see above</td><td>your own shorthand</td></tr>
+<tr><td><code>.incbin</code></td><td><code>.incbin "logo.raw"</code></td><td>a file's bytes</td></tr>
+<tr><td><code>.builtin</code></td><td><code>.builtin "calc.aa"</code></td><td>a program inside the kernel's image</td></tr>
+<tr><td><code>.video</code></td><td><code>.video 1024 768</code></td><td>the wanted screen size</td></tr></table>
+
+<h2>Things worth knowing</h2>
+<note kind="warn" title="Constants and order"><p><code>.byte SIZE</code> and <code>INT NUMBER</code> need the constant to be defined <b>before</b> them. A plain <code>SIZE</code> in code does not. It is kept as a <code>ref</code> and looked up at the end, when all constants are known.</p></note>
+<run show="items" title="a constant defined after its use">SIZE H .const SIZE 64</run>
+<note kind="quirk"><p><b>Big numbers are cut silently.</b> <code>.quad</code> checks that a number fits in 64 bits, but a number in code is not checked. <code>0x1FFFFFFFFFFFFFFFFF</code> has 69 bits. As code it compiles, and only the lowest 64 bits are used.</p></note>
+<run show="err" title="checked in data">.quad 0x1FFFFFFFFFFFFFFFFF</run>
+<run show="code" title="not checked in code">0x1FFFFFFFFFFFFFFFFF H</run>
+<note kind="quirk"><p><b>Text outside Latin-1 loses its position.</b> A string printed with <code>"…"</code> is turned into bytes at the very end, when its place in the source is no longer known. The message then says <code>&lt;string&gt;:0:0</code>. Inside <code>.string</code> the position is right.</p></note>
+<run show="err" title="where is it?">1 !
+"5 €" H</run>

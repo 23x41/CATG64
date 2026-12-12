@@ -1,0 +1,56 @@
+kick: Chapter 8 · lines 915 to 952
+tag: items → bytes
+title: Layout and code generation
+toc: Giving every item an address, then writing the machine code
+lede: Less than forty lines. After all the preparation, the step that people imagine as the heart of a compiler has become the simplest one: copy the template, fill in the number, go on.
+---
+<h2>layout: where does everything go?</h2>
+<src lines="915-929" title="layout"/>
+<walk>
+918-919 | <code>a</code> is the current address. It starts at the base: 16 MB for a kernel, 4 MB for a disk program.
+920-921 | Note the address of each item <b>before</b> moving on.
+922 | An opcode takes up the length of its template.
+923-924 | Data takes its own length, and empty space the length asked for.
+925 | The padding trick from chapter 2: how much is missing to the next multiple of n? If nothing is missing, 0.
+926 | An address is 8 bytes.
+927 | This can only happen if there is a mistake in the compiler.
+928-929 | One more address, the end of the program. It is needed for labels at the end, and it also gives the total length.
+</walk>
+<note kind="key"><p>This works in one pass because <b>no length depends on an address</b>. In ordinary x86 code a short jump takes 2 bytes and a long one 5. So the length of the code depends on the distances, and the distances on the length of the code. CATG64 avoids the circle. An address always sits in a LIT, and a LIT is always 17 bytes.</p></note>
+
+<h2>codegen: writing it down</h2>
+<src lines="931-952" title="item_value and codegen"/>
+<walk>
+931-933 | What number belongs into this item? If it has a target, the address of that item. Otherwise its own number, or 0.
+935-936 | A safety check for a file whose generated block is missing.
+937-938 | All addresses first, then an empty buffer for the result.
+939 | Walk through items and addresses side by side.
+940 | A promise checked each time: the bytes written so far must reach exactly up to this address. If layout and codegen ever disagreed about a length, the compiler would stop here at once, instead of producing a program whose jumps all miss.
+941-942 | An opcode: take a fresh copy of its template. <code>bytearray</code> makes a copy that can be changed.
+943-944 | LIT: write the 64-bit value over bytes 2 to 9. <code>&amp; M64</code> turns a negative number into two's complement.
+945-946 | INT: write the vector number into byte 1.
+947 | Add it to the output.
+948-951 | Data is copied, empty space and padding become zero bytes, and an <code>addr</code> item becomes the address of its target.
+952 | The machine code, and the addresses, because other parts want them too.
+</walk>
+<bits width="136" per="68" offsets cap="The 17 bytes of LIT, drawn as 136 bits. Only the pink part ever changes.">
+135 120 cyan 48 B8
+119 56 pink the number, 8 bytes, lowest first
+55 24 green 48 83 EB 08
+23 0 violet 48 89 03
+</bits>
+
+<h2>A loop, byte by byte</h2>
+<p>Here is a program with a label, a jump and data. It counts down from 3:</p>
+<run show="asm" title="disassembly">3 :AGAIN DEC DUP AGAIN JNZ H</run>
+<run show="code" title="the same items as bytes">3 :AGAIN DEC DUP AGAIN JNZ H</run>
+<p>Follow the label. <code>AGAIN</code> stands for item 1, and layout gave item 1 the address 0x1000011. In the line for the third LIT you can read <code>11 00 00 01</code>: that address, lowest byte first. This is all that remains of the name <code>AGAIN</code> in the finished program.</p>
+<p>You can also see what a macro costs. <code>DEC</code> became a LIT and a SUB, 27 bytes in all.</p>
+
+<h2>What would a faster compiler do?</h2>
+<p>Good questions to have an answer for. Each of these would make programs smaller or faster, and each would make the compiler harder to understand:</p>
+<table><thead><tr><th>Idea</th><th>Gain</th><th>Price</th></tr></thead>
+<tr><td>A short LIT for small numbers</td><td>The most common opcode shrinks. In the kernel 51,276 of 116,036 opcodes are LIT.</td><td>Easy for plain numbers. Lengths would depend on values, and the decoder and the DNA tools would have to know.</td></tr>
+<tr><td>Combine <code>LIT CALL</code> into a direct call</td><td>One instruction instead of a push, a pop and an indirect jump</td><td>An opcode would no longer stand for one fixed block</td></tr>
+<tr><td>Keep the top of the stack in a register</td><td>Far fewer memory accesses</td><td>Every template would have to be rewritten, and interrupts would need new rules</td></tr>
+<tr><td>Calculate constants while compiling</td><td><code>2 3 A</code> becomes 5</td><td>The genome would no longer match what you wrote</td></tr></table>

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build the whole manual as one PDF: manual/CATG64-manual.pdf
+"""Build the whole manual as one PDF: MANUALS/CATG64-manual.pdf
 
     python3 tools/mkpdf.py
     python3 tools/mkpdf.py --check      # is the committed PDF up to date with manual/?
 
-tools/mkmanual.py copies manual/CATG64-manual.pdf into the site but does not make
+tools/mkmanual.py copies MANUALS/CATG64-manual.pdf into the site but does not make
 it, so after editing a chapter the PDF drifts until this is run.  --check says so
 without building, which is what CI uses.
 
@@ -32,7 +32,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import mkmanual  # noqa: E402
 
-PDF = os.path.join(ROOT, "manual", "CATG64-manual.pdf")
+PDF = os.path.join(ROOT, "MANUALS", "CATG64-manual.pdf")
 STAMP = os.path.join(ROOT, "manual", "CATG64-manual.pdf.sources")
 CHROME = next((p for p in ("/usr/bin/chromium", "/usr/bin/chromium-browser",
                            "/usr/bin/google-chrome", "/snap/bin/chromium")
@@ -290,13 +290,13 @@ def build(verbose=True):
 
 def check():
     if not os.path.exists(PDF):
-        print("mkpdf: manual/CATG64-manual.pdf is missing; run python3 tools/mkpdf.py"); return 1
+        print("mkpdf: MANUALS/CATG64-manual.pdf is missing; run python3 tools/mkpdf.py"); return 1
     want = sources_hash()
     have = open(STAMP).read().strip() if os.path.exists(STAMP) else ""
     if have == want:
         print("manual PDF is up to date with manual/"); return 0
     print("mkpdf: the manual has changed since the PDF was built.\n"
-          "       run: python3 tools/mkpdf.py   (and commit manual/CATG64-manual.pdf)")
+          "       run: python3 tools/mkpdf.py   (and commit MANUALS/CATG64-manual.pdf)")
     return 1
 
 

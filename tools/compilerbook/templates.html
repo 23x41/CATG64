@@ -1,0 +1,156 @@
+kick: Chapter 4 · lines 251 to 483
+tag: 64 blocks
+title: Templates: the machine code
+toc: The x86-64 instructions behind all 64 opcodes, and how the bytes get into the file
+lede: This is where CATG64 meets the processor. Every opcode has a short piece of machine code, written once by hand. Compiling a program means copying these pieces one after another.
+---
+<h2>Two stacks, two registers</h2>
+<p><code>RBX</code> points at the top of the data stack and <code>RSP</code> at the top of the return stack. Every template keeps that promise: when it finishes, both registers point at the right place again, so any template can follow any other.</p>
+<strip cap="The data stack in memory after pushing 2 and then 3. Addresses grow to the right, so newer values are on the left.">
+dim | unused | below RBX | 2
+pink | 3 | [rbx], the top | 2
+cyan | 2 | [rbx+8] | 2
+dim | older | [rbx+16] | 2
+</strip>
+<h3>The rule about interrupts</h3>
+<p>An interrupt can arrive between any two instructions, and its handler uses <b>the same data stack</b>, starting just below <code>RBX</code>. Everything below <code>RBX</code> can therefore change at any moment. Two rules follow, and they are written in the source:</p>
+<ul><li>To push, first move <code>RBX</code> down, then write. The other way round, an interrupt could overwrite your value.</li>
+<li>To pop, first read, then move <code>RBX</code> up. The other way round, the value could be gone before you read it.</li></ul>
+<p>Keep them in mind while reading, because they explain the order of nearly every template.</p>
+
+<h2>The shared patterns</h2>
+<src lines="251-265" title="seven patterns with a hole in them"/>
+<walk>
+259 | Two-input operations: take the top into RAX, remove it, then apply the operation directly to the next value in memory. <code>{op}</code> is the hole. <code>\n</code> separates instructions.
+260 | Comparisons. <code>xor ecx,ecx</code> makes RCX zero, and a <code>set</code> instruction then writes 1 into its lowest byte if the condition holds. The result is always exactly 0 or 1.
+261 | Shifts. The processor wants the distance in <code>CL</code>.
+262-263 | Load from memory and store to memory. The middle part decides the size.
+264-265 | Read from and write to a hardware port. The port number must be in <code>DX</code>.
+</walk>
+<src lines="266-357" title="TEMPLATE_ASM, the assembly source of every opcode"/>
+<walk>
+266-356 | One entry per opcode: the name and its instructions. <code>_BIN2.format(op="add")</code> fills the hole in a pattern. The sections below take them one by one.
+357 | Where the number sits inside the two templates that contain one: at byte 2 of <code>LIT</code> and byte 1 of <code>INT</code>. Only the emulator's decoder uses this table. The code generator has the same two numbers written into it.
+</walk>
+
+<h2>Stack opcodes</h2>
+<ops>
+LIT | <code>48 B8</code> means "the next 8 bytes are a number for RAX". They are zero here, and the compiler writes the real number over them. <code>strict qword</code> stops nasm from choosing a shorter form when the number is small, because the slot must always be 8 bytes.
+DUP | Read the top, move down, write it again.
+DROP | Move up by one cell. The value is not erased, only forgotten.
+SWAP | Read both, write them back crosswise. The stack pointer does not move.
+OVER | Like DUP, but reads the second value.
+ROT | Read three, write them back shifted by one place. The third comes to the top.
+PICK | The top is a number n, and it is replaced by the value n places further down. <code>rax*8</code> turns a count into a distance, because a cell is 8 bytes. <code>+8</code> skips n itself.
+TOR | From the data stack to the return stack. The processor's own <code>push</code> uses RSP, so that step is a single byte.
+RFROM | And back.
+</ops>
+<h2>Arithmetic</h2>
+<ops>
+ADD | The sum is made directly in memory, in the place of the first value. If it is too big for 64 bits, the top is cut off.
+SUB | The same pattern. <code>[rbx] = [rbx] - rax</code>, so it is first minus second.
+MUL | <code>imul</code> can only put its result into a register, so one more move is needed.
+DIV | Signed division, with two traps. Dividing by 0 would raise an exception, so the result is defined as 0. Dividing by −1 can too: the most negative number has no positive counterpart. So for −1 the template uses <code>neg</code>. <code>cqo</code> extends the sign of RAX into RDX, because <code>idiv</code> divides the 128-bit pair.
+MOD | The remainder is in RDX after <code>idiv</code>. RDX is set to 0 first, which is already the right answer for dividing by 0 or by −1. The remainder has the sign of the first number.
+UDIVMOD | Unsigned, with both results at once. The quotient ends on top and the remainder below it. Division by 0 gives 0 and 0.
+NEG | One instruction that works on memory directly.
+</ops>
+<run show="emu" title="the special cases">-100 7 V PUTN 32 PUTC  -100 7 % PUTN 32 PUTC  5 0 V PUTN H</run>
+<h2>Bits</h2>
+<ops>
+AND | Each bit is 1 if it is 1 in both.
+OR | Each bit is 1 if it is 1 in at least one.
+XOR | Each bit is 1 if the two are different.
+INV | Every bit flipped.
+SHL | Shift left, which multiplies by a power of two. The processor uses only the lowest 6 bits of the distance, so shifting by 64 does nothing.
+SHR | Shift right and fill with zeros. Right for unsigned numbers and bit patterns.
+SAR | Shift right and fill with copies of the sign bit. Right for signed numbers: −8 shifted by 1 is −4.
+</ops>
+<h2>Comparisons</h2>
+<ops>
+EQ | <code>sete</code>: set if equal. The result replaces the first value.
+LT | <code>setl</code>: set if less, for signed numbers.
+GT | <code>setg</code>: set if greater, signed.
+ULT | <code>setb</code>: set if below. This is the unsigned version. As signed numbers −1 is less than 1, but as unsigned −1 is the largest number there is.
+NOT | 1 if the value is 0, otherwise 0. Two of them in a row turn any number into a clean 0 or 1, and that is what the macro <code>BOOL</code> is.
+</ops>
+<h2>Control flow</h2>
+<p>CATG64 has no <code>if</code> or <code>while</code>. There are only jumps, and the address to jump to comes from the stack like any other value.</p>
+<ops>
+JMP | Pop an address and go there.
+JZ | Pop an address and a flag, and jump if the flag is 0. <code>jmp rax</code> has no conditional version. So the template asks the opposite question and jumps <b>over</b> the jump.
+JNZ | The same with the question reversed.
+CALL | The processor's <code>call</code> pushes the address of the next instruction onto the return stack and then jumps.
+RET | Pop an address from the return stack and go there. One byte.
+HALT | Interrupts off, then sleep. With interrupts off hardly anything can wake the processor. If something does, the jump sends it back to sleep.
+</ops>
+<h2>Memory</h2>
+<ops>
+FETCH | Replace an address by the 64-bit value stored there.
+STORE | The value is below the address. RAX gets the address, RCX the value.
+FETCH8 | <code>movzx</code> reads one byte and fills the rest with zeros, so you get 0 to 255 and never leftovers.
+STORE8 | Only <code>cl</code>, the lowest byte, is written. The seven bytes after it stay as they are.
+FETCH16 | Two bytes.
+STORE16 | The <code>66</code> byte in front switches the instruction to 16 bits.
+FETCH32 | Four bytes. An ordinary <code>mov</code> to EAX is enough, since it clears the upper half by itself.
+STORE32 | Four bytes.
+MOVE | Copy n bytes. When the two areas overlap and the destination is the higher one, copying forwards would overwrite bytes that have not been copied yet. The template checks for exactly that case and then copies backwards, with <code>std</code> reversing the direction of <code>rep movsb</code>. <code>cld</code> afterwards restores the normal direction.
+FILL | Write one byte value n times. <code>rep stosb</code> repeats "store AL at RDI and move on" RCX times.
+</ops>
+<h2>Hardware ports</h2>
+<p>Ports are a separate set of 65,536 addresses that lead to devices instead of memory. The keyboard, the timer and the disk controller are all reached this way.</p>
+<ops>
+INB | One byte. RAX is cleared first, because <code>in al,dx</code> changes only its lowest part.
+OUTB | The port is on top, the value below.
+INW | Two bytes. Disks deliver their data this way.
+OUTW | Two bytes.
+INL | Four bytes, used for PCI devices.
+OUTL | Four bytes.
+</ops>
+<h2>The processor itself</h2>
+<ops>
+START | Does nothing. It is the start codon, and a single <code>nop</code>.
+WAIT | Sleep until an interrupt arrives.
+CLI | Hardware interrupts off.
+STI | Hardware interrupts on.
+INT | A software interrupt. The second byte is the vector, and the compiler fills it in. <code>db</code> writes the bytes directly, so the shape is guaranteed.
+LIDT | Tell the processor where the interrupt table is. The address leads to 10 bytes: a 2-byte size and an 8-byte address.
+LGDT | The same for the segment table.
+LTR | Load the task register, which tells the processor which stack to use when an interrupt arrives from a less privileged program.
+GETREG | Read a special register chosen by number. The processor has a separate instruction for each one, so this is a chain of "is it this one? no, next". Number 17 gives RBX + 8, which is the stack pointer without the number just used. Number 19 asks the hardware random generator, up to 16 times, because it may have nothing ready. An unknown number gives 0.
+SETREG | The same chain for writing. Numbers it does not know are ignored.
+RDMSR | Read a model-specific register. The processor returns it in two halves, EDX and EAX, which are joined.
+WRMSR | Split a value into halves and write it.
+CPUID | Ask the processor about itself. The instruction overwrites RBX, which is our stack pointer. So interrupts are switched off first, RBX is kept in RSI, and afterwards both are restored. Two inputs, four outputs.
+CTXSW | Switch to another task. Both stack pointers are saved at one address and loaded from another. The very next <code>ret</code> then returns into the other task.
+</ops>
+<p>GETREG is the longest template with 118 bytes, and five opcodes need only one byte each: RET, START, WAIT, CLI and STI. All 64 together are 1,016 bytes.</p>
+
+<h2>From assembly to bytes</h2>
+<p>The compiler never runs an assembler. The bytes were made earlier and are stored in the file:</p>
+<src lines="358-474" title="the generated block"/>
+<walk>
+360-425 | The same 64 names as above, with the finished bytes written in hexadecimal. This is what the compiler really uses. <code>TEMPLATE_ASM</code> is the readable original.
+426-472 | The whole of <code>runtime.asm</code>, the boot sector and runtime, assembled, compressed and written as text. Base 85 packs four bytes into five printable characters.
+473 | A fingerprint of the runtime. If a single character above is damaged, the fingerprint no longer fits.
+</walk>
+<flow cap="When a template or the runtime changes, tools/regen.py does this and rewrites the block.">
+cyan | TEMPLATE_ASM | + runtime.asm
+amber | nasm | run by regen.py
+pink | TEMPLATE_HEX | + RUNTIME_B85
+green | selftest | are they equal?
+</flow>
+<note kind="key"><p>Because the bytes are in the file, anybody can compile CATG64 programs with Python alone. nasm is only needed by someone who changes a template or the runtime. <code>python3 CATG64.py selftest</code> assembles everything again and compares, so the readable version and the real one cannot drift apart unnoticed.</p></note>
+<src lines="475-484" title="unpacking"/>
+<walk>
+476 | Hexadecimal text to real bytes, once, when the file is loaded.
+477 | The length of every template. Layout (chapter 8) depends on this table: it must know how far each opcode moves the address.
+479-480 | Called only when an image is built. Without a runtime there is nothing to boot with.
+481 | Undo the packing in reverse order: base 85 to bytes, then decompress.
+482 | Compare the fingerprint, and refuse to continue if it differs. A damaged boot sector would be very hard to diagnose later.
+483 | 9,216 bytes: the boot sector of 512 and the runtime of 8,704.
+</walk>
+<py title="checking by hand">
+>>> C.TEMPLATES["ADD"].hex(" "), C.OP_SIZE["ADD"]
+>>> len(C.RUNTIME_B85), len(C.runtime_bytes())
+</py>

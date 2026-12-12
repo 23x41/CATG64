@@ -1,0 +1,171 @@
+kick: Chapter 10 · lines 1017 to 1265
+tag: items ↔ DNA
+title: DNA: genomes and genes
+toc: Writing a program as codons, reading it back, shortening runs of A, and running real DNA safely
+lede: The list of items can also be written as DNA. A genome is a complete CATG64 program in the letters A, C, G and T, and it can be turned back into exactly the same machine code. A gene is any other DNA, and the compiler can run that too, inside a cage.
+---
+<h2>The format</h2>
+<src lines="1017-1023" title="the format, in the source's own words"/>
+<strip cap="A genome file.">
+cyan | ATG | start | 1
+amber | length | 6 codons | 2
+green | body | one entry per item | 5
+red | TAA | stop | 1
+</strip>
+<p>An opcode is simply its codon. Everything that is not an opcode needs a mark saying so, and the mark is <code>ATG</code> followed by a kind number. <code>ATG</code> is the codon of START, so START itself is written <code>ATG</code> plus kind 0.</p>
+<table><thead><tr><th>Item</th><th>Written as</th></tr></thead>
+<tr><td>opcode without a number</td><td>its codon</td></tr>
+<tr><td>LIT or INT</td><td>its codon, then the number</td></tr>
+<tr><td>START</td><td>ATG, 0</td></tr>
+<tr><td>data</td><td>ATG, 1, length, then 4 codons for every 3 bytes</td></tr>
+<tr><td>zero</td><td>ATG, 2, n</td></tr>
+<tr><td>align</td><td>ATG, 3, n</td></tr>
+<tr><td>addr</td><td>ATG, 4, item number</td></tr></table>
+
+<h2>Numbers of any size</h2>
+<p>A codon holds 6 bits. Most numbers in a program are small, but some need 64 bits. So numbers have a variable length: 5 bits of the number per codon, and 1 bit that says "more follows".</p>
+<bits width="6" per="6" cap="One codon of a number.">
+5 5 pink more?
+4 0 cyan 5 bits of the number, lowest first
+</bits>
+<src lines="1025-1036" title="variable-length numbers and zigzag"/>
+<walk>
+1025-1027 | Take the lowest 5 bits, then shift the rest down.
+1028-1029 | Something is left: set the "more" bit (32) and go on. Nothing left: write the last group and finish.
+1031-1033 | Zigzag. A negative number has all its upper bits set and would always need the maximum length. First bring the number into the range with a sign.
+1034 | Then reorder: 0, −1, 1, −2, 2 become 0, 1, 2, 3, 4. Numbers close to zero stay small whatever their sign.
+1036 | The way back: even numbers were positive, odd ones negative.
+</walk>
+<py title="zigzag and groups">
+>>> [C._zz(v) for v in (0, -1, 1, -2, 2, 100)]
+>>> [C._unzz(u) for u in (0, 1, 2, 3, 4, 200)]
+>>> out = []; C._varint(200, out); out
+</py>
+<p>200 is 6 × 32 + 8. The lowest group is 8, plus 32 for "more", which gives 40. Then comes 6.</p>
+
+<h2>Items to codons</h2>
+<src lines="1038-1056" title="items_to_codons"/>
+<walk>
+1038-1040 | The output is a list of numbers from 0 to 63. They become letters only at the very end.
+1041-1042 | START needs its kind number 0, because ATG also introduces everything else.
+1043 | Any other opcode: its codon.
+1044-1045 | LIT and INT have a number. The lowest bit tells which sort: 1 for "this is an item number, its address goes here" and 0 for an ordinary number in zigzag form.
+1046-1048 | Data: the kind, the length, then the bytes, filled up to a multiple of 3.
+1049-1051 | 3 bytes are 24 bits, and so are 4 codons. Put the bytes together and cut them apart again at different places.
+1052-1053 | Empty space and alignment are just a kind and a number, whatever their size.
+1054-1055 | An address: the number of the item it points to.
+1056 | Done.
+</walk>
+<note kind="key"><p>A genome contains item numbers, never addresses. So it does not depend on where the program will be in memory. Addresses are calculated after it has been read back, by the same <code>layout</code> as always.</p></note>
+<h3>Reading one by hand</h3>
+<run show="dna" title="14 codons, start and stop included">2 3 A H</run>
+<py title="cut into codons">
+>>> d = C.items_to_dna(C.assemble("2 3 A H").items)
+>>> " ".join(d[i:i+3] for i in range(0, len(d), 3))
+>>> [C.codon_value(d[i:i+3]) for i in range(3, len(d) - 3, 3)]
+</py>
+<p>The first six values are the length, 6. The body follows: 0 is LIT, and its number is 8. Undo the two steps: 8 ÷ 2 = 4, the lowest bit was 0, so it is an ordinary number, and 4 in zigzag is 2. The next pair is LIT and 12, which is 3. Then 2 is ADD and 48 is HALT.</p>
+
+<h2>Codons back to items</h2>
+<src lines="1058-1098" title="codons_to_items"/>
+<walk>
+1058-1059 | <code>i</code> is the position in the list of values.
+1060-1063 | The reverse of <code>_varint</code>. <code>nonlocal</code> lets the helper move the outer <code>i</code>.
+1064-1067 | Take groups and put each 5 bits further up. Stop at the group without the "more" bit.
+1068 | 64 bits need 13 groups. Much more than that is a damaged file.
+1069-1071 | Take a codon and look up its opcode.
+1072-1074 | ATG: read the kind. 0 is a real START.
+1075-1077 | Data: the length in bytes gives the number of groups. Check that they are all there.
+1078-1082 | Four codons back to three bytes, then cut off the padding.
+1083 | Empty space.
+1084-1087 | Alignment. 0 would lead to a division by zero in layout.
+1088-1089 | An address. Any other kind is unknown.
+1090-1094 | LIT and INT: the lowest bit tells an item number from an ordinary one. All other opcodes are just themselves.
+1095-1097 | Every item number must exist. Otherwise a damaged genome would cause an error much later, where it would be hard to understand.
+1098 | The list, as if it had come from source code. Only the names are lost.
+</walk>
+
+<h2>Long runs of A</h2>
+<src lines="1100-1133" title="why, and pack_items"/>
+<walk>
+1115 | The shortest run of zero bytes worth cutting out. The comment above it does the arithmetic.
+1117-1121 | As in <code>appify</code>: build a new list and note where each item goes.
+1122-1123 | Only data items that are long enough are interesting.
+1124-1128 | Find each run of 4 or more zero bytes. What lies before it stays data, and the run itself becomes one <code>zero</code> item.
+1129-1130 | The rest after the last run, and all parts into the new list.
+1131 | The entry for "one past the end".
+1133 | Correct all item numbers. <code>replace</code> makes a changed copy, so the original program stays as it was.
+</walk>
+<p>The comment in the source explains the reason. Zero bits become the letter A, and eight zero bytes make about 36 of them in a row. Companies that make real DNA refuse such sequences. Measured on two real programs:</p>
+<table class="num"><thead><tr><th></th><th>Codons</th><th>Longest run of A</th></tr></thead>
+<tr><td>hello.aa, not packed</td><td>3,255</td><td>38</td></tr>
+<tr><td>hello.aa, packed</td><td>2,952</td><td>15</td></tr>
+<tr><td>kernel.aa, not packed</td><td>610,346</td><td>29,038</td></tr>
+<tr><td>kernel.aa, packed</td><td>563,207</td><td>34</td></tr></table>
+<p>Much better, though not perfect: a run of 15 is still more than the limit of about ten that the comment names. Small numbers in code also contain zeros. The machine code is the same in every row. That was checked for this table.</p>
+
+<h2>Whole files</h2>
+<src lines="1135-1158" title="items_to_dna and back"/>
+<walk>
+1135-1137 | Pack unless told not to, then convert.
+1138-1139 | The length takes six codons of 6 bits, 36 bits in total. Here the highest part comes first.
+1140 | Start, length, body, stop, as letters.
+1142-1144 | Any text to pure DNA: drop the title lines of FASTA files (<code>&gt;</code>) and comments (<code>;</code>), make capitals, read the RNA letter U as T, and ignore everything else.
+1146-1148 | Is this a CATG64 genome? At least 8 codons, a multiple of 3, with the right beginning and end.
+1149-1153 | Read the length from the first six codons and compare. A natural gene could start with ATG and end with TAA, but its length would almost never match as well.
+1155-1158 | Used where only a genome will do.
+</walk>
+<note kind="quirk"><p>Databases write <code>N</code> for "base not known". <code>strip_to_bases</code> ignores it like any other letter, so everything behind it moves one place forward and is read in a different frame. For a gene that is only entertainment, this does not matter. For biology it would.</p></note>
+
+<h2>Gene mode: running any DNA</h2>
+<p>Every codon is an opcode, so any DNA is a program. Of course it is a nonsense program: it would jump to random addresses and write to random hardware. Gene mode makes it harmless by replacing the dangerous parts while compiling.</p>
+<src lines="1160-1184" title="the rules of the cage"/>
+<walk>
+1164 | 4 KB of memory that a gene may use, just below the end of the program area.
+1165 | The stack may not grow beyond 50,000 values.
+1166-1176 | For each dangerous opcode, a harmless replacement <b>with the same effect on the stack</b>. JMP takes an address, so it becomes DROP. CPUID takes two values and gives four, so it becomes two DROPs and four zeros. Jumps, hardware and interrupts all disappear.
+1177 | Memory opcodes are kept, but their addresses are changed.
+1179-1184 | For every opcode a gene can run: how many values it needs, and how the depth changes.
+</walk>
+<src lines="1186-1193" title="_gene_unit"/>
+<walk>
+1186-1189 | The same two numbers for a short sequence of opcodes.
+1190-1191 | If the depth is not enough for this opcode, the difference must be there from the start, so add it to <code>need</code>.
+1192-1193 | Apply the change, go on, and return both numbers.
+</walk>
+<src lines="1195-1236" title="gene_items and gene_program"/>
+<walk>
+1195-1202 | The result is ordinary items. Nothing at all to read is an error.
+1203-1205 | Like a cell, look for the first ATG and start behind it. Without one, start at the beginning and say so.
+1206 | <code>d</code> is the stack's depth. It can be followed while compiling, because a gene has no jumps: there is only one way through it.
+1207-1210 | Take codons one at a time. <code>where</code> becomes the position of the base, so the playground can highlight it.
+1211-1214 | LIT takes the next codon as its number, 0 to 63. INT reads it as well but does nothing.
+1215-1216 | A dangerous opcode: take the replacement.
+1217-1218 | A memory opcode: first force the address into the 4 KB. AND with 0xFF8 leaves a multiple of 8 below 4,096, and ADD moves it to the sandbox.
+1219-1223 | PICK could reach below the bottom of the stack. Its number is cut to the largest all-ones mask that still stays inside, for at most 64 values.
+1224 | All others are safe as they are.
+1225-1226 | Not enough values on the stack? Push zeros first.
+1227 | Too many? Drop the top one.
+1228-1230 | Add the opcodes, mark them all with the base they came from, and update the depth.
+1231 | The items, and how many codons were read.
+1233-1236 | Add a closing message in ordinary CATG64 source, and let <code>assemble</code> join the two. This is what <code>prefix_items</code> was for.
+</walk>
+<py title="a tiny gene: ADD, then FETCH, then HALT">
+>>> items, codons = C.gene_items("ATG AAG TTT TAA")
+>>> [(i.name, i.imm) for i in items]
+</py>
+<p>ADD found an empty stack, so two zeros are pushed first. FETCH got its address forced into the sandbox. HALT became START, which does nothing. 0xDFF000 is 14,675,968.</p>
+<note kind="key"><p>The safety comes from the construction, not from watching. The finished code contains no jump, no port access and no free address, so nothing has to be checked while it runs.</p></note>
+
+<h2>Which kind of file is it?</h2>
+<src lines="1238-1265" title="load_program"/>
+<walk>
+1241 | File endings that mean DNA.
+1243-1247 | The single entrance for the command line. It returns the items, the labels and the kind. The whole <code>Program</code> is kept as an attribute of the function itself, for those who need the built-ins and the screen size.
+1248-1252 | A disk program always comes from source code.
+1253-1256 | Recognised by its ending, or by looking inside: more than 20 letters, all of them A, C, G, T or U.
+1257-1259 | It is DNA. If it has the form of a genome, unpack it.
+1260-1262 | Otherwise run it as a gene, with a warning if nobody asked for that.
+1263-1265 | Everything else is source code.
+</walk>
+<note kind="quirk"><p>The look inside can be wrong. A, C, G and T are opcodes as well, so a source file that uses only those four letters, and more than 20 of them, is taken for DNA even if it is called <code>.aa</code>. The warning about running it as a gene is the hint. Any other letter, even in a comment, avoids it.</p></note>

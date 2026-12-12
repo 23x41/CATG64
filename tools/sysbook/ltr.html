@@ -1,0 +1,118 @@
+full: Load the Task Register
+lede: When a program crashes because its stack is broken, the kernel still has to handle the crash, and for that it needs a stack. LTR tells the CPU where to find one that can be trusted.
+---
+<h2>The idea</h2>
+<p>An interrupt pushes values on the stack. But on <em>which</em> stack? If a ring 3 program is running, <code>RSP</code> is whatever that program has put there. It may point to unmapped memory, or to the kernel's own data. The CPU must not use it. It needs to know a safe stack in advance.</p>
+<p>That address is kept in a small structure in memory, the <b>task-state segment</b> (TSS). The GDT holds a descriptor that says where the TSS is. LTR takes that descriptor's selector and loads it into the <b>task register</b>, TR.</p>
+<plain>Staff called to an incident in the lobby do not do their paperwork on the visitor's wobbly table. They go to <em>their own desk</em>. LTR tells the CPU where that desk is, before anything has gone wrong.</plain>
+<figure><svg viewBox="0 0 720 112"><defs><marker id="ah2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#4d8dff"/></marker></defs><g font-size="11" fill="#fff" text-anchor="middle">
+<g fill="#0d0a1d" stroke="#4d8dff"><rect x="8" y="34" width="130" height="44" rx="7"/><rect x="200" y="34" width="150" height="44" rx="7"/><rect x="412" y="34" width="130" height="44" rx="7"/><rect x="604" y="34" width="108" height="44" rx="7"/></g>
+<text x="73" y="61">TR = 0x28</text><text x="275" y="53">GDT entry 5</text><text x="275" y="69" font-size="9.5" fill="#a49ecb">base, limit, type 9</text><text x="477" y="53">the TSS</text><text x="477" y="69" font-size="9.5" fill="#a49ecb">RSP0, IST1 ... IST7</text><text x="658" y="61">safe stacks</text>
+<g stroke="#4d8dff" stroke-width="1.5" marker-end="url(#ah2)"><path d="M138 56H196"/><path d="M350 56H408"/><path d="M542 56H600"/></g></g></svg></figure>
+
+<h2>Inside the CPU</h2>
+<h3>What LTR does</h3>
+<ol><li>Check for ring 0, and that the selector is not null.</li>
+<li>Read the descriptor from the GDT. In 64-bit mode it is <b>16 bytes</b> long, two ordinary entries.</li>
+<li>Check that it is an <b>available</b> TSS, type 9. Anything else raises #GP with the selector as error code.</li>
+<li><b>Mark it busy</b>: the CPU writes type 11 into the GDT.</li>
+<li>Keep the base and limit in the hidden part of TR.</li></ol>
+<p>It does not switch tasks, despite the name, and it does not touch the stack. The TSS is consulted later, each time an interrupt needs a new stack.</p>
+<plain>It is like writing down an emergency contact. <em>Nothing happens when you do it.</em> You are glad of it later.</plain>
+<h3>The 64-bit TSS: 104 bytes</h3>
+<table><thead><tr><th>Offset</th><th>Field</th><th>Used when</th></tr></thead>
+<tr><td>0</td><td>reserved</td><td></td></tr>
+<tr><td><b>4</b></td><td><b>RSP0</b></td><td>an interrupt or exception goes from ring 3 to ring 0</td></tr>
+<tr><td>12, 20</td><td>RSP1, RSP2</td><td>the same for rings 1 and 2; rarely used</td></tr>
+<tr><td><b>36</b> to 84</td><td><b>IST1</b> to <b>IST7</b></td><td>the gate in the IDT asks for that stack by number</td></tr>
+<tr><td><b>102</b></td><td><b>I/O map base</b></td><td>a ring 3 program uses <code>in</code> or <code>out</code></td></tr></table>
+<p>Note the odd offsets. RSP0 starts at 4, not at 8, so the structure must be <code>packed</code>.</p>
+<h3>RSP0: the way in from ring 3</h3>
+<p>A kernel gives each thread its own kernel stack. On every thread switch it writes the new thread's stack address to RSP0. LTR is needed only once, as the CPU reads RSP0 from memory each time.</p>
+<h3>IST: a stack for when the stack is the problem</h3>
+<p>If the kernel itself overflows its stack, the page fault cannot be delivered, because pushing five values would fault again. That makes a double fault, whose delivery would fail in the same way, and the machine resets. With an <b>IST</b> number in the gate for vector 8, the CPU switches to a separate stack <em>whatever happens</em>, and the kernel can at least print what went wrong.</p>
+<plain>If the floor has collapsed, do not send the rescue team to <em>stand on the same floor</em>. IST is a ladder that reaches the ground from outside.</plain>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>The operand is a 16-bit selector, so only <code>ax</code> is used. In C, a kernel would set things up like this:</p>
+<cc title="a TSS and its descriptor">
+#include <stdint.h>
+
+struct tss {
+    uint32_t reserved0;
+    uint64_t rsp[3];                    // RSP0, RSP1, RSP2
+    uint64_t reserved1;
+    uint64_t ist[7];                    // IST1 is ist[0]
+    uint64_t reserved2;
+    uint16_t reserved3;
+    uint16_t iomap_base;
+} __attribute__((packed));
+
+static struct tss tss;
+extern uint64_t gdt[7];                 // entries 5 and 6 are for the TSS
+
+void tss_load(uint64_t kernel_stack, uint64_t fault_stack)
+{
+    uint64_t b = (uint64_t)&tss, lim = sizeof tss - 1;
+    tss.rsp[0] = kernel_stack;
+    tss.ist[0] = fault_stack;
+    tss.iomap_base = sizeof tss;        // beyond the end: no I/O map
+    gdt[5] = lim | (b & 0xFFFFFF) << 16 | 0x89UL << 40
+                 | (b >> 24 & 0xFF) << 56;
+    gdt[6] = b >> 32;
+    asm volatile("ltr %w0" : : "r"(5 * 8));
+}
+</cc>
+
+<h2>Where it is used in the real world</h2>
+<table><thead><tr><th>System</th><th>Use</th></tr></thead>
+<tr><td><b>Linux</b></td><td>One TSS per core, at selector 0x40. Uses IST stacks for double fault, NMI, debug and machine check.</td></tr>
+<tr><td><b>Windows x64</b></td><td>The same idea, with its own IST stacks for those events.</td></tr>
+<tr><td><b>Hypervisors</b></td><td>Intel VT-x insists on a valid TR on the host side, and loads it from the control block on every exit.</td></tr>
+<tr><td><b>Port access</b></td><td>The optional I/O map lets a kernel give one program access to chosen ports. Linux offers it as <code>ioperm()</code>.</td></tr></table>
+<note kind="hist" title="Where the name comes from"><p>On the 80286 and 80386, the TSS held a complete set of registers, and a jump to its selector made the CPU save one task and load another, all in hardware. It was elegant and slow, and it saved things nobody needed saved. Linux used it in its early versions, then switched to software. 64-bit mode removed hardware task switching and kept only the stack pointers.</p></note>
+<plain>The TSS was once a whole <em>moving van</em> for changing from one program to another. Today it is a <em>note with phone numbers</em> on it. The name stayed.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: watch the CPU mark the descriptor</h3>
+<p>The program adds a TSS descriptor to a GDT at selector 0x28 and reads its type before and after LTR.</p>
+<run id="ltr-1" title="available becomes busy" hw expect="type after:  11"/>
+<h3>Example 2: load it twice</h3>
+<p>A busy TSS cannot be loaded. The handler reports the #GP and then steps over the instruction, which is 3 bytes long.</p>
+<run id="ltr-2" title="busy means busy" hw expect="first LTR: fine" hwexpect="error code 40"/>
+<note kind="hw"><p>The error code is 40, or 0x28: the selector itself. The emulator does not check the busy bit.</p></note>
+<h3>Example 3: an emergency stack in action</h3>
+<p>The handler tests whether its frame is inside a 4 KB area reserved for IST1. The same interrupt is raised twice. In between, the program writes one number, 1, into the IST field of the gate.</p>
+<run id="ltr-3" title="switching stacks through the IST" hw expect="IST 0: on the safe stack? 0" hwexpect="IST 1: on the safe stack? 1"/>
+<h3>Example 4: the hole in a zeroed TSS</h3>
+<p>The I/O map base is an offset, from the start of the TSS, to a bitmap of ports. A 0 bit means "allowed". Fill a TSS with zeros, as most people do, and the base is 0: the map then <em>is</em> the TSS, and its zeros say "allowed". Here a ring 3 program reads the keyboard controller's status port.</p>
+<run id="ltr-4" title="ring 3 touches hardware" hw noemu="Not run here: the emulator has no ring 3." hwexpect="map at 104: #GP: refused"/>
+<note kind="sec"><p>Nothing warns you about this. The kernel works and the programs work, and any of them can talk to the hardware. The cure is one line: set the base to 104 or more, beyond the limit. How the program gets into ring 3 is explained in Part 3.</p></note>
+<plain>The form has a box, "doors this visitor may open". Left blank, you would expect it to mean <em>none</em>. It means <em>all</em>.</plain>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>No LTR before going to ring 3</td><td>The first interrupt from ring 3 has no stack to go to. Triple fault.</td></tr>
+<tr><td>8-byte descriptor instead of 16</td><td>The upper half of the address is taken from whatever comes next in the GDT.</td></tr>
+<tr><td>RSP0 points to the <em>bottom</em> of the stack area</td><td>Stacks grow down, so the handler overwrites what lies below. Use the top.</td></tr>
+<tr><td>RSP0 not updated on a thread switch</td><td>Two threads use one kernel stack. It crashes now and then, and never in the same place.</td></tr>
+<tr><td>Same IST for two events that can nest</td><td>The second starts again at the top and overwrites the first one's frame. The kernel can handle either, but not both.</td></tr>
+<tr><td>Reloading the GDT, then LTR again</td><td>#GP if the descriptor still says busy. Set the type back to 9 first.</td></tr></table>
+
+<h2>The genetics</h2>
+<genetics><p>CGT and CGG, LTR and LGDT, are one letter apart and both arginine. In a cell, such synonyms are not used equally often. Each organism has favourites, called <em>codon bias</em>, and engineers who move a human gene into a bacterium rewrite it in the bacterium's preferred codons so that it is read faster.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>LTR takes a <b>selector</b> into the GDT, not an address.</li>
+<li>The TSS gives the CPU <b>RSP0</b>, for coming from ring 3, and <b>IST1</b> to <b>IST7</b>, for emergencies.</li>
+<li>The CPU marks the descriptor <b>busy</b>, so load it once per core.</li>
+<li>Set the <b>I/O map base</b> past the end, or ring 3 can reach the hardware.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>A kernel stack occupies <code>0x9000</code> to <code>0x9FFF</code>. What do you write to RSP0?</li>
+<li>Why does <code>syscall</code> work even without a TSS, and what must the kernel do by hand because of that?</li>
+<li>Why is an IST stack a poor choice for the timer interrupt?</li></ol>
+<answer><li><code>0xA000</code>, the address just past the end. The first push goes to 0x9FF8.</li>
+<li><code>syscall</code> does not switch stacks at all. The kernel starts on the <b>user's</b> RSP and must load its own before it touches the stack.</li>
+<li>If the handler switches to another thread, its frame is still on the shared IST stack. The <b>next tick starts at the same top</b> and destroys it.</li></answer>

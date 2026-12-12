@@ -1,0 +1,11 @@
+STEP 1 SETVEC                  # vector 1: the debug exception
+18 g 0x100 O 18 s              # RFLAGS.TF = 1: trap every instruction
+:FROM 2 3 A                    # the code being watched
+:TO_ 18 g 0x100 \ P 18 s       # (the handler has already cleared TF)
+CR "2 + 3 = " PUTN CR H
+:STEP !                        # ( frame -- )
+  D FRAME_RIP A F              # where are we?
+  D TO_ u N OVER_ *            # past the end: stop tracing
+  "+" FROM S PUTN " " ! R
+:OVER_ !
+  D FRAME_RFLAGS A D F 0x100 \ P Z T  ! R

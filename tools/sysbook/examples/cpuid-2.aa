@@ -1,0 +1,10 @@
+1 0 Q D_ T C_ T ! !            # keep ECX and EDX of leaf 1
+"SSE2      " D_ F 26 BIT C
+"AES       " C_ F 25 BIT C
+"RDRAND    " C_ F 30 BIT C
+"AVX2      " 7 0 Q ! ! Z ! 5 BIT C       # leaf 7, EBX
+"NX        " 0x80000001 0 Q & & & 20 BIT C  # EDX
+"in a VM?  " C_ F 31 BIT C H
+:BIT > 1 P PUTN CR R
+:C_ .quad 0
+:D_ .quad 0

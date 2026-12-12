@@ -1,0 +1,108 @@
+full: Raise a software interrupt
+lede: Most interrupts come from outside. INT lets a program ring the bell itself. For thirty years this was how programs asked the operating system for anything at all, and it is still how every debugger stops your code.
+---
+<h2>The idea</h2>
+<p><code>INT n</code> makes the CPU behave as if interrupt number <em>n</em> had just arrived. It looks up entry <em>n</em> in the interrupt descriptor table, saves where it was, and jumps to the handler. When the handler is done, the program goes on with the next instruction.</p>
+<p>That sounds like a function call, and it nearly is. Two things make it special. The caller does not need to know the <b>address</b> of the code it calls, only a number. And the handler can run in a <b>more privileged ring</b> than the caller.</p>
+<plain>A function call is walking into a room you know. INT is pressing a numbered button at a counter: you say "number 80, please", you do not know who will come, and the person who comes <em>has keys that you do not have</em>.</plain>
+<note kind="key"><p>INT is a <b>gate</b> between rings. A program can cross into the kernel, but only at the entrances the kernel has built. It can never choose the address.</p></note>
+
+<h2>Inside the CPU</h2>
+<h3>Step by step</h3>
+<ol><li>Take the vector <em>n</em> and read the 16-byte gate at <code>IDT base + n × 16</code>. If that is beyond the table's limit, raise #GP.</li>
+<li>Compare privileges. For a software interrupt, the gate's <b>DPL</b> must be at least the current ring. A gate with DPL 0 cannot be used from ring 3; trying raises #GP.</li>
+<li>If the handler runs in a more privileged ring, load a fresh stack pointer from the <b>TSS</b> (see LTR).</li>
+<li>Align the stack to 16 bytes, then push <code>SS</code>, <code>RSP</code>, <code>RFLAGS</code>, <code>CS</code> and <code>RIP</code>.</li>
+<li>For an interrupt gate, clear <code>IF</code>. A trap gate leaves it as it is.</li>
+<li>Load <code>CS</code> and <code>RIP</code> from the gate.</li></ol>
+<figure><svg viewBox="0 0 720 206"><g font-size="11" fill="#fff">
+<g fill="#0d0a1d" stroke="#ffc94d"><rect x="250" y="22" width="220" height="30"/><rect x="250" y="52" width="220" height="30"/><rect x="250" y="82" width="220" height="30"/><rect x="250" y="112" width="220" height="30"/><rect x="250" y="142" width="220" height="30"/></g><rect x="250" y="172" width="220" height="28" fill="none" stroke="#3a3560" stroke-dasharray="4 3"/>
+<g text-anchor="middle"><text x="360" y="42">SS</text><text x="360" y="72">RSP of the caller</text><text x="360" y="102">RFLAGS</text><text x="360" y="132">CS</text><text x="360" y="162">RIP: where to go on</text><text x="360" y="190" fill="#a49ecb" font-size="10">error code (exceptions only)</text></g>
+<g font-size="9.5" fill="#8f89b8" text-anchor="end"><text x="240" y="42">+32</text><text x="240" y="72">+24</text><text x="240" y="102">+16</text><text x="240" y="132">+8</text><text x="240" y="162">RSP on entry: +0</text></g>
+<g font-size="10" fill="#b7b1dc"><text x="486" y="102">includes the old IF</text><text x="486" y="132">its low 2 bits: the caller's ring</text><text x="486" y="162">the instruction after INT</text></g></g></svg>
+<figcaption>The stack when a handler starts. In 64-bit mode all five are always pushed, even without a change of ring.</figcaption></figure>
+<plain>The CPU writes a full note before it leaves: which page you were on (RIP), who you were (CS), your settings (RFLAGS), and where your pile of plates was (SS and RSP). With that note, anyone can put everything back <em>exactly</em> as it was.</plain>
+<h3>No error code, ever</h3>
+<p>Some exceptions push an extra value, the error code. <code>INT n</code> never does, not even <code>int 13</code>, although a real #GP pushes one. A handler for vector 13 that expects an error code will read the wrong things from the stack if a program gets there with <code>INT</code>. That is one good reason to give those gates DPL 0.</p>
+<h3>Interrupt gate or trap gate</h3>
+<p>The only difference is the interrupt flag. An <b>interrupt gate</b> turns interrupts off for the handler, a <b>trap gate</b> leaves them on. System calls often use trap gates, since they may take a while.</p>
+<plain>Two kinds of meeting: phones off, or phones on. Short and delicate work gets "phones off".</plain>
+<h3>Three special ones</h3>
+<table><thead><tr><th>Instruction</th><th>Bytes</th><th>Purpose</th></tr></thead>
+<tr><td><code>int3</code></td><td><code>CC</code></td><td>breakpoint, vector 3. A single byte, so it can replace the first byte of <em>any</em> instruction.</td></tr>
+<tr><td><code>int1</code></td><td><code>F1</code></td><td>debug exception, vector 1, meant for hardware debuggers</td></tr>
+<tr><td><code>into</code></td><td><code>CE</code></td><td>"interrupt if overflow". Removed in 64-bit mode.</td></tr></table>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>Two bytes: <code>CD</code> and the vector. In CATG64's DNA, the vector is the next codon. It is fixed when the program is compiled. There is no form of INT that takes its number from a register.</p>
+<nasm title="the same call from assembly, and a minimal handler">
+    mov  rax, 1               ; which service
+    mov  rdi, 42              ; its argument
+    int  0x80                 ; the answer comes back in rax
+    ret
+
+handler:
+    cmp  rax, 1
+    jne  .unknown
+    lea  rax, [rdi + 1]       ; "service 1": add one
+    iretq                     ; pops RIP, CS, RFLAGS, RSP, SS
+.unknown:
+    mov  rax, -1
+    iretq
+</nasm>
+<p>Note <code>iretq</code>, not <code>ret</code>. A handler has to take back all five values. And every register it changes and does not mean to must be saved, because a hardware interrupt can arrive anywhere.</p>
+
+<h2>Where it is used in the real world</h2>
+<table><thead><tr><th>Vector</th><th>Used by</th></tr></thead>
+<tr><td><code>0x10</code> <code>0x13</code> <code>0x16</code></td><td>BIOS: screen, disks, keyboard. CATG64's boot loader reads the disk with <code>int 0x13</code>.</td></tr>
+<tr><td><code>0x21</code></td><td>DOS: files, memory, everything</td></tr>
+<tr><td><code>0x80</code></td><td>Linux system calls from 32-bit programs</td></tr>
+<tr><td><code>0x2E</code></td><td>system calls in older versions of Windows NT</td></tr>
+<tr><td><code>0x29</code></td><td>Windows <code>__fastfail</code>: "something is corrupted, end me right now"</td></tr>
+<tr><td><code>3</code></td><td>breakpoints, on every system</td></tr></table>
+<note kind="hist" title="Why 64-bit programs no longer use it"><p>INT does a lot of checking: a table lookup in memory, a privilege comparison, segment loads, five pushes. In the late 1990s that had become slow compared with ordinary instructions, so Intel and AMD added direct entrances: <code>sysenter</code>, then <code>syscall</code>. These take the address from a register instead of a table. The WRMSR chapter builds one.</p></note>
+<plain>The numbered counter worked well but was slow: take a ticket, show your papers, wait. <code>syscall</code> is a <em>turnstile</em>.</plain>
+<h3>How a debugger uses INT3</h3>
+<ol><li>You set a breakpoint. The debugger remembers the first byte of that instruction and writes <code>0xCC</code> over it.</li>
+<li>The program gets there. The CPU raises vector 3, the kernel stops the program and wakes the debugger.</li>
+<li>The saved <code>RIP</code> points <em>after</em> the <code>0xCC</code>, so the debugger moves it back by one.</li>
+<li>To go on, it puts the original byte back, runs that single instruction, and puts <code>0xCC</code> in again.</li></ol>
+<plain>A breakpoint is a <em>sticky note</em> over one word of the recipe: "stop, call me". To go on, you lift the note, read the word beneath, and put the note back for next time.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: a tiny operating system interface</h3>
+<p>The handler offers two services, chosen by the number on top of the stack. Service 0 prints a letter, service 1 adds two numbers.</p>
+<run id="int-1" title="two system calls" hw expect="42"/>
+<p>Service 1 shows something every kernel writer meets. The handler cannot simply leave its answer on the stack, because when it returns, all registers are restored from the frame, the stack pointer included. So it writes the answer into <em>the caller's</em> stack, at the address stored as <code>RBX</code> in the frame.</p>
+<plain>On your way out you are put back exactly as you were, so anything in your hands is gone. If you want to bring something back, you must put it <em>on the caller's own desk</em> first.</plain>
+<h3>Example 2: a breakpoint</h3>
+<p>The handler for vector 3 reports what it finds in the frame: where the program stopped, and what was on top of its stack. This is a debugger in four lines.</p>
+<run id="int-2" title="stop, look, continue" hw expect="RIP - NEXT = 0"/>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Gate with DPL 0, called from ring 3</td><td>#GP. The error code is <code>vector × 8 + 2</code>; the 2 means "this index is in the IDT". For <code>int 0x80</code> that is 0x402.</td></tr>
+<tr><td>Every gate with DPL 3</td><td>Any program can fake a page fault or a timer tick. Open only the gates that are meant to be doors.</td></tr>
+<tr><td>Handler ends in <code>ret</code></td><td>It returns, with four values too many left on the stack. The crash follows shortly.</td></tr>
+<tr><td>Sending EOI for a software interrupt</td><td>No device was involved. You may end somebody else's interrupt by mistake.</td></tr>
+<tr><td>64-bit Linux program using <code>int 0x80</code></td><td>It reaches the <em>32-bit</em> interface: other call numbers, and pointers cut to 32 bits. It half works, which is worse than not working.</td></tr></table>
+<note kind="sec"><p>The kernel must treat everything that arrives through a gate as hostile. Is the service number within the table? Does the pointer lead to the caller's memory, or to the kernel's? Many privilege-escalation bugs are a missing check of exactly this kind.</p></note>
+<plain>The counter is open to everyone, so check every form that is handed in. Some people will fill it in wrongly. Some will do so <em>on purpose</em>.</plain>
+
+<h2>The genetics</h2>
+<genetics><p>INT is one of only two opcodes that read the next codon as a value instead of an instruction; the other is LIT. A single lost letter after it shifts everything that follows. Geneticists call that a <em>frameshift</em>, and it is usually far more harmful than a changed letter, for the same reason: every later triplet is read wrongly.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li><code>INT n</code> enters the handler for vector <em>n</em>, on purpose and at a known point.</li>
+<li>It can move to a <b>more privileged ring</b>, but only through a gate whose <b>DPL</b> allows it.</li>
+<li>Five values are pushed, never an error code. Return with <code>iretq</code>.</li>
+<li>CLI does not stop it.</li><li><code>int3</code> is one byte, and that is what makes breakpoints possible.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>Add a service 2 to Example 1 that prints a new line.</li>
+<li>A ring 3 program executes <code>int 14</code>, and the gate has DPL 0. Which exception does the kernel see, and with what error code?</li>
+<li>Why must a breakpoint instruction be one byte long? Think of a 1-byte instruction that a loop jumps just past.</li></ol>
+<answer><li>At the start of <code>SYS</code>, after <code>! FR T</code>, add <code>D 2 E NL_ *</code>, and at the end <code>:NL_ CR R</code>.</li>
+<li><b>#GP</b>, vector 13. The error code is 14 × 8 + 2 = 114, or <b>0x72</b>.</li>
+<li>A 2-byte breakpoint written over a 1-byte instruction would also overwrite the <b>start of the next one</b>. A jump to that next instruction would land in the middle of the breakpoint.</li></answer>

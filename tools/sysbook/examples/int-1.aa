@@ -1,0 +1,9 @@
+SYS 0x80 SETVEC
+'C' 0 n 0x80 !  'G' 0 n 0x80 !  CR   # service 0: print a letter
+20 22 1 n 0x80 PUTN !  CR H    # service 1: add
+:SYS                           # ( ... number frame vector -- )
+  ! FR T
+  D N PUT_ *                   # service number is on top
+  U 3 ' A  FR F FRAME_RBX A F T R  # sum goes into the caller's top slot
+:PUT_ U PUTC R
+:FR .quad 0

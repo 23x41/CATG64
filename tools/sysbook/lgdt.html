@@ -6,6 +6,8 @@ lede: The CPU keeps a short table in memory that says what kinds of code may run
 <p>The badges are not stored in the CPU. They are 8-byte records called <b>descriptors</b>, kept in an array in ordinary memory: the <b>Global Descriptor Table</b>, or GDT. A register such as <code>CS</code> holds only a small number, a <b>selector</b>, that says which record to use.</p>
 <p>That leaves one question: how does the CPU find the array? It has a hidden register for that, the <b>GDTR</b>, holding the table's address and its size. <b>LGDT</b> ("load GDT") fills it.</p>
 
+<plain>At the front desk of a building lies a list of badge types: "staff, all doors", "visitor, lobby only". LGDT does not write the list. It tells the guard <em>which desk drawer it is in</em>, and how many lines it has.</plain>
+
 <note kind="key"><p><code>LGDT</code> does not create a table, check a table or switch to anything. It records <em>where the table is</em>. Everything else happens later, when something asks for a descriptor.</p></note>
 
 <figure><svg viewBox="0 0 720 232">
@@ -41,6 +43,8 @@ lede: The CPU keeps a short table in memory that says what kinds of code may run
 </ol>
 <p>It does <em>not</em> look at the table itself, and it does <em>not</em> change <code>CS</code>, <code>DS</code>, <code>SS</code> or any other segment register.</p>
 
+<plain>It reads a small card with two lines on it: "the list starts here" and "the list ends there". It copies the card and checks <em>nothing else</em>.</plain>
+
 <h3>Why nothing seems to happen: the hidden half of a segment register</h3>
 <p>Reading the table for every memory access would be hopelessly slow. So when a segment register is loaded, the CPU copies the whole descriptor into an invisible part of that register, and from then on uses the copy. Changing the GDTR does not touch those copies. The new table takes effect only when a segment register is loaded again, and that happens on:</p>
 <ul>
@@ -52,6 +56,8 @@ lede: The CPU keeps a short table in memory that says what kinds of code may run
 </ul>
 <p>The fast system-call pair <code>syscall</code> and <code>sysretq</code> is the exception. It loads fixed, flat segments without reading the table at all.</p>
 
+<plain>The guard has a good memory. Once your badge has been checked, the guard does not look at the list again, so swapping the list changes nothing <em>until somebody shows a badge the next time</em>.</plain>
+
 <h3>Selectors: which entry, and who is asking</h3>
 <bits width="16" cap="A selector. Entries are 8 bytes, so with the low three bits clear a selector is simply the entry's byte offset: 0x08 is entry 1, 0x10 is entry 2.">
 15 3 pink index: which entry
@@ -59,6 +65,8 @@ lede: The CPU keeps a short table in memory that says what kinds of code may run
 1 0 amber RPL
 </bits>
 <p><b>TI</b> picks the table (0 for the GDT, 1 for the rarely used local table). <b>RPL</b> is the requested privilege level. Linux programs run with <code>CS = 0x33</code>: binary <code>110 0 11</code>, which is entry 6, the GDT, ring 3.</p>
+
+<plain>A selector is "line 6 of the list, and I am a visitor". A number for the line, plus two bits saying who is asking.</plain>
 
 <h3>Descriptors: 64 bits, oddly arranged</h3>
 <bits width="64" cap="A code or data descriptor. Top row: bits 63 to 32. Bottom row: bits 31 to 0.">
@@ -84,6 +92,8 @@ lede: The CPU keeps a short table in memory that says what kinds of code may run
 <tr><td>53</td><td><b>L</b> long</td><td>1 for a 64-bit code segment</td></tr>
 <tr><td>52</td><td>AVL</td><td>free for the operating system's own use</td></tr></table>
 
+<plain>Each line of the list says: is this badge valid, who is it for, and does it let you <em>do</em> things or only <em>look at</em> things. The address parts are scattered because the form was designed in 1982 and later stretched to fit, like an old paper form with extra boxes in the margin.</plain>
+
 <note kind="key" title="What still matters in 64-bit mode"><p>For <code>CS</code>, <code>DS</code>, <code>ES</code> and <code>SS</code> the base is treated as 0 and the limit is ignored: memory is flat, and protection comes from paging. What is left for a 64-bit kernel is <b>L</b>, <b>DPL</b>, <b>P</b> and the type. System entries are different. A TSS descriptor grows to 16 bytes, and its base and limit are fully used.</p></note>
 
 <p>Now a magic number found in many hobby kernels can be read: <code>0x00AF9A000000FFFF</code>. The access byte is <code>9A</code> = <code>1001 1010</code>: present, ring 0, code, readable, not yet accessed. The flags are <code>A</code> = <code>1010</code>: 4 KB granularity, not 32-bit, <b>long</b>. Everything else is base 0 and the largest possible limit.</p>
@@ -95,6 +105,8 @@ lede: The CPU keeps a short table in memory that says what kinds of code may run
 <tr><td><code>48 8B 03</code></td><td><code>mov rax,[rbx]</code></td><td>copy the top of the data stack, the operand's address</td></tr>
 <tr><td><code>48 83 C3 08</code></td><td><code>add rbx,8</code></td><td>drop it: the stack grows down, so popping adds</td></tr>
 <tr><td><code>0F 01 10</code></td><td><code>lgdt [rax]</code></td><td>the real instruction. <code>0F 01</code> is shared by a whole group; the middle three bits of <code>10</code> hold a 2, which picks LGDT (a 3 would be LIDT)</td></tr></table>
+
+<plain>Take the address off the pile, and hand it to the CPU. That is all this opcode does.</plain>
 
 <h3>The same thing in assembly</h3>
 <p>This is the version you would write in a kernel of your own. The second half matters as much as the first: it reloads every segment register so that nothing still depends on the old table.</p>
@@ -123,6 +135,8 @@ gdt_ptr:
     dq gdt                    ; base
 </nasm>
 <p>There is no <code>mov cs, ax</code>. The only ways to change <code>CS</code> also change the instruction pointer, hence the far return. <code>FS</code> and <code>GS</code> are left alone on purpose: loading a selector into them wipes their base addresses, which a kernel normally uses for per-thread and per-CPU data.</p>
+
+<plain>After replacing the list, make everyone in the building show their badge again. Otherwise some are still walking around on the strength of the <em>old</em> list.</plain>
 
 <h3>And in C</h3>
 <cc title="compile kernels with -mno-red-zone">
@@ -167,8 +181,12 @@ extern gdt_ptr, long_entry
 </nasm>
 <p>On a UEFI machine the firmware has already done this, but its table is in memory the kernel is about to reclaim. So the kernel still loads its own, early.</p>
 
+<plain>To get into the 64-bit part of the building you need a 64-bit badge. A badge needs a list to be on. So <em>first the list, then the door</em>.</plain>
+
 <h3>Unreal mode: the hidden copy, put to work</h3>
 <p>CATG64's loader also uses the hidden half of the segment registers on purpose. BIOS disk calls work only in real mode, and real mode reaches only about 1 MB. So the loader enters protected mode for a few instructions, loads <code>DS</code> and <code>ES</code> from a descriptor with a 4 GB limit, and drops back. Real mode changes the base of a segment but leaves the cached limit alone, so the loader can now copy the kernel above 1 MB while still calling the BIOS. Programmers call this <b>unreal mode</b>, and some DOS games relied on it.</p>
+
+<plain>Get a badge for the big warehouse, step back outside, and discover that the guard <em>still remembers</em> it. Not how it was meant to work, but very handy.</plain>
 
 <h3>Full-size operating systems</h3>
 <table><thead><tr><th>System</th><th>How it uses the GDT</th></tr></thead>
@@ -180,76 +198,26 @@ extern gdt_ptr, long_entry
 <note kind="hist" title="Why is user data before user code?"><p>Look again at the CATG64 table: user data at 0x18, user code at 0x20. The order looks arbitrary but is forced by <code>sysretq</code>, which takes one number from an MSR and adds 8 to get <code>SS</code> and 16 to get the 64-bit <code>CS</code>. Linux uses the same order for the same reason. A source comment there says so: <em>"sysret mandates a special GDT layout"</em>.</p></note>
 
 <h2>Worked examples</h2>
-<p>CATG64 is a stack language: numbers go on a stack, and each opcode takes its inputs from there and leaves its result in their place. These are the symbols the examples use:</p>
-<table><thead><tr><th>Write</th><th>To</th><th>Write</th><th>To</th></tr></thead>
-<tr><td><code>42</code> <code>GDT</code></td><td>push a number, or a label's address</td><td><code>T</code> <code>j</code></td><td>store 64 bits, store 16 bits ( value addr -- )</td></tr>
-<tr><td><code>:NAME</code></td><td>mark this place in the program</td><td><code>f</code></td><td>fetch one byte ( addr -- byte )</td></tr>
-<tr><td><code>A</code> <code>P</code> <code>O</code></td><td>add, AND, OR the top two items</td><td><code>C</code> <code>R</code></td><td>call a function, return from it</td></tr>
-<tr><td><code>&lt;</code> <code>&gt;</code></td><td>shift left, shift right</td><td><code>*</code></td><td>jump if the flag under the address is not 0</td></tr>
-<tr><td><code>D</code> <code>Z</code> <code>!</code></td><td>duplicate the top, swap two, drop one</td><td><code>H</code></td><td>halt the machine</td></tr>
-<tr><td><code>"text"</code></td><td>print text</td><td><code>PUTN</code> <code>PUTHEX</code> <code>CR</code></td><td>print a number, print hex, new line</td></tr></table>
-
-<p>Each example shows two outputs. The first comes from CATG64's emulator. The second was recorded on an AMD processor, with the program booted in a VirtualBox machine. Where they differ, the text says why.</p>
+<p>The symbols are explained in Part 1, "Reading CATG64". Here the ones to know are <code>b</code> for LGDT itself, <code>j</code> and <code>T</code> to store 16 and 64 bits, and <code>f</code> to fetch one byte.</p>
 
 <h3>Example 1: take a descriptor apart</h3>
 <p>A decoder is the best way to make the layout stick. It shifts each field down to bit 0 and masks off the rest.</p>
-<run id="lgdt-1" title="a descriptor decoder" hw expect="1 ring 3 code 64-bit" hwexpect="1 ring 3 code 64-bit">
-0x00AF9A000000FFFF SHOW C      # the runtime's kernel code
-0x00CF92000000FFFF SHOW C      # kernel data
-0x00CFF2000000FFFF SHOW C      # user data
-0x00AFFA000000FFFF SHOW C      # user code
-H
-:SHOW                          # ( descriptor -- )
-  D 47 > 1 P PUTN              # P: present?
-  " ring " D 45 > 3 P PUTN     # DPL: two bits
-  D 43 > 1 P CODE *            # type bit 3: executable?
-  " data" CR ! R
-:CODE " code" 53 > 1 P C64 *   # L: 64-bit code?
-  " 32-bit" CR R
-:C64 " 64-bit" CR R
-</run>
+<run id="lgdt-1" title="a descriptor decoder" hw expect="1 ring 3 code 64-bit" hwexpect="1 ring 3 code 64-bit"/>
 
 <h3>Example 2: load your own table, and catch the CPU using it</h3>
 <p>This copies the five boot descriptors into a new table and loads it. To prove that the table is live, it raises a software interrupt. The interrupt gate names selector <code>0x08</code>, so the CPU must fetch entry 1 from <em>our</em> table. The program prints that entry's access byte before and after.</p>
-<run id="lgdt-2" title="a live GDT" hw expect="in the handler" hwexpect="9B">
-0x00AF9A000000FFFF GDT 8 A T   # 0x08 kernel code, 64-bit
-0x00CF92000000FFFF GDT 16 A T  # 0x10 kernel data
-0x00CFF2000000FFFF GDT 24 A T  # 0x18 user data
-0x00AFFA000000FFFF GDT 32 A T  # 0x20 user code, 64-bit
-39 GDTR j                      # limit: 5 entries x 8 - 1
-GDT GDTR 2 A T                 # base, two bytes in
-"before: " ACCESS C
-GDTR b                         # LGDT
-HELLO 0x80 SETVEC
-n 0x80                         # INT: reloads CS from OUR table
-"after:  " ACCESS C H
-:HELLO ! ! "in the handler" CR R
-:ACCESS GDT 13 A f PUTHEX CR R # access byte of entry 1
-:GDTR .zero 10
-.align 8
-:GDT .zero 40
-</run>
+<run id="lgdt-2" title="a live GDT" hw expect="in the handler" hwexpect="9B"/>
 <note kind="hw"><p>Nothing in the program writes to that byte, yet on a real processor it changes from <code>9A</code> to <code>9B</code>. The CPU set the <b>accessed</b> bit itself when it loaded the descriptor. CATG64's emulator does not model that bit, so there it stays <code>9A</code>.</p>
 <p>This has a practical side. If the table is in read-only memory and the bit is clear, the CPU's own write causes a page fault. Kernels that protect their GDT set the accessed bits in advance.</p></note>
 
 <h3>Example 3: build descriptors instead of copying them</h3>
 <p>Magic numbers are hard to review. This function takes the four real inputs and scatters their bits into place. The third line builds the low half of a TSS descriptor with a non-zero base, so you can see <code>12345678</code> split up.</p>
-<run id="lgdt-3" title="a descriptor builder" hw expect="1200893456780067" hwexpect="1200893456780067">
-0 0xFFFFF 0x9A 0xA MKSEG C PUTHEX CR    # kernel code
-0 0xFFFFF 0x92 0xC MKSEG C PUTHEX CR    # kernel data
-0x12345678 103 0x89 0 MKSEG C PUTHEX CR # a TSS, low half
-H
-:MKSEG                  # ( base limit access flags -- desc )
-  52 <  Z 40 <  O       # flags to 52, access to 40
-  Z D 0xFFFF P          # limit bits 0-15 stay at 0
-  Z 16 > 0xF P 48 < O O # limit bits 16-19 go to 48
-  Z D 0xFFFFFF P 16 <   # base bits 0-23 go to 16
-  Z 24 > 56 < O O R     # base bits 24-31 go to 56
-</run>
+<run id="lgdt-3" title="a descriptor builder" hw expect="1200893456780067" hwexpect="1200893456780067"/>
 
 <h2>What goes wrong</h2>
 <h3>The usual mistakes</h3>
 <p>LGDT checks nothing, so a bad table is accepted in silence. The crash comes later, somewhere else.</p>
+<plain>Hand the guard a blank sheet and you get a nod. The trouble starts when the <em>next person</em> shows a badge.</plain>
 <table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
 <tr><td>Limit not reduced by one</td><td>Nothing at first: the table is one byte too generous. It is still a bug.</td></tr>
 <tr><td>C struct not <code>packed</code></td><td>The CPU reads padding as part of the base. Triple fault at the next interrupt.</td></tr>
@@ -261,18 +229,7 @@ H
 
 <h3>Watching one happen</h3>
 <p>In this program the limit is 7, room for the null entry only. Everything looks fine until the first interrupt.</p>
-<run id="lgdt-4" title="broken on purpose" hw expect="LGDT was happy" hwexpect="triple fault">
-0x00AF9A000000FFFF GDT 8 A T
-7 GDTR j                # wrong: room for the null entry only
-GDT GDTR 2 A T
-GDTR b
-"LGDT was happy" CR
-n 0x80                  # the gate asks for selector 0x08 ...
-"never printed" CR H
-:GDTR .zero 10
-.align 8
-:GDT .zero 16
-</run>
+<run id="lgdt-4" title="broken on purpose" hw expect="LGDT was happy" hwexpect="triple fault"/>
 <p>The emulator does not look up <code>CS</code> in the table, so it carries on. The real machine dies in three steps, all within a moment:</p>
 <figure><svg viewBox="0 0 720 108"><g font-size="11" fill="#fff" text-anchor="middle">
 <g fill-opacity=".13"><rect x="4" y="22" width="160" height="62" rx="7" fill="#ffc94d" stroke="#ffc94d"/><rect x="189" y="22" width="160" height="62" rx="7" fill="#ff9a3d" stroke="#ff9a3d"/><rect x="374" y="22" width="160" height="62" rx="7" fill="#ff5a5a" stroke="#ff5a5a"/><rect x="559" y="22" width="157" height="62" rx="7" fill="#ff2bd6" stroke="#ff2bd6"/></g>
@@ -282,6 +239,8 @@ n 0x80                  # the gate asks for selector 0x08 ...
 <text x="637" y="48">triple fault</text><text x="637" y="68" fill="#b7b1dc" font-size="9.5">the CPU gives up: reset</text>
 <g fill="#8f89b8" font-size="15"><text x="176" y="58">›</text><text x="361" y="58">›</text><text x="546" y="58">›</text></g></g></svg>
 <figcaption>No handler can run, because every handler needs the same missing descriptor. A physical PC reboots; a virtual machine stops or reboots.</figcaption></figure>
+
+<plain>The alarm rings, so help is called. Help needs a badge, and there is no list. So help for the helper is called, who also needs a badge. The building <em>gives up and closes</em>.</plain>
 
 <h3>Reading the evidence</h3>
 <p>A #GP caused by a selector pushes an error code that names the culprit. Bits 15 to 3 are the table index, bit 2 means the local table, bit 1 means the interrupt table, and bit 0 means that something outside the program caused it. An error code of <code>0x0008</code> therefore says "GDT entry 1".</p>

@@ -1,0 +1,10 @@
+ENTRY 0xC0000082 W             # LSTAR: where syscall goes
+0x08 32 < 0xC0000081 W         # STAR: the kernel's selectors
+0x200 0xC0000084 W             # SFMASK: clear IF on entry
+0xC0000080 q 1 O 0xC0000080 W  # EFER.SCE = 1
+"calling ... "
+.byte 0x0F 0x05                # syscall
+"back" CR H
+:ENTRY
+  .byte 0x51                   # push rcx: the way back
+  "[kernel entry] " R          # RET pops it

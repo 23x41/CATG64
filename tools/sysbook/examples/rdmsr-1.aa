@@ -1,0 +1,7 @@
+0xC0000080 q                   # EFER
+D "EFER = " PUTHEX CR
+D 0  "SCE  syscall enabled    " BIT C
+D 8  "LME  long mode enabled  " BIT C
+D 10 "LMA  long mode active   " BIT C
+D 11 "NXE  no-execute enabled " BIT C H
+:BIT > 1 P PUTN CR R

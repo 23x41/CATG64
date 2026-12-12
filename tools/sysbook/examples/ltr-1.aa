@@ -1,0 +1,15 @@
+SETUP C
+"type before: " GDT 45 A f 15 P PUTN CR
+0x28 r
+"type after:  " GDT 45 A f 15 P PUTN CR H
+:SETUP                         # GDT + TSS descriptor at 0x28
+  TSS 0xFFFFFF P 16 <  103 O  0x89 40 < O
+  TSS 24 > 0xFF P 56 < O  GDT 40 A T
+  TSS 32 > GDT 48 A T
+  55 GDTR j  GDT GDTR 2 A T  GDTR b R
+.align 8
+:GDT .quad 0 0x00AF9A000000FFFF 0x00CF92000000FFFF
+     .quad 0x00CFF2000000FFFF 0x00AFFA000000FFFF 0 0
+:GDTR .zero 10
+.align 16
+:TSS .zero 104

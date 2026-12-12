@@ -1,0 +1,16 @@
+0x00AF9A000000FFFF GDT 8 A T   # 0x08 kernel code, 64-bit
+0x00CF92000000FFFF GDT 16 A T  # 0x10 kernel data
+0x00CFF2000000FFFF GDT 24 A T  # 0x18 user data
+0x00AFFA000000FFFF GDT 32 A T  # 0x20 user code, 64-bit
+39 GDTR j                      # limit: 5 entries x 8 - 1
+GDT GDTR 2 A T                 # base, two bytes in
+"before: " ACCESS C
+GDTR b                         # LGDT
+HELLO 0x80 SETVEC
+n 0x80                         # INT: reloads CS from OUR table
+"after:  " ACCESS C H
+:HELLO ! ! "in the handler" CR R
+:ACCESS GDT 13 A f PUTHEX CR R # access byte of entry 1
+:GDTR .zero 10
+.align 8
+:GDT .zero 40

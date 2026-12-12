@@ -1,0 +1,15 @@
+"nothing:     " NONE C
+"100 STARTs:  " NOPS C
+"one CPUID:   " ASK  C H
+:NONE GO C DONE B
+:NOPS GO C  ROW C  DONE B
+:ASK  GO C  0 0 Q ! ! ! !  DONE B
+:GO   0x10 q T0 T R            # time-stamp counter
+:DONE 0x10 q T0 F S PUTN " cycles" CR R
+:T0 .quad 0
+:ROW
+  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+  _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+  R

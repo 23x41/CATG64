@@ -1,0 +1,86 @@
+full: No operation (x86 NOP)
+lede: START does nothing, takes one byte to do it, and turns up in every serious program on Earth. An instruction that only takes up space is useful precisely because space sometimes needs to be taken up.
+---
+<h2>The idea</h2>
+<p>In genetics, <b>ATG</b> is the start codon: it marks the place where a gene begins to be read. CATG64 gives it the one x86 instruction that fits a marker, <code>nop</code>, "no operation". It changes no register, no flag and no memory. Only the instruction pointer moves on by one.</p>
+<plain>It is a blank tile in a board game. You land on it, nothing happens, and you move to the next one. Blank tiles still matter: they hold the other tiles <em>in the right places</em>.</plain>
+<p>Why would anyone want that? Three reasons come up again and again: to <b>align</b> code to an address the CPU likes, to <b>reserve room</b> that will be overwritten later, and to <b>erase</b> an instruction without moving everything after it.</p>
+
+<h2>Inside the CPU</h2>
+<h3>One byte with a history</h3>
+<p>The byte is <code>0x90</code>. On the original 8086 it was not a special instruction at all. It was <code>xchg ax, ax</code>, "swap AX with itself". On x86-64 the same reading would be <code>xchg eax, eax</code>, and 32-bit operations there clear the upper half of the register. That would make it <em>not</em> a no-op. So 64-bit mode treats <code>0x90</code> as a true NOP, by decree.</p>
+<plain>It began as "swap your left glove with your left glove". Everyone used it to mean "do nothing", so in the end the rulebook just said: <em>this one means do nothing</em>.</plain>
+<h3>What it costs</h3>
+<p>Not quite zero. A NOP still has to be fetched, decoded and retired. A modern core can throw several away per clock cycle, and they never reach the units that do arithmetic. But they fill the instruction cache and the decoder like anything else. One long NOP is therefore better than many short ones, and both Intel and AMD define multi-byte forms.</p>
+<plain>Blank pages in a book cost nothing to read, but you still have to turn them. One thick blank page is quicker to turn than nine thin ones.</plain>
+<table><thead><tr><th>Length</th><th>Bytes</th><th>Assembly</th></tr></thead>
+<tr><td>1</td><td><code>90</code></td><td><code>nop</code></td></tr>
+<tr><td>2</td><td><code>66 90</code></td><td><code>66 nop</code></td></tr>
+<tr><td>3</td><td><code>0F 1F 00</code></td><td><code>nop dword [rax]</code></td></tr>
+<tr><td>5</td><td><code>0F 1F 44 00 00</code></td><td><code>nop dword [rax+rax*1+0]</code></td></tr>
+<tr><td>8</td><td><code>0F 1F 84 00 00 00 00 00</code></td><td><code>nop dword [rax+rax*1+0]</code>, 32-bit offset</td></tr></table>
+<p>The longer forms look as if they read memory, but they never do. The address is only there to make the instruction longer.</p>
+
+<h3>Cousins that look like NOPs</h3>
+<ul><li><b><code>pause</code></b> is <code>F3 90</code>, a NOP with a prefix. Old CPUs do nothing. Newer ones take it as a hint: "I am in a waiting loop, relax".</li>
+<li><b><code>endbr64</code></b> marks a legal landing place for indirect jumps when Intel's control-flow protection is on. CPUs without the feature run it as a NOP, so one program works on both.</li></ul>
+<plain>A good trick for adding features: pick an instruction old machines <em>ignore</em>, and give it a meaning on new ones. Old machines shrug, new machines understand.</plain>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>This is the smallest template in CATG64. In assembly you rarely write <code>nop</code> yourself; you ask for alignment and let the assembler choose the bytes:</p>
+<nasm title="alignment, the everyday use">
+    xor  ecx, ecx
+    align 16              ; fills with NOPs up to a multiple of 16
+.loop:                    ; a hot loop now starts on a fresh fetch block
+    add  ecx, 1
+    cmp  ecx, 1000
+    jb   .loop
+    ret
+</nasm>
+
+<h2>Where it is used in the real world</h2>
+<table><thead><tr><th>Use</th><th>How</th></tr></thead>
+<tr><td><b>Compilers</b></td><td>Pad functions and hot loops to 16- or 32-byte boundaries, because the CPU fetches code in blocks.</td></tr>
+<tr><td><b>Linux tracing</b></td><td>With <code>ftrace</code>, kernel functions start with a 5-byte NOP. Turning tracing on patches it into a 5-byte <code>call</code> while the kernel runs. Turned off, it costs almost nothing.</td></tr>
+<tr><td><b>Static keys</b></td><td>A rarely used kernel feature sits behind a NOP. Enabling it rewrites the NOP into a jump, so the common case needs no test at all.</td></tr>
+<tr><td><b>Hot patching</b></td><td>Windows functions can be built to begin with a harmless 2-byte instruction. An update can overwrite it with a jump to the fixed version without a reboot.</td></tr>
+<tr><td><b>Reverse engineering</b></td><td>"NOP it out": replace an unwanted check with NOPs so the code around it stays where it was.</td></tr></table>
+<plain>Think of a light switch fitted in a new house <em>before</em> anyone has chosen a lamp. The empty slot costs next to nothing, and later you can fit something without opening the wall.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: a landing strip</h3>
+<p>Because each START is a complete instruction, a run of them can be entered anywhere and execution slides to the end. This program jumps to three different bytes of the same run.</p>
+<run id="start-1" title="enter anywhere, arrive at the same place" hw expect="entering at byte 9 ... landed"/>
+<note kind="sec" title="Security: the NOP sled"><p>Attackers used this property for decades. An exploit that could only <em>guess</em> the address of its code put thousands of NOPs in front of it, so any near miss slid into place. Two defences made it far less useful: memory that holds data is no longer executable (the <b>NX</b> bit, see WRMSR), and addresses are randomised over a range too large to cover. Intrusion detectors still look for long runs of <code>0x90</code>.</p></note>
+<h3>Example 2: erase an instruction while the program runs</h3>
+<p>The function below calls a debug routine. The program then fills that call with the byte <code>0x90</code> and calls the function again.</p>
+<run id="start-2" title="patching live code" hw expect="first run:"/>
+<note kind="hw"><p>On the real CPU the second run no longer prints the debug text: the call has become 26 NOPs. The emulator decodes the program once, before it starts, so it never notices that the bytes changed.</p>
+<p>Real x86 processors watch for writes to code they have already fetched and throw the old copy away. Many other processors, such as ARM, do not. There the program must flush the instruction cache itself.</p></note>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Using NOPs to wait for hardware</td><td>The delay depends on the CPU. Code that worked on a 1990 machine fails on a fast one. Use a timer.</td></tr>
+<tr><td>Erasing only part of an instruction</td><td>The remaining bytes are decoded as something else, and everything after may shift. Always replace whole instructions.</td></tr>
+<tr><td>Patching code another core is running</td><td>That core may fetch half old and half new bytes. Linux first puts a one-byte <code>int3</code> there, then changes the rest, then replaces the first byte.</td></tr>
+<tr><td>Padding between functions with NOPs</td><td>It works, but a stray jump slides into the next function. Many toolchains pad with <code>int3</code> (<code>0xCC</code>) instead, so a stray jump stops at once.</td></tr></table>
+<plain>Doing nothing is safe. <em>Replacing something with nothing</em> needs care: cut out the whole word, never half of it, and not while somebody is reading it.</plain>
+
+<h2>The genetics</h2>
+<genetics><p>ATG has two jobs in a cell. It says "start here", and it also codes for methionine, so almost every new protein begins with one, which is often trimmed off afterwards. CATG64's START is the same kind of thing: a mark at the beginning that adds nothing to the result.</p>
+<p>Real genomes are also full of sequence that does not end up in the protein. Some of it is spacing that matters. Like aligned code, it is there to keep the important parts where the machinery expects them.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>START is <code>nop</code>, the single byte <code>0x90</code>. It changes nothing but <code>RIP</code>.</li>
+<li>Its uses are <b>alignment</b>, <b>reserving room</b> and <b>erasing</b>.</li>
+<li>One long NOP beats several short ones. NOPs are cheap, not free.</li>
+<li>Never use NOPs as a timer.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>You must erase a 10-byte instruction with as few NOPs as possible, using the table above. Which lengths do you pick?</li>
+<li>In Example 1, what would happen if the program jumped to byte 10? And to byte 11?</li>
+<li>Why does a debugger use <code>0xCC</code> rather than <code>0x90</code> to mark a breakpoint?</li></ol>
+<answer><li><b>8 + 2.</b> Two instructions to decode instead of ten.</li>
+<li>Byte 10 is the first byte after the ten NOPs, the start of the code that prints "landed", so it still works. Byte 11 is <b>in the middle of an instruction</b>: the CPU would decode its tail as something else entirely.</li>
+<li><code>0x90</code> would run silently past. <code>0xCC</code> is <code>int3</code>: it raises an exception, and that gives the debugger control.</li></answer>

@@ -1,0 +1,6 @@
+0 0 Q                          # ( eax ebx ecx edx )
+V_ 4 A l                       # EDX: letters 5-8
+V_ 8 A l                       # ECX: letters 9-12
+V_ l                           # EBX: letters 1-4
+"highest leaf " PUTN ", vendor " V_ PUTS CR H
+:V_ .zero 16

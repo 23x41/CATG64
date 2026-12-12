@@ -1,0 +1,7 @@
+BP 3 SETVEC
+7 n 3
+:NEXT "and on we go" CR H
+:BP                            # ( frame vector -- )
+  "stopped, vector " PUTN
+  D FRAME_RIP A F NEXT S ", RIP - NEXT = " PUTN
+  FRAME_RBX A F F ", top of stack = " PUTN CR R

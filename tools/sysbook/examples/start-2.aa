@@ -1,0 +1,9 @@
+"first run:  " GREET C
+NOISY GONE NOISY S 0x90 z      # fill the call with NOP bytes
+"second run: " GREET C H
+:GREET
+  "hello"
+:NOISY DEBUG C                 # the code we will erase
+:GONE
+  CR R
+:DEBUG " [debug: in GREET]" R

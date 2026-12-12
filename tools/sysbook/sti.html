@@ -1,0 +1,84 @@
+full: Set the interrupt flag
+lede: STI opens the door that CLI closed. From then on the outside world can reach your program: the clock ticks, keys arrive. It also has a small, strange delay built in, one instruction long, and whole operating systems depend on it.
+---
+<h2>The idea</h2>
+<p>A CPU starts with interrupts off, and a boot loader keeps them off while it builds its tables. STI sets the <b>interrupt flag</b> again. It is the moment a kernel comes alive: before it, the machine does only what its code says, and after it, the machine can react.</p>
+<plain>Opening the shop. Before you turn the sign to OPEN, the shelves must be filled and someone must be at the counter. The sign comes <em>last</em>.</plain>
+<note kind="key" title="The order is everything"><p>First the <b>handler</b>, then the <b>device</b>, then the <b>interrupt controller</b>, then the <b>CPU</b>. If interrupts are on before the handler exists, the first tick has nowhere to go.</p></note>
+
+<h2>Inside the CPU</h2>
+<h3>Setting the flag</h3>
+<p>STI sets bit 9 of <code>RFLAGS</code>. Like CLI, it is allowed only if the current ring is at least as privileged as IOPL, and it affects only the core that executes it. Interrupts that were waiting are then delivered, the most urgent first.</p>
+<h3>The one-instruction shadow</h3>
+<p>If interrupts were off, they are not delivered right after STI but only after the <em>following</em> instruction has finished. Intel's manual gives the reason: it lets a routine turn interrupts on and return, <code>sti</code> then <code>ret</code>, before anything breaks in. Without the delay, a steady stream of interrupts could pile up frames on a stack that the routine was about to leave.</p>
+<p>Its most important use today is the pair <code>sti</code>, <code>hlt</code>:</p>
+<figure><svg viewBox="0 0 720 150"><g font-size="10.5" fill="#fff" text-anchor="middle">
+<g font-size="9.5" fill="#8f89b8" text-anchor="start"><text x="4" y="46">safe</text><text x="4" y="112">unsafe</text></g>
+<g stroke="#39ff8e" fill="#39ff8e" fill-opacity=".13"><rect x="70" y="28" width="90" height="30" rx="5"/><rect x="170" y="28" width="150" height="30" rx="5"/><rect x="330" y="28" width="170" height="30" rx="5"/><rect x="510" y="28" width="200" height="30" rx="5"/></g>
+<text x="115" y="47">sti</text><text x="245" y="47">hlt begins</text><text x="415" y="47">tick: handler</text><text x="610" y="47">awake, goes on</text>
+<g stroke="#ff5a5a" fill="#ff5a5a" fill-opacity=".13"><rect x="70" y="94" width="90" height="30" rx="5"/><rect x="170" y="94" width="90" height="30" rx="5"/><rect x="270" y="94" width="150" height="30" rx="5"/><rect x="430" y="94" width="280" height="30" rx="5"/></g>
+<text x="115" y="113">sti</text><text x="215" y="113">nop</text><text x="345" y="113">tick: handler</text><text x="570" y="113">hlt: asleep until the NEXT tick</text></g></svg>
+<figcaption>The tick was already waiting when <code>sti</code> ran. In the safe version it arrives after <code>hlt</code> has begun, and wakes it. In the unsafe one it has come and gone before the sleep starts.</figcaption></figure>
+<plain>STI says: "you may come in <em>after my next step</em>." If the next step is lying down to sleep, the visitor wakes you. If the next step is something else, the visitor comes, talks, and leaves, and then you lie down and wait for someone who has <em>already been</em>.</plain>
+
+<h3>Other ways the flag gets set</h3>
+<table><thead><tr><th>Instruction</th><th>Effect on IF</th><th>Shadow?</th></tr></thead>
+<tr><td><code>sti</code></td><td>sets it</td><td>yes, one instruction</td></tr>
+<tr><td><code>popfq</code></td><td>sets it to the saved value</td><td>no</td></tr>
+<tr><td><code>iretq</code></td><td>restores the interrupted program's value</td><td>no</td></tr>
+<tr><td><code>sysretq</code></td><td>takes it from R11</td><td>no</td></tr></table>
+<p>This is why a handler does not need STI at its end. IF was saved with <code>RFLAGS</code> when the interrupt came in, and <code>iretq</code> brings it back.</p>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>CATG64 opcodes become machine code with nothing in between, so <code>e w</code> in a program is exactly the two bytes <code>FB F4</code>, and the shadow works. A compiler gives no such promise. In C, the pair must be a single piece of assembly:</p>
+<cc title="the two must be one statement">
+static inline void enable_and_sleep(void)
+{
+    asm volatile("sti; hlt" : : : "memory");
+}
+</cc>
+<p>Written as two separate <code>asm</code> statements, the compiler could put an instruction of its own between them, and the bug would appear only at some optimisation levels.</p>
+
+<h2>Where it is used in the real world</h2>
+<ul><li><b>Idle loops.</b> Linux's <code>native_safe_halt()</code> is literally <code>"sti; hlt"</code>.</li>
+<li><b>Long handlers.</b> An exception handler that needs a while, such as one that reads a page from disk, turns interrupts on again once the delicate part is over.</li>
+<li><b>Hypervisors.</b> They have to imitate the shadow. The virtual machine's control block has a special bit for "this guest is in an STI shadow", and forgetting it leads to guests that hang once a week.</li>
+<li><b>New threads.</b> A thread that has never run is entered from inside a context switch, with interrupts off. Its first instruction is often STI. The CTXSW chapter and the scheduler at the end of the book do this.</li></ul>
+<plain>Even a program that pretends to be a CPU has to copy the <em>odd little habits</em>, because real software relies on them.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: watch the flag</h3>
+<run id="sti-1" title="IF, before and after" hw expect="after e:  1"/>
+<h3>Example 2: arm a timer, in the right order</h3>
+<run id="sti-2" title="four steps to a heartbeat" hw timer expect="five beats"/>
+<h3>Example 3: the shadow, caught in the act</h3>
+<p><code>PEND</code> turns interrupts off and dawdles until a timer tick is waiting. Then the program enables interrupts and sleeps. The only difference between the two lines is one START, a <code>nop</code>, between <code>e</code> and <code>w</code>.</p>
+<run id="sti-3" title="one NOP changes the result" hw timer expect="e w:   woke at tick 1" hwexpect="e _ w: woke at tick 2"/>
+<note kind="hw"><p>With <code>e w</code>, the waiting tick ends the sleep at once. With <code>e _ w</code>, the tick is used up at the <code>nop</code>, and the program sleeps until the second one. Here that costs a hundredth of a second. If the interrupt had been a one-time event, such as "the disk has finished", the program would have slept forever.</p><p>The emulator has no shadow, so both lines give the same answer there.</p></note>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>STI before the IDT is ready</td><td>Triple fault at the first tick, so a reboot within a fraction of a second.</td></tr>
+<tr><td>STI before the PIC is remapped</td><td>The timer arrives as vector 8, which looks exactly like a double fault. It is the most common surprise in a first kernel.</td></tr>
+<tr><td>STI inside a handler, before EOI and without care</td><td>The same interrupt may come again, nest, and eat the stack.</td></tr>
+<tr><td>STI at the end of a function that was called with interrupts off</td><td>Breaks the caller's critical section. See CLI.</td></tr>
+<tr><td>Anything between <code>sti</code> and <code>hlt</code></td><td>The occasional missed wake-up.</td></tr></table>
+<plain>Nearly every mistake here is the same one: opening the door <em>before you are ready</em>, or opening a door that <em>somebody else</em> had closed for a reason.</plain>
+
+<h2>The genetics</h2>
+<genetics><p>ACC and ACT, STI and CLI, are one letter apart and make the same amino acid. A cell would not notice the swap. Here it turns "let interrupts in" into "keep them out", the exact opposite. No other pair shows so clearly that CATG64 has no silent mutations.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>STI sets <b>IF</b>. Do it <b>last</b>, when handler, device and controller are ready.</li>
+<li>It takes effect <b>one instruction late</b>.</li>
+<li><code>sti</code>, <code>hlt</code> must be neighbours. In C, put both in one <code>asm</code>.</li>
+<li>Handlers do not need it: <code>iretq</code> restores the flag.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>What does <code>sti</code> directly followed by <code>cli</code> allow in?</li>
+<li>Why would <code>popfq</code>, <code>hlt</code> not be a safe replacement for <code>sti</code>, <code>hlt</code>?</li>
+<li>A kernel reboots instantly when it executes its first <code>sti</code>. Name two things to check.</li></ol>
+<answer><li><b>Nothing</b>, if interrupts were off before. The shadow covers the <code>cli</code>, and after it they are off again. Intel's manual says so explicitly.</li>
+<li><code>popfq</code> has <b>no shadow</b>. An interrupt can be delivered between it and the <code>hlt</code>.</li>
+<li>Is the <b>IDT</b> loaded, with a valid entry for the timer's vector? Is the <b>PIC remapped</b> away from vectors 8 to 15?</li></answer>

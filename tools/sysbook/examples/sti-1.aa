@@ -1,0 +1,4 @@
+"at start: " IF_ C
+e "after e:  " IF_ C
+c "after c:  " IF_ C H
+:IF_ 18 g 9 > 1 P PUTN CR R

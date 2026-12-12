@@ -1,0 +1,105 @@
+full: Switch contexts: swap both stacks
+lede: One processor core runs one thing at a time, and yet dozens of programs seem to run at once. The illusion rests on a tiny operation: put this program down so carefully that you can pick it up again later, exactly where it was. CTXSW does it in seven instructions.
+---
+<h2>The idea</h2>
+<p>A program's <b>context</b> is everything the CPU holds for it: where it is, its registers, its stack. To switch to another program you save the context of this one and load that of the other. If nothing is missing, neither can tell that it was ever stopped.</p>
+<p>In CATG64 the context is very small. Between two opcodes nothing is kept in registers except the two stack pointers, <code>RSP</code> and <code>RBX</code>. So CTXSW takes two addresses, <code>( save load -- )</code>, writes the two pointers to the first and reads two others from the second.</p>
+<plain>You are reading two books in turn. You put a bookmark in the first, open the second at <em>its</em> bookmark, and read on. The books do not notice. CTXSW is the moment when you swap bookmarks.</plain>
+
+<h2>Inside the CPU</h2>
+<h3>The trick is in the stack</h3>
+<p>What about the instruction pointer? CTXSW does not save it, and does not need to. It is normally used inside a small function: <code>:GO x R</code>. The call to GO pushed the return address on the <em>current</em> return stack. Then CTXSW changes the stack. Then <code>R</code> pops a return address, but from the <em>new</em> stack, and so it returns into the other program.</p>
+<figure><svg viewBox="0 0 720 178"><g font-size="10.5" fill="#fff" text-anchor="middle">
+<text class="lab" x="120" y="16" font-size="9.5" fill="#00f0ff">STACK OF A</text><text class="lab" x="600" y="16" font-size="9.5" fill="#ff2bd6">STACK OF B</text>
+<g fill="#0d0a1d" stroke="#00f0ff"><rect x="30" y="26" width="180" height="28"/><rect x="30" y="54" width="180" height="28"/><rect x="30" y="82" width="180" height="28" fill="#00f0ff" fill-opacity=".14"/></g>
+<g fill="#0d0a1d" stroke="#ff2bd6"><rect x="510" y="26" width="180" height="28"/><rect x="510" y="54" width="180" height="28" fill="#ff2bd6" fill-opacity=".14"/></g>
+<text x="120" y="44" fill="#a49ecb">...</text><text x="120" y="72" fill="#a49ecb">...</text><text x="120" y="100">return into A</text><text x="600" y="44" fill="#a49ecb">...</text><text x="600" y="72">return into B</text>
+<rect x="268" y="40" width="184" height="72" rx="8" fill="#a07bff" fill-opacity=".1" stroke="#a07bff"/><text x="360" y="62">1. A calls GO</text><text x="360" y="80">2. CTXSW: RSP moves</text><text x="360" y="98">3. R returns into B</text>
+<path d="M212 96H264" stroke="#00f0ff" stroke-width="1.5"/><path d="M454 68H506" stroke="#ff2bd6" stroke-width="1.5"/>
+<text x="360" y="150" fill="#b7b1dc">A is now frozen. Its last return address waits on its own stack.</text><text x="360" y="168" fill="#b7b1dc">When somebody switches back, A's call to GO simply returns.</text></g></svg></figure>
+<plain>You walk into a lift in house A and walk out in house B. From your point of view you <em>just left the lift</em>. The change took place while the doors were closed.</plain>
+<h3>Starting something that has never run</h3>
+<p>A new program has no saved context to return to. So you <b>forge</b> one: write the address of its first instruction at the top of a fresh stack, and save a pointer to that place as its RSP. The first switch then "returns" to a function that has never been called.</p>
+<plain>To start a new book, you put a bookmark at page 1 <em>before anyone has read it</em>. After that it is like any other book.</plain>
+<h3>What a full context contains</h3>
+<p>Other systems have more to save than two pointers:</p>
+<table><thead><tr><th>Part</th><th>Who saves it</th></tr></thead>
+<tr><td>RSP, and through it RIP</td><td>always</td></tr>
+<tr><td>RBX, RBP, R12 to R15</td><td>by the C calling convention, a function must preserve them, so the switch must too</td></tr>
+<tr><td>the other general registers</td><td>not needed if the switch is a function call; all needed after an interrupt</td></tr>
+<tr><td>floating-point and vector registers</td><td>separately, with <code>xsave</code>; with AVX-512 over 2 KB</td></tr>
+<tr><td>CR3</td><td>only if the other program has its own address space</td></tr>
+<tr><td>FS base, RSP0 in the TSS</td><td>on each thread switch</td></tr></table>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>The order is careful. Both addresses are read from the stack, and the stack is cleaned up, <em>before</em> the pointer is saved. So the saved state is the one after CTXSW has finished, as it should be. For comparison, here is the same idea under the C calling convention:</p>
+<nasm title="switch(from, to) for C programs">
+switch:                       ; rdi = &from->rsp, rsi = &to->rsp
+    push rbp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov  [rdi], rsp           ; freeze this one ...
+    mov  rsp, [rsi]           ; ... and thaw the other
+    pop  r15
+    pop  r14
+    pop  r13
+    pop  r12
+    pop  rbx
+    pop  rbp
+    ret                       ; returns into the OTHER thread
+</nasm>
+<p>The core of Linux's context switch, <code>__switch_to_asm</code>, pushes the same six registers and swaps the stack with the same two <code>mov</code> instructions.</p>
+
+<h2>Where it is used in the real world</h2>
+<h3>Two ways of taking turns</h3>
+<table><thead><tr><th></th><th>Cooperative</th><th>Preemptive</th></tr></thead>
+<tr><td><b>Who decides</b></td><td>the program gives way</td><td>a timer interrupt takes the CPU away</td></tr>
+<tr><td><b>Good</b></td><td>simple; no surprises in shared data</td><td>one endless loop cannot block everyone</td></tr>
+<tr><td><b>Bad</b></td><td>one selfish program freezes the rest</td><td>anything can be interrupted anywhere, so you need locks</td></tr>
+<tr><td><b>Examples</b></td><td>coroutines, Windows 3.1, classic Mac OS</td><td>Linux, Windows since NT and 95, macOS</td></tr></table>
+<p>Cooperative switching has made a comeback <em>inside</em> programs. Go's goroutines, and coroutines in C++, Python and Kotlin, let one thread juggle thousands of tasks, because changing between them costs nanoseconds instead of a trip through the kernel.</p>
+<plain>Cooperative: everyone passes the microphone on when they have finished. Preemptive: a <em>chairperson with a stopwatch</em> takes it away. The first is pleasant among friends, the second is necessary among strangers.</plain>
+<h3>What a switch costs</h3>
+<p>The instructions themselves take a few nanoseconds. The real price comes afterwards: the new program's data is not in the caches, and perhaps its translations are not in the TLB. A complete switch between processes typically costs a microsecond or more, most of it spent warming up.</p>
+<plain>Changing desks takes a second. Finding your way around the papers on the other desk <em>takes minutes</em>.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: two that take turns</h3>
+<p>A main program and a coroutine. Each has a counter on its own data stack, and each hands over after one line.</p>
+<run id="ctxsw-1" title="a coroutine" hw expect="main 3   co 102"/>
+<p>Look at the first two lines: the address of <code>CO</code> is written to the top of a fresh stack, and that stack's address is saved as its context. That is the forged return address.</p>
+<h3>Example 2: a round of three</h3>
+<p>Three workers run the <em>same</em> code, each with its own stacks. The main program hands out turns, nine of them. Worker A prints A0, A1, A2, and its counter survives from turn to turn because it is on its own stack.</p>
+<run id="ctxsw-2" title="a scheduler in three lines" hw expect="A0 B0 C0 A1 B1 C1 A2 B2 C2"/>
+<note kind="key"><p>This is the difference between a <b>program</b> and a <b>process</b>. There is one program here, a single piece of code, and three activities going through it at the same time.</p></note>
+<p>In Part 3 the timer takes over the job of the main program, and the switch becomes preemptive.</p>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Stack too small</td><td>A task overwrites its neighbour's stack. The <em>neighbour</em> crashes, much later. Put an unmapped page between stacks.</td></tr>
+<tr><td>Registers forgotten</td><td>A loop counter has another value after a function call, but only sometimes.</td></tr>
+<tr><td>Interrupts on during the switch</td><td>The timer arrives with one pointer changed and the other not, and its handler tries to switch again. Use CLI around it.</td></tr>
+<tr><td>New task starts with interrupts off</td><td>It is entered from within the switch. Its first instruction should be STI, or nothing will ever interrupt it.</td></tr>
+<tr><td>Task returns from its main function</td><td>There is nothing below on its stack. Put the address of a clean-up routine there.</td></tr></table>
+<note kind="sec"><p>What one program leaves in registers, the next may see. In 2018 it turned out that many kernels delayed saving the floating-point registers to save time, and that on Intel processors another process could read them through speculative execution, encryption keys included (CVE-2018-3665). The cure was to save and load them on every switch. Linux also clears the CPU's memory of return addresses on a switch, because it can be misused in a similar way.</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>Cells also keep several programs in one memory and decide which is running. A skin cell and a nerve cell contain the same DNA, letter for letter. What differs is the <em>state</em>: which genes are being read. Researchers can even switch it, turning a skin cell back into a stem cell with only four proteins. One program, many contexts.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>A context switch <b>saves one stack pointer and loads another</b>. The return address comes along for free.</li>
+<li>CATG64 needs only <b>RSP and RBX</b>. C programs need six registers more, and sometimes the vector registers.</li>
+<li>New tasks get a <b>forged</b> stack with their entry address on top.</li>
+<li>Switch with interrupts <b>off</b>, and give every task enough stack.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>In Example 1, why does the number 100 not disappear when the main program pushes and drops its own numbers?</li>
+<li>What happens if you call CTXSW with the same address twice, for example <code>ME ME x</code>?</li>
+<li>Change Example 2 so that worker B gets two turns in every round.</li></ol>
+<answer><li>It is on the <b>coroutine's</b> data stack, another area of memory. RBX points there only while the coroutine runs.</li>
+<li><b>Nothing.</b> The two pointers are saved and then loaded again, unchanged.</li>
+<li>One way is a table of turns: keep a step number 0 to 3 instead of <code>CUR F 1 A 3 %</code>, and look the worker up with <code>TURNS A f</code>, where <code>:TURNS .byte 0 1 1 2</code>. Use 12 turns instead of 9.</li></answer>

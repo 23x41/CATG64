@@ -1,0 +1,10 @@
+TICK 0x20 SETVEC  100 PITHZ  0 IRQON  e   # 100 ticks a second
+w w                                       # start on a fresh tick
+0x10 q T0 T  TICKS F T1 T
+:LP w TICKS F T1 F S 50 L LP *            # sleep half a second
+0x10 q T0 F S                             # cycles in 50 ticks
+c 500000 V "this CPU's clock: about " PUTN " MHz" CR H
+:TICK ! ! TICKS F 1 A TICKS T 0 EOI R
+:TICKS .quad 0
+:T0 .quad 0
+:T1 .quad 0

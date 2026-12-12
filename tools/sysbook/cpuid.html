@@ -1,0 +1,109 @@
+full: Ask the processor about itself
+lede: The same program has to run on a ten-year-old laptop and on a new server. CPUID is how it finds out where it is. It is a questionnaire built into the chip: you give the number of a question, and four registers come back full of answers.
+---
+<h2>The idea</h2>
+<p>x86 processors have gained features for over forty years: new instructions, larger caches, security switches. A program that uses an instruction the CPU does not have dies with #UD. So it asks first. CPUID takes a question number, called a <b>leaf</b>, and sometimes a second number, the <b>subleaf</b>, and fills <code>EAX</code>, <code>EBX</code>, <code>ECX</code> and <code>EDX</code> with the answer.</p>
+<plain>An interview with the processor. "Question 0: who made you? Question 1: what can you do?" It answers truthfully, or <em>whatever its hypervisor has told it to say</em>.</plain>
+
+<h2>Inside the CPU</h2>
+<h3>The leaves that matter most</h3>
+<table><thead><tr><th>Leaf</th><th>Answer</th></tr></thead>
+<tr><td><code>0</code></td><td>highest basic leaf (EAX) and the vendor, 12 letters in EBX, EDX, ECX, in that odd order</td></tr>
+<tr><td><code>1</code></td><td>family, model and stepping (EAX); the classic feature bits (ECX, EDX)</td></tr>
+<tr><td><code>7</code></td><td>newer feature bits; needs subleaf 0 (EBX, ECX, EDX)</td></tr>
+<tr><td><code>0xB</code></td><td>how cores and threads are numbered</td></tr>
+<tr><td><code>0xD</code></td><td>how much room the vector registers need when saved</td></tr>
+<tr><td><code>0x40000000</code></td><td>the hypervisor's own name, if there is one</td></tr>
+<tr><td><code>0x80000000</code></td><td>highest extended leaf</td></tr>
+<tr><td><code>0x80000001</code></td><td>AMD's feature bits, now used by both: no-execute, 64-bit mode</td></tr>
+<tr><td><code>0x80000002</code> to <code>4</code></td><td>the full product name, 48 letters</td></tr></table>
+<h3>Feature bits</h3>
+<p>One bit per feature, 1 for "yes". A few of the well-known ones:</p>
+<table><thead><tr><th>Feature</th><th>Leaf</th><th>Bit</th><th>Why you would ask</th></tr></thead>
+<tr><td>TSC</td><td>1</td><td>EDX 4</td><td>is there a time-stamp counter?</td></tr>
+<tr><td>MSR</td><td>1</td><td>EDX 5</td><td>are RDMSR and WRMSR there?</td></tr>
+<tr><td>SSE2</td><td>1</td><td>EDX 26</td><td>present on every 64-bit CPU</td></tr>
+<tr><td>AES</td><td>1</td><td>ECX 25</td><td>encryption in hardware</td></tr>
+<tr><td>AVX</td><td>1</td><td>ECX 28</td><td>256-bit vectors, but read on</td></tr>
+<tr><td>RDRAND</td><td>1</td><td>ECX 30</td><td>random numbers (see GETREG)</td></tr>
+<tr><td>hypervisor</td><td>1</td><td>ECX 31</td><td>always 0 on a physical CPU</td></tr>
+<tr><td>AVX2</td><td>7</td><td>EBX 5</td><td>256-bit integer arithmetic</td></tr>
+<tr><td>SMEP, SMAP</td><td>7</td><td>EBX 7, 20</td><td>may I set those bits in CR4?</td></tr>
+<tr><td>NX</td><td>0x80000001</td><td>EDX 20</td><td>may I set EFER.NXE?</td></tr>
+<tr><td>long mode</td><td>0x80000001</td><td>EDX 29</td><td>can this CPU run 64-bit code at all?</td></tr></table>
+<plain>A row of tick boxes: swims, speaks French, has a driving licence. Ask about <em>the skill you need</em>, not about the name on the application.</plain>
+<h3>CPUID as a barrier</h3>
+<p>CPUID is <b>serializing</b>: the CPU finishes everything before it starts on what follows. It is the only such instruction that ordinary programs could use for a long time, so it turns up in timing code and in self-modifying code where nobody reads the answer.</p>
+<plain>"Everyone stop for a moment until the last one has caught up." The question asked at the stop <em>does not matter</em>.</plain>
+<h3>It works in every ring</h3>
+<p>CPUID is one of the few opcodes in this book that ring 3 may use. Inside a virtual machine, however, it always hands control to the hypervisor on Intel processors, and practically always on AMD ones. That makes it slow there, thousands of cycles, as the RDMSR chapter measured.</p>
+
+<h2>The machine code underneath</h2>
+<emitted/>
+<p>Half of this has nothing to do with CPUID itself. The instruction overwrites <code>RBX</code>, and <code>RBX</code> is CATG64's data stack pointer. So the template moves the stack pointer to RSI first. But an interrupt handler would still use <code>RBX</code> as a stack, and for a few instructions it contains letters of a vendor name. Hence <code>pushfq</code>, <code>cli</code> at the beginning and <code>popfq</code> at the end: a critical section, done properly, restoring the old flag. It is the CLI chapter in real use.</p>
+<plain>CPUID sweeps four spots on the table clear, and one of them is where CATG64 <em>keeps its bookmark</em>. So the bookmark is moved first, and nobody may come in until it is back.</plain>
+<cc title="the same problem in C, solved by the compiler">
+static inline void cpuid(unsigned leaf, unsigned sub, unsigned r[4])
+{
+    asm volatile("cpuid"
+                 : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3])
+                 : "a"(leaf), "c"(sub));
+}
+</cc>
+<p>Always pass the subleaf, even if it is 0. Leaf 7 with whatever happens to be in ECX gives wrong answers, sometimes.</p>
+
+<h2>Where it is used in the real world</h2>
+<ul><li><b>The C library.</b> Functions such as <code>memcpy</code> exist in several versions. When a program starts, CPUID decides once which is the fastest here.</li>
+<li><b>Boot loaders.</b> CATG64's checks for 64-bit support before it does anything else, and prints a message if it is missing.</li>
+<li><b>Linux.</b> Everything in <code>/proc/cpuinfo</code> began as CPUID.</li>
+<li><b>Cloud providers.</b> They mask features so that a running virtual machine can move to an older server without noticing.</li></ul>
+<note kind="hist"><p>Before CPUID, programs guessed the processor from its quirks: the 8086 sets certain flag bits that the 286 does not, and so on. CPUID came in 1993 with the Pentium.</p><p>A popular story says that early samples of AMD's K5 gave the vendor name as <code>AMDisbetter!</code> Collectors who tested such chips found the ordinary <code>AuthenticAMD</code>. Enjoy the story, but do not rely on it.</p>
+<p>In 1999 the Pentium III could also report a unique serial number. After protests over privacy, Intel removed it again.</p></note>
+
+<h2>Worked examples</h2>
+<h3>Example 1: who made you?</h3>
+<run id="cpuid-1" title="the vendor string" hw expect="vendor CATG64EmuCPU" hwexpect="vendor AuthenticAMD"/>
+<p>Intel answers <code>GenuineIntel</code>. The emulator introduces itself by its own name. The letters come in EBX, EDX, ECX, so the program stores the three registers in that order.</p>
+<h3>Example 2: what can you do?</h3>
+<run id="cpuid-2" title="six features" hw expect="SSE2" hwexpect="AVX2      1"/>
+<note kind="hw"><p>Look at the last line. The program <em>is</em> in a virtual machine, and the answer is 0. The hypervisor bit is a courtesy, not a law: the hypervisor decides whether to set it, and VirtualBox did not in this configuration. A 1 means "certainly virtual", and a 0 means nothing at all.</p></note>
+<h3>Example 3: family, model, stepping</h3>
+<p>The signature in leaf 1 packs the version into scattered fields that grew over time:</p>
+<bits width="32" cap="EAX of leaf 1.">
+31 28 dim
+27 20 violet extended family
+19 16 blue ext. model
+15 12 dim
+11 8 violet family
+7 4 blue model
+3 0 amber stepping
+</bits>
+<run id="cpuid-3" title="decoding the signature" hw expect="signature" hwexpect="family    23"/>
+<p>The signature <code>870F10</code> has family 15, which is the largest number that fits in four bits. It means "add the extended family": 15 + 8 = 23, AMD's Zen family. For the model, the extended part is placed <em>in front</em>: 7 and 1 give 0x71, or 113.</p>
+<plain>The form had one box for the number. When the numbers got too long, a second box was added elsewhere on the page, with a note: "if the first box says 15, <em>see the other one too</em>".</plain>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Not checking the highest leaf first</td><td>For leaves beyond the last, Intel CPUs return the data of the <em>last</em> one. Looks valid, and is not.</td></tr>
+<tr><td>Forgetting the subleaf</td><td>Wrong answers for leaves 4, 7, 0xB and 0xD, depending on what is in ECX</td></tr>
+<tr><td>AVX bit set, so using AVX</td><td>#UD, if the operating system has not enabled the wide registers. Check OSXSAVE (ECX 27) and then <code>xgetbv</code>.</td></tr>
+<tr><td>Testing for the vendor, not for the feature</td><td>Fast code never runs on the "wrong" brand. It has led to lawsuits.</td></tr>
+<tr><td>Asking again and again</td><td>Slow in a virtual machine. Ask once and remember.</td></tr></table>
+<note kind="sec"><p>Malware uses CPUID to find out whether it is being analysed in a virtual machine, and then behaves well. Analysts answer by having the hypervisor lie. Since all the answers come from software there, neither side can ever be quite sure.</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>Serine is one of three amino acids with six codons, and they fall into two groups that cannot be reached from each other by a single silent change: the four TC codons, and AGC and AGT. In CATG64 the second group is DIV and DUP. Same product, two separate addresses, rather like one feature reported in two different leaves.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>CPUID takes a <b>leaf</b> and a <b>subleaf</b> and fills four registers.</li>
+<li>Check the <b>highest leaf</b> first. Test for <b>features</b>, not names.</li>
+<li>For AVX, the CPU <b>and</b> the operating system must agree.</li>
+<li>Under a hypervisor, the answers are whatever it chooses to give.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>An Intel processor reports the signature <code>0x000906EA</code>. Family 6 also uses the extended model. What are family, model and stepping?</li>
+<li>Write a CATG64 program that prints the product name from leaves 0x80000002 to 0x80000004. Here the registers are in the natural order EAX, EBX, ECX, EDX.</li>
+<li>Why is it safe to use SSE2 without asking in a 64-bit program?</li></ol>
+<answer><li>Family <b>6</b>, model 9 and E joined: 0x9E, or <b>158</b>, stepping <b>10</b>.</li>
+<li>One solution, with <code>:N_</code> as a buffer of 49 zero bytes:<br><code>0x80000002 N_ ONE_ C  0x80000003 N_ 16 A ONE_ C  0x80000004 N_ 32 A ONE_ C  N_ PUTS CR H</code><br><code>:ONE_ P_ T 0 Q  P_ F 12 A l  P_ F 8 A l  P_ F 4 A l  P_ F l R</code><br><code>:P_ .quad 0</code> &nbsp; <code>:N_ .zero 49</code></li>
+<li>SSE2 is part of the <b>definition</b> of x86-64. A CPU that can run the program at all has it.</li></answer>

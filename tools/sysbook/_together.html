@@ -1,0 +1,67 @@
+kick: Part 3
+title: Putting it together
+lede: Fourteen instructions, one at a time, are a vocabulary. This part uses them in sentences. Three programs, each of them a core piece of an operating system, and each short enough to read in one go.
+---
+<h2>A heartbeat</h2>
+<p>Every operating system is built around a timer. It gives the kernel control at regular intervals, whatever the programs are doing. Setting one up takes the steps below, and <b>the order matters</b>:</p>
+<table><thead><tr><th>Step</th><th>Opcode</th><th>If you skip it</th></tr></thead>
+<tr><td>1. Keep interrupts off</td><td><code>CLI</code></td><td>a tick arrives in the middle of the setup</td></tr>
+<tr><td>2. Load the tables</td><td><code>LGDT</code> <code>LIDT</code></td><td>triple fault at the first tick</td></tr>
+<tr><td>3. Install the handler</td><td></td><td>the tick goes nowhere</td></tr>
+<tr><td>4. Program the device, unmask its line</td><td></td><td>no ticks at all</td></tr>
+<tr><td>5. Let interrupts in</td><td><code>STI</code></td><td>the machine stays deaf</td></tr>
+<tr><td>6. Sleep until there is work</td><td><code>WAIT</code></td><td>it works, at full power</td></tr></table>
+<plain>Draw the curtains, put up the emergency list, tell someone to answer the bell, connect the bell, open the door, sit down. In any other order, the bell rings <em>before anyone is ready</em>.</plain>
+<h3>Using it: how fast is this CPU?</h3>
+<p>With two clocks you can measure one against the other. The timer is slow but its rate is known: we set it to 100 ticks a second. The time-stamp counter is fast but its rate is unknown. Count how far the second gets while the first ticks 50 times.</p>
+<run id="cap-1" title="calibrating the time-stamp counter" hw timer expect="this CPU's clock" hwexpect="MHz"/>
+<p>Kernels really do this at boot. Linux prints the result as "tsc: Detected ... MHz processor". The emulator counts its own steps instead of nanoseconds, so its answer means nothing.</p>
+<note kind="key" title="Why it waits for two ticks first"><p>The program starts somewhere between two ticks. Beginning the measurement right after a tick makes both ends line up. Without that, the error could be a whole tick, or 2% here.</p></note>
+<plain>You have a kitchen timer you trust and a metronome you have just bought. Let the timer run for a minute, count the beats, and you know <em>what the metronome does per minute</em>.</plain>
+
+<h2>Two programs at once</h2>
+<p>Now the timer does something more drastic. On each tick, its handler calls CTXSW and returns into <em>another program</em>. Neither program gives way, and neither knows the other exists. Program B is even an endless loop.</p>
+<run id="cap-2" title="a preemptive scheduler" hw timer expect="BABABABABABABAB"/>
+<p>Each letter is one tick and says who was running when it was over. They alternate perfectly, although nothing in <code>TASKA</code> or <code>TASKB</code> mentions the other.</p>
+<h3>Following one tick</h3>
+<ol><li>A is in its loop. The timer fires, and the CPU pushes A's five values on A's stack.</li>
+<li>The runtime saves all the registers there too and calls <code>TICK</code>.</li>
+<li><code>TICK</code> counts, sends the EOI, and calls <code>CTXSW</code>. Now the stacks are B's.</li>
+<li><code>R</code> returns into B's <em>own</em>, earlier call of <code>TICK</code>, the one that had frozen it.</li>
+<li>That one finishes: B's registers are restored, <code>iretq</code>, and B goes on as if nothing had happened.</li></ol>
+<plain>A falls asleep in the middle of a word, and B wakes up in the middle of another. Each believes it has been <em>awake the whole time</em>.</plain>
+<note kind="warn" title="The EOI comes before the switch"><p>If <code>TICK</code> switched first, the EOI would be sent only when this program gets its next turn. But without an EOI there are no more ticks, so it never gets one. After the first switch, B would run forever.</p></note>
+<p>The very first switch to B is different: B has no earlier call of <code>TICK</code>. Its stack is forged, with the address of <code>TASKB</code> on top, so <code>R</code> goes there directly. No <code>iretq</code> has restored the interrupt flag, and so the first thing B does is <code>e</code>.</p>
+
+<h2>To ring 3 and back</h2>
+<p>The last program uses nearly everything in this book. It builds a table with a TSS, opens one gate, lets ring 3 use one page of memory, and then <em>goes down</em>: from that moment it is an ordinary, powerless program. It makes two system calls. Then it tries something forbidden.</p>
+<h3>How do you get down?</h3>
+<p>There is no instruction "go to ring 3". The only ways down are the ways <em>back</em>: <code>iretq</code> and <code>sysretq</code>, which return to a less privileged caller. So the kernel pretends. It raises an interrupt, and in the handler it rewrites the saved frame so that it looks as if the interrupt had come from ring 3. Then it returns.</p>
+<plain>The only door to the lobby is marked "return to lobby". If you have never been in the lobby, <em>forge a note</em> saying that you came from there, and walk through.</plain>
+<run id="cap-3" title="a kernel and its first user program" hw noemu="Not run here: the emulator has no rings." hwexpect="#GP from ring 3"/>
+<h3>Who did what</h3>
+<table><thead><tr><th>Opcode</th><th>Its part in this program</th></tr></thead>
+<tr><td><code>LGDT</code></td><td>a table with user segments and a TSS descriptor</td></tr>
+<tr><td><code>LTR</code></td><td>tells the CPU which stack to use when ring 3 is interrupted</td></tr>
+<tr><td><code>GETREG</code> <code>SETREG</code></td><td>reload CR3, so that the new permissions take effect</td></tr>
+<tr><td><code>INT 0x81</code></td><td>enters the handler that goes down</td></tr>
+<tr><td><code>INT 0x80</code></td><td>the system call, through the only gate with DPL 3</td></tr>
+<tr><td><code>CLI</code></td><td>the forbidden act. The byte at fault is <code>FA</code>, which is exactly its machine code.</td></tr></table>
+<p>The kernel learns the caller's ring from the low two bits of the saved <code>CS</code>. It cannot be fooled about that, since the CPU itself has pushed the value. It reported the attempt, cleaned up, and went on.</p>
+<note kind="sec" title="What this small kernel leaves out"><p>The instructions are protected here, but the <b>memory</b> is not. To keep the program short, the user code lives in the same 2 MB page as the kernel, and ring 3 may write to all of it. A real kernel gives each program pages of its own, and leaves the U/S bit off for everything else.</p></note>
+<plain>A visitor rang the bell twice, politely, and was served. Then they tried the machine-room door. The alarm went off, staff came, took a note of <em>who and what</em>, and the building carried on.</plain>
+<note kind="key" title="The seed of an operating system"><p>Programs without power, a door to knock on, and a kernel that survives a forbidden act: that is the basic contract between Linux or Windows and everything that runs on them. Add separate memory for each program and the scheduler from before, and you have the outline of the real thing.</p></note>
+
+<h2>Where to go from here</h2>
+<ul><li><b>The manuals.</b> Intel's <em>Software Developer's Manual</em>, volume 3, and AMD's <em>Architecture Programmer's Manual</em>, volume 2, are free. After this book you can read them: you know the vocabulary and, more importantly, the reasons.</li>
+<li><b>Build one.</b> Take the last example and give it two user programs. Then combine it with the scheduler before it.</li>
+<li><b>Read one.</b> xv6, a small teaching system from MIT, is a complete Unix-like kernel that fits in a few evenings.</li>
+<li><b>Break one.</b> Remove a single line from any example here, predict what will happen, and try it in a virtual machine. Nothing teaches this subject better.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>In the scheduler, replace <code>TASKB</code>'s loop with <code>c :BL BL B</code>: interrupts off, then an endless loop. What happens to A?</li>
+<li>In the ring 3 program, what would happen if the line with <code>USER_OK</code> were missing?</li>
+<li>And if the gate for 0x80 had kept its type byte 0x8E?</li></ol>
+<answer><li>A <b>never runs again</b>. With interrupts off there are no ticks, and so nobody takes the CPU from B. It is the reason CLI is forbidden in ring 3.</li>
+<li>The first instruction in ring 3 could not be fetched. <b>Page fault</b>, with error code 5: page present, access from ring 3. With NXE on, it would be 0x15.</li>
+<li>DPL 0 means ring 3 may not use it. The first <code>int 0x80</code> raises <b>#GP</b>, with error code 0x402.</li></answer>

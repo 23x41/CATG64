@@ -1,0 +1,19 @@
+WORKER 0 NEW C  WORKER 1 NEW C  WORKER 2 NEW C
+9                              # nine turns, round robin
+:LP CUR F 1 A 3 % CUR T  MAIN CUR F CTX C GO C
+  1 S D LP *  ! CR H
+:WORKER 0                      # every task runs this same code
+:WL 'A' CUR F A PUTC D PUTN " "  1 A
+  CUR F CTX C MAIN GO C  WL B
+:GO x R                        # ( save load -- )
+:CTX 16 M TASKS A R            # ( n -- its saved context )
+:NEW                           # ( entry n -- )
+  D 1 A 4096 M STACKS A 8 S    # top of its 4 KB
+  @ U T                        # entry goes there, for RET
+  U CTX C  U U T               # saved RSP
+  Z 2048 S Z 8 A T ! R         # saved RBX, 2 KB lower
+:CUR  .quad 2
+:MAIN .zero 16
+:TASKS .zero 48
+.align 16
+:STACKS .zero 12288

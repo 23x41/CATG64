@@ -1,0 +1,139 @@
+full: Read a control register, a stack pointer, RFLAGS or a random number
+lede: Behind the sixteen registers every programmer knows is a second set that decides how the machine itself behaves. GETREG is the window into it: is paging on, which address just faulted, where are the stacks, are interrupts allowed?
+---
+<h2>The idea</h2>
+<p>Ordinary registers hold a program's data. <b>Control registers</b> hold the machine's configuration and status. x86-64 has five in use, CR0, CR2, CR3, CR4 and CR8, and they can be read only with special instructions in ring 0. CATG64 puts them behind one opcode, together with a few other things that cannot be reached otherwise: the two stack pointers, the flags, and the hardware random number generator.</p>
+<plain>A car has a steering wheel and pedals, which you use all the time. It also has a <em>dashboard</em>: engine temperature, warning lights, mileage. GETREG reads the dashboard.</plain>
+<table><thead><tr><th>Number</th><th>Register</th><th>Tells you</th></tr></thead>
+<tr><td>0</td><td><b>CR0</b></td><td>the main switches: protection, paging, write protection, caching</td></tr>
+<tr><td>2</td><td><b>CR2</b></td><td>the address that caused the latest page fault</td></tr>
+<tr><td>3</td><td><b>CR3</b></td><td>where the page tables are</td></tr>
+<tr><td>4</td><td><b>CR4</b></td><td>switches for newer features</td></tr>
+<tr><td>8</td><td><b>CR8</b></td><td>the current interrupt priority threshold</td></tr>
+<tr><td>16</td><td><b>RSP</b></td><td>the return stack pointer</td></tr>
+<tr><td>17</td><td><b>RBX</b></td><td>CATG64's data stack pointer, as it was before GETREG</td></tr>
+<tr><td>18</td><td><b>RFLAGS</b></td><td>the flags, including IF</td></tr>
+<tr><td>19</td><td><b>RDRAND</b></td><td>64 random bits, or 0 if none could be had</td></tr></table>
+
+<h2>Inside the CPU</h2>
+<h3>CR0: the main switches</h3>
+<bits width="32" cap="CR0. The plain ones are reserved.">
+31 31 green PG
+30 30 amber CD
+29 29 amber NW
+28 19 dim
+18 18 violet AM
+17 17 dim
+16 16 pink WP
+15 6 dim
+5 5 blue NE
+4 4 dim ET
+3 3 blue TS
+2 2 blue EM
+1 1 blue MP
+0 0 green PE
+</bits>
+<table><thead><tr><th>Bit</th><th>Meaning</th></tr></thead>
+<tr><td><b>PE</b>, 0</td><td>protected mode. On in any modern system from the first moments of boot.</td></tr>
+<tr><td><b>WP</b>, 16</td><td>write protect: ring 0 must respect read-only pages too (see SETREG)</td></tr>
+<tr><td><b>PG</b>, 31</td><td>paging. Cannot be turned off while in 64-bit mode.</td></tr>
+<tr><td><b>CD</b>, 30</td><td>cache disable. The machine becomes amazingly slow.</td></tr>
+<tr><td><b>TS</b>, 3</td><td>"task switched": the next floating-point instruction traps. Once used to save those registers only when needed.</td></tr></table>
+<h3>CR2: the address that failed</h3>
+<p>On a page fault, the CPU writes the offending address to CR2 and pushes an error code. Together they tell the kernel everything: <em>where</em>, and <em>what kind</em> of access.</p>
+<bits width="8" per="8" cap="The low bits of a page-fault error code. A 1 means: P the page is present, W/R it was a write, U/S it came from ring 3, RSVD a reserved bit was set, I/D it was a code fetch.">
+7 7 dim
+6 6 dim SS
+5 5 dim PK
+4 4 violet I/D
+3 3 red RSVD
+2 2 blue U/S
+1 1 pink W/R
+0 0 green P
+</bits>
+<p>Code 0 is a read by the kernel from a page that does not exist. Code 7 (<code>111</code>) is a write by a ring 3 program to a page that exists, but is not allowed.</p>
+<plain>The alarm panel shows two things: <em>which door</em> (CR2), and whether someone tried to go in, take something out, or leave something there (the error code).</plain>
+<note kind="warn"><p>Read CR2 <b>first</b> in a page-fault handler, before anything that could cause another page fault. There is only one CR2, and the second fault overwrites it.</p></note>
+<h3>CR3: the root of all addresses</h3>
+<p>Bits 12 and up hold the <em>physical</em> address of the top page table. Each process has its own, so comparing CR3 tells you whether two threads share an address space.</p>
+<h3>CR4: later additions</h3>
+<p>Each time x86 gained a feature that old systems did not expect, it got a bit here that is 0 by default. Some you will meet: <b>PAE</b> (5), needed for 64-bit mode; <b>PGE</b> (7), pages that survive a TLB flush; <b>UMIP</b> (11), which hides table addresses from ring 3; <b>SMEP</b> (20) and <b>SMAP</b> (21), which stop the kernel from executing or touching user memory by accident.</p>
+<plain>New features are delivered switched off, so old software is not surprised. CR4 is the <em>row of switches</em> for "yes, I know about that one".</plain>
+<h3>RDRAND: real randomness</h3>
+<p><code>rdrand</code> returns numbers from a physical noise source, passed through a cryptographic generator. It is the odd one out here: it works in ring 3. It can also <em>fail</em>, when the generator has been drained. Then the carry flag is 0 and the result is 0. Intel recommends trying ten times. CATG64 tries sixteen, then gives 0.</p>
+
+<h2>The machine code underneath</h2>
+<p>At 118 bytes, GETREG is CATG64's longest template, for a reason that says much about x86: <b>the register number is part of the instruction</b>. There is no "read control register number RCX". So the template is a chain of comparisons with one fixed instruction at the end of each. Abridged:</p>
+<nasm title="the structure of GETREG">
+    mov  rcx, [rbx]           ; which register?
+    cmp  rcx, 0
+    jne  .not_cr0
+    mov  rax, cr0             ; 0F 20 C0
+    jmp  .store
+.not_cr0:
+    cmp  rcx, 2
+    jne  .not_cr2
+    mov  rax, cr2             ; 0F 20 D0
+    jmp  .store
+.not_cr2:                     ; ... 3, 4, 8, 16, 17 ...
+    cmp  rcx, 18
+    jne  .none
+    pushfq                    ; RFLAGS can only be read through the stack
+    pop  rax
+    jmp  .store
+.none:
+    xor  eax, eax             ; unknown number: 0
+.store:
+    mov  [rbx], rax
+</nasm>
+<plain>The dashboard has no "show me gauge number 3" button. Each gauge has <em>its own window</em>, so GETREG walks along the row until it finds the right one.</plain>
+<p>For number 17, the template computes <code>rbx + 8</code>. GETREG's own argument is on the stack at that moment, and you want the pointer as it was before.</p>
+
+<h2>Where it is used in the real world</h2>
+<ul><li><b>Demand paging.</b> Programs get memory that does not exist yet. The first access faults, the kernel reads CR2, finds a page for it and lets the program try again. Swapping, memory-mapped files and stack growth all work this way.</li>
+<li><b>Crash reports.</b> Every Linux oops prints CR0, CR2, CR3 and CR4. CATG64's own exception screen shows CR2.</li>
+<li><b>Hypervisors.</b> A guest must not see the real CR3. Reads can be intercepted, or the hardware keeps separate copies.</li>
+<li><b>Saving the interrupt flag.</b> The <code>18 g c ... 18 s</code> pattern from the CLI chapter.</li></ul>
+<plain>When a program touches memory that is not there yet, the kernel quickly puts some there and says "try again". The program <em>never notices</em>. Half of modern memory management is this trick.</plain>
+
+<h2>Worked examples</h2>
+<h3>Example 1: the state of the machine</h3>
+<run id="getreg-1" title="a status report" hw expect="paging on?         1"/>
+<p>CR4 is <code>0x20</code>: bit 5, PAE, and nothing more. RFLAGS on the real CPU is <code>0x200046</code>: bit 1, which is always set, the parity and zero flags left over from some earlier comparison, and bit 21, ID. The emulator does not keep those.</p>
+<h3>Example 2: survive a page fault</h3>
+<p>The program reads from an address that is not mapped. The handler prints CR2 and the error code, then changes the saved <code>RIP</code> so that the program continues somewhere safe.</p>
+<run id="getreg-2" title="catch, report, recover" hw expect="and we survived"/>
+<h3>Example 3: do the CPU's job by hand</h3>
+<p>This follows the page tables from CR3 to translate an address, exactly as the hardware does: nine bits of the address choose an entry in each table. CATG64 uses 2 MB pages, so three steps are enough.</p>
+<run id="getreg-3" title="a page walk" hw expect="->" hwexpect="0000000001234567 -> 0000000001234567"/>
+<note kind="hw"><p>CATG64 maps every address to itself, an <b>identity mapping</b>, so on the real CPU both sides agree. The emulator has no page tables in memory to walk, and the program finds zeros.</p></note>
+<plain>Like finding a house from its postcode: the first part picks the country, the next the town, the next the street. At each step you open <em>a smaller map</em>.</plain>
+<h3>Example 4: dice</h3>
+<run id="getreg-4" title="eight rolls from the CPU's noise source" hw expect="rolls:"/>
+<p>The emulator has no noise source and always returns 0, which this program prints as it is. A real program should test for it.</p>
+
+<h2>What goes wrong</h2>
+<table><thead><tr><th>Mistake</th><th>What you see</th></tr></thead>
+<tr><td>Reading a control register in ring 3</td><td>#GP</td></tr>
+<tr><td>Reading CR1, or CR5 to CR7, with <code>mov</code></td><td>#UD: they do not exist. GETREG avoids this by returning 0.</td></tr>
+<tr><td>Reading CR2 late</td><td>The address of some other fault</td></tr>
+<tr><td>RDRAND on a CPU without it</td><td>#UD. Ask CPUID first: leaf 1, ECX bit 30.</td></tr>
+<tr><td>Trusting RDRAND blindly</td><td>In 2019 a firmware bug made some new AMD processors return all ones, every time, with "success". Programs waiting for a <em>different</em> number hung. Mix several sources.</td></tr></table>
+<note kind="sec"><p>CR2 and CR3 reveal how the kernel's memory is laid out, so they stay privileged. Older CPUs had a leak: <code>smsw</code> lets ring 3 read the low bits of CR0. UMIP closes that too.</p></note>
+
+<h2>The genetics</h2>
+<genetics><p>CAA and CAG, GETREG and SETREG, both make glutamine. That pair has a dark side: in one gene, a long run of repeated CAG codons causes <em>Huntington's disease</em>. Up to about 35 repeats are harmless. From 40 on, the disease follows. It is not a wrong word but the right word repeated too many times.</p></genetics>
+
+<h2>Remember</h2>
+<ul><li>GETREG reads <b>CR0, 2, 3, 4, 8</b>, both stack pointers, RFLAGS and a random number.</li>
+<li><b>CR2</b> plus the error code explain a page fault. Read CR2 first.</li>
+<li><b>CR3</b> is the root of the current address space.</li>
+<li>RDRAND can fail. Check, retry, and do not rely on it alone.</li></ul>
+
+<h2>Try it yourself</h2>
+<ol class="q"><li>A page fault reports error code 2. Who did what to which kind of page?</li>
+<li>With 2 MB pages, which bits of an address are the offset, and how many bytes can they name?</li>
+<li>What does <code>17 g 17 g S</code> print, and why is it not 0?</li></ol>
+<answer><li>Bit 1 set, bits 0 and 2 clear: the <b>kernel</b> tried to <b>write</b> to a page that is <b>not present</b>.</li>
+<li>Bits <b>0 to 20</b>: 21 bits, 2<sup>21</sup> = 2,097,152 bytes, or 2 MB.</li>
+<li><b>8.</b> The result of the first GETREG is on the stack when the second one looks, so the stack has grown down by 8 bytes.</li></answer>

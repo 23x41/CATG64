@@ -1,0 +1,96 @@
+# term, or term = regex | regex (case-sensitive when given)
+accessed bit
+alignment
+APIC
+AVX
+BIOS
+breakpoint
+busy waiting = busy waiting|polling|polls
+canonical address = canonical|non-canonical
+codon
+context switch
+coroutine
+copy-on-write
+CR0
+CR2
+CR3
+CR4
+CR8
+critical section
+CS register = CS
+debugger
+descriptor
+double fault
+DPL
+EFER
+EOI
+error code
+exception
+far return = far return|retfq|far jump
+frame
+frameshift
+ftrace
+gate
+GDT
+GDTR
+GS_BASE
+hypervisor
+I/O map = I/O map|iomap_base
+IDT
+IDTR
+idle loop = idle loop|Idle loops|idle task
+int3
+interrupt flag (IF) = IF|interrupt flag
+IOPL
+iretq
+IRQ
+IST
+Linux
+long mode
+LSTAR
+Meltdown
+MSR
+multi-core = multi-core|other cores|Other cores|every core|each core
+NMI
+no-execute (NX) = NX|NXE|no-execute
+NOP sled
+page fault
+page tables
+PCID
+PIC
+PIT, setting the timer = PITHZ
+preemption = preemptive|Preemptive
+privilege = privileged|privilege
+race condition = race|lost update
+RDRAND
+RFLAGS
+ring 0
+ring 3
+RSP0
+scheduler
+selector
+serializing
+SGDT and SIDT = SGDT|SIDT|sidt|sgdt
+shadow of STI = shadow
+single-stepping = single-stepping|TF|single step
+SMAP
+SMEP
+spinlock = spinlock|spin_lock_irqsave
+Spectre
+swapgs
+syscall
+sysretq
+system call
+TLB
+trap gate
+triple fault
+TSC
+TSS
+UEFI
+UMIP
+unreal mode
+vector
+virtual machine
+VirtualBox
+Windows
+WP bit = WP

@@ -1,4 +1,72 @@
 {
+ "cap-1": {
+  "out": "this CPU's clock: about 3593 MHz",
+  "src": "9c888c07d9c37f23"
+ },
+ "cap-2": {
+  "out": "BABABABABABABABA",
+  "src": "34f26c753a9ba911"
+ },
+ "cap-3": {
+  "out": "kernel: going down\n  ring 3 says h\n  ring 3 says i\n  #GP from ring 3, instruction byte 00000000000000FA\nkernel: home again",
+  "src": "34fb54c31c310dab"
+ },
+ "cli-1": {
+  "out": "without CLI: 87 counts lost\nwith CLI:    0 counts lost",
+  "src": "cfd1d34b6a12ad4d"
+ },
+ "cli-2": {
+  "out": "naive:  IF = 1\npolite: IF = 0",
+  "src": "f800ea121c605d14"
+ },
+ "cli-3": {
+  "out": "interrupts are off\nvector 128 arrived anyway\nvector 3 arrived anyway",
+  "src": "f448e2ac5953d3bf"
+ },
+ "cpuid-1": {
+  "out": "highest leaf 16, vendor AuthenticAMD",
+  "src": "cad43c105b02e8b2"
+ },
+ "cpuid-2": {
+  "out": "SSE2      1\nAES       1\nRDRAND    1\nAVX2      1\nNX        1\nin a VM?  0",
+  "src": "a9416441b8ac12f0"
+ },
+ "cpuid-3": {
+  "out": "signature 0000000000870F10\nfamily    23\nmodel     113\nstepping  0",
+  "src": "677d915a436ac213"
+ },
+ "ctxsw-1": {
+  "out": "main 1   co 100\nmain 2   co 101\nmain 3   co 102",
+  "src": "17e6313bc5723bc8"
+ },
+ "ctxsw-2": {
+  "out": "A0 B0 C0 A1 B1 C1 A2 B2 C2",
+  "src": "35eb4c804e3f786b"
+ },
+ "getreg-1": {
+  "out": "CR0    0000000080000011\nCR3    0000000000001000\nCR4    0000000000000020\nRFLAGS 0000000000200046\npaging on?         1\nwrite-protect on?  0\ninterrupts on?     0",
+  "src": "b1ff35090d747be6"
+ },
+ "getreg-2": {
+  "out": "reading a page that does not exist\npage fault at 0000123456789000, error code 0\nand we survived",
+  "src": "7eb2bb12c634a78d"
+ },
+ "getreg-3": {
+  "out": "0000000001234567 -> 0000000001234567\n00000000FEE00020 -> 00000000FEE00020",
+  "src": "1d4c9920b61f5db0"
+ },
+ "getreg-4": {
+  "out": "rolls: 4 6 4 5 5 1 6 4",
+  "src": "d46340bb29ef17cf"
+ },
+ "int-1": {
+  "out": "CG\n42",
+  "src": "a0dbdd71f0cc5e55"
+ },
+ "int-2": {
+  "out": "stopped, vector 3, RIP - NEXT = 0, top of stack = 7\nand on we go",
+  "src": "d3989e0af1fc3443"
+ },
  "lgdt-1": {
   "out": "1 ring 0 code 64-bit\n1 ring 0 data\n1 ring 3 data\n1 ring 3 code 64-bit",
   "src": "8524fe226df4eed8"
@@ -14,5 +82,101 @@
  "lgdt-4": {
   "out": "LGDT was happy\n[triple fault: the machine is dead]",
   "src": "292b70c99bbefe84"
+ },
+ "lidt-1": {
+  "out": "vector 14: selector 8, IST 0, type 14, DPL 0, present 1\nvector 128: selector 8, IST 0, type 14, DPL 0, present 1",
+  "src": "b366d5bb631b04ba"
+ },
+ "lidt-2": {
+  "out": "old table: 0\nnew table: 1",
+  "src": "602fd0babee077fb"
+ },
+ "lidt-3": {
+  "out": "goodbye\n[triple fault: the machine is dead]",
+  "src": "0ef51b51f3044c25"
+ },
+ "ltr-1": {
+  "out": "type before: 9\ntype after:  11",
+  "src": "fede42bcd2a494d5"
+ },
+ "ltr-2": {
+  "out": "first LTR: fine\n#GP, error code 40\nsecond LTR: past it",
+  "src": "bdf5dc19aefb1b99"
+ },
+ "ltr-3": {
+  "out": "IST 0: on the safe stack? 0\nIST 1: on the safe stack? 1",
+  "src": "1612e9e30d24ea3e"
+ },
+ "ltr-4": {
+  "out": "map at 0:   port read, no complaint\nmap at 104: #GP: refused",
+  "src": "ed278b2e5916080d"
+ },
+ "rdmsr-1": {
+  "out": "EFER = 0000000000000500\nSCE  syscall enabled    0\nLME  long mode enabled  1\nLMA  long mode active   1\nNXE  no-execute enabled 0",
+  "src": "4ebc1f91c9974b1a"
+ },
+ "rdmsr-2": {
+  "out": "nothing:     3752 cycles\n100 STARTs:  3356 cycles\none CPUID:   6213 cycles",
+  "src": "84846e9bf3cdf8b3"
+ },
+ "rdmsr-3": {
+  "out": "MSR 000000000000001B = 00000000FEE00900\nMSR 00000000DEADBEEF does not exist",
+  "src": "f656b32aa340c9f9"
+ },
+ "setreg-1": {
+  "out": "depth 3\ndepth 0",
+  "src": "30dafb8cb634de98"
+ },
+ "setreg-2": {
+  "out": "WP = 0: 222\nWP = 1: [page fault, error code 3] 222",
+  "src": "c373e35630b87b8c"
+ },
+ "setreg-3": {
+  "out": "before:          111\ntable changed:   111\nCR3 reloaded:    222",
+  "src": "88678d78aa2700a4"
+ },
+ "setreg-4": {
+  "out": "+10 +14 +17 +27 +31 +34 +37 +41 \n2 + 3 = 5",
+  "src": "2f6ee6b317a369f9"
+ },
+ "start-1": {
+  "out": "entering at byte 0 ... landed\nentering at byte 5 ... landed\nentering at byte 9 ... landed",
+  "src": "31b3201a317d58c5"
+ },
+ "start-2": {
+  "out": "first run:  hello [debug: in GREET]\nsecond run: hello",
+  "src": "bd7a9fdeda2175c6"
+ },
+ "sti-1": {
+  "out": "at start: 0\nafter e:  1\nafter c:  0",
+  "src": "4de2806f9c0ebe35"
+ },
+ "sti-2": {
+  "out": "tick tick tick tick tick \nfive beats",
+  "src": "7450c16343ae88f5"
+ },
+ "sti-3": {
+  "out": "e w:   woke at tick 1\ne _ w: woke at tick 2",
+  "src": "e5f9bb064c6b0128"
+ },
+ "wait-1": {
+  "out": "five ticks have passed",
+  "src": "e7c9d18b4a0caf4d"
+ },
+ "wait-2": {
+  "out": "spinning: 89216749 passes\nsleeping: 5 passes",
+  "src": "38bab3a99e262bb8"
+ },
+ "wrmsr-1": {
+  "out": "before: ran\nafter:  blocked, error code 0000000000000011",
+  "src": "632c4a38edb5fd49"
+ },
+ "wrmsr-2": {
+  "out": "00007FFF12345678 reads back 00007FFF12345678\n1234567812345678 (#GP) reads back 00007FFF12345678",
+  "src": "548db936f909c031"
+ },
+ "wrmsr-3": {
+  "out": "calling ... [kernel entry] back",
+  "src": "23b3c07712b20365"
  }
 }

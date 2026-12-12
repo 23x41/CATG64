@@ -1,0 +1,8 @@
+BEAT 0x20 SETVEC               # 1. the handler
+18 PITHZ                       # 2. the device
+0 IRQON                        # 3. the interrupt controller
+e                              # 4. the CPU, last
+:LP w N_ F 5 L LP *
+c CR "five beats" CR H
+:BEAT ! ! "tick " N_ F 1 A N_ T 0 EOI R
+:N_ .quad 0

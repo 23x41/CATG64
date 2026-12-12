@@ -1,0 +1,13 @@
+0x00AF9A000000FFFF SHOW C      # the runtime's kernel code
+0x00CF92000000FFFF SHOW C      # kernel data
+0x00CFF2000000FFFF SHOW C      # user data
+0x00AFFA000000FFFF SHOW C      # user code
+H
+:SHOW                          # ( descriptor -- )
+  D 47 > 1 P PUTN              # P: present?
+  " ring " D 45 > 3 P PUTN     # DPL: two bits
+  D 43 > 1 P CODE *            # type bit 3: executable?
+  " data" CR ! R
+:CODE " code" 53 > 1 P C64 *   # L: 64-bit code?
+  " 32-bit" CR R
+:C64 " 64-bit" CR R

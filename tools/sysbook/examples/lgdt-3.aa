@@ -1,0 +1,10 @@
+0 0xFFFFF 0x9A 0xA MKSEG C PUTHEX CR    # kernel code
+0 0xFFFFF 0x92 0xC MKSEG C PUTHEX CR    # kernel data
+0x12345678 103 0x89 0 MKSEG C PUTHEX CR # a TSS, low half
+H
+:MKSEG                  # ( base limit access flags -- desc )
+  52 <  Z 40 <  O       # flags to 52, access to 40
+  Z D 0xFFFF P          # limit bits 0-15 stay at 0
+  Z 16 > 0xF P 48 < O O # limit bits 16-19 go to 48
+  Z D 0xFFFFFF P 16 <   # base bits 0-23 go to 16
+  Z 24 > 56 < O O R     # base bits 24-31 go to 56

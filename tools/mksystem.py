@@ -2,21 +2,24 @@
 """Build the system opcode book: coders/CATG64-system-opcodes.pdf
 
     python3 tools/mksystem.py              build the PDF
-    python3 tools/mksystem.py --hw         first run every example marked hw on a real
-                                           CPU, in a temporary VirtualBox VM of its own
+    python3 tools/mksystem.py --hw         first run every new or changed hw example on
+                                           a real CPU, in a temporary VirtualBox VM of its own
     python3 tools/mksystem.py --only lgdt  a sample: cover, that chapter, its answers
 
 A print-only book (no links) about the 14 CPU and system opcodes.  The text is
 in tools/sysbook/*.html, plain HTML plus a few tags this file expands:
 
-    <run id="lgdt-1" expect="..." [hw]>   CATG64 source: run on the emulator at build
-                                          time; the page shows what it printed.  With
-                                          hw the page also shows the recorded output
-                                          of a real CPU (tools/sysbook/hw.json).
+    <run id="lgdt-1" expect="..." hw/>    tools/sysbook/examples/lgdt-1.aa: run on the
+                                          emulator at build time; the page shows what it
+                                          printed.  With hw the page also shows the
+                                          recorded output of a real CPU (hw.json).
+                                          timer: with timer interrupts.  noemu="why":
+                                          the emulator cannot run it.
     <nasm>  <cc>                          assembled by nasm / compiled by gcc
     <term>                                a listing that is only shown
     <bits>                                a bit-field diagram: "hi lo label colour" lines
     <note kind="...">                     a call-out
+    <plain>                               "In plain words": the same thing without jargon
     <answer>                              collected into the back of the book
 
 The build stops when an example fails, prints something else, or has changed
@@ -43,10 +46,23 @@ esc = html.escape
 
 NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39ff8e", "amber": "#ffc94d",
         "red": "#ff5a5a", "blue": "#4d8dff", "dim": "#3a3560"}
+# the sections around the chapters: key -> (name in the page header and contents, accent)
+PARTS = {"foundations": ("Foundations", "cyan"), "together": ("Putting it together", "pink"), "reference": ("Reference tables", "amber"),
+         "glossary": ("Glossary", "green")}
 # the 14 chapters, in book order, and the accent each one is printed in
 CHAPTERS = {"START": "green", "WAIT": "blue", "CLI": "red", "STI": "green", "INT": "amber", "LIDT": "violet",
             "LGDT": "cyan", "LTR": "blue", "GETREG": "green", "SETREG": "pink", "RDMSR": "cyan", "WRMSR": "amber",
             "CPUID": "violet", "CTXSW": "pink"}
+
+BLURB = {"START": "the instruction that does nothing, and why that is useful", "WAIT": "sleep until something happens",
+         "CLI": "close the door to interrupts", "STI": "open it again, one instruction late", "INT": "ring the bell yourself",
+         "LIDT": "tell the CPU whom to call", "LGDT": "tell the CPU who may do what", "LTR": "give the CPU a safe place to stand",
+         "GETREG": "read the machine's own state", "SETREG": "change it", "RDMSR": "read one of hundreds of numbered registers",
+         "WRMSR": "change one", "CPUID": "ask the processor what it is", "CTXSW": "put one program down and pick up another"}
+
+X86 = {"START": "nop", "WAIT": "hlt", "CLI": "cli", "STI": "sti", "INT": "int n", "LIDT": "lidt", "LGDT": "lgdt", "LTR": "ltr",
+       "GETREG": "mov r, crN", "SETREG": "mov crN, r", "RDMSR": "rdmsr", "WRMSR": "wrmsr", "CPUID": "cpuid", "CTXSW": "mov rsp, ..."}
+RING = {n: "no" for n in CHAPTERS} | {"START": "yes", "INT": "if DPL = 3", "CPUID": "yes", "CTXSW": "yes", "GETREG": "only 16-19", "SETREG": "only 16-18"}
 
 CSS = r"""
 @page { size: A4; margin: 22mm 18mm 20mm 24mm; }
@@ -70,6 +86,7 @@ th { text-align: left; font: 700 9px "DejaVu Sans"; letter-spacing: 1px; text-tr
 td { border-bottom: 1px solid #231f42; padding: 5px 7px; vertical-align: top; }
 tr { break-inside: avoid; } thead { display: table-header-group; }
 td code { white-space: nowrap; }
+table:not(:has(tr:nth-of-type(12))):not(:has(tbody > tr:nth-child(11))) { break-inside: avoid; }
 pre { font-size: 11px; line-height: 1.5; margin: 0; padding: 10px 13px; background: #0d0a1d; color: #d9d6ec;
       white-space: pre-wrap; overflow-wrap: anywhere; }
 pre .c { color: #857fae; font-style: italic; } pre .s { color: #ffd166; } pre .l { color: #ff7ae5; } pre .d { color: #9cbcff; }
@@ -114,15 +131,27 @@ svg .lab { font-family: "DejaVu Sans"; }
 .facts div { padding: 8px 11px; background: #0d0a1d; } .facts div + div { border-left: 1px solid #2b2650; }
 .facts .k { display: block; font: 700 8px "DejaVu Sans"; letter-spacing: 1.2px; text-transform: uppercase; color: #8f89b8; }
 .facts .v { font: 600 13.5px "Fira Code"; color: #fff; } .facts small { color: #a49ecb; font-weight: 400; font-size: 10px; }
+.open:has(.part) { margin-bottom: 14px; } .open .part { margin-top: 10px; }
 .lede { font-size: 16.5px; line-height: 1.5; color: #fff; margin-bottom: 14px; }
 /* genetics */
+.plain { border: 1px dashed #6f8f3a; border-radius: 9px; background: #10150c; color: #e6f5c8; padding: 8px 13px 9px; margin: 9px 0 13px;
+         break-inside: avoid; font-size: 13px; }
+.plain > span { display: block; font: 700 8.8px "DejaVu Sans"; letter-spacing: 1.5px; text-transform: uppercase; color: #c3f53c; margin-bottom: 2px; }
+.plain code { background: #1b2410; color: #d8ff8a; } .plain em { color: #fff; }
+.lst .outs .no p { margin: 0; padding: 10px 13px; font-size: 11.3px; color: #a49ecb; } .lst .outs .no .bar { background: #17132f; color: #8f89b8; }
+.part { font: 700 34px/1.15 "DejaVu Sans"; color: #fff; margin: 4px 0 6px; letter-spacing: -.5px; }
+.index { columns: 3; column-gap: 22px; font-size: 11px; line-height: 1.5; } .index div { break-inside: avoid; padding-left: 10px; text-indent: -10px; }
+.index span { color: var(--ac); font-family: "Fira Code"; font-size: 9.6px; }
+dl { margin: 0; } dt { font-weight: 700; color: var(--ac); margin-top: 8px; break-after: avoid; } dd { margin: 0 0 0 0; break-inside: avoid; }
 .gene { border: 1px solid #2b2650; border-radius: 8px; padding: 13px 15px; background: #0d0a1d; break-inside: avoid; margin: 8px 0 12px; }
 .mut { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 8px 0; font: 400 10.5px "Fira Code"; }
 .mut div { background: #17132f; border-radius: 4px; padding: 4px 8px; border-left: 2px solid #3a3560; }
 .mut .syn { border-color: #39ff8e; background: #0e2420; } .mut .stp { border-color: #ff5a5a; background: #2a1020; } .mut span { color: #a49ecb; }
 .small { font-size: 11.3px; color: #a49ecb; }
-.q > li { margin-bottom: 8px; break-inside: avoid; }
-.toc { font-size: 13px; } .toc td { border: none; padding: 4px 6px; } .toc td.pg { text-align: right; font-family: "Fira Code"; }
+.q { break-inside: avoid; } .q > li { margin-bottom: 8px; break-inside: avoid; }
+.toc { font-size: 12.6px; } .toc td { border: none; padding: 3.6px 6px; } .toc td.pg { text-align: right; font-family: "Fira Code"; width: 40px; color: #fff; }
+.toc td.g { width: 30px; font: 600 15px "Fira Code"; text-align: center; padding: 0; } .toc td.nm { width: 92px; font-weight: 700; color: #fff; }
+.toc tr.pt td { padding-top: 15px; font: 700 10px "DejaVu Sans"; letter-spacing: 2px; text-transform: uppercase; color: var(--ac); }
 a { color: inherit; text-decoration: none; }
 #anchors { position: absolute; font-size: 1px; color: transparent; }
 """
@@ -131,10 +160,11 @@ a { color: inherit; text-decoration: none; }
 # ---------------------------------------------------------------------
 # examples
 # ---------------------------------------------------------------------
-def emulate(tmp, name, code, expect):
+def emulate(tmp, name, code, expect, timer=False):
     src = os.path.join(tmp, f"{name}.aa")
     with open(src, "w") as f: f.write(code + "\n")
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "CATG64.py"), "run", "--no-banner", src],
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "CATG64.py"), "run", "--no-banner",
+                        *(["--timer", "997"] if timer else []), src],
                        capture_output=True, text=True, timeout=600)
     out = r.stdout.rstrip()
     if r.returncode or expect not in out:
@@ -198,7 +228,7 @@ CW = ("struct|static|inline|void|const|unsigned|int|long|char|if|else|for|while|
 # ---------------------------------------------------------------------
 # drawings
 # ---------------------------------------------------------------------
-def bits_svg(spec, width, offsets=False):
+def bits_svg(spec, width, offsets=False, per=32):
     """Rows of 32 (or fewer) bits; each field line is: hi lo colour label.
     offsets: number from the left instead, for a structure drawn byte by byte."""
     num = (lambda b: width - 1 - b) if offsets else (lambda b: b)
@@ -206,7 +236,7 @@ def bits_svg(spec, width, offsets=False):
     for ln in spec.strip().splitlines():
         hi, lo, col, *lab = ln.split(None, 3)
         fields.append((int(hi), int(lo), NEON[col], lab[0] if lab else ""))
-    per = min(width, 32); rows = math.ceil(width / per); W = 720; cw = W / per
+    per = min(width, per); rows = math.ceil(width / per); W = 720; cw = W / per
     H = rows * 58
     s = [f'<svg viewBox="0 0 {W} {H}">']
     for hi, lo, col, lab in fields:
@@ -263,36 +293,45 @@ class Book:
     def __init__(self, tmp, hw):
         self.tmp, self.record = tmp, hw
         self.hw = json.load(open(HWFILE)) if os.path.exists(HWFILE) else {}
-        self.answers, self.cache = [], {}
+        self.answers, self.used = [], set()
 
     def attrs(self, s): return {k: (v if eq else True) for k, eq, v in re.findall(r'(\w+)(=)?(?:"([^"]*)")?', s)}
 
     def listing(self, left, right, body, tail=""):
         return (f'<div class="lst"><div class="bar"><span>{left}</span><i>{right}</i></div><pre>{body}</pre>{tail}</div>')
 
-    def run(self, a, code):
+    def run(self, a):
         name = a["id"]
-        out = emulate(self.tmp, name, code, html.unescape(a.get("expect", "")))
-        tail = f'<div class="outs"><div><div class="bar"><span>Emulator prints</span></div><pre>{esc(out)}</pre></div>'
+        code = open(os.path.join(SRC, "examples", name + ".aa"), encoding="utf-8").read().strip("\n")
+        self.used.add(name)
+        wide = max(map(len, code.split("\n")))
+        if wide > 88: raise SystemExit(f"mksystem: {name} has a line of {wide} characters; 88 fit")
+        cols = []
+        if "noemu" in a:
+            cols.append(f'<div class="no"><div class="bar"><span>Emulator</span></div><p>{a["noemu"]}</p></div>')
+        else:
+            out = emulate(self.tmp, name, code, html.unescape(a.get("expect", "")), "timer" in a)
+            cols.append(f'<div><div class="bar"><span>Emulator prints</span></div><pre>{esc(out.strip(chr(10)))}</pre></div>')
         if a.get("hw"):
-            if self.record:
-                print(f"  {name}: booting it on a real CPU ...")
-                self.hw[name] = {"src": sha(code), "out": on_hardware(self.tmp, name, code)}
-                with open(HWFILE, "w") as f: json.dump(self.hw, f, indent=1, sort_keys=True); f.write("\n")
             rec = self.hw.get(name)
+            if self.record and (not rec or rec["src"] != sha(code)):
+                print(f"  {name}: booting it on a real CPU ...", flush=True)
+                rec = self.hw[name] = {"src": sha(code), "out": on_hardware(self.tmp, name, code)}
+                with open(HWFILE, "w") as f: json.dump(self.hw, f, indent=1, sort_keys=True); f.write("\n")
             if not rec or rec["src"] != sha(code):
                 raise SystemExit(f"mksystem: {name} changed since it ran on hardware; build once with --hw")
-            if html.unescape(a.get("hwexpect", "")) not in rec["out"]:
+            if html.unescape(a.get("hwexpect", a.get("expect", ""))) not in rec["out"]:
                 raise SystemExit(f"mksystem: {name} on hardware printed:\n{rec['out']}")
-            tail += f'<div class="hw"><div class="bar"><span>Real CPU prints</span></div><pre>{esc(rec["out"])}</pre></div>'
-        return self.listing("CATG64", esc(a.get("title", "")), hl(code), tail + "</div>")
+            cols.append(f'<div class="hw"><div class="bar"><span>Real CPU prints</span></div><pre>{esc(rec["out"].strip(chr(10)))}</pre></div>')
+        return self.listing("CATG64", esc(a.get("title", "")), hl(code), f'<div class="outs">{"".join(cols)}</div>')
 
     def expand(self, text, chap):
         def sub(tag, fn):
             nonlocal text
             text = re.sub(rf"<{tag}((?:\s[^>]*)?)>\n?(.*?)</{tag}>", lambda m: fn(self.attrs(m[1]), m[2]), text, flags=re.S)
         raw = lambda s: textwrap.dedent(s).strip("\n")               # noqa: E731
-        sub("run", lambda a, b: self.run(a, raw(b)))
+        text = re.sub(r'<run((?:\s+\w+(?:="[^"]*")?)*)\s*/>', lambda m: self.run(self.attrs(m[1])), text)
+        sub("plain", lambda a, b: f'<div class="plain"><span>In plain words</span>{b.strip()}</div>')
 
         def nasm(a, b):
             check_nasm(self.tmp, raw(b)); return self.listing("NASM", esc(a.get("title", "")), paint(raw(b), ";.*$", ASMW))
@@ -301,10 +340,10 @@ class Book:
             check_c(self.tmp, raw(b)); return self.listing("C", esc(a.get("title", "")), paint(raw(b), r"//.*$|/\*.*?\*/", CW))
         sub("nasm", nasm); sub("cc", cc)
         sub("term", lambda a, b: self.listing(esc(a.get("lang", "terminal")), esc(a.get("title", "")), esc(raw(b))))
-        sub("bits", lambda a, b: f'<figure>{bits_svg(b, int(a.get("width", 64)), "offsets" in a)}'
+        sub("bits", lambda a, b: f'<figure>{bits_svg(b, int(a.get("width", 64)), "offsets" in a, int(a.get("per", 32)))}'
                                  + (f'<figcaption>{a["cap"]}</figcaption>' if "cap" in a else "") + "</figure>")
         kinds = {"key": ("cyan", "Key idea"), "warn": ("red", "Watch out"), "hw": ("pink", "Emulator and real CPU"),
-                 "bio": ("green", "In genetics terms"), "hist": ("amber", "A little history"), "sec": ("red", "Security")}
+                 "bio": ("green", "In genetics terms"), "hist": ("amber", "A little history"), "tip": ("green", "Tip"), "sec": ("red", "Security")}
         sub("note", lambda a, b: f'<div class="note" style="--nc:{NEON[kinds[a["kind"]][0]]}"><div class="t">{a.get("title", kinds[a["kind"]][1])}</div>{b}</div>')
 
         def answer(a, b): self.answers.append((chap, b)); return ""
@@ -325,7 +364,7 @@ class Book:
                 f'<div class="glyph"><b>{esc(sym)}</b><span>0x{byte:02X}</span></div>'
                 f'<div><h1 id="op-{name}">{name}</h1><div class="full">{full}</div><div class="eff">{esc(stack)}</div></div></div></div>'
                 f'<div class="facts">{fact("You type", f"{esc(sym)} <small>or {name}</small>")}{fact("Codon", f"{codon} <small>{codon.replace("T", "U")}</small>")}'
-                f'{fact("Amino acid", f"{a3} <small>{aname}</small>")}{fact("Machine code", f"{len(C.TEMPLATES[name])} <small>bytes</small>")}</div>'
+                f'{fact("Amino acid", f"{a3} <small>{aname}</small>")}{fact("Machine code", f"{len(C.TEMPLATES[name])} <small>byte{'s' * (len(C.TEMPLATES[name]) > 1)}</small>")}</div>'
                 f'<p class="lede">{lede}</p>')
 
     def genetics(self, name, text):
@@ -344,7 +383,7 @@ class Book:
 
     def emitted(self, name):
         asm = C.TEMPLATE_ASM[name].replace("strict qword 0", "imm64").replace("db 0xCD, 0x00", "int imm8")
-        return self.listing("What the compiler emits", f"{len(C.TEMPLATES[name])} bytes",
+        return self.listing("What the compiler emits", f"{len(C.TEMPLATES[name])} byte{'s' * (len(C.TEMPLATES[name]) > 1)}",
                             paint(asm, ";.*$", ASMW) + f'\n\n<span class="c">{x86_bytes(name)}</span>')
 
     def chapter(self, name):
@@ -357,6 +396,20 @@ class Book:
         return (f'<section class="chap" style="--ac:{NEON[CHAPTERS[name]]}">{self.opener(name, no, meta["full"], meta["lede"])}'
                 f'{self.expand(text, name)}</section>')
 
+    def optable(self):
+        rows = "".join(f'<tr><td><code>{esc(SYM[n])}</code></td><td><b>{n}</b></td><td><code>{OP[n][4]}</code></td><td>{AMINO[CODE[OP[n][4]]][0]}</td>'
+                       f'<td><code>{esc(re.match(r"[(][^)]*[)]", OP[n][5]).group(0))}</code></td><td><code>{X86[n]}</code></td><td>{len(C.TEMPLATES[n])}</td><td>{RING[n]}</td></tr>'
+                       for n in CHAPTERS)
+        return (f'<table><thead><tr><th>Type</th><th>Name</th><th>Codon</th><th>Amino</th><th>Stack</th><th>x86-64</th><th>Bytes</th><th>Ring 3?</th></tr></thead>{rows}</table>')
+
+    def part(self, key):
+        """A section that is not an opcode: _key.html, its h2 headings numbered like a chapter's."""
+        meta, text = open(os.path.join(SRC, f"_{key}.html"), encoding="utf-8").read().split("\n---\n", 1)
+        meta = dict(ln.split(": ", 1) for ln in meta.strip().splitlines())
+        text = text.replace("<optable/>", self.optable())
+        return (f'<section class="chap" style="--ac:{NEON[PARTS[key][1]]}"><div class="open"><div class="kick">{meta["kick"]}</div>'
+                f'<h1 class="part" id="part-{key}">{meta["title"]}</h1></div><p class="lede">{meta["lede"]}</p>{self.expand(text, key)}</section>')
+
 
 def cover(sample):
     ops = "".join(f'<div style="border-color:{NEON[c]}"><b style="color:{NEON[c]}">{esc(SYM[n])}</b>{n}<br><small>{OP[n][4]}</small></div>'
@@ -367,12 +420,52 @@ def cover(sample):
             f'<div class="foot">Version {C.VERSION}{" · sample chapter" if sample else ""} · every CATG64 program in this book was run to print the output shown</div></section>')
 
 
+def contents(names, pages):
+    """The contents table; pages is empty on the first pass, with the same number of rows."""
+    pg = lambda k: f'<td class="pg">{pages[k] + 1 if k in pages else ""}</td>'          # noqa: E731
+    row = lambda k, t: f'<tr><td class="g"></td><td colspan="2"><b>{t}</b></td>{pg(k)}</tr>'   # noqa: E731
+    rows = ['<tr class="pt"><td colspan="4">Part 1 · Before we start</td></tr>', row("part-foundations", "Foundations"),
+            '<tr class="pt"><td colspan="4">Part 2 · The fourteen opcodes</td></tr>']
+    for n in names:
+        c = NEON[CHAPTERS[n]]
+        rows.append(f'<tr><td class="g" style="color:{c}">{esc(SYM[n])}</td><td class="nm">{n}</td><td>{BLURB[n]}</td>{pg("op-" + n)}</tr>')
+    rows += ['<tr class="pt"><td colspan="4">Part 3 · Putting it together</td></tr>', row("part-together", "A heartbeat, two programs at once, and a trip to ring 3"),
+             '<tr class="pt"><td colspan="4">At the back</td></tr>', row("answers", "Answers to the exercises"), row("part-reference", "Reference tables"),
+             row("part-glossary", "Glossary"), row("index", "Index")]
+    return f'<section class="chap"><h1 class="part" id="contents">Contents</h1><table class="toc">{"".join(rows)}</table></section>'
+
+
+def index(texts, first, last):
+    """Where each term of index.txt is used most: the pages with the most mentions, at most six."""
+    out = []
+    for ln in open(os.path.join(SRC, "index.txt"), encoding="utf-8"):
+        if not ln.strip() or ln.startswith("#"): continue
+        name, _, pats = ln.strip().partition("=")
+        rx = re.compile("|".join(rf"(?<![\w-]){p.strip()}(?![\w-])" for p in (pats or re.escape(name)).split("|")), 0 if pats or name.isupper() else re.I)
+        hits = sorted(((len(rx.findall(t)), -i) for i, t in enumerate(texts) if first <= i < last), reverse=True)
+        best = sorted(-i + 1 for n, i in hits[:6] if n and n * 4 >= hits[0][0])
+        if texts and not best: raise SystemExit(f"mksystem: the index term {name.strip()!r} is not in the book")
+        out.append(f'<div>{esc(name.strip())} <span>{", ".join(map(str, best))}</span></div>')
+    return f'<section class="chap" style="--ac:{NEON["cyan"]}"><h1 class="part" id="index">Index</h1><div class="index">{"".join(out)}</div></section>'
+
+
 def document(names, book, sample):
-    body = [cover(sample)] + [book.chapter(n) for n in names]
-    ans = "".join(f'<h3>{n}</h3><ol class="q">{"".join(b for c, b in book.answers if c == n)}</ol>'
-                  for n in names if any(c == n for c, _ in book.answers))
-    body.append(f'<section class="chap"><h2 id="answers">Answers to the exercises</h2>{ans}</section>')
-    ids = re.findall(r'<h[12] id="([^"]+)"', "".join(body))
+    """The sections as HTML; None stands for the contents and the index, which need page numbers."""
+    body = [cover(sample)]
+    if not sample: body += [None, book.part("foundations")]
+    body += [book.chapter(n) for n in names]
+    if not sample: body.append(book.part("together"))
+    ans = "".join(f'<h3>{PARTS[n][0] if n in PARTS else n}</h3><ol class="q">{"".join(b for c, b in book.answers if c == n)}</ol>'
+                  for n in ["foundations", *names, "together"] if any(c == n for c, _ in book.answers))
+    body.append(f'<section class="chap" style="--ac:{NEON["violet"]}"><h1 class="part" id="answers">Answers to the exercises</h1>{ans}</section>')
+    if not sample: body += [book.part("reference"), book.part("glossary"), None]
+    return body
+
+
+def assemble(body, names, pages, texts):
+    if body[1] is None:
+        body = [*body[:1], contents(names, pages), *body[2:-1], index(texts, pages.get("part-foundations", 0), pages.get("answers", 0))]
+    ids = re.findall(r'<h[12][^>]* id="([^"]+)"', "".join(body))
     nav = "".join(f'<a href="#{i}">.</a>' for i in ids)             # makes Chromium write a destination for each heading
     return f'<!doctype html><html lang="en"><meta charset="utf-8"><style>{CSS}</style><body><div id="anchors">{nav}</div>{"".join(body)}</body></html>', ids
 
@@ -394,24 +487,34 @@ def main():
     names = [args.only.upper()] if args.only else list(CHAPTERS)
     with tempfile.TemporaryDirectory() as d:
         print("running the examples ...")
-        text, ids = document(names, Book(d, args.hw), bool(args.only))
+        book = Book(d, args.hw)
+        body = document(names, book, bool(args.only))
+        if not args.only:
+            idle = {f[:-3] for f in os.listdir(os.path.join(SRC, "examples"))} - book.used
+            if idle: raise SystemExit(f"mksystem: examples no page uses: {sorted(idle)}")
         site = os.path.join(d, "site"); os.makedirs(site)
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=site)) as srv:
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             br = Chrome(os.path.join(d, "chrome"))
             try:
                 top, under = os.path.join(d, "top.pdf"), os.path.join(d, "under.pdf")
-                to_pdf(br, srv.server_address[1], site, text, top)
-                rd = PdfReader(top)
-                dests = {k.lstrip("/"): rd.get_destination_page_number(v) for k, v in rd.named_destinations.items()}
+                dests, texts = {}, []
+                for rnd in range(1 if args.only else 2):              # the second pass knows the page numbers
+                    text, ids = assemble(body, names, dests, texts)
+                    to_pdf(br, srv.server_address[1], site, text, top)
+                    rd, old = PdfReader(top), dests
+                    dests = {k.lstrip("/"): rd.get_destination_page_number(v) for k, v in rd.named_destinations.items()}
+                    texts = [re.sub(r"\s+", " ", p.extract_text() or "") for p in rd.pages] if not args.only else []
                 lost = [i for i in ids if i not in dests]
                 if lost: raise SystemExit(f"mksystem: no page found for {lost}")
-                info = []
-                for p in range(len(rd.pages)):
-                    cur = next((n for n in reversed(names) if dests[f"op-{n}"] <= p), None)
-                    if dests["answers"] <= p: info.append(("Answers", NEON["violet"], False))
-                    elif cur: info.append((f"{cur} · {OP[cur][4]}", NEON[CHAPTERS[cur]], False))
-                    else: info.append(("", NEON["cyan"], p == 0))
+                if old and old != dests: raise SystemExit("mksystem: the page numbers moved between the passes")
+                starts = sorted([(dests[f"op-{n}"], f"{n} · {OP[n][4]}", CHAPTERS[n]) for n in names]
+                                + [(dests[f"part-{k}"], *v) for k, v in PARTS.items() if f"part-{k}" in dests]
+                                + [(dests[k], t, c) for k, t, c in (("contents", "Contents", "cyan"), ("answers", "Answers", "violet"), ("index", "Index", "cyan")) if k in dests])
+                info = [("", NEON["cyan"], True)]
+                for p in range(1, len(rd.pages)):
+                    _, head, col = [x for x in starts if x[0] <= p][-1]
+                    info.append((head, NEON[col], False))
                 to_pdf(br, srv.server_address[1], site, underlay(info), under)
             finally:
                 br.close(); srv.shutdown()
@@ -422,8 +525,7 @@ def main():
             bg.merge_page(pg)
             if "/Annots" in bg: del bg["/Annots"]                     # no links in this book
             w.add_page(bg)
-        for n in names: w.add_outline_item(n, dests[f"op-{n}"])
-        w.add_outline_item("Answers to the exercises", dests["answers"])
+        for p, t, _ in starts: w.add_outline_item(t.split(" · ")[0], p)
         w.compress_identical_objects()
         for p in w.pages: p.compress_content_streams()
         w.add_metadata({"/Title": TITLE, "/Subject": "The 14 CPU and system opcodes, explained", "/Creator": "tools/mksystem.py"})

@@ -1,0 +1,10 @@
+PF 14 SETVEC
+0xC3 PAGE t                    # one instruction: ret
+"before: " PAGE C "ran" CR
+0xC0000080 q 0x800 O 0xC0000080 W  # EFER.NXE = 1
+PDE F 1 63 < O PDE T           # set bit 63 of the page: no-execute
+3 g 3 s                        # flush the TLB
+"after:  " PAGE C "ran" CR H
+:PF ! "blocked, error code " FRAME_ERR A F PUTHEX CR H
+.const PAGE 0x4000000
+.const PDE  0x3100

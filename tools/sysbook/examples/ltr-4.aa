@@ -1,0 +1,36 @@
+# a ring 3 program asks the keyboard controller for its status
+SETUP C  KSTACK TSS 4 A T  0x28 r
+GP 13 SETVEC  DOWN 0x81 SETVEC  DONE 0x80 SETVEC
+0xEE IDT_BASE 0x80 16 M A 5 A t
+0x1000 OPEN C  0x2000 OPEN C  0x3040 OPEN C  3 g 3 s
+"map at 0:   " n 0x81
+:R1 104 TSS 102 A j            # I/O map base past the end: no map
+"map at 104: " n 0x81
+:R2 H
+:USER 0x64 i n 0x80            # ring 3 touches a hardware port
+:OPEN D F 4 O Z T R
+:DOWN !  USER U FRAME_RIP A T  0x23 U FRAME_CS A T  0x1B U FRAME_SS A T
+  USTACK U FRAME_RSP A T  UDATA Z FRAME_RBX A T R
+:DONE ! "port read, no complaint" CR HOME B
+:GP ! "#GP: refused" CR
+:HOME                          # ( ... frame -- )
+  R1 TURN F N N R2 R1 S M A  1 TURN T
+  U FRAME_RIP A T  0x08 U FRAME_CS A T  0x10 U FRAME_SS A T
+  RSTACK_TOP U FRAME_RSP A T  DSTACK_TOP Z FRAME_RBX A T R
+:TURN .quad 0
+:SETUP                         # GDT + TSS descriptor at 0x28
+  TSS 0xFFFFFF P 16 <  103 O  0x89 40 < O
+  TSS 24 > 0xFF P 56 < O  GDT 40 A T
+  TSS 32 > GDT 48 A T
+  55 GDTR j  GDT GDTR 2 A T  GDTR b R
+.align 8
+:GDT .quad 0 0x00AF9A000000FFFF 0x00CF92000000FFFF
+     .quad 0x00CFF2000000FFFF 0x00AFFA000000FFFF 0 0
+:GDTR .zero 10
+.align 16
+:TSS .zero 104
+.align 16
+.zero 4096
+:KSTACK .zero 4096
+:USTACK .zero 4096
+:UDATA .quad 0

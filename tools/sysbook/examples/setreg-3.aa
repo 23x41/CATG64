@@ -1,0 +1,6 @@
+111 0x400000 T   222 0x600000 T   # two different pages
+"before:          " 0x400000 F PUTN CR
+0x600083 0x3010 T              # point page 2 at page 3's memory
+"table changed:   " 0x400000 F PUTN CR
+3 g 3 s                        # reload CR3
+"CR3 reloaded:    " 0x400000 F PUTN CR H

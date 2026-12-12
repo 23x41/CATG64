@@ -1,0 +1,6 @@
+"goodbye" CR
+0 IDTR j  0 IDTR 2 A T
+IDTR d                         # a table with no entries
+n 3                            # and now an interrupt
+"still here" CR H
+:IDTR .zero 10

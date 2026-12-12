@@ -1,0 +1,89 @@
+kick: Chapter 12
+tag: look it up
+title: Reference
+toc: Every label, variable, port and BIOS call, the bit tables, and a glossary
+lede: For use after you have read the book, with the source open next to it.
+---
+<h2>Code labels</h2>
+<table class="num"><thead><tr><th>Label</th><th>Line</th><th>Address</th><th>Job</th></tr></thead>
+@LABELS@
+</table>
+<h2>Variables and tables</h2>
+<table class="num"><thead><tr><th>Label</th><th>Line</th><th>Address</th><th>Holds</th></tr></thead>
+@DATA@
+</table>
+<h2>Ports</h2>
+<table><thead><tr><th>Port</th><th>Device</th><th>Used for</th><th>Lines</th></tr></thead>
+<tr><td><code>0x20</code>, <code>0x21</code></td><td>first PIC: command, data</td><td>setup, mask, EOI</td><td>292, 656–678, 775</td></tr>
+<tr><td><code>0xA0</code>, <code>0xA1</code></td><td>second PIC: command, data</td><td>setup, mask, EOI</td><td>291, 658–679, 772</td></tr>
+<tr><td><code>0x80</code></td><td>diagnostic port</td><td>a short pause</td><td>657–676</td></tr>
+<tr><td><code>0x92</code></td><td>system control port</td><td>A20 (bit 1), reset (bit 0)</td><td>275–280</td></tr>
+<tr><td><code>0x3F8</code></td><td>COM1 data</td><td>crash report</td><td>852</td></tr>
+<tr><td><code>0x3FD</code></td><td>COM1 status</td><td>bit 5: ready to send</td><td>843</td></tr></table>
+<h2>Control bits</h2>
+<table><thead><tr><th>Register</th><th>Bit</th><th>Name</th><th>Meaning</th><th>Line</th></tr></thead>
+<tr><td><code>CR0</code></td><td>0</td><td>PE</td><td>protection on</td><td>327, 471</td></tr>
+<tr><td><code>CR0</code></td><td>31</td><td>PG</td><td>paging on</td><td>327</td></tr>
+<tr><td><code>CR2</code></td><td>all</td><td></td><td>address of the last page fault</td><td>798</td></tr>
+<tr><td><code>CR3</code></td><td>12 and up</td><td></td><td>address of the PML4</td><td>318</td></tr>
+<tr><td><code>CR4</code></td><td>5</td><td>PAE</td><td>8-byte page-table entries</td><td>320</td></tr>
+<tr><td><code>EFER</code></td><td>8</td><td>LME</td><td>long mode permitted</td><td>324</td></tr>
+<tr><td><code>EFER</code></td><td>10</td><td>LMA</td><td>long mode active, set by the processor</td><td></td></tr>
+<tr><td>page entry</td><td>0, 1, 7</td><td>P, W, PS</td><td>present, writable, 2 MB page</td><td>300–306</td></tr>
+<tr><td>page entry</td><td>5, 6</td><td>A, D</td><td>was read, was written; set by the processor</td><td></td></tr></table>
+<h2>The frame</h2>
+<table class="num"><thead><tr><th>Offset</th><th>Holds</th><th>Offset</th><th>Holds</th><th>Offset</th><th>Holds</th></tr></thead>
+<tr><td>+0</td><td>RAX</td><td>+64</td><td>R9</td><td>+128</td><td>error code</td></tr>
+<tr><td>+8</td><td>RBX</td><td>+72</td><td>R10</td><td>+136</td><td>RIP</td></tr>
+<tr><td>+16</td><td>RCX</td><td>+80</td><td>R11</td><td>+144</td><td>CS</td></tr>
+<tr><td>+24</td><td>RDX</td><td>+88</td><td>R12</td><td>+152</td><td>RFLAGS</td></tr>
+<tr><td>+32</td><td>RSI</td><td>+96</td><td>R13</td><td>+160</td><td>RSP</td></tr>
+<tr><td>+40</td><td>RDI</td><td>+104</td><td>R14</td><td>+168</td><td>SS</td></tr>
+<tr><td>+48</td><td>RBP</td><td>+112</td><td>R15</td><td></td><td></td></tr>
+<tr><td>+56</td><td>R8</td><td>+120</td><td>vector</td><td></td><td></td></tr></table>
+<h2>Processor exceptions</h2>
+<table class="num"><thead><tr><th>Hex</th><th>Name</th><th>Code?</th><th>Hex</th><th>Name</th><th>Code?</th></tr></thead>
+<tr><td>00</td><td>divide error</td><td>no</td><td>0B</td><td>segment missing</td><td>yes</td></tr>
+<tr><td>01</td><td>debug</td><td>no</td><td>0C</td><td>stack segment</td><td>yes</td></tr>
+<tr><td>02</td><td>NMI</td><td>no</td><td>0D</td><td>general protection</td><td>yes</td></tr>
+<tr><td>03</td><td>breakpoint</td><td>no</td><td>0E</td><td>page fault</td><td>yes</td></tr>
+<tr><td>04</td><td>overflow</td><td>no</td><td>10</td><td>x87 error</td><td>no</td></tr>
+<tr><td>05</td><td>bound</td><td>no</td><td>11</td><td>alignment</td><td>yes</td></tr>
+<tr><td>06</td><td>invalid opcode</td><td>no</td><td>12</td><td>machine check</td><td>no</td></tr>
+<tr><td>07</td><td>no FPU</td><td>no</td><td>13</td><td>SSE error</td><td>no</td></tr>
+<tr><td>08</td><td>double fault</td><td>yes</td><td>15</td><td>control protection</td><td>yes</td></tr>
+<tr><td>0A</td><td>invalid TSS</td><td>yes</td><td>1D, 1E</td><td>AMD virtualisation</td><td>yes</td></tr></table>
+<h2>Glossary</h2>
+<table><thead><tr><th>Word</th><th>Meaning</th></tr></thead>
+<tr><td><b>A20</b></td><td>address line 20; blocked at power-on on old PCs for compatibility</td></tr>
+<tr><td><b>BIOS</b></td><td>the program in the motherboard that starts the PC and offers 16-bit services</td></tr>
+<tr><td><b>Bounce buffer</b></td><td>a stop-over in memory, when data cannot go straight to its destination</td></tr>
+<tr><td><b>Bundle</b></td><td>a set of programs built into the disk image right after the kernel</td></tr>
+<tr><td><b>CHS</b></td><td>naming a sector by cylinder, head and sector</td></tr>
+<tr><td><b>Descriptor</b></td><td>an 8-byte entry in the GDT that describes a segment</td></tr>
+<tr><td><b>E820</b></td><td>the BIOS call that lists memory, named after its function number</td></tr>
+<tr><td><b>EOI</b></td><td>"end of interrupt", the acknowledgement to the PIC</td></tr>
+<tr><td><b>Exception</b></td><td>an interrupt caused by the processor itself</td></tr>
+<tr><td><b>Far jump</b></td><td>a jump that also loads <code>CS</code></td></tr>
+<tr><td><b>Frame</b></td><td>the 176 bytes on the stack that describe an interrupted program</td></tr>
+<tr><td><b>Framebuffer</b></td><td>the memory that contains the pixels of the screen</td></tr>
+<tr><td><b>Gate</b></td><td>an entry in the IDT</td></tr>
+<tr><td><b>GDT</b></td><td>Global Descriptor Table, the list of segments</td></tr>
+<tr><td><b>Handler</b></td><td>code that is run for an interrupt</td></tr>
+<tr><td><b>Identity map</b></td><td>page tables in which every address leads to itself</td></tr>
+<tr><td><b>IDT</b></td><td>Interrupt Descriptor Table, vector to code</td></tr>
+<tr><td><b>IRQ</b></td><td>an interrupt request from a device</td></tr>
+<tr><td><b>LBA</b></td><td>naming a sector by its number, from 0</td></tr>
+<tr><td><b>Long mode</b></td><td>the 64-bit mode of x86 processors</td></tr>
+<tr><td><b>MSR</b></td><td>a special register reached by number with <code>rdmsr</code> and <code>wrmsr</code>; EFER is one</td></tr>
+<tr><td><b>NMI</b></td><td>an interrupt that <code>cli</code> cannot block</td></tr>
+<tr><td><b>PAE</b></td><td>the paging format with 8-byte entries; required for long mode</td></tr>
+<tr><td><b>PIC</b></td><td>the chip that collects interrupts from devices</td></tr>
+<tr><td><b>Pitch</b></td><td>bytes from one row of pixels to the next</td></tr>
+<tr><td><b>Ring 0</b></td><td>the highest privilege level, for kernels</td></tr>
+<tr><td><b>Selector</b></td><td>the number of a GDT entry, as loaded into a segment register</td></tr>
+<tr><td><b>Stub</b></td><td>a tiny piece of code that only passes control on</td></tr>
+<tr><td><b>Triple fault</b></td><td>a fault while handling a fault while handling a fault; the processor resets</td></tr>
+<tr><td><b>Unreal mode</b></td><td>real mode with 4 GB segment limits</td></tr>
+<tr><td><b>VBE</b></td><td>the BIOS interface to graphics modes</td></tr>
+<tr><td><b>Vector</b></td><td>the number of an interrupt, 0 to 255</td></tr></table>

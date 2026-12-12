@@ -1,0 +1,67 @@
+kick: Chapter 10
+tag: the contract
+title: How it connects to everything else
+toc: CATG64.py, the kernel, the emulator, and how to change the file safely
+lede: runtime.asm is never used alone. This chapter follows its numbers into the tools and libraries that depend on them, and ends with a checklist for changing it.
+---
+<h2>Who uses what</h2>
+<table><thead><tr><th>The runtime provides</th><th>Used by</th><th>For</th></tr></thead>
+<tr><td>the header, offsets 3 to 14</td><td><code>CATG64.py</code>, <code>build_image</code></td><td>writing in the sizes when an image is built</td></tr>
+<tr><td><code>0x500</code> to <code>0x8FF</code>, boot information</td><td><code>lib/term.aa</code>, <code>lib/gui.aa</code>, <code>lib/disk.aa</code>, <code>lib/asm.aa</code></td><td>finding the screen, the amount of RAM and the built-in programs</td></tr>
+<tr><td><code>HANDLERS</code></td><td><code>lib/std.aa</code>, <code>lib/disk.aa</code>, <code>lib/mon.aa</code></td><td>installing handlers; saving and restoring all of them around a program</td></tr>
+<tr><td>the frame layout</td><td><code>lib/disk.aa</code> and the debugger</td><td>ending a crashed app instead of the machine; reading its registers</td></tr>
+<tr><td><code>RBX</code> and <code>RSP</code> as stacks</td><td>all 64 opcodes</td><td>everything</td></tr></table>
+
+<h2>From assembly to image</h2>
+<p><code>tools/regen.py</code> runs NASM, compresses the 9,216 bytes and writes them as text into <code>CATG64.py</code>, together with a SHA-256 checksum. When you build, the function <code>build_image</code> unpacks them, checks the checksum, and fills in the header. This is the heart of it, simplified:</p>
+<term lang="Python" title="from build_image in CATG64.py, shortened">
+rt = bytearray(runtime_bytes())                        # 9,216 bytes
+high = (len(code) + len(bundle)) // 512                # both already rounded up to whole sectors
+
+rt[3:5]   = (RUNTIME_SIZE // 512).to_bytes(2, "little")    # load_sectors = 17
+rt[5:7]   = high.to_bytes(2, "little")                     # high_sectors
+rt[7:9]   = video width                                    # video_w
+rt[9:11]  = video height                                   # video_h
+rt[11:15] = bundle_address(len(code)) if bundle else 0     # bundle_addr
+
+img = rt + code + bundle                               # that is the disk
+</term>
+<p>Compare the five lines in the middle with lines 74 to 78 of <code>runtime.asm</code>. They describe the same 12 bytes from two sides. If one side changes and the other does not, the image will not boot.</p>
+<p>The size is limited too. <code>high_sectors</code> is a 16-bit number, so it cannot exceed 65,535 sectors. In practice a stricter limit applies: program and bundle must end below 32 MB, which leaves them 16 MB.</p>
+
+<h2>Installing a handler from CATG64</h2>
+<p>This is the library's word for it. Multiply the vector by 8, add the table's address, store:</p>
+<term lang="CATG64" title="lib/std.aa">
+:__SETVEC                      # (handler vector --)
+  K 8 M HANDLERS A T R
+</term>
+<p>That is the other end of line 738, <code>mov rcx, [rax*8 + HANDLERS]</code>. A whole keyboard, mouse or timer driver hangs on these two lines meeting at the same address.</p>
+
+<h2>How CATG64 OS survives a crashing app</h2>
+<p>Before it starts a program from disk, the OS copies the entire HANDLERS table to a safe place. Then it installs one routine, <code>__APP_FAULT</code>, for all 32 exceptions. If the app crashes, that routine:</p>
+<ol><li>writes down the vector, <code>RIP</code>, error code and <code>CR2</code> from the frame;</li>
+<li>changes <code>RIP</code> in the frame to the OS's exit routine;</li>
+<li>changes <code>RSP</code> and <code>RBX</code> in the frame to fresh stacks;</li>
+<li>returns normally.</li></ol>
+<p>Then <code>isr_return</code> does what it always does. It loads the frame, and "the program" continues, inside the OS. The red line of chapter 9 appears only when the kernel itself crashes.</p>
+
+<h2>Two emulators</h2>
+<p><code>CATG64.py run</code> does not execute <code>runtime.asm</code> at all. It starts your program directly, puts boot information into memory the way the loader would, and imitates the frame when an interrupt occurs. It is quick and convenient, but a mistake in <code>runtime.asm</code> will not show there.</p>
+<p>The browser playground's "real x86" mode runs the actual 64-bit part of this file, from <code>long_entry</code> onwards. The 16-bit part, with its BIOS calls, is executed only by a virtual machine or a real PC.</p>
+<note kind="warn"><p>So there is exactly one real test for stages 1 and 2: build an image and boot it. Do it twice, as a hard disk and with <code>--floppy</code>, because they use different disk routes.</p></note>
+
+<h2>Changing runtime.asm: a checklist</h2>
+<ol>
+<li>Edit the file. If you changed a constant from lines 50 to 63, change it in <code>CATG64.py</code> as well.</li>
+<li>Run <code>python3 tools/regen.py</code>. Until you do, your change has no effect.</li>
+<li>Run <code>python3 tools/runtime_syms.py</code> and copy its output to <code>RUNTIME_SYMS</code> in <code>playground/machine.py</code> if addresses have moved.</li>
+<li>Run <code>python3 CATG64.py selftest</code>. It compares the stored bytes with a fresh assembly.</li>
+<li>Boot <code>tests/hwtest.aa</code> in a virtual machine. It checks interrupts, page-fault recovery, the timer and task switching, and ends with a crash report on purpose.</li>
+<li>Boot <code>tests/bigboot.aa</code>. It is 12 MB in size and proves that a large program loads completely.</li>
+</ol>
+<table><thead><tr><th>If you want to ...</th><th>Change</th><th>Watch out for</th></tr></thead>
+<tr><td>add a lot of code</td><td><code>RUNTIME_SIZE</code>, a multiple of 512, here and in <code>CATG64.py</code></td><td>the program's position on disk follows by itself (line 342), but everything 16-bit code refers to, the GDT included, must stay below 0x10000</td></tr>
+<tr><td>map more than 4 GB</td><td>more page directories, more PDPT entries</td><td>the tables would no longer fit in 0x1000 to 0x6FFF</td></tr>
+<tr><td>move the kernel</td><td><code>PROGRAM_BASE</code> on both sides</td><td>compiled programs contain the address</td></tr>
+<tr><td>see crashes in graphics mode</td><td><code>exc_putc</code></td><td>it needs letter shapes and the framebuffer at 0x520</td></tr>
+<tr><td>use SSE</td><td><code>CR0</code> and <code>CR4</code> in <code>long_entry</code></td><td><code>isr_common</code> has to save those registers too</td></tr></table>

@@ -1,0 +1,3 @@
+unmasking IRQ0 with no handler
+5 timer interrupts came and went
+handler counted 5

@@ -1,0 +1,154 @@
+kick: Chapter 4 · lines 71 to 227
+tag: 512 bytes
+title: Stage 1: the boot sector
+toc: The first instructions, two ways to read a disk, and what happens on failure
+lede: The first 512 bytes have one purpose: fetch the next 8,704. They must work on any PC, from a floppy or a hard disk, with a BIOS that may or may not have the modern disk functions.
+---
+<h2>The shape of it</h2>
+<figure><svg viewBox="0 0 720 218"><g font-size="10.6" fill="#fff" text-anchor="middle"><g fill-opacity=".13">
+<rect x="4" y="82" width="122" height="44" rx="6" fill="#ffc94d" stroke="#ffc94d"/><rect x="166" y="82" width="132" height="44" rx="6" fill="#ffc94d" stroke="#ffc94d"/><rect x="348" y="20" width="160" height="50" rx="6" fill="#00f0ff" stroke="#00f0ff"/><rect x="348" y="136" width="160" height="50" rx="6" fill="#ff2bd6" stroke="#ff2bd6"/><rect x="574" y="82" width="142" height="44" rx="6" fill="#39ff8e" stroke="#39ff8e"/></g>
+<text x="65" y="101">boot_main</text><text x="65" y="116" fill="#b7b1dc" font-size="9">registers, stack</text><text x="232" y="101">LBA available?</text><text x="232" y="116" fill="#b7b1dc" font-size="9">int 0x13, AH=0x41</text><text x="428" y="41">lba_loop</text><text x="428" y="57" fill="#b7b1dc" font-size="9">up to 64 sectors at once</text><text x="428" y="157">chs_mode, chs_loop</text><text x="428" y="173" fill="#b7b1dc" font-size="9">one sector at a time</text><text x="645" y="101">loaded</text><text x="645" y="116" fill="#b7b1dc" font-size="9">jump to stage 2</text>
+<g stroke="#8f89b8" fill="none" stroke-width="1.5"><path d="M126 104H166M298 96L348 52M298 112L348 154M508 48L574 92M508 158L574 116"/><path d="M428 186V206" stroke="#ff5a5a"/></g>
+<g class="lab" font-size="9" fill="#8f89b8"><text x="314" y="68">yes</text><text x="314" y="146">no</text></g><text x="418" y="206" font-size="9.5" fill="#ff5a5a" text-anchor="end">3 failures in a row on one read, either way: disk_error</text></g></svg>
+<figcaption>Two routes to the same result: the runtime in memory at 0x7E00.</figcaption></figure>
+
+<h2>The header and the first jump</h2>
+<src lines="71-78" title="what the BIOS jumps to"/>
+<walk>
+71-72 | The BIOS jumps to the very first byte, but that is where the header fields have to be found. So the first instruction jumps over them. <code>short</code> makes it a 2-byte instruction.
+73 | <code>nop</code> does nothing and is 1 byte. With the jump that makes 3, so the fields start at offset 3. This "jump, nop, data" opening is the traditional layout of a boot sector, and some tools check for it.
+74 | How many sectors stage 1 must load. It is 0 here, and <code>CATG64.py</code> writes 17.
+75 | How many sectors of program follow. Stage 2 uses it.
+76-77 | The screen size from the program's <code>.video</code> line, or 0 and 0.
+78 | Where the bundle will land, or 0. It is a dword, because the address does not fit in 16 bits.
+</walk>
+
+<h2>Making the ground solid</h2>
+<src lines="80-93" title="registers, stack, boot drive"/>
+<walk>
+80-81 | No hardware interrupts for now. An interrupt pushes onto the stack, and we do not know yet where the stack is.
+82 | <code>ax</code> = 0. <code>xor</code> of a thing with itself is always zero, and it is shorter than <code>mov ax, 0</code>.
+83-85 | Segment registers cannot be loaded with a plain number, only from another register or memory. That is why <code>ax</code> was cleared first. From here on, an offset is a real address.
+86 | The stack starts at 0x7C00 and grows <b>down</b>, away from our code, which grows up from the same address. Below it are about 3 KB before the bounce buffer ends at 0x7000. That is plenty.
+87 | A far jump sets <code>CS</code> and <code>IP</code> together. Some BIOSes start us at <code>0000:7C00</code> and others at <code>07C0:0000</code>: the same byte, but different registers. After this line it is always the first.
+88-89 | The stack is good, so interrupts may come back. BIOS disk routines rely on them.
+90 | String instructions run forwards. The BIOS might have left this flag either way.
+91 | The BIOS passes the number of the boot drive in <code>DL</code>. This is the only moment we are told, so it is saved at once to 0x500.
+92-93 | Copy the sector count to a working variable that will count down to 0.
+</walk>
+<table class="num"><thead><tr><th>Register</th><th>Before line 81</th><th>After line 93</th></tr></thead>
+<tr><td>CS:IP</td><td>0000:7C0F or 07C0:000F</td><td>0000:7C2C</td></tr><tr><td>DS, ES, SS</td><td>unknown</td><td>0000</td></tr><tr><td>SP</td><td>unknown</td><td>7C00</td></tr><tr><td>DL</td><td>00 floppy, 80 hard disk</td><td>the same, and saved at 0x500</td></tr><tr><td>[remaining]</td><td>0</td><td>17</td></tr></table>
+
+<h2>Which disk functions do we have?</h2>
+<src lines="95-104" title="the LBA check"/>
+<walk>
+96-99 | Function 0x41 asks "do you have the extended disk functions?" The magic number 0x55AA goes in, and a BIOS that understands the question swaps its bytes.
+100 | Carry set: the function does not exist. Use CHS.
+101-102 | A second check. A very old BIOS might return without an error but also without knowing the question. Only one that really understood gives back 0xAA55.
+103-104 | Bit 0 of <code>CX</code> says that the read function we want (0x42) is included. The extensions come in groups, and a BIOS can have some without others.
+</walk>
+<note kind="hw"><p>The same program was booted twice. From a virtual <b>floppy</b>, this check failed and the runtime used CHS. From a <b>hard disk</b> it passed and LBA was used. Both routes are alive and needed.</p></note>
+
+<h2>Route A: LBA</h2>
+<p>With LBA you do not put the request into registers. You fill in a small form in memory, the <b>disk address packet</b>, and give the BIOS its address. The form is at the end of the boot sector:</p>
+<bits width="16" offsets cap="The disk address packet (lines 220 to 224), 16 bytes. The LBA is a 64-bit number; the code only changes its low half.">
+15 15 dim 16
+14 14 dim 0
+13 12 pink count
+11 10 amber offset
+9 8 amber segment
+7 0 cyan first sector (LBA)
+</bits>
+<src lines="106-135" title="read in blocks, retry, advance"/>
+<walk>
+106-109 | How much is left? <code>test ax, ax</code> sets the zero flag if <code>ax</code> is 0. Nothing left means done.
+110-112 | Take the smaller of "what is left" and 64. 64 sectors are 32 KB, which is safely inside one 64 KB segment. For a 17-sector runtime this limit is never reached. It is there for the day the runtime grows.
+113-114 | Write the count into the packet.
+115 | Three attempts for this block. Real floppy drives often fail the first time, because the motor is still getting up to speed.
+116-117 | <code>SI</code> points at the packet. No brackets: the address, not the contents.
+118-120 | Function 0x42, extended read, on our boot drive.
+121 | Carry clear: it worked.
+122-124 | It failed. Function 0 resets the drive, moving a floppy's head back to the start.
+125-126 | One attempt used. <code>dec</code> sets the zero flag when it reaches 0, so this loops while attempts remain.
+127 | Out of attempts.
+128-130 | It worked. Subtract what was read from what is left.
+131-132 | Move the start sector forward. The number is 32 bits wide and we have a 16-bit register, so add the low half and then add the carry to the high half. <code>adc</code> is "add with carry", the same as carrying the one when you add on paper.
+133-134 | Move the destination forward. One sector is 512 bytes, or 32 paragraphs, and a shift left by 5 multiplies by 32. Changing the <b>segment</b> rather than the offset avoids ever running past a 64 KB edge.
+135 | Go round again.
+</walk>
+<note kind="hw"><p>After booting from a hard disk, the packet still held the final state of this loop:</p></note>
+<rec name="dump" part="out" title="left behind by the loop" grep="^(hdr|remaining)"/>
+<p>Check it by hand. The LBA began at 1 and 17 sectors were read, so it ends at <b>18</b>. The segment began at 0x07E0, and 17 × 0x20 = 0x220, so it ends at <b>0x0A00</b>. Nothing failed, so <code>tries</code> is still 3.</p>
+
+<h2>Route B: CHS</h2>
+<src lines="137-156" title="ask for the drive's shape"/>
+<walk>
+137-139 | Function 8 returns the geometry of the drive.
+140-141 | <code>ES:DI</code> is set to 0:0 first. This works around a fault in some old BIOSes, and it costs four bytes.
+142-143 | Not supported: use the default.
+144 | The low 6 bits of <code>CL</code> are the sectors per track. The other bits belong to the cylinder number, so mask them off.
+145 | A drive with zero sectors per track makes no sense, and we are about to divide by it. Use the default.
+146 | Remember the sectors per track.
+147-149 | <code>DH</code> is the number of the <b>last</b> head, counting from 0. Two heads are 0 and 1, so the BIOS says 1 and we add 1. <code>movzx</code> widens the byte to a word, filling with zeros.
+150 | Skip the default.
+151-153 | The shape of a 1.44 MB floppy: 18 sectors per track, 2 sides.
+154-156 | Function 8 changed <code>ES</code>, so set it back to 0.
+</walk>
+<src lines="157-190" title="one sector at a time"/>
+<walk>
+157-159 | Done when nothing remains.
+160 | Three attempts for <b>this</b> sector.
+161-162 | The sector we want, as a plain number.
+163-164 | <code>div</code> divides the pair <code>DX:AX</code>, so <code>DX</code> has to be 0 first. The result is the track in <code>AX</code>, the remainder in <code>DX</code>.
+165-166 | The remainder counts from 0 but CHS sectors count from 1. Put it in <code>CL</code>, where the BIOS wants it.
+167-168 | Divide the track by the number of heads: cylinder in <code>AX</code>, head in <code>DX</code>.
+169 | The head goes in <code>DH</code>.
+170 | The low 8 bits of the cylinder go in <code>CH</code>.
+171-172 | The cylinder has 10 bits. The top two travel in the top two bits of <code>CL</code>, next to the sector number. Shifting <code>AH</code> left by 6 moves them there.
+173 | <code>DL</code> is the drive. It was destroyed by the division, so load it again.
+174-176 | Destination <code>ES:BX</code>: our segment, offset 0.
+177 | <code>AH</code> = 2 is "read", <code>AL</code> = 1 is "one sector".
+178-179 | Do it. Carry clear: success.
+180-185 | Failure: reset the drive, use up one attempt, try again or give up. The retry goes back to line 161 and works everything out again, because the registers were used for the reset.
+186-187 | Next sector.
+188 | Next destination: 0x20 paragraphs are 512 bytes.
+189-190 | One less to go. Round again.
+</walk>
+<note kind="hist" title="Why only one sector at a time?"><p>An old BIOS cannot read across the end of a track, and floppy hardware cannot write across a 64 KB boundary in memory. Reading single sectors to addresses that are multiples of 512 avoids both problems. It is slower, but for 17 sectors nobody notices.</p></note>
+<p><b>Work one through.</b> The last runtime sector is LBA 17 on a floppy. 17 / 18 = 0 remainder 17, so it is track 0, sector 18. Then 0 / 2 = 0 remainder 0: cylinder 0, head 0. The registers are <code>CH=0, CL=18, DH=0, DL=0</code>. And LBA 18, the first sector of your program, is track 1: cylinder 0, head <b>1</b>, sector 1. The disk is turned over, in effect.</p>
+
+<h2>The handover, and the dead end</h2>
+<src lines="192-210" title="success, or a message and a stop"/>
+<walk>
+192-195 | Both loops end here. <code>ES</code> goes back to 0, and a far jump goes to stage 2 at 0x7E00, the first byte after this sector.
+197-198 | <code>SI</code> points to the message. There is no jump: execution falls through into the printing code.
+199-200 | <code>lodsb</code> loads the byte at <code>SI</code> into <code>AL</code> and moves <code>SI</code> on by one.
+201-202 | A zero byte marks the end of the text.
+203-205 | Function 0x0E prints <code>AL</code> and moves the cursor. <code>BH</code> = 0 is the page, <code>BL</code> = 7 is light grey.
+206 | Next letter.
+207-210 | Stop for good. <code>hlt</code> puts the processor to sleep until an interrupt. <code>cli</code> blocks the ordinary ones, but a special kind (NMI) can still wake it, so the jump sends it straight back to sleep.
+</walk>
+<p>Stage 2 uses <code>bios_print_halt</code> too, for both of its error messages. It is the only code in stage 1 that is needed again.</p>
+
+<h2>Variables, padding and the signature</h2>
+<src lines="212-227" title="data inside the code"/>
+<walk>
+212 | The message, with a 0 at the end.
+213-214 | Sectors left, attempts left.
+215-216 | Geometry, starting with the floppy's.
+217 | The next sector for the CHS loop. It starts at 1, since sector 0 is this code.
+218 | Destination segment: 0x07E0 × 16 = 0x7E00.
+219 | Start the packet on a multiple of 4, which some BIOSes prefer.
+220 | Packet byte 0: its own size, 16. Byte 1: always 0.
+221-224 | Count, offset, segment, and the LBA as two dwords, 1 and 0. These are filled in and changed by <code>lba_loop</code>.
+226 | Fill with zeros up to byte 510. <code>$-$$</code> is "how far we have come", so 510 minus that is what is missing. If the code ever grows past 510 bytes the number is negative, and NASM refuses to assemble. That is a useful alarm.
+227 | The boot signature, on disk as <code>55 AA</code>. A BIOS looks for these two bytes to decide whether a disk can be booted.
+</walk>
+<p>The code and data end after 368 bytes. 142 bytes are spare.</p>
+<note kind="warn"><p>These variables sit among instructions. Nothing in real mode marks memory as code or data; the processor would happily execute the message. It never does, because the code above ends in an endless loop. Whenever you place data, make sure nothing can fall into it.</p></note>
+
+<h2>Remember</h2>
+<ul><li>Stage 1 does four things: set registers, save the drive number, load 17 sectors to 0x7E00, jump there.</li>
+<li>LBA is used if the BIOS has it. CHS is the fallback, and it is what a floppy boot used in our test.</li>
+<li>Every read gets three attempts with a reset between them.</li>
+<li>The destination moves by changing the segment: 0x20 per sector.</li></ul>

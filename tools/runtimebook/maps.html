@@ -1,0 +1,77 @@
+kick: Chapter 3 · lines 50 to 66
+tag: where things are
+title: The maps: disk and memory
+toc: The disk image, the patched header, every fixed address and its reason
+lede: A boot loader is mostly a matter of putting the right bytes at the right address. Learn these two maps and the code becomes a list of obvious steps.
+---
+<h2>The disk image</h2>
+<figure><svg viewBox="0 0 720 112"><g font-size="11" fill="#fff" text-anchor="middle"><g fill-opacity=".15">
+<rect x="4" y="30" width="96" height="46" fill="#ffc94d" stroke="#ffc94d"/><rect x="104" y="30" width="176" height="46" fill="#ff2bd6" stroke="#ff2bd6"/><rect x="284" y="30" width="200" height="46" fill="#00f0ff" stroke="#00f0ff"/><rect x="488" y="30" width="140" height="46" fill="#39ff8e" stroke="#39ff8e"/><rect x="632" y="30" width="84" height="46" fill="#3a3560" stroke="#3a3560"/></g>
+<text x="52" y="57">boot</text><text x="192" y="57">runtime, 17 sectors</text><text x="384" y="57">your program</text><text x="558" y="57">bundle</text><text x="674" y="57">zeros</text>
+<g fill="#8f89b8" font-size="9.5" text-anchor="start"><text x="4" y="22">sector 0</text><text x="104" y="22">1 to 17</text><text x="284" y="22">18 ...</text>
+<text x="4" y="94">to 0x7C00</text><text x="4" y="107">by the BIOS</text><text x="104" y="94">to 0x7E00</text><text x="104" y="107">by stage 1</text><text x="284" y="94">to 0x1000000</text><text x="284" y="107">by stage 2</text><text x="488" y="94">right after it</text><text x="488" y="107">by stage 2</text></g></g></svg>
+<figcaption>Top: where each part is on the disk. Bottom: where it goes in memory, and who puts it there. The bundle is a set of built-in programs. It is optional.</figcaption></figure>
+<p>Each part is loaded by the part before it. This is called <b>chain loading</b>, and there is no other way to do it: whoever goes first is only 512 bytes long.</p>
+
+<h2>The header: five numbers filled in later</h2>
+<p>When <code>runtime.asm</code> is assembled, nobody knows how large your program will be. So the boot sector starts with five blank fields, and <code>CATG64.py</code> fills them in for every image it builds.</p>
+<bits width="15" offsets cap="The first 15 bytes of every CATG64 disk image, numbered by byte.">
+14 12 dim jump over
+11 10 pink load
+9 8 pink high
+7 6 green width
+5 4 green height
+3 0 cyan bundle address
+</bits>
+<table><thead><tr><th>Offset</th><th>Label</th><th>Meaning</th><th>In the CATG64 OS image</th></tr></thead>
+<tr><td>3</td><td><code>load_sectors</code></td><td>sectors stage 1 must load: the runtime</td><td>0x0011 = 17</td></tr>
+<tr><td>5</td><td><code>high_sectors</code></td><td>sectors of program and bundle</td><td>0x1573 = 5,491</td></tr>
+<tr><td>7</td><td><code>video_w</code></td><td>wanted screen width, 0 for text mode</td><td>0x0780 = 1920</td></tr>
+<tr><td>9</td><td><code>video_h</code></td><td>wanted screen height</td><td>0x0438 = 1080</td></tr>
+<tr><td>11</td><td><code>bundle_addr</code></td><td>where the bundle will land, 0 for none</td><td>0x011FC600</td></tr></table>
+<p>The last column comes from the operating system as it was when this book was written. These are its first 16 bytes. With little-endian in mind you can read them yourself:</p>
+<term lang="xxd" title="the start of the OS image">
+eb 0d 90   11 00   73 15   80 07   38 04   00 c6 1f 01   fa
+jump       17      5491    1920    1080    0x011FC600    cli, the first real instruction
+</term>
+
+<h2>The memory map</h2>
+<figure><svg viewBox="0 0 720 470"><g font-size="10.6" fill="#fff"><g fill-opacity=".14">
+<rect x="150" y="10" width="300" height="24" fill="#8f89b8" stroke="#8f89b8"/><rect x="150" y="36" width="300" height="34" fill="#ffc94d" stroke="#ffc94d"/><rect x="150" y="72" width="300" height="38" fill="#a07bff" stroke="#a07bff"/><rect x="150" y="112" width="300" height="22" fill="#3a3560" stroke="#3a3560"/><rect x="150" y="136" width="300" height="38" fill="#ff2bd6" stroke="#ff2bd6"/><rect x="150" y="176" width="300" height="26" fill="#3a3560" stroke="#3a3560"/><rect x="150" y="204" width="300" height="24" fill="#ff5a5a" stroke="#ff5a5a"/>
+<rect x="150" y="242" width="300" height="24" fill="#39ff8e" stroke="#39ff8e"/><rect x="150" y="268" width="300" height="24" fill="#39ff8e" stroke="#39ff8e"/><rect x="150" y="294" width="300" height="32" fill="#4d8dff" stroke="#4d8dff"/><rect x="150" y="328" width="300" height="32" fill="#4d8dff" stroke="#4d8dff"/><rect x="150" y="362" width="300" height="28" fill="#3a3560" stroke="#3a3560"/><rect x="150" y="392" width="300" height="44" fill="#00f0ff" stroke="#00f0ff"/></g>
+<g fill="#ffc94d" text-anchor="end"><text x="140" y="27">0x0</text><text x="140" y="50">0x500</text><text x="140" y="86">0x1000</text><text x="140" y="127">0x7000</text><text x="140" y="150">0x7C00</text><text x="140" y="193">0xA000</text><text x="140" y="220">0xB8000</text><text x="140" y="258">0x100000</text><text x="140" y="284">0x101000</text><text x="140" y="308">0x110000</text><text x="140" y="342">0x180000</text><text x="140" y="380">0x200000</text><text x="140" y="408">0x1000000</text><text x="140" y="452" fill="#8f89b8">0x2000000</text></g>
+<text x="160" y="27">BIOS vectors and data</text><text x="160" y="57">boot info, memory list at 0x600</text><text x="160" y="95">page tables (first: bounce buffer)</text><text x="160" y="127">16-bit stack, down from 0x7C00</text><text x="160" y="159">this file: boot sector + runtime</text><text x="160" y="193">free, then video memory</text><text x="160" y="220">text screen</text><text x="160" y="258">IDT: 256 gates x 16 bytes</text><text x="160" y="284">HANDLERS: 256 addresses x 8</text><text x="160" y="314">data stack, down from 0x180000</text><text x="160" y="348">return stack, down from 0x200000</text><text x="160" y="380">free memory</text><text x="160" y="418">your program, then the bundle</text>
+<path d="M142 235H458" stroke="#8f89b8" stroke-dasharray="4 4"/><text class="lab" x="462" y="239" font-size="9" fill="#8f89b8">1 MB: the edge of real mode</text>
+<g fill="#b7b1dc" font-size="9.6"><text x="464" y="50">filled in by stage 2,</text><text x="464" y="64">read later by the kernel</text><text x="464" y="89">24 KB, used twice</text><text x="464" y="152">loaded by the BIOS</text><text x="464" y="166">and stage 1</text><text x="464" y="258">which stub runs</text><text x="464" y="284">which handler the stub calls</text><text x="464" y="314">448 KB, pointer in RBX</text><text x="464" y="348">512 KB, pointer in RSP</text><text x="464" y="418">up to 16 MB, loaded by stage 2</text></g></g></svg>
+<figcaption>Not to scale. Everything above the dashed line can be reached from 16-bit code. Everything below it cannot, without a trick.</figcaption></figure>
+
+<h2>The boot information block</h2>
+<p>Stage 2 learns things from the BIOS that the kernel will need and cannot ask for later. It leaves them at fixed addresses. This little area is the <b>contract</b> between the runtime and every CATG64 program.</p>
+<table><thead><tr><th>Address</th><th>Size</th><th>Holds</th></tr></thead>
+<tr><td><code>0x500</code></td><td>byte</td><td>boot drive: <code>0x00</code> for the first floppy, <code>0x80</code> for the first hard disk</td></tr>
+<tr><td><code>0x504</code></td><td>dword</td><td>number of entries in the memory list</td></tr>
+<tr><td><code>0x508</code></td><td>qword</td><td>address of the bundle, or 0</td></tr>
+<tr><td><code>0x510</code></td><td>4 dwords</td><td>screen width, height, bytes per row, bits per pixel</td></tr>
+<tr><td><code>0x520</code></td><td>qword</td><td>address of the screen's pixels, or 0 for text mode</td></tr>
+<tr><td><code>0x600</code></td><td>24 bytes each</td><td>the memory list, up to 32 entries</td></tr></table>
+
+<h2>The constants, line by line</h2>
+<src lines="50-66" title="constants and assembler settings"/>
+<walk>
+50 | 16 MB, where your program is loaded and where it starts. A program contains absolute addresses, so this must be the same number in <code>CATG64.py</code>. At 16 MB it is clear of everything old and special in low memory.
+51 | 8,704 bytes: 17 sectors after the boot sector. The file is padded to exactly this, so the loader always reads the same amount.
+52 | 1 MB, the first address above the old real-mode area. 256 entries of 16 bytes fill exactly 4 KB.
+53 | Right after the IDT. This second table is the runtime's own invention and the one programs use. Chapter 8 explains why there are two.
+54-55 | The two stack tops. Stacks grow down, so each starts at its highest address and moves away from it.
+56-58 | Where boot information is left. <code>0x500</code> is the first address after the BIOS's own data area.
+59 | At most 32 memory entries: 32 × 24 = 768 bytes, so the list ends at 0x900.
+60-61 | More boot information: the screen, and the bundle's address.
+62 | A temporary buffer low enough for the BIOS to write to.
+63 | 48 sectors are 24 KB, so the buffer is 0x1000 to 0x6FFF. The page tables later use <b>exactly</b> the same 24 KB. That is safe only because loading is finished by then.
+65 | Produce 16-bit machine code. The same source line becomes different bytes in 16-bit and 64-bit mode, so the assembler must be told.
+66 | "This code will run at 0x7C00." It moves nothing. It only tells NASM what to add when it works out the address of a label. With the wrong value, every <code>[variable]</code> would point to the wrong place.
+</walk>
+<note kind="quirk"><p>The comment on line 62 says the buffer is "below the page tables' final place". In fact it <em>is</em> their final place: both start at <code>0x1000</code>. The code is right, since it uses the buffer first and builds the tables afterwards. But if you ever move the page-table code before <code>load_high</code>, the kernel's bytes would be written over the tables.</p></note>
+
+<h2>Why 0x7C00?</h2>
+<p>The number comes from the first IBM PC in 1981. Its designers wanted room for an operating system in a machine with 32 KB of memory, so they put the boot sector near the very top: 32 KB minus 1 KB is 31 KB, which is <code>0x7C00</code>. The sector takes 512 bytes and the other 512 were left for its stack and data. Every BIOS since has kept the address, because every boot sector depends on it.</p>

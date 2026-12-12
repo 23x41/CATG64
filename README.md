@@ -1121,6 +1121,38 @@ then `wget` it into the OS or put it on the disk):
 curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NM_000207&rettype=fasta&retmode=text"
 ```
 
+## CATG64 Trainer: study the system on a phone
+
+An Android app (8.0 or newer) for learning this project away from the computer:
+854 questions with answers, explanations and examples, from the compiler, the
+x86 and the OS to the amino acids and genes.
+
+**[Download CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.0/CATG64-Trainer.apk)**
+on the phone and open it. Android asks once to allow installing apps from your
+browser; allow it and tap Install. The app works offline and asks for no
+permissions.
+
+- **Quizzes**: multiple choice, typed answers, predict the stack, find the bug,
+  put in order, explain it. What you miss comes back sooner.
+- **Exams, flashcards** and a one-minute codon sprint.
+- **Labs**: a stack stepper that runs `.aa` code one opcode at a time, a codon
+  lab for mutations, a DNA reader, the boot timeline, annotated source, the
+  memory map and a number lab.
+- **Look up**: the 64 opcodes, amino acids, 192 genes, macros and a glossary.
+
+Progress stays on the phone; save it to a file before uninstalling
+(Progress, Backup).
+
+To rebuild it after changing the project (needs a JDK, node and the Android SDK):
+
+```sh
+python3 trainer/build.py      # trainer/build/CATG64-Trainer.apk
+python3 trainer/test.py       # the app's stepper against CATG64.py's emulator
+```
+
+The questions are in `trainer/content/`. The build looks up every source
+reference and runs the example programs, and stops if one no longer holds.
+
 ## License
 
 MIT, see [LICENSE.md](LICENSE.md). The root certificates in `lib/roots.aa`

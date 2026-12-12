@@ -1,0 +1,18 @@
+{
+ "lgdt-1": {
+  "out": "1 ring 0 code 64-bit\n1 ring 0 data\n1 ring 3 data\n1 ring 3 code 64-bit",
+  "src": "8524fe226df4eed8"
+ },
+ "lgdt-2": {
+  "out": "before: 000000000000009A\nin the handler\nafter:  000000000000009B",
+  "src": "6790edf4abbb455c"
+ },
+ "lgdt-3": {
+  "out": "00AF9A000000FFFF\n00CF92000000FFFF\n1200893456780067",
+  "src": "0371218f25fbf3b1"
+ },
+ "lgdt-4": {
+  "out": "LGDT was happy\n[triple fault: the machine is dead]",
+  "src": "292b70c99bbefe84"
+ }
+}

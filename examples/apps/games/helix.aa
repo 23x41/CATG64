@@ -1,0 +1,1514 @@
+# helix.aa -- a first-person 3-D shooter inside an infected cell
+#   catg> games/helix          (games/helix 2 starts on level 2)
+#
+# You are an immune cell.  Shoot the viruses, collect A, C, G and T: all
+# four open the purple door to the nucleus.  Touch the nucleus to go on.
+#
+#   W S / up down     walk            space  shoot an antibody
+#   left right        turn            E      open a door
+#   A D               step sideways   M map   P pause   Q or Esc quit
+#
+# How it draws.  One ray goes out for every column of a small picture
+# (VIEWMAX across at most) and steps from cell to cell of the map until it
+# meets a wall (a DDA): the nearer the wall, the taller its column.  The
+# picture is made in memory, each row is stretched SC times both ways and
+# copied with BLIT.  Colours are bytes, hue * 16 + brightness, looked up in
+# PALS, which has a row of 256 for each of 16 steps into the dark.  Walls
+# and viruses are 64 x 64 and are drawn by code at the start (PICTURES).
+#
+# Numbers are fixed point, 65536 = one cell of the map; a turn is 1024.
+# The world moves a step a tick of the 100 Hz timer, however long a frame
+# takes.  Keys that are held come from KEYDOWN.  Over a serial line there
+# are no releases, so there a key press moves you a short step (HOLD).
+  MAIN B
+
+.const VIEWMAX 640                 # columns drawn, at most: lower is faster
+.const VIEWROWS 480                # and rows
+.const ONE1 65536
+.const MAXT 64                     # things on a level
+.const TSZ 96                      # bytes in one
+.const TEX   0x600000              # pictures, 4096 bytes each, column after column
+.const PALS  0x640000              # 17 rows of 256 colours (the last: a flash)
+.const SINT  0x650000              # sines, 16.16
+.const BACK  0x660000              # the ceiling and the floor
+.const VIEW  0x790000              # the picture
+.const ZBUF  0x8C0000              # how far the wall is, a cell a column
+.const ROWB  0x8D0000              # rows stretched for BLIT
+.const GRID  0x900000              # the map, 32 x 32: 0 open 1-3 walls 4 door 5 nucleus door
+.const SEEN  0x900400              # cells a ray has met, for the map
+.const DOPN  0x901000              # how far each door is open, 0..65536
+.const THG   0x904000              # things: +0 kind +8 x +16 y +24 health +32 state
+                                   # +40 timer +48 cooldown +56 +64 where it last saw you
+                                   # +72 how far away +80 how far to the right
+.const ORDER 0x906000              # things to draw, farthest first
+.const SPEED 2100                  # a tick: 3.2 cells a second
+
+# kinds of thing: 1 slow 2 fast 3 tough virus, 4-7 A C G T, 8 health, 9 ammo, 10 the nucleus
+# states of a virus: 0 waiting 1 hunting 2 hit 3 bursting
+
+:MAIN
+  GWIDTH N NOFB *
+  ARGV ATOI K 1 MAX K 3 MIN LEVEL T
+  SINES C PALETTE C PICTURES C
+  GBEGIN
+  LAYOUT C
+  TITLE SCREEN C  QUITS F BYE *
+:NEWGAME
+  K 100 HP T  K 30 AMMO T  K 0 KILLS T
+:NEWLEVEL
+  LOADMAP C
+  PLAY C
+  QUITS F BYE *
+  ENDED F K 1 E LOST *
+  LEVEL F K 3 E WON *                          # through the nucleus
+  CLEARED SCREEN C  QUITS F BYE *
+  LEVEL F K 1 A LEVEL T  NEWLEVEL B
+:LOST
+  SNDOFF  DIES C
+  DEADSC SCREEN C  QUITS F BYE *
+  NEWGAME B                                    # the same level again
+:WON
+  WINSC SCREEN C
+  K 1 LEVEL T
+  QUITS F N NEWGAME *
+:BYE
+  SNDOFF GEND
+  "helix: level " LEVEL F PUTN ", " KILLS F PUTN " viruses, "
+  FRAMES F PUTN " frames in " DRAWT F PUTN " ticks (100 a second)" CR R
+:NOFB
+  "helix draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# the game's loop
+# ---------------------------------------------------------------------
+:PLAY
+  K 0 ENDED T  K 1 BARNEW T  __TICKS F LAST T
+:PL_L
+  KEYS C
+  QUITS F ENDED F O PL_E *
+  K 0 KEYDOWN N PL_AWAY *                      # another window is in front: wait
+  K 0 AWAY F E PL_HERE *
+  K 0 AWAY T  __TICKS F LAST T  WIPE C
+:PL_HERE
+  PAUSED F N PL_GO *
+  PAUSE C  PL_L B
+:PL_GO
+  SIZED C
+  __TICKS F D LAST F S  Z LAST T               # ticks since the last frame
+  D DRAWT F A DRAWT T
+  D N PL_IDLE *
+  K 12 MIN                                     # a slow machine slows down, it does not jump
+:PL_T
+  D N PL_DRAW *
+  TICK C
+  ENDED F PL_E0 *
+  K 1 S PL_T B
+:PL_DRAW
+  ! RENDER C SHOW C
+  FRAMES F K 1 A FRAMES T
+  PL_L B
+:PL_IDLE
+  ! WAIT PL_L B
+:PL_AWAY
+  K 1 AWAY T WAIT PL_L B
+:PL_E0
+  !
+:PL_E
+  R
+
+:PAUSE
+  K 0 PAUSED T
+  PAUSESC SCREEN C
+  __TICKS F LAST T  WIPE C R
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS                              # (--)  what was typed, then what is held
+  EVENT D K -1 E KE_HELD *
+  K 0xFFFF P
+  D K 27 E KE_Q *
+  D K 1001 E KE_F *  D K 1002 E KE_B *  D K 1003 E KE_R *  D K 1004 E KE_L *
+  D K 127 G KE_NONE *
+  K 32 O                                       # capitals too
+  D K 119 E KE_F *  D K 115 E KE_B *  D K 97 E KE_SL *  D K 100 E KE_SR *
+  D K 32 E KE_FIRE *
+  D K 101 E KE_USE *
+  D K 109 E KE_MAP *
+  D K 112 E KE_P *
+  D K 113 E KE_Q *
+:KE_NONE
+  ! KEYS B
+:KE_Q     ! K 1 QUITS T KEYS B
+:KE_P     ! K 1 PAUSED T KEYS B
+:KE_MAP   ! MAPON F N MAPON T KEYS B
+:KE_USE   ! K 1 USEIT T KEYS B
+:KE_FIRE  ! K 1 TRIGGER T KEYS B
+:KE_F     ! K 0 NUDGE C KEYS B
+:KE_B     ! K 1 NUDGE C KEYS B
+:KE_L     ! K 2 NUDGE C KEYS B
+:KE_R     ! K 3 NUDGE C KEYS B
+:KE_SL    ! K 4 NUDGE C KEYS B
+:KE_SR    ! K 5 NUDGE C KEYS B
+:KE_HELD
+  !
+  K 0x11 KEYDOWN K 0xC8 KEYDOWN O HELD T
+  K 0x1F KEYDOWN K 0xD0 KEYDOWN O HELD K 8 A T
+  K 0xCB KEYDOWN HELD K 16 A T
+  K 0xCD KEYDOWN HELD K 24 A T
+  K 0x1E KEYDOWN HELD K 32 A T
+  K 0x20 KEYDOWN HELD K 40 A T
+  K 0x39 KEYDOWN FIRING T R
+
+:NUDGE                             # (way --)  a key with no release: a short step
+  D K 3 < HELD A F NU_NO *                     # (a key that is held, and repeats)
+  K 12 Z K 3 < HOLD A T R
+:NU_NO
+  ! R
+
+:WAY                               # (way -- flag)  is it going that way this tick?
+  K 3 < D HOLD A F D N WA_HELD *               # ( way*8 ticks )
+  K 1 S Z HOLD A T K 1 R
+:WA_HELD
+  ! HELD A F R
+
+# ---------------------------------------------------------------------
+# one tick
+# ---------------------------------------------------------------------
+:TICK
+  TICKN F K 1 A TICKN T
+  TURN C WALK C
+  USEIT F N TI_NU *
+  K 0 USEIT T  OPEN C
+:TI_NU
+  DOORS C
+  GUNT F K 0 G N TI_READY *
+  GUNT F K 1 S GUNT T  TI_FIRED B
+:TI_READY
+  TRIGGER F FIRING F O N TI_FIRED *
+  SHOOT C
+:TI_FIRED
+  K 0 TRIGGER T
+  FLASHT F K 0 G N TI_NF *
+  FLASHT F K 1 S FLASHT T
+:TI_NF
+  MSGT F N TI_NM *
+  MSGT F K 1 S D MSGT T  TI_NM *
+  K 0 MSG T  K 1 BARNEW T
+:TI_NM
+  AMMO F K 5 L N TI_AM *                       # a cell makes a few antibodies itself
+  TICKN F K 300 % TI_AM *
+  AMMO F K 1 A AMMO T  K 1 BARNEW T
+:TI_AM
+  THINGS C
+  MUSIC B
+
+:TURN                              # faster after the first moments, so a tap aims finely
+  K 3 WAY C K 2 WAY C S D N TU_NO *
+  TURNT F K 1 A TURNT T
+  K 2 TURNT F K 6 G K 1 < A M
+  ANG F A K 1023 P ANG T
+  ANG F COS C DX T  ANG F SIN C DY T R
+:TU_NO
+  ! K 0 TURNT T R
+
+:WALK
+  K 0 WAY C K 1 WAY C S WF T
+  K 5 WAY C K 4 WAY C S WR T
+  WF F WR F O WA_GO *
+  R
+:WA_GO
+  SPEED  WF F WR F M N WA_STR *
+  K 7 M K 10 V                                 # both at once is not faster
+:WA_STR
+  WS T
+  WF F DX F M WR F DY F M S  WS F M K 16 SAR  WVX T
+  WF F DY F M WR F DX F M A  WS F M K 16 SAR  WVY T
+  PX F WVX F A PY F K 14000 BLOCK C WA_Y *
+  PX F WVX F A PX T
+:WA_Y
+  PX F PY F WVY F A K 14000 BLOCK C WA_ST *
+  PY F WVY F A PY T
+:WA_ST                             # footsteps, left and right a little different
+  WALKT F K 1 A D WALKT T
+  K 36 % WA_E *
+  K 6  WALKT F K 72 % K 1 < K 18000 A  K 45 K 50 SOUND !
+:WA_E
+  R
+
+:BLOCK                             # (x y r -- flag)  would a square of that radius stand in a wall?
+  BLR T BLY T BLX T
+  BLX F BLR F S BLY F BLR F S SOLID C BL_Y *
+  BLX F BLR F A BLY F BLR F S SOLID C BL_Y *
+  BLX F BLR F S BLY F BLR F A SOLID C BL_Y *
+  BLX F BLR F A BLY F BLR F A SOLID B
+:BL_Y
+  K 1 R
+:SOLID                             # (x y -- flag)
+  CELLOF C
+:SOLIDC                            # (cell -- flag)
+  D GRID A FETCH8 D SO_NO J
+  K 4 L SO_WALL *
+  K 3 < DOPN A F K 52000 L R                   # a door lets you by when it is most of the way open
+:SO_NO
+  ! ! K 0 R
+:SO_WALL
+  ! K 1 R
+:CELLOF                            # (x y -- cell)
+  K 16 > K 5 < Z K 16 > A R
+
+# ---------------------------------------------------------------------
+# doors
+# ---------------------------------------------------------------------
+:OPEN                              # (--)  the door in front of you, up to a cell and a half away
+  K 1
+:OP_L                              # ( i )  look at every quarter of a cell
+  D K 7 L N OP_E *
+  D DX F M K 2 SAR PX F A  U DY F M K 2 SAR PY F A  CELLOF C D OPC T
+  GRID A FETCH8
+  D K 4 E OP_D *
+  D K 5 E OP_N *
+  OP_E *                                       # a wall
+  K 1 A OP_L B
+:OP_E
+  ! R
+:OP_N                              # ( i code )  the nucleus: only with all four bases
+  BASES F K 15 E OP_D *
+  ! !
+  &"The nucleus needs A, C, G and T" SAY C
+  K 0 K 9000 K 110 K 160 SOUND ! R
+:OP_D
+  ! !
+  OPC F K 3 < DOPN A F OP_R *                  # already moving
+  DOORN F K 32 L N OP_R *
+  K 2600 OPC F K 3 < DOPN A T
+  OPC F DOORQ DOORN F K 3 < A T  DOORN F K 1 A DOORN T
+  K 3 K 5000 K 120 K 500 SOUND K 11000 Z BEND
+:OP_R
+  R
+
+:DOORS                             # every door that is moving slides on
+  K 0
+:DO_L                              # ( i )
+  D DOORN F L N DO_E *
+  D K 3 < DOORQ A F K 3 < DOPN A               # ( i address )
+  D F K 1600 A K 65536 MIN  D K 2 ' T          # ( i address now )
+  Z ! K 65536 E DO_END *
+  K 1 A DO_L B
+:DO_END                            # open: the last one in the queue takes its place
+  DOORN F K 1 S DOORN T
+  DOORN F K 3 < DOORQ A F  U K 3 < DOORQ A T
+  DO_L B
+:DO_E
+  ! R
+
+# ---------------------------------------------------------------------
+# shooting
+# ---------------------------------------------------------------------
+:SHOOT
+  K 28 GUNT T
+  AMMO F K 0 G N SH_DRY *
+  AMMO F K 1 S AMMO T  K 1 BARNEW T
+  K 3 K 90000 K 130 K 140 SOUND K 16000 Z BEND
+  K 6 K 700000 K 90 K 90 SOUND !
+  DX F RX T DY F RY T CAST C                   # nothing behind the wall ahead is hit
+  DIST F SHD T  K 0 SHT T
+  THG
+:SH_L                              # ( thing )  the nearest virus on the line
+  D THEND F L N SH_E *
+  D F K 1 S K 3 ULT N SH_NX *
+  D K 32 A F K 3 E SH_NX *
+  D RELATE C
+  D TI T TFAR C K 327680 L N SH_NOISE *        # what is near hears the shot
+  D K 32 A F SH_NOISE *
+  D WAKE C
+:SH_NOISE
+  D K 72 A F D K 8000 G Z SHD F L P N SH_NX *
+  D K 80 A F ABS K 21000 L N SH_NX *
+  D K 72 A F SHD T  D SHT T
+:SH_NX
+  TSZ A SH_L B
+:SH_E
+  !
+  SHT F N SH_R *
+  SHT F K 24 A D F K 1 S U T F K 0 G SH_HURT *
+  K 3 SHT F K 32 A T  K 24 SHT F K 40 A T      # it bursts
+  KILLS F K 1 A KILLS T  LKILLS F K 1 A LKILLS T
+  K 7 K 30000 K 150 K 350 SOUND K 4000 Z BEND
+  K 6 K 250000 K 120 K 300 SOUND K 20000 Z BEND R
+:SH_HURT
+  K 2 SHT F K 32 A T  K 9 SHT F K 40 A T
+  K 7 K 50000 K 120 K 110 SOUND !
+:SH_R
+  R
+:SH_DRY
+  &"Out of antibodies: you are making more" SAY C
+  K 0 K 12000 K 60 K 40 SOUND ! R
+
+:SAY                               # (text --)  in the bar, for three seconds
+  MSG T K 300 MSGT T K 1 BARNEW T R
+
+# ---------------------------------------------------------------------
+# things: viruses hunt, the rest is picked up
+# ---------------------------------------------------------------------
+:THINGS
+  THG
+:TH_L
+  D THEND F L N TH_E *
+  D F N TH_NX *
+  D TI T
+  D F K 4 L TH_V *
+  ITEM C TH_NX B
+:TH_V
+  TICKN F K 1 P TH_NX *                        # a virus thinks every other tick
+  VIRUS C
+:TH_NX
+  TSZ A TH_L B
+:TH_E
+  ! R
+
+:TFAR                              # (-- distance)  from thing TI to you, roughly
+  PX F TI F K 8 A F S ABS  PY F TI F K 16 A F S ABS
+  U U MAX @ @ MIN K 1 SAR A R
+
+:ITEM
+  TFAR C K 40000 L IT_NEAR *
+  R
+:IT_NEAR
+  TI F F
+  D K 10 E IT_WIN *
+  D K 9 E IT_AMMO *
+  D K 8 E IT_HP *
+  K 4 S                                        # a base: 0 A  1 C  2 G  3 T
+  D K 1 Z < BASES F O BASES T
+  K 3 < BNOTE A F D K 4 Z K 150 K 260 SOUND !
+  K 2 M K 4 Z K 130 K 500 SOUND !
+  BASES F K 15 E IT_ALL *
+  &"One base more" SAY C  IT_GONE B
+:IT_ALL
+  &"A, C, G and T: the purple door opens now" SAY C  IT_GONE B
+:IT_AMMO
+  ! AMMO F K 12 A K 99 MIN AMMO T
+  K 1 K 66000 K 110 K 120 SOUND ! IT_GONE B
+:IT_HP
+  ! HP F K 100 L IT_HEAL *
+  R
+:IT_HEAL
+  HP F K 25 A K 100 MIN HP T
+  K 2 K 52000 K 180 K 260 SOUND K 78000 Z BEND
+:IT_GONE
+  K 0 TI F T  K 1 BARNEW T R
+:IT_WIN
+  ! K 2 ENDED T R
+
+:WAKE                              # (thing --)  it knows where you are
+  K 1 U K 32 A T  PX F U K 56 A T  PY F Z K 64 A T R
+
+:VIRUS                             # (--)  thing TI, every other tick
+  TI F K 48 A F N VI_CD *
+  TI F K 48 A D F K 1 S Z T
+:VI_CD
+  TI F K 32 A F
+  D N VI_IDLE *
+  D K 1 E VI_HUNT *
+  ! TI F K 40 A D F K 1 S Z T                  # hit, or bursting
+  TI F K 40 A F K 0 G VI_R *
+  TI F K 32 A F K 3 E VI_DEAD *
+  TI F WAKE C
+:VI_R
+  R
+:VI_DEAD
+  K 0 TI F T R
+:VI_LOOK                           # (-- flag)  six times a second it looks; they take turns
+  TICKN F K 1 > TI F THG S TSZ V A K 7 P VI_NOT *
+  SEES B
+:VI_NOT
+  K 0 R
+:VI_IDLE
+  ! VI_LOOK C N VI_R *
+  TI F WAKE C
+  K 3 K 7000 TI F F K 2500 M A K 100 K 400 SOUND K 14000 Z BEND R
+:VI_HUNT
+  ! VI_LOOK C N VI_LAST *
+  TI F WAKE C
+:VI_LAST
+  TFAR C K 60000 L N VI_MOVE *
+  SEES C N VI_MOVE *                           # close enough to touch
+  TI F K 48 A F VI_R *
+  K 45 TI F K 48 A T
+  TI F F K 3 < BITE A F HURT B
+:VI_MOVE                           # toward where it last saw you
+  TI F K 56 A F TI F K 8 A F S VDX T
+  TI F K 64 A F TI F K 16 A F S VDY T
+  VDX F ABS VDY F ABS U U MAX @ @ MIN K 1 SAR A VDL T
+  VDL F K 9000 L VI_LOSE *
+  TI F F K 3 < PACE A F VSP T
+  VDX F VSP F M VDL F V VDX T
+  VDY F VSP F M VDL F V VDY T
+  TI F K 8 A F VDX F A NX T  TI F K 16 A F NY T
+  NX F NY F K 19000 BLOCK C VI_Y *
+  CROWD C VI_Y *
+  NX F TI F K 8 A T
+:VI_Y
+  TI F K 8 A F NX T  TI F K 16 A F VDY F A NY T
+  NX F NY F K 19000 BLOCK C VI_R *
+  CROWD C VI_R *
+  NY F TI F K 16 A T R
+:VI_LOSE
+  K 0 TI F K 32 A T R
+
+:CROWD                             # (-- flag)  would NX NY push it into another virus?
+  THG
+:CR_L
+  D THEND F L N CR_NO *
+  D TI F E CR_NX *
+  D F K 1 S K 3 ULT N CR_NX *
+  D K 8 A F NX F S ABS  U K 16 A F NY F S ABS  MAX K 34000 L N CR_NX *
+  D K 8 A F TI F K 8 A F S ABS  U K 16 A F TI F K 16 A F S ABS  MAX   # moving apart is fine
+  U K 8 A F NX F S ABS  K 2 ' K 16 A F NY F S ABS  MAX  G CR_YES *
+:CR_NX
+  TSZ A CR_L B
+:CR_YES
+  ! K 1 R
+:CR_NO
+  ! K 0 R
+
+:SEES                              # (-- flag)  nothing solid between TI and you, and not far
+  PX F TI F K 8 A F S SDX1 T
+  PY F TI F K 16 A F S SDY1 T
+  SDX1 F ABS SDY1 F ABS MAX
+  D K 917504 G SE_NO0 *                        # 14 cells
+  K 14 > K 1 A SEN T                           # a look every quarter of a cell
+  K 1
+:SE_L                              # ( i )
+  D SEN F L N SE_YES *
+  D SDX1 F M SEN F V TI F K 8 A F A
+  U SDY1 F M SEN F V TI F K 16 A F A  SOLID C SE_NO0 *
+  K 1 A SE_L B
+:SE_YES
+  ! K 1 R
+:SE_NO0
+  ! K 0 R
+
+:HURT                              # (n --)
+  HP F Z S K 0 MAX HP T
+  K 14 FLASHT T  K 1 BARNEW T
+  K 0 K 16000 K 140 K 220 SOUND K 6000 Z BEND
+  HP F HU_E *
+  K 1 ENDED T
+:HU_E
+  R
+
+# ---------------------------------------------------------------------
+# music: two quiet voices, a note every 24 ticks
+# ---------------------------------------------------------------------
+:MUSIC
+  TICKN F K 24 % MU_E *
+  TICKN F K 24 V K 31 P K 3 <
+  D BASSL A F D MU_B0 J
+  K 2 Z K 46 K 420 SOUND ! MU_T B
+:MU_B0
+  !
+:MU_T
+  TUNE A F D MU_T0 J
+  K 4 Z K 30 K 330 SOUND ! R
+:MU_T0
+  !
+:MU_E
+  R
+
+# ---------------------------------------------------------------------
+# rays
+# ---------------------------------------------------------------------
+:CAST                              # (--)  from PX PY along RX RY -> DIST SIDE HITC HCELL HITU
+  RX F D N A RX T  RY F D N A RY T             # never exactly 0
+  K 0x100000000 RX F V ABS DDX T
+  K 0x100000000 RY F V ABS DDY T
+  PX F K 0xFFFF P
+  RX F K 0 L CA_XN *
+  K 1 STX T  K 65536 Z S CA_X B
+:CA_XN
+  K -1 STX T
+:CA_X
+  DDX F M K 16 > SDX T
+  PY F K 0xFFFF P
+  RY F K 0 L CA_YN *
+  K 32 STY T  K 65536 Z S CA_Y B
+:CA_YN
+  K -32 STY T
+:CA_Y
+  DDY F M K 16 > SDY T
+  PX F PY F CELLOF C                           # ( cell )
+:CA_L
+  SDX F SDY F L CA_SX *
+  SDY F D DIST T DDY F A SDY T  STY F A  K 1 SIDE T  CA_AT B
+:CA_SX
+  SDX F D DIST T DDX F A SDX T  STX F A  K 0 SIDE T
+:CA_AT
+  D GRID A FETCH8 D CA_OPEN J                  # ( cell code )
+  D K 3 G CA_DOOR *
+  HITC T HCELL T
+  HITAT C K 10 > HITU T R
+:CA_OPEN
+  ! CA_L B
+:CA_DOOR                           # it stands in the middle of its cell and slides into the wall
+  HITC T D HCELL T
+  SIDE F CA_DY *
+  DIST F DDX F K 1 > A D SDY F G CA_PAST *  CA_D B
+:CA_DY
+  DIST F DDY F K 1 > A D SDX F G CA_PAST *
+:CA_D                              # ( cell distance )
+  DIST F Z DIST T                              # ( cell before )
+  HITAT C HCELL F K 3 < DOPN A F S             # ( cell before u )
+  D K 0 L CA_GAP *
+  K 10 > HITU T ! ! R
+:CA_GAP
+  ! DIST T CA_L B
+:CA_PAST
+  ! CA_L B
+
+:HITAT                             # (-- 0..65535)  where along the cell's edge
+  SIDE F HI_Y *
+  RY F DIST F M K 16 SAR PY F A K 0xFFFF P R
+:HI_Y
+  RX F DIST F M K 16 SAR PX F A K 0xFFFF P R
+
+# ---------------------------------------------------------------------
+# drawing the picture
+# ---------------------------------------------------------------------
+:RENDER
+  BACK VIEW VW F VH F M K 2 < MOVE
+  DY F ~ K 43254 M K 16 SAR PLX T              # 0.66: a view 67 degrees wide
+  DX F K 43254 M K 16 SAR PLY T
+  K 0
+:RE_L                              # ( x )
+  D VW F L N RE_E *
+  D K 1 < K 1 A VW F S K 16 < VW F V           # -1..1 across the view
+  D PLX F M K 16 SAR DX F A RX T
+  PLY F M K 16 SAR DY F A RY T
+  CAST C
+  K 1 HCELL F SEEN A STORE8
+  DIST F K 3000 MAX D DIST T  U K 3 < ZBUF A T
+  D COLUMN C
+  K 1 A RE_L B
+:RE_E
+  !
+  SPRITES C
+  GUN C
+  MAPON F N RE_NM *
+  MINIMAP C
+:RE_NM
+  FLASHT F N RE_R *
+  K 0xE02040 FLASHT F VH F M K 10 > K 1 A FRAME C      # hurt: a red frame
+:RE_R
+  R
+
+:COLUMN                            # (x --)  the wall of HITC HITU DIST, as tall as it is near
+  PROJ F DIST F V K 1 MAX CHT T
+  K 0x400000 CHT F V TSTEP T                   # 64 rows of the picture over that many
+  VH F CHT F S K 1 SAR                         # ( x top )
+  HITC F K 1 S K 12 < HITU F K 6 < A TEX A TXC T
+  DIST F K 5 M K 18 > SIDE F K 1 < A K 14 MIN K 10 < PALS A SHP T
+  D CHT F A VH F MIN  VW F M K 2 ' A K 2 < VIEW A PEND T
+  K 0 U S K 0 MAX TSTEP F M                    # ( x top ty )
+  Z K 0 MAX VW F M @ A K 2 < VIEW A            # ( ty p )
+:CO_L
+  U K 16 > K 63 P TXC F A FETCH8 K 2 < SHP F A FETCH32 U STORE32
+  VPIT F A Z TSTEP F A Z
+  D PEND F L CO_L *
+  ! ! R
+
+:RELATE                            # (thing --)  how far ahead of you it is, and how far right
+  D K 8 A F PX F S RLX T
+  D K 16 A F PY F S RLY T
+  RLX F DX F M RLY F DY F M A K 16 SAR U K 72 A T
+  RLY F DX F M RLX F DY F M S K 16 SAR Z K 80 A T R
+
+:SPRITES                           # the things in view, the farthest first
+  K 0 NORD T
+  THG
+:SP_L
+  D THEND F L N SP_SORTED *
+  D F N SP_NX *
+  D RELATE C
+  D K 72 A F K 16000 G N SP_NX *
+  D K 80 A F ABS  U K 72 A F K 65536 A  G SP_NX *
+  NORD F
+:SP_IN                             # ( thing i )  the nearer ones move up
+  D SP_PUT J
+  D K 1 S K 3 < ORDER A F D K 72 A F  K 3 ' K 72 A F  L N SP_PUT0 *
+  U K 3 < ORDER A T  K 1 S SP_IN B
+:SP_PUT0
+  !
+:SP_PUT
+  U Z K 3 < ORDER A T
+  NORD F K 1 A NORD T
+:SP_NX
+  TSZ A SP_L B
+:SP_SORTED
+  ! K 0
+:SP_D                              # ( i )
+  D NORD F L N SP_E *
+  D K 3 < ORDER A F ONETHING C
+  K 1 A SP_D B
+:SP_E
+  ! R
+
+:ONETHING                          # (thing --)
+  TI T
+  TI F K 72 A F SPD T
+  PROJ F SPD F V SPH T                         # a cell's height there
+  TI F F K 3 < TSCALE A F                      # ( size, 64 = a cell )
+  TI F F K 4 L N ON_S *
+  TI F K 32 A F K 3 E N ON_S *
+  TI F K 40 A F M K 24 V                       # bursting: it shrinks
+:ON_S
+  D SPH F M K 6 > SPZ T
+  SPZ F K 1 L ON_R *
+  K 1 >                                        # ( half its size )
+  K 34 Z S                                     # its middle hangs below the middle of the view
+  TICKN F K 4 M TI F K 5 > K 127 P K 3 < A SIN C K 15 SAR A       # and bobs
+  SPH F M K 6 SAR VH F K 1 > A SPZ F K 1 > S SPT T
+  TI F K 80 A F PROJ F M SPD F V K 16 SAR VW F K 1 > A SPZ F K 1 > S SPL T
+  TI F F K 3 < TPIC A F SPX T
+  SPD F K 5 M K 18 > K 13 MIN K 10 < PALS A SHP T
+  TI F F K 4 L N ON_GO *
+  TI F K 32 A F K 1 G N ON_GO *
+  PALS K 0x4000 A SHP T                        # just hit: white
+:ON_GO
+  SPRITE B
+:ON_R
+  ! R
+
+:SPRITE                            # (--)  picture SPX at SPL SPT, SPZ square, SPD away, colours SHP
+  K 0x400000 SPZ F V TSTEP T
+  SPT F SPZ F A VH F MIN D K 1 L SR_0 *
+  VW F M K 2 < VIEW A SPEND T
+  SPT F K 0 MAX D VH F L N SR_0 *
+  D VW F M K 2 < VIEW A SPTOP T
+  SPT F S TSTEP F M SPTY T
+  SPL F K 0 MAX
+:SR_L                              # ( x )
+  D SPL F SPZ F A VW F MIN L N SR_0 *
+  D K 3 < ZBUF A F SPD F L SR_NX *             # behind the wall
+  D SPL F S TSTEP F M K 16 > K 63 P K 6 < SPX F A TXC T
+  D K 2 < D SPEND F A PEND T
+  SPTOP F A SPTY F Z                           # ( x ty p )
+:SR_P
+  U K 16 > K 63 P TXC F A FETCH8 D SR_CLEAR J
+  K 2 < SHP F A FETCH32 U STORE32
+  VPIT F A Z TSTEP F A Z
+  D PEND F L SR_P *
+  ! ! SR_NX B
+:SR_CLEAR
+  ! VPIT F A Z TSTEP F A Z
+  D PEND F L SR_P *
+  ! !
+:SR_NX
+  K 1 A SR_L B
+:SR_0
+  ! R
+
+:GUN                               # what you shoot with, swaying as you walk
+  K 0 SPD T  PALS SHP T
+  VH F K 1 > SPZ T
+  VW F SPZ F S K 1 >  WALKT F K 14 M SIN C VW F M K 22 SAR A  SPL T
+  VH F SPZ F S  WALKT F K 28 M SIN C ABS VH F M K 21 SAR A
+  GUNT F K 18 S K 0 MAX VH F M K 7 > A  SPT T
+  GUNT F K 20 G N GU_G *
+  SPT F SPL F                                  # the flash, behind it
+  SPT F VH F K 5 > S SPT T
+  TEX K 17 K 12 < A SPX T  SPRITE C
+  SPL T SPT T
+:GU_G
+  TEX K 16 K 12 < A SPX T  SPRITE C
+  VW F K 1 > K 1 S  VH F K 1 > K 1 S  K 3 D K 0xF0F6FF  # a dot where it aims
+
+:VRECT                             # (x y w h rgb --)  in the picture; it must fit
+  VRC T VRH T VRW T
+  VW F M A K 2 < VIEW A
+:VR_R                              # ( p )
+  VRH F K 1 L VR_E *
+  D VRW F K 2 < U A                            # ( p q end )
+:VR_P
+  U U L N VR_N *
+  VRC F K 2 ' STORE32
+  Z K 4 A Z VR_P B
+:VR_N
+  ! !
+  VPIT F A  VRH F K 1 S VRH T VR_R B
+:VR_E
+  ! R
+
+:FRAME                             # (rgb n --)  a border n thick
+  FRN T FRC T
+  K 0 K 0 VW F FRN F FRC F VRECT C
+  K 0 VH F FRN F S VW F FRN F FRC F VRECT C
+  K 0 K 0 FRN F VH F FRC F VRECT C
+  VW F FRN F S K 0 FRN F VH F FRC F VRECT B
+
+:MINIMAP                           # the walls you have seen, MMD dots a cell, top right
+  VH F K 32 V K 2 MAX K 5 MIN MMD T
+  VW F MMD F K 33 M S MMX T
+  MMX F K 1 L VH F K 40 L O MM_E *
+  K 0
+:MM_L                              # ( cell )
+  D K 1024 L N MM_T *
+  D SEEN A FETCH8 N MM_NX *
+  D K 31 P K 16 <  U K 5 > K 16 <  MMD F  K 3 ' GRID A FETCH8 K 2 < MAPCOL A FETCH32  MMDOT C
+:MM_NX
+  K 1 A MM_L B
+:MM_T
+  ! THG
+:MM_TL                             # the bases still to find, and you
+  D THEND F L N MM_YOU *
+  D F K 4 S K 4 ULT N MM_TN *
+  D K 8 A F  U K 16 A F  MMD F  K 3 ' F K 4 S K 2 < BASECOL A FETCH32  MMDOT C
+:MM_TN
+  TSZ A MM_TL B
+:MM_YOU
+  !
+  PX F PY F MMD F K 0xFFFFFF MMDOT C
+  PX F DX F A PY F DY F A K 2 K 0xFFE45E MMDOT C
+:MM_E
+  R
+:MMDOT                             # (x y size rgb --)  a place in the cell, if the picture reaches there
+  VRC T D VRW T VRH T
+  MMD F M K 16 > K 2 A  Z MMD F M K 16 > MMX F A  Z
+  D VRH F A VH F L N MMD_NO *
+  VRW F VRH F VRC F VRECT B
+:MMD_NO
+  ! ! R
+
+# ---------------------------------------------------------------------
+# onto the screen
+# ---------------------------------------------------------------------
+:SHOW
+  BARNEW F  TICKN F BART F S K 50 L N  O N SW_V *   # the bar when it changes, and twice a second
+  TICKN F BART T  BAR C
+:SW_V
+  SC F K 1 E SW_ONE *
+  VIEW SRC1 T
+  K 0
+:SW_R                              # ( row )
+  D VH F L N SW_E *
+  SRC1 F VPIT F A SRCE T
+  SRC1 F ROWB                                  # ( row src dst )
+:SW_P
+  U FETCH32 D K 32 < O                         # ( row src dst two-pixels )
+  SJUMP F B
+:SW_6 D K 2 ' K 40 A T
+:SW_5 D K 2 ' K 32 A T
+:SW_4 D K 2 ' K 24 A T
+:SW_3 D K 2 ' K 16 A T
+:SW_2 D K 2 ' K 8 A T
+:SW_1 U T
+  SBYTES F A Z K 4 A Z
+  U SRCE F L SW_P *
+  ! SRC1 T
+  K 1
+:SW_C                              # ( row i )  the same row SC times
+  D SC F L N SW_B *
+  ROWB U ROWBY F M ROWB A ROWBY F MOVE
+  K 1 A SW_C B
+:SW_B
+  !
+  ROWB XO F K 2 ' SC F M YO F A  ROWBY F K 2 > SC F BLIT
+  K 1 A SW_R B
+:SW_E
+  ! R
+:SW_ONE
+  VIEW XO F YO F VW F VH F BLIT R
+
+:LAYOUT                            # how big everything is on this screen
+  GWIDTH SW T  GHEIGHT SH T
+  SW F VIEWMAX K 1 S A VIEWMAX V K 1 MAX K 12 MIN SC T
+  SW F K 640 V K 1 MAX TS T                    # the bar's letters
+  TS F K 24 M BARH T
+  SH F BARH F S  SC F VIEWROWS M G N LA_SC *   # a tall screen: bigger dots, not fewer rows
+  SC F K 12 L N LA_SC *
+  SH F BARH F S VIEWROWS K 1 S A VIEWROWS V K 12 MIN SC T
+:LA_SC
+  SW F SC F V VIEWMAX MIN VW T
+  SH F BARH F S SC F V VIEWROWS MIN K 8 MAX VH T
+  SW F VW F SC F M S K 1 > XO T
+  SH F BARH F S VH F SC F M S K 1 > K 0 MAX YO T
+  VW F K 2 < VPIT T
+  SC F K 2 < SBYTES T  VPIT F SC F M ROWBY T
+  SC F K 1 A K 1 > K 1 S K 3 < SJUMPS A F SJUMP T
+  VW F K 49648 M PROJ T
+  K 0
+:LA_R                              # ( row )  the ceiling and the floor, darker toward the horizon
+  D VH F L N LA_E *
+  D K 1 < K 1 A VH F S                         # twice how far below the middle
+  D K 0 G K 0x1C4450 K 0x5A1E4C PICKC C LAC T
+  ABS K 1 MAX PROJ F K 8 > Z V                 # cells away, x 256
+  K 22 M K 8 > K 256 Z S K 24 MAX LAC F Z DIM C LAC T
+  D VPIT F M BACK A D VPIT F A Z               # ( row end p )
+:LA_P
+  LAC F U STORE32
+  K 4 A U U G LA_P *
+  ! ! K 1 A LA_R B
+:LA_E
+  !
+:WIPE                              # the whole screen black, and the bar again
+  K 0 K 0 SW F SH F K 0 FILLRECT
+  K 1 BARNEW T R
+
+:SIZED                             # the window changed size
+  GWIDTH SW F E GHEIGHT SH F E P SZ_R *
+  LAYOUT C
+:SZ_R
+  R
+
+:PICKC                             # (flag a b -- a | b)
+  @ PI_A *
+  Z
+:PI_A
+  ! R
+:DIM                               # (rgb 0..256 -- rgb)
+  DIMN T
+  D K 0xFF00FF P DIMN F M K 8 > K 0xFF00FF P
+  Z K 0xFF00 P DIMN F M K 8 > K 0xFF00 P O R
+
+# the bar: health, antibodies, the bases, the level, a message
+:BAR
+  BARNEW F N BA_T *
+  K 0 BARNEW T
+  K 0 SH F BARH F S SW F BARH F K 0x140A24 FILLRECT
+  K 0 SH F BARH F S SW F TS F K 0xFF2BD6 FILLRECT
+:BA_T
+  TS F K 3 < BX T
+  &"HP " K 0x8A93B8 BTEXT C
+  HP F HP F K 30 G K 0x39FF14 K 0xFF3048 PICKC C BNUM C
+  &"  AB " K 0x8A93B8 BTEXT C
+  AMMO F K 0x00F0FF BNUM C
+  &"  " K 0 BTEXT C
+  K 0
+:BA_B                              # ( i )
+  D K 4 L N BA_L *
+  D K 1 < LETTERS A
+  BASES F K 2 ' > K 1 P  K 2 ' K 2 < BASECOL A FETCH32  K 0x3A2A5A PICKC C  BTEXT C
+  K 1 A BA_B B
+:BA_L
+  !
+  &"  L" K 0x8A93B8 BTEXT C
+  LEVEL F K 0xF0F6FF BNUM C
+  MSG F N BA_R *
+  &"  " K 0 BTEXT C
+  MSG F K 0xFFE45E BTEXT C
+:BA_R
+  R
+:BNUM                              # (n rgb --)
+  Z NUMS K 4 A K 0 U STORE8                    # ( rgb end )
+:BN_L
+  K 1 S                                        # ( rgb n p )  (n under p)
+  Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8         # ( rgb p n/10 )
+  Z U N BN_E *
+  BN_L B
+:BN_E
+  Z ! Z BTEXT B
+:BTEXT                             # (text rgb --)  and move along
+  U BX F SH F BARH F S TS F K 5 M A            # ( text rgb text x y )
+  K 3 ' K 0x140A24 TS F GTEXTS
+  ! STRLEN K 3 < TS F M BX F A BX T R
+
+# ---------------------------------------------------------------------
+# the screens between
+# ---------------------------------------------------------------------
+:SCREEN                            # (draw --)  show it until a key; Q and Esc quit
+  SCDRAW T
+  __TICKS F SCT T
+:SC_D
+  SIZED C
+  SCDRAW F C
+:SC_K
+  K 0 KEYDOWN AWAY T
+  EVENT D K -1 E SC_W *
+  K 0xFFFF P
+  D K 27 E SC_Q *
+  D K 32 O K 113 E SC_Q *
+  D K 2000 L N SC_SKIP *                       # the mouse
+  __TICKS F SCT F K 50 A L SC_SKIP *           # still held from the game
+  ! K 0 AWAY T R
+:SC_SKIP
+  ! SC_K B
+:SC_Q
+  ! K 1 QUITS T K 0 AWAY T R
+:SC_W
+  ! WAIT
+  GWIDTH SW F E GHEIGHT SH F E P N SC_D *
+  K 0 KEYDOWN AWAY F N P SC_D *                # in front again: the desktop wiped it
+  SC_K B
+
+:LINE                              # (text row rgb scale --)  in the middle; row in 1/32 of the height
+  LNS T LNC T LNR T LNT T
+  LNT F STRLEN K 1 MAX K 3 < SW F Z V K 1 MAX LNS F MIN LNS T
+  LNT F
+  SW F LNT F STRLEN K 3 < LNS F M S K 1 >
+  SH F LNR F M K 5 >
+  LNC F K -1 LNS F GTEXTS R
+
+:BLANK                             # (rgb --)  a dark screen, a band of colour above and below
+  { K 0 K 0 SW F SH F K 0x0A0414 FILLRECT }
+  K 0 K 0 SW F SH F K 5 > K 4 ' FILLRECT
+  K 0 SH F SH F K 5 > S SW F SH F K 5 > K 4 ' FILLRECT
+  ! R
+
+:BIG   TS F K 5 M R
+:MID   TS F K 2 M R
+
+:TITLE
+  K 0xFF2BD6 BLANK C
+  &"HELIX" K 3 K 0x00F0FF BIG C LINE C
+  &"You are an immune cell in an infected cell." K 10 K 0xF0F6FF TS F LINE C
+  &"Collect A, C, G and T. They open the nucleus." K 12 K 0xF0F6FF TS F LINE C
+  &"W S or up down   walk" K 15 K 0xA9B8D0 TS F LINE C
+  &"left right   turn      A D   sideways" K 17 K 0xA9B8D0 TS F LINE C
+  &"space   shoot      E   open a door" K 19 K 0xA9B8D0 TS F LINE C
+  &"M map   P pause   Q quit" K 21 K 0xA9B8D0 TS F LINE C
+  &"press a key" K 25 K 0xFFE45E MID C LINE B
+
+:PAUSESC
+  K 0x3D5AFE BLANK C
+  &"PAUSED" K 10 K 0x00F0FF BIG C LINE C
+  &"a key goes on, Q quits" K 20 K 0xA9B8D0 TS F LINE B
+
+:CLEARED
+  K 0x39FF14 BLANK C
+  &"NUCLEUS REACHED" K 8 K 0x39FF14 TS F K 3 M LINE C
+  K 14 TALLY C
+  &"press a key: the next cell is worse" K 22 K 0xFFE45E TS F LINE B
+
+:DEADSC
+  K 0xFF3048 BLANK C
+  &"INFECTED" K 8 K 0xFF3048 TS F K 4 M LINE C
+  K 15 TALLY C
+  &"press a key to try this level again" K 22 K 0xFFE45E TS F LINE B
+
+:WINSC
+  K 0xFFE45E BLANK C
+  &"THE CELL IS SAVED" K 8 K 0xFFE45E TS F K 3 M LINE C
+  &"All three nuclei are clean." K 14 K 0xF0F6FF TS F LINE C
+  K 17 TALLY C
+  &"press a key to play again, Q quits" K 23 K 0xA9B8D0 TS F LINE B
+
+:TALLY                             # (row --)  how many viruses of this level are gone
+  &"viruses destroyed: " TLB K 19 MOVE
+  TLB K 19 A LKILLS F TWO C
+  &" of " U K 4 MOVE K 4 A
+  LVIR F TWO C
+  K 0 Z STORE8
+  TLB Z K 0xF0F6FF TS F LINE B
+:TWO                               # (addr n -- addr+2)
+  D K 10 V K 48 A K 2 ' STORE8
+  K 10 % K 48 A U K 1 A STORE8 K 2 A R
+
+:DIES                              # the sound of losing
+  K 3 K 30000 K 150 K 900 SOUND K 3000 Z BEND
+  K 4 K 22000 K 150 K 1200 SOUND K 5000 Z BEND R
+
+# ---------------------------------------------------------------------
+# a level
+# ---------------------------------------------------------------------
+:LOADMAP
+  GRID K 1024 K 1 FILL  SEEN K 1024 K 0 FILL  DOPN K 8192 K 0 FILL
+  THG MAXT TSZ M K 0 FILL  THG THEND T
+  HOLD K 48 K 0 FILL  HELD K 48 K 0 FILL
+  K 0 DOORN T  K 0 BASES T  K 0 LKILLS T  K 0 LVIR T  K 0 GUNT T  K 0 FLASHT T
+  K 0 WALKT T  K 0 TICKN T  K 0 BART T  K 0 USEIT T  K 0 TRIGGER T
+  LEVEL F K 1 S K 3 < LEVELS A F LDP T
+  K 0 LDY T
+:LD_ROW
+  LDP F FETCH8 N LD_E *                        # an empty line ends the map
+  K 0 LDX T
+:LD_C
+  LDP F FETCH8  LDP F K 1 A LDP T
+  D N LD_NR *
+  LDCELL C
+  LDX F K 1 A LDX T LD_C B
+:LD_NR
+  ! LDY F K 1 A LDY T LD_ROW B
+:LD_E
+  ANG F COS C DX T  ANG F SIN C DY T
+  LEVEL F K 1 S K 3 < LNAMES A F SAY B
+
+:LDCELL                            # (character --)
+  LDC T
+  K 0
+:LC_L                              # ( i )  which of these is it?
+  D LCHARS A FETCH8 D N LC_OPEN *
+  LDC F E LC_GOT *
+  K 1 A LC_L B
+:LC_GOT                            # 0-4 walls and doors, 5-8 you, 9-18 things 1-10
+  D K 5 L LC_WALL *
+  K 0 LDGRID C
+  D K 9 L LC_YOU *
+  K 8 S                                        # ( kind )
+  D THEND F T
+  D K 3 < TOUGH A F THEND F K 24 A T
+  K 4 L LVIR F A LVIR T
+  LDX F K 16 < K 32768 O THEND F K 8 A T
+  LDY F K 16 < K 32768 O THEND F K 16 A T
+  THEND F TSZ A THEND T R
+:LC_WALL
+  K 1 A LDGRID B
+:LC_YOU
+  K 5 S K 8 < ANG T                            # > v < ^
+  LDX F K 16 < K 32768 O PX T
+  LDY F K 16 < K 32768 O PY T R
+:LC_OPEN
+  ! ! K 0
+:LDGRID                            # (code --)
+  LDY F K 5 < LDX F A GRID A STORE8 R
+
+# ---------------------------------------------------------------------
+# tables made at the start
+# ---------------------------------------------------------------------
+:SIN                               # (angle -- 16.16)
+  K 1023 P K 3 < SINT A F R
+:COS
+  K 256 A SIN B
+
+:SINES                             # a quarter by s(i+1) = 2 cos(a) s(i) - s(i-1), a = 2 pi / 1024,
+  K 0 SI0 T  K 6588356 SI1 T  K 0              # << 30; the rest are mirrors of it
+:SI_L
+  D K 257 L N SI_E *
+  SI0 F K 8192 A K 14 SAR K 65536 MIN          # ( i s )
+  D K 2 ' SIPUT C
+  D K 512 K 3 ' S SIPUT C
+  D ~ K 2 ' K 512 A SIPUT C
+  ~ K 1024 K 2 ' S SIPUT C
+  SI1 F D K 2147443222 M K 536870912 A K 30 SAR SI0 F S  SI1 T SI0 T
+  K 1 A SI_L B
+:SI_E
+  ! R
+:SIPUT                             # (s i --)
+  K 1023 P K 3 < SINT A T R
+
+:PALETTE
+  K 0
+:PA_L                              # ( n )  shade * 256 + colour
+  D K 4096 L N PA_W *
+  D K 4 > K 15 P K 2 < HUES A FETCH32
+  U K 15 P K 1 A K 4 < DIM C                   # brightness 1/16 .. 16/16
+  U K 8 > K 16 Z S K 4 < DIM C
+  U K 2 < PALS A STORE32
+  K 1 A PA_L B
+:PA_W
+  D K 4352 L N PA_E *
+  K 0xFFD8E8 U K 2 < PALS A STORE32
+  K 1 A PA_W B
+:PA_E
+  ! R
+
+# pictures: 0 membrane 1 mitochondrion 2 DNA 3 door 4 nucleus door
+#           5 6 7 viruses  8-11 bases  12 health 13 ammo 14 nucleus  16 gun 17 flash
+:PICTURES
+  TEX K 0x12000 K 0 FILL
+  K 0 P_MEMB PAINT C
+  K 1 P_MITO PAINT C
+  K 2 P_DNA PAINT C
+  K 3 P_DOOR PAINT C
+  K 4 P_NDOOR PAINT C
+  K 5 INTO C  K 10 K 24 K 2 K 11 K 20 GERM C
+  K 6 INTO C  K 7 K 25 K 4 K 9 K 16 GERM C
+  K 7 INTO C  K 15 K 26 K 5 K 7 K 23 GERM C
+  K 0
+:PI_B                              # ( i )  a base: a ball with its letter
+  D K 4 L N PI_X *
+  D K 8 A INTO C
+  K 32 K 32 K 28 K 3 ' K 2 < BHUE A FETCH32 DISC C
+  D K 7 M GLYPHS A K 22 K 18 K 4 K 0x8F LETTER C
+  K 1 A PI_B B
+:PI_X
+  !
+  K 12 INTO C                                  # health: a white box, a red cross
+  K 6 K 10 K 52 K 44 K 0x8D TRECT C
+  K 8 K 12 K 48 K 40 K 0x8F TRECT C
+  K 27 K 16 K 10 K 32 K 0x5E TRECT C
+  K 16 K 27 K 32 K 10 K 0x5E TRECT C
+  K 13 INTO C                                  # ammo: an antibody, which is a Y
+  K 32 K 32 K 29 K 6 DISC C
+  GLYPHS K 28 A K 19 K 14 K 5 K 0x8F LETTER C
+  K 14 INTO C                                  # the nucleus, with its nucleolus
+  K 32 K 32 K 31 K 7 DISC C
+  K 40 K 38 K 12 K 1 DISC C
+  K 20 K 22 K 5 K 6 DISC C
+  K 22 K 44 K 4 K 6 DISC C
+  K 42 K 16 K 4 K 6 DISC C
+  K 16 INTO C
+  K 26 K 40 K 12 K 24 K 0x05 TRECT C           # an antibody again: a stem and two arms
+  K 28 K 40 K 8 K 24 K 0x0A TRECT C
+  K 29 K 40 K 3 K 24 K 0x0F TRECT C
+  K 26 K 52 K 12 K 3 K 0x79 TRECT C
+  K 0
+:PI_G                              # ( i )  from the stem out to the tips
+  D K 6 L N PI_GE *
+  K 32 U K 4 M S  K 40 K 2 ' K 5 M S  K 6 K 7 DISC C
+  K 32 U K 4 M A  K 40 K 2 ' K 5 M S  K 6 K 7 DISC C
+  K 1 A PI_G B
+:PI_GE
+  !
+  K 11 K 12 K 7 K 6 DISC C  K 53 K 12 K 7 K 6 DISC C
+  K 17 INTO C
+  K 32 K 24 K 20 K 4 DISC C
+  K 32 K 24 K 12 K 8 DISC B
+
+:INTO  K 12 < TEX A TXB T R        # (picture --)  draw into that one
+
+:PAINT                             # (picture routine --)  a wall: routine gives the colour of GV down, GU across
+  PAR T INTO C
+  K 0 GU T
+:PN_U
+  K 0 GV T
+:PN_V
+  PAR F C  GU F K 6 < GV F A TXB F A STORE8
+  GV F K 1 A D GV T K 64 L PN_V *
+  GU F K 1 A D GU T K 64 L PN_U *
+  R
+:HUE                               # (brightness hue -- colour)  brightness held to 1..15
+  K 4 < Z K 1 MAX K 15 MIN O R
+
+:P_MEMB                            # round lipid heads, every other row moved along
+  GV F K 16 P K 1 > GU F A K 15 P K 8 S D M
+  GV F K 15 P K 8 S D M A
+  K 6 V K 14 Z S K 1 HUE B
+:P_MITO                            # folds
+  GU F K 32 M SIN C K 5 M K 16 SAR GV F A K 15 P K 8 S ABS K 1 < K 14 Z S K 9 HUE B
+:P_DNA                             # two strands that cross, and the pairs between them
+  GV F K 16 M SIN C K 21 M K 16 SAR PDA T
+  GU F K 32 S PDA F S ABS D K 5 L PD_A *  !
+  GU F K 32 S PDA F A ABS D K 5 L PD_B *  !
+  GV F K 7 P K 3 L N PD_0 *
+  GU F K 32 S ABS PDA F ABS L N PD_0 *
+  K 10 GV F K 3 > K 3 P  GU F K 32 L K 3 M X  K 2 < BHUE A FETCH32 HUE B
+:PD_A  K 2 M K 15 Z S K 6 HUE B
+:PD_B  K 2 M K 15 Z S K 1 HUE B
+:PD_0  GU F GV F X K 3 > K 1 P K 3 A K 7 HUE B
+:P_DOOR                            # plates, and a stripe that says: this one opens
+  GU F K 3 L GU F K 60 G O PR_DARK *
+  GV F K 28 S K 9 ULT PR_STR *
+  GV F K 15 P K 2 L PR_DARK *
+  GV F K 15 P K 1 > K 5 A K 10 HUE B
+:PR_DARK  K 3 K 10 HUE B
+:PR_STR   GU F GV F A K 8 P K 4 M K 5 A K 4 HUE B
+:P_NDOOR                           # rings, and a lamp for each base
+  GU F K 31 P K 12 S K 9 ULT  GV F K 31 P K 12 S K 9 ULT P PO_LAMP *
+  GU F K 32 S D M GV F K 32 S D M A K 5 > K 15 P K 7 S ABS K 4 A K 7 HUE B
+:PO_LAMP
+  K 13 GV F K 5 > K 1 < GU F K 5 > A K 2 < BHUE A FETCH32 HUE B
+
+:DISC                              # (cx cy r hue --)  a ball lit from above left
+  DSH T DSR T DSY T DSX T
+  DSX F DSR F S K 0 MAX GU T
+:DS_U
+  GU F DSX F DSR F A K 63 MIN G DS_E *
+  DSY F DSR F S K 0 MAX GV T
+:DS_V
+  GV F DSY F DSR F A K 63 MIN G DS_N *
+  GU F DSX F S D M GV F DSY F S D M A  DSR F D M L N DS_NV *
+  GU F DSX F S DSR F K 3 V A D M  GV F DSY F S DSR F K 3 V A D M A
+  K 13 M DSR F D M K 2 M V K 15 Z S  DSH F HUE C
+  GU F K 6 < GV F A TXB F A STORE8
+:DS_NV
+  GV F K 1 A GV T DS_V B
+:DS_N
+  GU F K 1 A GU T DS_U B
+:DS_E
+  R
+
+:TRECT                             # (x y w h colour --)
+  DSH T DSR T TRW T DSY T DSX T
+:TR_L
+  TRW F K 1 L DS_E *
+  DSX F K 6 < DSY F A TXB F A DSR F DSH F FILL
+  DSX F K 1 A DSX T  TRW F K 1 S TRW T TR_L B
+
+:LETTER                            # (rows x y size colour --)  5 x 7 dots
+  LEC T LES T LEY T LEX T LEP T
+  K 0
+:LE_L                              # ( i )
+  D K 35 L N LE_E *
+  D K 5 V LEP F A FETCH8  U K 5 % K 4 Z S > K 1 P N LE_N *
+  D K 5 % LES F M LEX F A  U K 5 V LES F M LEY F A  LES F LES F LEC F TRECT C
+:LE_N
+  K 1 A LE_L B
+:LE_E
+  ! R
+
+:GERM                              # (spikes reach spike-hue hue radius --)  a virus
+  GER T GEH T GEI T GEA T GEN T
+  K 0
+:GE_L
+  D GEN F L N GE_B *
+  D K 10 < GEN F V GEB T
+  GEB F COS C GEA F M K 16 SAR K 32 A
+  GEB F SIN C GEA F M K 16 SAR K 32 A  K 5 GEI F DISC C
+  K 1 A GE_L B
+:GE_B
+  ! K 32 K 32 GER F GEH F DISC C
+  K 24 K 28 K 6 K 8 DISC C  K 40 K 28 K 6 K 8 DISC C      # it looks at you
+  K 24 K 28 K 4 K 4 K 0x51 TRECT C  K 37 K 28 K 4 K 4 K 0x51 TRECT C
+  K 18 K 20 K 10 K 3 K 0x51 TRECT C  K 37 K 20 K 10 K 3 K 0x51 TRECT C
+  K 25 K 41 K 15 K 3 K 0x51 TRECT C
+  K 27 K 41 K 2 K 5 K 0x8F TRECT C  K 36 K 41 K 2 K 5 K 0x8F TRECT B
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:SJUMPS .quad SW_1 SW_2 SW_3 SW_4 SW_5 SW_6
+:LEVELS .quad MAP1 MAP2 MAP3
+:LNAMES .quad NAME1 NAME2 NAME3
+:PACE   .quad 0 1500 3300 2000                 # by kind: how far in two ticks,
+:BITE   .quad 0 9 6 17                         # what a touch costs,
+:TOUGH  .quad 0 2 1 5 0 0 0 0 0 0 0            # how many hits it takes,
+:TSCALE .quad 0 44 34 56 24 24 24 24 24 24 60  # its size, 64 = a cell,
+:TPIC   .quad 0 0x605000 0x606000 0x607000 0x608000 0x609000 0x60A000 0x60B000 0x60C000 0x60D000 0x60E000
+:BNOTE  .quad 44000 52325 65925 78399
+:BASSL  .quad 5500 0 5500 0 6541 0 5500 0 7342 0 7342 0 6541 0 4900 0
+        .quad 5500 0 5500 0 6541 0 8241 0 7342 0 6541 0 5500 0 0 0
+:TUNE   .quad 0 22000 0 26163 0 0 32963 0 29366 0 0 26163 0 0 0 0
+        .quad 0 22000 0 26163 0 39200 32963 0 29366 0 26163 0 22000 0 0 0
+.align 4
+:HUES                              # 0 grey 1 pink 2 green 3 blue 4 amber 5 red 6 cyan 7 purple 8 white
+.dword 0xC8D0E0 0xFF5AB0 0x50F060 0x4A7CFF 0xFFC030 0xFF3048 0x40E8F0 0xA050FF   # 9 orange 10 teal 11 lime
+.dword 0xFFFFFF 0xFF8040 0x40B8A8 0xB8F040 0xC8D0E0 0xC8D0E0 0xC8D0E0 0xC8D0E0
+:BHUE    .dword 2 3 4 5                        # A green  C blue  G amber  T red
+:BASECOL .dword 0x39FF14 0x4A8CFF 0xFFC030 0xFF3048
+:MAPCOL  .dword 0 0xC04488 0xC06030 0x6040A0 0x40E8F0 0xA050FF
+:LETTERS .byte "A" 0 "C" 0 "G" 0 "T" 0
+:LCHARS  .byte "#%&DN>v<^123ACGTha" "X" 0
+:GLYPHS                            # A C G T Y, 5 x 7
+.byte 0x0E 0x11 0x11 0x1F 0x11 0x11 0x11
+.byte 0x0E 0x11 0x10 0x10 0x10 0x11 0x0E
+.byte 0x0E 0x11 0x10 0x17 0x11 0x11 0x0E
+.byte 0x1F 0x04 0x04 0x04 0x04 0x04 0x04
+.byte 0x11 0x11 0x0A 0x04 0x04 0x04 0x04
+:NAME1 .string "Level 1: the membrane"
+:NAME2 .string "Level 2: the mitochondria"
+:NAME3 .string "Level 3: the reading room"
+
+# # % & walls   D door   N nucleus door   > v < ^ you   1 2 3 viruses
+# A C G T bases   h health   a ammo   X the nucleus
+:MAP1
+.string "########################"
+.string "#>....#......#....a....#"
+.string "#.....#......#.........#"
+.string "#.....D..1...D....1..A.#"
+.string "#.....#......#.........#"
+.string "#..h..#......#.........#"
+.string "####D####%%D%%####D#####"
+.string "#......#%......%#......#"
+.string "#..1...#%.1..C.%#..2...#"
+.string "#......D........D......#"
+.string "#..G...#%......%#..T...#"
+.string "#......#%..a...%#......#"
+.string "########%%%N%%%%########"
+.string "#######&.......&########"
+.string "#######&...X...&########"
+.string "########################"
+.byte 0
+:MAP2
+.string "%%%%%%%%%%%%%%%%%%%%%%%%"
+.string "%..a%........%....2....%"
+.string "%.>.D...1....D.........%"
+.string "%...%........%....G....%"
+.string "%%D%%..&&&&..%.........%"
+.string "%...%..&..&..%%%%D%%%%%%"
+.string "%.1.%..&A.D..%.........%"
+.string "%...%..&..&..D....1....%"
+.string "%.h.%..&&&&..%....3..a.%"
+.string "%...%........%.........%"
+.string "%%D%%%%%%D%%%%%%%%%%D%%%"
+.string "#......#......&........#"
+.string "#..2...D...2..&..C..1..#"
+.string "#......#......D........#"
+.string "#...T..#..h...&......a.#"
+.string "################&&&&N&&&"
+.string "################&......&"
+.string "################&......&"
+.string "################&...X..&"
+.string "################&&&&&&&&"
+.byte 0
+:MAP3
+.string "&&&&&&&&&&&&&&&&&&&&&&&&&&&&"
+.string "&v..&......2.....&....3....&"
+.string "&...D......&.....D.........&"
+.string "&...&..1...&..1..&..A......&"
+.string "&.a.&......&.....&.........&"
+.string "&&D&&&&&D&&&&&D&&&&&&&D&&&&&"
+.string "%......%......%.....%......%"
+.string "%..2...D..h...%..3..D...2..%"
+.string "%......%......D.....%......%"
+.string "%.C....%..2...%..a..%....h.%"
+.string "%%%%D%%%%%%D%%%%%%D%%%%D%%%%"
+.string "#......#......#......#.....#"
+.string "#..1...#..3...D......#..1..#"
+.string "#......D......#..2...D.....#"
+.string "#...a..#......#......#..G..#"
+.string "####D############D##########"
+.string "&..........&..............a&"
+.string "&..3.......D......3........&"
+.string "&......T...&...............&"
+.string "&..........&........h......&"
+.string "&&&&&&&&&&&&&&&&&&&&&N&&&&&&"
+.string "################&..........&"
+.string "################&..........&"
+.string "################&....X.....&"
+.string "############################"
+.byte 0
+
+.align 8
+:LEVEL   .quad 1
+:HP      .quad 0
+:AMMO    .quad 0
+:KILLS   .quad 0
+:LKILLS  .quad 0
+:LVIR    .quad 0
+:BASES   .quad 0                   # bits: A C G T
+:PX      .quad 0
+:PY      .quad 0
+:ANG     .quad 0
+:DX      .quad 0                   # the way you look
+:DY      .quad 0
+:ENDED    .quad 0                   # 1 you died  2 you are through
+:QUITS   .quad 0
+:PAUSED  .quad 0
+:AWAY    .quad 0
+:MAPON   .quad 0
+:USEIT   .quad 0
+:TRIGGER .quad 0
+:FIRING  .quad 0
+:HELD    .zero 48                  # forward back left right, sideways left right
+:HOLD    .zero 48
+:FRAMES  .quad 0
+:DRAWT   .quad 0
+:LAST    .quad 0
+:TICKN   .quad 0
+:TURNT   .quad 0
+:GUNT    .quad 0
+:FLASHT  .quad 0
+:MSG     .quad 0
+:MSGT    .quad 0
+:WF      .quad 0
+:WR      .quad 0
+:WS      .quad 0
+:WVX     .quad 0
+:WVY     .quad 0
+:WALKT   .quad 0
+:BLX     .quad 0
+:BLY     .quad 0
+:BLR     .quad 0
+:OPC     .quad 0
+:DOORN   .quad 0
+:DOORQ   .zero 264
+:SHD     .quad 0
+:SHT     .quad 0
+:TI      .quad 0
+:THEND   .quad 0
+:VDX     .quad 0
+:VDY     .quad 0
+:VDL     .quad 0
+:VSP     .quad 0
+:NX      .quad 0
+:NY      .quad 0
+:SDX1    .quad 0
+:SDY1    .quad 0
+:SEN     .quad 0
+:RX      .quad 0
+:RY      .quad 0
+:DDX     .quad 0
+:DDY     .quad 0
+:SDX     .quad 0
+:SDY     .quad 0
+:STX     .quad 0
+:STY     .quad 0
+:DIST    .quad 0
+:SIDE    .quad 0
+:HITC    .quad 0
+:HCELL   .quad 0
+:HITU    .quad 0
+:PLX     .quad 0
+:PLY     .quad 0
+:PROJ    .quad 0
+:CHT     .quad 0
+:TSTEP   .quad 0
+:TXC     .quad 0
+:SHP     .quad 0
+:PEND    .quad 0
+:RLX     .quad 0
+:RLY     .quad 0
+:NORD    .quad 0
+:SPD     .quad 0
+:SPH     .quad 0
+:SPZ     .quad 0
+:SPT     .quad 0
+:SPL     .quad 0
+:SPX     .quad 0
+:SPEND   .quad 0
+:SPTOP   .quad 0
+:SPTY    .quad 0
+:VRC     .quad 0
+:VRH     .quad 0
+:VRW     .quad 0
+:FRN     .quad 0
+:FRC     .quad 0
+:MMX     .quad 0
+:MMD     .quad 0
+:SW      .quad 0
+:SH      .quad 0
+:SC      .quad 0
+:TS      .quad 0
+:VW      .quad 0
+:VH      .quad 0
+:XO      .quad 0
+:YO      .quad 0
+:BARH    .quad 0
+:BARNEW  .quad 0
+:BART    .quad 0
+:VPIT    .quad 0
+:SBYTES  .quad 0
+:ROWBY   .quad 0
+:SJUMP   .quad 0
+:SRC1    .quad 0
+:SRCE    .quad 0
+:LAC     .quad 0
+:DIMN    .quad 0
+:BX      .quad 0
+:NUMS    .zero 8
+:SCDRAW  .quad 0
+:SCT     .quad 0
+:LNS     .quad 0
+:LNC     .quad 0
+:LNR     .quad 0
+:LNT     .quad 0
+:TLB     .zero 32
+:LDP     .quad 0
+:LDX     .quad 0
+:LDY     .quad 0
+:LDC     .quad 0
+:SI0     .quad 0
+:SI1     .quad 0
+:TXB     .quad 0
+:PAR     .quad 0
+:GU      .quad 0
+:GV      .quad 0
+:PDA     .quad 0
+:DSX     .quad 0
+:DSY     .quad 0
+:DSR     .quad 0
+:DSH     .quad 0
+:TRW     .quad 0
+:LEP     .quad 0
+:LEX     .quad 0
+:LEY     .quad 0
+:LES     .quad 0
+:LEC     .quad 0
+:GEN     .quad 0
+:GEA     .quad 0
+:GEI     .quad 0
+:GEH     .quad 0
+:GER     .quad 0
+:GEB     .quad 0

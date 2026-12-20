@@ -24,6 +24,13 @@ On the clock, on the screen
   mandel             the Mandelbrot set in fixed point: arrows pan,
                      +/- zoom, m/l change the iteration limit
 
+In three dimensions (needs a graphics screen, better with sound)
+  helix              you are an immune cell inside an infected cell.
+                     W S or up/down walk, A D step sideways, left/right
+                     turn, space shoots, E opens a door, M map, P pause.
+                     A C G and T open the purple door to the nucleus.
+                     Three levels; "helix 2" starts on the second
+
 Words and numbers
   hangman            a word out of this machine and its biology
   bulls              bulls and cows: four different digits, ten guesses
@@ -60,6 +67,11 @@ the table of kernel routines lib/disk.aa publishes for programs):
                    the clock a game moves on.  WAIT (hlt) between
                    steps hands the CPU back until the next tick.
   RAND             the hardware counter, for the dice and the mazes
+  KEYDOWN          (scancode -- flag) is a key held down right now?  EVENT
+                   only says that it was pressed.  helix walks for as long
+                   as W is down.  0 KEYDOWN asks whether this window is in
+                   front; helix waits while it is not.  Over a serial line
+                   no key is ever down: there helix takes a short step
 
 The screen is an xterm (lib/term.aa): the alternate screen (\e[?1049h)
 keeps the shell's text safe while you play, \e[?25l hides the cursor,
@@ -70,7 +82,10 @@ There is no floating point here - 64 opcodes and not one of them
 touches an FPU - so mandel scales every number by 2^24 and shifts a
 product back down with SAR.  That is the whole of its arithmetic.
 
-tests/gametest.py plays all of them in the emulator and checks what
+tests/helixtest.py checks helix's walls against a raycaster in Python
+and has a bot play its levels to the end.
+
+tests/gametest.py plays the others in the emulator and checks what
 they do against an answer worked out in Python: the nim-sum, a
 negamax, the genetic code, the rules of reversi, and a flood fill of
 the maze to prove it is a maze.

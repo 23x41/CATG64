@@ -209,6 +209,7 @@ MACROS = {
     # the clock and the terminal (lib/std.aa, lib/term.aa).  __TICKS and __HZ
     # are variables, so they are read the usual way: __TICKS F
     "EPOCH": "__EPOCH C", "EVENT": "__TERM_EVENT C", "COLS": "__TERM_COLS C", "ROWS": "__TERM_ROWS C",
+    "KEYDOWN": "__TERM_KEYDOWN C",
     # pixels on the framebuffer (lib/gfx.aa)
     "GWIDTH": "__GFX_W C", "GHEIGHT": "__GFX_H C", "GBEGIN": "__GFX_BEGIN C", "GEND": "__GFX_END C",
     "PSET": "__GFX_PSET C", "PGET": "__GFX_PGET C", "FILLRECT": "__GFX_RECT C", "DRAWLINE": "__GFX_LINE C",
@@ -245,6 +246,8 @@ API_NAMES = [
     # the sound card (lib/sound.aa)
     "__SND_CARD", "__SND_SOUND", "__SND_BEND", "__SND_TONE", "__SND_NOISE", "__SND_PLAY",
     "__SND_VOLUME", "__SND_OFF", "__SND_LEFT",
+    # which keys are held down (lib/term.aa)
+    "__TERM_KEYDOWN",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",

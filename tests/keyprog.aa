@@ -1,0 +1,14 @@
+# keyprog.aa -- for tests/helixtest.py: says when what KEYDOWN answers changes
+#   keys N:  1 = this program has the keyboard, + 2 W held, + 4 the up arrow held
+:LOOP
+  EVENT K 0xFFFF P K 113 E QUITS *             # q
+  K 0 KEYDOWN  K 0x11 KEYDOWN K 1 < O  K 0xC8 KEYDOWN K 2 < O
+  D WAS F E SAME *
+  D WAS T "keys " PUTN CR
+  LOOP B
+:SAME
+  ! WAIT LOOP B
+:QUITS
+  "keyprog ends" CR R
+.align 8
+:WAS .quad -1

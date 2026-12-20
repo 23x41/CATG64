@@ -99,7 +99,7 @@
   K 0 __GU_WOPEN T  K 0 __GU_WRUN T  K 0 __GU_ASK T  K 0 __T_PUP T
   __GU_WCUR GUI_WREC K 0 FILL  GUI_WINS GUI_WREC K 8 M K 0 FILL
   K 0 __GU_FOC T  K 0 __GU_NZ T  K 0 __GM_FRDIRTY T
-  __TK_INIT C __GU_MT T  __GM_ONKILL __TK_ONKILL T
+  __TK_INIT C __GU_MT T  __GM_ONKILL __TK_ONKILL T  __GM_KEYOK __T_KEYOK T
   __GFX_BEGIN C
   K 1 __G_FULL T  K 1 __T_NOMP T  __GU_PHIDE __T_PHOOK T
   __GU_WALL C
@@ -169,7 +169,7 @@
   __GU_WOPEN F N __GU_UN_W *
   K 0 __GU_WOPEN T __TERM_FULL C
 :__GU_UN_W
-  K 0 __T_PHOOK T  K 0 __T_NOMP T  K 0 __G_FULL T  K 0 __T_WMHOOK T  K 0 __T_MTRACK T
+  K 0 __T_PHOOK T  K 0 __T_NOMP T  K 0 __G_FULL T  K 0 __T_WMHOOK T  K 0 __T_MTRACK T  K 0 __T_KEYOK T
   "\e[0m\e[?25h" R
 
 :__GU_RAWM                     # (-- x y buttons)  the mouse on the whole screen
@@ -1569,6 +1569,9 @@
   ! K 1 R
 :__GMTT_NO
   K 0 R
+
+:__GM_KEYOK                    # ( -- flag )  __T_KEYOK: held keys are for the window in front, as __GM_TOTASK's are
+  __TK_CUR F __GU_FOC F E  __GU_MENU F __GU_ABOUT F O N  P R
 
 # ---------------------------------------------------------------------
 # small things

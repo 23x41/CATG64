@@ -214,6 +214,10 @@ MACROS = {
     "PSET": "__GFX_PSET C", "PGET": "__GFX_PGET C", "FILLRECT": "__GFX_RECT C", "DRAWLINE": "__GFX_LINE C",
     "BLIT": "__GFX_BLIT C", "GTEXT": "__GFX_TEXT C", "GMOUSE": "__GFX_MOUSE C",
     "GTARGET": "__GFX_TARGET C", "GTEXTS": "__GFX_TEXTS C",
+    # the sound card (lib/sound.aa)
+    "SOUND": "__SND_SOUND C", "BEND": "__SND_BEND C", "TONE": "__SND_TONE C", "NOISE": "__SND_NOISE C",
+    "SNDPLAY": "__SND_PLAY C", "SNDVOL": "__SND_VOLUME C", "SNDOFF": "__SND_OFF C", "SNDLEFT": "__SND_LEFT C",
+    "SNDCARD": "__SND_CARD C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -238,6 +242,9 @@ API_NAMES = [
     "__GFX_W", "__GFX_H", "__GFX_BEGIN", "__GFX_END", "__GFX_PSET", "__GFX_PGET",
     "__GFX_RECT", "__GFX_LINE", "__GFX_BLIT", "__GFX_TEXT", "__GFX_MOUSE",
     "__GFX_TARGET", "__GFX_TEXTS",
+    # the sound card (lib/sound.aa)
+    "__SND_CARD", "__SND_SOUND", "__SND_BEND", "__SND_TONE", "__SND_NOISE", "__SND_PLAY",
+    "__SND_VOLUME", "__SND_OFF", "__SND_LEFT",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -834,7 +841,7 @@ def resolve(prog: Program):
         else: missing.setdefault(it.ref, it.where)
     return missing
 
-LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "task.aa", "edit.aa",
+LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "task.aa", "edit.aa",
              "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsrx.aa", "jsdom.aa", "img.aa", "browse.aa", "brform.aa", "brimg.aa", "gui.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
@@ -1646,6 +1653,77 @@ class EmuATA:
                 self.buf = self.buf[512:]; self.lba += 1; self.left -= 1; self.writes += 1
                 if self.left <= 0: self.idle()
 
+class EmuAC97:
+    """An AC'97 sound card (Intel 82801AA, PCI 00:05.0), its playback channel
+    only.  It plays 480 stereo frames every `tick` emulator steps (one 100 Hz
+    timer period), keeps them in .pcm and counts in .gaps the times it ran out
+    of buffers.  Reading memory lags until the next port access, which is also
+    when a driver learns how far the card has come."""
+    BDF, MIX, BM = 5 << 3, 0xD100, 0xD200
+    RATE, FRAMES = 48000, 480
+
+    def __init__(self, emu, tick):
+        self.emu, self.tick = emu, tick
+        self.pcm = bytearray()
+        self.conf = {0: 0x24158086, 4: 0x02800000, 8: 0x04010001, 0x10: self.MIX | 1, 0x14: self.BM | 1}
+        self.mix = {0x02: 0x8000, 0x04: 0x8000, 0x18: 0x8808}     # muted, as after a reset
+        self.glob, self.gaps = 0, 0
+        self.reset()
+    def reset(self):
+        self.bdbar = self.civ = self.lvi = self.cr = self.pos = 0
+        self.halted, self.t = True, None
+    def conf_in(self, addr):
+        reg = addr & 0xFC
+        return self.conf.get(reg, 0) if addr >> 8 == 0x800000 | self.BDF else None
+    def conf_out(self, addr, v):
+        if addr >> 8 == 0x800000 | self.BDF and addr & 0xFC == 4: self.conf[4] = v & 0x7 | 0x02800000
+    def advance(self):
+        """play what the time since the last call is worth"""
+        if not self.cr & 1 or self.t is None: return
+        due = (self.emu.steps - self.t) * self.FRAMES // self.tick
+        self.t += due * self.tick // self.FRAMES
+        while due > 0 and not self.halted:
+            addr, ctl = struct.unpack_from("<II", self.emu.mem, self.bdbar + 8 * self.civ)
+            frames = (ctl & 0xFFFF) // 2
+            n = min(due, frames - self.pos)
+            at = addr + 4 * self.pos
+            audible = self.conf[4] & 4 and not (self.mix[0x02] | self.mix[0x18]) & 0x8000
+            self.pcm += self.emu.mem[at:at + 4 * n] if audible else bytes(4 * n)
+            self.pos += n; due -= n
+            if self.pos >= frames:
+                self.pos = 0
+                if self.civ == self.lvi: self.halted = True; self.gaps += 1
+                else: self.civ = (self.civ + 1) % 32
+    def mine(self, port): return self.MIX <= port < self.MIX + 0x40 or self.BM <= port < self.BM + 0x40
+    def port_in(self, port, size):
+        self.advance()
+        if port < self.BM: return self.mix.get(port - self.MIX, 0)
+        v = {0x10: self.bdbar, 0x14: self.civ, 0x15: self.lvi, 0x16: int(self.halted) | int(self.civ == self.lvi) << 1,
+             0x1B: self.cr, 0x2C: self.glob, 0x30: 0x100 if self.glob & 2 else 0}.get(port - self.BM, 0)
+        return v & ((1 << (8 * size)) - 1)
+    def port_out(self, port, size, v):
+        self.advance()
+        if port < self.BM:
+            self.mix[port - self.MIX] = v
+            return
+        r = port - self.BM
+        if r == 0x10: self.bdbar = v & ~7
+        elif r == 0x15:
+            self.lvi = v & 31
+            if self.halted and self.cr & 1 and self.civ != self.lvi:     # it goes on with the next buffer
+                self.civ, self.halted, self.t = (self.civ + 1) % 32, False, self.emu.steps
+        elif r == 0x1B:
+            if v & 2: self.reset(); return
+            if v & 1 and not self.cr & 1: self.halted, self.t = False, self.emu.steps
+            self.cr = v & 0x1D
+        elif r == 0x2C: self.glob = v
+    def wav(self, path):
+        """what was played, as a WAV file"""
+        import wave
+        self.advance()
+        with wave.open(path, "wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(self.RATE); w.writeframes(bytes(self.pcm))
+
 def _decode_table():
     """templates longest first (HALT = CLI + more bytes); immediates are wildcards"""
     rows = []
@@ -1658,7 +1736,7 @@ def _decode_table():
 
 class Emulator:
     def __init__(self, items, out=None, inp=None, timer=0, raw_cr=False, trace=False, base=PROGRAM_BASE, disk=None,
-                 bundle=b"", video=None):
+                 bundle=b"", video=None, sound=False):
         self.out = out or sys.stdout.buffer
         self.inp = inp or sys.stdin.buffer
         self.mem = bytearray(EMU_MEM)
@@ -1668,6 +1746,7 @@ class Emulator:
         self.dyn = {}                      # page -> addresses of ops decoded from memory at run time
         self.decode_rows = None
         self.ata = EmuATA(disk) if disk is not None else None
+        self.ac97 = EmuAC97(self, timer or 5000) if sound else None
         if bundle:                         # as the boot loader does: right after the kernel
             at = bundle_address(len(code))
             self.mem[at:at + len(bundle)] = bundle
@@ -1801,11 +1880,13 @@ class Emulator:
         if port == 0x3FF: return self.scratch
         if port == 0x3FB: return self.lcr
         if port == 0x64: return 0
-        if port == 0xCFC:      # PCI config data: only 00:00.0 (Intel 440FX, as in VirtualBox)
+        if port == 0xCFC:      # PCI config data: only 00:00.0 (Intel 440FX, as in VirtualBox) and the sound card
             v = 0x12378086 if self.pci_addr == 0x80000000 else 0xFFFFFFFF
+            if self.ac97 and (c := self.ac97.conf_in(self.pci_addr)) is not None: v = c
             return v & ((1 << (8 * size)) - 1)
         if port == 0x3D5: return self.crtc.get(self.crtc_idx, 0)
         if port == 0x71: return self.cmos(self.cmos_idx)
+        if self.ac97 and self.ac97.mine(port): return self.ac97.port_in(port, size)
         if port in self.ports: return self.ports[port]
         return (1 << (8 * size)) - 1
     def port_out(self, port, size, v):
@@ -1816,6 +1897,8 @@ class Emulator:
         elif port == 0x3FF: self.scratch = v & 0xFF
         elif port in (0x21, 0xA1): self.ports[port] = v & 0xFF
         elif port == 0xCF8 and size == 4: self.pci_addr = v
+        elif port == 0xCFC and self.ac97: self.ac97.conf_out(self.pci_addr, v)
+        elif self.ac97 and self.ac97.mine(port): self.ac97.port_out(port, size, v)
         elif port == 0x3D4:
             self.crtc_idx = v & 0xFF
             if size >= 2: self.crtc[self.crtc_idx] = (v >> 8) & 0xFF
@@ -2235,7 +2318,7 @@ def vbox(args):
         print(f"creating VirtualBox VM {name!r}")
         vb("createvm", "--name", name, "--ostype", "Other_64", "--register")
         vb("modifyvm", name, "--memory", str(args.memory), "--ioapic", "on", "--x86-long-mode", "on",
-           "--audio-driver", "none", "--nic1", "none")
+           "--nic1", "none")
     else:
         if 'VMState="running"' in exists.stdout or 'VMState="paused"' in exists.stdout:
             print(f"powering off running VM {name!r}")
@@ -2256,6 +2339,18 @@ def vbox(args):
     nic = ([] if args.keep_net else ["--nic1", "none"] if args.no_net else
            ["--nic1", "nat", "--nictype1", "82540EM", "--cableconnected1", "on"])
     vb("modifyvm", name, *nic, "--mouse", "ps2", "--vram", "32", check=False)
+    # sound card (lib/sound.aa drives an AC'97).  VirtualBox before 7 has no --audio-enabled
+    if args.no_sound:
+        if vb("modifyvm", name, "--audio-enabled", "off", check=False).returncode:
+            vb("modifyvm", name, "--audio", "none", check=False)
+    else:
+        if vb("modifyvm", name, "--audio-driver", "default", "--audio-enabled", "on", check=False).returncode:
+            vb("modifyvm", name, "--audio", "pulse" if sys.platform.startswith("linux") else
+               "coreaudio" if sys.platform == "darwin" else "dsound", check=False)
+        if vb("modifyvm", name, "--audio-controller", "ac97", check=False).returncode:
+            vb("modifyvm", name, "--audiocontroller", "ac97", check=False)
+        if vb("modifyvm", name, "--audio-out", "on", check=False).returncode:
+            vb("modifyvm", name, "--audioout", "on", check=False)
     # the kernel's `.video W H`: offer exactly that mode in the VM's VESA BIOS, which
     # lists only a few sizes of its own (the boot loader falls back to 1024 x 768)
     with open(img, "rb") as f: head = f.read(16)
@@ -2422,6 +2517,8 @@ def main(argv=None):
     p.add_argument("--app", action="store_true", help="compile/disasm: as a disk program (linked at APP_BASE)")
     p.add_argument("--png", help="run: give the machine a framebuffer (its .video size, else 1024x768) "
                                  "and write the screen to this PNG file at the end")
+    p.add_argument("--wav", help="run: give the machine a sound card and write what it played to this WAV file "
+                                 "(mixing takes many steps: use --timer 200000 or more)")
     p.add_argument("--disk", help="run/vbox: attach this disk image (from `disk`) as an ATA hard disk")
     p.add_argument("--src", action="store_true", help="disk: put each .aa source on the disk too, next to its program")
     p.add_argument("--no-dna", action="store_true", help="disk: no /dna folder of real genes")
@@ -2435,6 +2532,7 @@ def main(argv=None):
     p.add_argument("--name", default="CATG64", help="vbox: VM name")
     p.add_argument("--memory", type=int, default=4096, help="vbox: RAM in MB (an older VM with less is raised to it)")
     p.add_argument("--no-net", action="store_true", help="vbox: no network card")
+    p.add_argument("--no-sound", action="store_true", help="vbox: no sound card")
     p.add_argument("--keep-net", action="store_true",
                    help="vbox: leave the VM's network card as it is (a NAT Network such as catgnet)")
     p.add_argument("--serial", help="vbox: write COM1 output to this file")
@@ -2530,8 +2628,9 @@ def main(argv=None):
             disk = read_disk_image(args.disk) if args.disk else None
             video = ((meta.video if meta and meta.video[0] else (1024, 768)) if args.png else None)
             emu = Emulator(items, timer=args.timer, raw_cr=args.raw_cr, trace=args.trace, disk=disk, bundle=bundle,
-                           video=video)
+                           video=video, sound=bool(args.wav))
             why = emu.run(args.max_steps)
+            if args.wav: emu.ac97.wav(args.wav); print(f"\n[sound written to {args.wav}]", file=sys.stderr)
             if args.png: emu.png(args.png); print(f"\n[screen written to {args.png}]", file=sys.stderr)
             sys.stdout.flush()
             if args.screen: print("\n----- VGA screen -----\n" + emu.screen() + "\n----------------------")

@@ -302,6 +302,7 @@
 :__XR_HK
   C
 :__XR_HKE
+  __APP_IDS F K 1 A D __APP_IDS T __APP_ID T     # whose sounds are whose (lib/sound.aa)
   __EXIT APP_RSTACK_TOP K 8 S T                  # fresh stacks: start at APP_BASE,
   APP_BASE APP_RSTACK_TOP K 16 S T               # a top-level R lands in __EXIT
   APP_RSTACK_TOP K 16 S __APP_CTX T
@@ -311,6 +312,12 @@
   __APP_GO C                                     # ... and back here when it ends
   K 0 __APP_ON T
   __XR_DSTOP F __DSTOP T
+  __APP_ENDHOOK F D __XR_EH *
+  ! __XR_EHE B
+:__XR_EH
+  C
+:__XR_EHE
+  K 0 __APP_ID T
   __APP_N F K 1 S __APP_N T
   __APP_N F __XR_RESTED *                        # the last program to end puts them back
   CLI
@@ -363,6 +370,7 @@
 :__ARGS        .quad __NOARGS
 :__APP_ON      .quad 0
 :__EX_NAME     .quad 0
+:__APP_ID      .quad 0             # the program running in this task: 1, 2, 3 ... (0 = none)
 :__APP_HOOK    .quad 0             # (--) called just before a program starts, or 0
 :__EXHOOK      .quad 0             # (id -- status) for files that are not programs, or 0
 :__APP_BAD     .quad 0
@@ -383,6 +391,8 @@
 :__NOARGS      .byte 0
 .align 8
 :__APP_N       .quad 0             # programs running (in all tasks)
+:__APP_IDS     .quad 0             # programs started so far
+:__APP_ENDHOOK .quad 0             # (--) called when a program has ended, or 0 (lib/sound.aa)
 .align 8
 :__ATA_ID      .zero 512
 :__XR_HANDLERS .zero 2048

@@ -307,7 +307,7 @@ on every push to `main`.
 |---|---|
 | `build SRC -o X.img` | bootable image (SRC = `.aa` source or a `.fa` genome) |
 | `vbox X.img` | run the image in VirtualBox |
-| `run SRC` | run in the built-in emulator (`--timer N` delivers IRQ0 every N steps, `--screen` dumps the VGA text screen, `--png X.png` gives it a framebuffer and saves the screen, `--trace`, `--disk X.img` attaches an emulated ATA disk) |
+| `run SRC` | run in the built-in emulator (`--timer N` delivers IRQ0 every N steps, `--screen` dumps the VGA text screen, `--png X.png` gives it a framebuffer and saves the screen, `--wav X.wav` gives it a sound card and saves the sound, `--trace`, `--disk X.img` attaches an emulated ATA disk) |
 | `disk FILES -o X.img` | hard-disk image with a CATG64FS file system (`/dna` and `/examples` are added; `--no-dna` and `--no-examples` leave them out): `.aa` files become programs, anything else is stored as a file (`--src` also stores each `.aa` source next to its program; `--disk-size N`, default 256, at most 4096 MB) |
 | `pull X.img [PATHS] -o DIR` | copy files out of a disk (the VM's `X.img.vdi` when there is one) into a folder |
 | `port X.aa … -o DIR` | convert GATC programs to CATG64 |
@@ -333,9 +333,9 @@ IDE primary master, and the VM boots from it; the `--disk` disk goes behind it
 as primary slave. An image built with `--floppy` is attached as a floppy and
 the VM boots from that, as before; `vbox` switches a VM either way. Every run also
 gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
-32 MB of video memory, and offers the kernel's `.video` size as a custom VESA mode. Later runs power it off if it's running, attach the new
+32 MB of video memory, turns on its AC'97 sound card, and offers the kernel's `.video` size as a custom VESA mode. Later runs power it off if it's running, attach the new
 image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
-a file), `--name`, `--memory`, `--no-start`, `--no-net`, `--keep-net` (leave the network card as it is), `--disk X.img` (attach
+a file), `--name`, `--memory`, `--no-start`, `--no-sound`, `--no-net`, `--keep-net` (leave the network card as it is), `--disk X.img` (attach
 a hard disk, see below), `--fresh` (rebuild that disk from `X.img`),
 `--disk-size N` (grow that disk to N MB, keeping its files).
 
@@ -475,6 +475,7 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | EPOCH | seconds since 1970, from the CMOS clock plus the ticks since (`examples/apps/date.aa`) |
 | EVENT COLS ROWS | one terminal event (keys the arrows included, and the mouse), and the size of the screen (`lib/term.aa`) |
 | GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GTEXTS GTARGET GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
+| SOUND BEND TONE NOISE SNDPLAY SNDVOL SNDOFF SNDLEFT SNDCARD | the sound card: eight voices at once (`lib/sound.aa`, [Sound](#sound)) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
 `__NAMES`, and only then.
@@ -562,6 +563,35 @@ with interrupts off, so its first opcode should be `STI`.
 `examples/kernel.aa` (`tasks`) shows cooperative switching, and
 `tests/hwtest.aa` shows preemptive switching from the timer interrupt. The
 desktop runs its programs as tasks with their own memory (`lib/task.aa`).
+
+## Sound
+
+`lib/sound.aa` drives an AC'97 sound card (Intel 82801AA and its near
+relatives, which is what VirtualBox emulates) at 48 kHz, 16 bits, stereo. Most
+PCs made since about 2005 have Intel HD Audio instead, and there it finds no card.
+The kernel mixes up to eight voices in its timer interrupt, about 60 ms ahead
+of the card, so a call starts a sound and comes straight back.
+
+| word | stack | |
+|---|---|---|
+| `SOUND` | `( wave pitch volume ms -- voice \| -1 )` | wave: 0 square, 1 pulse, 2 triangle, 3 saw, 4 sine, 5 organ, 6 noise, 7 metal; +16 holds the level instead of fading. Pitch in hundredths of a hertz (44000 = A4), volume 0–255 |
+| `BEND` | `( pitch voice -- )` | the voice slides to that pitch by its end |
+| `TONE` `NOISE` | `( hz ms -- )` `( ms -- )` | the short way |
+| `SNDPLAY` | `( addr n rate volume -- voice \| -1 )` | n signed 16-bit mono samples (at most 55296; they are copied) |
+| `SNDVOL` | `( 0..255 -- )` | everything louder or softer |
+| `SNDOFF` `SNDLEFT` | `( -- )` `( -- n )` | stop this program's sounds; how many still play |
+| `SNDCARD` | `( -- flag )` | is there a card? Without one the others do nothing |
+
+A program's sounds stop when it ends, so wait for `SNDLEFT` to reach 0 first.
+In the shell, `beep [HZ [MS]]` sounds a note. `tune` plays a minuet, and
+**`dnasong FILE`** plays any file with a different sound for each of the 64
+codons: the first base picks the instrument (T drums, C pulse, A organ, G
+bass), the other two the note, ATG is a rising chime and the stop codons fall
+away. A file that isn't DNA is turned into it first, two bits a base.
+
+`vbox` gives the VM the card and plays through your computer's speakers
+(`--no-sound`: no card). `run --wav out.wav --timer 500000` gives the emulator
+one and writes what it played to a file.
 
 ## Genome format
 
@@ -693,7 +723,8 @@ playground's Biology tab (`tests/biokittest.py` checks them against
 * `examples/opcodes/`: one small program per opcode
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
-  `fault`, `neon` (a synthwave sunset in pixels), and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
+  `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `dnasong` (a
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: twelve games sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1161,6 +1192,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `symtest` `packtest` `dnatest` | one symbol per opcode, genome packing, `dna X.aa` |
 | `fstest` `edittest` `pulltest` `montest` | the file system, the editor, copying files out, the monitor |
 | `apptest` `gametest` `biokittest` | calc, date and snake; the twelve games; the DNA programs |
+| `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |
 | `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |
 | `browsetest` `domtest` `jstest` `jsdomtest` | the browser, the page tree, JavaScript (against node's output), scripts in pages |

@@ -91,6 +91,7 @@ R
 <tr><td class="m">guess</td><td>guess the number, with <code>RAND</code> and <code>READNUM</code></td></tr>
 <tr><td class="m">fault</td><td>writes to address 0: the program dies, the OS does not</td></tr>
 <tr><td class="m">neon</td><td>a synthwave sunset drawn in pixels: see <a href="#pixels">pixels</a> below</td></tr>
+<tr><td class="m">tune dnasong</td><td>a minuet, and any file as music with a sound for every codon: see <a href="#sound">sound</a> below</td></tr>
 <tr><td class="m">gc orf translate</td><td>the DNA three, which share <code>fasta.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
 <tr><td class="m">games/…</td><td>twelve games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -205,6 +206,21 @@ and the interrupt flag, and the shell reprograms the timer.</p>
 <tr><td class="m">GTEXTS</td><td class="m">( addr x y fg bg scale -- )</td><td><code>GTEXT</code> with each font pixel a scale × scale square</td></tr>
 </tbody></table></div>
 <p><code>neon</code> uses all of them: a sky of one-pixel <code>FILLRECT</code>s mixed channel by channel, a sun of rows as wide as an integer square root says, a floor of <code>DRAWLINE</code>s, a <code>GTEXT</code> title and a <code>BLIT</code> sprite. <code>python3 CATG64.py run examples/kernel.aa --disk apps.img --png screen.png</code> gives the emulator a framebuffer and writes it out at the end; <code>tests/gfxtest.py</code> checks the calls pixel by pixel that way.</p>
+
+<h3 id="sound">Sound</h3>
+<p><code>lib/sound.aa</code> drives an AC'97 sound card, the one VirtualBox emulates, at 48 kHz in 16-bit stereo. The card reads a ring of 10 ms buffers by itself; the kernel's timer interrupt mixes up to eight voices into it, about 60 ms ahead. A call starts a sound and comes straight back, so a game can go on while it plays.</p>
+<div class="tbl"><table>
+<thead><tr><th>word</th><th>stack</th><th>what it does</th></tr></thead>
+<tbody>
+<tr><td class="m">SOUND</td><td class="m">( wave pitch volume ms -- voice )</td><td>start a sound. Wave: 0 square, 1 pulse, 2 triangle, 3 saw, 4 sine, 5 organ, 6 noise, 7 metal; +16 holds the level, else it fades away. Pitch in hundredths of a hertz (44000 is A4), volume 0 to 255. -1 without a card</td></tr>
+<tr><td class="m">BEND</td><td class="m">( pitch voice -- )</td><td>that voice slides to the pitch by its end</td></tr>
+<tr><td class="m">TONE NOISE</td><td class="m">( hz ms -- ) ( ms -- )</td><td>the short way to a note, or a burst of noise</td></tr>
+<tr><td class="m">SNDPLAY</td><td class="m">( addr n rate volume -- voice )</td><td>n signed 16-bit mono samples, at most 55296; they are copied</td></tr>
+<tr><td class="m">SNDVOL</td><td class="m">( v -- )</td><td>everything louder or softer, 0 to 255</td></tr>
+<tr><td class="m">SNDOFF SNDLEFT</td><td class="m">( -- ) ( -- n )</td><td>stop this program's sounds; how many still play. They also stop when the program ends, so wait for 0 first</td></tr>
+<tr><td class="m">SNDCARD</td><td class="m">( -- flag )</td><td>is there a card? Without one the other words do nothing</td></tr>
+</tbody></table></div>
+<p><code>dnasong FILE</code> gives each of the 64 codons a sound of its own: the first base picks the instrument, the other two the note, the start codon is a rising chime and the stop codons fall away. A file that is not DNA is turned into it first, two bits a base. <code>tune</code> plays a minuet, and <code>beep HZ MS</code> in the shell sounds a note. <code>run --wav out.wav --timer 500000</code> gives the emulator a card and writes what it played; <code>tests/soundtest.py</code> measures the sound that way.</p>
 
 <h2>The kernel API</h2>
 <p>The kernel writes the address of each routine a disk program may call into <code>API_TABLE</code> (<code>0xC00</code>), 8 bytes a slot. A disk program calls slot <i>i</i> with

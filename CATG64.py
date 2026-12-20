@@ -2344,7 +2344,12 @@ def vbox(args):
         if vb("modifyvm", name, "--audio-enabled", "off", check=False).returncode:
             vb("modifyvm", name, "--audio", "none", check=False)
     else:
-        if vb("modifyvm", name, "--audio-driver", "default", "--audio-enabled", "on", check=False).returncode:
+        # on Linux "default" can settle on an ALSA that has no device, and play nothing:
+        # ask for PulseAudio (PipeWire answers to it too) when its socket is there
+        pulse = sys.platform.startswith("linux") and os.path.exists(
+            os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "pulse", "native"))
+        if not (pulse and vb("modifyvm", name, "--audio-driver", "pulse", "--audio-enabled", "on", check=False).returncode == 0) \
+           and vb("modifyvm", name, "--audio-driver", "default", "--audio-enabled", "on", check=False).returncode:
             vb("modifyvm", name, "--audio", "pulse" if sys.platform.startswith("linux") else
                "coreaudio" if sys.platform == "darwin" else "dsound", check=False)
         if vb("modifyvm", name, "--audio-controller", "ac97", check=False).returncode:

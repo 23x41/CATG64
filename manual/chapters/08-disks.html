@@ -93,7 +93,7 @@ R
 <tr><td class="m">neon</td><td>a synthwave sunset drawn in pixels: see <a href="#pixels">pixels</a> below</td></tr>
 <tr><td class="m">tune dnasong</td><td>a minuet, and any file as music with a sound for every codon: see <a href="#sound">sound</a> below</td></tr>
 <tr><td class="m">gc orf translate</td><td>the DNA three, which share <code>fasta.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
-<tr><td class="m">games/…</td><td>twelve games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
+<tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
 <p><code>examples/apps/games/</code> is a folder, so <code>disk</code> copies it whole and it lands as <code>/games</code>: type <code>games/snake</code>, or <code>cd games</code> and then <code>snake</code>.</p>
 
@@ -127,8 +127,8 @@ returns. The snake itself is a ring of cell numbers with a byte-per-cell grid be
 you have grown.</p>
 
 <h3 id="games">The games</h3>
-<p>Twelve of them, and <code>q</code> stops any one (hangman wants the whole word <code>quit</code>, since a single letter is a guess). They are worth reading as
-programs: each is one file, none is long, and between them they are most of what this machine can be asked to do.</p>
+<p>Thirteen of them, and <code>q</code> stops any one (hangman wants the whole word <code>quit</code>, since a single letter is a guess). They are worth reading as
+programs: each is one file, only <code>helix</code> is long, and between them they are most of what this machine can be asked to do.</p>
 <div class="tbl"><table>
 <thead><tr><th>game</th><th>what it is</th><th>what is interesting in it</th></tr></thead>
 <tbody>
@@ -147,8 +147,9 @@ below. <code>maze</code> cuts a perfect maze with a recursive backtracker over a
 fixed point, <i>q</i>=24, since there is no FPU opcode in the instruction set and none is wanted.</td></tr>
 <tr><td class="m">hangman bulls dice</td><td>words and numbers</td><td>a word list, bulls-and-cows scoring, and push-your-luck against a machine that holds at
 20. The small ones, and the place to start if you want to write your own.</td></tr>
+<tr><td class="m">helix</td><td>a first-person shooter inside a cell</td><td>a raycaster in fixed point, three levels, sound and music: see <a href="#helix">below</a>.</td></tr>
 </tbody></table></div>
-<p>What they share is <code>games.inc</code>: clearing the screen, placing the cursor, a line of input with numbers and words read out of it, padded numbers,
+<p>What most of them share is <code>games.inc</code>: clearing the screen, placing the cursor, a line of input with numbers and words read out of it, padded numbers,
 <code>RAND</code> that never repeats itself twice running, and the two routines that wait for a key. An <code>.inc</code> file is included at the <i>top</i>, behind a
 jump, because the OS's own assembler — the one that runs <i>on</i> CATG64 — needs a <code>.const</code> defined before it is used:</p>
 <term lang="aa" lab="the shape of every game in the folder">
@@ -166,10 +167,29 @@ multiplying, where the two scale factors multiply too:</p>
 </term>
 <p><code>SAR</code>, not <code>SHR</code>: these numbers go negative. The orbit stays inside |z|&nbsp;&lt;&nbsp;2 while it matters, so a product is at most
 4·2<sup>48</sup> and never leaves a signed 64-bit number.</p>
-<p><code>tests/gametest.py</code> plays all twelve in the emulator and judges each by something other than itself: nim's replies against the nim-sum,
+<p><code>tests/gametest.py</code> plays all but <code>helix</code> in the emulator and judges each by something other than itself: nim's replies against the nim-sum,
 tic-tac-toe's against a negamax written in Python, bulls and cows' scoring against the secret it reveals when you stop, the biology three against the standard
 genetic code, reversi's moves against the rules written out again, and the maze against a flood fill of what it drew — a maze is only a maze if every square
 can be reached and there is exactly one way to each.</p>
+
+<h3 id="helix">helix, in three dimensions</h3>
+<shot name="helix"><code>games/helix</code>, level 2, in VirtualBox: the map top right shows the walls seen so far and the bases still to find.</shot>
+<p>You are an immune cell inside an infected one. Shoot the viruses, collect A, C, G and T, and the purple door to the nucleus opens. <b>W S</b> or up and down walk,
+<b>A D</b> step sideways, left and right turn, <b>space</b> shoots, <b>E</b> opens a door, <b>M</b> is the map, <b>P</b> pauses, <b>Q</b> quits. Green viruses are
+slow, orange ones fast, purple ones take five hits. <code>helix 2</code> starts on the second level.</p>
+<p>The picture is made with one ray a column. A ray steps from cell to cell of the map until it meets a wall, and the wall's column is as tall as the wall is near.
+The whole picture is made in memory, up to 640 dots across, stretched to the screen and copied with <code>BLIT</code>. Numbers are fixed point with 16 bits after the
+point. Pictures are 64&nbsp;&times;&nbsp;64 bytes drawn by code when the game starts, and a byte is looked up in one of 16 palettes, each darker than the last, so
+distance costs nothing per pixel. The world moves one step per timer tick, so a slow machine draws fewer frames but the game runs at the same speed.</p>
+<p>A game like this has to know that a key is <i>still</i> down, and <code>EVENT</code> only says that it was pressed. <code>KEYDOWN</code> <code>( scancode -- flag )</code>
+answers that, from a table the keyboard interrupt keeps:</p>
+<term lang="aa" lab="examples/apps/games/helix.aa (W or the up arrow)">
+  K 0x11 KEYDOWN K 0xC8 KEYDOWN O HELD T
+</term>
+<p>Scancodes are set 1, with <code>0x80</code> added for the keys sent with an <code>E0</code> prefix. On the desktop only the window in front sees keys: for any other,
+every answer is 0. <code>K 0 KEYDOWN</code> asks just that, and <code>helix</code> waits while its window is not in front. A serial line has no key releases, so there each
+press is a short step. <code>tests/helixtest.py</code> checks the walls against a raycaster in Python, column by column, and a bot plays every level to its end
+on an emulated keyboard.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

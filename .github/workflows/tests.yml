@@ -88,6 +88,17 @@ jobs:
         run: python3 tests/soundtest.py
       - name: "tasks: two programs at once, each with its own memory at APP_BASE"
         run: python3 tests/tasktest.py
+  helix:
+    name: the 3-D game
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: "games/helix: its walls against a raycaster in Python, a bot that plays every level; KEYDOWN in the shell and in windows"
+        run: python3 tests/helixtest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

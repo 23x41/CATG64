@@ -165,6 +165,7 @@ CODONS = [a + b + c for a in "TCAG" for b in "TCAG" for c in "TCAG"]
 def half(name):
     """dnasong on half of the codons -> (what it showed, {tick: calls}, gaps, loudest, seconds)"""
     text, d, em = run([(0, b"dnasong " + name + b"\n"), (0, b"++"), (400 * TICK, b"q")])
+    if "G bass" not in text: raise SystemExit(f"dnasong did not start; the machine said:\n{text[-1500:]}")
     by = {}                                              # a codon is everything asked for in one tick
     for t, what, args in em.calls: by.setdefault(t, []).append((what,) + (args[:-1] if what == "BEND" else args))
     return re.findall(r"\b[ACGT]{3}\b", text.split("G bass")[1]), by, em.ac97.gaps, max(d), len(d) / RATE

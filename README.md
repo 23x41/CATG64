@@ -82,11 +82,18 @@ python3 CATG64.py run examples/kernel.aa --timer 5000 --disk apps.img
 ```
 
 At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
-`calc 2+3*(10-4)`, `date`, `guess`, `orbit`, `fault`, and twelve games
+`calc 2+3*(10-4)`, `date`, `guess`, `orbit`, `fault`, and thirteen games
 (`ls games`: `games/tictactoe`, `games/reversi`, `games/maze`, `games/mandel`,
 `games/snake`, `games/nim`, `games/codon`, `games/protein`, `games/mutate`,
-`games/hangman`, `games/bulls`, `games/dice`). See
+`games/hangman`, `games/bulls`, `games/dice`, `games/helix`). See
 [Disk and programs](#disk-and-programs).
+
+**`games/helix`** is a first-person 3-D shooter inside an infected cell: textured
+walls, doors, three kinds of virus, three levels, sound and music. W S or up/down
+walk, A D step sideways, left/right turn, space shoots, E opens a door, M shows the
+map, P pauses, Q quits. Collect A, C, G and T: they open the purple door to the
+nucleus. It needs a graphics screen, so play it in VirtualBox. In a VM at
+1920 × 1080 it draws 100 frames a second, as fast as the timer ticks.
 
 Every disk also has `/dna` (192 real genes) and `/examples` (one program per opcode).
 
@@ -474,6 +481,7 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD FSSIZE EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
 | EPOCH | seconds since 1970, from the CMOS clock plus the ticks since (`examples/apps/date.aa`) |
 | EVENT COLS ROWS | one terminal event (keys the arrows included, and the mouse), and the size of the screen (`lib/term.aa`) |
+| KEYDOWN | `( scancode -- flag )` is that key held down now? Scancode set 1, +0x80 for the keys sent with E0 (the arrows are 0xC8 0xCB 0xCD 0xD0); 0 asks whether the keyboard is this program's. Only the window in front sees keys, and keys from COM1 are never down, as a serial line has no releases (`lib/term.aa`, `games/helix`) |
 | GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GTEXTS GTARGET GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
 | SOUND BEND TONE NOISE SNDPLAY SNDVOL SNDOFF SNDLEFT SNDCARD | the sound card: eight voices at once (`lib/sound.aa`, [Sound](#sound)) |
 
@@ -727,12 +735,13 @@ playground's Biology tab (`tests/biokittest.py` checks them against
   file as music, a sound for every codon), and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
-  `/games`: twelve games sharing `games.inc` (screen, input), `bio.inc` (the
+  `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
   genetic code) and `ops.inc` (the 64 codons and their opcodes). `snake`,
   `maze` and `mandel` play on the terminal with `EVENT`, `COLS`, `ROWS` and the
   kernel's tick counter; `tictactoe` searches the whole game, `reversi` looks
   three moves ahead, `nim` plays the nim-sum, and `mandel` does the Mandelbrot
-  set in fixed point because the machine has no floating-point opcodes.
+  set in fixed point because the machine has no floating-point opcodes. `helix` is
+  a raycaster, a first-person shooter drawn in pixels with `BLIT`, `KEYDOWN` and `SOUND`.
   `games/readme.txt` says what a game needs from the kernel.
 * `examples/orbit.aa`: a GATC64 program ported (see below)
 * `tests/hwtest.aa`: checks every privileged feature on a real VM
@@ -1191,7 +1200,8 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 |---|---|
 | `symtest` `packtest` `dnatest` | one symbol per opcode, genome packing, `dna X.aa` |
 | `fstest` `edittest` `pulltest` `montest` | the file system, the editor, copying files out, the monitor |
-| `apptest` `gametest` `biokittest` | calc, date and snake; the twelve games; the DNA programs |
+| `apptest` `gametest` `biokittest` | calc, date and snake; twelve of the games; the DNA programs |
+| `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, and `KEYDOWN` |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |
 | `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |
@@ -1202,7 +1212,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `trainer/test.py` | the Android app's stepper (after `trainer/data.py`) |
 
 `.github/workflows/tests.yml` runs nearly all of them on every pull request and
-every push to `main`, in eight jobs side by side. The desktop tests are the
+every push to `main`, in nine jobs side by side. The desktop tests are the
 slowest, at over half an hour.
 
 Three programs test what needs a real VM or a disk:

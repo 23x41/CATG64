@@ -21,6 +21,13 @@
 #
 #   __TERM_EVENT (-- event | -1)   code | col<<16 | row<<32 | button<<48
 #   __TERM_GETCH (-- c | -1)       __KBHOOK: characters only
+#   __TERM_KEYDOWN (scancode -- flag)  is that key held down now?  Scancode
+#                                  set 1 (W 0x11, Space 0x39), +0x80 for the
+#                                  keys sent with E0 (up 0xC8 left 0xCB right
+#                                  0xCD down 0xD0).  0 asks: does this program
+#                                  have the keyboard?  In a window that is not
+#                                  in front every answer is 0.  COM1 has no
+#                                  releases, so its keys are never down
 #   __TERM_PUTC (byte --)          __OUTHOOK
 #   __TERM_SYNC (--)               draw the cursor and mouse pointer
 #   __TERM_COLS __TERM_ROWS        size in characters
@@ -33,7 +40,8 @@
 # a program asks for input (__TERM_EVENT); while __T_PUP is set,
 # __T_PHOOK (--) runs before the console touches the screen (to take a
 # mouse pointer off it); __T_NOMP 1 = don't draw the console's own
-# pointer.
+# pointer.  __T_KEYOK (-- flag), when set, says whether the running program
+# may see the keys (__TERM_KEYDOWN).
 #
 # Tasks (lib/task.aa) set __T_TKPOP (-- event | -1) while a task runs: it
 # reads that task's own inbox instead of the keyboard, and __T_TKTICK
@@ -771,8 +779,26 @@
 :__TKI_E
   K 1 __EOI C R
 
+:__T_KEYNOTE                   # (scancode --)  remember which keys are down
+  D K 0x80 P N  Z K 0x7F P __T_E0 F K 7 < O  __T_KEYS A STORE8 R
+
+:__TERM_KEYDOWN                # (scancode -- flag)
+  __T_KEYOK F D __TKD_ASK *
+  ! K 1
+:__TKD_GO                      # ( scancode ours )
+  __TKD_OURS *
+  ! K 0 R
+:__TKD_OURS
+  D __TKD_KEY *
+  ! K 1 R                      # 0: the keyboard is ours
+:__TKD_KEY
+  K 0xFF P __T_KEYS A FETCH8 R
+:__TKD_ASK
+  C __TKD_GO B
+
 :__T_SCAN                      # (scancode --)
   D K 0xE0 E __TS_E0 *
+  D __T_KEYNOTE C
   __T_E0 F __TS_EXT *
   D K 0x80 P __TS_REL *
   D K 0x2A E U K 0x36 E O __TS_SHIFT *
@@ -1193,6 +1219,8 @@
 .dword 0x000000 0x0000AA 0x00AA00 0x00AAAA 0xAA0000 0xAA00AA 0xAA5500 0xAAAAAA
 .dword 0x555555 0x5555FF 0x55FF55 0x55FFFF 0xFF5555 0xFF55FF 0xFFFF55 0xFFFFFF
 :__T_PAL     .zero 1024
+:__T_KEYOK   .quad 0           # (not a task's: the same for all of them)
+:__T_KEYS    .zero 256         # 1 = held down, by scancode (+0x80: the E0 keys)
 :__T_EVQ     .zero 2048        # 256 input events (not in a task's memory: interrupts fill it)
 :__T_PAL16   .zero 256
 :__T_FONT    .incbin "font.bin"

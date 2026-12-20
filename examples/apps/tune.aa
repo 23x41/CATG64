@@ -1,0 +1,91 @@
+# tune.aa -- the Minuet in G (Christian Petzold, about 1725, long taken for
+# Bach's), for the sound card: a pulse wave over a triangle and a soft drum
+#   catg> tune            any key stops it
+#
+# Two lists of bytes, one a hand: a note (as MIDI numbers it: 60 is middle
+# C) and how many eighths it lasts.  Each hand has a tick at which its next
+# note is due.  Nothing here waits for a note to end: SOUND comes straight
+# back, and the kernel mixes it in the timer interrupt.
+.const EIGHTH 22                   # ticks
+  SNDCARD N NOCARD *
+  "Minuet in G (Petzold)   any key stops it" CR CR
+  __TICKS F K 5 A D DUE T D DUE K 8 A T BEAT T
+  RIGHT AT T  LEFT AT K 8 A T
+:LOOP
+  EVENT D K -1 E N KEY *
+  !
+:LP_PLAY
+  K 0 HAND C  K 1 HAND C  DRUM C
+  AT F FETCH8  AT K 8 A F FETCH8  O N ENDING *
+  WAIT LOOP B
+:KEY                               # a key stops it; the mouse does not
+  K 0xFFFF P K 1999 G LP_PLAY *
+  SNDOFF CR "stopped" CR R
+:ENDING
+  SNDLEFT N DONE *
+  EVENT ! WAIT ENDING B
+:DONE
+  CR CR "(fin)" CR R
+:NOCARD
+  "tune needs a sound card (an AC'97, as in VirtualBox)" CR R
+
+:HAND                              # (hand --)  its next note, if it is time
+  D HH T K 3 < AT A PP T
+  PP F F FETCH8 N HD_R *                       # 0: the end of the list
+  HH F K 3 < DUE A QQ T
+  __TICKS F QQ F F L HD_R *
+  PP F F FETCH8 PITCH C
+  PP F F K 1 A FETCH8 EIGHTH M D QQ F F A QQ F T       # ( pitch ticks )
+  HH F HD_LEFT *
+  K 11 M { K 1 Z K 150 } SOUND !
+  PP F F FETCH8 NAME C HD_NX B
+:HD_LEFT
+  K 12 M { K 2 Z K 220 } SOUND !
+:HD_NX
+  PP F F K 2 A PP F T
+:HD_R
+  R
+
+:DRUM                              # a brush on every beat, a thump on the first of three
+  __TICKS F BEAT F L DR_R *
+  AT F FETCH8 N DR_R *
+  BEAT F EIGHTH K 2 M A BEAT T
+  COUNT F K 3 % DR_SOFT *
+  K 4 K 11000 K 200 K 120 SOUND K 4500 Z BEND DR_NX B
+:DR_SOFT
+  K 6 K 700000 K 30 K 50 SOUND !
+:DR_NX
+  COUNT F K 1 A COUNT T
+:DR_R
+  R
+
+:PITCH                             # (midi note -- hundredths of a hertz)
+  D K 12 % K 3 < OCT8 A F  Z K 12 V K 9 Z S > R
+
+:NAME                              # (midi note --)  its letter, C4 is middle C
+  D K 12 % K 1 < NAMES A D FETCH8 PUTC K 1 A FETCH8 D K 32 E NM_NAT *
+  PUTC K 0
+:NM_NAT
+  ! K 12 V K 1 S PUTN " " R
+
+.align 8
+:OCT8                              # C8 .. B8, in hundredths of a hertz
+.quad 418601 443492 469864 497803 527404 558765 591991 627193 664488 704000 745862 790213
+:NAMES .byte "C C#D D#E F F#G G#A A#B "
+:RIGHT
+.byte 74 2 67 1 69 1 71 1 72 1   74 2 67 2 67 2   76 2 72 1 74 1 76 1 78 1   79 2 67 2 67 2
+.byte 72 2 74 1 72 1 71 1 69 1   71 2 72 1 71 1 69 1 67 1   66 2 67 1 69 1 71 1 67 1   69 6
+.byte 74 2 67 1 69 1 71 1 72 1   74 2 67 2 67 2   76 2 72 1 74 1 76 1 78 1   79 2 67 2 67 2
+.byte 72 2 74 1 72 1 71 1 69 1   71 2 72 1 71 1 69 1 67 1   69 2 71 1 69 1 67 1 66 1   67 6  0
+:LEFT
+.byte 55 4 57 2   59 6   60 6   59 6   57 6   55 6   62 2 59 2 55 2   62 2 50 1 60 1 59 1 57 1
+.byte 59 4 57 2   55 2 59 2 55 2   60 6   59 2 60 1 59 1 57 1 55 1
+.byte 57 4 54 2   55 4 59 2   60 2 62 2 50 2   55 4 43 2  0
+.align 8
+:AT     .zero 16
+:DUE    .zero 16
+:BEAT   .quad 0
+:COUNT  .quad 0
+:HH     .quad 0
+:PP     .quad 0
+:QQ     .quad 0

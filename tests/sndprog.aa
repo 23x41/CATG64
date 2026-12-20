@@ -1,0 +1,49 @@
+# sndprog.aa -- the sound calls, one after another, for tests/soundtest.py
+# "@" marks where each begins; a quarter of a second of silence comes between.
+  "card " SNDCARD PUTN CR
+  SNDCARD N NONE *
+  ARGV FETCH8 LAST *                                               # sndprog x: only the last, then a crash
+  "@tone "   K 440 K 300 TONE                                      QUIET C
+  "@chord "  K 20 K 26163 K 120 K 300 SOUND !  K 20 K 32963 K 120 K 300 SOUND !
+             K 20 K 39200 K 120 K 300 SOUND !  "left " SNDLEFT PUTN CR  QUIET C
+  "@bend "   K 20 K 30000 K 200 K 400 SOUND K 120000 Z BEND        QUIET C
+  K 0                                                              # a 600 Hz square, as samples at 12000 a second
+:MAKE
+  D K 2400 L N MADE *
+  D K 20 % K 10 L K 24000 M K 12000 S  U K 1 < SAMPLES A STORE16
+  K 1 A MAKE B
+:MADE
+  !
+  "@play "   SAMPLES K 2400 K 12000 K 255 SNDPLAY !                QUIET C
+  "@half "   K 127 SNDVOL  K 20 K 44000 K 200 K 200 SOUND !        QUIET C
+  K 255 SNDVOL
+  "@loud "   K 0
+:LOUD
+  K 16 K 10000 K 255 K 200 SOUND !  K 1 A D K 10 L LOUD *          # ten: the last two take a place
+  !  "left " SNDLEFT PUTN CR                                       QUIET C
+  "@off "    K 20 K 44000 K 200 K 5000 SOUND !  K 20 NAP C SNDOFF  QUIET C
+:LAST
+  "@end "    K 20 K 44000 K 200 K 5000 SOUND !  K 20 NAP C
+  CR "bye" CR
+  ARGV FETCH8 N BYE *
+  K 1 K 0x7000000000000000 T                                       # crash, with a sound still on
+:BYE
+  R
+:NONE
+  K 4 K 44000 K 200 K 100 SOUND PUTN  K 440 K 100 TONE  K 100 NOISE  SNDOFF
+  K 1 K -1 BEND  K 5 SNDVOL  " left " SNDLEFT PUTN " play " SAMPLES K 10 K 8000 K 99 SNDPLAY PUTN CR R
+
+:QUIET                             # until nothing sounds, then 25 ticks
+  SNDLEFT N QT_GO *
+  WAIT QUIET B
+:QT_GO
+  K 25 NAP B
+:NAP                               # (ticks --)
+  __TICKS F A
+:NP_L
+  D __TICKS F G N NP_E *
+  WAIT NP_L B
+:NP_E
+  ! R
+.align 8
+:SAMPLES .zero 4800

@@ -8,6 +8,8 @@ Programs on this disk (type ls):
   hello              arguments and stack of a loaded program
   primes N           sieve of Eratosthenes up to N
   calc EXPR          integer arithmetic: calc 2+3*(10-4)
+  tune               a minuet, on the sound card
+  dnasong FILE       play a file: every codon is a different sound
   date               the CMOS clock, as a date (date EPOCH formats one)
   guess              guess the number
   orbit              Collatz orbit (the GATC64 example, unchanged)

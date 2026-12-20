@@ -1,0 +1,402 @@
+# =====================================================================
+# sound.aa  --  CATG64 sound: an AC'97 card, and eight voices mixed for it
+#
+# Card: Intel 82801AA and its near relatives (PCI 8086:2415, 2425, 2445,
+# 2485), which is what VirtualBox calls "ICH AC97".  It is driven through
+# I/O ports.  It plays 48000 stereo frames a second, 16 bits a channel.
+#
+#   __SND_INIT  (-- ok)          find the card and set it up (once, at boot)
+#   __SND_TICK  (--)             from the 100 Hz timer interrupt: keep it fed
+#
+#   __SND_CARD  (-- flag)        is there a sound card?
+#   __SND_SOUND (wave pitch volume ms -- voice | -1)
+#                                start a sound and come straight back.
+#                                wave: 0 square  1 pulse  2 triangle  3 saw
+#                                4 sine  5 organ  6 noise  7 metal, and +16
+#                                holds the level (else it fades away).
+#                                pitch: hundredths of a hertz (44000 = A4);
+#                                for noise, new random levels a second x 100.
+#                                volume: 0..255
+#   __SND_BEND  (pitch voice --) that voice slides to pitch by its end
+#   __SND_TONE  (hz ms --)       a plain note
+#   __SND_NOISE (ms --)          a burst of noise
+#   __SND_PLAY  (addr n rate volume -- voice | -1)
+#                                n signed 16-bit mono samples, rate a second.
+#                                They are copied: at most 55296 of them
+#   __SND_VOLUME (v --)          everything, 0..255
+#   __SND_OFF   (--)             stop this program's sounds
+#   __SND_LEFT  (-- n)           how many of this program's still sound
+#
+# With no card all of them do nothing.  A ninth sound takes the place of
+# the one nearest its end.  When a program ends, or crashes, its sounds
+# stop (lib/disk.aa calls __APP_ENDHOOK): wait for SNDLEFT to reach 0.
+#
+# How it works.  The card reads a ring of buffers by itself (DMA), 10 ms
+# each.  It is told the last one that is ready (LVI); every tick looks at
+# which one it is playing (CIV) and mixes more until SND_LEAD are waiting.
+# So a sound starts about 60 ms after it was asked for, and interrupts can
+# be off for that long before there is a gap.  After a gap the card goes on
+# from where it stopped, as soon as LVI moves.  With nothing to play the
+# card is stopped, and a tick costs a few opcodes.
+#
+# A voice is a pointer that steps through a table of samples: 32 bits of
+# fraction, so pitch is exact.  Its level runs in a straight line across
+# each 10 ms, so it never jumps, which would click.
+# =====================================================================
+
+.const SND_BDL    0x2434000    # the card's list of 32 buffers (after the e1000's, lib/net.aa)
+.const SND_RING   0x2434100    # 16 buffers of 480 frames; the list goes round them twice
+.const SND_BUFB   1920         # bytes in one
+.const SND_ACC    0x243C000    # the mix being added up, a cell per frame
+.const SND_ACCB   3840
+.const SND_ACCEND 0x243CF00
+.const SND_WAVES  0x243CF00    # six tables of 256 samples
+.const SND_NTAB   0x243DB00    # 4096 random samples (to 0x243FB00)
+.const SND_POOL   0x2910000    # SNDPLAY's copies, one place a voice (to 0x29F0000)
+.const SND_POOLB  0x1C000
+.const SND_PLAYN  55296        # samples that fit, with room for silence after them
+.const SND_LEAD   6            # buffers mixed ahead of the card
+.const SND_HALF   0x20000000   # level of one voice at volume 255: half of full scale, << 30
+
+# a voice, 128 bytes
+#  +0 buffers in all (0 = free)  +8 done  +16 phase  +24 step, start  +32 step, end
+#  +40 volume  +48 table  +56 index mask  +64 level now  +72 hold  +80 stop asked
+#  +88 owner  +96 shift from pitch to step
+
+# ---------------------------------------------------------------------
+# the card
+# ---------------------------------------------------------------------
+:__SND_PCI                     # (bdf offset -- value)
+  Z K 8 < O K 0x80000000 O K 0xCF8 OUTL K 0xCFC INL R
+:__SND_PCIW                    # (value bdf offset --)
+  Z K 8 < O K 0x80000000 O K 0xCF8 OUTL K 0xCFC OUTL R
+
+:__SND_FIND                    # (-- bdf | -1)
+  K 0
+:__SNF_L
+  D K 0x400 L N __SNF_NO *
+  D K 0 __SND_PCI C
+  D K 0x24158086 E  U K 0x24258086 E O  U K 0x24458086 E O  Z K 0x24858086 E O  __SNF_E *
+  K 1 A __SNF_L B
+:__SNF_NO
+  ! K -1
+:__SNF_E
+  R
+
+:__SND_INIT                    # (-- ok)
+  __SND_ON F __SNI_OK *
+  __SND_FIND C D K 0 L __SNI_NO *
+  D K 4 __SND_PCI C K 0xFFFF P K 5 O  U K 4 __SND_PCIW C     # I/O ports and bus master on
+  D K 0x10 __SND_PCI C K 0xFFFC P __SND_MIX T
+  K 0x14 __SND_PCI C K 0xFFFC P __SND_BM T
+  __SND_MIX F N  __SND_BM F N  O __SNI_OUT *
+  K 2 __SND_BM F K 0x2C A OUTL                 # out of cold reset, no interrupts
+  K 100000
+:__SNI_RDY                     # until the codec says it is ready
+  D N __SNI_NO *
+  __SND_BM F K 0x30 A INL K 0x100 P __SNI_UP *
+  K 1 S __SNI_RDY B
+:__SNI_UP
+  !
+  K 0 __SND_MIX F OUTW                         # codec registers to their defaults
+  K 0 __SND_MIX F K 2 A OUTW                   # master: loudest, not muted
+  K 0 __SND_MIX F K 4 A OUTW                   # headphones the same
+  K 0x0808 __SND_MIX F K 0x18 A OUTW           # PCM out: 0 dB
+  SND_VOX K 1024 K 0 FILL
+  __SND_TABLES C
+  K 0
+:__SNI_BD                      # the list: address, samples (both channels), no flags
+  D K 32 L N __SNI_DONE *
+  D K 15 P SND_BUFB M SND_RING A  K 960 K 32 < O
+  U K 3 < SND_BDL A T
+  K 1 A __SNI_BD B
+:__SNI_DONE
+  ! __SND_ENDED __APP_ENDHOOK T
+  K 1 __SND_ON T
+:__SNI_OK
+  K 1 R
+:__SNI_NO
+  !
+:__SNI_OUT
+  K 0 R
+
+:__SND_START                   # (--)  the card runs; two silent buffers first
+  __SND_RUN F __SNS_E *
+  K 2 __SND_BM F K 0x1B A OUTB                 # reset the channel
+  K 100000
+:__SNS_W
+  D N __SNS_GO *
+  __SND_BM F K 0x1B A INB K 2 P N __SNS_GO *
+  K 1 S __SNS_W B
+:__SNS_GO
+  ! SND_BDL __SND_BM F K 0x10 A OUTL
+  SND_RING SND_BUFB K 2 M K 0 FILL
+  K 1 __SND_LVI T  K 1 __SND_BM F K 0x15 A OUTB
+  K 0 __SND_QUIET T
+  K 1 __SND_BM F K 0x1B A OUTB
+  K 1 __SND_RUN T                              # last: the tick looks at it
+:__SNS_E
+  R
+
+:__SND_TICK                    # (--)  interrupts are off
+  __SND_RUN F N __SNT_E *
+:__SNT_L
+  __SND_LVI F __SND_BM F K 0x14 A INB S K 31 P  SND_LEAD L N __SNT_E *
+  __SND_QUIET F K 16 G __SNT_STOP *
+  __SND_LVI F K 1 A K 31 P D __SND_FILL C
+  D __SND_LVI T  __SND_BM F K 0x15 A OUTB
+  __SNT_L B
+:__SNT_STOP                    # nothing for 160 ms: let the card rest
+  K 0 __SND_BM F K 0x1B A OUTB  K 0 __SND_RUN T
+:__SNT_E
+  R
+
+# ---------------------------------------------------------------------
+# mixing (in the timer interrupt)
+# ---------------------------------------------------------------------
+:__SND_FILL                    # (i --)  mix the next 10 ms into buffer i
+  K 15 P SND_BUFB M SND_RING A __SM_OUT T
+  K 0 __SM_ANY T
+  SND_ACC SND_ACCB K 0 FILL
+  SND_VOX
+:__SFL_V                       # ( voice )
+  D __SFL_VE E __SFL_MIX *
+  D F N __SFL_NX *
+  K 1 __SM_ANY T  D __SM_V T  __SND_VOICE C
+:__SFL_NX
+  K 128 A __SFL_V B
+:__SFL_MIX
+  ! __SM_ANY F __SFL_OUT *
+  __SM_OUT F SND_BUFB K 0 FILL
+  __SND_QUIET F K 1 A __SND_QUIET T R
+:__SFL_OUT
+  K 0 __SND_QUIET T
+  __SND_VOL F K 1 A __SM_MV T
+  SND_ACC
+:__SFO_L                       # ( p )
+  D F __SM_MV F M K 8 a
+  D K 32768 A K 65536 ULT __SFO_OK *
+  K 0 L K 65535 M ~ K 32767 A                  # too loud: 32767 or -32768
+:__SFO_OK
+  K 0xFFFF P D K 16 < O  __SM_OUT F STORE32    # left and right
+  __SM_OUT F K 4 A __SM_OUT T
+  K 8 A D SND_ACCEND L __SFO_L *
+  ! R
+
+:__SVX __SM_V F A R                            # (offset -- address)  in the voice being mixed
+
+:__SND_VOICE                   # (--)  add 10 ms of voice __SM_V to the mix
+  K 48 __SVX C F __SM_TB T  K 56 __SVX C F __SM_MK T
+  K 16 __SVX C F __SM_PH T  K 64 __SVX C F __SM_LV T
+  K 32 __SVX C F  K 24 __SVX C F  S  K 8 __SVX C F M  __SM_V F F V    # the pitch, part way
+  K 24 __SVX C F A __SM_ST T
+  __SM_V F F  K 8 __SVX C F S K 1 S __SM_LFT T                        # buffers after this one
+  K 80 __SVX C F __SVC_0 *
+  __SM_LFT F N __SVC_0 *
+  K 40 __SVX C F
+  K 72 __SVX C F __SVC_E *
+  __SM_LFT F M __SM_V F F V  __SM_LFT F M __SM_V F F V  __SVC_E B      # volume x (left/all)^2
+:__SVC_0
+  K 0
+:__SVC_E                       # ( the level at the end of it )
+  SND_ACC __SM_P T
+  K 8 __SVX C F __SVC_ON *
+  K 96  K 40 __SVX C F  __SND_SEG C            # the first one rises for 2 ms
+  K 384 Z __SND_SEG C  __SVC_D B
+:__SVC_ON
+  K 480 Z __SND_SEG C
+:__SVC_D
+  __SM_PH F K 16 __SVX C T  __SM_LV F K 64 __SVX C T
+  K 8 __SVX C F K 1 A K 8 __SVX C T
+  __SM_LFT F N  K 80 __SVX C F O N __SVC_R *
+  K 0 __SM_V F T                               # it has ended
+:__SVC_R
+  R
+
+:__SND_SEG                     # (frames level --)  that many, the level moving to level
+  D __SM_LT T  __SM_LV F S U V __SM_DL T
+  K 3 < __SM_P F A __SM_EP T
+  __SM_P F
+:__SSG_L                       # ( p )
+  __SM_PH F D __SM_ST F A __SM_PH T
+  K 32 > __SM_MK F P K 1 < __SM_TB F A FETCH16 K 48 < K 48 a          # the sample
+  __SM_LV F D __SM_DL F A __SM_LV T  M K 30 a                         # at its level
+  U F A U T
+  K 8 A D __SM_EP F L __SSG_L *
+  __SM_P T  __SM_LT F __SM_LV T R
+
+# ---------------------------------------------------------------------
+# what programs call
+# ---------------------------------------------------------------------
+:__SND_CARD __SND_ON F R
+
+:__SND_PICK                    # (-- voice)  a free one, else the one nearest its end
+  K 0x7FFFFFFFFFFFFFFF __SP_N T
+  SND_VOX
+:__SPK_L
+  D __SFL_VE E __SPK_E *
+  D F U K 8 A F S U F N N M                    # what is left of it; 0 if free
+  D __SP_N F L N __SPK_NX *
+  D __SP_N T  U __SP_V T
+:__SPK_NX
+  ! K 128 A __SPK_L B
+:__SPK_E
+  ! K 0 __SP_V F T                             # silent while it is set up
+  __SP_V F K 128 K 0 FILL
+  __APP_ID F __SP_V F K 88 A T
+  __SP_V F R
+
+:__SND_STEP                    # (pitch shift -- step)
+  { K 1 __MAX C K 2400000 __MIN C } < K 4800000 V R
+
+:__SND_LVL                     # (0..255 -- level)
+  K 0 __MAX C K 255 __MIN C SND_HALF M K 255 V R
+
+:__SND_GO                      # (buffers -- voice number)  set it off
+  __SP_V F T  __SND_START C
+  __SP_V F SND_VOX S K 7 > R
+
+:__SND_SOUND                   # (wave pitch volume ms -- voice | -1)
+  __SND_ON F N __SSD_NO *
+  __SD_MS T __SND_LVL C __SD_VOL T __SD_HZ T __SD_W T
+  __SND_PICK C !
+  __SD_W F K 7 P K 24 M SND_WTAB A __SD_R T
+  __SD_R F F         __SP_V F K 48 A T
+  __SD_R F K 8 A F   __SP_V F K 56 A T
+  __SD_R F K 16 A F  __SP_V F K 96 A T
+  __SD_HZ F __SD_R F K 16 A F __SND_STEP C
+  D __SP_V F K 24 A T  __SP_V F K 32 A T
+  __SD_VOL F __SP_V F K 40 A T
+  __SD_W F K 16 P __SP_V F K 72 A T
+  __SD_MS F K 9 A K 10 V K 1 __MAX C K 360000 __MIN C __SND_GO C R
+:__SSD_NO
+  ! ! ! ! K -1 R
+
+:__SND_BEND                    # (pitch voice --)
+  D K 8 ULT __SBN_GO *
+  ! ! R
+:__SBN_GO
+  K 7 < SND_VOX A __SD_R T
+  __SD_R F K 96 A F __SND_STEP C __SD_R F K 32 A T R
+
+:__SND_TONE                    # (hz ms --)
+  { K 100 M K 2 Z K 200 } __SND_SOUND C ! R
+:__SND_NOISE                   # (ms --)
+  { K 6 K 900000 K 140 } __SND_SOUND C ! R
+
+:__SND_PLAY                    # (addr n rate volume -- voice | -1)
+  __SND_ON F N __SSD_NO *
+  __SND_LVL C __SD_VOL T  K 1 __MAX C K 96000 __MIN C __SD_HZ T
+  SND_PLAYN __MIN C K 0 __MAX C __SD_MS T
+  __SND_PICK C SND_VOX S K 7 > SND_POOLB M SND_POOL A __SD_R T        # ( addr )
+  __SD_R F __SD_MS F K 1 < MOVE
+  __SD_R F __SD_MS F K 1 < A K 4096 K 0 FILL   # silence after it
+  __SD_R F __SP_V F K 48 A T  K 0xFFFFFFFF __SP_V F K 56 A T  K 32 __SP_V F K 96 A T
+  __SD_HZ F K 32 < K 48000 V D __SP_V F K 24 A T  __SP_V F K 32 A T
+  __SD_VOL F __SP_V F K 40 A T  K 1 __SP_V F K 72 A T
+  __SD_MS F K 100 M __SD_HZ F A K 1 S __SD_HZ F V K 1 __MAX C __SND_GO C R
+
+:__SND_VOLUME                  # (v --)
+  K 0 __MAX C K 255 __MIN C __SND_VOL T R
+
+:__SND_OFF                     # (--)  each fades in 10 ms
+  SND_VOX
+:__SOF_L
+  D __SFL_VE E __SOF_E *
+  D K 88 A F __APP_ID F E N __SOF_NX *
+  K 1 U K 80 A T
+:__SOF_NX
+  K 128 A __SOF_L B
+:__SOF_E
+  ! R
+
+:__SND_LEFT                    # (-- n)
+  K 0 SND_VOX
+:__SLF_L                       # ( n voice )
+  D __SFL_VE E __SLF_E *
+  D K 88 A F __APP_ID F E  U F N N P  @ A Z
+  K 128 A __SLF_L B
+:__SLF_E
+  ! R
+
+:__SND_ENDED                   # (--)  a program has ended: its sounds and its volume go
+  __SND_OFF C  K 255 __SND_VOL T R
+
+# ---------------------------------------------------------------------
+# the tables
+# ---------------------------------------------------------------------
+:__STW                         # (sample i w --)  entry i of wave w's table
+  K 8 < A K 1 < SND_WAVES A STORE16 R
+
+:__SND_TABLES
+  K 0
+:__SNW_L                       # ( i )
+  D K 256 L N __SNW_S *
+  D K 128 L K 48000 M K 24000 S  U K 0 __STW C                        # square (it sounds loud: quieter)
+  D K 48 L K 40000 M K 7500 S    U K 1 __STW C                        # pulse, centred on zero
+  D K 128 S __ABS C K 64 S K 511 M  U K 2 __STW C                     # triangle
+  D K 256 M K 32640 S  K 3 M K 2 a  U K 3 __STW C               # saw
+  K 1 A __SNW_L B
+:__SNW_S                       # sine: s(i+1) = 2 cos(a) s(i) - s(i-1), a = 2 pi / 256
+  ! K 0 __SD_S0 T  K 26350943 __SD_S1 T        # sin 0, sin a, << 30
+  K 0
+:__SNS_L
+  D K 256 L N __SNO_S *
+  __SD_S0 F K 32700 M K 30 a  U K 4 __STW C
+  __SD_S1 F D K 2146836866 M K 30 a  __SD_S0 F S  __SD_S1 T  __SD_S0 T
+  K 1 A __SNS_L B
+:__SNO_S                       # organ: the note, its octave and the one above
+  ! K 0
+:__SNO_L
+  D K 256 L N __SNN_S *
+  D __SNSIN C  U K 2 M __SNSIN C K 1 a A  U K 4 M __SNSIN C K 1 a A  K 1 a
+  U K 5 __STW C
+  K 1 A __SNO_L B
+:__SNN_S                       # noise: xorshift
+  ! K 0x2545F4914F6CDD1D __SD_S0 T  K 0
+:__SNN_L
+  D K 4096 L N __SNN_E *
+  __SD_S0 F D K 13 < X D K 7 > X D K 17 < X D __SD_S0 T
+  K 48 >  U K 1 < SND_NTAB A STORE16
+  K 1 A __SNN_L B
+:__SNN_E
+  ! R
+:__SNSIN                       # (i -- sample)
+  K 255 P K 1 < SND_WAVES K 2048 A A FETCH16 K 48 < K 48 a R
+
+.align 8
+:SND_WTAB                      # wave: table, index mask, shift from pitch to step
+.quad 0x243CF00 255 40   0x243D100 255 40   0x243D300 255 40   0x243D500 255 40
+.quad 0x243D700 255 40   0x243D900 255 40   0x243DB00 4095 32  0x243DB40 31 37
+:__SND_ON    .quad 0           # there is a card, and it is set up
+:__SND_MIX   .quad 0           # its ports: the codec's registers
+:__SND_BM    .quad 0           # ... and the bus master's
+:__SND_RUN   .quad 0           # it is playing
+:__SND_LVI   .quad 0           # the last buffer mixed
+:__SND_QUIET .quad 0           # silent buffers in a row
+:__SND_VOL   .quad 255
+:__SM_OUT    .quad 0           # (the interrupt's variables)
+:__SM_ANY    .quad 0
+:__SM_MV     .quad 0
+:__SM_V      .quad 0
+:__SM_TB     .quad 0
+:__SM_MK     .quad 0
+:__SM_PH     .quad 0
+:__SM_ST     .quad 0
+:__SM_LV     .quad 0
+:__SM_DL     .quad 0
+:__SM_LT     .quad 0
+:__SM_LFT    .quad 0
+:__SM_P      .quad 0
+:__SM_EP     .quad 0
+:__SP_N      .quad 0           # (the callers')
+:__SP_V      .quad 0
+:__SD_MS     .quad 0
+:__SD_VOL    .quad 0
+:__SD_HZ     .quad 0
+:__SD_W      .quad 0
+:__SD_R      .quad 0
+:__SD_S0     .quad 0
+:__SD_S1     .quad 0
+:SND_VOX     .zero 1024
+:__SFL_VE                      # (the voices end here)

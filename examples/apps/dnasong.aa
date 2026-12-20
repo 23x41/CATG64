@@ -1,0 +1,183 @@
+# dnasong.aa -- play a file: every codon is a different sound (lib/sound.aa)
+#   catg> dnasong dna/small/human-insulin.fa        (no file: that one)
+#   catg> dnasong readme.txt                        any file will do
+#
+# space pauses, + and - change the speed, q or Esc stops.
+#
+# The first base picks the instrument, the other two pick one of its 16
+# sounds:
+#   T..  drums: the third base is thump, hiss, zap or clang, the second
+#        how high.  The three stop codons are in here, and fall away
+#   C..  a plucked pulse wave     )
+#   A..  an organ                 ) 16 notes of a five-note scale, so any
+#   G..  a saw bass, held         ) order of them sounds like music
+# ATG, the start codon, is a chime that rises.  Codons for the same amino
+# acid mostly differ in the third base, so they are neighbours on the scale.
+#
+# A file that is mostly A C G T (U) is read as DNA, as gc and orf read it.
+# Anything else is turned into DNA first, two bits a base (A=0 C=1 G=2
+# T=3, high bits first, as this machine's own codons are numbered): three
+# bytes make four codons.  The first megabyte of it, at most.
+  MAIN B
+.include "fasta.inc"            # first: the OS's assembler needs a .const before its use
+:MAIN
+  SNDCARD N NOCARD *
+  FA_ARGS C
+  FA_ARG1 F FETCH8 GOTARG *
+  &"/dna/small/human-insulin.fa" FA_ARG1 T
+:GOTARG
+  FA_ARG1 F FA_LOAD C N END *
+  FA_SEQ SEQ T
+  FA_LEN F K 2 M FA_SIZE F G ISDNA *
+  RAW C N END *
+  FA_FILE F PUTS ": " FA_SIZE F PUTN " bytes, as DNA" CR  TOP B
+:ISDNA
+  FA_TITLE FETCH8 N TOP *
+  FA_TITLE PUTS CR
+:TOP
+  FA_LEN F K 3 V D CODONS T PUTN " codons.  space pauses, + - speed, q stops" CR
+  "\e[93mT drums  \e[96mC pulse  \e[95mA organ  \e[92mG bass\e[0m" CR CR
+  COLS K 4 V K 1 MAX WIDE T
+  __TICKS F NEXT T
+:LOOP
+  KEYS C
+  BYE F STOPPED *
+  PAUSED F IDLE *
+  __TICKS F NEXT F L IDLE *
+  NOW F CODONS F L N ENDING *
+  NOW F K 3 M SEQ F A FA_CODON C  D SHOW C  SING C
+  NOW F K 1 A NOW T
+  NEXT F DELAY F A __TICKS F MAX NEXT T
+  LOOP B
+:IDLE
+  WAIT LOOP B
+:ENDING                            # let the last ones ring
+  KEYS C BYE F STOPPED *
+  SNDLEFT N STOPPED *
+  WAIT ENDING B
+:STOPPED
+  SNDOFF "\e[0m" CR "played " NOW F PUTN " of " CODONS F PUTN " codons" CR
+:END
+  R
+:NOCARD
+  "dnasong needs a sound card (an AC'97, as in VirtualBox)" CR R
+
+# ---------------------------------------------------------------------
+# any file as DNA
+# ---------------------------------------------------------------------
+:RAW                               # (-- ok)
+  FA_SIZE F K 1000000 MIN FA_SIZE T
+  FA_FILE F FSFIND FA_SEQ FSLOAD N RAW_IO *    # fasta.inc wrote over it: read it again
+  K 0
+:RAW_L                             # ( i )
+  D FA_SIZE F L N RAW_E *
+  D FA_SEQ A FETCH8 BYTE T
+  D K 2 < FA_RC A RP T
+  K 6 BASE C K 4 BASE C K 2 BASE C K 0 BASE C
+  K 1 A RAW_L B
+:RAW_E
+  K 2 < FA_LEN T  FA_RC SEQ T  K 1 R
+:RAW_IO
+  "disk read error" CR K 0 R
+:BASE                              # (shift --)
+  BYTE F Z > K 3 P CODEOF A FETCH8 RP F STORE8  RP F K 1 A RP T R
+:CODEOF .byte 2 1 3 0              # A C G T as fasta.inc numbers them (T=0 C=1 A=2 G=3)
+
+# ---------------------------------------------------------------------
+# one codon (0..63, T=0 C=1 A=2 G=3)
+# ---------------------------------------------------------------------
+:SING                              # (codon --)
+  DELAY F K 25 M K 180 MAX MS T                # each rings on over the next two
+  D K 35 E S_START *
+  D K 10 E U K 11 E O U K 14 E O S_STOP *
+  D K 15 P NOTE T
+  D K 16 L S_DRUM *
+  D K 32 L S_PULSE *
+  K 48 L S_ORGAN *
+  K 19 HZOF C K 1 > K 170 MS F SOUND ! R       # saw, held
+:S_PULSE
+  ! K 1 HZOF C K 1 < K 130 MS F SOUND ! R
+:S_ORGAN
+  K 5 HZOF C K 1 < K 200 MS F K 2 M SOUND ! R
+:HZOF                              # (-- pitch of NOTE)
+  SCALE NOTE F K 3 < A F R
+
+:S_START                           # ATG: up an octave and a half, with a fifth
+  ! K 4 K 44000 K 200 K 600 SOUND K 132000 Z BEND
+  K 4 K 66000 K 160 K 600 SOUND K 198000 Z BEND R
+:S_STOP                            # TAA TAG TGA: each from its own height, down
+  K 9 S K 30000 M K 30000 A
+  K 3 Z K 170 K 700 SOUND K 3000 Z BEND
+  K 6 K 300000 K 110 K 500 SOUND K 20000 Z BEND R
+
+:S_DRUM                            # (codon --)
+  D K 2 > HIGH T  K 3 P
+  D N D_THUMP *
+  D K 1 E D_HISS *
+  K 2 E D_ZAP *
+  K 7 HIGH F K 9000 M K 14000 A K 130 K 250 SOUND ! R
+:D_THUMP
+  ! K 4 HIGH F K 5000 M K 12000 A K 255 K 180 SOUND K 4000 Z BEND R
+:D_HISS
+  ! K 6 HIGH F K 400000 M K 300000 A K 130 K 120 SOUND ! R
+:D_ZAP
+  K 0 HIGH F K 50000 M K 60000 A K 110 K 160 SOUND K 8000 Z BEND R
+
+# ---------------------------------------------------------------------
+# the screen and the keys
+# ---------------------------------------------------------------------
+:SHOW                              # (codon --)
+  D K 35 E SH_START *
+  D K 10 E U K 11 E O U K 14 E O SH_STOP *
+  D K 4 > K 3 < COLOURS A PUTS
+  LETTERS C "\e[0m " SH_NEXT B
+:SH_START
+  "\e[30;102m" LETTERS C "\e[0m " SH_NEXT B
+:SH_STOP
+  "\e[97;41m" LETTERS C "\e[0m "
+:SH_NEXT
+  NOW F K 1 A WIDE F % SH_R *
+  CR
+:SH_R
+  R
+:LETTERS                           # (codon --)
+  D K 4 > LETTER C  D K 2 > LETTER C  LETTER B
+:LETTER
+  K 3 P BASES A FETCH8 PUTC R
+
+:KEYS
+  EVENT D K -1 E KY_E *
+  K 0xFFFF P
+  D K 32 E KY_PAUSE *
+  D K 43 E U K 61 E O KY_FAST *
+  D K 45 E KY_SLOW *
+  D K 113 E Z K 27 E O N KEYS *
+  K 1 BYE T R
+:KY_E
+  ! R
+:KY_PAUSE
+  ! PAUSED F N PAUSED T  __TICKS F NEXT T  KEYS B
+:KY_FAST
+  ! DELAY F K 3 M K 4 V K 4 MAX DELAY T KEYS B
+:KY_SLOW
+  ! DELAY F K 4 M K 3 V K 1 A K 100 MIN DELAY T KEYS B
+
+:BASES   .byte "TCAG"
+.align 8                           # 8 bytes a colour
+:COLOURS .byte "\e[93m" 0 0 0  "\e[96m" 0 0 0  "\e[95m" 0 0 0  "\e[92m" 0 0 0
+:SCALE                             # A minor pentatonic from A2, in hundredths of a hertz
+.quad 11000 13081 14683 16481 19600 22000 26163 29366
+.quad 32963 39200 44000 52325 58733 65926 78399 88000
+:SEQ     .quad 0
+:CODONS  .quad 0
+:NOW     .quad 0
+:NEXT    .quad 0
+:DELAY   .quad 14                  # ticks a codon: seven a second
+:WIDE    .quad 0
+:BYE     .quad 0
+:PAUSED  .quad 0
+:MS      .quad 0
+:NOTE    .quad 0
+:HIGH    .quad 0
+:BYTE    .quad 0
+:RP      .quad 0

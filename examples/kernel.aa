@@ -50,6 +50,9 @@
   __NET_BRIDGE C                  # an e1000 card: netkit gets the network (lib/gatcnet.aa)
   ED_RUN __ED_RUNHOOK T           # ^R in the editor runs the file (lib/edit.aa)
   OK C "assembler, editor and network bridge linked" CR
+  __SND_INIT C BOOT_NOSND J       # the sound card, if there is one (lib/sound.aa)
+  OK C "sound: AC'97, 48 kHz stereo, 8 voices" CR
+:BOOT_NOSND
   DISKINIT !
   __FS_OK F BOOT_NOFS J
   OK C "disk: CATG64FS, " __FS_FREE C K 20 > PUTN " MB free" CR
@@ -109,6 +112,7 @@
   "\e[38;2;0;240;255m  regs             \e[0mcontrol registers, stacks, EFER, TSC\n"
   "\e[38;2;0;240;255m  tasks            \e[0mrun a second task, switching with CTXSW\n"
   "\e[38;2;0;240;255m  color N          \e[0mtext colour (decimal, e.g. 30 = yellow on blue)\n"
+  "\e[38;2;0;240;255m  beep [HZ [MS]]   \e[0msound a note on the sound card\n"
   "\e[38;2;0;240;255m  reboot halt      \e[0mrestart or stop the machine\n"
   "\e[38;2;0;240;255m  crash            \e[0mtouch unmapped memory (exception report)\n"
   "\n\e[48;2;255;43;214m\e[38;2;10;8;20m GENOME \e[49m\e[38;2;255;43;214m \xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\n"
@@ -139,6 +143,22 @@
 
 :CMD_CLEAR  CLS R
 
+:CMD_BEEP                         # beep [HZ [MS]]
+  SNDCARD BP_GO *
+  "no sound card (an AC'97, as in VirtualBox)" R
+:BP_GO
+  ARGS F ATOI D K 0 G BP_HZ *
+  ! K 880
+:BP_HZ                            # ( hz )  the second number, after the first space
+  ARGS F
+:BP_L
+  D FETCH8 D K 32 G N BP_SP *
+  ! K 1 A BP_L B
+:BP_SP
+  ! ATOI D K 0 G BP_MS *
+  ! K 300
+:BP_MS
+  TONE R
 :CMD_GUI                          # the desktop (lib/gui.aa): it runs programs the way the shell does
   RUNPROG __GUI_RUNHOOK T
   __GUI_MAIN C R
@@ -570,6 +590,7 @@
 :TIMER_ISR
   ! !
   __TICKS F K 1 A __TICKS T
+  __SND_TICK C                    # mix the next 10 ms when something is playing
   K 0 EOI R
 
 # ---------------------------------------------------------------------
@@ -607,7 +628,9 @@
 :NAP                              # ( ticks -- )  wait that long: a boot you can watch
   __TICKS F A
 :NAP_L
-  D __TICKS F Z L NAP_L *
+  D __TICKS F G N NAP_E *
+  WAIT NAP_L B                    # hlt: the timer wakes us
+:NAP_E
   ! R
 
 # ---------------------------------------------------------------------
@@ -621,7 +644,7 @@
 .quad S_RUN CMD_RUN     S_CAT CMD_CAT       S_SECTOR CMD_SECTOR S_PROGRAMS CMD_PROGRAMS
 .quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG  S_DNA CMD_DNA
 .quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
-.quad S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI  S_BROWSE CMD_BROWSE  S_JS CMD_JS
+.quad S_BEEP CMD_BEEP  S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI  S_BROWSE CMD_BROWSE  S_JS CMD_JS
 .quad 0 0
 :S_HELP   .string "help"
 :S_GUI    .string "gui"
@@ -658,6 +681,7 @@
 :S_WGET   .string "wget"
 :S_BROWSE .string "browse"
 :S_JS     .string "js"
+:S_BEEP   .string "beep"
 :S_PM     .string "primary master (0x1F0)"
 :S_PS     .string "primary slave (0x1F0)"
 :S_SM     .string "secondary master (0x170)"

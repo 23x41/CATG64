@@ -94,6 +94,7 @@ R
 <tr><td class="m">tune dnasong</td><td>a minuet, and any file as music with a sound for every codon: see <a href="#sound">sound</a> below</td></tr>
 <tr><td class="m">gc orf translate codonuse kmers</td><td>the DNA programs, which share <code>fasta.inc</code> and <code>dna.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
 <tr><td class="m">strand FILE</td><td>a DNA file as the double helix, in 3-D: see <a href="#solid">below</a></td></tr>
+<tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
 <p><code>examples/apps/games/</code> is a folder, so <code>disk</code> copies it whole and it lands as <code>/games</code>: type <code>games/snake</code>, or <code>cd games</code> and then <code>snake</code>.</p>
@@ -214,6 +215,20 @@ round bars, with a camera, light and fog.</p>
 holds how near the nearest thing so far is, so things may be drawn in any order and may pass through each other. One divided by the distance changes evenly
 across a triangle, so the next pixel's depth is one addition away. A triangle that reaches behind the camera is cut first. Light and fog are worked out
 once a triangle. <code>tests/g3dtest.py</code> compares whole pictures with a ray caster written in Python, colour and depth of every pixel.</p>
+
+<h3 id="lens">Four pictures of a gene: lens</h3>
+<shot name="lens"><code>lens</code>, keys 1 to 4: phage lambda as a fractal, as a walk and as stained glass; and, at the bottom left, the human mitochondrion against the mouse's.</shot>
+<p><code>lens FILE [FILE2]</code> draws the same DNA in four ways. The number keys switch, <b>+</b> and <b>-</b> change K in the first and the third, <b>Q</b> quits.</p>
+<ul>
+<li><b>1, fractal.</b> The chaos game: start in the middle and go half of the way to the corner of each base in turn. After K bases you are in a square that only
+that run of K bases leads to, so the picture is a count of every run at once. Bright squares are common runs, dark ones are runs this genome avoids.</li>
+<li><b>2, walk.</b> A is a step up, C down, G right and T left, from red to violet. A stretch rich in one base pulls the line its way.</li>
+<li><b>3, dot plot.</b> The first file runs across, the second down; with one file it is compared with itself. A dot is a run of K bases that both have: blue the same way
+round, pink on the other strand. What two sequences share shows as slanted lines.</li>
+<li><b>4, stained glass.</b> The longest gene from the middle out, a pane for each codon. Acid amino acids are red, basic ones blue, polar ones green, oily ones amber,
+glycine and proline violet, and the stop is white.</li>
+</ul>
+<p>The first three are methods of real sequence analysis; the fourth is only for the eye. <code>tests/lenstest.py</code> works out in Python what each picture should be, and compares.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

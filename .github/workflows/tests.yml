@@ -105,6 +105,8 @@ jobs:
         run: python3 tests/helixtest.py
       - name: "solid 3-D (g3d.inc) pixel by pixel against a ray caster in Python; strand, the double helix"
         run: python3 tests/g3dtest.py
+      - name: "lens: DNA as a fractal, a walk, dot plots and stained glass, pixel by pixel against Python"
+        run: python3 tests/lenstest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

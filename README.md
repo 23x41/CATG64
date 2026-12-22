@@ -820,6 +820,21 @@ Biology tab (`tests/biokittest.py` checks them against `playground/bio.js`, and
 the hydrogen bonds as dots (two for A-T, three for G-C). Up and down go along
 it, left and right turn it, + and - zoom, space stops it, Q quits.
 
+`lens FILE [FILE2]` shows the same DNA in four ways, full screen; the number keys
+switch, `+` and `-` change K in 1 and 3, Q quits:
+
+1. **fractal**, the chaos game: start in the middle and go half of the way to the
+   corner of each base in turn. Every run of K bases has a place of its own, bright
+   when it is common
+2. **walk**: A is a step up, C down, G right, T left, from red to violet
+3. **dot plot**: one file across, the other down (or the same one twice). A dot is a
+   run of K bases that both have, blue the same way round, pink on the other strand
+4. **stained glass**: the longest gene from the middle out, a pane for each codon in
+   the colour of its amino acid's chemistry
+
+The first three are methods of real sequence analysis; the fourth is only for the eye.
+Try `lens dna/large/human-mitochondrion.fa dna/large/mouse-mitochondrion.fa` and press 3.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -838,7 +853,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, and `strand` (DNA in 3-D, with `g3d.inc`)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`) and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1309,6 +1324,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `apptest` `gametest` `biokittest` | calc, date and snake; twelve of the games; the DNA programs |
 | `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, and `KEYDOWN` |
 | `g3dtest` | the 3-D library, pixel by pixel against a ray caster in Python; `strand`, and the OS's own assembler building it |
+| `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |

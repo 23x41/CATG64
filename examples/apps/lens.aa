@@ -1,6 +1,6 @@
 # lens.aa -- one DNA file, looked at in four ways
 #   catg> lens dna/large/phage-lambda.fa
-#   catg> lens dna/medium/human-tp53.fa dna/medium/mouse-tp53.fa     two, for the dot plot
+#   catg> lens dna/large/human-mitochondrion.fa dna/large/mouse-mitochondrion.fa     two, for the dot plot
 #
 #   1  fractal        every run of K bases has a place of its own: start in the middle and
 #                     go half of the way to the corner of each base in turn (the "chaos
@@ -55,7 +55,7 @@
 :VIEW
   K 0 CMD T
   LAYOUT C
-  WHICH F K 3 < VIEWS A F C
+  WHICH F K 3 < VIEWS A F C  SHOWN F K 1 A SHOWN T
 :HOLD
   KEYS C
   CMD F VIEW *
@@ -313,9 +313,9 @@
 :DO_K
   KD F K 4 MAX K 16 MIN KD T
   &"  K " K 0x8A93B8 SAY C  KD F K 0xFFE45E SAYN C
-  &"   across " K 0x8A93B8 SAY C FA_ARG1 F K 0xA9B8D0 SAY C
+  &"   across " K 0x8A93B8 SAY C FA_ARG1 F LEAF C K 0xA9B8D0 SAY C
   NAMEB F FA_ARG1 F E DO_SELF *
-  &"  down " K 0x8A93B8 SAY C NAMEB F K 0xA9B8D0 SAY C DO_BOX B
+  &"  down " K 0x8A93B8 SAY C NAMEB F LEAF C K 0xA9B8D0 SAY C DO_BOX B
 :DO_SELF
   &" and down" K 0x8A93B8 SAY C
 :DO_BOX
@@ -343,6 +343,16 @@
   K 1 A DO_J B
 :DO_E
   ! R
+:LEAF                               # (path -- its last part)
+  D
+:LF_L                               # ( best p )
+  D FETCH8 D N LF_E *
+  K '/' E N LF_N *
+  Z ! K 1 A D LF_L B
+:LF_N
+  K 1 A LF_L B
+:LF_E
+  ! ! R
 :MASKOF                             # (n -- the lowest n bytes, all of them from 8 on)
   D K 1 L MO_0 *
   D K 7 G MO_A *
@@ -378,7 +388,7 @@
   LB F K 1 S Z S
 :DT_F
   SCALE F M K 16 > OY F A
-  SCALE F K 16 > K 1 A D INK F FILLRECT
+  SCALE F K 16 > K 1 A TS F MAX D INK F FILLRECT          # (big enough to see)
   K 1 A
   SCALE F K 65536 L DT_E *
   D KD F L DT_L *
@@ -484,6 +494,7 @@
 :KF     .quad 0
 :KD     .quad 0
 :CMD    .quad 0
+:SHOWN  .quad 0                     # how many pictures so far
 :QUITS  .quad 0
 :SW     .quad 0
 :SH     .quad 0

@@ -37,6 +37,7 @@ DNA (try the genes in /dna: ls dna/small):
   codonuse FILE [N]  the 64 codons of the longest gene (or the Nth), and how often each comes
   kmers FILE [K [SHOW]]  the most common runs of K bases (3), and how far from chance
   strand FILE [BASE]  the double helix itself, in 3-D (needs a graphics screen)
+  lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 
 Type a program's name to run it, or: run NAME ARGS

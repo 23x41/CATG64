@@ -1,0 +1,881 @@
+# =====================================================================
+# hvpc.aa  --  a virtual PC: what it consists of, and its devices
+#
+# Part of lib/hv.aa.  What each device does for a guest is written down in
+# PWNY's docs/hypervisor.md, which every host follows; each is only as
+# complete as the guests need.
+#
+# HV_VM points to the virtual PC that is being looked after: 64 KB, with
+# its VMCB first, so an offset below 0x1000 is a place in the VMCB, and one
+# from 0x8000 on is in the record below.
+#   n HVG   fetch the 64-bit value at offset n of it
+#   v n HVS store it         n HVA   its address
+# =====================================================================
+
+.macro HVG
+  HV_VM F A F
+.endm
+.macro HVS
+  HV_VM F A T
+.endm
+.macro HVA
+  HV_VM F A
+.endm
+.macro CHG
+  HV_CH F A F
+.endm
+.macro CHS
+  HV_CH F A T
+.endm
+
+.const HV_AREAS  0x18010000     # virtual PC 1; 2 is 64 KB further on
+.const V_VECT    0x1000         # its vector registers, while another one runs
+.const V_NEST    0x2000         # its nested page tables, 6 pages
+.const V_NAME    0x8000         # 16 letters
+.const V_STATE   0x8010         # 0 off, 1 running, 2 asleep (HLT), 3 ended, 4 to be started again
+.const V_NUM     0x8018         # 1 or 2
+.const V_MEM     0x8020         # where its address 0 really is
+.const V_SIZE    0x8028
+.const V_STOPS   0x8030         # how often it was stopped
+.const V_EVENT   0x8038         # an interrupt or error it gets next (as in the VMCB), or 0
+.const V_RBX     0x8040         # its registers, in the order of svm.asm
+.const V_RCX     0x8048
+.const V_RDX     0x8050
+.const V_RSI     0x8058
+.const V_RDI     0x8060
+.const V_RBP     0x8068
+.const V_MPIC    0x80C0         # interrupt controllers: +0 waiting +8 blocked +16 busy +24 first vector
+.const V_MBASE   0x80D8         #   +32 step of the setup +40 reads show busy
+.const V_SPIC    0x80F0
+.const V_TMR     0x8120         # 3 counters of 64 bytes: +0 reload +8 start +16 access +24 high byte
+.const V_TMR2    0x81A0         #   is written next +32 read next +40 latched +48 low byte
+.const V_RING    0x81E0         # when counter 0 rings next
+.const V_SPKR    0x81E8
+.const V_CMOS    0x81F0
+.const V_A20     0x81F8
+.const V_PCI     0x8200
+.const V_KSET    0x8208         # keyboard controller: settings,
+.const V_KCMD    0x8210         #   a command that waits for its byte,
+.const V_KDEV    0x8218         #   and one of the keyboard or mouse that does
+.const V_KHEAD   0x8220
+.const V_KTAIL   0x8228
+.const V_MON     0x8230         # the mouse reports
+.const V_MRATE   0x8238
+.const V_MWHL    0x8240         #   its wheel too
+.const V_ANS     0x8280         # 64 bytes for port 0x60
+.const V_FROM    0x82C0         #   1: from the mouse
+.const V_SER     0x8300         # serial port
+.const V_SPEED   0x8308
+.const V_THEAD   0x8310
+.const V_TTAIL   0x8318
+.const V_LEN     0x8320
+.const V_LAST    0x8328
+.const V_LINE    0x8340         # 82 bytes: the line it is printing
+.const V_TYPED   0x8400         # 256 bytes typed for it
+.const V_CRTN    0x8500
+.const V_CRT     0x8508         # 32 registers of the text screen
+.const V_CRTA    0x8512         #   10: the cursor's shape
+.const V_CRTE    0x8516         #   14 15: and its place
+.const V_CRTF    0x8517
+.const V_RETR    0x8528
+.const V_PICT    0x8530         # its pixels while it doesn't have the screen, 16 MB
+.const V_LIVE    0x8538         # 1: they are the real screen's
+.const V_CARDN   0x8540
+.const V_CARD    0x8548         # 11 registers of the graphics card
+.const V_CARDW   0x8550
+.const V_CARDH   0x8558
+.const V_CARDD   0x8560
+.const V_CARDON  0x8568
+.const V_WHY     0x85A8         # why it ended (text)
+.const V_BAD     0x85B0         # the address it had no right to
+.const V_DRV     0x8600         # 4 disks: first sector on the packed disk, sectors
+.const V_CH      0x8800         # 2 disk channels of 1 KB:
+.const CH_STAT   128            #   +0 what was written to the ports, +64 and before that
+.const CH_ERR    136
+.const CH_CTL    144
+.const CH_SEC    152            #   the next sector
+.const CH_LEFT   160            #   how many are still to come
+.const CH_PLC    168            #   place in the data; 512 when nothing is moving
+.const CH_WR     176
+.const CH_DATA   512
+
+.const HV_TAB    0x18009000     # the table of the packed disk
+.const HV_PITSP  1193182        # beats of the timer chip in a second
+
+# ---------------------------------------------------------------------
+# interrupt controllers
+# ---------------------------------------------------------------------
+:HV_RAISE                      # (line --)
+  D K 8 L HVRS_M *
+  K 8 S K 1 Z < V_SPIC HVG O V_SPIC HVS R
+:HVRS_M
+  K 1 Z < V_MPIC HVG O V_MPIC HVS R
+
+:HV_BEST                       # (pic -- line | 8)  the most important one that may come now
+  D F U K 8 A F INV P D HVBE_GO *
+  ! ! K 8 R
+:HVBE_GO
+  HV_BR T  K 16 A F HV_BB T  K 0
+:HVBE_L
+  D K 8 E HVBE_R *
+  HV_BB F U > K 1 P HVBE_NO *                  # one that is as important is being handled
+  HV_BR F U > K 1 P HVBE_R *
+  K 1 A HVBE_L B
+:HVBE_NO
+  ! K 8
+:HVBE_R
+  R
+
+:HV_IRQW                       # (-- flag)  does an interrupt wait?
+  V_SPIC HVA HV_BEST C K 8 L K 2 <
+  V_MPIC HVG K 4 INV P O V_MPIC HVS
+  V_MPIC HVA HV_BEST C K 8 L R
+
+:HV_ACK                        # (pic -- vector)  starts handling its best one
+  D HV_AP T HV_BEST C K 1 U <                  # ( line bit )
+  D HV_AP F K 16 A F O HV_AP F K 16 A T
+  INV HV_AP F F P HV_AP F T
+  HV_AP F K 24 A F A R
+
+:HV_TAKE                       # (-- vector)
+  V_MPIC HVA HV_BEST C K 2 E  V_MPIC HVA HV_ACK C
+  Z N HVTK_R *
+  ! V_SPIC HVA HV_ACK C
+:HVTK_R
+  R
+
+:HV_PICW                       # (value place pic --)
+  HV_AP T HVPW_DATA *
+  D K 0x10 P HVPW_INIT *
+  D K 8 P HVPW_SHOW *
+  D K 0x60 P K 0x60 E HVPW_ONE *
+  K 0x20 P N HVPW_R *
+  HV_AP F K 16 A F D K 1 S P HV_AP F K 16 A T  # the most important one is done
+:HVPW_R
+  R
+:HVPW_INIT
+  ! HV_AP F K 48 K 0 FILL  K 2 HV_AP F K 32 A T R
+:HVPW_SHOW
+  D K 2 P N HVPW_X *
+  K 1 P HV_AP F K 40 A T R
+:HVPW_ONE
+  K 7 P K 1 Z < INV HV_AP F K 16 A F P HV_AP F K 16 A T R
+:HVPW_DATA
+  HV_AP F K 32 A F                             # ( value step )
+  D K 2 E HVPW_2 *
+  D K 3 E HVPW_3 *
+  K 4 E HVPW_4 *
+  HV_AP F K 8 A T R
+:HVPW_2
+  ! K 0xF8 P HV_AP F K 24 A T  K 3 HV_AP F K 32 A T R
+:HVPW_3
+  ! ! K 4 HV_AP F K 32 A T R
+:HVPW_4
+  ! K 0 HV_AP F K 32 A T R
+:HVPW_X
+  ! R
+
+:HV_PICR                       # (place pic -- value)
+  Z HVPR_D *
+  D K 40 A F HVPR_B *
+  F R
+:HVPR_B
+  K 16 A F R
+:HVPR_D
+  K 8 A F R
+
+# ---------------------------------------------------------------------
+# timer
+# ---------------------------------------------------------------------
+:HV_BEATS                      # (-- n)  the time in beats of the timer chip
+  __SVM_CLOCK C HV_CPS F UDIVMOD               # ( rest seconds )
+  HV_PITSP M Z HV_PITSP M HV_CPS F UDIVMOD Z ! A R
+
+:HV_TFULL                      # (-- n)  what the counter HV_TP starts from
+  HV_TP F F D HVTF_R *
+  ! K 0x10000
+:HVTF_R
+  R
+:HV_TCOUNT                     # (-- count)
+  HV_TFULL C  HV_BEATS C HV_TP F K 8 A F S  U UDIVMOD ! S  K 0xFFFF P R
+
+:HV_TIMW                       # (value place --)
+  D K 3 E HVTW_CTL *
+  D HV_TI T  K 6 < V_TMR A HVA HV_TP T
+  HV_TP F K 16 A F                             # ( value access )
+  D K 1 E HVTW_LO *
+  K 2 E HVTW_HI *
+  HV_TP F K 24 A F HVTW_2ND *
+  HV_TP F K 48 A T  K 1 HV_TP F K 24 A T R
+:HVTW_2ND
+  K 8 < HV_TP F K 48 A F O  K 0 HV_TP F K 24 A T  HVTW_SET B
+:HVTW_LO
+  ! HVTW_SET B
+:HVTW_HI
+  K 8 <
+:HVTW_SET
+  HV_TP F T  HV_BEATS C HV_TP F K 8 A T
+  HV_TI F HVTW_R *
+  HV_TP F K 8 A F HV_TFULL C A V_RING HVS
+:HVTW_R
+  R
+:HVTW_CTL
+  ! D K 6 > D K 3 E HVTW_X *                   # ( value which )
+  K 6 < V_TMR A HVA HV_TP T
+  K 4 > K 3 P D HVTW_ACC *
+  ! HV_TP F K 40 A F HVTW_R *                  # keep the count for reading
+  HV_TCOUNT C K 0x10000 O HV_TP F K 40 A T R
+:HVTW_ACC
+  HV_TP F K 16 A T  HV_TP F K 24 A K 24 K 0 FILL R
+:HVTW_X
+  ! ! R
+
+:HV_TIMR                       # (place -- value)
+  D K 3 E HVTR_X *
+  K 6 < V_TMR A HVA HV_TP T
+  HV_TP F K 40 A F D HVTR_G *
+  ! HV_TCOUNT C
+:HVTR_G
+  HV_TP F K 16 A F                             # ( count access )
+  D K 1 E HVTR_LO *
+  K 2 E HVTR_HI *
+  HV_TP F K 32 A F K 1 X D HV_TP F K 32 A T  HVTR_1ST *
+:HVTR_HI
+  K 0 HV_TP F K 40 A T  K 8 > K 0xFF P R
+:HVTR_LO
+  ! K 0 HV_TP F K 40 A T
+:HVTR_1ST
+  K 0xFF P R
+:HVTR_X
+  ! K 0xFF R
+
+:HV_TUPD                       # (--)  ring when it is time
+  HV_BEATS C D V_RING HVG ULT HVTU_X *
+  K 0 HV_RAISE C
+  V_TMR HVA HV_TP T  HV_TFULL C
+  D V_RING HVG A D V_RING HVS                  # ( now full ring )
+  K 59659 A K 2 ' ULT N HVTU_Y *               # over 50 ms late: those rings are lost
+  A V_RING HVS R
+:HVTU_Y
+  !
+:HVTU_X
+  ! R
+
+# ---------------------------------------------------------------------
+# keyboard and mouse
+# ---------------------------------------------------------------------
+:HV_ANSW                       # (-- flag)  is there a byte for port 0x60?
+  V_KHEAD HVG V_KTAIL HVG E N R
+
+:HV_KRING                      # (--)  ring for the byte that can be read next
+  HV_ANSW C N HVKR_X *
+  V_KHEAD HVG V_FROM A HVA FETCH8 HVKR_M *
+  V_KSET HVG K 1 P N HVKR_X *
+  K 1 HV_RAISE B
+:HVKR_M
+  V_KSET HVG K 2 P N HVKR_X *
+  K 12 HV_RAISE B
+:HVKR_X
+  R
+
+:HV_ANS                        # (value mouse? --)
+  HV_AM T HV_AV T
+  V_KTAIL HVG K 1 A K 63 P
+  D V_KHEAD HVG E HVAN_FULL *
+  HV_ANSW C Z                                  # ( waited next )
+  HV_AV F V_KTAIL HVG V_ANS A HVA STORE8
+  HV_AM F V_KTAIL HVG V_FROM A HVA STORE8
+  V_KTAIL HVS
+  N HV_KRING *
+  R
+:HVAN_FULL
+  ! R
+
+:HV_KBDR                       # (-- value)  port 0x60
+  HV_ANSW C HVKB_G *
+  K 0 R
+:HVKB_G
+  V_KHEAD HVG D V_ANS A HVA FETCH8 Z
+  K 1 A K 63 P V_KHEAD HVS
+  HV_KRING B
+
+:HV_KSTAT                      # (-- status)  port 0x64
+  HV_ANSW C HVKS_G *
+  K 0x14 R
+:HVKS_G
+  V_KHEAD HVG V_FROM A HVA FETCH8 HVKS_M *
+  K 0x15 R
+:HVKS_M
+  K 0x35 R
+
+:HV_TODEV                      # (value mouse? --)  to the keyboard or the mouse
+  HV_DM T HV_DV T
+  V_KDEV HVG D N HVTD_CMD *
+  K 0xF3 E HV_DM F P N HVTD_NR *               # the number that belongs to the last command
+  V_MRATE HVG K 8 < K 0xFFFFFF P HV_DV F O D V_MRATE HVS
+  K 0xC86450 E N HVTD_NR *                     # rates 200 100 80 turn the wheel on
+  K 1 V_MWHL HVS
+:HVTD_NR
+  K 0 V_KDEV HVS
+  K 0xFA HV_DM F HV_ANS B
+:HVTD_CMD
+  ! K 0xFA HV_DM F HV_ANS C
+  HV_DV F
+  D K 0xFF E HVTD_RST *
+  D K 0xF2 E HVTD_ID *
+  D K 0xF3 E U K 0xED E O U K 0xF0 E O U K 0xE8 E O HVTD_ARG *
+  HV_DM F N HVTD_X *
+  D K 0xF4 E HVTD_ON *
+  D K 0xF5 E HVTD_OFF *
+:HVTD_X
+  ! R
+:HVTD_ON
+  ! K 1 V_MON HVS R
+:HVTD_OFF
+  ! K 0 V_MON HVS R
+:HVTD_ARG
+  V_KDEV HVS R
+:HVTD_RST
+  ! K 0xAA HV_DM F HV_ANS C
+  HV_DM F N HVTD_R *
+  K 0 K 1 HV_ANS C  K 0 V_MON HVS  K 0 V_MWHL HVS
+:HVTD_R
+  R
+:HVTD_ID
+  ! HV_DM F N HVTD_KID *
+  V_MWHL HVG K 3 M K 1 HV_ANS B
+:HVTD_KID
+  K 0xAB K 0 HV_ANS C  K 0x41 K 0 HV_ANS B
+
+:HV_KBDW                       # (value --)  port 0x60
+  V_KCMD HVG  K 0 V_KCMD HVS
+  D K 0x60 E HVKW_SET *
+  D K 0xD4 E HVKW_M *
+  K 0xD1 E HVKW_X *
+  K 0 HV_TODEV B
+:HVKW_SET
+  ! V_KSET HVS HV_KRING B
+:HVKW_M
+  ! K 1 HV_TODEV B
+:HVKW_X
+  ! R
+
+:HV_KCTL                       # (value --)  port 0x64
+  K 0 V_KCMD HVS
+  D K 0x20 E HVKC_GET *
+  D K 0x60 E U K 0xD4 E O U K 0xD1 E O HVKC_ARG *
+  D K 0xA7 E HVKC_A7 *
+  D K 0xA8 E HVKC_A8 *
+  D K 0xA9 E U K 0xAB E O HVKC_0 *
+  D K 0xAA E HVKC_AA *
+  D K 0xAD E HVKC_AD *
+  D K 0xAE E HVKC_AE *
+  D K 0xD0 E HVKC_D0 *
+  K 0xFE E HV_AGAIN *
+  R
+:HVKC_GET ! V_KSET HVG K 0 HV_ANS B
+:HVKC_ARG V_KCMD HVS R
+:HVKC_A7  ! V_KSET HVG K 0x20 O V_KSET HVS R
+:HVKC_A8  ! V_KSET HVG K 0x20 INV P V_KSET HVS R
+:HVKC_0   ! K 0 K 0 HV_ANS B
+:HVKC_AA  ! K 0x55 K 0 HV_ANS B
+:HVKC_AD  ! V_KSET HVG K 0x10 O V_KSET HVS R
+:HVKC_AE  ! V_KSET HVG K 0x10 INV P V_KSET HVS R
+:HVKC_D0  ! K 0xCF K 0 HV_ANS B
+
+:HV_AGAIN                      # (--)  start it again, once its current stop is handled
+  K 4 V_STATE HVS R
+
+# ---------------------------------------------------------------------
+# serial port.  What a guest prints comes out of the real one, a line at
+# a time: "[name] text"
+# ---------------------------------------------------------------------
+:HV_SPUTS                      # (addr --)  text to the real serial port only
+  D FETCH8 D N HVSP_E *
+  __SER_PUTC C K 1 A HV_SPUTS B
+:HVSP_E
+  ! ! R
+:HV_SHEX                       # (n --)  0x..., as short as it goes
+  &"0x" HV_SPUTS C
+:HV_SHEX1
+  D K 4 > D HVSH_M *
+  ! HVSH_1 B
+:HVSH_M
+  HV_SHEX1 C
+:HVSH_1
+  K 15 P D K 10 L HVSH_D *
+  K 39 A
+:HVSH_D
+  K 48 A __SER_PUTC B
+:HV_SNUM                       # (u --)
+  K 10 UDIVMOD D HVSN_M *
+  ! HVSN_1 B
+:HVSN_M
+  HV_SNUM C
+:HVSN_1
+  K 48 A __SER_PUTC B
+:HV_SAY                        # (--)  "[name] "
+  K 91 __SER_PUTC C V_NAME HVA HV_SPUTS C &"] " HV_SPUTS B
+
+:HV_LINE                       # (--)  finish the line it is printing
+  V_LEN HVG N HVLN_R *
+  K 0 V_LINE V_LEN HVG A HVA STORE8  K 0 V_LEN HVS
+  HV_SAY C V_LINE HVA HV_SPUTS C K 10 __SER_PUTC C
+:HVLN_R
+  R
+
+:HV_SPD                        # (place -- place flag)  do the first two ports hold the speed now?
+  D K 2 L  V_SER K 3 A HVA FETCH8 K 7 > P R
+
+:HV_SERW                       # (value place --)
+  HV_SPD C HVSW_SPD *
+  D HVSW_REG *
+  ! D K 13 E HVSW_X *
+  D K 10 E HVSW_NL *
+  V_LEN HVG K 80 E N HVSW_A *
+  HV_LINE C
+:HVSW_A
+  V_LINE V_LEN HVG A HVA STORE8
+  V_LEN HVG K 1 A V_LEN HVS  HV_MS F V_LAST HVS R
+:HVSW_SPD
+  V_SPEED A HVA STORE8 R
+:HVSW_REG
+  V_SER A HVA STORE8 R
+:HVSW_NL
+  ! HV_LINE B
+:HVSW_X
+  ! R
+
+:HV_SERR                       # (place -- value)
+  HV_SPD C HVSR_SPD *
+  D N HVSR_IN *
+  D K 2 E HVSR_2 *
+  D K 5 E HVSR_5 *
+  D K 6 E HVSR_6 *
+  V_SER A HVA FETCH8 R
+:HVSR_SPD
+  V_SPEED A HVA FETCH8 R
+:HVSR_IN
+  ! V_THEAD HVG D V_TTAIL HVG E HVSR_NONE *
+  D V_TYPED A HVA FETCH8 Z K 1 A K 255 P V_THEAD HVS R
+:HVSR_NONE
+  ! K 0 R
+:HVSR_2
+  ! K 1  V_SER K 2 A HVA FETCH8 K 1 P N HVSR_R *
+  ! K 0xC1
+:HVSR_R
+  R
+:HVSR_5
+  ! V_THEAD HVG V_TTAIL HVG E N K 0x60 O R
+:HVSR_6
+  ! K 0xB0 R
+
+# ---------------------------------------------------------------------
+# clock and memory size
+# ---------------------------------------------------------------------
+:HV_CLKR                       # (-- value)  port 0x71
+  V_CMOS HVG
+  D K 14 L U K 0x32 E O __CMOS *               # the real clock
+  D K 0x15 E HVCR_15 *
+  D K 0x16 E HVCR_16 *
+  D K 0x18 E U K 0x31 E O HVCR_18 *
+  D K 0x34 E HVCR_34 *
+  K 0x35 E HVCR_35 *
+  K 0 R
+:HVCR_15 ! K 0x7F R
+:HVCR_16 ! K 2 R
+:HVCR_18 ! K 0xFC R
+:HVCR_34 ! HV_ABOVE C K 0xFF P R
+:HVCR_35 HV_ABOVE C K 8 > R
+:HV_ABOVE                      # (-- n)  its memory above 16 MB, in pieces of 64 KB
+  V_SIZE HVG K 0x1000000 S K 16 > R
+
+# ---------------------------------------------------------------------
+# the real disk: one IDE disk with those of all virtual PCs on it, packed by
+# PWNY's os/pack.py.  Sector 0: "PWNYDISK", how many, then 32 bytes each:
+# name (16), unit, MB of memory, first sector, sectors
+# ---------------------------------------------------------------------
+:HV_DRDY                       # (wanted -- ok)  wait until the disk is ready
+  HV_DW T K 20000000
+:HVDR_L
+  D N HVDR_NO *
+  HV_DIO F K 7 A INB                           # ( tries status )
+  D K 0x80 P HVDR_B *
+  D K 0x21 P HVDR_NO2 *
+  D HV_DW F P HV_DW F E HVDR_OK *
+  D N HVDR_NO2 *
+:HVDR_B
+  ! K 1 S HVDR_L B
+:HVDR_OK
+  ! ! K 1 R
+:HVDR_NO2
+  !
+:HVDR_NO
+  ! K 0 R
+
+:HV_DMOVE                      # (sector n addr write? -- ok)  n: 1 to 128
+  HK_W T HK_A T HK_N T HK_S T
+  K 0xE0 HV_DSEL F O  HK_S F K 24 > K 15 P O  HV_DIO F K 6 A OUTB
+  K 0x40 HV_DRDY C N HVDM_NO *
+  HK_N F HV_DIO F K 2 A OUTB
+  HK_S F K 0xFF P HV_DIO F K 3 A OUTB
+  HK_S F K 8 > K 0xFF P HV_DIO F K 4 A OUTB
+  HK_S F K 16 > K 0xFF P HV_DIO F K 5 A OUTB
+  K 0x20 HK_W F K 4 < O HV_DIO F K 7 A OUTB
+:HVDM_L
+  HV_DIO F K 0x206 A D INB ! INB !             # a moment to become busy
+  K 8 HV_DRDY C N HVDM_NO *
+  HV_DIO F HK_A F  HK_W F HVDM_OUT *
+  __SVM_INS C HVDM_NX B
+:HVDM_OUT
+  __SVM_OUTS C
+:HVDM_NX
+  HK_A F K 512 A HK_A T
+  HK_N F K 1 S D HK_N T HVDM_L *
+  HK_W F N HVDM_YES *
+  K 0x40 HV_DRDY B
+:HVDM_YES
+  K 1 R
+:HVDM_NO
+  K 0 R
+
+:HV_DFIND                      # (-- ok)  look for the packed disk in all four places
+  HV_DOK F HVDF_YES *
+  K 0
+:HVDF_L                        # ( place )
+  D K 4 E HVDF_NO *
+  D K 2 L K 7 < K 0x170 A HV_DIO T             # 0x1F0 or 0x170
+  D K 1 P K 4 < HV_DSEL T
+  K 1 A
+  HV_DIO F K 7 A INB K 0xFF E HVDF_L *         # no controller
+  K 2 HV_DIO F K 0x206 A OUTB                  # no interrupts from it
+  K 0xE0 HV_DSEL F O HV_DIO F K 6 A OUTB
+  HV_DIO F K 0x206 A D INB ! INB !
+  HV_DIO F K 7 A INB K 0x40 P N HVDF_L *
+  K 0 K 1 HV_TAB K 0 HV_DMOVE C N HVDF_L *
+  HV_TAB F K 0x4B534944594E5750 E  HV_TAB K 8 A F K 16 ULT  P N HVDF_L *
+  ! K 1 HV_DOK T
+:HVDF_YES
+  K 1 R
+:HVDF_NO
+  ! K 0 R
+
+# ---------------------------------------------------------------------
+# a guest's disks
+# ---------------------------------------------------------------------
+:HV_CHSEL                      # (channel --)
+  D HV_CI T K 10 < V_CH A HVA HV_CH T R
+:HV_DRVP                       # (-- addr)  the disk chosen on it: first sector, sectors
+  K 48 CHG K 4 > K 1 P  HV_CI F K 1 < A  K 4 < V_DRV A HVA R
+:HV_DRING
+  CH_CTL CHG K 2 P HVDG_X *
+  HV_CI F K 14 A HV_RAISE B
+:HVDG_X
+  R
+:HV_DFAIL
+  K 0x41 CH_STAT CHS  K 4 CH_ERR CHS  K 0 CH_LEFT CHS  K 512 CH_PLC CHS  HV_DRING B
+:HV_DONE1                      # (write? -- ok)  move the sector CH_SEC
+  CH_SEC CHG HV_DRVP C K 8 A F ULT N HVD1_NO *
+  HV_DRVP C F CH_SEC CHG A Z  K 1 Z  HV_CH F CH_DATA A Z  HV_DMOVE B
+:HVD1_NO
+  ! K 0 R
+:HV_DREADY                     # (--)  the guest can move data now
+  K 0 CH_PLC CHS  K 0x58 CH_STAT CHS R
+
+:HV_DNEXT                      # (--)  read the next sector for it
+  K 0 HV_DONE1 C N HV_DFAIL *
+  HV_DREADY C HV_DRING B
+
+:HV_DWORD                      # (value index --)  one word of IDENTIFY
+  K 1 < CH_DATA A HV_CH F A STORE16 R
+:HV_DIDENT
+  HV_CH F CH_DATA A K 512 K 0 FILL
+  HV_DRVP C K 8 A F D HV_DS T  K 1008 V K 16383 __MIN C HV_DT T
+  K 0x40 K 0 HV_DWORD C
+  HV_DT F K 1 HV_DWORD C  K 16 K 3 HV_DWORD C  K 63 K 6 HV_DWORD C
+  HV_CH F CH_DATA A K 20 A K 20 K '1' FILL     # serial number, version, model
+  HV_CH F CH_DATA A K 46 A K 8 K '1' FILL
+  HV_CH F CH_DATA A K 54 A K 40 K ' ' FILL
+  HVDI_NAME HV_CH F CH_DATA A K 54 A K 12 MOVE
+  K 0x200 K 49 HV_DWORD C                      # sectors have plain numbers
+  K 1 K 53 HV_DWORD C
+  HV_DT F K 54 HV_DWORD C  K 16 K 55 HV_DWORD C  K 63 K 56 HV_DWORD C
+  HV_DT F K 1008 M D K 57 HV_DWORD C  K 16 > K 58 HV_DWORD C
+  HV_DS F K 60 HV_DWORD C  HV_DS F K 16 > K 61 HV_DWORD C
+  K 0x7E K 80 HV_DWORD C
+  K 0x4000 K 82 HV_DWORD C  K 0x7400 K 83 HV_DWORD C  K 0x4000 K 84 HV_DWORD C     # 48-bit numbers
+  K 0x3400 K 86 HV_DWORD C  K 0x4000 K 87 HV_DWORD C
+  HV_DS F K 100 HV_DWORD C  HV_DS F K 16 > K 101 HV_DWORD C
+  K 0 CH_LEFT CHS  K 0 CH_WR CHS
+  HV_DREADY C HV_DRING B
+:HVDI_NAME .ascii "ACGT46D SI K"               # each pair is swapped: CATG64 DISK
+
+:HV_DADDR                      # (--)  which sectors the ports ask for
+  HV_DC F K 4 P HVDA_48 *
+  K 16 CHG D HVDA_N *
+  ! K 256
+:HVDA_N
+  CH_LEFT CHS
+  K 48 CHG K 0x40 P HVDA_28 *
+  K 32 CHG K 40 CHG K 8 < O K 4 <  K 48 CHG K 15 P A  K 63 M  K 24 CHG A K 1 S  CH_SEC CHS R    # head, track, sector
+:HVDA_LOW
+  K 24 CHG K 32 CHG K 8 < O K 40 CHG K 16 < O R
+:HVDA_28
+  HVDA_LOW C K 48 CHG K 15 P K 24 < O CH_SEC CHS R
+:HVDA_48
+  HVDA_LOW C K 88 CHG K 24 < O K 96 CHG K 32 < O K 104 CHG K 40 < O CH_SEC CHS
+  K 16 CHG K 80 CHG K 8 < O D HVDA_N48 *
+  ! K 65536
+:HVDA_N48
+  CH_LEFT CHS R
+
+:HV_DCMD                       # (command --)
+  HV_DC T
+  HV_DRVP C K 8 A F N HVDC_X *
+  K 0 CH_ERR CHS  K 0x50 CH_STAT CHS  K 512 CH_PLC CHS
+  HV_DC F K 0xEC E HV_DIDENT *
+  HV_DC F D K 0x20 E U K 0x21 E O Z K 0x24 E O HVDC_RD *
+  HV_DC F D K 0x30 E U K 0x31 E O Z K 0x34 E O HVDC_WR *
+  HVDC_NOPS
+:HVDC_L                        # flushing, settings, sleeping, testing: nothing to do
+  D FETCH8 N HVDC_BAD *
+  D FETCH8 HV_DC F E HVDC_NOP *
+  K 1 A HVDC_L B
+:HVDC_NOP
+  ! HV_DRING B
+:HVDC_BAD
+  ! HV_DFAIL B
+:HVDC_RD
+  HV_DADDR C K 0 CH_WR CHS HV_DNEXT B
+:HVDC_WR
+  HV_DADDR C K 1 CH_WR CHS HV_DREADY C
+:HVDC_X
+  R
+:HVDC_NOPS .byte 0xE7 0xEA 0xEF 0x91 0x10 0x40 0x42 0xE0 0xE1 0xC6 0
+
+:HV_DDONE                      # (--)  a whole sector was moved
+  CH_WR CHG N HVDD_1 *
+  K 1 HV_DONE1 C N HV_DFAIL *
+:HVDD_1
+  K 0x50 CH_STAT CHS
+  CH_LEFT CHG N HVDD_X *                       # it was IDENTIFY
+  CH_SEC CHG K 1 A CH_SEC CHS
+  CH_LEFT CHG K 1 S D CH_LEFT CHS HVDD_MORE *
+  CH_WR CHG N HVDD_X *
+  HV_DRING B
+:HVDD_MORE
+  CH_WR CHG N HV_DNEXT *
+  HV_DREADY C HV_DRING B
+:HVDD_X
+  R
+
+:HV_DGO                        # (size --)  so much of the data was moved
+  CH_PLC CHG A D CH_PLC CHS
+  K 512 E HV_DDONE *
+  R
+:HV_DDR                        # (size channel -- value)  the data port
+  HV_CHSEL C
+  D CH_PLC CHG A K 512 G  CH_WR CHG  O HVDP_0 *
+  HV_CH F CH_DATA A CH_PLC CHG A               # ( size addr )
+  U K 4 E HVDP_4 *
+  FETCH16 HVDP_G B
+:HVDP_4
+  FETCH32
+:HVDP_G
+  Z HV_DGO B
+:HVDP_0
+  ! K 0 R
+:HV_DDW                        # (value size channel --)
+  HV_CHSEL C
+  D CH_PLC CHG A K 512 G  CH_WR CHG N  O HVDQ_0 *
+  { HV_CH F CH_DATA A CH_PLC CHG A             # ( value addr )
+  } D { K 4 E HVDQ_4 *
+  STORE16 } HV_DGO B
+:HVDQ_4
+  STORE32 } HV_DGO B
+:HVDQ_0
+  ! ! R
+
+:HV_DPR                        # (place channel -- value)
+  HV_CHSEL C
+  HV_CI F K 5 < V_DRV A HVA D K 8 A F Z K 24 A F O N HVDX_NONE *   # no disk in either place
+  HV_DRVP C K 8 A F N HVDX_0 *
+  D K 7 E HVDX_7 *
+  D K 1 E HVDX_1 *
+  K 3 < CHG R
+:HVDX_NONE ! K 0xFF R
+:HVDX_0    ! K 0 R
+:HVDX_7    ! CH_STAT CHG R
+:HVDX_1    ! CH_ERR CHG R
+:HV_DPW                        # (value place channel --)
+  HV_CHSEL C
+  D K 7 E HVDY_7 *
+  K 3 < D CHG U K 64 A CHS CHS R
+:HVDY_7
+  ! HV_DCMD B
+:HV_DCTL                       # (value channel --)
+  HV_CHSEL C
+  D K 4 P N CH_CTL CHG K 4 P N N P N HVDZ_G *
+  HV_DRESET C
+:HVDZ_G
+  CH_CTL CHS R
+:HV_DRESET                     # (--)  the registers say that this is a disk
+  HV_CH F K 128 K 0 FILL  K 1 K 16 CHS  K 1 K 24 CHS
+  K 0x50 CH_STAT CHS  K 1 CH_ERR CHS  K 512 CH_PLC CHS  K 0 CH_LEFT CHS  K 0 CH_WR CHS R
+
+# ---------------------------------------------------------------------
+# all ports
+# ---------------------------------------------------------------------
+:HV_RB                         # (port -- byte)
+  D K 0x3F8 S D K 8 ULT HVRB_SER * !
+  D K 0x1F0 S D K 8 ULT HVRB_D0 * !
+  D K 0x170 S D K 8 ULT HVRB_D1 * !
+  D K 0x20 S D K 2 ULT HVRB_MP * !
+  D K 0xA0 S D K 2 ULT HVRB_SP * !
+  D K 0x40 S D K 4 ULT HVRB_TM * !
+  D K 0xCFC S D K 4 ULT HVRB_PCI * !
+  D K 0x3F6 E HVRB_C0 *
+  D K 0x376 E HVRB_C1 *
+  D K 0x60 E HVRB_60 *
+  D K 0x64 E HVRB_64 *
+  D K 0x61 E HVRB_61 *
+  D K 0x71 E HVRB_71 *
+  D K 0x92 E HVRB_92 *
+  D K 0x3C0 S K 0x20 ULT HV_SCRR *
+  ! K 0xFF R
+:HVRB_SER Z ! HV_SERR B
+:HVRB_D0  Z ! K 0 HV_DPR B
+:HVRB_D1  Z ! K 1 HV_DPR B
+:HVRB_MP  Z ! V_MPIC HVA HV_PICR B
+:HVRB_SP  Z ! V_SPIC HVA HV_PICR B
+:HVRB_TM  Z ! HV_TIMR B
+:HVRB_PCI Z ! K 3 < HV_PCIR C Z > K 0xFF P R
+:HVRB_C0  ! K 7 K 0 HV_DPR B
+:HVRB_C1  ! K 7 K 1 HV_DPR B
+:HVRB_60  ! HV_KBDR B
+:HVRB_64  ! HV_KSTAT B
+:HVRB_71  ! HV_CLKR B
+:HVRB_92  ! V_A20 HVG R
+:HVRB_61                       # bit 5 is on once the third counter has run out
+  ! V_SPKR HVG K 15 P  HV_BEATS C K 6 > K 1 P K 4 < O
+  V_TMR2 HVA HV_TP T  HV_BEATS C HV_TP F K 8 A F S HV_TFULL C L N K 5 < O R
+:HV_SCRR                       # (port -- byte)  the text screen's
+  D K 0x3D4 E HVSC_4 *
+  D K 0x3D5 E HVSC_5 *
+  D K 0x3DA E HVSC_A *
+  K 0x3CC E K 0x67 M R
+:HVSC_4 ! V_CRTN HVG R
+:HVSC_5 ! V_CRTN HVG K 31 P V_CRT A HVA FETCH8 R
+:HVSC_A ! V_RETR HVG K 9 X D V_RETR HVS R
+
+:HV_WB                         # (byte port --)
+  D K 0x3F8 S D K 8 ULT HVWB_SER * !
+  D K 0x1F0 S D K 8 ULT HVWB_D0 * !
+  D K 0x170 S D K 8 ULT HVWB_D1 * !
+  D K 0x20 S D K 2 ULT HVWB_MP * !
+  D K 0xA0 S D K 2 ULT HVWB_SP * !
+  D K 0x40 S D K 4 ULT HVWB_TM * !
+  D K 0x3F6 E HVWB_C0 *
+  D K 0x376 E HVWB_C1 *
+  D K 0x60 E HVWB_60 *
+  D K 0x64 E HVWB_64 *
+  D K 0x61 E HVWB_61 *
+  D K 0x70 E HVWB_70 *
+  D K 0x92 E HVWB_92 *
+  D K 0x3D4 E HVWB_4 *
+  D K 0x3D5 E HVWB_5 *
+  ! ! R
+:HVWB_SER Z ! HV_SERW B
+:HVWB_D0  Z ! K 0 HV_DPW B
+:HVWB_D1  Z ! K 1 HV_DPW B
+:HVWB_MP  Z ! V_MPIC HVA HV_PICW B
+:HVWB_SP  Z ! V_SPIC HVA HV_PICW B
+:HVWB_TM  Z ! HV_TIMW B
+:HVWB_C0  ! K 0 HV_DCTL B
+:HVWB_C1  ! K 1 HV_DCTL B
+:HVWB_60  ! HV_KBDW B
+:HVWB_64  ! HV_KCTL B
+:HVWB_70  ! K 127 P V_CMOS HVS R
+:HVWB_4   ! V_CRTN HVS R
+:HVWB_5   ! V_CRTN HVG K 31 P V_CRT A HVA STORE8 R
+:HVWB_61
+  ! D K 1 P V_SPKR HVG K 1 P N P N HVWB_61S *
+  HV_BEATS C V_TMR2 K 8 A HVS                  # the third counter is let go
+:HVWB_61S
+  V_SPKR HVS R
+:HVWB_92
+  ! D V_A20 HVS K 1 P HV_AGAIN *
+  R
+
+:HV_PORTR                      # (port size -- value)
+  HP_N T HP_P T
+  HP_N F K 1 E HVPO_B *
+  HP_P F K 0x1F0 E HVPO_D0 *
+  HP_P F K 0x170 E HVPO_D1 *
+  HP_P F K 0xCF8 E HVPO_PCI *
+  HP_P F K 0xCFC S K 3 ULT HVPO_PCD *
+  HP_P F K 0x1CE E HVPO_CN *
+  HP_P F K 0x1CF E HV_CARDR *
+:HVPO_B
+  K 0 K 0
+:HVPO_L                        # ( value i )
+  D HP_N F E HVPO_E *
+  D HP_P F A HV_RB C  U K 3 < <  @ O Z  K 1 A HVPO_L B
+:HVPO_E
+  ! R
+:HVPO_D0  HP_N F K 0 HV_DDR B
+:HVPO_D1  HP_N F K 1 HV_DDR B
+:HVPO_PCI V_PCI HVG R
+:HVPO_PCD HV_PCIR C HP_P F K 0xCFC S K 3 < > R
+:HVPO_CN  V_CARDN HVG R
+
+:HV_PORTW                      # (value port size --)
+  HP_N T HP_P T
+  HP_N F K 1 E HVPQ_B *
+  HP_P F K 0x1F0 E HVPQ_D0 *
+  HP_P F K 0x170 E HVPQ_D1 *
+  HP_P F K 0xCF8 E HVPQ_PCI *
+  HP_P F K 0x1CE E HVPQ_CN *
+  HP_P F K 0x1CF E HV_CARDW *
+  D K 0x3400 E HP_P F K 0x4004 E P  U K 0x2000 E HP_P F K 0x604 E P  O HVPQ_OFF *
+:HVPQ_B
+  K 0
+:HVPQ_L                        # ( value i )
+  D HP_N F E HVPQ_E *
+  U U K 3 < > K 0xFF P  U HP_P F A HV_WB C  K 1 A HVPQ_L B
+:HVPQ_E
+  ! ! R
+:HVPQ_D0  HP_N F K 0 HV_DDW B
+:HVPQ_D1  HP_N F K 1 HV_DDW B
+:HVPQ_PCI V_PCI HVS R
+:HVPQ_CN  V_CARDN HVS R
+:HVPQ_OFF ! &"turned itself off" HV_END B       # as in VirtualBox and QEMU
+
+.align 8
+:HV_VM   .quad 0
+:HV_CPS  .quad 0                # how fast the processor's clock counts, in a second
+:HV_MS   .quad 0                # milliseconds, while guests run
+:HV_BR   .quad 0
+:HV_BB   .quad 0
+:HV_AP   .quad 0
+:HV_TP   .quad 0
+:HV_TI   .quad 0
+:HV_AM   .quad 0
+:HV_AV   .quad 0
+:HV_DM   .quad 0
+:HV_DV   .quad 0
+:HV_DW   .quad 0
+:HV_DIO  .quad 0x1F0
+:HV_DSEL .quad 0
+:HV_DOK  .quad 0
+:HK_W    .quad 0
+:HK_A    .quad 0
+:HK_N    .quad 0
+:HK_S    .quad 0
+:HV_CH   .quad 0
+:HV_CI   .quad 0
+:HV_DS   .quad 0
+:HV_DT   .quad 0
+:HV_DC   .quad 0
+:HP_N    .quad 0
+:HP_P    .quad 0

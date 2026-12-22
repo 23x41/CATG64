@@ -5,10 +5,8 @@
     python3 tests/hvtest.py small       # one part
 
 Needs an AMD processor with nested virtualization, /dev/kvm, QEMU and nasm.
-The emulator has no AMD-V, so without them only svm.bin is checked, and the
-rest is skipped.
 """
-import os, re, shutil, subprocess, sys, tempfile
+import os, re, shutil, socket, struct, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -125,7 +123,7 @@ def test_memory(tmp):
     # no other part of the kernel may use an address up there
     high = []
     for name in sorted(os.listdir(os.path.join(ROOT, "lib"))):
-        if name.endswith(".aa") and name not in ("svm.aa", "hvmem.aa", "hv.aa"):
+        if name.endswith(".aa") and name != "svm.aa" and not name.startswith("hv"):
             for const, value in re.findall(r"^\.const\s+(\w+)\s+0x([0-9A-Fa-f]+)", open(os.path.join(ROOT, "lib", name)).read(), re.M):
                 # colours, masks and magic numbers are not addresses: those are round, and below 4 GB
                 if 0x18000000 <= int(value, 16) < 1 << 32 and int(value, 16) % 0x10000 == 0:
@@ -153,7 +151,202 @@ def test_memory(tmp):
         print(text)
 
 
-PARTS = {"blob": test_blob, "small": test_small, "memory": test_memory}
+# ---------------------------------------------------------------------
+# the kernel as a host (lib/hv.aa)
+# ---------------------------------------------------------------------
+def pack(out, guests):
+    """a disk with the disks of virtual PCs on it, in the format of PWNY's os/pack.py"""
+    entries, at, parts = [], 2048, []
+    for name, memory, disks in guests:
+        for unit, path in enumerate(disks):
+            sectors = -(-os.path.getsize(path) // 512)
+            entries.append(struct.pack("<16sIIII", name.encode(), unit, memory, at, sectors))
+            parts.append((path, at))
+            at += -(-sectors // 2048) * 2048
+    with open(out, "wb") as f:
+        f.write(b"PWNYDISK" + struct.pack("<Q", len(entries)) + b"".join(entries))
+        for path, start in parts:
+            f.seek(start * 512)
+            f.write(open(path, "rb").read())
+        f.truncate(at * 512)
+
+
+class PC:
+    """QEMU with the kernel and a disk of guests; writes to the disks are forgotten"""
+
+    def __init__(self, tmp, name, kernel, guests, memory=1024):
+        self.dir = os.path.join(tmp, name)
+        os.mkdir(self.dir)
+        ser, mon = (os.path.join(self.dir, n) for n in ("serial", "monitor"))
+        self.process = subprocess.Popen(
+            ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-m", str(memory), "-display", "none", "-snapshot",
+             "-drive", f"format=raw,file={kernel},index=0", "-drive", f"format=raw,file={guests},index=2",
+             "-serial", f"unix:{ser},server,nowait", "-monitor", f"unix:{mon},server,nowait"], stdin=subprocess.DEVNULL)
+        self.serial, self.monitor = self.connect(ser), self.connect(mon)
+        self.serial.settimeout(0.05)
+        self.text, self.seen = "", 0
+        self.order(None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.process.kill()
+        self.process.wait()
+
+    def connect(self, path):
+        for _ in range(200):
+            s = socket.socket(socket.AF_UNIX)
+            try:
+                s.connect(path)
+                return s
+            except OSError:
+                s.close()
+                time.sleep(0.05)
+        raise RuntimeError("QEMU did not start")
+
+    def order(self, command):
+        if command:
+            self.monitor.sendall(command.encode() + b"\n")
+        got = b""
+        while not got.endswith(b"(qemu) "):
+            got += self.monitor.recv(65536)
+
+    def listen(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                self.text += re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", self.serial.recv(65536).decode("latin-1")).replace("\r", "")
+            except TimeoutError:
+                pass
+
+    def wait(self, text, seconds=20):
+        """waits for text that has not been waited for; gives back whether it came"""
+        end = time.time() + seconds
+        while text not in self.text[self.seen:]:
+            if time.time() > end:
+                print(f"    waited for {text!r}, had: {self.text[self.seen:][-600:]!r}")
+                return False
+            self.listen(0.05)
+        self.seen = self.text.index(text, self.seen) + len(text)
+        return True
+
+    def type(self, line):
+        self.serial.sendall(line.encode() + b"\r")
+
+    def keys(self, *keys):
+        for key in keys:
+            self.order(f"sendkey {key} 30")
+            self.listen(0.08)
+
+    def picture(self):
+        """(width, height, pixels)"""
+        path = os.path.join(self.dir, "picture.ppm")
+        self.order(f"screendump {path}")
+        data = open(path, "rb").read()
+        _, size, _, pixels = data.split(b"\n", 3)
+        return (*map(int, size.split()), pixels)
+
+
+def build_guests(tmp):
+    kernel = os.path.join(tmp, "os.img")
+    subprocess.run([sys.executable, os.path.join(ROOT, "CATG64.py"), "build", os.path.join(ROOT, "examples", "kernel.aa"),
+                    "-o", kernel], check=True, stdout=subprocess.DEVNULL)
+    guests = []
+    for name in ("devices", "busy", "rude", "draw"):
+        image = os.path.join(tmp, name + ".img")
+        nasm(os.path.join(HV, name + ".asm"), image)
+        os.truncate(image, 1 << 20)
+        guests.append((name, 64, [image]))
+    disk = os.path.join(tmp, "guests.img")
+    pack(disk, guests)
+    return kernel, disk
+
+
+def in_pc(tmp, name, kernel, disk, work):
+    with PC(tmp, name, kernel, disk) as pc:
+        check(pc.wait("help"), f"{name}: the kernel starts")
+        work(pc)
+
+
+def devices_work(pc):
+    pc.type("vm start devices")
+    pc.wait("] ready")
+    for what in ("chs", "lba", "end", "map", "ide", "timer", "clock", "msr", "cpuid", "vmsave", "text"):
+        check(f"[devices] ok {what}\n" in pc.text, f"devices: {what}")
+    pc.keys("alt-f2")
+    pc.listen(0.3)
+    pc.keys("a", "d")
+    check(pc.wait("] key A") and pc.wait("] key C"), "devices: keys go to the guest on the screen")
+    width, height, pixels = pc.picture()
+    letters = [any(pixels[640 * 3 * y + 24 * x:640 * 3 * y + 24 * x + 24] != bytes(24) for y in range(16)) for x in range(3)]
+    check((width, height) == (640, 400) and letters == [True, True, False],      # a Q, and the cursor
+          "devices: its text screen is shown")
+    pc.serial.sendall(b"\x1d")               # Ctrl+]
+    pc.listen(0.3)
+    pc.type("vm stop devices")
+    check(pc.wait("stopped"), "devices: Ctrl+] leads back, and it can be stopped")
+    pc.type("vm")
+    check(pc.wait("devices: 64 MB, off"), "devices: then it is off")
+
+
+def crowd_work(pc):
+    pc.type("vm")
+    free = pc.wait("for more: ") and (pc.listen(0.2) or pc.text[pc.seen:].split(" ")[0])
+    pc.type("vm start busy")
+    check(pc.wait("[busy] busy"), "busy: a guest that never rests runs")
+    pc.type("vm start rude")
+    check(pc.wait("[rude] left its memory, reaching for 0x18010000"), "rude: reaching for the host ends it")
+    start = time.time()
+    pc.type("uptime")
+    check(pc.wait(" ticks at 100 Hz") and time.time() - start < 1, "busy: the shell still answers at once")
+    ticks = [int(n) for n in re.findall(r"\((\d+) ticks", pc.text)]
+    pc.listen(2)
+    now = time.time()
+    pc.type("uptime")
+    pc.wait(" ticks at 100 Hz")
+    ticks.append(int(re.findall(r"\((\d+) ticks", pc.text)[-1]))
+    rate = (ticks[-1] - ticks[-2]) / (now - start)
+    check(85 < rate < 115, f"the kernel's clock still counts 100 a second ({rate:.0f})")
+    pc.type("vm start draw")
+    check(pc.wait("only room for two"), "a third has to wait")
+    pc.type("vm stop rude")
+    pc.wait("stopped")
+    pc.type("vm start draw")
+    check(pc.wait("draw is on: Alt+F3"), "a place is free again")
+    pc.listen(0.5)
+    before = pc.picture()
+    pc.keys("alt-f3")
+    pc.listen(0.5)
+    check(pc.picture() == (640, 480, b"\xff\x80\x00" * (640 * 480)), "draw: what it drew unseen is on the screen")
+    pc.keys("alt-f1")
+    pc.listen(0.5)
+    after = pc.picture()
+    check(after[:2] == before[:2] and after[2] == before[2], "the kernel's own picture comes back")
+    pc.keys("alt-f3", "a")
+    check(pc.wait("[draw] turned itself off"), "draw: turns its PC off")
+    pc.keys("alt-f1")
+    pc.listen(0.3)
+    for name in ("draw", "busy"):
+        pc.type("vm stop " + name)
+        pc.wait("stopped")
+    pc.type("vm")
+    check(bool(free) and pc.wait(f"for more: {free} MB"), "all of their memory comes back")
+    # the desktop gives them turns too
+    pc.type("gui")
+    pc.wait("gui: ")
+    pc.keys("esc")
+    check(pc.wait("left the desktop"), "the desktop still works")
+
+
+def test_guests(tmp):
+    print("guests of the kernel")
+    kernel, disk = build_guests(tmp)
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda a: in_pc(tmp, a[0], kernel, disk, a[1]), (("devices", devices_work), ("crowd", crowd_work))))
+
+
+PARTS = {"blob": test_blob, "small": test_small, "memory": test_memory, "guests": test_guests}
 
 
 def main():

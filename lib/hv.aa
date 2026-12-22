@@ -1,0 +1,728 @@
+# =====================================================================
+# hv.aa  --  CATG64 as a hypervisor: other operating systems, each in a PC
+#            of its own
+#
+#   __HV_CMD (args --)     the shell's `vm` command
+#   __HV_TICK (-- flag)    for the timer's interrupt: 1 when 10 ms are over
+#   __HV_PIT (--)          the timer as the kernel needs it now
+#
+# The disks of the virtual PCs are on one IDE disk of the real one, packed
+# by PWNY's os/pack.py.  There is room for two at a time.
+#
+# Guests get their turns when the kernel has nothing to do: while it waits
+# for a key (__IDLEWAIT in lib/std.aa) and in the desktop's loop, through
+# __GUESTHOOK.  Alt+F2 and Alt+F3 give a guest the screen, the keyboard and
+# the mouse, and Alt+F1 brings the kernel back, which waits meanwhile; the
+# other guest goes on.  Ctrl+] on the serial line is Alt+F1 too.
+#
+# The parts: svm.aa runs the processor, hvmem.aa has the memory, hvpc.aa
+# the devices, hvscreen.aa the screen and hvbios.aa the BIOS.
+# =====================================================================
+.include "svm.aa"
+.include "hvmem.aa"
+.include "hvpc.aa"
+.include "hvscreen.aa"
+.include "hvbios.aa"
+
+.const HV_TURNMS 4              # how long a turn is
+.const HV_KEYS   0x1800B000     # what is typed for the guest on the screen: 256 bytes
+.const HV_MICE   0x1800B100     # and its mouse: 64 packets of 4 bytes
+
+:HV_VMSEL                      # (number --)  look after this one
+  K 1 S K 16 < HV_AREAS A HV_VM T R
+:HV_ISON                       # (-- flag)
+  V_STATE HVG D K 1 E Z K 2 E O R
+
+# ---------------------------------------------------------------------
+# what stops a guest
+# ---------------------------------------------------------------------
+:HV_END                        # (why --)
+  V_WHY HVS  HV_LINE C  K 3 V_STATE HVS
+  HV_SAY C V_WHY HVG HV_SPUTS C
+  V_BAD HVG D N HVEN_NB *
+  &" " HV_SPUTS C D HV_SHEX C
+:HVEN_NB
+  ! &" at " HV_SPUTS C CB_RIP HVG HV_SHEX C
+  &", stop number " HV_SPUTS C V_STOPS HVG HV_SNUM C K 10 __SER_PUTC B
+
+:HV_REFUSE                     # (error --)  its next step is an error, as if the processor refused
+  K 0x80000300 O
+  D K 255 P K 13 E CB_CR0 HVG K 1 P P K 11 < O V_EVENT HVS R
+:HV_SKIP                       # (bytes --)  go on after the instruction
+  CB_RIP HVG A CB_RIP HVS K 0 CB_SHADOW HVS R
+
+:HV_REAL                       # (address -- where it really is | 0)  in one of the guest's pages
+  CB_CR0 HVG K 31 > K 1 P N HVRL_AT *
+  HR_A T                                       # through its own tables, those of 64-bit mode
+  CB_CR3 HVG K 0xFFFFFFFFFF000 P K 39          # ( table shift )
+:HVRL_L
+  U K 4096 A V_SIZE HVG G HVRL_NO2 *
+  U V_MEM HVG A  HR_A F K 2 ' > K 511 P K 3 < A F   # ( table shift entry )
+  D K 1 P N HVRL_NO3 *
+  @ !                                          # ( shift entry )
+  U K 12 E  K 2 ' K 39 L  K 2 ' K 7 > K 1 P P  O HVRL_LAST *
+  K 0xFFFFFFFFFF000 P Z K 9 S HVRL_L B
+:HVRL_LAST
+  K 0xFFFFFFFFFF000 P  Z K 1 Z < K 1 S         # ( start inside )
+  D INV @ P Z HR_A F P O
+:HVRL_AT
+  D V_SIZE HVG ULT N HVRL_NO1 *
+  V_MEM HVG A R
+:HVRL_NO3
+  !
+:HVRL_NO2
+  !
+:HVRL_NO1
+  ! K 0 R
+
+:HV_ROW                        # (--)  INS and OUTS: ports to or from memory, many times
+  CB_INFO HVG HR_I T
+  HR_I F K 4 > K 7 P HR_S T
+  HR_I F K 16 > K 0xFFFF P HR_P T
+  K 0xFFFF HR_M T                              # how much of the registers counts
+  HR_I F K 0x100 P N HVRW_1 *
+  K 0xFFFFFFFF HR_M T
+:HVRW_1
+  HR_I F K 0x200 P N HVRW_2 *
+  K -1 HR_M T
+:HVRW_2
+  HR_I F K 1 P HVRW_IN *
+  V_RSI HR_R T  HR_I F K 10 > K 7 P K 4 < CB_ES A HR_G T  HVRW_3 B
+:HVRW_IN
+  V_RDI HR_R T  CB_ES HR_G T
+:HVRW_3
+  HR_G F K 8 A HVG HR_B T
+  HR_M F K -1 E HR_G F K 0x440 L P N HVRW_4 *
+  K 0 HR_B T                                   # in 64-bit mode, only fs and gs have a start that counts
+:HVRW_4
+  K 1 HR_L T
+  HR_I F K 8 P N HVRW_5 *
+  V_RCX HVG HR_M F P HR_L T
+:HVRW_5
+  HR_R F HVG HR_M F P HR_T T
+  K 1 HR_Q T                                   # the last page used
+  K 4096 HR_C T                                # not endlessly many at once
+  HR_L F K 4096 ULT N HVRW_L *
+  HR_L F HR_C T
+:HVRW_L
+  HR_C F N HVRW_E *
+  K 0 HR_V T
+  HR_I F K 1 P N HVRW_M *
+  HR_P F HR_S F HV_PORTR C HR_V T
+:HVRW_M
+  K 0
+:HVRW_B                        # ( i )  its bytes
+  D HR_T F A HR_M F P HR_B F A HR_A2 T
+  HR_A2 F K 4095 INV P D HR_Q F E HVRW_SAME *
+  D HR_Q T HV_REAL C D HR_W T HVRW_OK *
+  ! &"used a port with memory that isn't there" HV_END B
+:HVRW_SAME
+  !
+:HVRW_OK
+  HR_W F HR_A2 F K 4095 P A                    # ( i where )
+  HR_I F K 1 P HVRW_BIN *
+  FETCH8 U K 3 < < HR_V F O HR_V T HVRW_BN B
+:HVRW_BIN
+  U K 3 < HR_V F Z > K 255 P Z STORE8
+:HVRW_BN
+  K 1 A D HR_S F L HVRW_B *
+  !
+  HR_I F K 1 P HVRW_N *
+  HR_V F HR_P F HR_S F HV_PORTW C
+:HVRW_N
+  HR_T F  CB_FLAGS HVG K 0x400 P HVRW_DN *
+  HR_S F A HVRW_T B
+:HVRW_DN
+  HR_S F S
+:HVRW_T
+  HR_M F P HR_T T
+  HR_L F K 1 S HR_L T  HR_C F K 1 S HR_C T  HVRW_L B
+:HVRW_E
+  HR_M F INV HR_K T                            # what to keep of the registers
+  HR_M F K 0xFFFFFFFF E N HVRW_K *
+  K 0 HR_K T
+:HVRW_K
+  HR_R F HVG HR_K F P HR_T F O HR_R F HVS
+  HR_I F K 8 P N HVRW_D *
+  V_RCX HVG HR_K F P HR_L F O V_RCX HVS
+:HVRW_D
+  HR_L F HVRW_R *
+  CB_INFO2 HVG CB_RIP HVS
+:HVRW_R
+  R
+
+:HV_PORT                       # (--)  IN and OUT
+  CB_INFO HVG D K 4 P HV_ROW0 *
+  D K 4 > K 7 P HR_S T  D K 16 > K 0xFFFF P HR_P T  K 1 P HR_I T
+  K 1 HR_S F K 3 < < K 1 S HR_M T
+  HR_I F HVPT_IN *
+  CB_RAX HVG HR_M F P D HR_V T HR_P F HR_S F HV_PORTW C HVPT_E B
+:HVPT_IN
+  HR_P F HR_S F HV_PORTR C HR_M F P D HR_V T
+  HR_S F K 4 E HVPT_4 *
+  CB_RAX HVG HR_M F INV P O
+:HVPT_4
+  CB_RAX HVS
+:HVPT_E
+  CB_INFO2 HVG CB_RIP HVS
+  HV_LOG F N HVPT_R *
+  HV_SAY C  &"out " HR_I F N HVPT_O *
+  ! &"in "
+:HVPT_O
+  HV_SPUTS C HR_P F HV_SHEX C &", " HV_SPUTS C HR_V F HV_SHEX C K 10 __SER_PUTC C
+:HVPT_R
+  R
+:HV_ROW0
+  ! HV_ROW B
+
+:HV_CPUID                      # (--)  the truth, except for what would need more help from us
+  CB_RAX HVG K 0xFFFFFFFF P D HR_A T
+  V_RCX HVG K 0xFFFFFFFF P CPUID HC_D T HC_C T HC_B T HC_A T
+  HR_A F
+  D K 1 E HVCU_1 *
+  D K 7 E HVCU_7 *
+  D K 0xD E U K 0x8000000A E O U K 30 > K 1 E O HVCU_0 *
+  K 0x80000001 E N HVCU_E *
+  HC_C F K 0x18804 INV P HC_C T HVCU_E B       # AMD-V, XOP, FMA4
+:HVCU_1                        # MONITOR, FMA, x2APIC, XSAVE, AVX, F16C, "a virtual PC"; APIC, MTRR, machine checks
+  ! HC_C F K 0xBC201008 INV P HC_C T  HC_D F K 0x5280 INV P HC_D T HVCU_E B
+:HVCU_7
+  ! HC_B F K 0xD0030020 INV P HC_B T  K 0 HC_A T K 0 HC_C T K 0 HC_D T HVCU_E B
+:HVCU_0
+  ! K 0 HC_A T K 0 HC_B T K 0 HC_C T K 0 HC_D T
+:HVCU_E
+  HC_A F CB_RAX HVS  HC_B F V_RBX HVS  HC_C F V_RCX HVS  HC_D F V_RDX HVS
+  K 2 HV_SKIP B
+
+:HV_MSR                        # (--)
+  V_RCX HVG K 0xFFFFFFFF P HR_A T
+  HV_LOG F N HVMS_GO *
+  HV_SAY C &"msr " HV_SPUTS C HR_A F HV_SHEX C K 10 __SER_PUTC C
+:HVMS_GO
+  CB_INFO HVG K 1 E HVMS_W *
+  HR_A F                                       # reading
+  D K 0xC0000080 E HVMS_RE *
+  D K 0x277 E HVMS_RP *
+  D K 0x10 E HVMS_RT *
+  D K 0x1B E U K 0x8B E O Z K 0xFE E O HVMS_R0 *
+:HVMS_NO
+  K 13 HV_REFUSE B
+:HVMS_RE ! CB_EFER HVG K 0x1000 INV P HVMS_RV B
+:HVMS_RP ! CB_PAT HVG HVMS_RV B
+:HVMS_RT ! __SVM_CLOCK C HVMS_RV B
+:HVMS_R0 K 0
+:HVMS_RV
+  D K 0xFFFFFFFF P CB_RAX HVS K 32 > V_RDX HVS K 2 HV_SKIP B
+:HVMS_W
+  V_RDX HVG K 32 < CB_RAX HVG K 0xFFFFFFFF P O HR_V T
+  HR_A F
+  D K 0xC0000080 E HVMS_WE *
+  D K 0x277 E HVMS_WP *
+  D K 0x10 E U K 0x1B E O Z K 0x8B E O N HVMS_NO *
+  K 2 HV_SKIP B
+:HVMS_WP ! HR_V F CB_PAT HVS K 2 HV_SKIP B
+:HVMS_WE
+  ! HR_V F K 0xD01 INV P HVMS_NO *
+  CB_CR0 HVG K 31 > K 1 P  HR_V F CB_EFER HVG X K 8 > K 1 P  P HVMS_NO *
+  HR_V F K 0x400 INV P  CB_EFER HVG K 0x400 P O  K 0x1000 O CB_EFER HVS
+  K 2 HV_SKIP B
+
+:HV_HANDLE                     # (--)
+  CB_EXIT HVG
+  D K 0x7B E HVHA_PORT *
+  D K 0x60 E U K 0x64 E O HVHA_X *             # for us, and handled already; or it can take one now
+  D K 0x78 E HVHA_HLT *
+  D K 0x81 E HVHA_BIOS *
+  D K 0x7C E HVHA_MSR *
+  D K 0x72 E HVHA_CPU *
+  D K 0x76 E HVHA_INVD *
+  D K 0x7F E HVHA_DEAD *
+  D K 0x400 E HVHA_MEM *
+:HVHA_UD
+  D K 0x7A E Z K 0x80 S K 14 ULT O HVHA_REF *
+  CB_EXIT HVG V_BAD HVS &"can't run, exit" HV_END B
+:HVHA_X    ! R
+:HVHA_PORT ! HV_PORT B
+:HVHA_MSR  ! HV_MSR B
+:HVHA_CPU  ! HV_CPUID B
+:HVHA_INVD ! K 2 HV_SKIP B
+:HVHA_REF  K 6 HV_REFUSE B
+:HVHA_DEAD ! &"crashed" HV_END B
+:HVHA_MEM  ! CB_INFO2 HVG V_BAD HVS &"left its memory, reaching for" HV_END B
+:HVHA_HLT
+  ! K 1 HV_SKIP C
+  CB_FLAGS HVG K 0x200 P N HVHA_LAST *
+  K 2 V_STATE HVS R
+:HVHA_LAST
+  &"halted for good" HV_END B
+:HVHA_BIOS                     # only from its BIOS, in 16-bit mode
+  CB_CR0 HVG K 1 P N  CB_CS K 8 A HVG K 0xF0000 E P  CB_RIP HVG K 1024 ULT P N HVHA_UD *
+  ! CB_RIP HVG K 2 > HV_BIOS C K 3 HV_SKIP B
+
+# ---------------------------------------------------------------------
+# turns
+# ---------------------------------------------------------------------
+:HV_PREP                       # (--)  which interrupt does it get as it goes on?
+  K 0x1000000 CB_VINTR HVA STORE32
+  CB_STOPS HVA FETCH32 K 16 INV P CB_STOPS HVA STORE32
+  V_EVENT HVG D CB_EVENT HVS  K 0 V_EVENT HVS
+  HV_IRQW C N HVPP_X *
+  N CB_FLAGS HVG K 9 > P CB_SHADOW HVG INV P K 1 P HVPP_NOW *
+  K 0x11F0100 CB_VINTR HVA STORE32             # not now: stop as soon as it can take one
+  CB_STOPS HVA FETCH32 K 16 O CB_STOPS HVA STORE32 R
+:HVPP_NOW
+  HV_TAKE C K 0x80000000 O CB_EVENT HVS R
+:HVPP_X
+  ! R
+
+:HV_ENTER                      # (--)
+  HV_LOADED F V_NUM HVG E HVER_GO *
+  HV_LOADED F D N HVER_L *                     # the processor keeps these until another guest needs them
+  K 1 S K 16 < HV_AREAS A D V_VECT A Z __SVM_SAVE C K 0
+:HVER_L
+  !
+  V_VECT HVA HV_VM F __SVM_LOAD C
+  V_NUM HVG HV_LOADED T
+:HVER_GO
+  V_RBX HVA HV_VM F __SVM_RUN C
+  V_STOPS HVG K 1 A V_STOPS HVS
+  K 0 CB_FLUSH HVA STORE32 R
+
+:HV_INPUT                      # (--)  what was typed for it, a byte whenever it has read the last one
+  HV_FOC F V_NUM HVG E N HVIN_R *
+  HV_ANSW C HVIN_R *
+  HV_KH F HV_KT F E V_KSET HVG K 0x10 P O HVIN_M *
+  HV_KH F HV_KEYS A FETCH8 K 0 HV_ANS C
+  HV_KH F K 1 A K 255 P HV_KH T R
+:HVIN_M
+  HV_MH F HV_MT F E HVIN_R *
+  HV_MH F K 2 < HV_MICE A FETCH32
+  HV_MH F K 1 A K 63 P HV_MH T
+  V_MON HVG N HVIN_X *
+  D K 255 P K 1 HV_ANS C  D K 8 > K 255 P K 1 HV_ANS C  D K 16 > K 255 P K 1 HV_ANS C
+  V_MWHL HVG N HVIN_X *
+  D K 24 > K 1 HV_ANS C
+:HVIN_X
+  !
+:HVIN_R
+  R
+
+:HV_TURN                       # (-- worked?)  a turn of the chosen guest
+  HV_MS F HV_T0 T  K 0 HV_WK T
+:HVTN_L
+  HV_ISON C N HVTN_E *
+  HV_MS F HV_T0 F S HV_TURNMS L N HVTN_E *
+  HV_TUPD C HV_INPUT C
+  V_STATE HVG K 2 E N HVTN_RUN *
+  HV_IRQW C N HVTN_E *
+  K 1 V_STATE HVS
+:HVTN_RUN
+  K 1 HV_WK T
+  HV_PREP C HV_ENTER C
+  CB_CUTOFF HVG D K 31 > K 1 P HVTN_CUT *      # an interrupt cut off by this stop has to come again
+  ! HV_HANDLE C HVTN_L B
+:HVTN_CUT
+  V_EVENT HVS HV_HANDLE C HVTN_L B
+:HVTN_E
+  V_STATE HVG K 4 E N HVTN_NR *
+  HV_POWER C K 1 HV_WK T
+:HVTN_NR
+  V_LEN HVG N HVTN_R *
+  HV_MS F V_LAST HVG S K 100 G HV_LINE0 *
+:HVTN_R
+  HV_WK F R
+:HV_LINE0
+  HV_LINE C HV_WK F R
+
+:HV_HOOK                       # (-- worked?)  __GUESTHOOK: the kernel has nothing to do
+  HV_FOCUS C
+  HV_FOC F D N HVHK_T *
+  D HV_VMSEL C HV_SHOW C
+  HV_COM1 C
+:HVHK_T
+  !
+  K 0  K 1 HVHK_1 C  K 2 HVHK_1 C              # ( worked )
+  HV_FOC F HVHK_STAY *
+  HV_WANT F O R
+:HVHK_STAY                     # a guest has the screen: the kernel waits
+  HV_HOOK *
+  WAIT HV_HOOK B
+:HVHK_1                        # (worked number -- worked)
+  HV_VMSEL C V_STATE HVG N HVHK_0 *
+  HV_TURN C O
+:HVHK_0
+  R
+
+:HV_SHOW                       # (--)  its text, 50 times a second
+  HV_SMODE F K 1 E N HVSW2_R *
+  HV_MS F HV_TS F S K 20 L HVSW2_R *
+  HV_MS F HV_TS T HV_DRAWT B
+:HVSW2_R
+  R
+
+:HV_COM1                       # (--)  what comes from the real serial port is typed for it
+  __SERIAL F N HVCO_R *
+:HVCO_L
+  K 0x3FD INB K 1 P N HVCO_R *
+  K 0x3F8 INB D K 29 E HVCO_ESC *
+  V_TTAIL HVG K 1 A K 255 P D V_THEAD HVG E HVCO_X *
+  Z V_TTAIL HVG V_TYPED A HVA STORE8 V_TTAIL HVS HVCO_L B
+:HVCO_X
+  ! ! HVCO_L B
+:HVCO_ESC
+  ! K 0 HV_WANT T
+:HVCO_R
+  R
+
+# ---------------------------------------------------------------------
+# who has the screen, the keyboard and the mouse
+# ---------------------------------------------------------------------
+:HV_FOCUS                      # (--)
+  HV_WANT F D HV_FOC F E HVFC_X *
+  D N HVFC_GO *
+  D HV_VMSEL C V_STATE HVG N N HV_OWN F N N P HVFC_GO *
+  ! HV_FOC F HV_WANT T R                       # nobody there, or no picture to show
+:HVFC_X
+  ! R
+:HVFC_GO                       # ( wanted )
+  K 0xB8 __T_KEYNOTE C                         # nobody sees that Alt comes up again, so say it here
+  HV_FOC F D N HVFC_OWN *
+  HV_VMSEL C HV_HIDEG C K 0xB8 K 0 HV_ANS C HVFC_IN B
+:HVFC_OWN
+  ! HV_OWNSAVE C
+:HVFC_IN
+  HV_KT F HV_KH T  HV_MT F HV_MH T
+  D HV_FOC T
+  D N HVFC_BACK *
+  HV_VMSEL C
+  V_CARDON HVG K 1 P HV_SHOWG *
+  HV_TOTEXT B
+:HVFC_BACK
+  ! HV_OWNBACK B
+
+:HV_KEYHOOK                    # (scancode -- ours?)  in the keyboard's interrupt
+  D K 0x7F P K 0x38 E HVKH_ALT *
+  HV_ALT F N HVKH_KEY *
+  D K 0x3B S K 3 ULT N HVKH_KEY *
+  K 0x3B S HV_WANT T K 1 R                     # Alt and F1, F2, F3
+:HVKH_ALT
+  D K 0x80 L HV_ALT T
+:HVKH_KEY
+  HV_FOC F HVKH_G *
+  ! K 0 R
+:HVKH_G
+  HV_KT F K 1 A K 255 P D HV_KH F E HVKH_FULL *
+  U HV_KT F HV_KEYS A STORE8 HV_KT T K 0
+:HVKH_FULL
+  !
+  # the kernel hears when shift, control and alt come up, or it would think they are still down
+  D K 0xAA E U K 0xB6 E O U K 0x9D E O Z K 0xB8 E O N R
+
+:HV_MOUSEHOOK                  # (packet -- ours?)  in the mouse's interrupt
+  HV_FOC F HVMH_G *
+  ! K 0 R
+:HVMH_G
+  FETCH32  __T_MPLEN F K 4 E HVMH_4 *
+  K 0xFFFFFF P
+:HVMH_4
+  HV_MT F K 1 A K 63 P D HV_MH F E HVMH_FULL *
+  Z HV_MT F K 2 < HV_MICE A STORE32 HV_MT T K 1 R
+:HVMH_FULL
+  ! ! K 1 R
+
+# ---------------------------------------------------------------------
+# the timer: 1000 times a second while there are guests, so that they
+# are stopped often enough; the kernel still counts 100
+# ---------------------------------------------------------------------
+:__HV_TICK
+  HV_FAST F HVTI_F *
+  K 1 R
+:HVTI_F
+  HV_MS F K 1 A HV_MS T
+  HV_SUB F K 1 A D HV_SUB T K 10 L HVTI_NO *
+  K 0 HV_SUB T K 1 R
+:HVTI_NO
+  K 0 R
+:__HV_PIT
+  K 100 HV_FAST F N HVPI_G *
+  ! K 1000
+:HVPI_G
+  __PITHZ B
+
+# ---------------------------------------------------------------------
+# starting and ending
+# ---------------------------------------------------------------------
+:HV_POWER                      # (--)  as when a PC is switched on.  Its memory stays
+  HV_LINE C
+  HV_VM F V_NEST HVA V_NUM HVG __SVM_RESET C
+  V_RBX HVA K 112 K 0 FILL  K 0x80 V_RDX HVS   # rdx: the disk it starts from
+  V_VECT HVA K 0x1000 K 0 FILL
+  K 0x37F V_VECT HVA STORE16  K 0x1F80 V_VECT K 24 A HVA STORE32
+  HV_LOADED F V_NUM HVG E N HVPS_1 *
+  K 0 HV_LOADED T
+:HVPS_1
+  K 0 V_EVENT HVS  K 0 V_BAD HVS
+  V_MPIC HVA K 0x60 K 0 FILL
+  K 8 V_MBASE HVS  K 0x70 V_SPIC K 24 A HVS  K 0xFF V_SPIC K 8 A HVS
+  V_TMR HVA K 192 K 0 FILL
+  K 0
+:HVPS_T
+  D K 6 < V_TMR A HVA HV_TP T
+  HV_BEATS C HV_TP F K 8 A T  K 3 HV_TP F K 16 A T
+  K 1 A D K 3 L HVPS_T *
+  !
+  HV_BEATS C K 0x10000 A V_RING HVS
+  V_SPKR HVA K 0xE0 K 0 FILL                   # up to the bytes for port 0x60
+  K 2 V_A20 HVS  K 0x65 V_KSET HVS
+  V_SER HVA K 0x20 K 0 FILL
+  K 4 V_CARDN HVS K 0 HV_CARDW C
+  V_CRTN HVA K 0x30 K 0 FILL
+  K 14 V_CRTA HVA STORE8  K 15 V_CRTA K 1 A HVA STORE8
+  K 0 HV_CHSEL C HV_DRESET C K 0 CH_CTL CHS
+  K 1 HV_CHSEL C HV_DRESET C K 0 CH_CTL CHS
+  HV_BSTART C
+  V_DRV HVG K 1 V_MEM HVG K 0x7C00 A K 0 HV_DMOVE C N HVPS_NO *
+  V_MEM HVG K 0x7DFE A FETCH16 K 0xAA55 E N HVPS_NO *
+  K 1 V_STATE HVS R
+:HVPS_NO
+  &"has no disk to start from" HV_END B
+
+:HV_ALLOW                      # (index --)  this special register doesn't have to stop a guest
+  D K 2 > SVM_MSRPM A Z K 3 P K 1 < K 3 Z < INV U FETCH8 P Z STORE8 R
+
+:HV_READY                      # (-- 0 | error)  the hypervisor itself
+  __SVM_START C N HVRD_4 *
+  HV_FAST F HVRD_OK *
+  __TICKS F                                    # how fast does the processor count?
+:HVRD_A
+  D __TICKS F E HVRD_A *
+  ! __TICKS F K 20 A __SVM_CLOCK C             # ( end start )
+:HVRD_B
+  U __TICKS F G HVRD_B *
+  __SVM_CLOCK C Z S K 5 M HV_CPS T !
+  K 0x174 HV_ALLOW C K 0x175 HV_ALLOW C K 0x176 HV_ALLOW C       # SYSENTER
+  K 0x2081 HV_ALLOW C K 0x2082 HV_ALLOW C K 0x2083 HV_ALLOW C K 0x2084 HV_ALLOW C     # SYSCALL
+  K 0x2100 HV_ALLOW C K 0x2101 HV_ALLOW C K 0x2102 HV_ALLOW C    # fs and gs
+  K 1 HV_VMSEL C V_STATE HVA K 32 K 0 FILL  K 2 HV_VMSEL C V_STATE HVA K 32 K 0 FILL
+  HV_SCRI C
+  HV_KEYHOOK __T_KEYHOOK T  HV_MOUSEHOOK __T_MOUSEHOOK T
+  K 1 HV_FAST T __HV_PIT C
+  HV_HOOK __GUESTHOOK T
+:HVRD_OK
+  K 0 R
+:HVRD_4
+  K 4 R
+
+:HV_FIND                       # (name -- number | 0)  the one that runs, or has ended
+  HS_N T K 1
+:HVFI_L
+  D HV_VMSEL C
+  V_STATE HVG N HVFI_NX *
+  V_NAME HVA HS_N F __STREQ C HVFI_R *
+:HVFI_NX
+  K 1 A D K 3 L HVFI_L *
+  ! K 0
+:HVFI_R
+  R
+
+:HV_START                      # (name -- number | -error)
+  D HV_NAME T
+  HV_READY C D N HVST_1 *
+  ~ Z ! R
+:HVST_1
+  !
+  HV_DFIND C N HVST_6 *
+  HV_FIND C D N HVST_2 *
+  HV_ISON C N HVST_3 *
+  ! K -1 R                                     # it is running already
+:HVST_3
+  HV_FREE C
+:HVST_2
+  !
+  K 1 HV_VMSEL C V_STATE HVG N HVST_4 *
+  K 2 HV_VMSEL C V_STATE HVG N HVST_4 *
+  K -2 R
+:HVST_4
+  HV_VM F HV_AREAS S K 16 > K 1 A HS_I T
+  V_NEST HVA K 0xE000 K 0 FILL                 # a fresh PC (off, until it is complete)
+  HS_I F V_NUM HVS
+  K 0 HS_M T  HV_TAB K 16 A HS_E T  HV_TAB K 8 A F
+:HVST_L                        # ( entries left )
+  D N HVST_E *
+  HS_E F HV_NAME F __STREQ C  HS_E F K 16 A FETCH32 K 4 ULT P N HVST_NX *
+  HS_E F K 16 A FETCH32 K 4 < V_DRV A
+  HS_E F K 24 A FETCH32 U HVS  HS_E F K 28 A FETCH32 Z K 8 A HVS
+  HS_E F V_NAME HVA K 15 MOVE
+  HS_E F K 20 A FETCH32 HS_M T
+:HVST_NX
+  HS_E F K 32 A HS_E T K 1 S HVST_L B
+:HVST_E
+  !
+  HS_M F K 32 L HS_M F K 3072 G O V_DRV K 8 A HVG N O HVST_3E *
+  HS_M F K 1 > D K 21 < V_SIZE HVS
+  __HVM_TAKE C D V_MEM HVS N HVST_5 *
+  V_MEM HVG V_SIZE HVG K 0 FILL
+  V_NEST HVA V_MEM HVG V_SIZE HVG K 21 > __SVM_MAP C
+  HV_PIX F N HVST_7 *
+  HV_PICP __HVM_TAKE C D V_PICT HVS D N HVST_8 *
+  D HV_PMAP C
+:HVST_8
+  !
+:HVST_7
+  HV_POWER C HS_I F R
+:HVST_3E K -3 R
+:HVST_5  K -5 R
+:HVST_6  ! K -6 R
+
+:HV_FREE                       # (--)  end it and take its memory back
+  V_STATE HVG N HVFR_R *
+  HV_LINE C
+  HV_LOADED F V_NUM HVG E N HVFR_1 *
+  K 0 HV_LOADED T
+:HVFR_1
+  HV_HIDEG C
+  K 0 V_STATE HVS
+  V_MEM HVG V_SIZE HVG K 21 > __HVM_GIVE C
+  V_PICT HVG D N HVFR_2 *
+  D HV_PICP __HVM_GIVE C
+:HVFR_2
+  !
+:HVFR_R
+  R
+
+# ---------------------------------------------------------------------
+# the `vm` command.  In a window, printing lets the desktop (and with it the
+# guests) go on in the middle, so nothing is printed while HV_VM is in use
+# ---------------------------------------------------------------------
+:__HV_CMD                      # (args --)
+  D FETCH8 N HVCM_LIST *
+  D HV_SPLIT C HV_ARG T                        # ( first word )
+  D &"start" __STREQ C HVCM_START *
+  D &"stop" __STREQ C HVCM_STOP *
+  D &"show" __STREQ C HVCM_SHOW *
+  &"log" __STREQ C HVCM_LOG *
+  "vm               the virtual PCs\nvm start NAME    switch one on\nvm show NAME     give it the screen (Alt+F1 comes back)\n"
+  "vm stop NAME     switch it off\nvm log           what they ask of their hardware, on the serial line: on or off" R
+:HV_SPLIT                      # (addr -- rest)  ends the first word with a 0
+  D FETCH8 D N HVSL_E *
+  K 32 E HVSL_S *
+  K 1 A HV_SPLIT B
+:HVSL_S
+  K 0 U STORE8 K 1 A R
+:HVSL_E
+  ! R
+
+:HVCM_LOG
+  HV_LOG F N D HV_LOG T HVCM_LON *
+  "log off" R
+:HVCM_LON
+  "log on" R
+
+:HVCM_START
+  ! HV_ARG F HV_START C D K 0 G HVCM_UP *
+  ~ HVCM_ERR B
+:HVCM_UP
+  HV_ARG F PUTS " is on: Alt+F" K 1 A PUTN " shows it, Alt+F1 comes back" R
+:HVCM_ERR                      # (error --)
+  K 3 < HV_ERRS A F PUTS R
+
+:HVCM_STOP
+  ! HV_ARG F HV_DOFIND C D N HVCM_NONE *
+  ! HV_FREE C "stopped" R
+:HVCM_NONE
+  ! "no virtual PC of that name is on" R
+:HVCM_SHOW
+  ! HV_ARG F HV_DOFIND C D N HVCM_NONE *
+  HV_WANT T R
+:HV_DOFIND                     # (name -- number | 0)
+  HV_FAST F HV_FIND *
+  ! K 0 R
+
+:HVCM_LIST
+  !
+  HV_READY C D HVCM_ERR *
+  !
+  HV_DFIND C N HVCM_NOD *
+  K 0 HL_I T
+:HVCL_L
+  HL_I F HV_TAB K 8 A F L N HVCL_E *
+  HL_I F K 5 < HV_TAB A K 16 A HL_E T  HL_I F K 1 A HL_I T
+  HL_E F K 16 A FETCH32 HVCL_L *               # one of its other disks
+  HL_E F HV_FIND C D HL_N T HL_S T
+  HL_N F N HVCL_P *
+  V_STATE HVG HL_S T  V_STOPS HVG HL_C T  V_WHY HVG HL_W T  V_BAD HVG HL_B T
+:HVCL_P
+  HL_E F PUTS ": " HL_E F K 20 A FETCH32 PUTN " MB, "
+  HL_S F N HVCL_OFF *
+  HL_S F K 3 E HVCL_END *
+  "running, stopped " HL_C F PUTN " times so far, on Alt+F" HL_N F K 1 A PUTN CR HVCL_L B
+:HVCL_OFF
+  "off" CR HVCL_L B
+:HVCL_END
+  "ended: it " HL_W F PUTS
+  HL_B F N HVCL_NB *
+  " " HL_B F PUTHEX
+:HVCL_NB
+  ", its last screen is on Alt+F" HL_N F K 1 A PUTN CR HVCL_L B
+:HVCL_E
+  "free memory for more: " __HVM_FREE C K 1 < PUTN " MB" R
+:HVCM_NOD
+  K 6 HVCM_ERR B
+
+.align 8
+:HV_ERRS .quad 0 HVE_1 HVE_2 HVE_3 HVE_4 HVE_5 HVE_6
+:HVE_1 .string "it is running already"
+:HVE_2 .string "there is only room for two, stop one first"
+:HVE_3 .string "no virtual PC of that name on the packed disk (vm lists them)"
+:HVE_4 .string "this needs an AMD processor with AMD-V and nested paging, and over 386 MB"
+:HVE_5 .string "not enough memory for it"
+:HVE_6 .string "no disk with virtual PCs found (PWNY's os/pack.py makes one)"
+
+.align 8
+:HV_LOG  .quad 0
+:HV_FAST .quad 0                # the hypervisor is on, and the timer 10 times as fast
+:HV_SUB  .quad 0
+:HV_LOADED .quad 0              # whose extra registers the processor has
+:HV_FOC  .quad 0                # who has the screen: 0 the kernel, 1 or 2
+:HV_WANT .quad 0                # and who was chosen
+:HV_ALT  .quad 0
+:HV_KH   .quad 0
+:HV_KT   .quad 0
+:HV_MH   .quad 0
+:HV_MT   .quad 0
+:HV_T0   .quad 0
+:HV_TS   .quad 0
+:HV_WK   .quad 0
+:HR_A    .quad 0
+:HR_A2   .quad 0
+:HR_B    .quad 0
+:HR_C    .quad 0
+:HR_G    .quad 0
+:HR_I    .quad 0
+:HR_K    .quad 0
+:HR_L    .quad 0
+:HR_M    .quad 0
+:HR_P    .quad 0
+:HR_Q    .quad 0
+:HR_R    .quad 0
+:HR_S    .quad 0
+:HR_T    .quad 0
+:HR_V    .quad 0
+:HR_W    .quad 0
+:HC_A    .quad 0
+:HC_B    .quad 0
+:HC_C    .quad 0
+:HC_D    .quad 0
+:HS_N    .quad 0
+:HS_I    .quad 0
+:HS_M    .quad 0
+:HS_E    .quad 0
+:HV_NAME .quad 0
+:HV_ARG  .quad 0
+:HL_I    .quad 0
+:HL_E    .quad 0
+:HL_N    .quad 0
+:HL_S    .quad 0
+:HL_C    .quad 0
+:HL_W    .quad 0
+:HL_B    .quad 0

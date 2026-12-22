@@ -1,0 +1,268 @@
+# =====================================================================
+# hvbios.aa  --  the BIOS of a virtual PC.  Part of lib/hv.aa.
+#
+# Each interrupt of 16-bit mode leads to a VMMCALL and an IRET at
+# 0xF0000 + 4n.  The VMMCALL stops the guest, and the work is done here.
+# =====================================================================
+
+.const HV_LOWMEM 0x9F000        # below this, all memory is the guest's
+
+:HV_AX                         # (-- ax)
+  CB_RAX HVG K 0xFFFF P R
+:HV_AXSET                      # (value mask --)  part of its rax
+  D INV CB_RAX HVG P @ @ P O CB_RAX HVS R
+:HV_RSET                       # (value mask offset --)  part of another register
+  HB_O T  D INV HB_O F HVG P @ @ P O HB_O F HVS R
+:HV_CARRY                      # (failed? --)  the carry flag it sees after the call
+  CB_SS K 8 A HVG  CB_RSP HVG K 4 A K 0xFFFF P A
+  D K 2 A V_SIZE HVG G HVCY_X *
+  V_MEM HVG A                                  # ( failed addr )
+  D FETCH16 K 1 INV P @ O Z STORE16 R
+:HVCY_X
+  ! ! R
+:HV_DRES                       # (ok --)  how a disk call went
+  D N HV_CARRY C
+  N K 0x400 M K 0xFF00 HV_AXSET B
+
+:HV_BSECT                      # (sector n addr write? -- ok)  its disk to or from its memory
+  HK_BW T HK_BA T HK_BN T HK_BS T
+  V_RDX HVG D K 0x80 P N Z K 0x7F P K 3 G O HVBS_NO *
+  V_RDX HVG K 0x7F P K 4 < V_DRV A HVA HK_BD T
+  HK_BS F HK_BD F K 8 A F ULT N HVBS_NO *
+  HK_BN F HK_BD F K 8 A F HK_BS F S G HVBS_NO *
+  HK_BA F V_SIZE HVG ULT N HVBS_NO *
+  HK_BN F K 512 M V_SIZE HVG HK_BA F S G HVBS_NO *
+:HVBS_L
+  HK_BN F N HVBS_YES *
+  HK_BN F K 128 __MIN C HK_BC T
+  HK_BD F F HK_BS F A  HK_BC F  V_MEM HVG HK_BA F A  HK_BW F  HV_DMOVE C N HVBS_NO *
+  HK_BS F HK_BC F A HK_BS T
+  HK_BA F HK_BC F K 512 M A HK_BA T
+  HK_BN F HK_BC F S HK_BN T  HVBS_L B
+:HVBS_YES
+  K 1 R
+:HVBS_NO
+  K 0 R
+
+:HV_B13                        # disks
+  K 0 HB_N T
+  V_RDX HVG D K 0x80 P N Z K 0x7F P K 3 G O HVB3_S *
+  V_RDX HVG K 0x7F P K 4 < V_DRV A K 8 A HVG HB_N T
+:HVB3_S
+  HB_N F HVB3_GO *
+  K 0x100 K 0xFF00 HV_AXSET C K 1 HV_CARRY B   # no such disk
+:HVB3_GO
+  CB_DS K 8 A HVG V_RSI HVG K 0xFFFF P A HB_P T    # the packet of the newer calls
+  HV_AX C K 8 >
+  D K 2 L HVB3_OK *
+  D K 4 L HVB3_CHS *
+  D K 8 E HVB3_8 *
+  D K 0x15 E HVB3_15 *
+  D K 0x41 E HVB3_41 *
+  D K 0x42 E U K 0x43 E O  HB_P F K 16 A V_SIZE HVG G N P HVB3_LBA *
+  D K 0x48 E HB_P F K 26 A V_SIZE HVG G N P HVB3_48 *
+  ! K 0 HV_DRES B
+:HVB3_OK
+  ! K 1 HV_DRES B
+:HVB3_CHS                      # read and write by track, head and sector
+  K 3 E                                        # ( write? )
+  V_RCX HVG D K 8 > K 255 P Z K 0xC0 P K 2 < O  K 4 <  V_RDX HVG K 8 > K 255 P A
+  K 63 M V_RCX HVG K 63 P A K 1 S              # ( write? sector )
+  HV_AX C K 255 P  CB_ES K 8 A HVG V_RBX HVG K 0xFFFF P A  @ HVB3_SW B
+:HVB3_SW                       # ( write? n addr sector -- )
+  HK_BS T HK_BA T HK_BN T HK_BW T
+  HK_BS F HK_BN F HK_BA F HK_BW F HV_BSECT C HV_DRES B
+:HVB3_8                        # its size
+  ! HB_N F K 1008 V K 1024 __MIN C K 1 __MAX C K 1 S
+  D K 255 P K 8 < Z K 2 > K 0xC0 P O K 63 O  K 0xFFFF V_RCX HV_RSET C
+  K 0xF01 K 0xFFFF V_RDX HV_RSET C
+  K 1 HV_DRES B
+:HVB3_15
+  ! HB_N F K 16 > K 0xFFFF V_RCX HV_RSET C  HB_N F K 0xFFFF V_RDX HV_RSET C
+  K 1 HV_DRES C K 0x300 K 0xFF00 HV_AXSET B
+:HVB3_41                       # the newer calls are there
+  ! K 0xAA55 K 0xFFFF V_RBX HV_RSET C  K 1 K 0xFFFF V_RCX HV_RSET C
+  K 1 HV_DRES C K 0x2100 K 0xFF00 HV_AXSET B
+:HVB3_LBA
+  K 0x43 E                                     # ( write? )
+  V_MEM HVG HB_P F A HB_P T
+  HB_P F K 2 A FETCH16
+  HB_P F K 6 A FETCH16 K 4 < HB_P F K 4 A FETCH16 A
+  HB_P F K 8 A F HVB3_SW B
+:HVB3_48
+  ! V_MEM HVG HB_P F A HB_P T
+  K 26 HB_P F STORE32
+  HB_N F K 1008 V HB_P F K 4 A STORE32  K 16 HB_P F K 8 A STORE32  K 63 HB_P F K 12 A STORE32
+  HB_N F HB_P F K 16 A T  K 512 HB_P F K 24 A STORE16
+  K 1 HV_DRES B
+
+:HV_B15                        # system
+  HV_AX C
+  D K 0xE820 E HVB5_MAP *
+  D K 0xE801 E HVB5_E8 *
+  D K 8 > K 0x88 E HVB5_88 *
+  D K 0x2400 E U K 0x2401 E O HVB5_A20 *
+  ! K 0x8600 K 0xFF00 HV_AXSET C K 1 HV_CARRY B
+:HVB5_A20                      # all address lines are always on
+  ! K 0 K 0xFF00 HV_AXSET C K 0 HV_CARRY B
+:HVB5_88
+  ! K 0xFC00 K 0xFFFF HV_AXSET C K 0 HV_CARRY B
+:HVB5_E8
+  ! K 0x3C00 K 0xFFFF HV_AXSET C  K 0x3C00 K 0xFFFF V_RCX HV_RSET C
+  HV_ABOVE C K 0xFFFF V_RBX HV_RSET C  HV_ABOVE C K 0xFFFF V_RDX HV_RSET C
+  K 0 HV_CARRY B
+:HVB5_MAP                      # which memory there is: rbx says which part
+  ! CB_ES K 8 A HVG V_RDI HVG K 0xFFFF P A HB_P T
+  V_RBX HVG K 0xFFFFFFFF P HB_N T
+  HB_N F K 2 G HB_P F K 20 A V_SIZE HVG G O HVB5_NO *
+  V_MEM HVG HB_P F A HB_P T
+  HB_N F HVB5_1 *
+  K 1 HV_LOWMEM K 0 HVB5_PUT B                 # ( kind length start )
+:HVB5_1
+  HB_N F K 2 E HVB5_2 *
+  K 2 K 0x61000 HV_LOWMEM HVB5_PUT B
+:HVB5_2
+  K 1 V_SIZE HVG K 0x100000 S K 0x100000
+:HVB5_PUT
+  HB_P F T  HB_P F K 8 A T  HB_P F K 16 A STORE32
+  K 0x534D4150 CB_RAX HVS                      # "SMAP"
+  K 20 V_RCX HVS  HB_N F K 1 A K 3 % V_RBX HVS
+  K 0 HV_CARRY B
+:HVB5_NO
+  K 1 HV_CARRY B
+
+:HV_CURG                       # (-- cell)
+  V_CRTE HVA FETCH8 K 8 < V_CRTF HVA FETCH8 O R
+:HV_CURS                       # (cell --)
+  D K 8 > V_CRTE HVA STORE8 V_CRTF HVA STORE8 R
+:HV_BCLS                       # (--)
+  K 0
+:HVBC_L
+  K 0x0720072007200720 U V_MEM HVG A K 0xB8000 A T
+  K 8 A D K 4000 L HVBC_L *
+  ! K 0 HV_CURS B
+
+:HV_BCHR                       # (letter --)  print it on the text screen
+  V_MEM HVG K 0xB8000 A HB_P T
+  D K 13 E HVBL_CR *
+  D K 10 E HVBL_LF *
+  D K 8 E HVBL_BS *
+  D K 7 E HVBL_X *
+  HV_CURG C D K 2000 L N HVBL_FAR *
+  Z K 0x700 O U K 1 < HB_P F A STORE16
+  K 1 A HVBL_FIX B
+:HVBL_FAR
+  Z ! HVBL_FIX B
+:HVBL_CR
+  ! HV_CURG C D K 80 % S HVBL_FIX B
+:HVBL_LF
+  ! HV_CURG C K 80 A HVBL_FIX B
+:HVBL_BS
+  ! HV_CURG C D K 80 % N N S
+:HVBL_FIX                      # ( cell )
+  D K 2000 L HV_CURS *
+  K 80 % K 1920 A
+  HB_P F K 160 A HB_P F K 3840 MOVE
+  K 0
+:HVBL_B
+  K 0x0720072007200720 U HB_P F A K 3840 A T
+  K 8 A D K 160 L HVBL_B *
+  ! HV_CURS B
+:HVBL_X
+  ! R
+
+:HV_B10                        # screen
+  HV_AX C D K 8 >                              # ( ax ah )
+  D N HVB0_MODE *
+  D K 2 E HVB0_2 *
+  D K 3 E HVB0_3 *
+  D K 0x0E E HVB0_E *
+  D K 0x0F E HVB0_F *
+  D K 0x4F E HVB0_4F *
+  ! K 0x1130 E HVB0_FONT *
+  R
+:HVB0_MODE
+  ! ! K 4 V_CARDN HVS K 0 HV_CARDW C HV_BCLS B
+:HVB0_2
+  ! ! V_RDX HVG D K 8 > K 255 P K 80 M Z K 255 P A HV_CURS B
+:HVB0_3
+  ! ! HV_CURG C K 80 UDIVMOD K 8 < O K 0xFFFF V_RDX HV_RSET C
+  K 0x607 K 0xFFFF V_RCX HV_RSET B
+:HVB0_E
+  ! K 255 P HV_BCHR B
+:HVB0_F
+  ! ! K 0x5003 K 0xFFFF HV_AXSET C K 0 K 0xFF00 V_RBX HV_RSET B
+:HVB0_4F
+  ! HV_VESA C K 0xFFFF HV_AXSET B
+:HVB0_FONT                     # where the letters are
+  K 0xF000 K 0xFFFF CB_ES HV_RSET C  K 0xF0000 CB_ES K 8 A HVS
+  K 0x1000 K 0xFFFF V_RBP HV_RSET C  K 16 K 0xFFFF V_RCX HV_RSET C  K 24 K 255 V_RDX HV_RSET B
+
+:HV_B1A                        # ticks since the start
+  HV_AX C K 8 > HVBA_NO *
+  V_MEM HVG K 0x46C A FETCH32
+  D K 16 > K 0xFFFF V_RCX HV_RSET C  K 0xFFFF V_RDX HV_RSET C
+  K 0 K 255 HV_AXSET B
+:HVBA_NO
+  K 1 HV_CARRY B
+
+:HV_BIOS                       # (number --)  the guest called this interrupt, or its hardware did
+  HV_LOG F N HVBI_GO *
+  HV_SAY C &"bios " HV_SPUTS C D HV_SHEX C &", ax " HV_SPUTS C HV_AX C HV_SHEX C K 10 __SER_PUTC C
+:HVBI_GO
+  D K 0x10 E HVBI_10 *
+  D K 0x13 E HVBI_13 *
+  D K 0x15 E HVBI_15 *
+  D K 0x11 E HVBI_11 *
+  D K 0x12 E HVBI_12 *
+  D K 0x1A E HVBI_1A *
+  D K 8 S K 8 ULT V_MBASE HVG K 8 E P HVBI_HW *
+  K 0x70 S K 8 ULT N HVBI_R *
+  K 0x20 K 0 V_SPIC HVA HV_PICW C
+  K 0x20 K 0 V_MPIC HVA HV_PICW B
+:HVBI_R   R
+:HVBI_10  ! HV_B10 B
+:HVBI_13  ! HV_B13 B
+:HVBI_15  ! HV_B15 B
+:HVBI_11  ! K 0x21 K 0xFFFF HV_AXSET B
+:HVBI_12  ! K 636 K 0xFFFF HV_AXSET B
+:HVBI_1A  ! HV_B1A B
+:HVBI_HW                       # hardware, before the guest has handlers of its own
+  D K 8 E N HVBI_H1 *
+  V_MEM HVG K 0x46C A D FETCH32 K 1 A Z STORE32
+:HVBI_H1
+  K 9 E N HVBI_H2 *
+  HV_KBDR C !
+:HVBI_H2
+  K 0x20 K 0 V_MPIC HVA HV_PICW B
+
+:HV_BSTART                     # (--)  what a BIOS leaves in memory
+  K 0
+:HVBT_L
+  D K 2 < K 0xF0000000 O  U K 2 < V_MEM HVG A STORE32
+  K 0xCFD9010F U K 2 < V_MEM HVG A K 0xF0000 A STORE32       # VMMCALL IRET
+  K 1 A D K 256 L HVBT_L *
+  !
+  V_MEM HVG HB_P T
+  K 0x21 HB_P F K 0x410 A STORE16  K 636 HB_P F K 0x413 A STORE16
+  K 3 HB_P F K 0x449 A STORE8  K 80 HB_P F K 0x44A A STORE16  K 0x3D4 HB_P F K 0x463 A STORE16
+  K 24 HB_P F K 0x484 A STORE8  K 16 HB_P F K 0x485 A STORE16
+  K 0
+:HVBT_D                        # how many disks
+  D K 4 E HVBT_E *
+  D K 4 < V_DRV A K 8 A HVG N HVBT_E *
+  K 1 A HVBT_D B
+:HVBT_E
+  HB_P F K 0x475 A STORE8
+  HV_BCLS C HV_GBIOS B
+
+.align 8
+:HB_O  .quad 0
+:HB_N  .quad 0
+:HB_P  .quad 0
+:HK_BW .quad 0
+:HK_BA .quad 0
+:HK_BN .quad 0
+:HK_BS .quad 0
+:HK_BD .quad 0
+:HK_BC .quad 0

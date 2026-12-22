@@ -775,9 +775,16 @@
 :__T_KBD_ISR                   # (frame vector --)
   ! !
   K 0x64 INB K 0x21 P K 1 E N __TKI_E *        # a keyboard byte (not the mouse's)
-  K 0x60 INB __T_SCAN C
+  K 0x60 INB
+  __T_KEYHOOK F D __TKI_HOOK *
+  !
+:__TKI_SCAN
+  __T_SCAN C
 :__TKI_E
   K 1 __EOI C R
+:__TKI_HOOK                    # ( scancode hook )
+  U Z C N __TKI_SCAN *
+  ! __TKI_E B
 
 :__T_KEYNOTE                   # (scancode --)  remember which keys are down
   D K 0x80 P N  Z K 0x7F P __T_E0 F K 7 < O  __T_KEYS A STORE8 R
@@ -922,6 +929,9 @@
   R
 
 :__T_MPACKET
+  __T_MOUSEHOOK F D __TMP_HOOK *
+  !
+:__TMP_OURS
   __T_MPKT FETCH8 __TMP_B0 T
   __TMP_B0 F K 0xC0 P __TMP_BTN *              # overflow: ignore the movement
   __T_MPKT K 1 A FETCH8  __TMP_B0 F K 4 < K 0x100 P S          # dx
@@ -954,6 +964,10 @@
 :__TMP_END
   __TMP_COL F __T_MLCOL T  __TMP_ROW F __T_MLROW T
   __TMP_NOW F __T_MOLD T R
+
+:__TMP_HOOK                    # ( hook )
+  __T_MPKT Z C N __TMP_OURS *
+  R
 
 :__T_MBTN                      # (n --)  button 0 left 1 middle 2 right changed?
   D __T_MBIT A FETCH8          # ( n bit )
@@ -1219,6 +1233,8 @@
 .dword 0x000000 0x0000AA 0x00AA00 0x00AAAA 0xAA0000 0xAA00AA 0xAA5500 0xAAAAAA
 .dword 0x555555 0x5555FF 0x55FF55 0x55FFFF 0xFF5555 0xFF55FF 0xFFFF55 0xFFFFFF
 :__T_PAL     .zero 1024
+:__T_KEYHOOK .quad 0          # (scancode -- taken?)  sees every key first (lib/hv.aa), or 0
+:__T_MOUSEHOOK .quad 0        # (packet -- taken?)  and every movement of the mouse
 :__T_KEYOK   .quad 0           # (not a task's: the same for all of them)
 :__T_KEYS    .zero 256         # 1 = held down, by scancode (+0x80: the E0 keys)
 :__T_EVQ     .zero 2048        # 256 input events (not in a task's memory: interrupts fill it)

@@ -323,19 +323,28 @@ PROGRAMS = {}
 GENE = "dna/small/human-beta-globin.fa"
 
 
+COLOURS = dict(zip("TCAG", (0xFF3048, 0x4A8CFF, 0x39E030, 0xFFC030)))
+PAIR = dict(zip("ACGT", "TGCA"))
+
+
+def start_strand(em, at):
+    """strand at base 61: a small picture of a short piece, for the emulator is slow"""
+    em.type(f"strand {GENE} 61\n".encode())
+    em.until(lambda: em.rd(at["G3_NEW"], 8))
+    em.wr(at["G3_MW"], 8, W); em.wr(at["G3_MH"], 8, H); em.wr(at["G3_SW"], 8, 0)
+    em.wr(at["BEHIND"], 8, 2); em.wr(at["AHEAD"], 8, 4)
+    return "".join(ln.strip() for ln in open(os.path.join(E.ROOT, "examples", GENE)) if ln[0] != ">").upper()
+
+
 def t_strand():
     at, _ = labels(STRAND)
     em = READY
     def var(n): return C.s64(em.rd(at[n], 8))
-    seq = "".join(ln.strip() for ln in open(os.path.join(E.ROOT, "examples", GENE)) if ln[0] != ">").upper()
     r = []
     em.type(b"strand none.fa\n"); em.until(lambda: "no bases in it" in em.said())
     r.append((True, "a file with no bases: it says so"))
-    em.type(f"strand {GENE} 61\n".encode())
-    em.until(lambda: var("G3_NEW"))
-    em.wr(at["G3_MW"], 8, W); em.wr(at["G3_MH"], 8, H); em.wr(at["G3_SW"], 8, 0)
-    em.wr(at["BEHIND"], 8, 2); em.wr(at["AHEAD"], 8, 4)               # a small picture of a short piece: the emulator is slow
-    em.until(lambda: em.rd(at["FRAMES"], 8) >= 2)
+    seq = start_strand(em, at)
+    em.until(lambda: var("FRAMES") >= 2)
     r.append((var("FA_LEN") == len(seq), f"{len(seq)} bases read"))
     p0 = var("POS")
     em.until(lambda: var("HERE") >= 62)
@@ -345,37 +354,40 @@ def t_strand():
     f = var("FRAMES"); em.until(lambda: var("FRAMES") > f); p = var("POS")
     em.type(b"\x1b[A"); em.until(lambda: var("POS") != p)
     r.append((var("POS") == p + 65536, "the up arrow over a serial line: one base on"))
-    # the pair in the middle: the colour of each half of it, where nothing is in front
-    want = dict(zip("TCAG", (0xFF3048, 0x4A8CFF, 0x39E030, 0xFFC030)))
-    seen, right = [set(), set()], True
-    for k in range(75, 135):
-        if seq[k] in seen[0] and dict(zip("ACGT", "TGCA"))[seq[k]] in seen[1]: continue
-        em.wr(at["POS"], 8, k << 16); em.wr(at["SPIN"], 8, -k * 2048 // 21 + 60)
-        f = var("FRAMES"); em.until(lambda: var("FRAMES") > f + 1)
-        w, h = var("G3_W"), var("G3_H")
-        cam, eye = basis(-76, -36, 0), (4, 2, -6)
-        a = 60 * math.pi / 512; b = a + 427 * math.pi / 512
-        P, Q = (math.cos(a), math.sin(a), 0), (math.cos(b), math.sin(b), 0)
-        base = seq[k]
-        for side, (s, t, letter) in enumerate(((P, Q, base), (Q, P, dict(zip("ACGT", "TGCA"))[base]))):
-            m = sub(tuple(x + (y - x) * .27 for x, y in zip(s, t)), eye)
-            x, y, z = (dot(c, m) for c in cam)
-            fo = w * LENS / 256
-            i = int(h / 2 - y / z * fo) * w + int(w / 2 + x / z * fo)
-            got, zi = rgb(em.rd(at_view(em, at) + 4 * i, 4)), em.rd(em.rd(at["G3_ZB"], 8) + 4 * i, 4)
-            if not zi or abs(2 ** 29 / zi - z) > .15: continue          # something else is in front there
-            col = rgb(want[letter])
-            q = max(got) / max(col)
-            if any(abs(g - c * q) > 12 for g, c in zip(got, col)): right = False; r.append((False, f"base {k + 1} side {side}: {letter} is {got}"))
-            seen[side].add(letter)
-        if seen == [set("ACGT")] * 2: break
-    r.append((right and seen == [set("ACGT")] * 2, f"A C G T of the file and what they pair with, each in its colour: {[''.join(sorted(s)) for s in seen]}"))
     em.type(b"q"); em.until(lambda: "strand: " in em.said())
     r.append((True, "q ends it"))
     return r
 
 
-def at_view(em, at): return em.rd(at["G3_VIEW"], 8)
+def pair(letter):
+    """the pair in the middle, at bases that are this letter: the colour of each half of it, where nothing is in front"""
+    at, _ = labels(STRAND)
+    em = READY
+    def var(n): return C.s64(em.rd(at[n], 8))
+    seq = start_strand(em, at)
+    em.type(b" "); em.until(lambda: var("AUTO") == 0)
+    cam, eye = basis(-76, -36, 0), (4, 2, -6)
+    seen, r = set(), []
+    for n, k in enumerate([k for k in range(75, 135) if seq[k] == letter][:8]):
+        turn = 60 - 427 * (n % 2)                                       # one half in front, then the other
+        a = turn * math.pi / 512; b = a + 427 * math.pi / 512
+        P, Q = (math.cos(a), math.sin(a), 0), (math.cos(b), math.sin(b), 0)
+        em.wr(at["POS"], 8, k << 16); em.wr(at["SPIN"], 8, -(k * 2048 // 21) + turn)
+        f = var("FRAMES"); em.until(lambda: var("FRAMES") > f)          # a picture that starts now, and stop right after it:
+        em.wr(at["G3_NEW"], 8, 1); em.until(lambda: not var("G3_NEW"), chunk=1000)     # the letters below it clear this
+        w, h = var("G3_W"), var("G3_H")
+        for side, (s, t, base) in enumerate(((P, Q, letter), (Q, P, PAIR[letter]))):
+            m = sub(tuple(x + (y - x) * .27 for x, y in zip(s, t)), eye)
+            x, y, z = (dot(c, m) for c in cam)
+            fo = w * LENS / 256
+            i = int(h / 2 - y / z * fo) * w + int(w / 2 + x / z * fo)
+            got, zi = rgb(em.rd(var("G3_VIEW") + 4 * i, 4)), em.rd(var("G3_ZB") + 4 * i, 4)
+            if not zi or abs(2 ** 29 / zi - z) > .25: continue          # (the bar is .15 thick) something else is in front there
+            q = max(got) / max(rgb(COLOURS[base]))
+            if any(abs(g - c * q) > 12 for g, c in zip(got, rgb(COLOURS[base]))): r.append((False, f"base {k + 1} side {side}: {base} is {got}"))
+            seen.add(side)
+        if len(seen) == 2: break
+    return r + [(len(seen) == 2, f"{letter} in the file and the {PAIR[letter]} it pairs with, each in its colour ({len(seen)} of 2 seen)")]
 
 
 def t_text():
@@ -395,7 +407,7 @@ def t_asm():
     return [(mine == theirs, f"asm strand.aa: {len(mine)} bytes, the same as CATG64.py disk makes")]
 
 
-TESTS = {**{k: (lambda k=k: scenes(k)) for k in KINDS}, "strand": t_strand, "text": t_text, "asm": t_asm}
+TESTS = {**{k: (lambda k=k: scenes(k)) for k in KINDS}, "strand": t_strand, **{f"pair-{c}": (lambda c=c: pair(c)) for c in "ACGT"}, "text": t_text, "asm": t_asm}
 
 
 def one(name):

@@ -1,0 +1,26 @@
+# musprog.aa -- for tests/musictest.py: a song, played while the program works
+#   musprog a    busy.song once, with SOUND and BEND called over and over meanwhile
+#   musprog b    t.song round and round, ending after half a second (so the song stops)
+.const BUF 0x600000
+  &"t.song" ARGV FETCH8 K 'b' E NAME_ *
+  ! &"busy.song"
+:NAME_
+  FSFIND D FSSIZE N_ T BUF FSLOAD !
+  ARGV FETCH8 K 'b' E B_ *
+  BUF N_ F K 0 SONG "song " PUTN CR
+:LL_
+  SONGAT K 0 L END *
+  K 6 K 700000 K 9 K 30 SOUND K 600000 Z BEND
+  LL_ B
+:END
+  SNDOFF "over " SONGAT PUTN " left " SNDLEFT PUTN CR
+  BUF N_ F K 1 S K 0 SONG "short " PUTN CR
+  H
+:B_
+  BUF N_ F K 1 SONG !
+  __TICKS F K 50 A
+:WW_
+  WAIT D __TICKS F G WW_ *
+  ! "left " SNDLEFT PUTN " at " SONGAT PUTN CR H
+.align 8
+:N_ .quad 0

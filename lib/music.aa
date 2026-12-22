@@ -1,0 +1,184 @@
+# =====================================================================
+# music.aa  --  songs that play by themselves, over lib/sound.aa
+#
+#   __MUS_PLAY (addr n flags -- ok)  play the song of n bytes at addr and
+#                                    come straight back.  flags: 1 round and
+#                                    round, 2 go on when the program ends.
+#                                    0: no sound card, or not a song.  The
+#                                    song is copied; one plays at a time
+#   __MUS_OFF  (--)                  stop it
+#   __MUS_POS  (-- n | -1)           rows played so far; -1: no song plays
+#
+# The timer interrupt (__MUS_TICK) starts the notes, so a program that
+# draws, computes or waits for a key needs to do nothing.  Notes share the
+# eight voices with SOUND.  SNDOFF and SNDLEFT leave a song alone, SNDVOL
+# turns it down with everything else.
+#
+# A song, in bytes (tools/mksongs.py writes them):
+#   0  "CATGSONG"
+#   8  ticks a row      9 rows a pattern, 1..64    10 channels, 1..8
+#  11  patterns 1..64  12 length of the order 1..255
+#  13  where in the order it goes on after the end
+#  14  instruments 1..16                           15 volume 0..255
+#  16  the instruments, 8 bytes each: wave (as SOUND's), volume, length in
+#      ms (2 bytes, low first), semitones it slides, semitones it is moved
+#      (both signed), 0, 0
+#   .  the order: a pattern number a byte
+#   .  the patterns, a row after the other, a channel after the other:
+#      the note (MIDI's numbers, 60 = middle C, up to 119; 0 = none), then
+#      instrument + 16 x volume (1..15; 0 = as loud as 15)
+# =====================================================================
+
+.const MUS_SONG 0x29F0000      # the copy (to 0x2A00000), after SNDPLAY's
+.const MUS_MAX  0x10000
+
+:__MUS_PLAY                    # (addr n flags -- ok)
+  __MU_FL T __MU_N T __MU_A T
+  __SND_ON F N __MUP_NO *
+  __MU_A F __MU_N F __MUS_CHECK C N __MUP_NO *
+  __MUS_OFF C
+  __MU_A F MUS_SONG __MU_N F MOVE
+  K 0 __MUS_ORD T  K 0 __MUS_ROW T  K 0 __MUS_ROWS T
+  __APP_ID F __MUS_OWN T  __MU_FL F __MUS_FL T
+  K 1 __MUS_WAIT T
+  K 1 __MUS_ON T                               # last: the interrupt looks at it
+  K 1 R
+:__MUP_NO
+  K 0 R
+
+:__MUS_IN                      # (offset low high -- flag)  is that byte of the song in low..high?
+  { Z __MU_A F A FETCH8 D @ L N Z } G N P R
+
+:__MUS_CHECK                   # (addr n -- flag)  __MU_A is addr
+  D K 16 L __MUC_NO *
+  D MUS_MAX G __MUC_NO *
+  U F __MUC_MAGIC F E N __MUC_NO *
+  K 8 K 1 K 255 __MUS_IN C   K 9 K 1 K 64 __MUS_IN C P
+  K 10 K 1 K 8 __MUS_IN C P  K 11 K 1 K 64 __MUS_IN C P
+  K 12 K 1 K 255 __MUS_IN C P
+  K 13 K 0 __MU_A F K 12 A FETCH8 K 1 S __MUS_IN C P
+  K 14 K 1 K 16 __MUS_IN C P N __MUC_NO *
+  U K 14 A FETCH8 K 3 < K 16 A D __MU_O T      # where the order is
+  __MU_A F K 12 A FETCH8 A D __MU_E T          # ... and where it ends
+  __MU_A F K 9 A FETCH8 __MU_A F K 10 A FETCH8 M K 1 <
+  __MU_A F K 11 A FETCH8 M A                   # ( addr n size )
+  U E N __MUC_NO *                             # it has to be all there, and no more
+  __MU_O F
+:__MUC_L                       # ( addr n i )  every pattern in the order exists
+  D __MU_E F L N __MUC_YES *
+  D __MU_A F A FETCH8 __MU_A F K 11 A FETCH8 L N __MUC_BAD *
+  K 1 A __MUC_L B
+:__MUC_YES
+  ! ! ! K 1 R
+:__MUC_BAD
+  !
+:__MUC_NO
+  ! ! K 0 R
+
+:__MUS_OFF                     # (--)
+  K 0 __MUS_ON T
+  SND_VOX                                      # its notes fade in 10 ms
+:__MUO_L
+  D __SFL_VE E __MUO_E *
+  D K 88 A F K -1 E N __MUO_NX *
+  K 1 U K 80 A T
+:__MUO_NX
+  K 128 A __MUO_L B
+:__MUO_E
+  ! R
+
+:__MUS_POS                     # (-- n | -1)
+  __MUS_ON F N __MUQ_NO *
+  __MUS_ROWS F R
+:__MUQ_NO
+  K -1 R
+
+:__MUS_ENDED                   # (--)  a program has ended: its song goes too, unless it asked
+  __MUS_OWN F __APP_ID F E  __MUS_FL F K 2 P N  P N __MUQ_R *
+  __MUS_OFF C
+:__MUQ_R
+  R
+
+# ---------------------------------------------------------------------
+# in the timer interrupt
+# ---------------------------------------------------------------------
+:__MUS_TICK                    # (--)
+  __MUS_ON F N __MUT_R *
+  __MUS_WAIT F K 1 S __MUS_WAIT T
+  __SND_BUSY F __MUT_R *                       # it interrupted SOUND, which calls __MUS_DUE as it ends
+:__MUS_DUE                     # (--)  interrupts are off: the next row, if it is time for it
+  __MUS_ON F N __MUT_R *
+  __MUS_WAIT F K 0 G __MUT_R *
+  MUS_SONG K 9 A FETCH8 __MT_RN T
+  MUS_SONG K 10 A FETCH8 __MT_CH T
+  MUS_SONG K 14 A FETCH8 K 3 < MUS_SONG A K 16 A __MT_O T
+  __MT_O F __MUS_ORD F A FETCH8 __MT_RN F M __MUS_ROW F A __MT_CH F M K 1 <
+  __MT_O F A MUS_SONG K 12 A FETCH8 A __MT_P T
+:__MUT_L                       # a note a channel
+  __MT_CH F N __MUT_NEXT *
+  __MT_P F FETCH8 D N __MUT_NX *
+  D __MT_P F K 1 A FETCH8 __MUS_NOTE C
+:__MUT_NX
+  !
+  __MT_P F K 2 A __MT_P T  __MT_CH F K 1 S __MT_CH T  __MUT_L B
+:__MUT_NEXT
+  MUS_SONG K 8 A FETCH8 __MUS_WAIT F A __MUS_WAIT T    # (less the ticks this row was late)
+  __MUS_ROWS F K 1 A __MUS_ROWS T
+  __MUS_ROW F K 1 A D __MUS_ROW T __MT_RN F L __MUT_R *
+  K 0 __MUS_ROW T
+  __MUS_ORD F K 1 A D __MUS_ORD T MUS_SONG K 12 A FETCH8 L __MUT_R *
+  MUS_SONG K 13 A FETCH8 __MUS_ORD T
+  __MUS_FL F K 1 P __MUS_ON T                  # once, or round again
+:__MUT_R
+  R
+
+:__MUS_NOTE                    # (note how --)
+  D K 15 P D MUS_SONG K 14 A FETCH8 L N __MUN_NO *
+  K 3 < MUS_SONG A K 16 A __MT_I T             # ( note how )
+  K 4 > D __MUN_V *
+  ! K 15
+:__MUN_V
+  __MT_I F K 1 A FETCH8 M MUS_SONG K 15 A FETCH8 M K 3825 V __MT_V T
+  K 5 __MUS_S8 C A D __MT_N T
+  __MUS_HZ C  __MT_I F FETCH8 Z  __MT_V F  __MT_I F K 2 A FETCH16  __SND_SOUND0 C
+  D K 0 L __MUN_1 *
+  K -1 __SP_V F K 88 A T                       # no program's
+  K 4 __MUS_S8 C D N __MUN_2 *
+  __MT_N F A __MUS_HZ C Z __SND_BEND0 C R
+:__MUN_2
+  !
+:__MUN_1
+  ! R
+:__MUN_NO
+  ! ! ! R
+
+:__MUS_S8                      # (offset -- n)  a signed byte of the instrument
+  __MT_I F A FETCH8 K 56 < K 56 a R
+
+:__MUS_HZ                      # (note -- hundredths of a hertz)
+  K 0 __MAX C K 119 __MIN C
+  D K 12 % K 3 < MUS_OCT A F  Z K 12 V K 9 Z S > R
+
+.align 8
+:MUS_OCT                       # C8 .. B8 in hundredths of a hertz, halved down from there
+.quad 418601 443492 469864 497803 527404 558765 591991 627193 664488 704000 745862 790213
+:__MUC_MAGIC .byte "CATGSONG"
+:__MUS_ON    .quad 0
+:__MUS_OWN   .quad 0           # the program that started it (__APP_ID)
+:__MUS_FL    .quad 0
+:__MUS_WAIT  .quad 0           # ticks to the next row
+:__MUS_ORD   .quad 0           # where in the order
+:__MUS_ROW   .quad 0           # ... and in the pattern
+:__MUS_ROWS  .quad 0
+:__MT_RN     .quad 0           # (the interrupt's)
+:__MT_CH     .quad 0
+:__MT_O      .quad 0
+:__MT_P      .quad 0
+:__MT_I      .quad 0
+:__MT_V      .quad 0
+:__MT_N      .quad 0
+:__MU_A      .quad 0           # (the callers')
+:__MU_N      .quad 0
+:__MU_FL     .quad 0
+:__MU_O      .quad 0
+:__MU_E      .quad 0

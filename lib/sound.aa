@@ -139,6 +139,7 @@
   R
 
 :__SND_TICK                    # (--)  interrupts are off
+  __MUS_TICK C                                 # the song's next notes (lib/music.aa)
   __SND_RUN F N __SNT_E *
 :__SNT_L
   __SND_LVI F __SND_BM F K 0x14 A INB S K 31 P  SND_LEAD L N __SNT_E *
@@ -256,7 +257,17 @@
   __SP_V F T  __SND_START C
   __SP_V F SND_VOX S K 7 > R
 
+:__SND_FREE                    # (--)  a program is out of them again: the song's notes that
+  REG_RFLAGS GETREG K 0x200 P CLI              # came due meanwhile start now.  (Leaving them to the
+  K 0 __SND_BUSY T  __MUS_DUE C                # next tick would starve the song of a program that
+  N __SFR_R *                                  # makes sounds without a pause.)
+  STI
+:__SFR_R
+  R
+
 :__SND_SOUND                   # (wave pitch volume ms -- voice | -1)
+  K 1 __SND_BUSY T __SND_SOUND0 C __SND_FREE B         # (the song's tick keeps out meanwhile)
+:__SND_SOUND0
   __SND_ON F N __SSD_NO *
   __SD_MS T __SND_LVL C __SD_VOL T __SD_HZ T __SD_W T
   __SND_PICK C !
@@ -273,6 +284,8 @@
   ! ! ! ! K -1 R
 
 :__SND_BEND                    # (pitch voice --)
+  K 1 __SND_BUSY T __SND_BEND0 C __SND_FREE B
+:__SND_BEND0
   D K 8 ULT __SBN_GO *
   ! ! R
 :__SBN_GO
@@ -285,6 +298,8 @@
   { K 6 K 900000 K 140 } __SND_SOUND C ! R
 
 :__SND_PLAY                    # (addr n rate volume -- voice | -1)
+  K 1 __SND_BUSY T __SND_PLAY0 C __SND_FREE B
+:__SND_PLAY0
   __SND_ON F N __SSD_NO *
   __SND_LVL C __SD_VOL T  K 1 __MAX C K 96000 __MIN C __SD_HZ T
   SND_PLAYN __MIN C K 0 __MAX C __SD_MS T
@@ -320,7 +335,7 @@
   ! R
 
 :__SND_ENDED                   # (--)  a program has ended: its sounds and its volume go
-  __SND_OFF C  K 255 __SND_VOL T R
+  K 0 __SND_BUSY T  __SND_OFF C  __MUS_ENDED C  K 255 __SND_VOL T R
 
 # ---------------------------------------------------------------------
 # the tables
@@ -375,6 +390,7 @@
 :__SND_LVI   .quad 0           # the last buffer mixed
 :__SND_QUIET .quad 0           # silent buffers in a row
 :__SND_VOL   .quad 255
+:__SND_BUSY  .quad 0           # a program is inside SOUND, BEND or SNDPLAY
 :__SM_OUT    .quad 0           # (the interrupt's variables)
 :__SM_ANY    .quad 0
 :__SM_MV     .quad 0

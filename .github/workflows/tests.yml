@@ -88,6 +88,8 @@ jobs:
         run: python3 tests/gametest.py
       - name: the sound driver, measured in the samples the emulated card played
         run: python3 tests/soundtest.py
+      - name: songs in the background, every note on its tick; FSSAVE
+        run: python3 tests/musictest.py
       - name: "tasks: two programs at once, each with its own memory at APP_BASE"
         run: python3 tests/tasktest.py
   helix:

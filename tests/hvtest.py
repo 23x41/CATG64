@@ -8,7 +8,7 @@ Needs an AMD processor with nested virtualization, /dev/kvm, QEMU and nasm.
 The emulator has no AMD-V, so without them only svm.bin is checked, and the
 rest is skipped.
 """
-import os, shutil, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -78,12 +78,17 @@ def run_small(tmp, name):
     d = os.path.join(tmp, name)
     os.mkdir(d)
     nasm(os.path.join(HV, name + ".asm"), os.path.join(d, "guest.bin"))
-    shutil.copy(os.path.join(HV, "small.aa"), d)
+    return run_program(d, "small.aa")
+
+
+def run_program(d, name, memory=512):
+    """builds tests/hv/NAME in the folder d, and gives back what it printed"""
+    shutil.copy(os.path.join(HV, name), d)
     image = os.path.join(d, "small.img")
-    subprocess.run([sys.executable, os.path.join(ROOT, "CATG64.py"), "build", os.path.join(d, "small.aa"), "-o", image],
+    subprocess.run([sys.executable, os.path.join(ROOT, "CATG64.py"), "build", os.path.join(d, name), "-o", image],
                    check=True, stdout=subprocess.DEVNULL)
     log = os.path.join(d, "serial.txt")
-    pc = subprocess.Popen(["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-m", "512", "-display", "none",
+    pc = subprocess.Popen(["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-m", str(memory), "-display", "none",
                            "-drive", f"format=raw,file={image}", "-serial", "file:" + log, "-monitor", "none"])
     try:
         for _ in range(100):
@@ -112,7 +117,43 @@ def test_small(tmp):
         print(hlt, serial, locked, sep="\n---\n")
 
 
-PARTS = {"blob": test_blob, "small": test_small}
+# ---------------------------------------------------------------------
+# memory for the guests
+# ---------------------------------------------------------------------
+def test_memory(tmp):
+    print("memory for the guests")
+    # no other part of the kernel may use an address up there
+    high = []
+    for name in sorted(os.listdir(os.path.join(ROOT, "lib"))):
+        if name.endswith(".aa") and name not in ("svm.aa", "hvmem.aa", "hv.aa"):
+            for const, value in re.findall(r"^\.const\s+(\w+)\s+0x([0-9A-Fa-f]+)", open(os.path.join(ROOT, "lib", name)).read(), re.M):
+                # colours, masks and magic numbers are not addresses: those are round, and below 4 GB
+                if 0x18000000 <= int(value, 16) < 1 << 32 and int(value, 16) % 0x10000 == 0:
+                    high.append((name, const))
+    known = {("sound.aa", "SND_HALF")}        # a loudness
+    check(set(high) <= known, f"nothing else in lib/ uses memory above 0x18000000 {sorted(set(high) - known) or ''}")
+
+    def run(memory):
+        d = os.path.join(tmp, f"mem{memory}")
+        os.mkdir(d)
+        out = run_program(d, "mem.aa", memory)
+        return out, {k: int(v) for k, v in re.findall(r"^([a-z ]+) (-?\d+)$", out, re.M)}
+
+    with ThreadPoolExecutor() as pool:
+        (text, one), (_, small), (_, big) = pool.map(run, (1024, 384, 4096))
+    mb2 = 2 << 20
+    check((1024 << 20) // mb2 - 193 - 2 <= one.get("free", 0) <= (1024 << 20) // mb2 - 193, "1 GB: all of it above 0x18200000")
+    check(one.get("a") == 193 * mb2 and one.get("b") == 209 * mb2, "pages come in a row")
+    check(one.get("c") == 217 * mb2 and one.get("d") == 193 * mb2, "what was given back is used again, if it fits")
+    check(one.get("left") == one.get("free", 0) - 41 and one.get("too much") == 0 and one.get("none") == 0, "no more than there is")
+    check(one.get("holds") == 1 and one.get("low") == 0 and one.get("depth") == 0, "it is memory, and the stack is even")
+    check(small.get("free") == 0 and small.get("a") == 0, "384 MB: none")
+    check(big.get("free", 0) > 1000 and big.get("holds") == 1, "4 GB: over 2 GB, below the devices")
+    if not ok:
+        print(text)
+
+
+PARTS = {"blob": test_blob, "small": test_small, "memory": test_memory}
 
 
 def main():

@@ -523,6 +523,7 @@ that when a timer interrupt is running.
 | `0x10000000`–`0x16200000` | the desktop's seven tasks, 14 MB each, with 354 MB or more (`lib/task.aa`) |
 | `0x16400000`–`0x17500000` | the editor's text, when there is room (`lib/edit.aa`) |
 | `0x18000000`–`0x18200000` | the hypervisor's own tables (`lib/svm.aa`) |
+| `0x18200000`+ | memory for virtual PCs, up to 4 GB (`lib/hvmem.aa`) |
 
 The boot sector loads only the runtime. The runtime then reads your program
 and the built-in programs into a 24 KB buffer in low memory, a piece at a

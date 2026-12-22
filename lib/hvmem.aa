@@ -1,0 +1,67 @@
+# =====================================================================
+# hvmem.aa  --  memory for the virtual PCs, in pages of 2 MB
+#
+#   __HVM_TAKE (n -- addr | 0)  n pages in a row, or 0 if there is no such row
+#   __HVM_GIVE (addr n --)      give them back
+#   __HVM_FREE (-- n)           how many are left
+#
+# Everything from 0x18200000 up is for them: the kernel, its desktop, the
+# browser and the editor all stay below (see the README's memory map), so
+# nothing has to be moved or asked for.  Only what the BIOS calls usable is
+# handed out, up to 4 GB.
+# =====================================================================
+
+.const HVM_FIRST 193            # 0x18200000 / 2 MB
+.const HVM_PAGES 2048           # 4 GB
+.const HVM_MAP   0x18008000     # a byte for each page: 1 = free
+
+:HVM_START                     # find out what there is, once
+  HVM_ON F HVMS_R *
+  K 1 HVM_ON T
+  HVM_MAP HVM_PAGES K 0 FILL
+  HVM_FIRST
+:HVMS_L
+  D HVM_PAGES L N HVMS_E *
+  D K 21 < D K 0x200000 A __SVM_RAM C  U HVM_MAP A STORE8
+  K 1 A HVMS_L B
+:HVMS_E
+  !
+:HVMS_R
+  R
+
+:__HVM_TAKE
+  HVM_START C
+  HVM_N T  K 0 HVM_ROW T
+  HVM_N F K 1 L HVMT_NO *
+  HVM_FIRST
+:HVMT_L                        # ( page )
+  D HVM_PAGES L N HVMT_NO0 *
+  D HVM_MAP A FETCH8 HVMT_FREE *
+  K 0 HVM_ROW T K 1 A HVMT_L B
+:HVMT_FREE
+  K 1 A  HVM_ROW F K 1 A D HVM_ROW T
+  HVM_N F E N HVMT_L *
+  HVM_N F S                    # the first page of the row
+  D HVM_MAP A HVM_N F K 0 FILL
+  K 21 < R
+:HVMT_NO0
+  !
+:HVMT_NO
+  K 0 R
+
+:__HVM_GIVE
+  Z K 21 > HVM_MAP A Z K 1 FILL R
+
+:__HVM_FREE
+  HVM_START C
+  K 0 HVM_FIRST
+:HVMF_L                        # ( count page )
+  D HVM_PAGES L N HVMF_E *
+  D HVM_MAP A FETCH8  @ A Z  K 1 A HVMF_L B
+:HVMF_E
+  ! R
+
+.align 8
+:HVM_ON  .quad 0
+:HVM_N   .quad 0
+:HVM_ROW .quad 0

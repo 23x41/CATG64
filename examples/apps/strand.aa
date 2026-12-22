@@ -1,0 +1,212 @@
+# strand.aa -- a DNA file as the molecule it is: the double helix in 3-D
+#   catg> strand dna/small/human-beta-globin.fa
+#   catg> strand dna/large/phage-lambda.fa 20000      from that base on
+#
+#   space  stop, go on       up down (W S)     along the strand
+#   + -    nearer, farther   left right (A D)  turn it        Q or Esc quit
+#
+# The shape is that of real DNA (the B form): 10.5 pairs a turn, 3.4 A from
+# pair to pair, 20 A across, and the two backbones not opposite each other,
+# which leaves a wide groove and a narrow one.  1 = 10 A here.  A pairs with T
+# by two hydrogen bonds and G with C by three: the white dots.  The colours
+# and the round bars are ours.  g3d.inc draws it, fasta.inc reads the file.
+.const MEM3D 0x900000               # above the bases
+  MAIN B
+.include "fasta.inc"
+.include "g3d.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG1 F FA_LOAD C N END *
+  FA_LEN F K 1 L NONE *
+  FA_ARG2 F ATOI K 1 S K 0 MAX FA_LEN F K 1 S MIN K 16 < POS T
+  GWIDTH N NOFB *
+  GBEGIN
+  GWIDTH K 800 V K 1 MAX TS T
+  TS F K 44 M G3_KEEP T
+  K 0x05030F G3_TOP T  K 0x1B0B33 G3_LOW T
+  MEM3D K 960 K 540 G3_INIT C
+  K -5 K 6 K -6 G3_LIGHT C
+  K 393216 K 1638400 K 0x130823 G3_FOG C
+  __TICKS F LAST T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  __TICKS F D LAST F S  Z LAST T
+  D N IDLE *
+  D TIME F A TIME T  FRAMES F K 1 A FRAMES T
+  K 10 MIN MOVES C
+  DRAW C
+  LOOP B
+:IDLE
+  ! WAIT LOOP B
+:BYE
+  GEND
+  "strand: " FRAMES F PUTN " pictures in " TIME F PUTN " ticks (100 a second)" CR
+:END
+  R
+:NONE
+  "no bases in it" CR R
+:NOFB
+  "strand draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: strand FILE [BASE]   the DNA as a double helix in 3-D" CR R
+
+:KEYS
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E KE_Q *
+  D K 1001 E K 0xC8 KEYDOWN N P KE_F *         # a serial line has no releases:
+  D K 1002 E K 0xD0 KEYDOWN N P KE_B *         # there a press is a step
+  D K 1003 E K 0xCD KEYDOWN N P KE_R *
+  D K 1004 E K 0xCB KEYDOWN N P KE_L *
+  D K 32 E KE_S *
+  D K '+' E KE_P *  D K '=' E KE_P *  D K '-' E KE_M *
+  D K 81 E U K 113 E O KE_Q *
+  ! KEYS B
+:KE_E
+  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_S  ! AUTO F N AUTO T KEYS B
+:KE_F  ! K 65536 STEP C KEYS B
+:KE_B  ! K -65536 STEP C KEYS B
+:KE_R  ! SPIN F K 24 A SPIN T KEYS B
+:KE_L  ! SPIN F K 24 S SPIN T KEYS B
+:KE_P  ! G3_LENS F K 9 M K 3 > K 700 MIN G3_LENS T KEYS B
+:KE_M  ! G3_LENS F K 7 M K 3 > K 90 MAX G3_LENS T KEYS B
+
+:STEP                               # (how far --)  along the strand, and not off its ends
+  POS F A K 0 MAX FA_LEN F K 1 S K 16 < MIN POS T R
+
+:MOVES                              # (ticks --)
+  K 0xC8 KEYDOWN K 0x11 KEYDOWN O  K 0xD0 KEYDOWN K 0x1F KEYDOWN O S     # ( ticks way )
+  D N MO_1 *
+  D K 13107 M K 2 ' M STEP C                   # 20 bases a second
+:MO_1
+  !
+  K 0xCD KEYDOWN K 0x20 KEYDOWN O  K 0xCB KEYDOWN K 0x1E KEYDOWN O S
+  U M K 4 M SPIN F A SPIN T
+  AUTO F N MO_E *
+  D SPIN F A SPIN T
+  POS F FA_LEN F K 1 S K 16 < E MO_0 *
+  D K 3932 M STEP C                            # by itself, 6
+:MO_E
+  ! R
+:MO_0                                          # at the end: again from the start
+  K 0 POS T MO_E B
+
+:DRAW
+  G3_BEGIN C
+  K 262144 K 131072 K -393216 K -76 K -36 K 0 G3_CAMERA C
+  POS F K 32768 A K 16 > HERE T
+  HERE F BEHIND F S K 0 MAX FROM T
+  HERE F AHEAD F A FA_LEN F MIN
+  FROM F
+:DR_L                               # ( end i )
+  U U G N DR_E *
+  D PAIR C
+  K 1 A DR_L B
+:DR_E
+  ! !
+  G3_SHOW C
+  HERE F BARAT F E N G3_NEW F O N DR_R *
+  BAR C
+:DR_R
+  R
+
+:PAIR                               # (i --)
+  D I0 T
+  D K 2048 M K 21 V SPIN F A TURN T            # 1024 / 10.5 for each pair
+  D K 16 < POS F S K 22282 M K 16 SAR ZP T
+  FA_SEQ A FETCH8 BASE T
+  TURN F G3_COS C AX T  TURN F G3_SIN C AY T
+  TURN F K 427 A G3_COS C BX T  TURN F K 427 A G3_SIN C BY T     # 150 degrees on
+  AX F AY F ZP F K 13500 K 0x18C8E8 G3_BALL C
+  BX F BY F ZP F K 13500 K 0xF02BC0 G3_BALL C
+  I0 F FROM F E PA_1 *
+  LAX F LAY F LZP F AX F AY F ZP F K 7200 K 0x18C8E8 G3_ROD C
+  LBX F LBY F LZP F BX F BY F ZP F K 7200 K 0xF02BC0 G3_ROD C
+:PA_1
+  AX F LAX T AY F LAY T BX F LBX T BY F LBY T ZP F LZP T
+  K 6200 I0 F HERE F E K 3600 M A THICK T      # the pair the letters mark
+  AX F AY F ZP F  AX F BX F TOWARD C AY F BY F TOWARD C ZP F
+  THICK F  BASE F K 2 < COLORS A FETCH32 G3_ROD C
+  BX F BY F ZP F  BX F AX F TOWARD C BY F AY F TOWARD C ZP F
+  THICK F  BASE F K 2 X K 2 < COLORS A FETCH32 G3_ROD C
+  BASE F K 1 P K 2 A                           # T 0 and A 2 have two bonds, C 1 and G 3 three
+:PA_B                               # ( n )
+  D N PA_E *
+  K 1 S
+  D K 2 M BASE F K 1 P K 1 A S K 4600 M K 16960 A              # how far from the axis
+  D TURN F K 213 A G3_COS C G3_MUL C  Z TURN F K 213 A G3_SIN C G3_MUL C
+  ZP F K 2600 K 0x1FFFFFF G3_BALL C
+  PA_B B
+:PA_E
+  ! R
+:TOWARD                             # (a b -- c)  45% of the way
+  U S K 29491 G3_MUL C A R
+
+# the rows at the bottom: the name, the letters around here, and where that is
+:BAR
+  HERE F BARAT T  K 0 G3_NEW T
+  GHEIGHT G3_KEEP F S BY0 T
+  K 0 BY0 F GWIDTH G3_KEEP F K 0x0A0418 FILLRECT
+  K 0 BY0 F GWIDTH TS F K 0xFF2BD6 FILLRECT
+  FA_TITLE TS F K 8 M BY0 F TS F K 5 M A K 0xA9B8D0 K -1 TS F GTEXTS
+  GWIDTH TS F V K 4 > K 1 > K 1 S HALFW T      # letters on each side of the middle
+  HALFW F ~
+:BA_L                               # ( k )
+  D HALFW F G BA_E *
+  D HERE F A
+  D K 0 L U FA_LEN F L N O BA_N *
+  FA_SEQ A FETCH8                              # ( k base )
+  D LETTERS A FETCH8 LET STORE8
+  K 2 < COLORS A FETCH32 INK T
+  LET  GWIDTH K 1 > K 2 ' K 8 M K 4 S TS F M A  BY0 F TS F K 24 M A
+  K 3 ' BA_C *
+  K 0x0A0418 INK F BA_D B                      # the middle one: dark on its colour
+:BA_C
+  INK F K -1
+:BA_D
+  TS F GTEXTS
+  K 1 A BA_L B
+:BA_N
+  ! K 1 A BA_L B
+:BA_E
+  ! R
+
+.align 8
+:POS    .quad 0                     # the base in the middle, 16.16
+:SPIN   .quad 0
+:AUTO   .quad 1
+:QUITS  .quad 0
+:LAST   .quad 0
+:TIME   .quad 0
+:FRAMES .quad 0
+:TS     .quad 1
+:HERE   .quad 0
+:BEHIND .quad 15                    # pairs drawn before the middle one, and after it: the fog hides the rest
+:AHEAD  .quad 60
+:FROM   .quad 0
+:BARAT  .quad -1
+:BY0    .quad 0
+:HALFW  .quad 0
+:INK    .quad 0
+:I0     .quad 0
+:TURN   .quad 0
+:BASE   .quad 0
+:THICK  .quad 0
+:AX     .quad 0
+:AY     .quad 0
+:BX     .quad 0
+:BY     .quad 0
+:ZP     .quad 0
+:LAX    .quad 0
+:LAY    .quad 0
+:LBX    .quad 0
+:LBY    .quad 0
+:LZP    .quad 0
+:LET    .quad 0
+.align 4
+:COLORS  .dword 0xFF3048 0x4A8CFF 0x39E030 0xFFC030      # T C A G
+:LETTERS .ascii "TCAG"

@@ -815,6 +815,15 @@ comes as chance would give. Their numbers are the same as the playground's
 Biology tab (`tests/biokittest.py` checks them against `playground/bio.js`, and
 `kmers` against Python).
 
+`strand FILE [BASE]` draws the file as the molecule it is: the double helix in
+3-D, with the proportions of real B-DNA, A, C, G and T each in its colour, and
+the hydrogen bonds as dots (two for A-T, three for G-C). Up and down go along
+it, left and right turn it, + and - zoom, space stops it, Q quits.
+
+To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
+a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
+It is all fixed point, and its words are at the top of the file.
+
 To read DNA in a program of your own, include `examples/apps/fasta.inc` (loads a
 file) and `dna.inc`: genes, codon and k-mer counts, and random numbers that a
 sequence decides, so the same file always gives the same ones. The words are at
@@ -829,7 +838,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, and `strand` (DNA in 3-D, with `g3d.inc`)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1299,6 +1308,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `fstest` `edittest` `pulltest` `montest` | the file system, the editor, copying files out, the monitor |
 | `apptest` `gametest` `biokittest` | calc, date and snake; twelve of the games; the DNA programs |
 | `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, and `KEYDOWN` |
+| `g3dtest` | the 3-D library, pixel by pixel against a ray caster in Python; `strand`, and the OS's own assembler building it |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |

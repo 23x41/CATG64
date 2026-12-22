@@ -13,7 +13,7 @@ keyboard, scancodes and releases, as a person would.
 The screen is tiny (80 x 64), because the emulator is slow: the game draws
 whatever fits.
 """
-import collections, concurrent.futures as cf, io, math, multiprocessing, os, struct, sys, time
+import collections, io, math, os, struct, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import emu as E  # noqa: E402
@@ -416,13 +416,10 @@ if __name__ == "__main__":
     names = sys.argv[1:] or list(TESTS)
     READY = boot((80, 64)) if set(names) - {"maps", "text", "desktop"} else None
     print(f"booted ({time.time() - t0:.0f}s)", flush=True)
-    with cf.ProcessPoolExecutor(min(len(names), os.cpu_count() or 1), multiprocessing.get_context("fork")) as pool:
-        done = {pool.submit(one, n): n for n in names}
-        for f in cf.as_completed(done):
-            name, (took, res) = done[f], f.result()
-            print(f"{name} ({took:.0f}s)")
-            for good, what in res:
-                print(("  ok    " if good else "  FAIL  ") + what, flush=True)
-                ok = ok and bool(good)
+    for name, (took, res) in E.side_by_side(one, names):
+        print(f"{name} ({took:.0f}s)")
+        for good, what in res:
+            print(("  ok    " if good else "  FAIL  ") + what, flush=True)
+            ok = ok and bool(good)
     print(("all passed" if ok else "FAILED") + f" ({time.time() - t0:.0f}s)")
     sys.exit(0 if ok else 1)

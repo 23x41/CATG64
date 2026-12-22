@@ -11,7 +11,7 @@ sound, when) and tune's melody as the pitches it asks for.
 The OS boots once; each scenario is a fork of that machine, waiting at the
 prompt, and they run side by side (the one with no card boots its own).
 """
-import concurrent.futures as cf, io, math, multiprocessing, os, re, struct, sys, tempfile, time
+import io, math, os, re, struct, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import emu as E  # noqa: E402
@@ -242,9 +242,8 @@ if __name__ == "__main__":
         PROGRAMS = [path("tests/sndprog.aa"), path("examples/apps/dnasong.aa"), path("examples/apps/tune.aa")]
         READY = boot(PROGRAMS + [os.path.join(tmp, n) for n in files])
     print(f"booted ({time.time() - t0:.0f}s)", flush=True)
-    with cf.ProcessPoolExecutor(min(len(TESTS), os.cpu_count() or 1), multiprocessing.get_context("fork")) as pool:
-        done = [pool.submit(one, k) for k in range(len(TESTS))]
-        results = {t.__name__[2:]: f.result() for t, f in zip(TESTS, done)}
+    done = dict(E.side_by_side(one, range(len(TESTS))))
+    results = {t.__name__[2:]: done[k] for k, t in enumerate(TESTS)}
     a, b = results.pop("codons1"), results.pop("codons2")
     bad = [x for x in (a, b) if isinstance(x[1], list)]
     results["codons"] = (max(a[0], b[0]), bad[0][1] if bad else codons(a[1], b[1]))

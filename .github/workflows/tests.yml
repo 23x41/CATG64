@@ -103,6 +103,8 @@ jobs:
           python-version: "3.13"
       - name: "games/helix: its walls against a raycaster in Python, a bot that plays every level; KEYDOWN in the shell and in windows"
         run: python3 tests/helixtest.py
+      - name: "solid 3-D (g3d.inc) pixel by pixel against a ray caster in Python; strand, the double helix"
+        run: python3 tests/g3dtest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

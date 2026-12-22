@@ -93,6 +93,7 @@ R
 <tr><td class="m">neon</td><td>a synthwave sunset drawn in pixels: see <a href="#pixels">pixels</a> below</td></tr>
 <tr><td class="m">tune dnasong</td><td>a minuet, and any file as music with a sound for every codon: see <a href="#sound">sound</a> below</td></tr>
 <tr><td class="m">gc orf translate codonuse kmers</td><td>the DNA programs, which share <code>fasta.inc</code> and <code>dna.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
+<tr><td class="m">strand FILE</td><td>a DNA file as the double helix, in 3-D: see <a href="#solid">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
 <p><code>examples/apps/games/</code> is a folder, so <code>disk</code> copies it whole and it lands as <code>/games</code>: type <code>games/snake</code>, or <code>cd games</code> and then <code>snake</code>.</p>
@@ -190,6 +191,29 @@ answers that, from a table the keyboard interrupt keeps:</p>
 every answer is 0. <code>K 0 KEYDOWN</code> asks just that, and <code>helix</code> waits while its window is not in front. A serial line has no key releases, so there each
 press is a short step. <code>tests/helixtest.py</code> checks the walls against a raycaster in Python, column by column, and a bot plays every level to its end
 on an emulated keyboard.</p>
+
+<h3 id="solid">Solid 3-D: g3d.inc and strand</h3>
+<shot name="strand"><code>strand dna/small/human-beta-globin.fa</code>: one strand is blue, the other pink, and the letters below are the bases around the middle.</shot>
+<p><code>strand FILE [BASE]</code> draws a DNA file as the molecule it is. The proportions are those of real B-DNA: 10.5 pairs a turn, 3.4&nbsp;&Aring; from pair to pair,
+20&nbsp;&Aring; across, a wide groove and a narrow one. A pairs with T by two hydrogen bonds, G with C by three: the white dots. The colours are ours.
+Up and down go along it, left and right turn it, <b>+</b> and <b>-</b> zoom, <b>space</b> stops it, <b>Q</b> quits.</p>
+<p>A raycaster like <code>helix</code> only knows walls on a grid. <code>g3d.inc</code> draws any shape: include it in a program of your own for triangles, meshes, balls and
+round bars, with a camera, light and fog.</p>
+<term lang="aa" lab="a red ball two units ahead">
+  MAIN B
+.include "g3d.inc"
+:MAIN
+  GBEGIN
+  K 0x600000 K 640 K 480 G3_INIT C                # memory for the picture, and its size at most
+  G3_BEGIN C
+  K 0 K 0 K 131072  K 32768  K 0xFF3048 G3_BALL C  # x y z, radius, colour: 65536 is 1
+  G3_SHOW C
+  GETC ! GEND R
+</term>
+<p>A corner is turned, moved and divided by its distance, and the triangle between three corners is filled row by row. For every pixel of the picture the depth buffer
+holds how near the nearest thing so far is, so things may be drawn in any order and may pass through each other. One divided by the distance changes evenly
+across a triangle, so the next pixel's depth is one addition away. A triangle that reaches behind the camera is cut first. Light and fog are worked out
+once a triangle. <code>tests/g3dtest.py</code> compares whole pictures with a ray caster written in Python, colour and depth of every pixel.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

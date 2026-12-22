@@ -1,0 +1,42 @@
+# A very small hypervisor for tests/hvtest.py: 2 MB of memory, a serial port,
+# and nothing else.  It runs guest.bin and says why it stopped.
+.const GMEM  0x19000000
+.const GCB   0x18010000
+.const GNEST 0x18012000
+
+  __SVM_START C GO *
+  "no AMD-V here" CR H
+:GO
+  "AMD-V is on" CR
+  GMEM K 0x200000 K 0 FILL
+  PROGRAM GMEM K 0x7C00 A PROGEND PROGRAM S MOVE
+  GNEST GMEM K 1 __SVM_MAP C
+  GCB GNEST K 1 __SVM_RESET C
+  K 2 GCB CB_FLAGS A T                    # there is nothing to answer an interrupt
+:LOOP
+  K 0x1122334455667788 K 0x99                 # these have to be there afterwards
+  REGS GCB __SVM_RUN C
+  K 0x99 E Z K 0x1122334455667788 E P N BROKEN *
+  STOPS F K 1 A STOPS T
+  GCB CB_EXIT A F
+  D K 0x7B E PORT *
+  "the guest stopped: exit " D PUTN
+  D K 0x400 E N NOTMEM *
+  ", outside its memory: " GCB CB_INFO2 A F PUTN
+:NOTMEM
+  ! ", stop number " STOPS F PUTN ", rbx " REGS F PUTN CR H
+:BROKEN
+  "the data stack is broken" CR H
+:PORT                                         # only OUT to COM1 does anything
+  !
+  GCB CB_INFO A F K 16 > K 0x3F8 E N PORTX *
+  GCB CB_RAX A F K 0xFF P PUTC
+:PORTX
+  GCB CB_INFO2 A F GCB CB_RIP A T
+  LOOP B
+.align 8
+:STOPS .quad 0
+:REGS  .zero 112
+:PROGRAM .incbin "guest.bin"
+:PROGEND
+.include "svm.aa"

@@ -5,6 +5,10 @@
     python3 tests/hvtest.py small       # one part
 
 Needs an AMD processor with nested virtualization, /dev/kvm, QEMU and nasm.
+HV_GUESTS=guests.img adds PwnSlopSy and InvisOS: a disk packed by PWNY's
+os/pack.py with pwnslopsy:128=... and invisos:128=...  It is not changed.
+The emulator has no AMD-V, so without them only svm.bin is checked, and the
+rest is skipped.
 """
 import os, re, shutil, socket, struct, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -346,7 +350,71 @@ def test_guests(tmp):
         list(pool.map(lambda a: in_pc(tmp, a[0], kernel, disk, a[1]), (("devices", devices_work), ("crowd", crowd_work))))
 
 
-PARTS = {"blob": test_blob, "small": test_small, "memory": test_memory, "guests": test_guests}
+# ---------------------------------------------------------------------
+# whole operating systems
+# ---------------------------------------------------------------------
+def test_systems(tmp):
+    print("PwnSlopSy and InvisOS")
+    packed = os.environ.get("HV_GUESTS")
+    if not packed:
+        print("  skipped  HV_GUESTS=FILE should name a disk packed with pwnslopsy and invisos")
+        return
+    kernel = os.path.join(tmp, "systems.img")
+    subprocess.run([sys.executable, os.path.join(ROOT, "CATG64.py"), "build", os.path.join(ROOT, "examples", "kernel.aa"),
+                    "-o", kernel], check=True, stdout=subprocess.DEVNULL)
+
+    def pwnslopsy(pc, key="alt-f2"):
+        check(pc.wait("[pwnslopsy] Type `help`"), "PwnSlopSy reaches its shell")
+        pc.keys(key)
+        pc.listen(0.3)
+        pc.keys("t", "i", "m", "e", "ret")
+        check(pc.wait("seconds since the start"), "PwnSlopSy: its shell answers")
+
+    def invisos(pc, key="alt-f2"):
+        check(pc.wait("is the root file system"), "InvisOS finds its disk")
+        pc.keys(key)
+        for _ in range(40):
+            pc.listen(0.5)
+            width, height, pixels = pc.picture()
+            # the frame of the login, brighter than the clouds behind it
+            if (width, height) == (1600, 900) and max(pixels[1600 * 3 * y + 2400] for y in range(365, 385)) > 100 \
+                    and max(pixels[1600 * 3 * y + 2401] for y in range(365, 385)) > 150:
+                break
+        else:
+            width = 0
+        check(width == 1600, "InvisOS reaches its graphical login")
+
+    def one(name, *work):
+        with PC(tmp, "systems-" + name, kernel, packed, 2048) as pc:
+            check(pc.wait("help"), f"{name}: the kernel starts")
+            work[0](pc)
+
+    def alone(system, work):
+        def go(pc):
+            pc.type("vm start " + system)
+            work(pc)
+        return go
+
+    def both(pc):
+        pc.type("vm start pwnslopsy")
+        pc.wait("Alt+F1 comes back")
+        pc.type("vm start invisos")
+        invisos(pc, "alt-f3")
+        pc.seen = 0
+        pwnslopsy(pc)
+        pc.keys("alt-f1")
+        pc.listen(0.3)
+        pc.type("vm")
+        check(pc.wait("pwnslopsy: 128 MB, running") and pc.wait("invisos: 128 MB, running"), "both run at once")
+
+    with ThreadPoolExecutor() as pool:
+        jobs = [pool.submit(one, "pwnslopsy", alone("pwnslopsy", pwnslopsy)), pool.submit(one, "invisos", alone("invisos", invisos)),
+                pool.submit(one, "both", both)]
+        for job in jobs:
+            job.result()
+
+
+PARTS = {"blob": test_blob, "small": test_small, "memory": test_memory, "guests": test_guests, "systems": test_systems}
 
 
 def main():

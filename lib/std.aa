@@ -266,13 +266,20 @@
   __YIELDHOOK F D __IW_Y *                     # in a task (lib/task.aa): give the CPU away instead
   !
   __IDLEHOOK F D __IW_H *
-  ! WAIT R
+  ! __REST B
 :__IW_H
-  C WAIT R
+  C __REST B
 :__IW_Y
   C R
 :__GC_R
   R
+
+:__REST                        # (--)  until the next interrupt; virtual PCs (lib/hv.aa) use the time
+  __GUESTHOOK F D __RS_H *
+  ! WAIT R
+:__RS_H
+  C __GC_R *                   # one of them worked: come back soon
+  WAIT R
 
 :__READLINE                    # (buf max -- len)  echoes, Backspace works
   K 1 S __RL_MAX T  __RL_BUF T  K 0 __RL_LEN T
@@ -481,6 +488,7 @@
 :__TICKS  .quad 0              # timer ticks, counted by whoever runs the timer
 :__HZ     .quad 100
 :__IDLEHOOK .quad 0
+:__GUESTHOOK .quad 0           # (-- worked?) the virtual PCs' turns (lib/hv.aa), or 0
 :__NETLOCKH .quad 0           # (1 take | 0 let go --) the network, one task at a time (lib/task.aa), or 0
 :__YIELDHOOK .quad 0           # (--) set while a task runs (lib/task.aa), or 0            # (--) run while waiting for a key, or 0 (lib/net.aa answers the network)            # ... at this rate
 :__EP_BASE .quad 0

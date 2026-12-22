@@ -1,0 +1,160 @@
+# =====================================================================
+# svm.aa  --  AMD-V: running a virtual PC on the real processor
+#
+# There are no opcodes for this, and all 64 codons are taken.  The few
+# instructions needed (VMRUN, VMLOAD, ...) are in svm.asm, assembled with
+# nasm into svm.bin, and called like any other routine.
+#
+#   __SVM_START (-- ok)            turn AMD-V on; 0: this CPU or VM can't,
+#                                  or there is too little memory
+#   __SVM_RESET (vmcb nested number --)
+#                                  a processor as after a BIOS: 16-bit mode,
+#                                  about to run what is at 0x7C00
+#   __SVM_MAP (nested mem n --)    the guest's memory: n pages of 2 MB from mem
+#   __SVM_RUN (regs vmcb --)       run it until something stops it
+#   __SVM_LOAD __SVM_SAVE (vectors vmcb --)
+#                                  the registers VMRUN leaves alone
+#   __SVM_INS __SVM_OUTS (port addr --)   a disk sector, all at once
+#   __SVM_CLOCK (-- n)             the time-stamp counter
+#   __SVM_RAM (start end -- flag)  is all of that usable memory?
+#
+# Used by lib/hv.aa.  Programs end with .include "svm.aa" to have it.
+# =====================================================================
+
+.const SVM_BASE   0x18000000    # above everything else in the kernel (see the README's memory map)
+.const SVM_HSAVE  0x18000000    # the processor keeps the host's state here
+.const SVM_IOPM   0x18001000    # 3 pages: a bit for each port, 1 stops the guest
+.const SVM_MSRPM  0x18004000    # 2 pages: the same for special registers
+.const SVM_END    0x18200000
+
+# places in a VMCB
+.const CB_STOPS   0x00C         # what stops the guest
+.const CB_STOPS2  0x010
+.const CB_FLUSH   0x05C
+.const CB_VINTR   0x060
+.const CB_SHADOW  0x068
+.const CB_EXIT    0x070         # why it stopped
+.const CB_INFO    0x078
+.const CB_INFO2   0x080
+.const CB_CUTOFF  0x088
+.const CB_EVENT   0x0A8
+.const CB_ES      0x400
+.const CB_CS      0x410
+.const CB_SS      0x420
+.const CB_DS      0x430
+.const CB_EFER    0x4D0
+.const CB_CR3     0x550
+.const CB_CR0     0x558
+.const CB_FLAGS   0x570
+.const CB_RIP     0x578
+.const CB_RSP     0x5D8
+.const CB_RAX     0x5F8
+.const CB_PAT     0x668
+
+:SVM_CODE .incbin "svm.bin"
+
+:__SVM_RUN    SVM_CODE B
+:__SVM_LOAD   SVM_CODE K 256 A B
+:__SVM_SAVE   SVM_CODE K 384 A B
+:__SVM_INS    SVM_CODE K 512 A B
+:__SVM_OUTS   SVM_CODE K 640 A B
+:__SVM_CLOCK  SVM_CODE K 768 A B
+
+:__SVM_RAM                     # (start end -- flag)
+  SVM_RE T SVM_RS T  K 0
+:SVMR_L                        # ( i )
+  D E820_COUNT FETCH32 L N SVMR_NO *
+  D K 24 M E820_MAP A          # ( i entry )
+  D K 16 A FETCH32 K 1 E N SVMR_NX *
+  D F SVM_RS F G SVMR_NX *
+  D F U K 8 A F A SVM_RE F L SVMR_NX *
+  ! ! K 1 R
+:SVMR_NX
+  ! K 1 A SVMR_L B
+:SVMR_NO
+  ! K 0 R
+
+:__SVM_START
+  SVM_ISON F SVMS_YES *
+  SVM_BASE SVM_END __SVM_RAM C N SVMS_NO *
+  K 0x80000000 K 0 CPUID ! ! !  K 0x8000000A ULT SVMS_NO *
+  K 0x80000001 K 0 CPUID ! { ! ! } K 4 P N SVMS_NO *        # AMD-V
+  K 0xC0010114 RDMSR K 16 P SVMS_NO *                       # turned off by the real BIOS
+  K 0x8000000A K 0 CPUID { ! ! ! } K 1 P N SVMS_NO *        # nested paging
+  K 0xC0000080 RDMSR K 0x1000 O K 0xC0000080 WRMSR          # EFER.SVME
+  SVM_HSAVE K 0x1000 K 0 FILL
+  SVM_HSAVE K 0xC0010117 WRMSR
+  SVM_IOPM K 0x3000 K 0xFF FILL
+  SVM_MSRPM K 0x2000 K 0xFF FILL
+  K 4 GETREG K 0x600 O K 4 SETREG                           # vector registers, to be able to keep them
+  K 1 SVM_ISON T
+:SVMS_YES
+  K 1 R
+:SVMS_NO
+  K 0 R
+
+:SVM_SEG                       # (limit kind offset --)  a segment register that starts at 0
+  SVM_CB F A D { K 2 A STORE16
+  } K 4 A STORE32 R
+
+:__SVM_RESET                   # (vmcb nested number --)
+  SVM_NR T SVM_NE T SVM_CB T
+  SVM_CB F K 0x1000 K 0 FILL
+  # interrupts (for us), CPUID, INVD, HLT, INVLPGA, ports, special registers, a crash
+  K 0x9D440001 SVM_CB F CB_STOPS A STORE32
+  # all of AMD-V itself, MONITOR, MWAIT, XSETBV
+  K 0x3C7F SVM_CB F CB_STOPS2 A STORE32
+  SVM_IOPM  SVM_CB F K 0x040 A T
+  SVM_MSRPM SVM_CB F K 0x048 A T
+  SVM_NR F  SVM_CB F K 0x058 A STORE32
+  K 1 SVM_CB F CB_FLUSH A STORE32
+  K 0x1000000 SVM_CB F CB_VINTR A STORE32                   # its interrupt flag is only its own
+  K 1 SVM_CB F K 0x090 A T                                  # nested paging
+  SVM_NE F SVM_CB F K 0x0B0 A T
+  K 0xFFFF K 0x93 CB_ES SVM_SEG C
+  K 0xFFFF K 0x9B CB_CS SVM_SEG C
+  K 0xFFFF K 0x93 CB_SS SVM_SEG C
+  K 0xFFFF K 0x93 CB_DS SVM_SEG C
+  K 0xFFFF K 0x93 K 0x440 SVM_SEG C                         # fs gs
+  K 0xFFFF K 0x93 K 0x450 SVM_SEG C
+  K 0xFFFF K 0 K 0x460 SVM_SEG C                            # gdtr
+  K 0xFFFF K 0x82 K 0x470 SVM_SEG C                         # ldtr
+  K 0x3FF K 0 K 0x480 SVM_SEG C                             # idtr: the table at 0
+  K 0xFFFF K 0x8B K 0x490 SVM_SEG C                         # tr
+  K 0x1000 SVM_CB F CB_EFER A T
+  K 0x10 SVM_CB F CB_CR0 A T
+  K 0x400 SVM_CB F K 0x560 A T                              # dr7 dr6
+  K 0xFFFF0FF0 SVM_CB F K 0x568 A T
+  K 0x202 SVM_CB F CB_FLAGS A T
+  K 0x7C00 SVM_CB F CB_RIP A T
+  K 0x7000 SVM_CB F CB_RSP A T
+  K 0x0007040600070406 SVM_CB F CB_PAT A T R
+
+:__SVM_MAP                     # (nested mem n --)  nested: 6 pages, for addresses below 4 GB
+  SVM_MN T SVM_MM T SVM_ME T
+  SVM_ME F K 0x6000 K 0 FILL
+  SVM_ME F K 0x1007 A SVM_ME F T
+  K 0
+:SVMM_T                        # the four tables of 1 GB each
+  D K 4 L N SVMM_P0 *
+  D K 12 < K 0x2007 A SVM_ME F A  U K 3 < SVM_ME F A K 0x1000 A T
+  K 1 A SVMM_T B
+:SVMM_P0
+  ! K 0
+:SVMM_P                        # the pages of 2 MB
+  D SVM_MN F L N SVMM_E *
+  D K 21 < SVM_MM F A K 0x87 O  U K 3 < SVM_ME F A K 0x2000 A T
+  K 1 A SVMM_P B
+:SVMM_E
+  ! R
+
+.align 8
+:SVM_ISON .quad 0
+:SVM_RS   .quad 0
+:SVM_RE   .quad 0
+:SVM_CB   .quad 0
+:SVM_NE   .quad 0
+:SVM_NR   .quad 0
+:SVM_MN   .quad 0
+:SVM_MM   .quad 0
+:SVM_ME   .quad 0

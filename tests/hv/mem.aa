@@ -1,0 +1,20 @@
+# lib/hvmem.aa on a real memory map (tests/hvtest.py reads what this prints)
+  __HVM_FREE C D ALL T "free " PUTN CR
+  K 16 __HVM_TAKE C D PA T "a " PUTN CR
+  K 8 __HVM_TAKE C D PB T "b " PUTN CR
+  PA F K 16 __HVM_GIVE C
+  K 17 __HVM_TAKE C "c " PUTN CR              # does not fit where a was
+  K 16 __HVM_TAKE C "d " PUTN CR              # does
+  "left " __HVM_FREE C PUTN CR
+  "too much " ALL F __HVM_TAKE C PUTN CR
+  "none " K 0 __HVM_TAKE C PUTN CR
+  K 0x5A5A PB F T  K 0xA5A5 PB F K 0xFFFFF8 A T
+  "holds " PB F F K 0x5A5A E PB F K 0xFFFFF8 A F K 0xA5A5 E P PUTN CR
+  "low " K 0 K 0x200000 __SVM_RAM C PUTN CR   # has the hole below 1 MB in it
+  "depth " DEPTH PUTN CR "stop number" CR H
+.align 8
+:ALL .quad 0
+:PA  .quad 0
+:PB  .quad 0
+.include "svm.aa"
+.include "hvmem.aa"

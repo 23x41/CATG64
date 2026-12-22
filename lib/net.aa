@@ -177,6 +177,7 @@
 :__NI_RA
   __N_MAC FETCH32 K 0x5400 __N_WR C
   __N_MAC K 4 A FETCH16 K 0x80000000 O K 0x5404 __N_WR C
+  __N_LISTEN C
   K 0
 :__NI_MTA                      # multicast table: empty
   D K 128 L N __NI_RX *
@@ -207,7 +208,21 @@
 :__NI_NO
   K 0 R
 
+:__N_LISTEN                    # (--)  the card listens to the addresses in __N_OTHERS too
+  __N_OTHERS F D N __NLS_R *
+  D K 0x5408 __N_WR C  K 32 > K 0x80000000 O K 0x540C __N_WR C
+  __N_OTHERS K 8 A F
+  D K 0x5410 __N_WR C  K 32 > K 0x80000000 O K 0x5414 __N_WR B
+:__NLS_R
+  ! R
+
 :__N_SEND                      # (buf len --)  one frame
+  __N_TAP F D N __NS_ALL *
+  { U U } C __NS_GO *                           # was it only for a virtual PC?
+  ! ! R
+:__NS_ALL
+  !
+:__NS_GO
   __N_CARD F N __NS_OFF *
   __NS_L T __NS_B T
   __NS_L F K 60 L N __NS_LEN *
@@ -242,6 +257,12 @@
   !                            # now and then and the desktop keeps going during a download
 :__NPO_GO
   __N_CARD F N __NPO_R *
+  __NET_FRAMES C
+  __TLS_RECV B                 # open whatever TLS records came in (lib/tls.aa)
+:__NPO_R
+  R
+
+:__NET_FRAMES                  # (--)  ... up to 32, if there is a card
   K 32
 :__NPO_L
   D N __NPO_E *
@@ -249,17 +270,14 @@
   __NPO_D F K 12 A FETCH8 K 1 P N __NPO_E *
   __NPO_D F K 12 A FETCH8 K 2 P N __NPO_SKIP *
   __NPO_D F K 13 A FETCH8 __NPO_SKIP *
-  __N_RXI F K 11 < __N_RXB A __NPO_D F K 8 A FETCH16 __N_FRAME C
+  __N_RXI F K 11 < __N_RXB A __NPO_D F K 8 A FETCH16 __N_GOT C
 :__NPO_SKIP
   K 0 __NPO_D F K 12 A STORE8
   __N_RXI F K 0x2818 __N_WR C
   __N_RXI F K 1 A K 31 P __N_RXI T
   K 1 S __NPO_L B
 :__NPO_E
-  !
-  __TLS_RECV C                 # open whatever TLS records came in (lib/tls.aa)
-:__NPO_R
-  R
+  ! R
 
 # ---------------------------------------------------------------------
 # Ethernet, ARP
@@ -281,6 +299,12 @@
 :__NFI_R
   R
 
+:__N_GOT                       # (buf len --)  one from the card: for a virtual PC, or for us?
+  __N_TAP F D N __NGT_ALL *
+  { U U } C __N_FRAME *
+  ! ! R
+:__NGT_ALL
+  !
 :__N_FRAME                     # (buf len --)  one received frame
   __NF_L T __NF_B T
   __NF_L F K 14 L __NF_R *
@@ -1241,6 +1265,8 @@
 :__TQW_N      .quad 0
 :__TQ_RMAC    .zero 8
 :__N_MAC     .zero 8
+:__N_TAP     .quad 0             # (buf len -- flag) the virtual PCs take theirs (lib/hvnet.aa); is it for others too?  Or 0
+:__N_OTHERS  .zero 16            # their two addresses, or 0
 :__N_BCAST   .byte 255 255 255 255 255 255 0 0
 :__N_ZERO6   .zero 8
 :__N_ARPT    .zero 256

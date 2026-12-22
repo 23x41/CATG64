@@ -152,7 +152,7 @@
   __GM_STEP C                                    # every task's turn
   __GU_PSHOW C
 :__GU_NOSTEP
-  WAIT                                           # until the next interrupt: timer, keys, mouse
+  __REST C                                       # until the next interrupt: timer, keys, mouse
   __GU_LOOP B
 :__GU_LEAVE
   __GU_MT F N __GU_LV_GO *

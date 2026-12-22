@@ -35,6 +35,8 @@ jobs:
           grep -q "failures: 0" big.log
       - name: fuzz (emulator and playground/x86.js vs real x86-64 on random programs)
         run: python3 tests/fuzz.py 300 1
+      - name: the hypervisor's machine code (its guests need an AMD processor, and are skipped here)
+        run: python3 tests/hvtest.py
       - name: file system
         run: python3 tests/fstest.py
       - name: text editor

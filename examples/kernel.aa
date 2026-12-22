@@ -127,6 +127,7 @@
   "\n\e[48;2;255;43;214m\e[38;2;10;8;20m PROGRAMS \e[49m\e[38;2;255;43;214m \xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\n"
   "\e[38;2;0;240;255m  gui              \e[0mthe neon desktop: a tile for every program, click to run it\n"
   "\e[38;2;0;240;255m  programs         \e[0mthe programs built into the kernel\n"
+  "\e[38;2;0;240;255m  vm [start NAME]  \e[0mother operating systems, each in a PC of its own\n"
   "\e[38;2;0;240;255m  NAME ARGS        \e[0mrun a program from the disk (or: run NAME ARGS)\n"
   "\e[38;2;0;240;255m  X.aa ARGS        \e[0massemble CATG64 source and run it;  X.fa  run DNA\n"
   "\e[38;2;0;240;255m  asm X.aa [N]     \e[0mbuild source or DNA into the program file N\n"
@@ -162,6 +163,7 @@
 :CMD_GUI                          # the desktop (lib/gui.aa): it runs programs the way the shell does
   RUNPROG __GUI_RUNHOOK T
   __GUI_MAIN C R
+:CMD_VM     ARGS F __HV_CMD C R    # virtual PCs (lib/hv.aa)
 :CMD_ECHO   ARGS F PUTS R
 
 :CMD_UPTIME
@@ -390,7 +392,7 @@
 :RUNPROG                          # ( name -- )
   EXEC
   __GATC_END C                    # close what a converted GATC program left open
-  K 100 PITHZ                     # a program may have changed the timer
+  __HV_PIT C                      # a program may have changed the timer
   D N RP_OK *
   D K -1 E RP_NF *
   D K -2 E RP_NP *
@@ -589,8 +591,10 @@
 # ---------------------------------------------------------------------
 :TIMER_ISR
   ! !
+  __HV_TICK C N TI_EOI *          # with virtual PCs the timer is 10 times as fast (lib/hv.aa)
   __TICKS F K 1 A __TICKS T
   __SND_TICK C                    # mix the next 10 ms when something is playing
+:TI_EOI
   K 0 EOI R
 
 # ---------------------------------------------------------------------
@@ -645,9 +649,11 @@
 .quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG  S_DNA CMD_DNA
 .quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
 .quad S_BEEP CMD_BEEP  S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI  S_BROWSE CMD_BROWSE  S_JS CMD_JS
+.quad S_VM CMD_VM
 .quad 0 0
 :S_HELP   .string "help"
 :S_GUI    .string "gui"
+:S_VM     .string "vm"
 :S_CLEAR  .string "clear"
 :S_ECHO   .string "echo"
 :S_UPTIME .string "uptime"

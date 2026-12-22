@@ -1,0 +1,365 @@
+# =====================================================================
+# hvscreen.aa  --  the screen: whose picture is on it, and the graphics
+#                  card that every virtual PC has.  Part of lib/hv.aa.
+#
+# The real card and a guest's are both of the kind that Bochs, QEMU and
+# VirtualBox have: numbered registers behind two ports set the size, and
+# the pixels are ordinary memory.  While a guest has the screen, its pixels
+# are those of the real card, so drawing costs nothing.  At other times it
+# draws in memory of its own, and doesn't notice.
+#
+# A guest in text mode is drawn from its memory with the console's font.
+# =====================================================================
+
+.const HV_PICP   8              # pages of 2 MB for a picture
+.const HV_PICB   0x1000000      # the same in bytes
+.const HV_PICA   0xE0000000     # where a guest finds its pixels
+.const HV_SHOWN  0x1800A000     # 2000 cells as they are on the screen now
+.const HV_MODE1  0x140          # its BIOS's first graphics mode
+.const HV_MODES  9
+
+:HV_DSET                       # (value register --)  a register of the real card
+  K 0x1CE OUTW K 0x1CF OUTW R
+:HV_DGET                       # (register -- value)
+  K 0x1CE OUTW K 0x1CF INW R
+
+:HV_SCRI                       # (--)  once: what kind of screen is there?
+  HV_SCRON F HVSI_R *
+  K 1 HV_SCRON T
+  __T_FB F N HVSI_R *                          # a text console: guests have no picture then
+  HV_PICP __HVM_TAKE C D HV_OWN T N HVSI_R *
+  K 0 HV_DGET C K 0xFFF0 P K 0xB0C0 E N HVSI_R *
+  K 1 HV_DGET C __T_W F E  K 2 HV_DGET C __T_H F E  P N HVSI_R *
+  __T_FB F K 0x1FFFFF P HVSI_R *
+  __T_FB F HV_PIX T
+:HVSI_R
+  R
+
+# ---------------------------------------------------------------------
+# the host's own screen
+# ---------------------------------------------------------------------
+:HV_OWNSAVE                    # (--)
+  __T_FB F HV_OWN F __T_PITCH F __T_H F M MOVE
+  HV_PIX F N HVOS_R *
+  K 1
+:HVOS_L                        # the card's registers 1 to 9
+  D HV_DGET C U K 3 < HV_REGS A T
+  K 1 A D K 10 L HVOS_L *
+  !
+:HVOS_R
+  R
+
+:HV_OWNBACK                    # (--)
+  HV_PIX F N HVOB_G *
+  K 0 K 4 HV_DSET C
+  HV_REGS K 8 A F K 1 HV_DSET C
+  HV_REGS K 16 A F K 2 HV_DSET C
+  HV_REGS K 24 A F K 3 HV_DSET C
+  HV_REGS K 32 A F K 0x80 O K 4 HV_DSET C      # and don't clear it
+  HV_REGS K 48 A F K 6 HV_DSET C
+  HV_REGS K 64 A F K 8 HV_DSET C
+  HV_REGS K 72 A F K 9 HV_DSET C
+:HVOB_G
+  HV_OWN F __T_FB F __T_PITCH F __T_H F M MOVE
+  K 0 HV_SMODE T R
+
+# ---------------------------------------------------------------------
+# a guest in text mode: 80 x 25 letters of 8 x 16
+# ---------------------------------------------------------------------
+:HV_TOTEXT                     # (--)  make the screen ready for it
+  HV_SMODE F K 1 E HV_REDRAW *
+  K 1 HV_SMODE T
+  HV_PIX F N HVTT_MID *
+  K 0 K 4 HV_DSET C
+  K 640 K 1 HV_DSET C  K 400 K 2 HV_DSET C  K 32 K 3 HV_DSET C
+  K 0x41 K 4 HV_DSET C
+  HV_PIX F HV_TORG T  K 2560 HV_TPIT T
+  HV_PIX F K 1024000 K 0 FILL
+  HV_REDRAW B
+:HVTT_MID                      # a card we don't know: in the middle of the picture it has
+  __T_FB F __T_PITCH F __T_H F M K 0 FILL
+  __T_PITCH F HV_TPIT T
+  __T_FB F  __T_H F K 400 S K 1 > __T_PITCH F M A  __T_W F K 640 S K 1 > K 2 < A HV_TORG T
+:HV_REDRAW                     # (--)  draw every letter next time
+  K 1 HV_TALL T R
+
+:HV_DRAWT                      # (--)  draw what has changed.  Writing to a screen is slow
+  V_MEM HVG K 0xB8000 A HV_TV T
+  HV_TALL F N HVDT_ALL *
+  K 0 HV_TALL T  K -1 HV_TCUR T
+  K 0
+:HVDT_M                        # mark every cell as different
+  D HV_TV F A F INV U HV_SHOWN A T
+  K 8 A D K 4000 L HVDT_M *
+  !
+:HVDT_ALL
+  # the cursor is part of the picture: its cell, or -1
+  V_CRTE HVA FETCH8 K 8 < V_CRTF HVA FETCH8 O
+  V_CRTA HVA FETCH8 K 0x20 P HVDT_OFF *
+  D K 2000 ULT HVDT_CUR *
+:HVDT_OFF
+  ! K -1
+:HVDT_CUR                      # ( cursor )
+  D HV_TCUR F E HVDT_SAME *
+  HV_TCUR F HVDT_MARK C                        # where it was, and where it is now
+  D HV_TCUR T
+  D HVDT_MARK C
+:HVDT_SAME
+  ! K 0
+:HVDT_L                        # ( i )  four cells at a time
+  D K 1 < D HV_TV F A F Z HV_SHOWN A F E HVDT_NX *
+  D HVDT_CELL C  D K 1 A HVDT_CELL C  D K 2 A HVDT_CELL C  D K 3 A HVDT_CELL C
+:HVDT_NX
+  K 4 A D K 2000 L HVDT_L *
+  ! R
+:HVDT_MARK                     # (cell --)  draw this one again
+  D K 0 L HVDT_MX *
+  K 1 < D HV_TV F A FETCH16 INV Z HV_SHOWN A STORE16 R
+:HVDT_MX
+  ! R
+:HVDT_CELL                     # (i --)
+  D K 1 < HV_TV F A FETCH16                    # ( i cell )
+  U K 1 < HV_SHOWN A FETCH16 U E HVDC2_X *
+  U U Z K 1 < HV_SHOWN A STORE16
+  Z HV_GLYPH B
+:HVDC2_X
+  ! ! R
+
+:HV_GLYPH                      # (cell i --)  draw it
+  D HV_TCUR F E HV_GCUR T
+  K 80 UDIVMOD                                 # ( cell column row )
+  K 4 < HV_TPIT F M Z K 5 < A HV_TORG F A HV_GP T
+  D K 12 > K 15 P K 2 < __T_VGARGB A FETCH32 HV_GB T
+  D K 8 > K 15 P K 2 < __T_VGARGB A FETCH32 HV_GB F X HV_GX T
+  K 255 P HV_FONT C HV_GF T
+  K 0
+:HVGL_ROW                      # ( row )
+  D HV_GF F A FETCH8
+  HV_GCUR F N HVGL_NC *
+  U K 13 G N HVGL_NC *
+  ! K 255                                      # the cursor: two lines
+:HVGL_NC
+  D K 7 > ~ HV_GX F P HV_GB F X HV_GP F STORE32
+  D K 6 > K 1 P ~ HV_GX F P HV_GB F X HV_GP F K 4 A STORE32
+  D K 5 > K 1 P ~ HV_GX F P HV_GB F X HV_GP F K 8 A STORE32
+  D K 4 > K 1 P ~ HV_GX F P HV_GB F X HV_GP F K 12 A STORE32
+  D K 3 > K 1 P ~ HV_GX F P HV_GB F X HV_GP F K 16 A STORE32
+  D K 2 > K 1 P ~ HV_GX F P HV_GB F X HV_GP F K 20 A STORE32
+  D K 1 > K 1 P ~ HV_GX F P HV_GB F X HV_GP F K 24 A STORE32
+  K 1 P ~ HV_GX F P HV_GB F X HV_GP F K 28 A STORE32
+  HV_GP F HV_TPIT F A HV_GP T
+  K 1 A D K 16 L HVGL_ROW *
+  ! R
+
+:HV_FONT                       # (letter -- addr)  the 16 bytes of a letter of a PC's BIOS
+  D K 32 L HVFO_LOW *
+  D K 127 L HVFO_GO *
+  K 127 S HVFO_LOW2 B
+:HVFO_LOW
+  K 1 < HV_CP0 A FETCH16 HVFO_GO B
+:HVFO_LOW2
+  K 1 < HV_CP127 A FETCH16
+:HVFO_GO                       # ( code point )
+  D K 0x2600 ULT HVFO_G1 *
+  ! K 63
+:HVFO_G1
+  K 1 < __T_FONT K 12 A A FETCH16
+  D K 0xFFFF E N HVFO_G2 *
+  ! K 0
+:HVFO_G2
+  K 4 < __T_FONT K 29196 A A R
+
+# ---------------------------------------------------------------------
+# a guest's graphics card
+# ---------------------------------------------------------------------
+:HV_PMAP                       # (addr --)  where its pixels really are
+  K 0
+:HVPM_L                        # ( addr i )
+  U U K 21 < A K 0x87 O  U K 256 A K 3 < V_NEST K 0x5000 A A HVS
+  K 1 A D HV_PICP L HVPM_L *
+  ! !
+  K 1 CB_FLUSH HVA STORE32 R
+
+:HV_SHOWG                      # (--)  its graphics on the real screen
+  V_LIVE HVG HV_PIX F N O HVSG_R *
+  K 1 V_LIVE HVS  K 2 HV_SMODE T
+  K 0 K 4 HV_DSET C
+  V_CARDW HVG K 1 HV_DSET C  V_CARDH HVG K 2 HV_DSET C  V_CARDD HVG K 3 HV_DSET C
+  K 0xC1 K 4 HV_DSET C                         # on, all pixels in a row, and keep them
+  V_CARD K 48 A HVG D N HVSG_W *
+  D K 6 HV_DSET C
+:HVSG_W
+  !
+  V_CARD K 64 A HVG K 8 HV_DSET C  V_CARD K 72 A HVG K 9 HV_DSET C
+  V_PICT HVG HV_PIX F HV_PICB MOVE
+  HV_PIX F HV_PMAP B
+:HVSG_R
+  R
+:HV_HIDEG                      # (--)  back to its own memory
+  V_LIVE HVG N HVSG_R *
+  K 0 V_LIVE HVS
+  HV_PIX F V_PICT HVG HV_PICB MOVE
+  V_PICT HVG HV_PMAP B
+
+:HV_CARDR                      # (-- value)  port 0x1CF
+  V_PICT HVG N  V_CARDN HVG K 10 G  O HVCA_NO *
+  V_CARDN HVG
+  D N HVCA_ID *
+  D K 10 E HVCA_MEM *
+  V_CARDON HVG K 2 P HVCA_MAX *                # it asks for the most that is possible
+:HVCA_REG
+  D K 6 E V_CARD K 48 A HVG N P HVCA_W *
+  K 3 < V_CARD A HVG R
+:HVCA_NO  K 0xFFFF R
+:HVCA_ID  ! K 0xB0C5 R
+:HVCA_MEM ! K 0x100 R
+:HVCA_W   ! V_CARDW HVG R
+:HVCA_MAX
+  D K 1 E HVCA_M1 *
+  D K 2 E HVCA_M2 *
+  D K 3 E HVCA_M3 *
+  HVCA_REG B
+:HVCA_M1 ! K 2560 R
+:HVCA_M2 ! K 1600 R
+:HVCA_M3 ! K 32 R
+
+:HV_CARDW                      # (value --)
+  V_PICT HVG N  V_CARDN HVG N O  V_CARDN HVG K 9 G O HVCW_X *
+  D V_CARDN HVG K 3 < V_CARD A HVS
+  V_CARDN HVG K 4 E HVCW_ON *
+  V_LIVE HVG N HVCW_X *
+  V_CARDN HVG HV_DSET B
+:HVCW_X
+  ! R
+:HVCW_ON                       # ( value )
+  HV_HIDEG C
+  D K 1 P HVCW_GO *
+  ! HV_FOC F V_NUM HVG E HV_TOTEXT *
+  R
+:HVCW_GO
+  K 0 V_CARD K 48 A HVS  K 0 V_CARD K 64 A HVS  K 0 V_CARD K 72 A HVS
+  K 0x80 P HVCW_KEEP *
+  V_PICT HVG HV_PICB K 0 FILL
+:HVCW_KEEP
+  HV_FOC F V_NUM HVG E HV_SHOWG *
+  R
+
+:HV_PCIR                       # (-- value)  port 0xCFC: this card, which says it is VirtualBox's
+  V_PCI HVG K 0x80FFFF00 P K 0x80001800 E HV_PCIN *
+  V_PICT HVG N  V_PCI HVG K 0x80FFFF00 P K 0x80001000 E N  O HVPC_NO *
+  V_PCI HVG K 0xFC P
+  D N HVPC_ID *
+  D K 4 E HVPC_4 *
+  D K 8 E HVPC_8 *
+  K 0x10 E HVPC_10 *
+  K 0 R
+:HVPC_NO K 0xFFFFFFFF R
+:HVPC_ID ! K 0xBEEF80EE R
+:HVPC_4  ! K 3 R
+:HVPC_8  ! K 0x03000000 R
+:HVPC_10 K 0xE0000008 R
+:HV_PCIN                       # and the network card (lib/hvnet.aa)
+  V_NIC HVG N HVPC_NO *
+  V_PCI HVG K 0xFC P
+  D N HVPN_ID *
+  D K 4 E HVPN_4 *
+  D K 8 E HVPN_8 *
+  K 0x10 E HVPN_10 *
+  K 0 R
+:HVPN_ID ! K 0x100E8086 R
+:HVPN_4  ! K 7 R
+:HVPN_8  ! K 0x02000002 R
+:HVPN_10 NIC_AT R
+
+# ---------------------------------------------------------------------
+# the same through its BIOS (INT 10h, AX = 4Fxx)
+# ---------------------------------------------------------------------
+:HV_VESA                       # (ax -- ax)
+  K 255 P
+  V_RDI HVG K 0xFFFF P CB_ES K 8 A HVG A       # ( call address )
+  D K 512 A V_SIZE HVG G V_PICT HVG N O HVVE_NO *
+  V_MEM HVG A HV_VA T
+  D N HVVE_0 *
+  D K 1 E HVVE_1 *
+  K 2 E HVVE_2 *
+  K 0x100 R
+:HVVE_NO
+  ! ! K 0x100 R
+:HVVE_BAD
+  ! K 0x14F R
+:HVVE_0
+  ! HV_VA F K 256 K 0 FILL
+  K 0x41534556 HV_VA F STORE32                 # "VESA"
+  K 0x300 HV_VA F K 4 A STORE16
+  K 0xF0002000 HV_VA F K 14 A STORE32          # the list of modes, from HV_GBIOS
+  K 0x100 HV_VA F K 18 A STORE16
+  K 0x4F R
+:HVVE_1                        # what a mode is like
+  ! V_RCX HVG K 0x3FFF P HV_MODE1 S
+  D HV_MODES ULT N HVVE_BAD *
+  K 2 < HV_SIZES A HV_VS T
+  HV_VA F K 256 K 0 FILL
+  K 0x9B HV_VA F STORE16                       # colour, graphics, pixels in a row
+  HV_VS F FETCH16 K 2 < D HV_VA F K 16 A STORE16 HV_VA F K 50 A STORE16
+  HV_VS F FETCH16 HV_VA F K 18 A STORE16
+  HV_VS F K 2 A FETCH16 HV_VA F K 20 A STORE16
+  K 1 HV_VA F K 24 A STORE8  K 32 HV_VA F K 25 A STORE8  K 1 HV_VA F K 26 A STORE8
+  K 6 HV_VA F K 27 A STORE8  K 1 HV_VA F K 30 A STORE8
+  K 0x1808000808081008 HV_VA F K 31 A T        # size and place of red, green, blue and the rest
+  HV_PICA HV_VA F K 40 A STORE32
+  K 0x4F R
+:HVVE_2                        # turn it on
+  K 4 V_CARDN HVS K 0 HV_CARDW C
+  V_RBX HVG K 0x3FFF P D K 3 E HVVE_TXT *
+  HV_MODE1 S D HV_MODES ULT N HVVE_BAD *
+  K 2 < HV_SIZES A
+  D FETCH16 V_CARDW HVS  K 2 A FETCH16 V_CARDH HVS  K 32 V_CARDD HVS
+  V_RBX HVG K 8 > K 0x80 P K 0x41 O HV_CARDW C
+  K 0x4F R
+:HVVE_TXT
+  ! K 0x4F R
+
+:HV_GBIOS                      # (--)  the letters and the list of modes, in its BIOS
+  K 0
+:HVGB_L
+  D HV_FONT C  U K 4 < V_MEM HVG A K 0xF1000 A  K 16 MOVE
+  K 1 A D K 256 L HVGB_L *
+  ! K 0
+:HVGB_M
+  D HV_MODE1 A  U K 1 < V_MEM HVG A K 0xF2000 A STORE16
+  K 1 A D HV_MODES L HVGB_M *
+  ! K 0xFFFF V_MEM HVG K 0xF2012 A STORE16 R
+
+.align 8
+:HV_SCRON .quad 0
+:HV_PIX   .quad 0               # the real card's pixels, or 0 if it is of another kind
+:HV_OWN   .quad 0               # the host's picture while a guest has the screen
+:HV_SMODE .quad 0               # on the screen now: 0 the host, 1 a guest's text, 2 its graphics
+:HV_REGS  .zero 80
+:HV_TORG  .quad 0
+:HV_TPIT  .quad 0
+:HV_TCUR  .quad -1
+:HV_TV    .quad 0
+:HV_TALL  .quad 0
+:HV_GP    .quad 0
+:HV_GB    .quad 0
+:HV_GX    .quad 0
+:HV_GF    .quad 0
+:HV_GCUR  .quad 0
+:HV_VA    .quad 0
+:HV_VS    .quad 0
+:HV_SIZES .word 640 480 800 600 1024 768 1280 720 1280 800 1280 1024 1440 900 1600 900 1920 1080
+# the letters of a PC (code page 437) that are not ASCII, as Unicode
+:HV_CP0
+.word 0x20 0x263A 0x263B 0x2665 0x2666 0x2663 0x2660 0x2022 0x25D8 0x25CB 0x25D9 0x2642 0x2640 0x266A 0x266B 0x263C
+.word 0x25BA 0x25C4 0x2195 0x203C 0xB6 0xA7 0x25AC 0x21A8 0x2191 0x2193 0x2192 0x2190 0x221F 0x2194 0x25B2 0x25BC
+:HV_CP127
+.word 0x2302
+.word 0xC7 0xFC 0xE9 0xE2 0xE4 0xE0 0xE5 0xE7 0xEA 0xEB 0xE8 0xEF 0xEE 0xEC 0xC4 0xC5
+.word 0xC9 0xE6 0xC6 0xF4 0xF6 0xF2 0xFB 0xF9 0xFF 0xD6 0xDC 0xA2 0xA3 0xA5 0x20A7 0x192
+.word 0xE1 0xED 0xF3 0xFA 0xF1 0xD1 0xAA 0xBA 0xBF 0x2310 0xAC 0xBD 0xBC 0xA1 0xAB 0xBB
+.word 0x2591 0x2592 0x2593 0x2502 0x2524 0x2561 0x2562 0x2556 0x2555 0x2563 0x2551 0x2557 0x255D 0x255C 0x255B 0x2510
+.word 0x2514 0x2534 0x252C 0x251C 0x2500 0x253C 0x255E 0x255F 0x255A 0x2554 0x2569 0x2566 0x2560 0x2550 0x256C 0x2567
+.word 0x2568 0x2564 0x2565 0x2559 0x2558 0x2552 0x2553 0x256B 0x256A 0x2518 0x250C 0x2588 0x2584 0x258C 0x2590 0x2580
+.word 0x3B1 0xDF 0x393 0x3C0 0x3A3 0x3C3 0xB5 0x3C4 0x3A6 0x398 0x3A9 0x3B4 0x221E 0x3C6 0x3B5 0x2229
+.word 0x2261 0xB1 0x2265 0x2264 0x2320 0x2321 0xF7 0x2248 0xB0 0x2219 0xB7 0x221A 0x207F 0xB2 0x25A0 0xA0

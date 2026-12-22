@@ -36,6 +36,7 @@ loading and context switching.
 - **An operating system**: a shell, a file system, a desktop with several windows, a text editor, its own assembler and a debugger.
 - **A network stack**: e1000 driver, DHCP, DNS, TCP and TLS 1.3, with `wget` and `netkit`.
 - **A web browser** with forms, pictures and JavaScript.
+- **A hypervisor**: InvisOS, PwnSlopSy or CATG64 itself, each in a virtual PC, two at a time (AMD processors).
 - **DNA**: every program can be written as a genome and run from it. 192 real genes are on every disk, with programs that read them.
 - **A browser playground** with a debugger, biology tools and CRISPR design.
 - **An Android app** to learn all of it.
@@ -53,6 +54,7 @@ Everything in the OS is CATG64 code, apart from the boot sector and runtime and 
 [Commands](#commands) ·
 [Opcodes](#the-64-opcodes) ·
 [Machine](#machine-model) ·
+[Virtual PCs](#virtual-pcs-amd-v) ·
 [Genomes](#genome-format) ·
 [Disk](#disk-and-programs) ·
 [Programs in the OS](#making-and-running-programs-inside-the-os) ·
@@ -156,6 +158,7 @@ that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.
 | **Genome** | `codon XYZ` `codons` |
 | **Files** | `disk` `ls [FOLDER]` `cd [FOLDER]` `pwd` `cat NAME` `edit FILE` `sector N` |
 | **Programs** | `gui` `programs` `NAME ARGS` (or `run NAME ARGS`) `X.aa ARGS` `X.fa` `asm X.aa [NAME]` `dna X.aa [Y.fa]` `debug NAME` `mon` |
+| **Virtual PCs** | `vm` `vm start NAME` `vm show NAME` `vm stop NAME` `vm log` (see [Virtual PCs](#virtual-pcs-amd-v)) |
 | **Network** | `net` `ping HOST [N]` `host NAME` `dig NAME [TYPE] [@SERVER]` `wget URL [FILE]` `browse URL\|FILE` `js [FILE]` |
 
 Six programs are built into the kernel (`programs` lists them). They were
@@ -521,6 +524,9 @@ that when a timer interrupt is running.
 | `0x8000000`–`0xE000000` | more room for JavaScript, with 224 MB of RAM or more |
 | `0xE000000`+ | the browser's pictures, with 240 MB or more |
 | `0x10000000`–`0x16200000` | the desktop's seven tasks, 14 MB each, with 354 MB or more (`lib/task.aa`) |
+| `0x16400000`–`0x17500000` | the editor's text, when there is room (`lib/edit.aa`) |
+| `0x18000000`–`0x18200000` | the hypervisor's own tables (`lib/svm.aa`) |
+| `0x18200000`+ | memory for virtual PCs, up to 4 GB (`lib/hvmem.aa`) |
 
 The boot sector loads only the runtime. The runtime then reads your program
 and the built-in programs into a 24 KB buffer in low memory, a piece at a
@@ -600,6 +606,71 @@ away. A file that isn't DNA is turned into it first, two bits a base.
 `vbox` gives the VM the card and plays through your computer's speakers
 (`--no-sound`: no card). `run --wav out.wav --timer 500000` gives the emulator
 one and writes what it played to a file.
+
+## Virtual PCs (AMD-V)
+
+CATG64 runs other operating systems, each in a PC of its own, two at a time.
+They need no changes and don't notice. It has run **InvisOS** (to its graphical
+login), **PwnSlopSy** from the PWNY project (to its shell), both of them at once,
+and another **CATG64** with its desktop.
+
+It needs an AMD processor, and has been tried only in QEMU on Linux with KVM, not
+on a PC of its own. VirtualBox (7.2) can't run it: even with `--nested-hw-virt on` it
+doesn't offer nested paging to its guests. The systems' disks go together on one disk,
+packed by PWNY's `os/pack.py`: a name, the memory in MB, and its disk images.
+
+```sh
+python3 CATG64.py build examples/kernel.aa -o os.img
+python3 path/to/PWNY/os/pack.py guests.img pwnslopsy:128=pwnslopsy.img invisos:128=boot.img,root.img
+qemu-system-x86_64 -enable-kvm -cpu host -m 2G -serial stdio \
+    -drive format=raw,file=os.img,index=0 -drive format=raw,file=guests.img,index=2
+```
+
+`-drive format=raw,file=apps.img,index=1` adds a disk of programs. A guest writes
+to the copy in `guests.img`, never to the images it was made from.
+
+| in the shell | |
+|---|---|
+| `vm` | the virtual PCs, what they are doing, and how much memory is free |
+| `vm start NAME` | switch one on |
+| `vm show NAME` | give it the screen, the keyboard and the mouse |
+| `vm stop NAME` | switch it off; its memory is free again |
+| `vm log` | every port, special register and BIOS call goes to the serial line (again: off) |
+
+**Alt+F2** and **Alt+F3** switch to the two guests and **Alt+F1** back, from the
+desktop too. On the serial line, Ctrl+] is Alt+F1. What a guest prints on its own
+serial port comes out of the real one as `[name] text`.
+
+Guests get turns of 4 ms whenever the kernel waits for a key, and while the
+desktop is open. A disk program that computes holds them up, as it does the
+desktop's other windows. While a guest has the screen, the kernel and its windows
+wait, and the other guest goes on. A guest that never rests can't take the
+processor, and one that reaches for memory outside its own is ended; `vm` says why.
+
+**Network.** Each guest has an Intel 82540EM card of its own, which shares the real one:
+it has its own hardware address, and gets its own IP address by DHCP. Guests reach the
+network and each other. Commands in the shell such as `ping` hold the guests up while they
+wait, so the shell can't ping a guest. The card's registers are memory that is looked at
+whenever the guest stops, so it works for drivers that poll the card, as InvisOS's and
+CATG64's do; it never interrupts.
+
+What the virtual hardware does is written down in PWNY's `docs/hypervisor.md`,
+which every host follows. Here it is all in `.aa`:
+
+| file | |
+|---|---|
+| `lib/svm.asm`, `lib/svm.aa` | the AMD-V instructions, and the processor of a virtual PC |
+| `lib/hvmem.aa` | memory for guests |
+| `lib/hvpc.aa` | its interrupt controllers, timer, keyboard, mouse, serial port, clock and IDE disks |
+| `lib/hvscreen.aa` | its graphics card, and text drawn with the console's font |
+| `lib/hvnet.aa` | its network card, and who gets which frame |
+| `lib/hvbios.aa` | its BIOS |
+| `lib/hv.aa` | what stops a guest, turns, Alt+F1 to F3, and the `vm` command |
+
+There is no opcode for VMRUN, and all 64 codons are taken, so `lib/svm.asm` has it
+and its relatives as a few small routines. nasm makes `lib/svm.bin` of it,
+`.incbin` brings that in, and they are called like any other routine. After a
+change to it: `nasm -f bin lib/svm.asm -o lib/svm.bin`, then `python3 tests/hvtest.py`.
 
 ## Genome format
 
@@ -1204,6 +1275,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, and `KEYDOWN` |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |
+| `hvtest` | the hypervisor, in QEMU on an AMD processor (elsewhere only its machine code is checked) |
 | `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |
 | `browsetest` `domtest` `jstest` `jsdomtest` | the browser, the page tree, JavaScript (against node's output), scripts in pages |
 | `imgtest` `jpegtest` `imgnettest` | PNG and GIF, JPEG, pictures over the network (need Pillow) |
@@ -1214,6 +1286,9 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 `.github/workflows/tests.yml` runs nearly all of them on every pull request and
 every push to `main`, in nine jobs side by side. The desktop tests are the
 slowest, at over half an hour.
+
+`HV_GUESTS=guests.img python3 tests/hvtest.py` also starts PwnSlopSy and InvisOS from
+that packed disk, alone and together.
 
 Three programs test what needs a real VM or a disk:
 
@@ -1263,6 +1338,9 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   of what browsers offer, so many modern sites only partly work
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection
   at a time
+* virtual PCs need AMD-V with nested paging (no Intel), have one processor, at most
+  3 GB, no sound and no network, and there is room for two. A guest's disk is read
+  while everyone else waits
 * the emulator models the CPU, COM1, the PIC masks, a timer (`--timer`), a PCI
   host bridge, the VGA CRTC registers and one ATA disk. It has no keyboard IRQ
   and no network card: its console input arrives over COM1 from your terminal.

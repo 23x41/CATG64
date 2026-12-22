@@ -1,0 +1,561 @@
+# lens.aa -- one DNA file, looked at in four ways
+#   catg> lens dna/large/phage-lambda.fa
+#   catg> lens dna/large/human-mitochondrion.fa dna/large/mouse-mitochondrion.fa     two, for the dot plot
+#
+#   1  fractal        every run of K bases has a place of its own: start in the middle and
+#                     go half of the way to the corner of each base in turn (the "chaos
+#                     game").  Bright places are common runs, dark ones are avoided
+#   2  walk           A is a step up, C down, G right, T left; from red to violet
+#   3  dot plot       the first file across, the second down (or the first again).  A dot is
+#                     a run of K bases that both have: blue the same way round, pink on the
+#                     other strand.  Slanted lines are what they share, or repeats
+#   4  stained glass  the longest gene from the middle out, a pane for each codon, in the
+#                     colour of its amino acid's chemistry
+#   + -  K, in 1 and 3        Q or Esc  quit
+#
+# 1, 2 and 3 are methods of real sequence analysis (Jeffrey 1990, Gates 1986,
+# Gibbs and McIntyre 1970).  4 is only for the eye.
+# fasta.inc and dna.inc read the DNA; g3d.inc lends its colour mixing and roots.
+
+.const SEQB   0x500000              # the dot plot's second sequence,
+.const RCB    0x532000              # and its other strand
+.const DOTMAX 200000                # bases of each that the dot plot takes
+.const GENE   0x568000              # the longest gene, a byte a codon (0..63)
+.const GENEMAX 90000
+.const GRID   0xC00000              # 1: how often each run comes, 512 x 512 at most
+.const HEADS  0xC00000              # 3: the last place in the first file with this hash,
+.const NEXTS  0xC40000              #    and the one before each place (both + 1)
+.const ROWP   0x5F0000              # 4: a row of pixels
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "g3d.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG2 F FETCH8 N ONEFILE *
+  FA_ARG2 F D NAMEB T
+:NB_L                               # (its name ends at a space)
+  D FETCH8 K 32 G N NB_E *
+  K 1 A NB_L B
+:NB_E
+  K 0 Z STORE8
+  NAMEB F FA_LOAD C N END *
+  KEEPB C
+:ONEFILE
+  FA_ARG1 F FA_LOAD C N END *
+  FA_LEN F K 20 L SHORT *
+  NAMEB F TWOFILES *
+  FA_ARG1 F NAMEB T KEEPB C
+:TWOFILES
+  LB F K 20 L SHORT *
+  KEEPGENE C
+  GWIDTH N NOFB *
+  GBEGIN
+:VIEW
+  K 0 CMD T
+  LAYOUT C
+  WHICH F K 3 < VIEWS A F C  SHOWN F K 1 A SHOWN T
+:HOLD
+  KEYS C
+  CMD F VIEW *
+  QUITS F BYE *
+  WAIT HOLD B
+:BYE
+  GEND
+:END
+  R
+:SHORT
+  "20 bases at least, please" CR R
+:NOFB
+  "lens draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: lens FILE [FILE2]   keys 1 fractal  2 walk  3 dot plot  4 stained glass" CR R
+
+:KEEPB                              # (--)  what is loaded is also the second sequence
+  FA_LEN F DOTMAX MIN LB T
+  FA_SEQ SEQB LB F MOVE
+  K 0
+:KB_L                               # ( i )
+  D LB F L N KB_E *
+  D SEQB A FETCH8 K 2 X  LB F K 1 S K 2 ' S RCB A STORE8
+  K 1 A KB_L B
+:KB_E
+  ! R
+
+:KEEPGENE                           # (--)  the longest gene; with none, all of it
+  K 30 FA_ORFS C
+  FA_SEQ FA_LEN F K 3 V
+  FA_NORF F N KG_ALL *
+  ! ! K 0 FA_GENE C
+:KG_ALL
+  GENEMAX MIN GENEN T
+  K 0
+:KG_L                               # ( address i )
+  D GENEN F L N KG_E *
+  U FA_CODON C U GENE A STORE8
+  K 1 A Z K 3 A Z KG_L B
+:KG_E
+  ! ! R
+
+:KEYS                               # (--)  CMD is 1 when there is something else to draw
+  GWIDTH SW F E GHEIGHT SH F E P KE_L *
+  K 1 CMD T
+:KE_L
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E U K 81 E O U K 113 E O KE_Q *
+  D K '1' S K 4 ULT KE_V *
+  D K '+' E U K '=' E O KE_P *
+  D K '-' E KE_M *
+  ! KE_L B
+:KE_E
+  ! R
+:KE_Q
+  ! K 1 QUITS T K 0 CMD T R
+:KE_V
+  K '1' S WHICH T K 1 CMD T KE_L B
+:KE_P
+  ! K 1 KE_K B
+:KE_M
+  ! K -1
+:KE_K                               # ( by )  the K of this view
+  WHICH F K 3 < KVARS A F
+  D N KE_N *
+  D F D N KE_N1 *
+  K 2 ' A K 1 MAX U T                          # (each view keeps it in its limits)
+  ! ! K 1 CMD T KE_L B
+:KE_N1
+  !
+:KE_N
+  ! ! KE_L B
+
+:STOP                               # (-- flag)  is there a reason to stop drawing?
+  KEYS C CMD F QUITS F O R
+
+# ---------------------------------------------------------------------
+# the screen
+# ---------------------------------------------------------------------
+:LAYOUT
+  GWIDTH SW T GHEIGHT SH T
+  SW F K 960 V K 1 MAX TS T
+  SH F TS F K 40 M S AH T           # the drawing's rows
+  K 0 K 0 SW F SH F K 0x080412 FILLRECT
+  K 0 AH F SW F TS F K 0xFF2BD6 FILLRECT
+  FA_TITLE FETCH8 FA_ARG1 F FA_TITLE PICK2 C
+  TS F K 8 M  AH F TS F K 3 M A  K 0xF0F6FF K -1 TS F GTEXTS
+  TS F K 8 M TX T
+  WHICH F K 3 < ABOUTS A F K 0x8A93B8 SAY C R
+:PICK2                              # (flag a b -- b | a)
+  @ P2_B *
+  ! R
+:P2_B
+  Z ! R
+:SAY                                # (text rgb --)  on the second row, and move along
+  U TX F AH F TS F K 21 M A         # ( text rgb text x y )
+  K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+:SAYN                               # (n rgb --)
+  Z NUM K 20 A K 0 U STORE8         # ( rgb n end )
+:SN_L
+  K 1 S Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8   # ( rgb p n/10 )
+  D N SN_E *
+  Z SN_L B
+:SN_E
+  ! Z SAY B
+
+:HEAT                               # (0..255 -- rgb)  violet, pink, amber, white
+  D K 6 > K 2 < STOPS A D FETCH32 Z K 4 A FETCH32  @ K 63 P K 2 < G3_MIX B
+:HUE                                # (0..1535 -- rgb)  red, yellow, green, blue, violet
+  D K 8 > K 2 < HUES A D FETCH32 Z K 4 A FETCH32  @ K 255 P G3_MIX B
+
+# ---------------------------------------------------------------------
+# 1: the fractal
+# ---------------------------------------------------------------------
+:FRACTAL
+  SW F AH F TS F K 40 M S MIN K 8 MAX SIDE T
+  KF F FR_K *
+  K 3 KF T                          # to start with: about a base or more for a place
+:FR_AUTO
+  KF F K 9 L N FR_K *
+  K 1 KF F K 1 A K 1 < < FA_LEN F G FR_K *
+  KF F K 1 A KF T FR_AUTO B
+:FR_K
+  KF F K 1 MAX K 9 MIN KF T
+:FR_FIT                             # and it has to fit
+  K 1 KF F < SIDE F G N FR_GO *
+  KF F K 1 S KF T FR_FIT B
+:FR_GO
+  &"  K " K 0x8A93B8 SAY C  KF F K 0xFFE45E SAYN C
+  K 1 KF F < NN T
+  GRID NN F D M K 2 < K 0 FILL
+  K 0 GX T K 0 GY T  K 0 MOST T
+  K 0
+:FR_C                               # ( i )  count
+  D FA_LEN F L N FR_D *
+  D FA_SEQ A FETCH8
+  D XBIT A FETCH8 KF F < GX F O K 1 > GX T
+  UBIT A FETCH8 KF F < GY F O K 1 > GY T
+  K 1 A
+  D KF F L FR_C *                   # not K bases yet
+  GY F NN F M GX F A K 2 < GRID A
+  D FETCH32 K 1 A D MOST F MAX MOST T  Z STORE32
+  FR_C B
+:FR_D
+  !
+  SW F SIDE F S K 1 > OX T
+  AH F SIDE F S K 1 > OY T
+  OX F OY F SIDE F D K 0x120828 FILLRECT
+  K 0
+:FR_R                               # ( place )
+  D NN F D M L N FR_E *
+  D NN F K 1 S P FR_R1 *
+  STOP C FR_E *
+:FR_R1
+  D K 2 < GRID A FETCH32
+  D N FR_N *
+  K 65025 M MOST F V G3_SQRT C K 20 MAX HEAT C INK T
+  D NN F % PLX T
+  D NN F V NN F K 1 S Z S PLY T
+  PLX F EDGE C OX F A  PLY F EDGE C OY F A
+  PLX F K 1 A EDGE C PLX F EDGE C S  PLY F K 1 A EDGE C PLY F EDGE C S
+  INK F FILLRECT
+  K 1 A FR_R B
+:FR_N
+  ! K 1 A FR_R B
+:FR_E
+  !
+  K 0
+:FR_B                               # ( base )  the corners' names
+  D K 4 L N FR_X *
+  D FA_LETTERS A FETCH8 LET STORE8
+  LET
+  U XBIT A FETCH8 OX F TS F K 24 M S  OX F SIDE F A TS F K 8 M A PICK2 C
+  K 2 ' UBIT A FETCH8 OY F SIDE F A TS F K 32 M S  OY F PICK2 C
+  K 3 ' K 2 < BASECOL A FETCH32 K -1 TS F K 2 M GTEXTS
+  K 1 A FR_B B
+:FR_X
+  ! R
+
+:EDGE                               # (place -- dots)  where it starts
+  SIDE F M NN F V R
+
+# ---------------------------------------------------------------------
+# 2: the walk
+# ---------------------------------------------------------------------
+:WALK
+  K 0 GX T K 0 GY T K 0 X0 T K 0 X1 T K 0 Y0 T K 0 Y1 T
+  FA_SEQ
+:WA_M                               # ( p )  how far does it get?
+  D FA_SEQ FA_LEN F A L N WA_F *
+  D FETCH8 STEP C
+  GX F X0 F MIN X0 T GX F X1 F MAX X1 T
+  GY F Y0 F MIN Y0 T GY F Y1 F MAX Y1 T
+  K 1 A WA_M B
+:WA_F
+  !
+  SW F TS F K 60 M S K 16 < X1 F X0 F S K 1 A V
+  AH F TS F K 40 M S K 16 < Y1 F Y0 F S K 1 A V  MIN  K 1 MAX
+  D K 65536 L WA_S *
+  K 1310720 MIN K -65536 P          # whole dots, 20 at most
+:WA_S
+  SCALE T
+  SCALE F K 16 > K 1 MAX K 2 M K 1 A K 3 V WIDE T
+  SW F X1 F X0 F A SCALE F M K 16 SAR S K 1 > OX T         # base 0 is there
+  AH F Y1 F Y0 F A SCALE F M K 16 SAR S K 1 > OY T
+  K 0 GX T K 0 GY T
+  FA_LEN F K 300 V K 1 A PACE T     # it takes three seconds, or as long as it takes
+  K 0
+:WA_L                               # ( i )
+  D FA_LEN F L N WA_E *
+  D PACE F % WA_G *
+  STOP C WA_X *
+  WAIT
+:WA_G
+  GX F ATX C PX T GY F ATY C PY T
+  D FA_SEQ A FETCH8 STEP C
+  D K 1535 M FA_LEN F V HUE C INK T
+  GX F ATX C GY F ATY C             # from there to here, one box
+  U PX F MIN  U PY F MIN            # ( x y left top )
+  @ PY F S ABS WIDE F A             # ( x left top high )
+  K 3 ' PX F S ABS WIDE F A Z INK F FILLRECT
+  ! K 1 A WA_L B
+:WA_E
+  K 0 ATX C K 0 ATY C K 0x39FF14 MARK C
+  GX F ATX C GY F ATY C K 0xFFFFFF MARK C
+:WA_X
+  ! R
+:STEP                               # (base --)
+  D XSTEP C GX F A GX T  YSTEP C GY F A GY T R
+:XSTEP                              # T left, G right
+  D K 3 E Z K 0 E S R
+:YSTEP                              # A up, C down
+  D K 1 E Z K 2 E S R
+:ATX  SCALE F M K 16 SAR OX F A R
+:ATY  SCALE F M K 16 SAR OY F A R
+:MARK                               # (x y rgb --)  a square around it
+  INK T
+  WIDE F K 1 > A TS F K 3 M S Z WIDE F K 1 > A TS F K 3 M S Z
+  TS F K 6 M D INK F FILLRECT R
+
+# ---------------------------------------------------------------------
+# 3: the dot plot
+# ---------------------------------------------------------------------
+:DOTS
+  FA_LEN F DOTMAX MIN LA T
+  SW F TS F K 40 M S K 16 < LA F V  AH F TS F K 20 M S K 16 < LB F V  MIN K 1 MAX SCALE T
+  KD F DO_K *
+  K 4 KD T                          # to start with: a long enough run that chance finds few
+:DO_AUTO
+  KD F K 16 L N DO_K *
+  LA F LB F M KD F K 1 < >  LA F LB F A K 4 M K 1000 MIN L DO_K *
+  KD F K 1 A KD T DO_AUTO B
+:DO_K
+  KD F K 4 MAX K 16 MIN KD T
+  &"  K " K 0x8A93B8 SAY C  KD F K 0xFFE45E SAYN C
+  &"   across " K 0x8A93B8 SAY C FA_ARG1 F LEAF C K 0xA9B8D0 SAY C
+  NAMEB F FA_ARG1 F E DO_SELF *
+  &"  down " K 0x8A93B8 SAY C NAMEB F LEAF C K 0xA9B8D0 SAY C DO_BOX B
+:DO_SELF
+  &" and down" K 0x8A93B8 SAY C
+:DO_BOX
+  KD F MASKOF C MASK1 T  KD F K 8 S MASKOF C MASK2 T
+  SW F LA F SCALE F M K 16 > S K 1 > OX T
+  AH F LB F SCALE F M K 16 > S K 1 > OY T
+  OX F OY F LA F SCALE F M K 16 > K 1 A LB F SCALE F M K 16 > K 1 A K 0x140C28 FILLRECT
+  HEADS K 0x40000 K 0 FILL
+  K 0
+:DO_I                               # ( i )  where each run is in the first file
+  D LA F KD F S G DO_J0 *
+  D FA_SEQ A WORD C HASH C          # ( i head )
+  D FETCH32 K 2 ' K 2 < NEXTS A STORE32
+  U K 1 A Z STORE32
+  K 1 A DO_I B
+:DO_J0
+  ! K 0
+:DO_J                               # ( j )  and what is at j of the second
+  D LB F KD F S G DO_E *
+  D K 255 P DO_J1 *
+  STOP C DO_E *
+:DO_J1
+  K 0 REV T D D SEQB A K 0x40B4FF LOOK C
+  K 1 REV T D D RCB A K 0xFF50C8 LOOK C
+  K 1 A DO_J B
+:DO_E
+  ! R
+:LEAF                               # (path -- its last part)
+  D
+:LF_L                               # ( best p )
+  D FETCH8 D N LF_E *
+  K '/' E N LF_N *
+  Z ! K 1 A D LF_L B
+:LF_N
+  K 1 A LF_L B
+:LF_E
+  ! ! R
+:MASKOF                             # (n -- the lowest n bytes, all of them from 8 on)
+  D K 1 L MO_0 *
+  D K 7 G MO_A *
+  K 3 < K 1 Z < K 1 S R
+:MO_0
+  ! K 0 R
+:MO_A
+  ! K -1 R
+:WORD                               # (address --)  K bases, a byte each, into W1 and W2
+  D F MASK1 F P W1 T  K 8 A F MASK2 F P W2 T R
+:HASH                               # (-- its place in HEADS)
+  W1 F K 0x9E3779B97F4A7C15 M  W2 F A K 0xC2B2AE3D27D4EB4F M K 48 > K 2 < HEADS A R
+:LOOK                               # (j address rgb --)  a dot for every place in the first file with that run
+  INK T WORD C GY T
+  W1 F VA T W2 F VB T  K 0 TRIES T
+  HASH C FETCH32
+:LO_L                               # ( place + 1 )
+  D N LO_E *
+  TRIES F K 1 A D TRIES T K 2000 G LO_E *      # (a run that is everywhere: enough is enough)
+  K 1 S
+  D FA_SEQ A D F MASK1 F P VA F E Z K 8 A F MASK2 F P VB F E P N LO_N *
+  D DOT C
+:LO_N
+  K 2 < NEXTS A FETCH32 LO_L B
+:LO_E
+  ! R
+:DOT                                # (i --)  the run, at i across and GY down
+  DI T K 0
+:DT_L                               # ( n )  its bases; only the first when dots are smaller than bases
+  D DI F A SCALE F M K 16 > OX F A
+  U GY F A
+  REV F N DT_F *
+  LB F K 1 S Z S
+:DT_F
+  SCALE F M K 16 > OY F A
+  SCALE F K 16 > K 1 A TS F MAX D INK F FILLRECT          # (big enough to see)
+  K 1 A
+  SCALE F K 65536 L DT_E *
+  D KD F L DT_L *
+:DT_E
+  ! R
+
+# ---------------------------------------------------------------------
+# 4: stained glass: rings of 6, 12, 18 ... panes around the first codon
+# ---------------------------------------------------------------------
+:GLASS
+  SW F AH F MIN K 1 > TS F K 8 M S K 8 MAX RAD T
+  K 0
+:GL_N                               # ( r )  the fewest rings that hold the gene (in 4 dots each)
+  D D K 1 A M K 3 M K 1 A GENEN F L N GL_N1 *
+  D RAD F K 2 > K 1 S L N GL_N1 *
+  K 1 A GL_N B
+:GL_N1
+  K 1 A K 24 < RAD F V QMUL T
+  RAD F K 250 V K 1 MAX LEAD T
+  LEAD F QMUL F M K 16 > LEADQ T
+  K 0
+:GL_C                               # ( codon )  what colour its panes are
+  D K 64 L N GL_C1 *
+  D FA_CODE A FETCH8 CLASSOF C K 2 < GCOLORS A FETCH32
+  U K 3 P K 24 M K 184 A G3_DIM C              # the third base: a shade
+  U K 2 < PANES A STORE32
+  K 1 A GL_C B
+:GL_C1
+  ! RAD F ~ GY T
+:GL_R                               # a row, GY below the middle
+  GY F K 7 P GL_R1 *
+  STOP C GL_E *
+:GL_R1
+  GY F D M YY T
+  RAD F D M YY F A G3_SQRT C DIST T
+  RAD F ~ ROWP                      # ( x p )
+:GL_X
+  U D M YY F A                      # DIST is the root of this; it is never far from the last one
+:GL_D
+  DIST F D M U G N GL_U *
+  DIST F K 1 S DIST T GL_D B
+:GL_U
+  DIST F K 1 A D M U G GL_O *
+  DIST F K 1 A DIST T GL_U B
+:GL_O
+  !
+  U PANE C U STORE32
+  K 4 A Z K 1 A Z
+  U RAD F G N GL_X *
+  ! !
+  ROWP SW F K 1 > RAD F S  AH F K 1 > GY F A  RAD F K 1 < K 1 A  K 1 BLIT
+  GY F K 1 A D GY T  RAD F G N GL_R *
+:GL_E
+  R
+
+:CLASSOF                            # (letter -- 0..5)
+  D K '*' E CL_S *
+  K 'A' S CLASSES A FETCH8 K '0' S R
+:CL_S
+  ! K 5 R
+
+:PANE                               # (x -- rgb)  at x, GY from the middle, DIST away
+  DIST F RAD F L N PA_OUT *
+  RAD F DIST F S LEAD F K 1 A L PA_LEAD *
+  DIST F QMUL F M K 16 > D K 255 P FR T K 8 > RING T
+  RING F N PA_MID *
+  FR F LEADQ F L PA_LEAD *
+  ANGLE C RING F K 6 M M  RING F K 1 P K 15 < A            # ( pane, 16.16 )  every other ring half a pane on
+  D K 65535 P DIST F M  LEAD F K 62582 M RING F M L PA_LEAD *
+  K 16 > RING F K 6 M %  RING F D K 1 S M K 3 M A K 1 A
+:PA_I                               # ( codon's number )
+  D GENEN F L N PA_NONE *
+  GENE A FETCH8 K 2 < PANES A FETCH32
+  K 255 FR F S FR F M K 8 > K 192 A G3_DIM B   # brighter in the middle of the pane
+:PA_MID   ! K 0 PA_I B
+:PA_LEAD  ! K 0x05040A R
+:PA_NONE  ! K 0x1A1638 R
+:PA_OUT   ! K 0x080412 R
+
+:ANGLE                              # (x -- 0..65535)  clockwise from the top
+  D ABS AA T GY F ABS BB T
+  AA F BB F MIN K 16 < AA F BB F MAX K 1 MAX V
+  D K 65536 Z S K 2847 M K 16 > K 8192 A M K 16 >          # atan(t) = t (pi/4 + 0.273 (1 - t))
+  AA F BB F G N AN_1 *
+  K 16384 Z S
+:AN_1
+  GY F K 0 G N AN_2 *
+  K 32768 Z S
+:AN_2
+  Z K 0 L N AN_3 *
+  K 65536 Z S K 65535 P
+:AN_3
+  R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:VIEWS  .quad FRACTAL WALK DOTS GLASS
+:ABOUTS .quad ABOUT1 ABOUT2 ABOUT3 ABOUT4
+:KVARS  .quad KF 0 KD 0
+:WHICH  .quad 0
+:KF     .quad 0
+:KD     .quad 0
+:CMD    .quad 0
+:SHOWN  .quad 0                     # how many pictures so far
+:QUITS  .quad 0
+:SW     .quad 0
+:SH     .quad 0
+:AH     .quad 0
+:TS     .quad 1
+:TX     .quad 0
+:INK    .quad 0
+:LET    .quad 0
+:NUM    .zero 24
+:NAMEB  .quad 0
+:LA     .quad 0
+:LB     .quad 0
+:GENEN  .quad 0
+:SIDE   .quad 0
+:NN     .quad 0
+:PLX    .quad 0
+:PLY    .quad 0
+:MOST   .quad 0
+:OX     .quad 0
+:OY     .quad 0
+:GX     .quad 0
+:GY     .quad 0
+:PX     .quad 0
+:PY     .quad 0
+:X0     .quad 0
+:X1     .quad 0
+:Y0     .quad 0
+:Y1     .quad 0
+:SCALE  .quad 0
+:WIDE   .quad 0
+:PACE   .quad 0
+:MASK1  .quad 0
+:MASK2  .quad 0
+:W1     .quad 0
+:W2     .quad 0
+:VA     .quad 0
+:VB     .quad 0
+:TRIES  .quad 0
+:REV    .quad 0
+:DI     .quad 0
+:RAD    .quad 0
+:QMUL   .quad 0
+:LEAD   .quad 0
+:LEADQ  .quad 0
+:YY     .quad 0
+:DIST   .quad 0
+:FR     .quad 0
+:RING   .quad 0
+:AA     .quad 0
+:BB     .quad 0
+:PANES  .zero 256
+.align 4
+:STOPS   .dword 0x2A1258 0x7A28C8 0xFF2BD6 0xFFC030 0xFFFFFF
+:HUES    .dword 0xFF3048 0xFFB020 0xB8F040 0x20E070 0x20C8F0 0x5070FF 0xC050F0
+:BASECOL .dword 0xFF3048 0x4A8CFF 0x39E030 0xFFC030            # T C A G
+:GCOLORS .dword 0xFF3048 0x4A6CFF 0x30D060 0xFFB020 0xC050F0 0xFFFFFF
+:XBIT    .byte 1 0 0 1              # the corners: A bottom left, C top left, G top right, T bottom right
+:UBIT    .byte 0 1 0 1
+# A to Z: 0 acid  1 base  2 polar  3 oily  4 G and P, which bend or stiffen the chain
+:CLASSES .ascii "30200341301332042122033020"
+:ABOUT1  .string "1 fractal: a place for each run of K bases   + - K   keys 1 2 3 4 Q"
+:ABOUT2  .string "2 walk: A up, C down, G right, T left; green is the start   keys 1 2 3 4 Q"
+:ABOUT3  .string "3 dot plot: blue same, pink other strand   + - K"
+:ABOUT4  .string "4 glass: acid red, base blue, polar green, oily amber, G P violet, stop white"

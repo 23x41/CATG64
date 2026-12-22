@@ -38,6 +38,7 @@ DNA (try the genes in /dna: ls dna/small):
   kmers FILE [K [SHOW]]  the most common runs of K bases (3), and how far from chance
   strand FILE [BASE]  the double helix itself, in 3-D (needs a graphics screen)
   garden FILE        every gene grows a plant; M changes a base, D deletes one
+  creatures FILE [FILE2]  a gene as an animal; two of them have children, S saves one
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 

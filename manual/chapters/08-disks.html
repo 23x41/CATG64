@@ -95,6 +95,7 @@ R
 <tr><td class="m">gc orf translate codonuse kmers</td><td>the DNA programs, which share <code>fasta.inc</code> and <code>dna.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
 <tr><td class="m">strand FILE</td><td>a DNA file as the double helix, in 3-D: see <a href="#solid">below</a></td></tr>
 <tr><td class="m">garden FILE</td><td>a plant from every gene, and what mutations do to it: see <a href="#garden">below</a></td></tr>
+<tr><td class="m">creatures FILE [FILE2]</td><td>genes as animals, which can be bred and saved: see <a href="#creatures">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -247,6 +248,25 @@ glycine and proline violet, and the stop is white.</li>
 the shade of a leaf or the colour of a flower, so a change that keeps the amino acid is all but invisible. A new stop cuts the plant short. A deleted base shifts every
 codon after it, and the rest becomes another plant. Left and right go to the next plant, <b>+</b> and <b>-</b> move nearer and farther, <b>space</b> stops the swaying, <b>R</b> grows it again, <b>Q</b> quits.</p>
 <p>The drawing rules are invented. The genes, the genetic code and what mutations do to them are real. <code>tests/gardentest.py</code> has the same rules in Python and compares every part of nine plants.</p>
+
+<h3 id="creatures">Animals from genes: creatures</h3>
+<shot name="creatures"><code>creatures</code>: two parents and their child in the middle. The third row shows which parent each part is from.</shot>
+<p><code>creatures FILE FILE2</code> makes an animal of the longest gene of each file (at least 20 amino acids), and lets them have children. The gene is cut into eleven regions of the same length, and each makes one part of the animal, from head to tail:</p>
+<p><b>eyes, horns, head, neck, body, girth, legs, back, tail, skin, gait</b></p>
+<p>In a region five kinds of amino acids are counted: oily (<code>A V L I M F W</code>), acid (<code>D E</code>), basic (<code>K R H</code>), polar (<code>S T N Q</code>) and the rest (<code>C G P Y</code>).
+What counts is how far each is from an average protein. More oily ones in the neck region make a longer neck, and more acid ones in the legs region longer legs.</p>
+<div class="tw"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
+<tr><td class="m">B</td><td>a child. Each region comes whole from one parent, with at least one change from one parent to the other along the gene, and one base is new</td></tr>
+<tr><td class="m">1 2</td><td>the child takes the place of the left or the right parent, so you can go on breeding</td></tr>
+<tr><td class="m">S</td><td>save the animal in front as <code>creature1.fa</code>, <code>creature2.fa</code> … <code>creatures creature1.fa</code> shows it again</td></tr>
+<tr><td class="m">M U</td><td>change one base at random, and undo all changes</td></tr>
+<tr><td class="m">left right + -</td><td>another animal; nearer and farther</td></tr>
+<tr><td class="m">space Q</td><td>stop walking; quit</td></tr>
+</tbody></table></div>
+<p>The bottom row says what a mutation did. Many do nothing: the codon still means the same amino acid, or another of the same kind. After a new stop the rest of the gene is not read,
+and what it makes is missing: no tail, white skin, and the animal stands still.</p>
+<p>The body plan is invented. The genes, crossing over and what mutations do to a protein are real, and the Hox genes, which lay out real bodies, do lie in the order of the body parts. <code>tests/creaturestest.py</code> has the same rules in Python and compares every part.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

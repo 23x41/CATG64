@@ -1,0 +1,614 @@
+# garden.aa -- every gene grows its own plant, in 3-D
+#   catg> garden dna/small/human-beta-globin.fa
+#
+#   left right (or 1 to 5)  another plant     M  change one base, at random
+#   space  stop swaying                       D  delete one base
+#   + -    nearer, farther                    U  undo: the gene as it is in the file
+#   R      grow again                         Q or Esc  quit
+#
+# The five longest genes of the file (open reading frames of 20 amino acids or
+# more, on both strands).  A plant is drawn by its codons, one after the other:
+#
+#   A V L I M F W   oily     the stem grows, the bigger the amino acid the more
+#   D E             acid     a branch begins, and the codons after it build that.  It ends
+#                            when its share of the gene is used up, or at a P
+#   K R H           basic    a leaf        G  a flower on a stalk
+#   S T N Q         the stem bends         C Y  it twists
+#   stop            the big flower at the top.  Without one the plant just ends
+#
+# The third base of a codon picks the shade of a leaf and the colour of a flower.  It
+# often does not change the amino acid, and then a mutation there is all but
+# invisible, as in life.  A new stop cuts the plant short; a deleted base
+# shifts every codon after it, and the rest of the plant is another one.
+# These rules are invented.  The genes, the code and what mutations do to them are real.
+# The first 300 codons of a gene are drawn.
+
+.const GENB   0x500000              # the bases of each plant, 4096 bytes: now, and from 2048 as in the file
+.const PRIMS  0x600000              # what it is made of: 128 bytes a part, 1024 parts a plant
+.const MEM3D  0x900000              # (over what fasta.inc and dna.inc have read, when that is copied)
+.const CODMAX 300
+.const BASMAX 1200
+.const SPACING 275000               # from plant to plant: 4.2
+# what INFO keeps of a plant
+.const I_NB    0                    # bases
+.const I_NB0   8                    # and in the file
+.const I_NC   16                    # codons that draw
+.const I_NP   24                    # parts
+.const I_SIZE 32                    # how much smaller it is drawn
+.const I_GROWN 40                   # codons grown so far, 16.16
+.const I_AA   48                    # its gene in the file: amino acids, strand, first base
+.const I_SIGN 56
+.const I_FROM 64
+.const I_CNT  72                    # rods, leaves, flowers, branches
+.const I_HUE 104                    # its second codon: which colours the flowers have
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "g3d.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG1 F FA_LOAD C N END *
+  K 20 FA_ORFS C
+  FA_NORF F N NONE *
+  GWIDTH N NOFB *
+  FA_SEED C
+  FA_NORF F K 5 MIN NPL T
+  K 0
+:MA_G                               # ( plant )
+  D NPL F L N MA_G1 *
+  D KEEPGENE C K 1 A MA_G B
+:MA_G1
+  !
+  GBEGIN
+  GWIDTH K 960 V K 1 MAX TS T
+  TS F K 58 M G3_KEEP T
+  K 0x1A1450 G3_TOP T  K 0xF08070 G3_LOW T
+  MEM3D K 960 K 540 G3_INIT C
+  K -4 K 6 K -5 G3_LIGHT C
+  K 524288 K 1900000 K 0xB05878 G3_FOG C
+  K 120 G3_AMB T
+  K 1 G3_BOTH T                     # leaves and petals have two sides
+  K 0
+:MA_B
+  D NPL F L N MA_B1 *
+  D BUILD C K 1 A MA_B B
+:MA_B1
+  !
+  __TICKS F LAST T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  __TICKS F D LAST F S  Z LAST T
+  D N IDLE *
+  D TIME F A TIME T
+  K 20 MIN MOVES C
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  LOOP B
+:IDLE
+  ! WAIT LOOP B
+:BYE
+  GEND
+  "garden: " FRAMES F PUTN " pictures in " TIME F PUTN " ticks (100 a second)" CR
+:END
+  R
+:NONE
+  "no gene of 20 amino acids or more in it" CR R
+:NOFB
+  "garden draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: garden FILE   its genes as plants; M changes a base, D deletes one, U undoes" CR R
+
+:INFO                               # (plant -- its numbers)
+  K 7 < PLANTS A R
+
+:KEEPGENE                           # (plant --)  the bases of gene number `plant`, and some more after its stop
+  D INFO C PI T
+  D K 12 < GENB A GB T
+  FA_ORF C
+  D F PI F I_AA A T  D K 8 A F PI F I_SIGN A T  D K 24 A F PI F I_FROM A T
+  D K 8 A F K 0 G KG_P *
+  K 24 A F FA_LEN F Z S  FA_RC KG_C B
+:KG_P
+  K 24 A F K 1 S  FA_SEQ
+:KG_C                               # ( first strand )
+  U A  FA_LEN F @ S BASMAX MIN      # ( address n )
+  D PI F I_NB A T  D PI F I_NB0 A T
+  U GB F K 2 ' MOVE
+  GB F K 2048 A Z MOVE R
+
+# ---------------------------------------------------------------------
+# keys, time, and what they do
+# ---------------------------------------------------------------------
+:KEYS
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E U K 81 E O U K 113 E O KE_Q *
+  D K 1003 E KE_R *  D K 1004 E KE_L *
+  D K '1' S NPL F ULT KE_N *
+  D K 32 E KE_S *
+  D K '+' E U K '=' E O KE_P *  D K '-' E KE_M *
+  K 0xDF P                          # small letters are capitals here
+  D K 'M' E KE_MU *  D K 'D' E KE_DE *  D K 'U' E KE_U *  D K 'R' E KE_G *
+  ! KEYS B
+:KE_E
+  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_R  ! SEL F K 1 A NPL F K 1 S MIN CHOOSE C KEYS B
+:KE_L  ! SEL F K 1 S K 0 MAX CHOOSE C KEYS B
+:KE_N  K '1' S CHOOSE C KEYS B
+:KE_S  ! AUTO F N AUTO T KEYS B
+:KE_P  ! FAR F K 7 M K 3 > K 196608 MAX FAR T KEYS B
+:KE_M  ! FAR F K 9 M K 3 > K 917504 MIN FAR T KEYS B
+:KE_MU ! MUTATE C KEYS B
+:KE_DE ! DELETE C KEYS B
+:KE_U  ! HEAL C KEYS B
+:KE_G  ! K 0 SEL F INFO C I_GROWN A T KEYS B
+:CHOOSE
+  SEL T K 0 MSG STORE8 K -1 BARAT T R
+
+:MOVES                              # (ticks --)
+  D K 12 MIN SEL F SPACING M CX F S M K 12 V CX F A CX T          # the camera goes there
+  AUTO F N MO_1 *
+  D CLOCK F A CLOCK T
+:MO_1
+  K 0
+:MO_L                               # ( ticks plant )
+  D NPL F L N MO_E *
+  D INFO C
+  D I_NC A F K 16 < K 500 V         # all of it in five seconds
+  K 3 ' M U I_GROWN A F A
+  U I_NC A F K 20 A K 16 < MIN  Z I_GROWN A T
+  K 1 A MO_L B
+:MO_E
+  ! ! R
+
+:SPOT                               # (-- base)  one that draws, but not of the start codon
+  SEL F INFO C D PI T I_NC A F K 3 M K 3 S K 1 MAX FA_RAND C K 3 A
+  SEL F K 12 < GENB A GB T
+  D POSN T R
+:CODAT                              # (-- codon)  that POSN is in
+  POSN F K 3 V K 3 M GB F A FA_CODON B
+
+:MUTATE                             # one base becomes another
+  SPOT C GB F A
+  CODAT C OLDC T
+  D FETCH8 K 1 A K 3 FA_RAND C A K 3 P Z STORE8
+  K 0 MSG STORE8
+  &"base " ADDS C POSN F K 1 A ADDN C
+  &": codon " ADDS C POSN F K 3 V K 1 A ADDN C
+  &" " ADDS C OLDC F ADDCOD C &" becomes " ADDS C CODAT C ADDCOD C
+  OLDC F AMINO C CODAT C AMINO C
+  U U E MU_S *
+  D K '*' E MU_X *
+  U K '*' E MU_G *
+  &", another amino acid" ADDS C REGROW B
+:MU_S
+  D K '*' E MU_SS *
+  &", the same amino acid: only a shade changes" ADDS C REGROW B
+:MU_SS &", still a stop" ADDS C REGROW B
+:MU_X  &", a stop: the plant is cut short" ADDS C REGROW B
+:MU_G  &", and the stop is gone: it grows on" ADDS C REGROW B
+:REGROW                             # (x x --)  build it again; it grows from the change on
+  ! !
+  SEL F BUILD C
+  POSN F K 3 V K 16 < PI F I_GROWN A T
+  K -1 BARAT T R
+
+:DELETE                             # one base goes, and the others close up
+  SPOT C
+  PI F I_NB A F K 90 L DE_NO *
+  K 0 MSG STORE8
+  &"base " ADDS C D K 1 A ADDN C
+  &" (" ADDS C D GB F A FETCH8 FA_LETTERS A FETCH8 ADDC C
+  &") is gone: every codon from number " ADDS C D K 3 V K 1 A ADDN C
+  &" on is read differently" ADDS C
+  D GB F A  D K 1 A Z                             # ( base from to )
+  PI F I_NB A F K 1 S D PI F I_NB A T  K 3 ' S MOVE
+  K 0 REGROW B
+:DE_NO
+  ! R
+
+:HEAL
+  SEL F INFO C PI T  SEL F K 12 < GENB A GB T
+  PI F I_NB0 A F PI F I_NB A T
+  GB F K 2048 A GB F BASMAX MOVE
+  K 0 POSN T
+  K 0 MSG STORE8 &"the gene as it is in the file" ADDS C
+  K 0 K 0 REGROW B
+
+:AMINO                              # (codon -- letter)
+  FA_CODE A FETCH8 R
+:ADDS                               # (text --)  onto the end of MSG
+  D STRLEN K 1 A MSG D STRLEN A Z MOVE R
+:ADDC                               # (letter --)
+  LET STORE8 LET ADDS B
+:ADDN                               # (n --)
+  DIGITS C ADDS B
+:ADDCOD                             # (codon --)  as AAA (K)
+  D K 4 > FA_LETTERS A FETCH8 ADDC C
+  D K 2 > K 3 P FA_LETTERS A FETCH8 ADDC C
+  D K 3 P FA_LETTERS A FETCH8 ADDC C
+  &" (" ADDS C  D AMINO C D K '*' E AC_S *
+  ADDC C AC_E B
+:AC_S
+  ! &"stop" ADDS C
+:AC_E
+  ! &")" ADDS B
+:DIGITS                             # (n -- text)
+  NUM K 20 A K 0 U STORE8           # ( n end )
+:DI_L
+  K 1 S Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8              # ( p n/10 )
+  D N DI_E *
+  Z DI_L B
+:DI_E
+  ! R
+
+# ---------------------------------------------------------------------
+# growing: the codons of a plant become its parts
+# ---------------------------------------------------------------------
+# HP is where the tip is, HF the way it grows, HL and HU to its side (all
+# three one long, and square to each other).  LEFT is the codons that the
+# branch may still use, BRANCHES how many branches it is from the stem.
+:BUILD                              # (plant --)
+  D INFO C PI T
+  D K 12 < GENB A GB T
+  K 17 < PRIMS A PW T
+  K 0
+:BU_N                               # ( n )  how many codons draw: up to the stop
+  D K 3 M K 3 A PI F I_NB A F G BU_N1 *
+  D K 3 M GB F A FA_CODON C AMINO C
+  Z K 1 A Z  K '*' E BU_N1 *
+  D CODMAX L BU_N *
+:BU_N1
+  D PI F I_NC A T  LEFT T
+  SPROUT HP K 96 MOVE  K 0 BRANCHES T  K 0 SP T
+  K 0 PI F I_NP A T  PI F I_CNT A K 32 K 0 FILL
+  K 0 MAXY T K 0 MAXR T
+  GB F K 3 A FA_CODON C PI F I_HUE A T            # the codon after the start: which flowers
+  K 0 IC T
+:BU_L
+  IC F PI F I_NC A F L N BU_E *
+  IC F K 3 M GB F A FA_CODON C D K 3 P WOB T
+  AMINO C D LETTER T
+  D K '*' E BU_ST *
+  K 'A' S D SIZES A FETCH8 ARG T
+  K 3 < ACTS A F C
+:BU_1
+  LEFT F K 1 S LEFT T
+  SP F N BU_2 *
+  LETTER F K 'P' E BU_P *
+  LEFT F K 0 G BU_2 *
+  K 78643 LEAF C                    # a branch that is used up ends in a leaf
+:BU_P                               # back to where it began
+  SP F K 1 S SP T
+  SP F K 112 M STACK A HP K 112 MOVE
+  LEFT F K 1 S  PI F I_NC A F IC F S K 1 S MIN LEFT T
+:BU_2
+  IC F K 1 A IC T BU_L B
+:BU_ST
+  ! K 104858 TOPFLOWER C BU_1 B
+:BU_E                               # how big it is drawn: a long gene's plant is taller
+  PI F I_NC A F K 393 M K 104858 A K 16 < MAXY F K 131072 MAX V
+  K 111411 K 16 < MAXR F K 32768 MAX V  MIN PI F I_SIZE A T
+  R
+
+:NOTHING R
+:GROW                               # ARG tenths long; on the stem 6/10 of that
+  ARG F K 65536 M K 10 V
+  BRANCHES F GR_1 *
+  K 39322 G3_MUL C
+:GR_1
+  HP HF @ VQ VADD C
+  K 0 PART C
+  VQ REC F K 40 A K 24 MOVE
+  LEFT F K 32 < G3_SQRT C K 1442 G3_MUL C K 2294 A REC F K 88 A T
+  VQ HP K 24 MOVE  BOUNDS C
+  HF K 8 A D F  BRANCHES F GR_2 *      # and it looks up again, the stem more than a branch
+  K 9830 A
+:GR_2
+  K 6554 A Z T
+  HF UNIT C
+  HU HF HL CROSSV C  HL UNIT C
+  HF HL HU CROSSV B
+
+:BRANCH
+  HL HU K 391 TURN C                # 137.5 degrees round: the golden angle, as real plants do
+  BRANCHES F K 4 L LEFT F K 3 G P N BR_L *
+  HP SP F K 112 M STACK A K 112 MOVE  SP F K 1 A SP T
+  LEFT F K 3 V K 3 A LEFT T  BRANCHES F K 1 A BRANCHES T
+  K 3 COUNT C
+  HF HL ARG F K 10 M TURN B
+:BR_L
+  K 98304 LEAF B
+
+:LEAFY
+  HL HU K 391 TURN C
+  ARG F K 65536 M K 10 V
+:LEAF                               # (length --)
+  K 1 PART C
+  D HL Z K 52429 G3_MUL C SCALED C  VT HF K 2 ' K 39322 G3_MUL C REC F K 40 A VADD C
+  HU Z K 23593 G3_MUL C SCALED C  VT REC F K 64 A K 24 MOVE
+  WOB F REC F K 88 A T  R
+
+:BLOOM                              # on a stalk of its own, looking out and up
+  HL HU K 391 TURN C
+  HP HL K 32768 VT VADD C  VT HF K 22938 VQ VADD C
+  K 0 PART C  VQ REC F K 40 A K 24 MOVE  K 1966 REC F K 88 A T  K 4 REC F K 96 A T
+  K 2 PART C  VQ REC F K 16 A K 24 MOVE
+  HU K 49152 SCALED C  VT REC F K 40 A K 24 MOVE
+  HF K 34756 SCALED C  VT HL K -34756 REC F K 64 A VADD C
+  WOB F REC F K 88 A T  R
+:TOPFLOWER                          # (size --)
+  K 2 PART C
+  HL U SCALED C VT REC F K 40 A K 24 MOVE
+  HU Z SCALED C VT REC F K 64 A K 24 MOVE
+  WOB F REC F K 88 A T  R
+
+:BENDF  HF HL ARG F K 100 S TURN B
+:BENDU  HF HU ARG F K 100 S TURN B
+:TWIST  HL HU ARG F K 128 E K 8 < K 128 S TURN B                 # 128 is C; Y is the other way
+
+:PART                               # (kind --)  a new one, here
+  PW F REC T  PW F K 128 A PW T
+  D COUNT C
+  REC F T  IC F REC F K 8 A T
+  HP REC F K 16 A K 24 MOVE
+  BRANCHES F REC F K 96 A T
+  PI F I_NP A D F K 1 A Z T R
+:COUNT                              # (kind --)
+  K 3 < I_CNT A PI F A D F K 1 A Z T R
+:BOUNDS
+  HP K 8 A F MAXY F MAX MAXY T
+  HP F ABS HP K 16 A F ABS MAX MAXR F MAX MAXR T R
+
+# vectors: three quads each
+:SCALED                             # (a k --)  into VT
+  NOWHERE @ @ VT                    # ( nowhere a k vt )
+:VADD                               # (a b k to --)  a + k b
+  VD T VK T VB T VA T
+  K 0 VA_1 C K 8 VA_1 C K 16
+:VA_1
+  D VB F A F VK F G3_MUL C  U VA F A F A  Z VD F A T R
+:TURN                               # (a b angle --)  both turn, a toward b
+  D G3_COS C TC T G3_SIN C TN T  VB T VA T
+  K 0 TU_1 C K 8 TU_1 C K 16
+:TU_1
+  D VA F A F VK T  D VB F A F VD T
+  VK F TC F G3_MUL C VD F TN F G3_MUL C A  U VA F A T
+  VD F TC F G3_MUL C VK F TN F G3_MUL C S  Z VB F A T R
+:UNIT                               # (a --)  one long
+  VA T
+  VA F F D M  VA F K 8 A F D M A  VA F K 16 A F D M A  G3_SQRT C K 1 MAX VK T
+  K 0 UN_1 C K 8 UN_1 C K 16
+:UN_1
+  VA F A D F K 16 < VK F V Z T R
+:CROSSV                             # (a b to --)
+  VD T VB T VA T
+  K 8 K 16 CR_1 C VD F T  K 16 K 0 CR_1 C VD F K 8 A T  K 0 K 8 CR_1 C VD F K 16 A T R
+:CR_1
+  U VA F A F U VB F A F G3_MUL C {
+  VA F A F Z VB F A F G3_MUL C  } Z S R
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:DRAW
+  G3_BEGIN C
+  CLOCK F G3_SIN C K 100 M K 16 SAR ANG T         # swaying
+  ANG F G3_SIN C FAR F G3_MUL C CX F A  K 131072 ANG F G3_COS C FAR F G3_MUL C ~
+  ANG F ~ K -12 K 0 G3_CAMERA C
+  G3_WORLD C
+  LAWN C
+  K 0
+:DR_L                               # ( plant )
+  D NPL F L N DR_E *
+  D INFO C PI T
+  D SPACING M DX T
+  DX F CX F S ABS K 700000 G DR_N *
+  G3_WORLD C
+  SOIL C
+  DX F K 0 K 0 K 3 ' K 200 M K 0 K 0 PI F I_SIZE A F G3_PLACE C
+  D PLANT C
+:DR_N
+  K 1 A DR_L B
+:DR_E
+  !
+  G3_SHOW C
+  BARAT F SEL F E N G3_NEW F O N DR_R *
+  BAR C
+:DR_R
+  R
+
+:LAWN                               # tiles, so that each has its own share of the fog
+  CX F K 18 > K 6 S K 0                        # ( the first column, i )
+:LA_L
+  D K 96 L N LA_E *
+  K 0 G3_NV T
+  U U K 12 % A K 18 < LX T   D K 12 V K 1 S K 18 < LZ T
+  LX F K 0 LZ F G3_POINT C  LX F K 0 LZ F K 262144 A G3_POINT C
+  LX F K 262144 A K 0 LZ F K 262144 A G3_POINT C  LX F K 262144 A K 0 LZ F G3_POINT C
+  LX F LZ F X K 18 > K 1 P K 2 < GRASS A FETCH32 INK T
+  ! ! ! !  K 0 K 1 K 2 INK F G3_TRI C  K 0 K 2 K 3 INK F G3_TRI C
+  K 1 A LA_L B
+:LA_E
+  ! ! R
+:SOIL                               # a low mound at DX
+  K 0 G3_NV T
+  DX F K 9000 K 0 G3_POINT C !
+  K 0
+:SO_P
+  D K 12 L N SO_P1 *
+  D K 1024 M K 12 V
+  D G3_COS C K 52000 G3_MUL C DX F A K 400 @ G3_SIN C K 52000 G3_MUL C G3_POINT C !
+  K 1 A SO_P B
+:SO_P1
+  !
+  K 0
+:SO_T
+  D K 12 L N SO_E *
+  K 0 U K 1 A K 2 ' K 1 A K 12 % K 1 A K 0x6A4428 G3_TRI C
+  K 1 A SO_T B
+:SO_E
+  ! R
+
+:PLANT                              # (plant --)  its parts, as far as they have grown
+  K 17 < PRIMS A D PI F I_NP A F K 7 < A          # ( part end )
+:PL_L
+  U U L N PL_E *
+  U REC T
+  PI F I_GROWN A F REC F K 8 A F K 16 < S D AGE T
+  K 0 G N PL_E *                    # the rest is younger still
+  K 0 G3_NV T
+  REC F F K 3 < DRAWS A F C
+  Z K 128 A Z PL_L B
+:PL_E
+  ! ! R
+
+:D_ROD
+  K 65536 AGE F MIN HOW T
+  REC F K 16 A P3 C
+  K 0 DO_1 C K 8 DO_1 C K 16 DO_1 C
+  REC F K 88 A F
+  K 0x8A5A30 K 0x4CA048 REC F K 96 A F K 3 MIN K 85 M G3_MIX C G3_ROD B
+:DO_1                               # (o -- )  p + HOW (q - p)
+  REC F A D K 16 A F Z K 40 A F U S HOW F G3_MUL C A R
+:P3                                 # (a -- x y z)
+  D F Z D K 8 A F Z K 16 A F R
+:OPENED                             # leaves and flowers open slowly
+  AGE F K 12 V K 6554 A K 65536 MIN HOW T R
+
+:AT                                 # (along side -- point)  of the leaf or flower: p + along a + side b
+  HOW F G3_MUL C VK T  HOW F G3_MUL C VA T
+  K 0 AT_1 C K 8 AT_1 C K 16 AT_1 C G3_POINT B
+:AT_1
+  REC F A D K 16 A F  U K 40 A F VA F G3_MUL C A  Z K 64 A F VK F G3_MUL C A R
+
+:D_LEAF
+  OPENED C
+  REC F K 88 A F K 2 < LEAVES A FETCH32 INK T
+  K 0 K 0 AT C ! K 65536 K 0 AT C ! K 32768 K 65536 AT C ! K 32768 K -65536 AT C !
+  K 0 K 2 K 1 INK F G3_TRI C
+  K 0 K 1 K 3 INK F K 215 G3_DIM C G3_TRI B       # the other half a little darker: a fold
+
+:D_FLOWER
+  OPENED C
+  REC F K 88 A F PI F I_HUE A F K 2 > A K 7 P K 2 < PETALS A FETCH32 INK T
+  K 0 K 0 AT C !
+  K 0
+:DF_L                               # ( petal )  a kite each
+  D K 5 L N DF_E *
+  D K 205 M
+  D K 73 S K 49152 RIM C ! D K 72089 RIM C ! K 73 A K 49152 RIM C !
+  D K 3 M K 1 A PT T
+  K 0 PT F D K 1 A INK F G3_TRI C
+  K 0 PT F K 1 A D K 1 A INK F K 225 G3_DIM C G3_TRI C
+  K 1 A DF_L B
+:DF_E
+  !
+  REC F K 16 A P3 C
+  REC F K 40 A F D M REC F K 48 A F D M A REC F K 56 A F D M A G3_SQRT C HOW F G3_MUL C K 13107 G3_MUL C
+  K 0xFFE890 G3_BALL B
+:RIM                                # (angle r -- point)
+  U G3_COS C U G3_MUL C  @ G3_SIN C @ G3_MUL C AT B
+
+# the rows at the bottom
+:BAR
+  SEL F D BARAT T INFO C PI T  K 0 G3_NEW T
+  GHEIGHT G3_KEEP F S BY T
+  K 0 BY F GWIDTH G3_KEEP F K 0x0A0418 FILLRECT
+  K 0 BY F GWIDTH TS F K 0xFF2BD6 FILLRECT
+  K 5 ROW C  FA_TITLE K 0xF0F6FF SAY C
+  K 23 ROW C
+  &"plant " LAB C SEL F K 1 A VAL C &" of " LAB C NPL F VAL C
+  &"   " LAB C PI F I_AA A F VAL C &" amino acids from base " LAB C PI F I_FROM A F VAL C
+  PI F I_SIGN A F K 0 G BA_P *
+  &" on the other strand" LAB C
+:BA_P
+  &"   " LAB C PI F I_CNT A K 24 A F VAL C &" branches " LAB C PI F I_CNT A K 8 A F VAL C &" leaves " LAB C
+  PI F I_CNT A K 16 A F VAL C &" flowers" LAB C
+  PI F I_NC A F CODMAX L BA_1 *
+  &"   (its first 300 codons)" LAB C
+:BA_1
+  K 41 ROW C
+  MSG FETCH8 N BA_K *
+  MSG K 0xFFE45E SAY B
+:BA_K
+  &"left right plant   M change a base   D delete one   U undo   R grow again   space   + -   Q" K 0x8A93B8 SAY B
+:ROW                                # (dots down --)
+  TS F M BY F A ROWY T  TS F K 8 M TX T R
+:LAB  K 0x8A93B8 SAY B
+:VAL  DIGITS C K 0xFFE45E
+:SAY                                # (text rgb --)  and move along
+  U TX F ROWY F K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+
+.align 8
+# A to Z: what the codon does, and with how much
+:ACTS   .quad GROW NOTHING TWIST BRANCH BRANCH GROW BLOOM LEAFY GROW NOTHING LEAFY GROW GROW
+        .quad BENDU NOTHING NOTHING BENDU LEAFY BENDF BENDF NOTHING GROW GROW NOTHING TWIST NOTHING
+:DRAWS  .quad D_ROD D_LEAF D_FLOWER
+:SPROUT .quad 0 0 0  0 65536 0  -65536 0 0  0 0 65536
+:NOWHERE .quad 0 0 0
+:HP     .quad 0 0 0                 # these six stay together: a branch keeps them
+:HF     .quad 0 0 0
+:HL     .quad 0 0 0
+:HU     .quad 0 0 0
+:LEFT   .quad 0
+:BRANCHES  .quad 0
+:STACK  .zero 672
+:SP     .quad 0
+:VT     .quad 0 0 0
+:VQ     .quad 0 0 0
+:VA     .quad 0
+:VB     .quad 0
+:VK     .quad 0
+:VD     .quad 0
+:TC     .quad 0
+:TN     .quad 0
+:PLANTS .zero 640
+:NPL    .quad 0
+:SEL    .quad 0
+:PI     .quad 0
+:GB     .quad 0
+:PW     .quad 0
+:REC    .quad 0
+:IC     .quad 0
+:WOB    .quad 0
+:ARG    .quad 0
+:LETTER .quad 0
+:MAXY   .quad 0
+:MAXR   .quad 0
+:POSN   .quad 0
+:OLDC   .quad 0
+:AGE    .quad 0
+:HOW    .quad 0
+:INK    .quad 0
+:LX     .quad 0
+:LZ     .quad 0
+:PT     .quad 0
+:DX     .quad 0
+:CX     .quad 0
+:FAR    .quad 327680
+:ANG    .quad 0
+:CLOCK  .quad 0
+:AUTO   .quad 1
+:QUITS  .quad 0
+:LAST   .quad 0
+:TIME   .quad 0
+:FRAMES .quad 0
+:TS     .quad 1
+:TX     .quad 0
+:BY     .quad 0
+:ROWY   .quad 0
+:BARAT  .quad -1
+:LET    .quad 0
+:NUM    .zero 24
+:MSG    .zero 256
+.align 4
+:GRASS  .dword 0x2E6A34 0x337238
+:LEAVES .dword 0x28A03C 0x3CC050 0x78D848 0x1E8250
+:PETALS .dword 0xFF4678 0xFF8238 0xFFD23C 0xB85AFF 0x58B8FF 0xFFFFFF 0xFF6AD0 0xFF3030
+#               A   B C   D  E  F  G H  I  J K  L  M  N   O P Q  R  S   T  U V W  X Y Z
+:SIZES  .byte   6   0 128 15 11 12 0 13 10 0 17 10 10 140 0 0 60 20 140 60 0 8 14 0 20 0

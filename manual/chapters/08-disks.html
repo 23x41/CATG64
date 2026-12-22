@@ -94,6 +94,7 @@ R
 <tr><td class="m">tune dnasong</td><td>a minuet, and any file as music with a sound for every codon: see <a href="#sound">sound</a> below</td></tr>
 <tr><td class="m">gc orf translate codonuse kmers</td><td>the DNA programs, which share <code>fasta.inc</code> and <code>dna.inc</code> (see <a href="@dna">DNA</a>)</td></tr>
 <tr><td class="m">strand FILE</td><td>a DNA file as the double helix, in 3-D: see <a href="#solid">below</a></td></tr>
+<tr><td class="m">garden FILE</td><td>a plant from every gene, and what mutations do to it: see <a href="#garden">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -229,6 +230,23 @@ round, pink on the other strand. What two sequences share shows as slanted lines
 glycine and proline violet, and the stop is white.</li>
 </ul>
 <p>The first three are methods of real sequence analysis; the fourth is only for the eye. <code>tests/lenstest.py</code> works out in Python what each picture should be, and compares.</p>
+
+<h3 id="garden">A plant from every gene: garden</h3>
+<shot name="garden"><code>garden</code>: the human &beta;-globin gene, and the third plant of the same file after one base was deleted.</shot>
+<p><code>garden FILE</code> takes the five longest genes of a file (at least 20 amino acids, on either strand) and lets each grow a plant in 3-D. A plant is drawn by its codons, one after the other:</p>
+<div class="tw"><table>
+<thead><tr><th>Amino acid</th><th>What it does</th></tr></thead><tbody>
+<tr><td class="m">A V L I M F W</td><td>oily: the stem grows, a big amino acid more than a small one</td></tr>
+<tr><td class="m">D E</td><td>acid: a branch begins. It ends when its share of the gene is used up, or at a P</td></tr>
+<tr><td class="m">K R H</td><td>basic: a leaf</td></tr>
+<tr><td class="m">G</td><td>a flower on a stalk</td></tr>
+<tr><td class="m">S T N Q C Y</td><td>the stem bends or twists</td></tr>
+<tr><td class="m">stop</td><td>the big flower at the top</td></tr>
+</tbody></table></div>
+<p><b>M</b> changes one base at random, <b>D</b> deletes one, <b>U</b> undoes it, and the plant grows again from there; the bottom row says what happened. The third base of a codon only picks
+the shade of a leaf or the colour of a flower, so a change that keeps the amino acid is all but invisible. A new stop cuts the plant short. A deleted base shifts every
+codon after it, and the rest becomes another plant. Left and right go to the next plant, <b>+</b> and <b>-</b> move nearer and farther, <b>space</b> stops the swaying, <b>R</b> grows it again, <b>Q</b> quits.</p>
+<p>The drawing rules are invented. The genes, the genetic code and what mutations do to them are real. <code>tests/gardentest.py</code> has the same rules in Python and compares every part of nine plants.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

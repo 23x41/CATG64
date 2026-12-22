@@ -835,6 +835,14 @@ switch, `+` and `-` change K in 1 and 3, Q quits:
 The first three are methods of real sequence analysis; the fourth is only for the eye.
 Try `lens dna/large/human-mitochondrion.fa dna/large/mouse-mitochondrion.fa` and press 3.
 
+`garden FILE` grows a plant from each of the file's five longest genes. The codons
+are read one after the other: oily amino acids make the stem longer, acid ones begin
+a branch, basic ones are leaves, G is a flower, and the stop is the big flower at the
+top. M changes one base at random, D deletes one, U undoes it, and the plant grows
+again from there. A change that keeps the amino acid only alters a shade, a new
+stop cuts the plant short, and a deleted base makes the rest another plant. The
+drawing rules are invented; the genes, the code and what mutations do to them are real.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -853,7 +861,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`) and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants) and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1324,6 +1332,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `apptest` `gametest` `biokittest` | calc, date and snake; twelve of the games; the DNA programs |
 | `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, and `KEYDOWN` |
 | `g3dtest` | the 3-D library, pixel by pixel against a ray caster in Python; `strand`, and the OS's own assembler building it |
+| `gardentest` | `garden`: every part of nine plants against the same rules in Python, and the plants after mutations |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

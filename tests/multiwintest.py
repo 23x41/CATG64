@@ -10,7 +10,7 @@ draws, and that what it runs really ran.
 
     python3 tests/guitest.py
 """
-import io, os, struct, sys
+import contextlib, io, os, struct, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import emu as E  # noqa: E402
@@ -147,67 +147,96 @@ def win(n=0):
 def since(mark): return text()[mark:]
 
 
-print("several windows")
 until("catg> ", 3_000_000_000)
-check(press("gui\n", "items\n"), "gui starts")
-mark = len(text())
-check(press("\x1b[C", "gui: sel 1 hello") and press("\n", "gui: done 1"), "hello opens in a window of its own (task 1) and ends")
-check("gui: open hello in 1" in since(mark) and "Hello from a program loaded off the disk" in since(mark), "it really ran")
-h = win(0)
-check(px(h[0] + 20, h[1] + 10) == TILEH, "its window is there")
-mark = len(text())
-check(press("\x1b[C", "gui: sel 2 neon") and press("\n", "gui: open neon in 2"),
-      "with hello's window finished, the keys work the desktop: neon opens in a second window")
-steps += 600_000_000; em.run(steps)
-n = win(1)
-check(px(n[0] + 20, n[1] + 10) == TILEH and px(h[0] + 20, h[1] + 10) == TILEH, "both windows show, neon's in front, a little apart")
-check("gui: done 2" not in since(mark), "neon is waiting for its key")
+def several():
+    global steps
+    print("several windows")
+    check(press("gui\n", "items\n"), "gui starts")
+    mark = len(text())
+    check(press("\x1b[C", "gui: sel 1 hello") and press("\n", "gui: done 1"), "hello opens in a window of its own (task 1) and ends")
+    check("gui: open hello in 1" in since(mark) and "Hello from a program loaded off the disk" in since(mark), "it really ran")
+    h = win(0)
+    check(px(h[0] + 20, h[1] + 10) == TILEH, "its window is there")
+    mark = len(text())
+    check(press("\x1b[C", "gui: sel 2 neon") and press("\n", "gui: open neon in 2"),
+          "with hello's window finished, the keys work the desktop: neon opens in a second window")
+    steps += 600_000_000; em.run(steps)
+    n = win(1)
+    check(px(n[0] + 20, n[1] + 10) == TILEH and px(h[0] + 20, h[1] + 10) == TILEH, "both windows show, neon's in front, a little apart")
+    check("gui: done 2" not in since(mark), "neon is waiting for its key")
 
-print("two programs at once")
-move(W - 20, 60); click()                                  # the desktop: it gets the keys back
-mark = len(text())
-check(press("\x1b[D", "gui: sel 1 hello") and press("\n", "gui: done", 3_000_000_000),
-      "a click on the desktop gives it the keys; hello runs again while neon still runs")
-check("gui: open hello in 3" in since(mark) and "gui: done 3" in since(mark) and "gui: done 2" not in since(mark),
-      "hello (task 3) ran and ended while neon (task 2) went on waiting")
+    print("two programs at once")
+    move(W - 20, 60); click()                                  # the desktop: it gets the keys back
+    mark = len(text())
+    check(press("\x1b[D", "gui: sel 1 hello") and press("\n", "gui: done", 3_000_000_000),
+          "a click on the desktop gives it the keys; hello runs again while neon still runs")
+    check("gui: open hello in 3" in since(mark) and "gui: done 3" in since(mark) and "gui: done 2" not in since(mark),
+          "hello (task 3) ran and ended while neon (task 2) went on waiting")
 
-print("focus and keys")
-mark = len(text())
-move(n[0] + 300, n[1] + 12); click()
-check(until("gui: focus 2", 600_000_000, mark), "a click on neon's title bar brings it in front")
-check(press("x", "gui: done 2", 2_000_000_000), "the key goes to neon, which ends")
-mark = len(text())
-check(press("\x1b", "gui: shut 2"), "Esc closes the window in front")
-check(press("\x1b", "gui: shut", 1_000_000_000), "Esc again closes the next one")
-check(press("\x1b", "gui: shut", 1_000_000_000), "and the last")
-mark = len(text())
-check(press("\x1b", "gui: bye", 1_000_000_000), "with no windows left, Esc leaves the desktop")
+    print("focus and keys")
+    mark = len(text())
+    move(n[0] + 300, n[1] + 12); click()
+    check(until("gui: focus 2", 600_000_000, mark), "a click on neon's title bar brings it in front")
+    check(press("x", "gui: done 2", 2_000_000_000), "the key goes to neon, which ends")
+    mark = len(text())
+    check(press("\x1b", "gui: shut 2"), "Esc closes the window in front")
+    check(press("\x1b", "gui: shut", 1_000_000_000), "Esc again closes the next one")
+    check(press("\x1b", "gui: shut", 1_000_000_000), "and the last")
+    mark = len(text())
+    check(press("\x1b", "gui: bye", 1_000_000_000), "with no windows left, Esc leaves the desktop")
 
-print("closing a program that runs")
-check(press("gui\n", "items\n"), "gui again")
-mark = len(text())
-check(press("\x1b[C\x1b[C", "gui: sel 2 neon") and press("\n", "gui: open neon in 1"), "neon in a window")
-steps += 600_000_000; em.run(steps)
-w = win(0)
-mark = len(text())
-move(w[0] + w[2] - 40 + 17, w[1] + 14); click()
-check(until("gui: shut 1", 1_000_000_000, mark), "its close button stops it and the window goes")
-check("gui: stop" in since(mark), "(it was stopped)")
 
-print("closing the editor")
-mark = len(text())
-check(press("\x1b[C" * 9, "gui: sel 9 edit") and press("\n", "gui: ask"), "the editor asks for a file")
-check(press("t.txt\n", "gui: run edit"), "and starts on it")
-steps += 600_000_000; em.run(steps)
-feed.buf += b"hello there"
-steps += 400_000_000; em.run(steps)
-mark = len(text())
-move(w[0] + w[2] - 40 + 17, w[1] + 14); click()
-check(until("gui: shut 1", 1_000_000_000, mark), "its close button closes the editor, unsaved text and all")
-size = len(out.getvalue())
-steps += 600_000_000; em.run(steps)
-check(len(out.getvalue()) - size < 2000, "and nothing keeps typing into it afterwards")
-check(press("\x1b[D", "gui: sel 8") and press("\x1b[C", "gui: sel 9 edit"), "the desktop has the keys")
-check(press("\x1b", "gui: bye", 1_000_000_000), "and the desktop can be left")
+def stopping():
+    global steps
+    print("closing a program that runs")
+    check(press("gui\n", "items\n"), "gui again")
+    mark = len(text())
+    check(press("\x1b[C\x1b[C", "gui: sel 2 neon") and press("\n", "gui: open neon in 1"), "neon in a window")
+    steps += 600_000_000; em.run(steps)
+    w = win(0)
+    mark = len(text())
+    move(w[0] + w[2] - 40 + 17, w[1] + 14); click()
+    check(until("gui: shut 1", 1_000_000_000, mark), "its close button stops it and the window goes")
+    check("gui: stop" in since(mark), "(it was stopped)")
+
+
+def editor():
+    global steps
+    check(press("gui\n", "items\n"), "gui starts")
+    w = win(0)
+    print("closing the editor")
+    mark = len(text())
+    check(press("\x1b[C" * 9, "gui: sel 9 edit") and press("\n", "gui: ask"), "the editor asks for a file")
+    check(press("t.txt\n", "gui: run edit"), "and starts on it")
+    steps += 600_000_000; em.run(steps)
+    feed.buf += b"hello there"
+    steps += 400_000_000; em.run(steps)
+    mark = len(text())
+    move(w[0] + w[2] - 40 + 17, w[1] + 14); click()
+    check(until("gui: shut 1", 1_000_000_000, mark), "its close button closes the editor, unsaved text and all")
+    size = len(out.getvalue())
+    steps += 600_000_000; em.run(steps)
+    check(len(out.getvalue()) - size < 2000, "and nothing keeps typing into it afterwards")
+    check(press("\x1b[D", "gui: sel 8") and press("\x1b[C", "gui: sel 9 edit"), "the desktop has the keys")
+    check(press("\x1b", "gui: bye", 1_000_000_000), "and the desktop can be left")
+
+
+PARTS = {f.__name__: f for f in (several, stopping, editor)}
+
+
+def part(name):
+    """one part on its own copy of the machine -> (what it printed, did all of it pass)"""
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        try: PARTS[name]()
+        except SystemExit as e: check(False, str(e))
+    return said.getvalue(), ok
+
+
+# each part starts at the shell, and they run side by side
+for name, (said, good) in E.side_by_side(part, PARTS):
+    print(said, end="", flush=True)
+    ok = ok and good
+
 print("all passed" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

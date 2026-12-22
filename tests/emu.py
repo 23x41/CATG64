@@ -13,7 +13,7 @@ first poll and never see a second step.  An input object with a waiting(emu)
 method says when its next byte is due instead (see Emulator.port_in), and the
 line reads idle until then.
 """
-import io, os, re, sys
+import io, multiprocessing, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -118,3 +118,19 @@ def screen(raw, rows=30, cols=200):
             grid[row][col] = (bg[0] if ch == " " and bg else ch)
         col += 1
     return ["".join(r).rstrip() for r in grid]
+
+
+def side_by_side(fn, args):
+    """fn(a) for every a, at the same time: gives (a, what it returned) as each
+    one ends.  Each runs in a fork of its own.  A process that ran a second one
+    would hand it a machine the first has already used, which only shows on a
+    computer with fewer processors than there are tests."""
+    args = list(args)
+    calls = [(fn, a) for a in args]
+    with multiprocessing.get_context("fork").Pool(min(len(args), os.cpu_count() or 1), maxtasksperchild=1) as pool:
+        yield from pool.imap_unordered(_call, calls, chunksize=1)
+
+
+def _call(job):
+    fn, a = job
+    return a, fn(a)

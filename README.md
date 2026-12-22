@@ -521,6 +521,8 @@ that when a timer interrupt is running.
 | `0x8000000`–`0xE000000` | more room for JavaScript, with 224 MB of RAM or more |
 | `0xE000000`+ | the browser's pictures, with 240 MB or more |
 | `0x10000000`–`0x16200000` | the desktop's seven tasks, 14 MB each, with 354 MB or more (`lib/task.aa`) |
+| `0x16400000`–`0x17500000` | the editor's text, when there is room (`lib/edit.aa`) |
+| `0x18000000`–`0x18200000` | the hypervisor's own tables (`lib/svm.aa`) |
 
 The boot sector loads only the runtime. The runtime then reads your program
 and the built-in programs into a 24 KB buffer in low memory, a piece at a
@@ -600,6 +602,24 @@ away. A file that isn't DNA is turned into it first, two bits a base.
 `vbox` gives the VM the card and plays through your computer's speakers
 (`--no-sound`: no card). `run --wav out.wav --timer 500000` gives the emulator
 one and writes what it played to a file.
+
+## Virtual PCs (AMD-V)
+
+CATG64 is becoming a hypervisor: it will run other operating systems, each in a
+PC of its own. The processor needs instructions for that which have no opcode,
+and all 64 codons are taken, so `lib/svm.asm` holds them as a few small
+routines. nasm assembles it to `lib/svm.bin`, `lib/svm.aa` brings that in with
+`.incbin`, and they are called like any other routine:
+
+| routine | stack | |
+|---|---|---|
+| `__SVM_START` | `( -- ok )` | turn AMD-V on; 0 if the processor can't, or with less than 386 MB |
+| `__SVM_RESET` | `( vmcb nested number -- )` | a processor as after a BIOS, about to run what is at `0x7C00` |
+| `__SVM_MAP` | `( nested mem n -- )` | the guest's memory: n pages of 2 MB, and nothing else |
+| `__SVM_RUN` | `( regs vmcb -- )` | run the guest until something stops it |
+
+After a change to `lib/svm.asm`: `nasm -f bin lib/svm.asm -o lib/svm.bin`, then
+`python3 tests/hvtest.py`.
 
 ## Genome format
 
@@ -1204,6 +1224,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, and `KEYDOWN` |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |
+| `hvtest` | the hypervisor, in QEMU on an AMD processor (elsewhere only its machine code is checked) |
 | `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |
 | `browsetest` `domtest` `jstest` `jsdomtest` | the browser, the page tree, JavaScript (against node's output), scripts in pages |
 | `imgtest` `jpegtest` `imgnettest` | PNG and GIF, JPEG, pictures over the network (need Pillow) |

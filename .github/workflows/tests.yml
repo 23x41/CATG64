@@ -45,7 +45,7 @@ jobs:
         run: python3 tests/pulltest.py
       - name: biology (playground/bio.js)
         run: node tests/biotest.js
-      - name: the OS's DNA programs (gc, orf, translate) against playground/bio.js
+      - name: the OS's DNA programs (gc, orf, translate, codonuse, kmers) against playground/bio.js
         run: python3 tests/biokittest.py
       - name: the OS monitor's stack view (lib/mon.aa, the `st` command)
         run: python3 tests/montest.py

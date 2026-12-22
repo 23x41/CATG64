@@ -34,6 +34,8 @@ DNA (try the genes in /dna: ls dna/small):
   gc FILE            length, A C G T and GC content
   orf FILE [MIN [SHOW]]  open reading frames of MIN+ amino acids (50), longest first
   translate FILE [FRAME] the protein in frame 1 2 3, or -1 -2 -3 on the other strand
+  codonuse FILE [N]  the 64 codons of the longest gene (or the Nth), and how often each comes
+  kmers FILE [K [SHOW]]  the most common runs of K bases (3), and how far from chance
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 
 Type a program's name to run it, or: run NAME ARGS

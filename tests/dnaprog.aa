@@ -1,0 +1,29 @@
+# dnaprog.aa -- for tests/biokittest.py: what dna.inc says about a file.
+# 20 random numbers below 1000 and one below 2^32, then each gene's first and
+# last codon (as numbers) and how many it has.
+  MAIN B
+.include "../examples/apps/fasta.inc"
+.include "../examples/apps/dna.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FA_LOAD C N END *
+  FA_SEED C
+  K 20
+:R_L
+  D N R_E *
+  K 1000 FA_RAND C PUTN " "
+  K 1 S R_L B
+:R_E
+  ! K 0xFFFFFFFF FA_RAND C PUTN CR
+  K 30 FA_ORFS C
+  K 0
+:G_L
+  D FA_NORF F L N G_E *
+  D FA_GENE C                      # ( i addr n )
+  U FA_CODON C PUTN " " D PUTN " "
+  K 1 S K 3 M A FA_CODON C PUTN CR
+  K 1 A G_L B
+:G_E
+  !
+:END
+  R

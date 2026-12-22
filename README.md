@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (141 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (142 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -808,9 +808,17 @@ catg> translate dna/small/human-beta-globin.fa 3 # ...HNCVH*QPQTDTMVHLTPEEKSAVTA
 
 `orf FILE [MIN [SHOW]]` lists ORFs of at least MIN amino acids (50), the
 longest SHOW of them (20; 0 lists all). `translate FILE [FRAME]` reads frame
-1, 2 or 3, or -1, -2, -3 on the other strand. Their numbers are the same as the
-playground's Biology tab (`tests/biokittest.py` checks them against
-`playground/bio.js`).
+1, 2 or 3, or -1, -2, -3 on the other strand. `codonuse FILE [N]` counts the 64
+codons of the longest gene, or of the Nth longest. `kmers FILE [K [SHOW]]` lists
+the most common runs of K bases (3, up to 8), and how many times as often each
+comes as chance would give. Their numbers are the same as the playground's
+Biology tab (`tests/biokittest.py` checks them against `playground/bio.js`, and
+`kmers` against Python).
+
+To read DNA in a program of your own, include `examples/apps/fasta.inc` (loads a
+file) and `dna.inc`: genes, codon and k-mer counts, and random numbers that a
+sequence decides, so the same file always gives the same ones. The words are at
+the top of each file.
 
 ## Examples
 
@@ -821,7 +829,7 @@ playground's Biology tab (`tests/biokittest.py` checks them against
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the

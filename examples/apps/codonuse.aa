@@ -1,0 +1,81 @@
+# codonuse.aa -- which codons a gene uses: how often each of the 64 comes
+#   catg> codonuse dna/small/human-beta-globin.fa
+#   catg> codonuse dna/large/phage-lambda.fa 2
+# codonuse FILE [N]: the file's longest open reading frame, or the Nth longest
+# (orf FILE lists them).  Each codon: its amino acid, how many times it comes,
+# and how many in 1000.  Amino acids have up to six codons, and species differ
+# in which they like.  dna.inc finds the gene and counts.
+.const LEAST 20                   # amino acids: anything shorter is no gene
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG2 F FETCH8 N ARGSOK *
+  FA_ARG2 F ATOI D NTH T K 1 L USAGE *
+:ARGSOK
+  FA_ARG1 F FA_LOAD C N END *
+  FA_TITLE FETCH8 N NOTITLE *
+  FA_TITLE PUTS CR
+:NOTITLE
+  LEAST FA_ORFS C
+  NTH F FA_NORF F G NONE *
+  NTH F K 1 S D FA_ORF C REC T
+  FA_GENE C COUNTS FA_TALLY C
+  "bases " REC F K 24 A F PUTN " to " REC F K 32 A F PUTN ", frame " REC F K 16 A F PUTN
+  ": " REC F F PUTN " amino acids" CR
+  K 0                             # the codons that are not stops
+:SU_L                             # ( i )
+  D K 64 L N SU_E *
+  D FA_CODE A FETCH8 K 42 E SU_N *
+  D N1 C D TOTAL F A TOTAL T  D K 0 G USED F A USED T
+  U K 1 P N NOTGC *               # C and G are the odd ones
+  D GC3 F A GC3 T
+:NOTGC
+  !
+:SU_N
+  K 1 A SU_L B
+:SU_E
+  !
+  K 0
+:RO_L                             # ( row )  T C A G across is the second base
+  D K 16 L N RO_E *
+  D K 4 % N K 0 E RO_GAP *
+  CR
+:RO_GAP
+  D K 4 V K 4 < U K 4 % A         # ( row  16*first + third )
+  D CELL C  D K 4 A CELL C  D K 8 A CELL C  K 12 A CELL C  CR
+  K 1 A RO_L B
+:RO_E
+  ! CR
+  USED F PUTN " of the 61 codons used, G or C at the third base "
+  GC3 F K 1000 M TOTAL F K 2 V A TOTAL F V K 1 FA_PUT1 C "%" CR
+:END
+  R
+:NONE
+  FA_NORF F D PUTN " open reading frame" K 1 E ONLY1 *
+  "s"
+:ONLY1
+  " of " LEAST PUTN "+ amino acids in this file" CR R
+:USAGE
+  "usage: codonuse FILE [N]   the codons of the longest gene, or of the Nth longest" CR R
+
+:N1                               # (codon -- times)
+  K 3 < COUNTS A F R
+
+:CELL                             # (codon --)  "TTT F   12  17.6  "
+  D K 3 FA_KDNA C " "
+  D FA_CODE A FETCH8 D PUTC  Z N1 C D K 5 FA_PUTW C   # ( aa times )
+  Z K 42 E CE_STOP *
+  K 1000 M K 10 M TOTAL F K 2 V A TOTAL F V K 7 FA_PUT1 C "  " R
+:CE_STOP
+  ! "         " R
+
+.align 8
+:NTH    .quad 1
+:REC    .quad 0
+:TOTAL  .quad 0
+:USED   .quad 0
+:GC3    .quad 0
+:COUNTS .zero 512

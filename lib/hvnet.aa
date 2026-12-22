@@ -6,11 +6,12 @@
 # is looked at whenever the guest stops: at least 1000 times a second, and
 # nothing has to be decoded.  So the card works for drivers that poll it
 # and send one descriptor for each frame, as those of InvisOS and CATG64
-# do.  It never interrupts, and it has no EEPROM.
+# do.  It never interrupts, and it has no EEPROM.  Frames for a guest that
+# has no room for them wait, up to 1023.
 #
 #   HN_NEW   (--)  give the guest HV_VM a card         HN_DROP  (--)  take it away
 #   HN_RESET (--)  the card as when it is switched on
-#   HN_TX    (--)  send what the guest has left for it
+#   HN_TX    (--)  bring the guest what waits for it, and send what it has left
 #   HN_POLL  (--)  fetch what came in from the real network
 #
 # The real card (lib/net.aa) is shared.  Each guest has an address of its
@@ -19,12 +20,13 @@
 # =====================================================================
 .const NIC_AT    0xF0000000     # where the guest finds the registers
 .const HN_FRAME  0x1800C000     # a frame on its way out: 2 KB
+.const HN_QUEUE  1024           # places for frames that wait, 2 KB each
 .const HN_BCAST  0xFFFFFFFFFFFF
 
 :HN_NEW                        # (--)
   HN_UP C
-  K 1 __HVM_TAKE C D V_NIC HVS D N HNN_NO *
-  K 0x87 O V_NEST K 0x5C00 A HVS               # one page of 2 MB at NIC_AT
+  K 2 __HVM_TAKE C D V_NIC HVS D N HNN_NO *
+  K 0x87 O V_NEST K 0x5C00 A HVS               # one page of 2 MB at NIC_AT; the other is for frames that wait
   K 1 CB_FLUSH HVA STORE32
   V_NUM HVG K 1 S K 3 < __N_OTHERS A F V_NMAC HVS R
 :HNN_NO
@@ -32,7 +34,7 @@
 
 :HN_DROP                       # (--)
   V_NIC HVG D N HNN_NO *
-  K 1 __HVM_GIVE C K 0 V_NIC HVS R
+  K 2 __HVM_GIVE C K 0 V_NIC HVS R
 
 :HN_UP                         # (--)  once: the real card, and addresses for two guests
   HN_ON F HNU_R *
@@ -53,6 +55,7 @@
   V_NIC HVG D N HNN_NO *
   HN_R T
   HN_R F K 0x20000 K 0 FILL
+  K 0 V_QIN HVS K 0 V_QOUT HVS
   K 0x80080781 __N_CARD F K 0 E N K 1 < O  HN_R F K 8 A STORE32     # the cable is in if there is a real card
   V_NMAC HVG HN_R F K 0x5400 A STORE32
   V_NMAC HVG K 32 > K 0x80000000 O HN_R F K 0x5404 A STORE32 R
@@ -81,6 +84,7 @@
 :HN_TX                         # (--)
   V_NIC HVG D N HNN_NO *
   D FETCH32 K 0x4000000 P HNX_RST *
+  HN_WAITING C
   D K 0x400 A FETCH32 K 2 P N HNN_NO *
   D K 0x3810 A FETCH32 U K 0x3818 A FETCH32 E HNN_NO *
   K 0x3800 A
@@ -143,20 +147,55 @@
   R
 
 :HN_IN                         # (--)  the frame at HD_B, for the guest HV_VM
-  V_NIC HVG D K 0x100 A FETCH32 D HN_F T K 2 P N HNN_NO *
-  K 0x2800 A HN_RING C
-  HN_H F HN_T F E HNI_R *                      # no room: it is lost
-  HN_DESC C D HN_D T N HNI_R *
+  V_NIC HVG K 0x100 A FETCH32 K 2 P N HNI_R *
   HD_L F K 1514 G HNI_R *
-  HN_F F K 26 > K 1 P N K 2 < HD_L F A HN_L T  # with 4 more bytes, unless the card strips the checksum
-  HN_D F F HN_L F HN_MEM C D N HNI_NO *
-  HD_B F Z HD_L F MOVE
-  HN_L F K 0x300000000 O HN_D F K 8 A T        # it is there, and whole
-  HN_NEXT B
-:HNI_NO
-  !
+  V_QIN HVG V_QOUT HVG E N HNI_Q *             # others wait already: it has to queue up
+  HD_B F HD_L F HN_FILL C HNI_R *
+:HNI_Q
+  V_QIN HVG D K 1 A HN_QUEUE K 1 S P           # ( place next )
+  D V_QOUT HVG E HNI_FULL *
+  V_QIN HVS HN_SLOT C
+  HD_L F U T  HD_B F Z K 8 A HD_L F MOVE R
+:HNI_FULL                      # it is lost
+  ! !
 :HNI_R
   R
+
+:HN_SLOT                       # (place -- address)  where a frame waits: its length, then the frame
+  K 11 < V_NIC HVG A K 0x200000 A R
+
+:HN_WAITING                    # (--)  hand over what waits, as far as there is room
+  V_NIC HVG K 0x100 A FETCH32 K 2 P HNW_L *
+  V_QIN HVG V_QOUT HVS R                       # it doesn't listen any more
+:HNW_L
+  V_QOUT HVG D V_QIN HVG E HNN_NO *
+  HN_SLOT C D K 8 A Z F HN_FILL C N HNI_R *
+  V_QOUT HVG K 1 A HN_QUEUE K 1 S P V_QOUT HVS HNW_L B
+
+:HN_FILL                       # (frame len -- done?)  into the guest's next buffer.  0: there is no room now
+  HI_L T HI_B T
+  V_NIC HVG D K 0x100 A FETCH32 HN_F T
+  K 0x2800 A HN_RING C
+  HN_H F HN_T F E HNF_NO *
+  HN_DESC C D HN_D T N HNF_NO *
+  HI_L F D K 60 L N HNF_LEN *
+  ! K 60
+:HNF_LEN
+  HN_F F K 26 > K 1 P N K 2 < A HI_ALL T       # with the 4 bytes of the checksum, unless the card strips them
+  K 2048 HN_F F K 16 > K 3 P >
+  HN_F F K 25 > K 1 P K 2 < <                  # ( the size of a buffer )
+  HI_ALL F L HNF_YES *                         # it never fits: it is lost
+  HN_D F F HI_ALL F HN_MEM C D N HNF_LOST *
+  D HI_B F Z HI_L F MOVE
+  HI_L F A HI_ALL F HI_L F S K 0 FILL
+  HI_ALL F K 0x300000000 O HN_D F K 8 A T      # it is there, and whole
+  HN_NEXT C
+:HNF_YES
+  K 1 R
+:HNF_LOST
+  ! K 1 R
+:HNF_NO
+  K 0 R
 
 .align 8
 :HN_ON   .quad 0
@@ -170,6 +209,9 @@
 :HN_D    .quad 0
 :HN_L    .quad 0
 :HN_F    .quad 0
+:HI_L    .quad 0
+:HI_B    .quad 0
+:HI_ALL  .quad 0
 :HD_L    .quad 0
 :HD_B    .quad 0
 :HD_M    .quad 0

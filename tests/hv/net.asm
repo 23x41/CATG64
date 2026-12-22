@@ -1,5 +1,7 @@
 ; a guest that tries out its network card: asks the network for 10.0.2.2, then talks
-; to a second one like itself.  Says on the serial port what worked
+; to a second one like itself.  Says on the serial port what worked.
+; With GETTER it has small buffers and little time, and with GIVER it sends a GETTER
+; a frame too long for those, a very short one, and then many at once
 RX      equ 0x100000                    ; 8 descriptors to receive
 TX      equ 0x101000                    ; 8 to send
 FRAME   equ 0x102000                    ; what we send
@@ -14,7 +16,7 @@ start:  cli
         mov ss, ax
         mov sp, 0x7000
         sti
-        mov ax, 0x0203                  ; the rest of this program: 3 sectors
+        mov ax, 0x0205                  ; the rest of this program: 5 sectors
         mov bx, 0x7e00
         mov cx, 2
         mov dx, 0x80
@@ -46,7 +48,7 @@ config: mov dx, 0xcf8                   ; eax: address -> eax
         mov dx, 0xcfc
         in eax, dx
         ret
-; sends the frame at FRAME, 64 bytes, and waits until the card has it
+; sends the frame at FRAME, [size] bytes, and waits until the card has it
 send:   mov edi, [next]
         mov eax, edi
         shl eax, 4
@@ -54,7 +56,9 @@ send:   mov edi, [next]
         mov dword [eax], FRAME
         mov dword [eax + 4], 0
         mov dword [eax + 12], 0
-        mov dword [eax + 8], 0x0b000040
+        mov edx, [size]
+        or edx, 0x0b000000
+        mov [eax + 8], edx
         inc edi
         and edi, 7
         mov [next], edi
@@ -159,6 +163,92 @@ main:   mov ax, 16
         mov dword [next], 2
         mov esi, t_bad
         call print
+%ifdef GETTER
+        mov edi, BUFS
+        mov ecx, 0x4000
+        mov al, 0xee
+        rep stosb
+        mov dword [ebp + 0x100], 0x00038002     ; buffers of 256 bytes, and the checksum too
+.ready: xor edi, edi                    ; to everybody: 88B8, "I am ready"
+        call head
+        mov word [FRAME + 12], 0xb888
+        call send
+        call receive
+        jz .ready
+        jmp .first
+.more:  call receive
+        jz .more
+.first: cmp word [esi + 12], 0xb988     ; the long one
+        je .bad
+        cmp word [esi + 12], 0xba88     ; the short one
+        jne .more
+        cmp word [edi + RX + 8], 64     ; 60, and 4 for the checksum
+        jne .bad
+        mov ecx, 44
+.zero:  cmp byte [esi + ecx + 19], 0
+        jne .bad
+        loop .zero
+        mov esi, t_short
+        call print
+        mov edi, BUFS                   ; is anything behind the 256 bytes?
+.behind: test edi, 0x700
+        jz .fine
+        cmp byte [edi], 0xee
+        jne .bad
+.fine:  inc edi
+        cmp edi, BUFS + 0x4000
+        jne .behind
+        mov esi, t_small
+        call print
+        call pause_                     ; all the others come while nobody looks
+        mov dword [count], 0
+.count: call receive
+        jz .bad
+        cmp word [esi + 12], 0xbb88
+        jne .count
+        mov eax, [count]
+        cmp [esi + 14], eax
+        jne .bad
+        inc eax
+        mov [count], eax
+        cmp eax, 200
+        jne .count
+        mov esi, t_queue
+        call print
+        jmp $
+.bad:   mov esi, t_wrong
+        call print
+        jmp $
+count:  dd 0
+%endif
+%ifdef GIVER
+.ready: call receive
+        jz .ready
+        cmp word [esi + 12], 0xb888
+        jne .ready
+        lea edi, [esi + 6]
+        call head
+        mov edi, FRAME + 14
+        mov ecx, 1000
+        mov al, 0x55
+        rep stosb
+        mov word [FRAME + 12], 0xb988
+        mov dword [size], 1000
+        call send
+        mov word [FRAME + 12], 0xba88
+        mov dword [size], 20
+        call send
+        mov word [FRAME + 12], 0xbb88
+        mov dword [size], 64
+        mov dword [FRAME + 14], 0
+.many:  call send
+        inc dword [FRAME + 14]
+        cmp dword [FRAME + 14], 200
+        jne .many
+        mov esi, t_sent
+        call print
+        jmp $
+%endif
         ; who has 10.0.2.2?
 .ask:   xor edi, edi
         call head
@@ -221,10 +311,15 @@ pause_: rdtsc
         ret
 arp:    db 8, 6, 0, 1, 8, 0, 6, 4, 0, 1
 next:   dd 0
+size:   dd 64
 place:  dd 0
 t_card: db "ok card", 10, 0
 t_bad:  db "ok nonsense", 10, 0
 t_arp:  db "ok network", 10, 0
 t_mine: db "ok neighbour", 10, 0
+t_sent: db "ok sent", 10, 0
+t_small: db "ok small buffers", 10, 0
+t_short: db "ok short frame", 10, 0
+t_queue: db "ok queue", 10, 0
 t_wrong: db "BAD frame", 10, 0
-        times 2048 - ($ - $$) db 0
+        times 3072 - ($ - $$) db 0

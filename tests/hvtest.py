@@ -27,8 +27,8 @@ def check(cond, what):
     ok = ok and bool(cond)
 
 
-def nasm(source, out):
-    subprocess.run(["nasm", "-f", "bin", source, "-o", out], check=True)
+def nasm(source, out, *options):
+    subprocess.run(["nasm", "-f", "bin", *options, source, "-o", out], check=True)
 
 
 def why_not():
@@ -262,9 +262,11 @@ def build_guests(tmp):
         nasm(os.path.join(HV, name + ".asm"), image)
         os.truncate(image, 1 << 20)
         guests.append((name, 64, [image]))
-    nasm(os.path.join(HV, "net.asm"), os.path.join(tmp, "net.img"))
-    os.truncate(os.path.join(tmp, "net.img"), 1 << 20)
-    guests += [("net1", 64, [os.path.join(tmp, "net.img")]), ("net2", 64, [os.path.join(tmp, "net.img")])]
+    for name, options in (("net1", ()), ("net2", ()), ("getter", ("-DGETTER",)), ("giver", ("-DGIVER",))):
+        image = os.path.join(tmp, name + ".img")
+        nasm(os.path.join(HV, "net.asm"), image, *options)
+        os.truncate(image, 1 << 20)
+        guests.append((name, 64, [image]))
     disk = os.path.join(tmp, "guests.img")
     pack(disk, guests)
     return kernel, disk
@@ -363,12 +365,22 @@ def network_work(pc):
     check("BAD" not in pc.text, "network: nobody gets a frame that is not for them")
 
 
+def frames_work(pc):
+    pc.type("vm start getter")
+    pc.wait("[getter] ok nonsense")
+    pc.type("vm start giver")
+    check(pc.wait("[getter] ok short frame"), "frames: a short one is filled up with zeros, and so is the checksum")
+    check(pc.wait("[getter] ok small buffers"), "frames: one that is too long for the buffers doesn't come, and nothing behind them changes")
+    check(pc.wait("[getter] ok queue"), "frames: 200 for a ring of 8 wait, and come in order")
+    check("[giver] ok sent" in pc.text and "BAD" not in pc.text, "frames: all were sent")
+
+
 def test_guests(tmp):
     print("guests of the kernel")
     kernel, disk = build_guests(tmp)
     with ThreadPoolExecutor() as pool:
         list(pool.map(lambda a: in_pc(tmp, a[0], kernel, disk, a[1]), (("devices", devices_work), ("crowd", crowd_work),
-                                                                                 ("network", network_work))))
+                                                                                 ("network", network_work), ("frames", frames_work))))
 
 
 # ---------------------------------------------------------------------

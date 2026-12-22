@@ -1,0 +1,86 @@
+# kmers.aa -- the runs of K bases a DNA file uses most
+#   catg> kmers dna/small/human-beta-globin.fa
+#   catg> kmers dna/large/phage-lambda.fa 6 20
+# kmers FILE [K [SHOW]]: K is 1 to 8 (3), SHOW how many to list, up to 100 (10).
+# Runs overlap: ACGT has the 3-mers ACG and CGT.  The last column is how many
+# times as often a run comes as the file's A C G T alone would give, so 1.0 is
+# chance.  fasta.inc reads the file, dna.inc counts.
+.const TABLE 0xC00000             # 8 bytes a run, 65536 of them at most
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG2 F FETCH8 N ARGSOK *
+  FA_ARG2 F ATOI D KK T  D K 1 L Z K 8 G O USAGE *
+  FA_ARG2 F FA_NEXT C D FETCH8 N ARGSOK0 *
+  ATOI D SHOW T  D K 1 L Z K 100 G O USAGE *
+  ARGSOK B
+:ARGSOK0
+  !
+:ARGSOK
+  FA_ARG1 F FA_LOAD C N END *
+  FA_TITLE FETCH8 N NOTITLE *
+  FA_TITLE PUTS CR
+:NOTITLE
+  FA_LEN F KK F S K 1 A D RUNS T K 1 L SHORT *
+  K 1 COUNTS FA_KMERS C           # the bases themselves, for the last column
+  KK F TABLE FA_KMERS C
+  K 1 KK F K 1 < < KINDS T
+  K 0 USED T  K 0
+:US_L                             # ( i )
+  D KINDS F L N US_E *
+  D K 3 < TABLE A F K 0 G USED F A USED T
+  K 1 A US_L B
+:US_E
+  !
+  RUNS F PUTN " runs of " KK F PUTN ", " USED F PUTN " of the " KINDS F PUTN " there can be" CR
+  "    #  run          times   share   x chance" CR
+  K 0
+:LI_L                             # ( r )
+  D SHOW F L N LI_E *
+  D USED F L N LI_E *
+  K 1 A D K 5 FA_PUTW C "  "
+  TABLE KINDS F FA_TOP C D BEST T
+  KK F FA_KDNA C
+  KK F
+:LI_P                             # ( r k )
+  D K 9 L N LI_PE *
+  K 32 PUTC K 1 A LI_P B
+:LI_PE
+  !
+  TABLE BEST F K 3 < A F T0 T      # ( r )
+  T0 F K 9 FA_PUTW C
+  T0 F K 1000 M RUNS F K 2 V A RUNS F V K 7 FA_PUT1 C "%"
+  CHANCE C K 10 FA_PUT1 C CR
+  K 0 TABLE BEST F K 3 < A T       # it is out of the way of the next one
+  LI_L B
+:LI_E
+  !
+:END
+  R
+:SHORT
+  "only " FA_LEN F PUTN " bases" CR R
+:USAGE
+  "usage: kmers FILE [K [SHOW]]   the SHOW (10) most common runs of K (3) bases, K 1 to 8" CR R
+
+:CHANCE                           # (-- tenths)  times / (runs * the share of each of its bases)
+  T0 F K 24 < RUNS F V  KK F
+:CH_L                             # ( r k )
+  D N CH_E *
+  K 1 S
+  Z FA_LEN F M  U K 1 < BEST F Z > K 3 P K 3 < COUNTS A F V  Z
+  CH_L B
+:CH_E
+  ! K 10 M K 23 K 1 Z < A K 24 > R
+
+.align 8
+:KK     .quad 3
+:SHOW   .quad 10
+:RUNS   .quad 0
+:KINDS  .quad 0
+:USED   .quad 0
+:BEST   .quad 0
+:T0     .quad 0
+:COUNTS .zero 32

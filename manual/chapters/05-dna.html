@@ -113,12 +113,15 @@ just them). The playground lists them in its example menu: small genes come with
 <shot name="os-dnals" class="os small"><code>/dna/small</code> on a CATG64 OS disk.</shot>
 
 <h2>DNA tools in the OS</h2>
-<p>Three disk programs in <code>examples/apps</code> (they share <code>fasta.inc</code>) and the built-in <code>dnakit</code> do bioinformatics on bare metal, in CATG64:</p>
+<p>Five disk programs in <code>examples/apps</code> (they share <code>fasta.inc</code> and <code>dna.inc</code>) and the built-in <code>dnakit</code> do bioinformatics on bare metal, in CATG64:</p>
 <term lang="catg">
 catg> gc /dna/small/human-beta-globin.fa                  base composition
 catg> orf /dna/small/human-beta-globin.fa 50 5            open reading frames of 50+ amino acids
 catg> translate /dna/small/human-beta-globin.fa 3         the protein in frame +3
+catg> codonuse /dna/small/human-beta-globin.fa            how often its longest gene uses each codon
+catg> kmers /dna/small/human-beta-globin.fa 6             the most common runs of 6 bases, against chance
 </term>
+<p>To read DNA in a program of your own, include <code>fasta.inc</code>, which loads a file, and <code>dna.inc</code>: genes, codon and k-mer counts, and random numbers that a sequence decides, so the same file always gives the same ones. The words are at the top of each file.</p>
 <shot name="os-dna" class="os small"><code>gc</code>, <code>orf</code> and <code>translate</code> on human β-globin. ORF 1, in frame +3 from base 51, is the 147-amino-acid β-globin protein.</shot>
 <shot name="os-dnakit" class="os small"><code>dnakit</code>: <code>view</code> colours the bases, and <code>dis</code> shows each codon three ways: as a colour (as <code>paint</code> uses it), as a VM instruction and as an amino acid.</shot>
 <shot name="os-dnakit-gc" class="os small"><code>dnakit gc</code> on the whole SARS-CoV-2 genome: GC content in 30 windows of 997 bases; the highest (yellow) is at the 5′ end.</shot>

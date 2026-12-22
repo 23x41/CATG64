@@ -1,0 +1,1047 @@
+# creatures.aa -- a gene as an animal, in 3-D, and two of them as parents
+#   catg> creatures dna/small/human-beta-globin.fa dna/small/cat-agouti.fa
+#
+#   B      breed: a child of the two, another one each time
+#   1 2    the child becomes the left parent, or the right one
+#   S      save the animal in front of you as creature1.fa, creature2.fa ...
+#   M      change one base of it, at random        U  undo: the gene as it was
+#   left right  another animal    + -  nearer, farther    space  stop    Q or Esc  quit
+#
+# The longest gene of a file (20 amino acids or more) is cut into eleven
+# regions, from its start to its stop, and each makes one part of the animal:
+#   eyes horns head neck body girth legs back tail skin gait
+# In a region five kinds of amino acids are counted:
+#   oily A V L I M F W   acid D E   basic K R H   polar S T N Q   and C G P Y
+# and the more there are of a kind, against an average protein, the longer the
+# neck, the more legs ...  (KNOB gives 0 to 255; 128 is the average.)  So most
+# mutations change little, one that keeps the kind nothing at all, and after a
+# new stop everything is missing: no tail, white skin, and it stands still.
+#
+# A child gets each region whole from one parent.  Going along the gene it
+# changes over to the other one at least once, as chromosomes do when they
+# cross, and one base is new.  A saved file has the lengths of the regions in
+# its title, so the child looks the same when it is read again.
+# These rules are invented.  The genes, the code, crossing over and what
+# mutations do to a protein are real.  Genes that lay out a real body (Hox) do
+# lie in the order of the body parts, from head to tail.
+
+.const GENB   0x500000              # the bases, 8192 bytes an animal: now, and from 4096 as they were
+.const PARTS  0x510000              # what it is made of: 96 bytes a part, 32768 an animal
+.const FILEB  0x530000              # a file to save
+.const MEM3D  0x900000              # (over what fasta.inc and dna.inc have read, when that is copied)
+.const REGS   11
+.const REGMAX 118                   # codons of a region at most: a gene is 1300, with start and stop
+.const SPACING 301466               # from animal to animal: 4.6
+.const EYES 0
+.const HORNS 1
+.const HEAD 2
+.const NECK 3
+.const BODY 4
+.const GIRTH 5
+.const LEGS 6
+.const BACK 7
+.const TAIL 8
+.const SKIN 9
+.const GAIT 10
+.const OILY 0
+.const ACID 1
+.const BASIC 2
+.const POLAR 3
+.const OTHER 4
+# what INFO keeps of an animal; 0 is the left parent, 1 the child, 2 the right parent
+.const I_NC     0                   # codons, with start and stop; 0: nobody there
+.const I_REG    8                   # how many in each region
+.const I_KNOB  96                   # five numbers a region
+.const I_READ 536                   # codons read in each region: 0 after a stop
+.const I_FROM 624                   # which parent a region is from: 0 none, 1 left, 2 right
+.const I_COL  712                   # its two colours
+.const I_COL2 720
+.const I_STOP 728                   # the codon that stops it early, or 0
+.const I_TURN 736                   # where on its round it is, 1024 a round, 16.16
+.const I_STEP 744                   # and in its step
+.const I_NP   752                   # parts
+.const I_NAME 760                   # 32 bytes
+.const I_OF   792                   # of whom: 72 bytes
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "g3d.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG2 F D FETCH8 N MA_1 *       # the second name ends at a space
+  D FA_NEXT C
+:MA_T                               # ( name end )
+  K 1 S D FETCH8 K 32 G N MA_T *
+  K 1 A K 0 Z STORE8
+:MA_1
+  NAME2 T
+  FA_ARG1 F K 0 READ C N END *
+  FA_STATE F SEED1 T
+  NAME2 F FETCH8 N MA_2 *
+  NAME2 F K 2 READ C N END *
+  SEED1 F K 3 M FA_STATE F X K 1 O FA_STATE T
+  K 1 SEL T  K 753664 FAR T         # all three in the picture
+:MA_2
+  GWIDTH N NOFB *
+  GBEGIN
+  GWIDTH K 960 V K 1 MAX TS T
+  TS F K 76 M G3_KEEP T
+  K 0x203060 G3_TOP T  K 0xF0B070 G3_LOW T
+  MEM3D K 960 K 540 G3_INIT C
+  K -4 K 6 K -5 G3_LIGHT C
+  K 120 G3_AMB T
+  K 1 G3_BOTH T                     # wings and horns have two sides
+  K 0 SETUP C  K 2 SETUP C
+  NAME2 F FETCH8 N MA_3 *
+  BREED C
+:MA_3
+  __TICKS F LAST T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  __TICKS F D LAST F S  Z LAST T
+  D N IDLE *
+  D TIME F A TIME T
+  K 20 MIN MOVES C
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  LOOP B
+:IDLE
+  ! WAIT LOOP B
+:BYE
+  GEND
+  "creatures: " FRAMES F PUTN " pictures in " TIME F PUTN " ticks (100 a second)" CR
+:END
+  R
+:NOFB
+  "creatures draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: creatures FILE [FILE2]   a gene as an animal; two of them have children (B), S saves one" CR R
+
+:INFO                               # (animal -- its numbers)
+  K 10 < ANIMALS A R
+:HERE                               # (animal --)  PI and GB are its now
+  D INFO C PI T  K 13 < GENB A GB T R
+:SETUP                              # (animal --)  its round begins somewhere else than the others'
+  D HERE C  K 340 M K 100 A K 16 < PI F I_TURN A T
+  PI F I_NC A F N SE_R *
+  BUILD C
+:SE_R
+  R
+
+# ---------------------------------------------------------------------
+# a file becomes an animal
+# ---------------------------------------------------------------------
+:READ                               # (name animal -- ok)
+  HERE C  D NAMEP T
+  FA_LOAD C N RE_NO *
+  FA_SEED C
+  NAMEP F BASENAME C
+  SAVED C RE_OK *
+  K 20 FA_ORFS C
+  FA_NORF F N RE_NONE *
+  K 0 FA_GENE C                     # ( address codons )
+  REGS REGMAX M K 2 A MIN
+  D PI F I_NC A T
+  K 3 M GB F Z MOVE
+  K 0                               # the regions as equal as can be
+:RE_L                               # ( r )
+  D REGS L N RE_L1 *
+  PI F I_NC A F K 2 S               # ( r n )
+  U K 1 A U M REGS V                # ( r n end )
+  K 2 ' K 2 ' M REGS V S            # ( r n long )
+  K 2 ' K 3 < I_REG A PI F A T !
+  K 1 A RE_L B
+:RE_L1
+  !
+:RE_OK
+  KEEP C K 1 R
+:RE_NONE
+  NAMEP F PUTS ": no gene of 20 amino acids or more in it" CR
+:RE_NO
+  K 0 R
+:KEEP                               # (--)  U goes back to this
+  GB F D K 4096 A K 4096 MOVE R
+
+:SAVED                              # (-- 0|1)  is it a file S has written?  Then all of it is the gene
+  FA_TITLE &"creature " K 9
+:SA_C                               # ( p q n )
+  D N SA_C1 *
+  @ @ U FETCH8 U FETCH8 E N SA_NO2 *            # ( n p q )
+  K 1 A Z K 1 A Z @ K 1 S SA_C B
+:SA_NO2
+  ! ! ! K 0 R
+:SA_C1
+  ! !                               # ( p )
+  K 0 SUM T  K 0
+:SA_L                               # ( p r )
+  D REGS L N SA_E *
+  U ATOI                            # ( p r n )
+  D K 1 L U REGMAX G O SA_NO3 *
+  D SUM F A SUM T
+  U K 3 < I_REG A PI F A T
+  Z FA_NEXT C Z
+  K 1 A SA_L B
+:SA_NO3
+  ! ! ! K 0 R
+:SA_E
+  ! !
+  SUM F K 2 A D K 3 M FA_LEN F E N SA_NO1 *
+  D PI F I_NC A T  K 3 M FA_SEQ GB F K 2 ' MOVE
+  ! K 1 R
+:SA_NO1
+  ! K 0 R
+
+:BASENAME                           # (name --)  without folders and the end, into I_NAME
+  D
+:BA_L                               # ( from p )
+  D FETCH8 D N BA_E *
+  K '/' E N BA_N *
+  K 1 A Z ! D BA_L B
+:BA_N
+  K 1 A BA_L B
+:BA_E
+  ! !                               # ( from )
+  PI F I_NAME A K 0
+:BA_C                               # ( from to n )
+  D K 28 L N BA_D *
+  K 2 ' FETCH8 D N BA_D1 *
+  D K '.' E BA_D1 *
+  K 2 ' STORE8
+  K 1 A Z K 1 A Z @ K 1 A @ @ BA_C B
+:BA_D1
+  !
+:BA_D
+  ! K 0 Z STORE8 ! R
+
+# ---------------------------------------------------------------------
+# from codons to numbers
+# ---------------------------------------------------------------------
+:AMINO                              # (codon -- letter)
+  FA_CODE A FETCH8 R
+:KINDOF                             # (letter -- 0..4)
+  K 'A' S KINDS A FETCH8 R
+:CODN                               # (i -- codon number i of the gene)
+  K 3 M GB F A FA_CODON B
+
+:BUILD                              # (--)  PI's knobs and colours
+  K 0 PI F I_STOP A T
+  K 1 IC T  K 0 GC3 T
+  K 0
+:BU_R                               # ( region )
+  D REGS L N BU_E *
+  D RG T
+  NUMS K 40 K 0 FILL  K 0 RN T
+  D K 3 < I_REG A PI F A F          # ( region left )
+:BU_C
+  D N BU_CE *
+  PI F I_STOP A F BU_CN *
+  IC F CODN C D AMINO C             # ( region left codon letter )
+  D K '*' E BU_ST *
+  KINDOF C K 3 < NUMS A D F K 1 A Z T
+  K 1 P RG F SKIN E P GC3 F A GC3 T              # C or G as the third base
+  RN F K 1 A RN T
+  BU_CN B
+:BU_ST
+  ! !  IC F PI F I_STOP A T
+:BU_CN
+  IC F K 1 A IC T
+  K 1 S BU_C B
+:BU_CE
+  !
+  RN F U K 3 < I_READ A PI F A T
+  K 0
+:BU_K                               # ( region kind )  how far from the average, in 1/48 of the spread
+  D K 5 L N BU_KE *
+  K 0 RN F N BU_K0 *
+  !
+  D K 3 < USUAL A F WT T
+  D K 3 < NUMS A F K 8 < RN F WT F M S K 48 M
+  K 256 WT F S WT F M RN F M G3_SQRT C V K 128 A K 0 MAX K 255 MIN
+:BU_K0                              # ( region kind knob )
+  K 2 ' K 5 M K 2 ' A K 3 < I_KNOB A PI F A T
+  K 1 A BU_K B
+:BU_KE
+  ! K 1 A BU_R B
+:BU_E
+  !
+  SKIN K 3 < I_READ A PI F A F D N BU_W *
+  GC3 F K 8 < Z V K 96 M K 8 > K 160 A           # C and G as third bases: a lighter shade
+  SKIN OILY KNOB C K 5 M SKIN ACID KNOB C K 3 M A SKIN POLAR KNOB C K 7 M A      # ( shade hue )
+  D HUE C K 2 ' G3_DIM C PI F I_COL A T
+  SKIN OTHER KNOB C K 1 > A K 64 A HUE C Z G3_DIM C PI F I_COL2 A T R
+:BU_W                               # no skin region: white
+  ! K 0xD8D8E0 PI F I_COL A T  K 0xB0B0BC PI F I_COL2 A T R
+
+:HUE                                # (n -- rgb)  round the rainbow, 256 a turn
+  K 255 P K 3 <
+  D K 8 > K 2 < RAINBOW A D FETCH32 Z K 4 A FETCH32
+  @ K 255 P G3_MIX B
+
+:KNOB                               # (region kind -- 0..255)
+  Z K 5 M A K 3 < I_KNOB A PI F A F R
+:SOME                               # (region kind -- 0..3)
+  KNOB C K 6 > R
+:LIN                                # (region kind low high -- from low to high)
+  U S { {  KNOB C  } Z } M K 8 SAR A R
+:THERE                              # (region -- codons read)
+  K 3 < I_READ A PI F A F R
+
+# ---------------------------------------------------------------------
+# breeding, mutating, saving
+# ---------------------------------------------------------------------
+:BREED                              # (--)  a new animal 1
+  K 0 INFO C I_NC A F N K 2 INFO C I_NC A F N O BR_NO *
+  K 1 INFO C K 1024 K 0 FILL
+  K 10 FA_RAND C K 1 A CROSSAT T    # here it changes over for sure
+  K 2 FA_RAND C FROM T
+  K 1 K 13 < GENB A GP T
+  GENB GP F K 3 MOVE  GP F K 3 A GP T            # ATG
+  K 1 CA T  K 1 CBB T               # where the next region is, in both parents
+  K 0
+:BR_L                               # ( region )
+  D REGS L N BR_E *
+  D CROSSAT F E U K 0 G K 4 FA_RAND C N P O N BR_S *
+  FROM F K 1 X FROM T
+:BR_S
+  D K 3 < I_REG A RG T
+  FROM F K 1 < INFO C RG F A F RN T             # so many codons, from this parent
+  RN F K 1 INFO C RG F A T
+  FROM F K 1 A U K 3 < I_FROM A K 1 INFO C A T
+  FROM F BR_B *
+  CA F K 3 M GENB A BR_C B
+:BR_B
+  CBB F K 3 M GENB A K 16384 A
+:BR_C
+  GP F RN F K 3 M D GP F A GP T MOVE
+  K 0 INFO C RG F A F CA F A CA T
+  K 2 INFO C RG F A F CBB F A CBB T
+  K 1 A BR_L B
+:BR_E
+  !
+  FROM F K 14 < GENB A FROM F K 1 < INFO C I_NC A F K 1 S K 3 M A GP F K 3 MOVE   # and the stop
+  K 1 HERE C
+  GP F K 3 A GB F S K 3 V PI F I_NC A T
+  KIDS F K 1 A KIDS T
+  K 0 MSG STORE8 &"child " ADDS C KIDS F ADDN C
+  MSG PI F I_NAME A K 32 MOVE
+  K 0 MSG STORE8
+  &"of " ADDS C K 0 INFO C I_NAME A ADDS C &" and " ADDS C K 2 INFO C I_NAME A ADDS C
+  MSG PI F I_OF A K 72 MOVE
+  K 440 K 16 < PI F I_TURN A T
+  K 0 MSG STORE8 PI F I_NAME A ADDS C &"   new in it: " ADDS C
+  CHANGE C
+  KEEP C
+  K 1 SEL T K -1 BARAT T R
+:BR_NO
+  K 0 MSG STORE8 &"a child needs two parents: creatures FILE FILE2" ADDS C K -1 BARAT T R
+
+:CHANGE                             # (--)  one base of PI becomes another, and MSG says what that does
+  PI F I_NC A F K 2 S K 3 M FA_RAND C K 3 A POSN T
+  POSN F K 3 V CODN C OLDC T
+  POSN F GB F A D FETCH8 K 1 A K 3 FA_RAND C A K 3 P Z STORE8
+  POSN F K 3 V CODN C NEWC T
+  PI F I_STOP A F POSN F K 3 V L PI F I_STOP A F K 0 G P LATE T       # after a stop already?
+  BUILD C
+  &"base " ADDS C POSN F K 1 A ADDN C
+  &", " ADDS C OLDC F ADDCOD C &" becomes " ADDS C NEWC F ADDCOD C
+  LATE F CH_L *
+  OLDC F AMINO C NEWC F AMINO C
+  D K '*' E CH_X *
+  U K '*' E CH_G *
+  U U E CH_S *
+  KINDOF C Z KINDOF C E CH_K *
+  &": other " ADDS C POSN F K 3 V REGAT C K 3 < NAMES A F ADDS B
+:CH_K &": another of the same kind, nothing changes" ADDS B
+:CH_S ! ! POSN F K 3 V REGAT C SKIN E CH_SS *
+  &": the same amino acid, nothing changes" ADDS B
+:CH_SS &": the same amino acid, only a shade changes" ADDS B
+:CH_X E CH_XS * &": a stop! The rest is missing" ADDS B
+:CH_XS &": still a stop" ADDS B
+:CH_G ! ! &": the stop is gone, and the rest is back" ADDS B
+:CH_L &": after the stop, nothing changes" ADDS B
+:REGAT                              # (codon number -- region)
+  K 1 S K 0
+:RA_L                               # ( left region )
+  D REGS K 1 S L N RA_E *
+  D K 3 < I_REG A PI F A F          # ( left region long )
+  K 2 ' U L RA_E1 *
+  @ Z S Z K 1 A RA_L B
+:RA_E1
+  !
+:RA_E
+  Z ! R
+
+:MUTATE
+  SEL F HERE C K 0 MSG STORE8 CHANGE C K -1 BARAT T R
+:HEAL
+  SEL F HERE C
+  GB F K 4096 A GB F K 4096 MOVE BUILD C
+  K 0 MSG STORE8 &"the gene as it was" ADDS C K -1 BARAT T R
+:PROMOTE                            # (animal --)  the child takes the place of that parent
+  K 1 INFO C I_NC A F N PR_NO *
+  K 1 INFO C U INFO C K 1024 MOVE
+  GENB K 8192 A U K 13 < GENB A K 8192 MOVE
+  K 0 MSG STORE8 K 1 INFO C I_NAME A ADDS C &" is a parent now: B breeds" ADDS C
+  D INFO C I_FROM A K 88 K 0 FILL
+  K 0 K 1 INFO C I_NC A T
+  SEL T K -1 BARAT T R
+:PR_NO
+  ! K 0 MSG STORE8 &"no child yet: B breeds one" ADDS C K -1 BARAT T R
+
+:SAVE                               # the animal in front as the first creatureN.fa that is free
+  SEL F HERE C
+  K 1
+:SV_N                               # ( n )
+  K 0 MSG STORE8 &"creature" ADDS C D ADDN C &".fa" ADDS C
+  MSG FSFIND N SV_F *
+  K 1 A D K 1000 L SV_N *
+:SV_F
+  !
+  MSG SVNAME K 32 MOVE
+  K 0 MSG STORE8 &">creature" ADDS C
+  K 0
+:SV_R
+  D REGS L N SV_R1 *
+  &" " ADDS C D K 3 < I_REG A PI F A F ADDN C
+  K 1 A SV_R B
+:SV_R1
+  !
+  &" " ADDS C PI F I_NAME A ADDS C &" " ADDS C PI F I_OF A ADDS C
+  MSG FILEB MSG STRLEN MOVE  FILEB MSG STRLEN A GP T
+  K 0
+:SV_B                               # ( base )  60 letters a line
+  D K 60 % SV_B1 *
+  K 10 GP F STORE8 GP F K 1 A GP T
+:SV_B1
+  D PI F I_NC A F K 3 M L N SV_B2 *
+  D GB F A FETCH8 FA_LETTERS A FETCH8 GP F STORE8 GP F K 1 A GP T
+  K 1 A SV_B B
+:SV_B2
+  !
+  K 10 GP F STORE8 GP F K 1 A GP T
+  SVNAME FILEB GP F FILEB S K 0 FSSAVE
+  K 0 MSG STORE8
+  D SV_BAD *
+  ! &"saved as " ADDS C SVNAME ADDS C K -1 BARAT T R
+:SV_BAD
+  &"not saved: error " ADDS C ADDN C K -1 BARAT T R
+
+:ADDS                               # (text --)  onto the end of MSG
+  D STRLEN K 1 A MSG D STRLEN A Z MOVE R
+:ADDC                               # (letter --)
+  LET STORE8 LET ADDS B
+:ADDN                               # (n --)
+  DIGITS C ADDS B
+:ADDCOD                             # (codon --)  as AAA (K)
+  D K 4 > FA_LETTERS A FETCH8 ADDC C
+  D K 2 > K 3 P FA_LETTERS A FETCH8 ADDC C
+  D K 3 P FA_LETTERS A FETCH8 ADDC C
+  &" (" ADDS C  AMINO C D K '*' E AC_S *
+  ADDC C AC_E B
+:AC_S
+  ! &"stop" ADDS C
+:AC_E
+  &")" ADDS B
+:DIGITS                             # (n -- text)
+  NUM K 20 A K 0 U STORE8           # ( n end )
+:DI_L
+  K 1 S Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8              # ( p n/10 )
+  D N DI_E *
+  Z DI_L B
+:DI_E
+  ! R
+
+# ---------------------------------------------------------------------
+# keys and time
+# ---------------------------------------------------------------------
+:KEYS
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E KE_Q *
+  D K 1003 E KE_R *  D K 1004 E KE_L *
+  D K 32 E KE_S *
+  D K '1' E KE_1 *  D K '2' E KE_2 *
+  D K '+' E U K '=' E O KE_P *  D K '-' E KE_M *
+  K 0xDF P                          # small letters are capitals here
+  D K 'Q' E KE_Q *
+  D K 'B' E KE_B *  D K 'M' E KE_MU *  D K 'U' E KE_U *  D K 'S' E KE_SA *
+  ! KEYS B
+:KE_E  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_R  ! K 1 STEPTO C KEYS B
+:KE_L  ! K -1 STEPTO C KEYS B
+:KE_S  ! AUTO F N AUTO T KEYS B
+:KE_1  ! K 0 PROMOTE C KEYS B
+:KE_2  ! K 2 PROMOTE C KEYS B
+:KE_P  ! FAR F K 7 M K 3 > K 196608 MAX FAR T KEYS B
+:KE_M  ! FAR F K 9 M K 3 > K 983040 MIN FAR T KEYS B
+:KE_B  ! BREED C KEYS B
+:KE_MU ! MUTATE C KEYS B
+:KE_U  ! HEAL C KEYS B
+:KE_SA ! SAVE C KEYS B
+:STEPTO                             # (by --)  the next animal on that side, if there is one
+  SEL F
+:ST_L                               # ( by n )
+  U A D K 3 ULT N ST_E *
+  D INFO C I_NC A F N ST_L *
+  D SEL T K 0 MSG STORE8 K -1 BARAT T
+:ST_E
+  ! ! R
+
+:MOVES                              # (ticks --)
+  D K 12 MIN SEL F K 1 S SPACING M CX F S M K 12 V CX F A CX T      # the camera goes there
+  AUTO F N MO_E *
+  D CLOCK F A CLOCK T
+  K 0
+:MO_L                               # ( ticks animal )  a step takes it as far as its feet go
+  D K 3 L N MO_E1 *
+  D HERE C
+  PI F I_NC A F N GAIT THERE C N O MO_N *
+  SIZES C
+  U GAIT ACID K 1280 K 4096 LIN C M K 8 SAR          # 5 to 16 of 1024 a tick
+  PI F I_STEP A D F K 2 ' A Z T
+  STRIDE F M K 27814 G3_MUL C PI F I_TURN A D F @ A Z T
+:MO_N
+  K 1 A MO_L B
+:MO_E1
+  !
+:MO_E
+  ! R
+
+# ---------------------------------------------------------------------
+# the body: PI's numbers become balls, rods, cones and triangles
+# ---------------------------------------------------------------------
+# It looks along z, and stands on y = 0.
+:SIZES                              # (--)  what more than one part needs
+  GIRTH OILY K 18350 K 36700 LIN C GR T
+  BODY OILY KNOB C K 5 M K 8 > K 3 A NSEG T
+  GR F K 40632 G3_MUL C GAP T
+  K 0 LEGN T  K 0 LEGL T
+  LEGS THERE C N SI_1 *
+  LEGS OILY SOME C K 1 A LEGN T
+  LEGS ACID K 22938 K 78643 LIN C LEGL T
+:SI_1
+  LEGL F K 19660 MAX GAIT OILY K 9830 K 29491 LIN C G3_MUL C STRIDE T
+  PI F I_STEP A F K 1023 P PH T R
+
+:SHAPE                              # (animal --)  all the parts, as it stands now
+  D HERE C  K 15 < PARTS A D PW T PW0 T
+  SIZES C
+  PI F I_COL A F D C1 T K 205 G3_DIM C C1D T
+  PI F I_COL2 A F C2 T
+  SPINE C  LIMBS C  NECKS C  FACE C  CROWN C  RIDGE C  REAR C
+  PW F PW0 F S K 96 V PI F I_NP A T R
+
+:SPINE
+  LEGL F K 58982 G3_MUL C GR F K 49152 G3_MUL C A
+  PH F K 1 < G3_SIN C GAIT BASIC K 0 K 5243 LIN C G3_MUL C A BODYY T
+  LEGN F SP_0 *
+  BODYY F GR F K 16384 G3_MUL C A BODYY T        # it lies on its belly
+:SP_0
+  SKIN OTHER SOME C PATT T
+  K 0
+:SP_L                               # ( i )
+  D NSEG F L N SP_E *
+  D K 5 < SEGS A SG T
+  D K 1 < K 1 A K 8 < NSEG F V G3_SIN C AR T     # an arch along the back
+  D K 90 M PH F A G3_SIN C GAIT POLAR K 0 K 5243 LIN C G3_MUL C  SG F T
+  BODY BASIC K -6554 K 19660 LIN C AR F G3_MUL C BODYY F A  SG F K 8 A T
+  NSEG F K 1 S GAP F M K 1 > U GAP F M S  SG F K 16 A T
+  GR F AR F K 18350 G3_MUL C K 47186 A G3_MUL C  SG F K 24 A T
+  D K 1 P PATT F P C1 F C2 F EITHER C CC T
+  AT0 C SG F K 24 A F CC F PBALL C
+  K 0 K -11796 K 0 OFF C SG F K 24 A F K 58982 G3_MUL C CC F K 0xFFF4D8 K 150 G3_MIX C PBALL C       # a pale belly
+  PATT F K 2 P N SP_N *
+  K 1 SPOTS C K -1 SPOTS C
+:SP_N
+  K 1 A SP_L B
+:SP_E
+  ! R
+:EITHER                             # (flag a b -- a, or b if the flag is set)
+  @ PI_B * ! R
+:PI_B
+  Z ! R
+:AT0                                # (-- x y z)  of the segment SG
+  SG F F SG F K 8 A F SG F K 16 A F R
+:OFF                                # (a b c -- x y z)  that many times its radius from its middle
+  SG F K 24 A F G3_MUL C SG F K 16 A F A OZ T
+  SG F K 24 A F G3_MUL C SG F K 8 A F A OY T
+  SG F K 24 A F G3_MUL C SG F F A OY F OZ F R
+:SPOTS                              # (side --)
+  D K 45875 M K 29491 K 17039 OFF C SG F K 24 A F K 15729 G3_MUL C C2 F PBALL C
+  K 28180 M K 47186 K -18350 OFF C SG F K 24 A F K 13107 G3_MUL C C2 F PBALL B
+
+:LIMBS
+  LEGS BASIC K 3277 K 8520 LIN C THICK T
+  LEGS POLAR K 78643 K 150733 LIN C THICK F G3_MUL C FOOT T
+  K 0
+:LI_L                               # ( pair )
+  D LEGN F L N LI_E *
+  LEGN F K 1 E LI_ONE *
+  D NSEG F K 1 S M LEGN F K 1 S V LI_1 B
+:LI_ONE
+  NSEG F K 1 >
+:LI_1
+  K 5 < SEGS A SG T
+  D K 512 M PH F A FI T  K 1 LEG C
+  D K 512 M PH F A K 512 A FI T  K -1 LEG C
+  K 1 A LI_L B
+:LI_E
+  ! R
+:LEG                                # (side --)  hip, knee and foot; FI is where in the step
+  D SD T
+  K 42598 M K -22938 K 0 OFF C HZ T HY T HX T
+  HX F SD F K 11796 M A FX T
+  FI F G3_SIN C K 0 MAX LEGL F G3_MUL C K 19660 G3_MUL C FOOT F A FY T
+  HZ F FI F G3_COS C STRIDE F G3_MUL C S FZ T
+  HX F FX F A K 1 SAR SD F K 5243 M A KX T
+  HY F FY F A K 1 SAR KY T
+  HZ F FZ F A K 1 SAR LEGL F K 11796 G3_MUL C A KZ T
+  HX F HY F HZ F THICK F K 117965 G3_MUL C C1D F PBALL C
+  HX F HY F HZ F KX F KY F KZ F THICK F K 81920 G3_MUL C C1D F PROD C
+  KX F KY F KZ F THICK F K 85197 G3_MUL C C1D F PBALL C
+  KX F KY F KZ F FX F FY F FZ F THICK F C1D F PROD C
+  FX F FY F FZ F FOOT F K 1 > A FOOT F C2 F PBALL B
+
+:NECKS                              # from the chest to HX HY HZ, where the head is
+  HEAD OILY K 15729 K 30147 LIN C HR T
+  SEGS SG T  K 0 K 19660 K 26214 OFF C NZ T NY T NX T
+  NECK OILY K 3277 K 78643 LIN C GR F K 1 > A HR F K 2 > A NL T
+  NECK ACID K 60 K 230 LIN C PH F G3_SIN C K 3 < K 16 SAR A FI T
+  NX F HX T
+  FI F G3_SIN C NL F G3_MUL C NY F A HY T
+  FI F G3_COS C NL F G3_MUL C NZ F A HZ T
+  K 0
+:NE_L                               # ( k )
+  D K 8 L N NE_E *
+  HX F  HY F NY F S K 2 ' M K 3 SAR NY F A  HZ F NZ F S K 3 ' M K 3 SAR NZ F A
+  GR F K 40632 G3_MUL C  HR F K 38011 G3_MUL C U S K 5 ' M K 3 SAR A
+  C1 F PBALL C
+  K 1 A NE_L B
+:NE_E
+  ! R
+
+:FACE                               # head, snout, ears, eyes
+  HX F HY F HZ F HR F C1 F PBALL C
+  HEAD BASIC K 0 K 32768 LIN C NL T
+  K 1
+:FC_L                               # ( k )
+  D K 4 L N FC_1 *
+  HX F HY F HR F K 9830 G3_MUL C S  NL F K 3 ' M K 3 V HR F K 36045 G3_MUL C A HZ F A
+  K 47186 K 4 ' K 6554 M S HR F G3_MUL C
+  C1 F K 0xFFF4D8 K 60 G3_MIX C PBALL C
+  K 1 A FC_L B
+:FC_1
+  !
+  HX F HY F  NL F HR F K 62259 G3_MUL C A HZ F A  HR F K 9830 G3_MUL C K 0x201820 PBALL C       # the nose
+  HEAD POLAR KNOB C K 128 L FC_2 *
+  K 1 EAR C K -1 EAR C
+:FC_2
+  EYES OILY SOME C EN T             # so many less one
+  EN F EN F K 1 A M K 1 > K 24 M EYEAT A EA T
+  EYES ACID K 13107 K 27525 LIN C HR F G3_MUL C ER T
+  EYES POLAR KNOB C K 150 S K 0 MAX K 330 M STALK T
+  EYES BASIC KNOB C HUE C K 190 G3_DIM C IRIS T
+  K 0
+:FC_E                               # ( i )
+  D EN F G FC_R *
+  EYE C EA F K 24 A EA T
+  K 1 A FC_E B
+:FC_R
+  ! R
+:EAR                                # (side --)
+  SD T
+  HEAD POLAR K -16384 K 45875 LIN C NL T
+  HX F HR F K 36045 G3_MUL C SD F M A  HY F HR F K 45875 G3_MUL C A  HZ F HR F K 9830 G3_MUL C S
+  HX F HR F K 65536 G3_MUL C NL F K 1 > A SD F M A  HY F HR F K 45875 G3_MUL C A NL F A  HZ F HR F K 16384 G3_MUL C S
+  HR F K 18350 G3_MUL C C1D F PCONE B
+:EYE                                # EA is its place on the head, for a head of 1
+  EA F F D HR F K 58982 G3_MUL C G3_MUL C Z STALK F K 1 > G3_MUL C A HX F A KX T
+  EA F K 8 A F HR F K 58982 G3_MUL C G3_MUL C STALK F A HY F A KY T
+  EA F K 16 A F HR F K 58982 G3_MUL C G3_MUL C HZ F A KZ T
+  STALK F N EY_1 *
+  EA F F HR F K 1 > G3_MUL C HX F A  EA F K 8 A F HR F K 1 > G3_MUL C HY F A  EA F K 16 A F HR F K 1 > G3_MUL C HZ F A
+  KX F KY F KZ F ER F K 26214 G3_MUL C C1D F PROD C
+:EY_1
+  CLOCK F K 511 P K 12 L EY_LID *
+  KX F KY F KZ F ER F K 0xF8F8F8 PBALL C
+  EA F F K 19660 G3_MUL C FX T
+  KX F FX F ER F G3_MUL C K 1 SAR A  KY F  KZ F ER F K 32768 G3_MUL C A  ER F K 45875 G3_MUL C  IRIS F PBALL C
+  KX F FX F ER F G3_MUL C A  KY F  KZ F ER F K 58982 G3_MUL C A  ER F K 26214 G3_MUL C  K 0x101010 PBALL B
+:EY_LID
+  KX F KY F KZ F ER F C1D F PBALL B
+
+:CROWN                              # up to three pairs of horns
+  HORNS OILY K 9830 K 49152 LIN C NL T
+  K 0
+:CR_L                               # ( k )
+  D HORNS OTHER SOME C L N CR_E *
+  D K 1 HORN C D K -1 HORN C
+  K 1 A CR_L B
+:CR_E
+  ! R
+:HORN                               # (k side --)
+  SD T
+  D K 13107 M K 16384 A HR F G3_MUL C SD F M HX F A KX T
+  HY F HR F K 52429 G3_MUL C A KY T
+  HZ F Z K 18350 M HR F G3_MUL C S KZ T
+  KX F KY F KZ F
+  KX F NL F K 22938 G3_MUL C SD F M A  KY F NL F A  KZ F HORNS BASIC K -13107 K 32768 LIN C NL F G3_MUL C S
+  HR F K 11796 G3_MUL C K 0xE8DCC0 PCONE B
+
+:RIDGE                              # on its back: nothing, spikes, plates or wings
+  BACK OTHER SOME C KD T
+  KD F N RI_R *
+  BACK OILY K 7864 K 32768 LIN C NL T
+  KD F K 3 E RI_W *
+  K 0
+:RI_L                               # ( i )
+  D NSEG F L N RI_E *
+  D K 5 < SEGS A SG T
+  K 0 K 55705 K 0 OFF C KZ T KY T KX T
+  KD F K 2 E RI_P *
+  KX F KY F KZ F  KX F KY F NL F A KZ F NL F K 19660 G3_MUL C S  NL F K 19660 G3_MUL C C2 F PCONE C
+  RI_N B
+:RI_P                               # a plate stands along the back
+  KX F KY F KZ F NL F K 39322 G3_MUL C A  KX F KY F NL F K 91750 G3_MUL C A KZ F
+  KX F KY F KZ F NL F K 39322 G3_MUL C S  C2 F PTRI C
+:RI_N
+  K 1 A RI_L B
+:RI_E
+  !
+:RI_R
+  R
+:RI_W
+  SEGS K 32 A SG T
+  BACK OILY K 45875 K 111411 LIN C NL T
+  PH F K 1 < G3_SIN C K 90 M K 16 SAR K 70 A FI T       # flapping
+  K 1 WING C K -1
+:WING                               # (side --)
+  SD T
+  SD F K 26214 M K 45875 K 0 OFF C KZ T KY T KX T
+  KX F FI F G3_COS C NL F G3_MUL C SD F M A FX T
+  KY F FI F G3_SIN C NL F G3_MUL C A FY T
+  KX F KY F KZ F K 14418 A  FX F FY F KZ F K 13107 S  KX F KY F KZ F K 32768 S  C2 F PTRI C
+  KX F KY F KZ F K 32768 S  FX F FY F KZ F K 13107 S
+  KX F FX F A K 1 SAR KY F FY F A K 1 SAR KZ F K 58982 S  C2 F K 215 G3_DIM C PTRI B
+
+:REAR                               # the tail
+  TAIL THERE C N RE_R *
+  NSEG F K 1 S K 5 < SEGS A SG T
+  AT0 C KZ T KY T KX T
+  TAIL POLAR KNOB C K 9 M K 8 > K 3 A TN T
+  TAIL ACID K 6554 K 15729 LIN C NL T
+  K -40 FI T
+  K 0
+:TL_L                               # ( k )
+  D TN F L N TL_E *
+  FI F G3_SIN C NL F G3_MUL C KY F A K 5243 MAX KY T
+  KZ F FI F G3_COS C NL F G3_MUL C S KZ T
+  D K 70 M PH F Z S G3_SIN C U M K 1966 G3_MUL C KX F A D FX T
+  KY F KZ F
+  TN F K 4 ' S GR F K 42598 G3_MUL C M TN F V K 3277 A
+  K 4 ' K 1 P PATT F P C1 F C2 F EITHER C PBALL C
+  FI F TAIL OILY K -6 K 42 LIN C A FI T
+  K 1 A TL_L B
+:TL_E
+  !
+  TAIL OTHER KNOB C K 150 L RE_R *
+  FX F KY F KZ F NL F S K 9830 C2 F PBALL C      # something round at its end
+:RE_R
+  R
+
+:PNEW                               # (kind --)
+  PW F REC T  PW F K 96 A PW T  REC F T R
+:PBALL                              # (x y z r rgb --)
+  K 0 PNEW C  REC F K 88 A T REC F K 80 A T
+:PB_1
+  REC F K 24 A T REC F K 16 A T REC F K 8 A T R
+:PROD                               # (x y z x y z r rgb --)
+  K 1 PNEW C PR_1 B
+:PCONE                              # the same: from the round end to the tip
+  K 2 PNEW C
+:PR_1
+  REC F K 88 A T REC F K 80 A T
+:PR_2
+  REC F K 48 A T REC F K 40 A T REC F K 32 A T PB_1 B
+:PTRI                               # (three places, rgb --)
+  K 3 PNEW C  REC F K 88 A T
+  REC F K 72 A T REC F K 64 A T REC F K 56 A T PR_2 B
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:DRAW
+  G3_BEGIN C
+  CX F K 104858 FAR F K 13107 G3_MUL C A FAR F ~ K 0 K -22 K 0 G3_CAMERA C
+  FAR F K 131072 A FAR F K 1310720 A K 0x7E6A67 G3_FOG C          # the lawn ends in the colour of the sky there
+  LAWN C
+  K 0
+:DR_L                               # ( animal )
+  D K 3 L N DR_E *
+  D INFO C I_NC A F N DR_N *
+  D SHAPE C
+  PI F I_TURN A F K 16 > K 1023 P ANG T
+  D K 1 S SPACING M ANG F G3_COS C K 3 M K 1 SAR A K 0 ANG F G3_SIN C K 3 M K 1 SAR
+  ANG F ~ K 0 K 0 K 65536 G3_PLACE C
+  SHADOW C
+  PW0 F
+:DR_P                               # ( animal part )
+  D PW F L N DR_P1 *
+  K 0 G3_NV T
+  D REC T
+  D F K 3 < DRAWS A F C
+  K 96 A DR_P B
+:DR_P1
+  !
+:DR_N
+  K 1 A DR_L B
+:DR_E
+  !
+  G3_SHOW C
+  BARAT F SEL F E N G3_NEW F O N DR_R *
+  BAR C
+:DR_R
+  R
+:PLACE1 REC F K 8 A
+:P3                                 # (a -- x y z)
+  D F Z D K 8 A F Z K 16 A F R
+:RCOL REC F K 80 A F REC F K 88 A F R
+:D_BALL  PLACE1 C RCOL C G3_BALL B
+:D_ROD   PLACE1 C REC F K 32 A P3 C RCOL C G3_ROD B
+:D_TRI   PLACE1 C G3_POINT C REC F K 32 A P3 C G3_POINT C REC F K 56 A P3 C G3_POINT C RCOL C Z ! G3_TRI B
+:D_CONE                             # four sides
+  REC F K 32 A P3 C G3_POINT C !
+  K 0
+:DC_P
+  D K 4 L N DC_1 *
+  D K 8 < D G3_COS C REC F K 80 A F G3_MUL C REC F K 8 A F A
+  Z REC F K 16 A F Z G3_SIN C REC F K 80 A F G3_MUL C REC F K 24 A F A G3_POINT C !
+  K 1 A DC_P B
+:DC_1
+  ! K 0
+:DC_T
+  D K 4 L N DC_E *
+  K 0 U K 1 A K 2 ' K 1 A K 3 P K 1 A REC F K 88 A F G3_TRI C
+  K 1 A DC_T B
+:DC_E
+  ! R
+:SHADOW                             # an oval on the grass
+  K 0 K 700 K 0 G3_POINT C !
+  K 0
+:SH_P
+  D K 12 L N SH_1 *
+  D K 1024 M K 12 V
+  D G3_COS C GR F K 81920 G3_MUL C G3_MUL C  K 700  @ G3_SIN C GAP F NSEG F M K 1 > GR F A G3_MUL C G3_POINT C !
+  K 1 A SH_P B
+:SH_1
+  ! K 0
+:SH_T
+  D K 12 L N SH_E *
+  K 0 U K 1 A K 2 ' K 1 A K 12 % K 1 A K 0x24502A G3_TRI C
+  K 1 A SH_T B
+:SH_E
+  ! R
+
+:LAWN                               # tiles, so that each has its own share of the fog
+  CX F K 18 > K 8 S K 0             # ( the first column, i )
+:LA_L
+  D K 144 L N LA_E *
+  K 0 G3_NV T
+  U U K 16 % A K 18 < LX T   D K 16 V K 3 S K 18 < LZ T
+  LX F K 0 LZ F G3_POINT C  LX F K 0 LZ F K 262144 A G3_POINT C
+  LX F K 262144 A K 0 LZ F K 262144 A G3_POINT C  LX F K 262144 A K 0 LZ F G3_POINT C
+  LX F LZ F X K 18 > K 1 P K 2 < GRASS A FETCH32 INK T
+  ! ! ! !  K 0 K 1 K 2 INK F G3_TRI C  K 0 K 2 K 3 INK F G3_TRI C
+  K 1 A LA_L B
+:LA_E
+  ! ! R
+
+# the rows at the bottom
+:BAR
+  SEL F D BARAT T HERE C  K 0 G3_NEW T
+  GHEIGHT G3_KEEP F S BY T
+  K 0 BY F GWIDTH G3_KEEP F K 0x0A0418 FILLRECT
+  K 0 BY F GWIDTH TS F K 0xFF2BD6 FILLRECT
+  K 5 ROW C
+  PI F I_NAME A K 0xF0F6FF SAY C &" " LAB C PI F I_OF A LAB C
+  &"   " LAB C PI F I_NC A F K 1 S VAL C &" codons before the stop" LAB C
+  K 23 ROW C
+  EYES OILY SOME C K 1 A D VAL C K 1 E BX_5 *
+  &" eyes  " LAB C BX_6 B
+:BX_5
+  &" eye  " LAB C
+:BX_6
+  HORNS OTHER SOME C K 1 < VAL C &" horns  " LAB C
+  K 0 LEGS THERE C N BX_1 *
+  ! LEGS OILY SOME C K 1 A K 1 <
+:BX_1
+  VAL C &" legs  " LAB C
+  BACK OTHER SOME C K 3 < BACKS A F LAB C
+  TAIL THERE C BX_2 *
+  &"no tail  " LAB C
+:BX_2
+  SKIN OTHER SOME C K 3 < COATS A F LAB C
+  PI F I_STOP A F D N BX_3 *
+  &"  stopped at codon " LAB C K 1 A VAL C K 0
+:BX_3
+  !
+  K 41 ROW C
+  K 0
+:BX_L                               # ( region )  the parts, in the colour of whom they are from
+  D REGS L N BX_E *
+  D K 3 < NAMES A F
+  U THERE C BX_T *
+  K 0x803038 SAY C BX_N B
+:BX_T
+  U K 3 < I_FROM A PI F A F K 2 < WHOSE A FETCH32 SAY C
+:BX_N
+  &"  " LAB C
+  K 1 A BX_L B
+:BX_E
+  !
+  PI F I_FROM A F N BX_4 *
+  &" from " LAB C &"the left " WHOSE K 4 A FETCH32 SAY C &"or the right parent" WHOSE K 8 A FETCH32 SAY C
+:BX_4
+  K 59 ROW C
+  MSG FETCH8 N BX_K *
+  MSG K 0xFFE45E SAY B
+:BX_K
+  &"B breed   1 2 child becomes a parent   S save   M mutate   U undo   left right   space   + -   Q" K 0x8A93B8 SAY B
+:ROW                                # (dots down --)
+  TS F M BY F A ROWY T  TS F K 8 M TX T R
+:LAB  K 0x8A93B8 SAY B
+:VAL  DIGITS C K 0xFFE45E
+:SAY                                # (text rgb --)  and move along
+  U TX F ROWY F K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+
+.align 8
+:DRAWS  .quad D_BALL D_ROD D_CONE D_TRI
+:USUAL  .quad 92 31 36 61 36        # of 256 amino acids in an average protein
+:NAMES  .quad N0 N1 N2 N3 N4 N5 N6 N7 N8 N9 N10
+:BACKS  .quad B0 B1 B2 B3
+:COATS  .quad PT0 PT1 PT2 PT3
+# one, two, three or four eyes, on a head of radius 1
+:EYEAT  .quad 0 34079 55706
+        .quad 36045 32768 43909  -36045 32768 43909
+        .quad 0 52429 39322  42598 22938 44564  -42598 22938 44564
+        .quad 23593 49152 36045  -23593 49152 36045  49152 13107 41288  -49152 13107 41288
+:SEGS   .zero 256
+:NUMS   .zero 40
+:ANIMALS .zero 3072
+:SEL    .quad 0
+:PI     .quad 0
+:GB     .quad 0
+:GP     .quad 0
+:PW     .quad 0
+:PW0    .quad 0
+:REC    .quad 0
+:NAME2  .quad 0
+:NAMEP  .quad 0
+:SEED1  .quad 0
+:SUM    .quad 0
+:IC     .quad 0
+:RG     .quad 0
+:RN     .quad 0
+:WT     .quad 0
+:GC3    .quad 0
+:CROSSAT .quad 0
+:FROM   .quad 0
+:CA     .quad 0
+:CBB    .quad 0
+:KIDS   .quad 0
+:POSN   .quad 0
+:OLDC   .quad 0
+:NEWC   .quad 0
+:LATE   .quad 0
+:GR     .quad 0
+:GAP    .quad 0
+:NSEG   .quad 0
+:LEGN   .quad 0
+:LEGL   .quad 0
+:STRIDE .quad 0
+:PH     .quad 0
+:BODYY  .quad 0
+:PATT   .quad 0
+:C1     .quad 0
+:C1D    .quad 0
+:C2     .quad 0
+:CC     .quad 0
+:SG     .quad 0
+:AR     .quad 0
+:OY     .quad 0
+:OZ     .quad 0
+:THICK  .quad 0
+:FOOT   .quad 0
+:FI     .quad 0
+:SD     .quad 0
+:HX     .quad 0
+:HY     .quad 0
+:HZ     .quad 0
+:FX     .quad 0
+:FY     .quad 0
+:FZ     .quad 0
+:KX     .quad 0
+:KY     .quad 0
+:KZ     .quad 0
+:NX     .quad 0
+:NY     .quad 0
+:NZ     .quad 0
+:NL     .quad 0
+:HR     .quad 0
+:EN     .quad 0
+:EA     .quad 0
+:ER     .quad 0
+:STALK  .quad 0
+:IRIS   .quad 0
+:KD     .quad 0
+:TN     .quad 0
+:INK    .quad 0
+:LX     .quad 0
+:LZ     .quad 0
+:CX     .quad 0
+:FAR    .quad 458752
+:ANG    .quad 0
+:CLOCK  .quad 100
+:AUTO   .quad 1
+:QUITS  .quad 0
+:LAST   .quad 0
+:TIME   .quad 0
+:FRAMES .quad 0
+:TS     .quad 1
+:TX     .quad 0
+:BY     .quad 0
+:ROWY   .quad 0
+:BARAT  .quad -1
+:LET    .quad 0
+:NUM    .zero 24
+:SVNAME .zero 32
+:MSG    .zero 512
+.align 4
+:GRASS  .dword 0x3A7A3C 0x428646
+:RAINBOW .dword 0xFF5A4A 0xFF9A38 0xFFD84A 0x6CD24C 0x2CC8A8 0x3C96FF 0x6A5CFF 0xD050E8 0xFF5A4A
+:WHOSE  .dword 0x9AA6D0 0xFFB040 0x50D8FF
+#               A B C D E F G H I J K L M N O P Q R S T U V W X Y Z
+:KINDS  .byte   0 4 4 1 1 0 4 2 0 4 2 0 0 3 4 4 3 2 3 3 4 0 0 4 4 4
+:N0  .string "eyes"
+:N1  .string "horns"
+:N2  .string "head"
+:N3  .string "neck"
+:N4  .string "body"
+:N5  .string "girth"
+:N6  .string "legs"
+:N7  .string "back"
+:N8  .string "tail"
+:N9  .string "skin"
+:N10 .string "gait"
+:B0  .string "smooth back  "
+:B1  .string "spikes  "
+:B2  .string "plates  "
+:B3  .string "wings  "
+:PT0 .string "plain"
+:PT1 .string "striped"
+:PT2 .string "spotted"
+:PT3 .string "striped and spotted"

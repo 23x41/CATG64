@@ -16,12 +16,14 @@
 # other guest goes on.  Ctrl+] on the serial line is Alt+F1 too.
 #
 # The parts: svm.aa runs the processor, hvmem.aa has the memory, hvpc.aa
-# the devices, hvscreen.aa the screen and hvbios.aa the BIOS.
+# the devices, hvscreen.aa the screen, hvnet.aa the network card and
+# hvbios.aa the BIOS.
 # =====================================================================
 .include "svm.aa"
 .include "hvmem.aa"
 .include "hvpc.aa"
 .include "hvscreen.aa"
+.include "hvnet.aa"
 .include "hvbios.aa"
 
 .const HV_TURNMS 4              # how long a turn is
@@ -312,7 +314,7 @@
 :HVTN_L
   HV_ISON C N HVTN_E *
   HV_MS F HV_T0 F S HV_TURNMS L N HVTN_E *
-  HV_TUPD C HV_INPUT C
+  HV_TUPD C HV_INPUT C HN_TX C
   V_STATE HVG K 2 E N HVTN_RUN *
   HV_IRQW C N HVTN_E *
   K 1 V_STATE HVS
@@ -335,6 +337,7 @@
   HV_LINE C HV_WK F R
 
 :HV_HOOK                       # (-- worked?)  __GUESTHOOK: the kernel has nothing to do
+  HN_POLL C
   HV_FOCUS C
   HV_FOC F D N HVHK_T *
   D HV_VMSEL C HV_SHOW C
@@ -481,6 +484,7 @@
   K 0 HV_CHSEL C HV_DRESET C K 0 CH_CTL CHS
   K 1 HV_CHSEL C HV_DRESET C K 0 CH_CTL CHS
   HV_BSTART C
+  HN_RESET C
   V_DRV HVG K 1 V_MEM HVG K 0x7C00 A K 0 HV_DMOVE C N HVPS_NO *
   V_MEM HVG K 0x7DFE A FETCH16 K 0xAA55 E N HVPS_NO *
   K 1 V_STATE HVS R
@@ -569,6 +573,7 @@
 :HVST_8
   !
 :HVST_7
+  HN_NEW C
   HV_POWER C HS_I F R
 :HVST_3E K -3 R
 :HVST_5  K -5 R
@@ -583,6 +588,7 @@
   HV_HIDEG C
   K 0 V_STATE HVS
   V_MEM HVG V_SIZE HVG K 21 > __HVM_GIVE C
+  HN_DROP C
   V_PICT HVG D N HVFR_2 *
   D HV_PICP __HVM_GIVE C
 :HVFR_2

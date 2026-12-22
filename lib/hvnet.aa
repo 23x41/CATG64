@@ -1,0 +1,175 @@
+# =====================================================================
+# hvnet.aa  --  a guest's network card, and the way out of it
+#
+# Part of lib/hv.aa.  Each virtual PC has an Intel 82540EM, as VirtualBox
+# and QEMU give their PCs.  Its registers are plain memory at NIC_AT, which
+# is looked at whenever the guest stops: at least 1000 times a second, and
+# nothing has to be decoded.  So the card works for drivers that poll it
+# and send one descriptor for each frame, as those of InvisOS and CATG64
+# do.  It never interrupts, and it has no EEPROM.
+#
+#   HN_NEW   (--)  give the guest HV_VM a card         HN_DROP  (--)  take it away
+#   HN_RESET (--)  the card as when it is switched on
+#   HN_TX    (--)  send what the guest has left for it
+#   HN_POLL  (--)  fetch what came in from the real network
+#
+# The real card (lib/net.aa) is shared.  Each guest has an address of its
+# own there, which the real card listens to as well, and __N_TAP sorts the
+# frames: between the network, the kernel and the guests.
+# =====================================================================
+.const NIC_AT    0xF0000000     # where the guest finds the registers
+.const HN_FRAME  0x1800C000     # a frame on its way out: 2 KB
+.const HN_BCAST  0xFFFFFFFFFFFF
+
+:HN_NEW                        # (--)
+  HN_UP C
+  K 1 __HVM_TAKE C D V_NIC HVS D N HNN_NO *
+  K 0x87 O V_NEST K 0x5C00 A HVS               # one page of 2 MB at NIC_AT
+  K 1 CB_FLUSH HVA STORE32
+  V_NUM HVG K 1 S K 3 < __N_OTHERS A F V_NMAC HVS R
+:HNN_NO
+  ! R
+
+:HN_DROP                       # (--)
+  V_NIC HVG D N HNN_NO *
+  K 1 __HVM_GIVE C K 0 V_NIC HVS R
+
+:HN_UP                         # (--)  once: the real card, and addresses for two guests
+  HN_ON F HNU_R *
+  K 1 HN_ON T
+  __N_CARD F HNU_GO *
+  __N_INIT C !                                 # without a real card the guests still have each other
+:HNU_GO
+  __N_MAC F HN_BCAST P K 2 O                   # like the real one, but "given out locally"
+  D K 0x40000000 X __N_OTHERS T
+  K 0x80000000 X __N_OTHERS K 8 A T
+  HN_TAP __N_TAP T
+  __N_CARD F N HNU_R *
+  __N_LISTEN B
+:HNU_R
+  R
+
+:HN_RESET                      # (--)
+  V_NIC HVG D N HNN_NO *
+  HN_R T
+  HN_R F K 0x20000 K 0 FILL
+  K 0x80080781 __N_CARD F K 0 E N K 1 < O  HN_R F K 8 A STORE32     # the cable is in if there is a real card
+  V_NMAC HVG HN_R F K 0x5400 A STORE32
+  V_NMAC HVG K 32 > K 0x80000000 O HN_R F K 0x5404 A STORE32 R
+
+:HN_MEM                        # (address len -- where it really is | 0)
+  V_SIZE HVG Z S U ULT HNM_NO *
+  V_MEM HVG A R
+:HNM_NO
+  ! K 0 R
+
+:HN_RING                       # (base --)  the ring there: HN_G its registers, HN_H the card's place in it, HN_T the guest's
+  D HN_G T
+  D K 0x10 A FETCH32 HN_H T  D K 0x18 A FETCH32 HN_T T
+  K 8 A FETCH32 K 4 > HN_N T R
+:HN_DESC                       # (-- where the descriptor at HN_H is | 0)  0 too if the ring makes no sense
+  HN_H F HN_N F ULT HN_T F HN_N F ULT P N HND_NO *
+  HN_G F F HN_H F K 4 < A K 16 HN_MEM B
+:HND_NO
+  K 0 R
+:HN_NEXT                       # (--)
+  HN_H F K 1 A D HN_N F E N M D HN_H T  HN_G F K 0x10 A STORE32 R
+
+# ---------------------------------------------------------------------
+# out
+# ---------------------------------------------------------------------
+:HN_TX                         # (--)
+  V_NIC HVG D N HNN_NO *
+  D FETCH32 K 0x4000000 P HNX_RST *
+  D K 0x400 A FETCH32 K 2 P N HNN_NO *
+  D K 0x3810 A FETCH32 U K 0x3818 A FETCH32 E HNN_NO *
+  K 0x3800 A
+  K 64 HN_C T                                  # not endlessly many at once
+:HNX_L                         # ( base )
+  D HN_RING C
+  HN_C F K 0 E HN_H F HN_T F E O HNN_NO *
+  HN_C F K 1 S HN_C T
+  HN_DESC C D HN_D T N HNN_NO *
+  HN_D F K 8 A F D K 0xFFFF P HN_L T
+  K 24 > K 0x21 P K 1 E N HNX_DONE *           # a whole frame, and in the simple format?
+  HN_L F K 14 L HN_L F K 1514 G O HNX_DONE *
+  HN_D F F HN_L F HN_MEM C D N HNX_BAD *
+  HN_FRAME HN_L F MOVE
+  HN_D F { HN_OUT C } HN_D T                   # an answer may come at once, through HN_IN,
+  D HN_RING C                                  # which uses the same places
+:HNX_DONE
+  HN_D F K 12 A D FETCH8 K 1 O Z STORE8
+  HN_NEXT C HNX_L B
+:HNX_BAD
+  ! HNX_DONE B
+:HNX_RST
+  ! HN_RESET B
+
+:HN_OUT                        # (--)  the frame at HN_FRAME, from this guest
+  V_NUM HVG HN_SRC T
+  HN_FRAME F HN_BCAST P D HN_BCAST E Z __N_MAC F E  # ( for all, for the kernel )
+  D HNO_IN *                                   # what is for the kernel isn't sent
+  HN_FRAME HN_L F __N_SEND C
+:HNO_IN
+  K 0 HN_SRC T
+  O __N_CARD F K 0 E N P HNO_ME *
+  R
+:HNO_ME
+  HN_FRAME HN_L F __N_FRAME B
+
+# ---------------------------------------------------------------------
+# in
+# ---------------------------------------------------------------------
+:HN_POLL                       # (--)
+  __N_CARD F __NET_FRAMES *
+  R
+
+:HN_TAP                        # (frame len -- flag)  gives the guests theirs; is it for others too?
+  HD_L T HD_B T
+  HV_VM F                                      # whoever is being looked after
+  HD_B F F HN_BCAST P HD_M T
+  K 1  K 1 HNT_1 C  K 2 HNT_1 C                # ( vm flag )
+  Z HV_VM T R
+:HNT_1                         # (flag number -- flag)
+  D HN_SRC F E HNT_X *
+  HV_VMSEL C
+  HV_ISON C N V_NIC HVG N O HNT_R *
+  HD_M F HN_BCAST E HN_IN *
+  HD_M F V_NMAC HVG E N HNT_R *
+  ! K 0 HN_IN B
+:HNT_X
+  !
+:HNT_R
+  R
+
+:HN_IN                         # (--)  the frame at HD_B, for the guest HV_VM
+  V_NIC HVG D K 0x100 A FETCH32 D HN_F T K 2 P N HNN_NO *
+  K 0x2800 A HN_RING C
+  HN_H F HN_T F E HNI_R *                      # no room: it is lost
+  HN_DESC C D HN_D T N HNI_R *
+  HD_L F K 1514 G HNI_R *
+  HN_F F K 26 > K 1 P N K 2 < HD_L F A HN_L T  # with 4 more bytes, unless the card strips the checksum
+  HN_D F F HN_L F HN_MEM C D N HNI_NO *
+  HD_B F Z HD_L F MOVE
+  HN_L F K 0x300000000 O HN_D F K 8 A T        # it is there, and whole
+  HN_NEXT B
+:HNI_NO
+  !
+:HNI_R
+  R
+
+.align 8
+:HN_ON   .quad 0
+:HN_SRC  .quad 0                # who sends: 0 the kernel or the network, 1 or 2
+:HN_R    .quad 0
+:HN_G    .quad 0
+:HN_H    .quad 0
+:HN_T    .quad 0
+:HN_N    .quad 0
+:HN_C    .quad 0
+:HN_D    .quad 0
+:HN_L    .quad 0
+:HN_F    .quad 0
+:HD_L    .quad 0
+:HD_B    .quad 0
+:HD_M    .quad 0

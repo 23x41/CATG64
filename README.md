@@ -615,7 +615,8 @@ login), **PwnSlopSy** from the PWNY project (to its shell), both of them at once
 and another **CATG64** with its desktop.
 
 It needs an AMD processor, and has been tried only in QEMU on Linux with KVM, not
-in VirtualBox or on a PC of its own. The systems' disks go together on one disk,
+on a PC of its own. VirtualBox (7.2) can't run it: even with `--nested-hw-virt on` it
+doesn't offer nested paging to its guests. The systems' disks go together on one disk,
 packed by PWNY's `os/pack.py`: a name, the memory in MB, and its disk images.
 
 ```sh
@@ -646,6 +647,13 @@ desktop's other windows. While a guest has the screen, the kernel and its window
 wait, and the other guest goes on. A guest that never rests can't take the
 processor, and one that reaches for memory outside its own is ended; `vm` says why.
 
+**Network.** Each guest has an Intel 82540EM card of its own, which shares the real one:
+it has its own hardware address, and gets its own IP address by DHCP. Guests reach the
+network and each other. Commands in the shell such as `ping` hold the guests up while they
+wait, so the shell can't ping a guest. The card's registers are memory that is looked at
+whenever the guest stops, so it works for drivers that poll the card, as InvisOS's and
+CATG64's do; it never interrupts.
+
 What the virtual hardware does is written down in PWNY's `docs/hypervisor.md`,
 which every host follows. Here it is all in `.aa`:
 
@@ -655,6 +663,7 @@ which every host follows. Here it is all in `.aa`:
 | `lib/hvmem.aa` | memory for guests |
 | `lib/hvpc.aa` | its interrupt controllers, timer, keyboard, mouse, serial port, clock and IDE disks |
 | `lib/hvscreen.aa` | its graphics card, and text drawn with the console's font |
+| `lib/hvnet.aa` | its network card, and who gets which frame |
 | `lib/hvbios.aa` | its BIOS |
 | `lib/hv.aa` | what stops a guest, turns, Alt+F1 to F3, and the `vm` command |
 

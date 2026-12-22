@@ -245,6 +245,7 @@
   R
 
 :HV_PCIR                       # (-- value)  port 0xCFC: this card, which says it is VirtualBox's
+  V_PCI HVG K 0x80FFFF00 P K 0x80001800 E HV_PCIN *
   V_PICT HVG N  V_PCI HVG K 0x80FFFF00 P K 0x80001000 E N  O HVPC_NO *
   V_PCI HVG K 0xFC P
   D N HVPC_ID *
@@ -257,6 +258,18 @@
 :HVPC_4  ! K 3 R
 :HVPC_8  ! K 0x03000000 R
 :HVPC_10 K 0xE0000008 R
+:HV_PCIN                       # and the network card (lib/hvnet.aa)
+  V_NIC HVG N HVPC_NO *
+  V_PCI HVG K 0xFC P
+  D N HVPN_ID *
+  D K 4 E HVPN_4 *
+  D K 8 E HVPN_8 *
+  K 0x10 E HVPN_10 *
+  K 0 R
+:HVPN_ID ! K 0x100E8086 R
+:HVPN_4  ! K 7 R
+:HVPN_8  ! K 0x02000002 R
+:HVPN_10 NIC_AT R
 
 # ---------------------------------------------------------------------
 # the same through its BIOS (INT 10h, AX = 4Fxx)

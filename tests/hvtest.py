@@ -262,6 +262,9 @@ def build_guests(tmp):
         nasm(os.path.join(HV, name + ".asm"), image)
         os.truncate(image, 1 << 20)
         guests.append((name, 64, [image]))
+    nasm(os.path.join(HV, "net.asm"), os.path.join(tmp, "net.img"))
+    os.truncate(os.path.join(tmp, "net.img"), 1 << 20)
+    guests += [("net1", 64, [os.path.join(tmp, "net.img")]), ("net2", 64, [os.path.join(tmp, "net.img")])]
     disk = os.path.join(tmp, "guests.img")
     pack(disk, guests)
     return kernel, disk
@@ -343,11 +346,29 @@ def crowd_work(pc):
     check(pc.wait("left the desktop"), "the desktop still works")
 
 
+def network_work(pc):
+    pc.type("vm start net1")
+    check(pc.wait("[net1] ok card"), "network: a guest finds its card")
+    check(pc.wait("[net1] ok nonsense"), "network: rings and frames outside its memory do no harm")
+    check(pc.wait("[net1] ok network"), "network: the real network answers it")
+    pc.type("vm start net2")
+    check(pc.wait("[net2] ok network"), "network: a second guest too")
+    check(pc.wait("[net1] ok neighbour") and pc.wait("[net2] ok neighbour"), "network: they reach each other")
+    pc.type("net")
+    check(pc.wait("(DHCP)"), "network: the kernel gets its own address meanwhile")
+    pc.type("ping 10.0.2.2 2")
+    check(pc.wait("2 received"), "network: and an answer")
+    pc.seen = len(pc.text)
+    check(pc.wait("[net1] ok neighbour") and pc.wait("[net2] ok neighbour"), "network: the guests still have theirs")
+    check("BAD" not in pc.text, "network: nobody gets a frame that is not for them")
+
+
 def test_guests(tmp):
     print("guests of the kernel")
     kernel, disk = build_guests(tmp)
     with ThreadPoolExecutor() as pool:
-        list(pool.map(lambda a: in_pc(tmp, a[0], kernel, disk, a[1]), (("devices", devices_work), ("crowd", crowd_work))))
+        list(pool.map(lambda a: in_pc(tmp, a[0], kernel, disk, a[1]), (("devices", devices_work), ("crowd", crowd_work),
+                                                                                 ("network", network_work))))
 
 
 # ---------------------------------------------------------------------

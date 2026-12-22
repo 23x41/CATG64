@@ -88,6 +88,8 @@
 .const V_CARDON  0x8568
 .const V_WHY     0x85A8         # why it ended (text)
 .const V_BAD     0x85B0         # the address it had no right to
+.const V_NIC     0x85B8         # the registers of its network card (lib/hvnet.aa), or 0
+.const V_NMAC    0x85C0         #   and its address
 .const V_DRV     0x8600         # 4 disks: first sector on the packed disk, sectors
 .const V_CH      0x8800         # 2 disk channels of 1 KB:
 .const CH_STAT   128            #   +0 what was written to the ports, +64 and before that

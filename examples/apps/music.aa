@@ -1,0 +1,54 @@
+# music.aa -- a song in the background (lib/music.aa): it goes on while you
+# do something else, in the shell or on the desktop
+#   catg> music replication        round and round, until music off
+#   catg> music drift once
+#   catg> music off                music alone lists the songs there are
+#
+# NAME is /songs/NAME.song, or any file.  tools/mksongs.py writes them.
+  MAIN B
+.const SONGBUF 0x600000
+.const SONGMAX 65536
+.const PATH    0x5F0000
+.include "fasta.inc"            # FA_ARGS
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N LIST *
+  FA_ARG1 F &"off" STREQ STOP *
+  SNDCARD N NOCARD *
+  PATH &"/songs/" CAT C  FA_ARG1 F CAT C  &".song" CAT C !
+  PATH FSFIND D FOUND *
+  ! FA_ARG1 F FSFIND D FOUND *
+  ! "no such song: " FA_ARG1 F PUTS CR LIST B
+:FOUND                             # ( id )
+  D FSSIZE D K 1 L U SONGMAX G O BAD *
+  SIZE T
+  SONGBUF FSLOAD N IOERR *
+  FA_ARG2 F &"once" STREQ N K 2 O  # 1 round and round, 2 after this program ends
+  FL T
+  SONGBUF SIZE F FL F SONG N BAD1 *
+  "playing " FA_ARG1 F PUTS "   (music off stops it)" CR R
+:STOP
+  SONGOFF R
+:BAD
+  ! !
+:BAD1
+  FA_ARG1 F PUTS " is not a song" CR R
+:IOERR
+  "disk read error" CR R
+:NOCARD
+  "music needs a sound card (an AC'97, as in VirtualBox)" CR R
+:LIST
+  "usage: music NAME [once]   music off" CR
+  "songs: replication (fast)  drift (slow)  transcription (walks), in /songs" CR
+  SONGAT K 0 L LI_R *
+  "one is playing" CR
+:LI_R
+  R
+
+:CAT                               # (to text -- end)  copy it; the end is where the next one goes
+  U U Z U STRLEN K 1 A MOVE        # with its 0
+  STRLEN A R
+
+.align 8
+:SIZE .quad 0
+:FL   .quad 0

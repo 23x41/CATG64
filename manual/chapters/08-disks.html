@@ -6,7 +6,7 @@ lede: How programs get onto a disk, how the kernel finds, loads and runs them, w
 -->
 <h2>Making a disk</h2>
 <term lang="sh">
-$ python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games -o apps.img
+$ python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/apps/songs -o apps.img
 $ python3 CATG64.py disk --src examples/apps examples/src -o disk.img       # folders, with their sources
 $ python3 CATG64.py disk -o genes.img                                       # just /dna and /examples
 </term>
@@ -241,6 +241,17 @@ and the interrupt flag, and the shell reprograms the timer.</p>
 <tr><td class="m">SNDCARD</td><td class="m">( -- flag )</td><td>is there a card? Without one the other words do nothing</td></tr>
 </tbody></table></div>
 <p><code>dnasong FILE</code> gives each of the 64 codons a sound of its own: the first base picks the instrument, the other two the note, the start codon is a rising chime and the stop codons fall away. A file that is not DNA is turned into it first, two bits a base. <code>tune</code> plays a minuet, and <code>beep HZ MS</code> in the shell sounds a note. <code>run --wav out.wav --timer 500000</code> gives the emulator a card and writes what it played; <code>tests/soundtest.py</code> measures the sound that way.</p>
+
+<h3 id="songs">Songs in the background</h3>
+<p><code>lib/music.aa</code> plays a song made of patterns: up to eight channels, 16 instruments. The timer interrupt starts its notes, so a program can draw, compute or wait for a key meanwhile. Songs and <code>SOUND</code> share the eight voices.</p>
+<div class="tbl"><table>
+<thead><tr><th>word</th><th>stack</th><th>what it does</th></tr></thead>
+<tbody>
+<tr><td class="m">SONG</td><td class="m">( addr n flags -- ok )</td><td>play the n bytes at addr; they are copied. Flags: 1 round and round, 2 go on after the program ends. 0 without a card, or if it is not a song</td></tr>
+<tr><td class="m">SONGOFF</td><td class="m">( -- )</td><td>stop it</td></tr>
+<tr><td class="m">SONGAT</td><td class="m">( -- n )</td><td>rows played so far; -1 when none plays</td></tr>
+</tbody></table></div>
+<p><code>music NAME</code> plays <code>/songs/NAME.song</code> while you go on in the shell, and <code>music off</code> stops it. <code>tools/mksongs.py</code> writes the three songs from lines of notes. To save a file, a program calls <code>FSSAVE</code> <code>( path buffer bytes kind -- errno )</code>.</p>
 
 <h2>The kernel API</h2>
 <p>The kernel writes the address of each routine a disk program may call into <code>API_TABLE</code> (<code>0xC00</code>), 8 bytes a slot. A disk program calls slot <i>i</i> with

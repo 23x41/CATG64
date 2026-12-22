@@ -1,0 +1,9 @@
+# saveprog.aa -- for tests/musictest.py: FSSAVE (path buffer bytes kind -- errno)
+  &"out.txt"
+  ARGV FETCH8 SECOND *
+  &"a longer first text" D STRLEN DO B
+:SECOND
+  &"second" D STRLEN
+:DO
+  K 0 FSSAVE "saved " PUTN CR
+  &"box" &"x" K 1 K 0 FSSAVE "folder " PUTN CR

@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (136 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (141 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -68,7 +68,7 @@ Everything in the OS is CATG64 code, apart from the boot sector and runtime and 
 You need Python 3 and VirtualBox. From the project's folder:
 
 ```sh
-python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/orbit.aa -o apps.img
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/apps/songs examples/orbit.aa -o apps.img
 python3 CATG64.py build examples/kernel.aa -o os.img
 python3 CATG64.py vbox os.img --disk apps.img --fresh
 ```
@@ -487,6 +487,8 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | KEYDOWN | `( scancode -- flag )` is that key held down now? Scancode set 1, +0x80 for the keys sent with E0 (the arrows are 0xC8 0xCB 0xCD 0xD0); 0 asks whether the keyboard is this program's. Only the window in front sees keys, and keys from COM1 are never down, as a serial line has no releases (`lib/term.aa`, `games/helix`) |
 | GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GTEXTS GTARGET GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
 | SOUND BEND TONE NOISE SNDPLAY SNDVOL SNDOFF SNDLEFT SNDCARD | the sound card: eight voices at once (`lib/sound.aa`, [Sound](#sound)) |
+| SONG SONGOFF SONGAT | a song in the background (`lib/music.aa`, [Sound](#sound)) |
+| FSSAVE | `( path buffer bytes kind -- errno )` make a file, or replace what is in it; kind 0 is data, 1 a program, and errno 0 is done |
 
 Files in `lib/` are linked in automatically when a program uses one of their
 `__NAMES`, and only then.
@@ -602,6 +604,22 @@ In the shell, `beep [HZ [MS]]` sounds a note. `tune` plays a minuet, and
 codons: the first base picks the instrument (T drums, C pulse, A organ, G
 bass), the other two the note, ATG is a rising chime and the stop codons fall
 away. A file that isn't DNA is turned into it first, two bits a base.
+
+**Songs in the background** (`lib/music.aa`). A song is patterns of notes for up to
+eight channels and 16 instruments. The timer interrupt starts its notes, so a
+program can draw, compute or wait for a key meanwhile. The song and `SOUND` share
+the eight voices.
+
+| word | stack | |
+|---|---|---|
+| `SONG` | `( addr n flags -- ok )` | play the n bytes at addr (they are copied). Flags: 1 round and round, 2 go on after the program ends. 0: no card, or not a song |
+| `SONGOFF` | `( -- )` | stop it |
+| `SONGAT` | `( -- n )` | rows played so far, to draw in time with it; -1 when none plays |
+
+`music NAME` plays `/songs/NAME.song` while you go on in the shell or on the desktop,
+and `music off` stops it. Three come with it: `replication`, `drift` and
+`transcription`. `tools/mksongs.py` writes them from lines of notes; the format is at
+the top of `lib/music.aa`.
 
 `vbox` gives the VM the card and plays through your computer's speakers
 (`--no-sound`: no card). `run --wav out.wav --timer 500000` gives the emulator
@@ -802,7 +820,7 @@ playground's Biology tab (`tests/biokittest.py` checks them against
 * `examples/opcodes/`: one small program per opcode
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
-  `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `dnasong` (a
+  `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
   file as music, a sound for every codon), and `gc`, `orf`, `translate`, which share `fasta.inc`) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
@@ -1274,6 +1292,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `apptest` `gametest` `biokittest` | calc, date and snake; twelve of the games; the DNA programs |
 | `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, and `KEYDOWN` |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
+| `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |
 | `hvtest` | the hypervisor, in QEMU on an AMD processor (elsewhere only its machine code is checked) |
 | `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |

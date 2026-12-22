@@ -219,6 +219,8 @@ MACROS = {
     "SOUND": "__SND_SOUND C", "BEND": "__SND_BEND C", "TONE": "__SND_TONE C", "NOISE": "__SND_NOISE C",
     "SNDPLAY": "__SND_PLAY C", "SNDVOL": "__SND_VOLUME C", "SNDOFF": "__SND_OFF C", "SNDLEFT": "__SND_LEFT C",
     "SNDCARD": "__SND_CARD C",
+    # songs in the background (lib/music.aa), and saving a file (lib/asm.aa)
+    "SONG": "__MUS_PLAY C", "SONGOFF": "__MUS_OFF C", "SONGAT": "__MUS_POS C", "FSSAVE": "__FS_SAVE C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -248,6 +250,8 @@ API_NAMES = [
     "__SND_VOLUME", "__SND_OFF", "__SND_LEFT",
     # which keys are held down (lib/term.aa)
     "__TERM_KEYDOWN",
+    # songs in the background (lib/music.aa), and saving a file (lib/asm.aa)
+    "__MUS_PLAY", "__MUS_OFF", "__MUS_POS", "__FS_SAVE",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -844,7 +848,7 @@ def resolve(prog: Program):
         else: missing.setdefault(it.ref, it.where)
     return missing
 
-LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "task.aa", "edit.aa",
+LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "music.aa", "task.aa", "edit.aa",
              "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsrx.aa", "jsdom.aa", "img.aa", "browse.aa", "brform.aa", "brimg.aa", "gui.aa", "hv.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 

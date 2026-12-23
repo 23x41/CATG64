@@ -119,6 +119,8 @@ jobs:
         run: python3 tests/foldtest.py
       - name: "family: genes, alignment, distances and every branch of the tree against the same rules in Python"
         run: python3 tests/familytest.py
+      - name: "secret: messages hidden in genes, every saved file and every codon against the same code in Python"
+        run: python3 tests/secrettest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

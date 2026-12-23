@@ -100,6 +100,7 @@ R
 <tr><td class="m">ribosome FILE</td><td>a gene being translated, in 3-D and with sound: see <a href="#ribosome">below</a></td></tr>
 <tr><td class="m">fold FILE [BASE [HOW MANY]]</td><td>an RNA folds by its base pairs, and a protein puzzle: see <a href="#fold">below</a></td></tr>
 <tr><td class="m">family [FOLDER [WORDS]]</td><td>a family tree of animals or viruses, from their DNA: see <a href="#family">below</a></td></tr>
+<tr><td class="m">secret FILE [NEWFILE TEXT]</td><td>hide a message in a gene, or read it: see <a href="#secret">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -343,6 +344,32 @@ and what it makes is missing: no tail, white skin, and the animal stands still.<
 catg> family /dna/large dengue,zika,west-nile,yellow,japanese
 </term>
 <p>Much of the tree is right: the apes, the mammoth beside the sea cow, the dog beside the bear, the moa beside the chicken. <b>But it is a guess, and some of it is wrong.</b> Birds are nearer to mammals than to fish, the thylacine is nearer to the dog than to the platypus, and the mouse is nearer to us than the aurochs is. Branches that changed quickly draw each other or the root towards them, and one short piece of DNA from few animals cannot put that right. A high number does not help: it says that the same data give the same tree again, not that the tree is true. <code>tests/familytest.py</code> works out the alignment, the distances and every branch again in Python.</p>
+
+<h3 id="secret">A message in a gene: secret</h3>
+<shot name="secret"><code>secret</code> on human β-globin. Yellow codons were swapped, pink opcodes are what they run as now. The small blue digits are the bits; each letter of the message has a colour.</shot>
+<p>Most amino acids have several codons, and which of them a gene uses changes nothing in its protein. So the choice can carry a message: two bits where there are four or six codons, one bit where there are two or three. M and W have one codon each and carry nothing, and the stop is left alone.</p>
+<p>First come 8 bits with the number of letters and 16 bits to check them (CRC-16), then 7 bits for each letter. A codon that has the right bits already stays. On this machine every codon is an opcode, so each swap changes the program that the gene is, while its protein stays the same.</p>
+<div class="tw"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
+<tr><td class="m">letters</td><td>the message; Backspace takes one away</td></tr>
+<tr><td class="m">Tab</td><td>the gene as it is in the file, and back</td></tr>
+<tr><td class="m">left right</td><td>another gene of the file</td></tr>
+<tr><td class="m">up down</td><td>more of a long gene</td></tr>
+<tr><td class="m">Enter</td><td>save the file with the message as <code>secret1.fa</code>, <code>secret2.fa</code> …</td></tr>
+<tr><td class="m">Esc</td><td>quit, and print the messages that the file has</td></tr>
+</tbody></table></div>
+<p>Or from the command line, in the longest gene. Then run it before and after:</p>
+<term>
+catg> secret /dna/small/human-insulin.fa love.fa meet me
+love.fa: 7 letters in the gene at base 60 (110 amino acids)
+26 of 111 codons swapped, the protein is the same, the program is not:
+  codon     2  A   GCC FETCH32  becomes  GCT INV
+  ...
+catg> secret love.fa                    reads it again
+catg> /dna/small/human-insulin.fa       374 opcodes ran
+catg> love.fa                           410 opcodes ran
+</term>
+<p><b>It is hidden, not encrypted</b>: anyone with this program can read it. Where genes overlap, as in many viruses, only the protein of the gene you chose is sure to stay the same. In a living cell the choice of codons does matter a little, for example for how fast a protein is made. Arita and Ohashi put tags in the genes of living things in 2004. <code>tests/secrettest.py</code> makes every file again in Python and compares them byte for byte.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

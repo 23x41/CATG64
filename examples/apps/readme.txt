@@ -54,6 +54,8 @@ DNA (try the genes in /dna: ls dna/small):
   secret FILE [NEWFILE TEXT]  hide a message in a gene, its protein stays the same; read it
   gel FILE           cut DNA with EcoRI and BamHI, and run the pieces on a gel
   oracle FILE [story]  a poem, or a story: every codon of the gene chooses a word
+  phage [DROP]       you are a virus: land on a cell, inject, and get away
+                     before it bursts (3-D, needs a graphics screen)
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 

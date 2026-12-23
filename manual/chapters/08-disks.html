@@ -98,6 +98,7 @@ R
 <tr><td class="m">creatures FILE [FILE2]</td><td>genes as animals, which can be bred and saved: see <a href="#creatures">below</a></td></tr>
 <tr><td class="m">landscape FILE</td><td>a genome as an island to fly over: see <a href="#landscape">below</a></td></tr>
 <tr><td class="m">ribosome FILE</td><td>a gene being translated, in 3-D and with sound: see <a href="#ribosome">below</a></td></tr>
+<tr><td class="m">fold FILE [BASE [HOW MANY]]</td><td>an RNA folds by its base pairs, and a protein puzzle: see <a href="#fold">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -298,6 +299,25 @@ and what it makes is missing: no tail, white skin, and the animal stands still.<
 <p>A bead is as big as its amino acid. The kind gives its colour and its instrument: amber and an organ for oily, red and a saw for acid, blue and a pulse for basic, green and a triangle for polar, white and a sine for C G P Y. The bigger the amino acid, the lower the note, on a five-note scale.</p>
 <p><b>+</b> and <b>-</b> change the speed (a human cell adds about 5 a second, <i>E. coli</i> about 15), <b>left</b> and <b>right</b> the gene, <b>R</b> starts again, <b>S</b> turns the sound off, <b>space</b> stops, <b>Q</b> quits.</p>
 <p>The steps, the letters and the protein are real. The notes are invented, and the chain is drawn as one long alpha helix with 3.6 amino acids a turn, not as it would fold. <code>tests/ribosometest.py</code> works out the genes, the notes and the place of every bead again in Python.</p>
+
+<h3 id="fold">Folding: fold</h3>
+<shot name="fold"><code>fold dna/small/ecoli-16s-rrna.fa 500 140</code>: a piece of the RNA of a ribosome. White bars are G–C pairs, light blue ones A–U and violet ones G–U.</shot>
+<p>RNA is one strand, and it pairs with itself. <code>fold FILE</code> takes the first 400 bases of a file, or as many as you say from the base you say, and finds the way of pairing that has the least free energy of all. Pairs that lie on each other hold it together; loops cost, the more the longer. The method is Zuker's (1981), and the energies are those measured by Turner's group (2004).</p>
+<p>Try <code>fold dna/small/viroid-pstvd.fa</code>. A viroid is a plant disease that is nothing but a ring of RNA, without a single gene, and all 359 bases of this one fold into one long rod.</p>
+<p><b>M</b> changes one base at random and folds it again, <b>U</b> takes the file's bases, <b>N</b> goes to the next piece, <b>R</b> shows the folding again, and the arrow keys with <b>+</b> and <b>-</b> look around. Below the picture the fold is written as brackets: <code>(</code> pairs with its <code>)</code>, and <code>.</code> is a base without a partner.</p>
+<p>Some finer energy rules are left out, and so are knots, so a real RNA may look different. Every loop is drawn as a ring with equal sides; the angles between helices mean nothing.</p>
+<shot name="fold-protein">Key 2: a piece of β-globin on the grid. The glowing bars are the points.</shot>
+<p>Key <b>2</b> is a puzzle. It takes 32 amino acids of the longest gene and lays them on a grid. In water, oily amino acids (amber) hide from it inside, and that is most of why proteins fold. So there is one point for every two oily ones that touch but are not next to each other in the chain. This is Dill's model (1985).</p>
+<div class="tw"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
+<tr><td class="m">left right</td><td>choose a place in the chain</td></tr>
+<tr><td class="m">up down</td><td>turn everything after it to the left or to the right</td></tr>
+<tr><td class="m">F</td><td>flip the corner there to the other side</td></tr>
+<tr><td class="m">U R</td><td>undo; straight again</td></tr>
+<tr><td class="m">C B</td><td>the computer tries, until you press C again; the best one so far</td></tr>
+<tr><td class="m">N 1</td><td>the next 32 amino acids; back to the RNA</td></tr>
+</tbody></table></div>
+<p>Even on a grid the best fold is hard to find: nobody knows a way that is always fast. The computer changes the chain at random, keeps what is better and now and then what is worse (Metropolis, 1953). <code>tests/foldtest.py</code> works out the energies again in Python for every piece of four RNAs.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

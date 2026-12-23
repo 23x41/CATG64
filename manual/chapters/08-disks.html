@@ -110,6 +110,7 @@ R
 <tr><td class="m">wav FILE, scope</td><td>play sound files, and see any sound: <a href="#wav">below</a></td></tr>
 <tr><td class="m">phage [DROP]</td><td>a 3-D space shooter, and you are the virus: see <a href="#phage">below</a></td></tr>
 <tr><td class="m">racer [FILE]</td><td>a race through a double helix made of any gene: see <a href="#racer">below</a></td></tr>
+<tr><td class="m">battle [FOLDER]</td><td>a fight between genes: see <a href="#battle">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -530,6 +531,23 @@ A green, C blue, G yellow, T red. Across from each lies the tile of its partner.
 and it gets faster. A race has 400 to 1200 pairs, and a shorter gene is run several times. Left and right (or <b>A D</b>) go round the tunnel, <b>P</b> pauses, <b>Q</b> quits.</p>
 <p>Real DNA turns once in 10.5 pairs. This one turns once in 42.7, or nobody could steer. That the two strands are not opposite each other, but have a wide groove on one side and a
 narrow one on the other, is real.</p>
+
+<h3 id="battle">Gene battle</h3>
+<shot name="battle"><code>battle</code>: the pictures are the files' <a href="#badge">badges</a>, and a fight begins with a gene's jingle.</shot>
+<p><code>battle</code> lists the genes of <code>/dna/small</code>, <code>battle FOLDER</code> those of another folder. The fighter is the longest open reading frame of the file, and its
+numbers are what that protein is made of. Choose one, and it meets six others: the first at 76 % of its health and power, each next one at 7 % more.</p>
+<table>
+<tr><th>number</th><th>from</th></tr>
+<tr><td>health</td><td>60, and one for every 10 amino acids, 120 at most</td></tr>
+<tr><td>armour</td><td>the percentage of glycine, alanine and serine over 15. Half of silk is these three</td></tr>
+<tr><td>power</td><td>10, and half the percentage of the charged ones, D E K R</td></tr>
+<tr><td>speed</td><td>50, less one for every 15 amino acids, plus the percentage of F, W and Y</td></tr>
+<tr><td>sting</td><td>the percentage of cysteine; from 4 on it poisons. The cone snail's conotoxin has 24</td></tr>
+<tr><td>type</td><td>acid, base, oil or water: what it has most of, against the usual. Acid beats base, base oil, oil water, water acid</td></tr>
+</table>
+<p>The moves are keys <b>1</b> to <b>4</b>, or a click: <b>Strike</b>; the type's own attack, which goes half under the armour; <b>Sting</b>, or <b>Fold</b> for more armour; and, twice a fight, what
+the gene is known for. Silk ties the other one up, glowing proteins blind it, lysozyme bursts its armour, antifreeze freezes it, RecA mends itself, viruses feed on it, growth hormone and insulin grow.</p>
+<p>The proteins and what they are known for are real, the rules of the fight are invented. <code>tests/battletest.py balance</code> prints how often each gene wins when it is played well.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

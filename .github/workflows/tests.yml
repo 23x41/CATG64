@@ -170,6 +170,8 @@ jobs:
           python-version: "3.13"
       - name: "racer: track, ride and music against Python, and a bot that wins"
         run: python3 tests/racertest.py
+      - name: "battle: 64 fighters and whole matches against the same rules in Python"
+        run: python3 tests/battletest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

@@ -1,0 +1,642 @@
+# battle.aa -- a fight between genes: every number of a fighter comes from its real protein
+#   catg> battle                 (the genes of /dna/small)
+#   catg> battle FOLDER          (your own .fa files)
+#
+# Choose a gene; it meets six others, the first at 76 % of its
+# strength, each next one at 7 % more.  A fighter is the longest
+# open reading frame of its file, and its numbers are what that protein is made of:
+#
+#   health   60, and 1 more for every 10 amino acids, 120 at most
+#   armour   glycine, alanine and serine over 15 %, 40 at most: silk is half of them
+#   power    10, and half the percentage of charged ones, D E K R
+#   speed    50, less 1 for every 15 amino acids, plus the percentage of F W Y
+#   sting    the percentage of cysteine; 4 or more can sting.  A cone snail's venom has 24
+#   type     acid (D E), base (K R), oil (A L I M F W P V) or water (S T N Q H Y): the one it has
+#            the most of, against what is usual.  acid > base > oil > water > acid
+#
+# Four moves:
+#   1 Strike   power, less the armour
+#   2 the type's own: 0.8 of the power, half the armour counts, 1.5 times against what it
+#     beats and 0.67 times against what beats it
+#   3 Sting: a third of the power, and poison for four turns; or, without a sting, Fold: armour + 12
+#   4 twice a fight: what the gene is known for (SPECIALS below), else Refold: health + a quarter
+# The faster one moves first.  The rules are a game's; the proteins are real.
+
+.const FSIZE  256                   # a fighter: these, a quad each
+.const F_NUM  0                     # its badge
+.const F_MAX  8
+.const F_HP   16
+.const F_ARM  24
+.const F_POW  32
+.const F_SPD  40
+.const F_STING 48
+.const F_TYPE 56
+.const F_POIS 64                    # poisoned for so many turns
+.const F_DOSE 72
+.const F_BLIND 80                   # its next so many attacks may miss
+.const F_SKIP 88                    # it cannot move for so many turns
+.const F_OWN  96                    # what its fourth move does
+.const F_USES 104
+.const F_SIZE 112                   # amino acids
+.const F_NAME 128                   # 48 letters
+.const NMAX   200
+.const NAMES  0x500000              # 64 bytes each
+.const LINES  6                     # of the log
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "ui.inc"
+.include "play.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 MA_F *
+  &"/dna/small" FA_ARG1 T
+:MA_F
+  LISTED C
+  COUNT F K 2 L FEW *
+  UI_OPEN C N NOFB *
+  __TICKS F PL_SEED T
+  LOOK C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  STEPS C
+  UI_SIZED C N LO_1 *
+  UI_FIT C K 1 STALE T
+:LO_1
+  STALE F N LO_2 *
+  K 0 STALE T DRAW C
+:LO_2
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  SNDOFF GEND
+  "battle: " WINS F PUTN " won" CR R
+:FEW
+  "battle needs a folder with two genes (.fa) or more: battle FOLDER" CR R
+:NOFB
+  "battle draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+:LISTED                             # the .fa files of the folder, to NAMES and COUNT
+  FA_ARG1 F NAMES NMAX FSLIST TOTAL T
+  K 0
+:LI_L                               # ( i )
+  D TOTAL F L N LI_E *
+  D K 6 < NAMES A                   # ( i entry )
+  D K 40 A FETCH8 K 1 E N LI_N *
+  D D STRLEN A K 3 S &".fa" STREQ N LI_N *
+  D COUNT F K 6 < NAMES A K 64 MOVE
+  COUNT F K 1 A COUNT T
+:LI_N
+  ! K 1 A LI_L B
+:LI_E
+  ! R
+
+# ---------------------------------------------------------------------
+# a file becomes a fighter
+# ---------------------------------------------------------------------
+:FIGHTER                            # (i rec -- ok)
+  ME T  ME F FSIZE K 0 FILL
+  K 6 < NAMES A  D ME F F_NAME A K 47 MOVE
+  D STRLEN ME F F_NAME A A K 3 S K 0 Z STORE8
+  PATHB UI_NEW C FA_ARG1 F UI_ADD C &"/" UI_ADD C UI_ADD C
+  PATHB BADGE ME F F_NUM A T
+  PATHB FSFIND D N FI_NO *
+  FSSIZE FA_MAX G FI_NO1 *
+  PATHB FA_LOAD C N FI_NO1 *
+  FA_LEN F K 30 L FI_NO1 *
+  K 20 FA_ORFS C  FA_NORF F N FI_NO1 *
+  TALLY K 512 K 0 FILL
+  K 0 FA_GENE C !  K 0 FA_ORF C F  D ME F F_SIZE A T  D SIZE T
+  TALLY FA_TALLY C
+  &"GAS" SHARE C K 15 S K 0 MAX K 40 MIN ME F F_ARM A T
+  &"DEKR" SHARE C K 1 > K 10 A ME F F_POW A T
+  &"FWY" SHARE C SIZE F K 600 MIN K 15 V S K 50 A ME F F_SPD A T
+  &"C" SHARE C ME F F_STING A T
+  SIZE F K 600 MIN K 10 V K 60 A D ME F F_MAX A T ME F F_HP A T
+  K 2 ME F F_USES A T
+  K 0 BESTT T
+  &"DE" SHARE C K 10 S K 1 < BESTV T
+  &"KR" SHARE C K 10 S K 1 < K 1 ISTYPE C
+  &"ALIMFWPV" SHARE C K 40 S K 2 ISTYPE C
+  &"STNQHY" SHARE C K 26 S K 3 ISTYPE C
+  BESTT F ME F F_TYPE A T
+  KNOWN C
+  K 1 R
+:FI_NO
+  !
+:FI_NO1
+  K 0 R
+:ISTYPE                             # (how much more than usual, type --)
+  U BESTV F G N IS_N *
+  BESTT T BESTV T R
+:IS_N
+  ! ! R
+:SHARE                              # (letters -- percent)  of the protein
+  LETT T K 0 K 0
+:SA_L                               # ( sum codon )
+  D K 64 L N SA_E *
+  LETT F U FA_CODE A FETCH8 HAS C N SA_N *
+  D K 3 < TALLY A F @ A Z
+:SA_N
+  K 1 A SA_L B
+:SA_E
+  ! K 100 M SIZE F K 1 MAX V R
+:HAS                                # (text letter -- flag)
+  U FETCH8 N HA_NO *
+  U FETCH8 U E HA_YES *
+  Z K 1 A Z HAS B
+:HA_NO
+  ! ! K 0 R
+:HA_YES
+  ! ! K 1 R
+:KNOWN                              # what ME is known for, by its file's name
+  SPECIALS
+:KN_L                               # ( entry )  kind, then the piece of the name
+  D FETCH8 K 255 E KN_E *
+  D K 1 A ME F F_NAME A Z INSIDE C KN_IT *
+  K 1 A D STRLEN A K 1 A KN_L B
+:KN_IT
+  FETCH8 ME F F_OWN A T R
+:KN_E
+  ! R
+:INSIDE                             # (text piece -- flag)
+  PIECE T
+:IN_L                               # ( text )
+  D PIECE F
+:IN_C                               # ( text t p )
+  D FETCH8 N IN_YES *
+  U FETCH8 U FETCH8 E N IN_N *
+  K 1 A Z K 1 A Z IN_C B
+:IN_YES
+  ! ! ! K 1 R
+:IN_N
+  ! !
+  D FETCH8 N IN_NO *
+  K 1 A IN_L B
+:IN_NO
+  ! K 0 R
+
+:BOOST                              # (rec percent --)  health and power
+  PCT T
+  D F_MAX A D F PCT F M K 100 V D @ T  U F_HP A T
+  F_POW A D F PCT F M K 100 V Z T R
+
+# ---------------------------------------------------------------------
+# the fight.  ATT does something to DEF
+# ---------------------------------------------------------------------
+:FACTOR                             # (-- percent)  of ATT's type against DEF's
+  DEF F F_TYPE A F ATT F F_TYPE A F S K 3 P
+  D K 1 E FA_GOOD *
+  K 3 E FA_POOR *
+  K 100 R
+:FA_GOOD  ! K 150 R
+:FA_POOR  K 67 R
+:SOFTEN                             # (damage armour% -- damage)  that much of DEF's armour counts
+  DEF F F_ARM A F M K 50 V K 100 A  Z K 100 M Z V R
+:MISSES                             # (-- flag)
+  ATT F F_BLIND A F N MI_1 *
+  ATT F F_BLIND A D F K 1 S Z T
+  K 100 PL_RND C K 60 L MI_YES *
+:MI_1
+  K 16 PL_RND C N R
+:MI_YES
+  K 1 R
+:HURT                               # (damage --)  85 to 115 percent of it, 1 at least
+  K 31 PL_RND C K 85 A M K 100 V K 1 MAX
+  DEF F F_HP A F MIN DONE T
+  DEF F F_HP A D F DONE F S Z T
+  &" takes " DEF F TELL C DONE F UI_ADDN C &"." UI_ADD C R
+:HEAL                               # (n --)  ATT gets it back
+  ATT F F_MAX A F ATT F F_HP A F S MIN DONE T
+  ATT F F_HP A D F DONE F A Z T R
+:TELL                               # (text rec --)  "name text", on in the log
+  F_NAME A UI_ADD C UI_ADD C R
+
+:ACT                                # (move 1..4 --)
+  MOVED T
+  NEWLINE C
+  ATT F F_SKIP A F N AC_1 *
+  ATT F F_SKIP A D F K 1 S Z T
+  &" cannot move." ATT F TELL C R
+:AC_1
+  ATT F F_NAME A UI_ADD C &": " UI_ADD C MOVED F ATT F MOVENAME C UI_ADD C &". " UI_ADD C
+  MOVED F K 3 E ATT F F_STING A F K 4 L P AC_FOLD *
+  MOVED F K 4 E AC_OWN *
+  MISSES C AC_MISS *
+  MOVED F K 2 E AC_TYPE *
+  MOVED F K 3 E AC_STING *
+  ATT F F_POW A F K 100 SOFTEN C HURT C
+  K 6 K 30000 K 180 K 120 SOUND ! R
+:AC_MISS
+  &"It misses." UI_ADD C  K 6 K 90000 K 60 K 100 SOUND ! R
+:AC_TYPE
+  ATT F F_POW A F K 8 M FACTOR C M K 1000 V K 50 SOFTEN C HURT C
+  FACTOR C K 100 G N AC_T1 *
+  &" That works well." UI_ADD C
+:AC_T1
+  FACTOR C K 100 L N AC_T2 *
+  &" That does little." UI_ADD C
+:AC_T2
+  K 3 K 20000 FACTOR C K 100 M A K 180 K 250 SOUND ! R
+:AC_STING
+  ATT F F_POW A F K 3 V K 100 SOFTEN C HURT C
+  K 4 DEF F F_POIS A T  ATT F F_STING A F K 1 > K 2 A DEF F F_DOSE A T
+  &" It is poisoned." UI_ADD C
+  K 0 K 60000 K 140 K 300 SOUND K 20000 Z BEND R
+:AC_FOLD
+  ATT F F_ARM A D F K 12 A K 60 MIN Z T
+  &"Armour " UI_ADD C ATT F F_ARM A F UI_ADDN C &"." UI_ADD C
+  K 5 K 40000 K 140 K 300 SOUND ! R
+:AC_OWN
+  ATT F F_USES A F AC_O1 *
+  &"Nothing is left of it." UI_ADD C R
+:AC_O1
+  ATT F F_USES A D F K 1 S Z T
+  K 4 K 50000 K 160 K 400 SOUND K 80000 Z BEND
+  ATT F F_OWN A F K 3 < OWNS A F B
+:OW_REFOLD  ATT F F_MAX A F K 4 V HEAL C HEALED B
+:OW_REPAIR  ATT F F_MAX A F K 45 M K 100 V HEAL C
+:HEALED
+  &"Health + " UI_ADD C DONE F UI_ADDN C &"." UI_ADD C R
+:OW_WEB
+  K 1 DEF F F_SKIP A T  ATT F F_ARM A D F K 10 A K 60 MIN Z T
+  &" is tied up." DEF F TELL B
+:OW_FLASH
+  K 2 DEF F F_BLIND A T
+  &" sees nothing." DEF F TELL B
+:OW_BURST
+  K 0 DEF F F_ARM A T  ATT F F_POW A F K 100 SOFTEN C HURT C
+  &" Its armour is gone." UI_ADD B
+:OW_FREEZE
+  K 2 DEF F F_SKIP A T
+  &" is frozen stiff." DEF F TELL B
+:OW_BURN
+  ATT F F_POW A F K 8 M K 5 V K 100 SOFTEN C HURT B
+:OW_INFECT
+  ATT F F_POW A F K 100 SOFTEN C HURT C DONE F HEAL C
+  &" It feeds on that." UI_ADD B
+:OW_GROW
+  ATT F F_POW A D F K 5 M K 4 V Z T
+  &"Power " UI_ADD C ATT F F_POW A F UI_ADDN C &"." UI_ADD B
+
+:MOVENAME                           # (move rec -- text)
+  Z D K 1 E MN_1 *  D K 2 E MN_2 *  K 3 E MN_3 *
+  F_OWN A F K 3 < OWNNAMES A F R
+:MN_1  ! ! &"Strike" R
+:MN_2  ! F_TYPE A F K 3 < TYPEMOVES A F R
+:MN_3
+  F_STING A F K 4 L MN_FOLD *
+  &"Sting" R
+:MN_FOLD
+  &"Fold" R
+
+:CHOOSE                             # (-- move)  what a gene does that nobody plays: ATT against DEF
+  ATT F F_USES A F N CH_1 *
+  ATT F F_OWN A F D K 0 E U K 5 E O Z K 7 E O  CH_HEALS *
+  K 100 PL_RND C K 35 L CH_4 *
+  CH_1 B
+:CH_HEALS
+  ATT F F_HP A F K 100 M ATT F F_MAX A F K 35 M L CH_4 *
+:CH_1
+  ATT F F_STING A F K 4 L CH_2 *
+  DEF F F_POIS A F CH_3 *
+  K 100 PL_RND C K 50 L CH_33 *
+  CH_3 B
+:CH_2
+  ATT F F_ARM A F K 20 L N CH_3 *
+  K 100 PL_RND C K 20 L CH_33 *
+:CH_3
+  ATT F F_POW A F K 100 SOFTEN C
+  ATT F F_POW A F K 8 M FACTOR C M K 1000 V K 50 SOFTEN C
+  L K 1 A R
+:CH_33  K 3 R
+:CH_4   K 4 R
+
+:POISON                             # (rec --)  at the end of a turn
+  D F_POIS A F N PO_R *
+  D F_HP A F K 1 L PO_R *
+  D F_POIS A D F K 1 S Z T
+  D F_HP A F U F_DOSE A F MIN DONE T
+  D F_HP A D F DONE F S Z T
+  NEWLINE C
+  &" loses " U TELL C  DONE F UI_ADDN C &" to the poison." UI_ADD C
+:PO_R
+  ! R
+:NEWLINE                            # the log moves up
+  LOGS K 100 A LOGS LINES K 1 S K 100 M MOVE
+  LOGS LINES K 1 S K 100 M A UI_NEW C R
+
+# ---------------------------------------------------------------------
+# the match.  MODE: 0 choosing a gene  1 your move  2 the moves are shown  3 a fight won
+#                   4 lost  5 all six beaten
+# ---------------------------------------------------------------------
+:LOOK                               # at the gene that SEL points to
+  SEL F YOU FIGHTER C GOOD T K 1 STALE T R
+:STARTS                             # with YOU
+  K 0 ROUNDN T NEXTFOE B
+:NEXTFOE
+  ROUNDN F K 6 E NF_ALL *
+  LOGS K 100 LINES M K 0 FILL
+:NF_TRY
+  COUNT F PL_RND C D SEL F E NF_AGAIN *
+  FOE FIGHTER C N NF_TRY *
+  FOE ROUNDN F K 7 M K 76 A BOOST C
+  K 0 YOU F_POIS A T K 0 YOU F_DOSE A T K 0 YOU F_BLIND A T K 0 YOU F_SKIP A T  K 2 YOU F_USES A T
+  FOE F_NUM A F JINGLE !
+  K 1 GOTO B
+:NF_AGAIN
+  ! NF_TRY B
+:NF_ALL
+  K 5 GOTO B
+:GOTO                               # (mode --)
+  MODE T K 1 STALE T __TICKS F SINCE T K 0 STEPN T R
+
+:TURN                               # (your move --)  both have chosen
+  YOURS T
+  FOE ATT T YOU DEF T CHOOSE C THEIRS T
+  YOU F_SPD A F FOE F_SPD A F L N YOURST T
+  K 2 GOTO B
+:STEPS                              # one thing after the other, 0.7 s apart
+  MODE F K 2 E N ST_R *
+  __TICKS F SINCE F S K 70 L STEPN F N N P ST_R *
+  __TICKS F SINCE T K 1 STALE T
+  STEPN F K 1 A D STEPN T
+  D K 1 E ST_1 *  D K 2 E ST_2 *  K 3 E ST_3 *
+  K 1 GOTO B
+:ST_1  ! YOURST F SIDE B
+:ST_2  ! YOURST F N SIDE B
+:ST_3
+  YOU POISON C FOE POISON C ISOVER B
+:ST_R
+  R
+:SIDE                               # (1 you, 0 the other one --)
+  SI_YOU *
+  FOE ATT T YOU DEF T THEIRS F ACT C ISOVER B
+:SI_YOU
+  YOU ATT T FOE DEF T YOURS F ACT C
+:ISOVER                               # has one of them had enough?
+  YOU F_HP A F K 1 L OV_LOST *
+  FOE F_HP A F K 1 L N ST_R *
+  ROUNDN F K 1 A ROUNDN T  WINS F K 1 A WINS T
+  YOU F_MAX A F K 3 M K 2 > YOU ATT T HEAL C            # three quarters of the health come back
+  YOU F_POW A D F K 21 M K 20 V Z T                     # and it has learnt something
+  NEWLINE C &" is beaten.  Health + " FOE TELL C DONE F UI_ADDN C &"." UI_ADD C
+  YOU F_NUM A F JINGLE !
+  K 3 GOTO B
+:OV_LOST
+  NEWLINE C &" has unfolded." YOU TELL C
+  K 3 K 30000 K 200 K 1000 SOUND K 6000 Z BEND
+  K 4 GOTO B
+
+:KEYS
+  UI_KEY C
+  D K -1 E KE_E *
+  D K 27 E U K 'Q' E O KE_Q *
+  D K 2000 E KE_CLICK *
+  KEYED C KEYS B
+:KE_E
+  ! R
+:KE_Q
+  ! K 1 QUITS T R
+:KE_CLICK                           # on a gene, on a move, or anywhere to go on
+  !
+  MODE F N KE_CL *
+  MODE F K 1 E N KE_ON *
+  K 0
+:KE_CM
+  D K 4 L N KE_X *
+  D MOVEBOX C UI_IN C KE_CI *
+  K 1 A KE_CM B
+:KE_CI
+  K 49 A KEYED C KEYS B
+:KE_CL
+  K 0
+:KE_CLL
+  D ROWSN F L N KE_X *
+  D K 0 Z ROWY C UI_TS F K 300 M UI_TS F K 18 M UI_IN C KE_CLI *
+  K 1 A KE_CLL B
+:KE_CLI
+  TOP F A D SEL F E KE_TAKE *
+  D COUNT F L N KE_X *
+  SEL T LOOK C KEYS B
+:KE_TAKE
+  !
+:KE_ON
+  K 10 KEYED C KEYS B
+:KE_X
+  ! KEYS B
+:KEYED                              # (key --)
+  MODE F N KD_PICK *
+  MODE F K 1 E KD_MOVE *
+  MODE F K 2 E KD_X *
+  __TICKS F SINCE F S K 40 L KD_X *
+  !
+  MODE F K 3 E NEXTFOE *
+  K 0 WINS T K 0 MODE T LOOK B                          # (to the list again)
+:KD_X
+  ! R
+:KD_MOVE
+  K 49 S D K 4 ULT N KD_X *
+  K 1 A TURN B
+:KD_PICK
+  D K 1001 E KD_UP *  D K 1002 E KD_DOWN *  D K 1007 E KD_PU *  D K 1008 E KD_PD *
+  D K 10 E U K 13 E O Z K 32 E O N ST_R *
+  GOOD F STARTS *
+  R
+:KD_UP    ! K -1 KD_BY B
+:KD_DOWN  ! K 1 KD_BY B
+:KD_PU    ! K -10 KD_BY B
+:KD_PD    ! K 10
+:KD_BY
+  SEL F A K 0 MAX COUNT F K 1 S MIN SEL T LOOK B
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:PX  UI_TS F M R                    # (n -- n in the screen's own dots)
+:ROWY  K 20 M K 70 A PX C R         # (row -- y)
+:MOVEBOX                            # (move 0..3 -- x y w h)
+  D K 1 P K 240 M K 24 A PX C  Z K 1 > K 34 M K 424 A PX C  K 232 PX C K 30 PX C R
+:TEXTAT                             # (text x y rgb --)  x and y in 960ths of the screen
+  { PX C Z PX C Z } UI_PUT B
+
+:DRAW
+  K 0 K 0 UI_W F UI_AH F K 0x080412 FILLRECT
+  MODE F N DR_PICK *
+  K 60 K 90 K 25 YOU SHOWN C
+  K 780 K 24 K 20 FOE SHOWN C
+  K 24 K 290 YOU FACTS C  K 440 K 24 FOE FACTS C
+  K 0
+:DR_LOG
+  D LINES L N DR_L1 *
+  D K 100 M LOGS A  K 440 K 2 ' K 18 M K 250 A
+  K 3 ' LINES K 1 S E K 0x707898 K 0xF0F6FF PICK2 C TEXTAT C
+  K 1 A DR_LOG B
+:DR_L1
+  !
+  &"Fight " K 440 K 220 K 0xFFE45E TEXTAT C  ROUNDN F MODE F K 3 E S K 1 A K 6 MIN K 488 PX C K 220 PX C K 0xFFE45E UI_PUTN C
+  &"of 6" K 500 K 220 K 0xFFE45E TEXTAT C
+  K 0
+:DR_M
+  D K 4 L N DR_M1 *
+  D MOVEBOX C MODE F K 1 E K 0x181030 K 0x3A2470 PICK2 C FILLRECT
+  D K 1 A YOU MOVENAME C  U MOVEBOX C ! ! UI_TS F K 7 M A Z UI_TS F K 28 M A Z K 0xF0F6FF UI_PUT C
+  D K 1 A U MOVEBOX C ! ! UI_TS F K 7 M A Z UI_TS F K 8 M A Z K 0xFFE45E UI_PUTN C
+  K 1 A DR_M B
+:DR_M1
+  !
+  YOU F_USES A F K 440 PX C K 465 PX C K 0xA9B8D0 UI_PUTN C  &"left" K 0xA9B8D0 { K 452 K 465 } TEXTAT C
+  MODE F K 3 < SAYS A F UI_BAR C
+  &"1 2 3 4  a move     Q  quit" K 0xA9B8D0 UI_SAY B
+:PICK2                              # (flag a b -- b if flag else a)
+  @ P2_B *
+  ! R
+:P2_B
+  Z ! R
+
+:SHOWN                              # (x y cell rec --)  its icon
+  F_NUM A F  K 3 ' PX C  K 3 ' PX C  K 3 ' PX C  BADGEDRAW ! ! ! R
+:FACTS                              # (x y rec --)  name, health, numbers
+  ME T YY T XX T
+  ME F F_NAME A XX F YY F K 0x00F0FF TEXTAT C
+  XX F PX C YY F K 20 A PX C K 300 PX C K 10 PX C K 0x301830 FILLRECT
+  XX F PX C YY F K 20 A PX C  ME F F_HP A F K 300 M ME F F_MAX A F K 1 MAX V PX C  K 10 PX C
+  ME F F_HP A F K 4 M ME F F_MAX A F L K 0x39FF14 K 0xFF4060 PICK2 C FILLRECT
+  LINEB UI_NEW C &"health " UI_ADD C ME F F_HP A F UI_ADDN C &" of " UI_ADD C ME F F_MAX A F UI_ADDN C
+  &"   type " UI_ADD C ME F F_TYPE A F K 3 < TYPES A F UI_ADD C
+  LINEB XX F YY F K 36 A K 0xF0F6FF TEXTAT C
+  LINEB UI_NEW C &"power " UI_ADD C ME F F_POW A F UI_ADDN C &"  armour " UI_ADD C ME F F_ARM A F UI_ADDN C
+  &"  speed " UI_ADD C ME F F_SPD A F UI_ADDN C &"  sting " UI_ADD C ME F F_STING A F UI_ADDN C
+  LINEB XX F YY F K 54 A K 0xA9B8D0 TEXTAT C
+  LINEB UI_NEW C ME F F_SIZE A F UI_ADDN C &" amino acids" UI_ADD C
+  ME F F_POIS A F N FC_1 *
+  &"   POISONED" UI_ADD C
+:FC_1
+  ME F F_BLIND A F N FC_2 *
+  &"   BLINDED" UI_ADD C
+:FC_2
+  ME F F_SKIP A F N FC_3 *
+  &"   HELD" UI_ADD C
+:FC_3
+  LINEB XX F YY F K 72 A K 0xFF9ACD TEXTAT B
+
+:DR_PICK                            # the list, and the one it points at
+  &"GENE BATTLE" K 24 PX C K 18 PX C K 0xFF2BD6 K -1 K 3 PX C GTEXTS
+  UI_AH F K 90 PX C S K 20 PX C V COUNT F MIN ROWSN T
+  SEL F TOP F MIN  SEL F ROWSN F S K 1 A MAX TOP T
+  K 0
+:DP_L
+  D ROWSN F L N DP_E *
+  D TOP F A SEL F E N DP_1 *
+  D K 20 PX C Z ROWY C K 2 PX C S K 300 PX C K 20 PX C K 0x3A2470 FILLRECT
+:DP_1
+  D TOP F A K 6 < NAMES A  K 28 PX C  K 2 ' ROWY C  K 0xF0F6FF UI_PUT C
+  K 1 A DP_L B
+:DP_E
+  !
+  GOOD F N DP_NONE *
+  K 620 K 90 K 24 YOU SHOWN C
+  K 560 K 280 YOU FACTS C
+  K 1
+:DP_M                               # its moves
+  D K 5 L N DP_ME *
+  D YOU MOVENAME C  K 580 K 2 ' K 18 M K 360 A K 0xFFE45E TEXTAT C
+  K 1 A DP_M B
+:DP_ME
+  ! DP_BAR B
+:DP_NONE
+  &"There is no protein in this one" K 560 K 280 K 0xFF4060 TEXTAT C
+:DP_BAR
+  &"Choose a gene. It fights six others." UI_BAR C
+  &"up down  choose     Enter  fight     Q  quit" K 0xA9B8D0 UI_SAY B
+
+.align 8
+:TYPES     .quad TY_0 TY_1 TY_2 TY_3
+:TYPEMOVES .quad TM_0 TM_1 TM_2 TM_3
+:OWNS      .quad OW_REFOLD OW_WEB OW_FLASH OW_BURST OW_FREEZE OW_REPAIR OW_BURN OW_INFECT OW_GROW
+:OWNNAMES  .quad ON_0 ON_1 ON_2 ON_3 ON_4 ON_5 ON_6 ON_7 ON_8
+:SAYS      .quad SY_0 SY_1 SY_2 SY_3 SY_4 SY_5
+:TY_0 .string "acid"
+:TY_1 .string "base"
+:TY_2 .string "oil"
+:TY_3 .string "water"
+:TM_0 .string "Acid burn"
+:TM_1 .string "Base bite"
+:TM_2 .string "Oil slick"
+:TM_3 .string "Water jet"
+:ON_0 .string "Refold: health"
+:ON_1 .string "Web: ties it up"
+:ON_2 .string "Flash: blinds it"
+:ON_3 .string "Burst: no armour"
+:ON_4 .string "Freeze: two turns"
+:ON_5 .string "Repair: much health"
+:ON_6 .string "Burn: hot"
+:ON_7 .string "Infect: feeds on it"
+:ON_8 .string "Grow: more power"
+:SY_0 .string ""
+:SY_1 .string "Your move"
+:SY_2 .string "..."
+:SY_3 .string "Won!  A key: the next one is stronger"
+:SY_4 .string "Lost.  A key: choose another gene"
+:SY_5 .string "All six are beaten. You are the champion!  A key: once more"
+:SPECIALS                           # what a protein is known for: a piece of the file's name
+.byte 1  .string "silk"             # ties things up
+.byte 1  .string "fibroin"
+.byte 2  .string "lucifer"          # glow
+.byte 2  .string "luxa"
+.byte 2  .string "gfp"
+.byte 2  .string "dsred"
+.byte 2  .string "aequorin"
+.byte 2  .string "rhodopsin"
+.byte 3  .string "lysozyme"         # break up a bacterium's wall
+.byte 3  .string "defensin"
+.byte 3  .string "lactamase"        # breaks up penicillin
+.byte 4  .string "antifreeze"
+.byte 5  .string "reca"             # mend DNA, or keep it whole
+.byte 5  .string "dsup"
+.byte 6  .string "capsaicin"
+.byte 6  .string "conotoxin"
+.byte 7  .string "virus"
+.byte 7  .string "phage"
+.byte 8  .string "growth"           # hormones that make things grow
+.byte 8  .string "insulin"
+.byte 8  .string "erythropoietin"
+.byte 255
+.align 8
+:MODE    .quad 0
+:STALE   .quad 1
+:QUITS   .quad 0
+:FRAMES  .quad 0
+:TOTAL   .quad 0
+:COUNT   .quad 0
+:SEL     .quad 0
+:TOP     .quad 0
+:ROWSN   .quad 1
+:GOOD    .quad 0
+:WINS    .quad 0
+:ROUNDN  .quad 0
+:SINCE   .quad 0
+:STEPN   .quad 0
+:YOURS   .quad 0
+:THEIRS  .quad 0
+:YOURST  .quad 0
+:ME      .quad 0
+:ATT     .quad 0
+:DEF     .quad 0
+:MOVED   .quad 0
+:DONE    .quad 0
+:SIZE    .quad 0
+:LETT    .quad 0
+:PIECE   .quad 0
+:PCT     .quad 0
+:BESTT   .quad 0
+:BESTV   .quad 0
+:XX      .quad 0
+:YY      .quad 0
+:YOU     .zero 256
+:FOE     .zero 256
+:TALLY   .zero 512
+:LOGS    .zero 600
+:LINEB   .zero 128
+:PATHB   .zero 300

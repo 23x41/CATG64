@@ -1,0 +1,33 @@
+# scope.aa -- see whatever is playing
+#   catg> music drift        a song in the background, or a program in another window
+#   catg> scope              v: bars, scope, both       q or Esc: quit, the song goes on
+#
+# SNDHEARD gives the latest sound of all programs; vis.inc draws it.
+  MAIN B
+.include "ui.inc"
+.include "vis.inc"
+:MAIN
+  SNDCARD N NOCARD *
+  UI_OPEN C N NOFB *
+:FRESH
+  UI_FIT C &"what is playing" UI_BAR C &"v: bars, scope, both    q: quit" K 0x5A6488 UI_SAY C
+:LOOP
+  UI_KEY C D K -1 E LO_1 *
+  D K 'V' E NEXT *
+  D K 'Q' E Z K 27 E O N LOOP *
+  GEND R
+:NEXT
+  ! MODE F K 1 A K 3 % MODE T FRESH B
+:LO_1
+  !
+  UI_SIZED C FRESH *
+  K 0 K 0 UI_W F UI_AH F MODE F VIS_DRAW C
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:NOCARD
+  "scope needs a sound card (an AC'97, as in VirtualBox)" CR R
+:NOFB
+  "scope draws pixels, and this screen is text only (boot an image with .video)" CR R
+.align 8
+:MODE   .quad 2
+:FRAMES .quad 0

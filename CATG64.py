@@ -218,10 +218,10 @@ MACROS = {
     # the sound card (lib/sound.aa)
     "SOUND": "__SND_SOUND C", "BEND": "__SND_BEND C", "TONE": "__SND_TONE C", "NOISE": "__SND_NOISE C",
     "SNDPLAY": "__SND_PLAY C", "SNDVOL": "__SND_VOLUME C", "SNDOFF": "__SND_OFF C", "SNDLEFT": "__SND_LEFT C",
-    "SNDCARD": "__SND_CARD C",
+    "SNDCARD": "__SND_CARD C", "SNDSTREAM": "__SND_STREAM C", "SNDFEED": "__SND_FEED C", "SNDHEARD": "__SND_HEARD C",
     # songs in the background (lib/music.aa), and saving a file (lib/asm.aa)
     "SONG": "__MUS_PLAY C", "SONGOFF": "__MUS_OFF C", "SONGAT": "__MUS_POS C", "FSSAVE": "__FS_SAVE C",
-    "FSLIST": "__FS_DIR C",
+    "FSLIST": "__FS_DIR C", "FSREAD": "__FS_READ C",
     # a file's own icon and jingle (lib/badge.aa)
     "BADGE": "__BADGE_OF C", "BADGEDRAW": "__BADGE_DRAW C", "JINGLE": "__BADGE_SONG C",
 }
@@ -259,6 +259,8 @@ API_NAMES = [
     "__FS_DIR",
     # a file's own icon and jingle (lib/badge.aa)
     "__BADGE_OF", "__BADGE_DRAW", "__BADGE_SONG",
+    # a part of a file (lib/fs.aa); long sounds, and what is heard (lib/sound.aa)
+    "__FS_READ", "__SND_STREAM", "__SND_FEED", "__SND_HEARD",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",

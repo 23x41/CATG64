@@ -11,6 +11,8 @@ Programs on this disk (type ls):
   tune               a minuet, on the sound card
   music NAME         a song in the background: replication, drift, transcription
   piano [FILE]       play the keyboard as a piano, record it, save the tune as DNA
+  wav FILE.wav       play a sound file and see it: wav songs/bells.wav
+  scope              bars and a scope of whatever is playing
   tracker [FILE]     a music editor: patterns, instruments, mouse; a song is saved as DNA
   dnasong FILE       play a file: every codon is a different sound
   dnasong FILE drums blues     in a style and a scale

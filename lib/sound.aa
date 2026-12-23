@@ -23,6 +23,15 @@
 #   __SND_PLAY  (addr n rate volume -- voice | -1)
 #                                n signed 16-bit mono samples, rate a second.
 #                                They are copied: at most 55296 of them
+#   __SND_STREAM (rate volume -- voice | -1)
+#                                a sound as long as you like: open it, then
+#   __SND_FEED  (addr n voice -- taken | -1)
+#                                give it signed 16-bit mono samples, again and
+#                                again.  It takes what there is room for (28672
+#                                wait at most) and begins after 0.1 s.  When
+#                                they are used up it ends: -1, open another
+#   __SND_HEARD (addr n --)      the latest n samples of all that is playing, whoever
+#                                plays it; 0s when nothing is.  At most 4320
 #   __SND_VOLUME (v --)          everything, 0..255
 #   __SND_OFF   (--)             stop this program's sounds
 #   __SND_LEFT  (-- n)           how many of this program's still sound
@@ -61,7 +70,7 @@
 # a voice, 128 bytes
 #  +0 buffers in all (0 = free)  +8 done  +16 phase  +24 step, start  +32 step, end
 #  +40 volume  +48 table  +56 index mask  +64 level now  +72 hold  +80 stop asked
-#  +88 owner  +96 shift from pitch to step
+#  +88 owner  +96 shift from pitch to step  +104 samples fed to a stream (0: not one)  +112 its rate
 
 # ---------------------------------------------------------------------
 # the card
@@ -310,6 +319,60 @@
   __SD_HZ F K 32 < K 48000 V D __SP_V F K 24 A T  __SP_V F K 32 A T
   __SD_VOL F __SP_V F K 40 A T  K 1 __SP_V F K 72 A T
   __SD_MS F K 100 M __SD_HZ F A K 1 S __SD_HZ F V K 1 __MAX C __SND_GO C R
+
+:__SND_STREAM                  # (rate volume -- voice | -1)
+  K 1 __SND_BUSY T __SND_STR0 C __SND_FREE B
+:__SND_STR0
+  __SND_ON F N __STR_NO *
+  __SND_LVL C __SD_VOL T  K 1 __MAX C K 96000 __MIN C __SD_HZ T
+  __SND_PICK C SND_VOX S K 7 > SND_POOLB M SND_POOL A __SD_R T
+  __SD_R F K 65536 K 0 FILL                    # a ring of 32768 samples
+  __SD_R F __SP_V F K 48 A T  K 32767 __SP_V F K 56 A T  K 32 __SP_V F K 96 A T
+  __SD_HZ F K 32 < K 48000 V D __SP_V F K 24 A T  __SP_V F K 32 A T
+  __SD_VOL F __SP_V F K 40 A T  K 1 __SP_V F K 72 A T
+  __SD_HZ F __SP_V F K 112 A T
+  __SD_HZ F K 10 V K 1 A __SP_V F K 104 A T    # 0.1 s of silence, to be fed in
+  K 12 __SND_GO C R
+:__STR_NO
+  ! ! K -1 R
+
+:__SND_FEED                    # (addr n voice -- taken | -1)
+  K 1 __SND_BUSY T __SND_FEED0 C __SND_FREE B
+:__SND_FEED0
+  D K 8 ULT N __SFD_NO *
+  K 7 < SND_VOX A D __SP_V T
+  D F N  U K 104 A F N O  U K 80 A F O  Z K 88 A F __APP_ID F E N O __SFD_NO2 *
+  K 0 __MAX C
+  K 28672 __SP_V F K 104 A F __SP_V F K 20 A FETCH32 S S  K 0 __MAX C __MIN C __SD_MS T   # room: from fed - played
+  __SP_V F K 48 A F __SD_R T
+  __SP_V F K 104 A F K 32767 P __SD_W T        # where it goes
+  K 32768 __SD_W F S __SD_MS F __MIN C __SD_HZ T                                          # so many to the ring's end
+  D __SD_W F K 1 < __SD_R F A __SD_HZ F K 1 < MOVE
+  __SD_HZ F K 1 < A __SD_R F __SD_MS F __SD_HZ F S K 1 < MOVE                             # the rest at its beginning
+  __SP_V F K 104 A F __SD_MS F A D __SP_V F K 104 A T
+  K 32767 P D __SD_W T K 32768 Z S K 3072 __MIN C __SD_HZ T                               # and silence after them
+  __SD_W F K 1 < __SD_R F A __SD_HZ F K 1 < K 0 FILL
+  __SD_R F K 3072 __SD_HZ F S K 1 < K 0 FILL
+  __SP_V F K 104 A F __SP_V F K 20 A FETCH32 S K 100 M __SP_V F K 112 A F V K 3 A         # it lasts till then
+  __SP_V F K 8 A F A __SP_V F T
+  __SND_START C __SD_MS F R
+:__SFD_NO
+  !
+:__SFD_NO2
+  ! ! K -1 R
+
+:__SND_HEARD                   # (addr n --)
+  K 0 __MAX C K 4320 __MIN C
+  __SND_RUN F N __SHD_OFF *
+  __SND_BM F K 0x14 A INB K 15 P K 1 A K 480 M K 7680 A U S               # ( addr n frame )  up to the buffer that is heard
+:__SHD_L
+  U K 0 G N __SHD_E *
+  D K 7680 % K 2 < SND_RING A FETCH16 K 3 ' STORE16
+  K 1 A  @ K 2 A  @ K 1 S  @ __SHD_L B
+:__SHD_OFF
+  K 1 < K 0 FILL R
+:__SHD_E
+  ! ! ! R
 
 :__SND_VOLUME                  # (v --)
   K 0 __MAX C K 255 __MIN C __SND_VOL T R

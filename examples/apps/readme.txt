@@ -12,6 +12,8 @@ Programs on this disk (type ls):
   music NAME         a song in the background: replication, drift, transcription
   tracker [FILE]     a music editor: patterns, instruments, mouse; a song is saved as DNA
   dnasong FILE       play a file: every codon is a different sound
+  dnasong FILE drums blues     in a style and a scale
+  dnasong FILE1 FILE2          two genes as a duet: hear where they differ
   badge FILE         a file's own icon and jingle; badge FOLDER shows all of them
   date               the CMOS clock, as a date (date EPOCH formats one)
   guess              guess the number

@@ -2,8 +2,21 @@
 #   catg> dnasong dna/small/human-insulin.fa        (no file: that one)
 #   catg> dnasong readme.txt                        any file will do
 #
-# space pauses, + and - change the speed, q or Esc stops.
+#   catg> dnasong FILE ambient major            a style, a scale, in any order
+#   catg> dnasong dna/small/human-insulin.fa dna/small/mouse-insulin.fa      a duet
 #
+# space pauses, + and - change the speed, s the scale, t the style, q or Esc stops.
+#
+# Styles: classic (below), ambient (long soft tones), chiptune (short square ones)
+# and drums (a kit: T kick, C hat, A snare, G tom; the other two bases tune it).
+# Scales: minor and major (five notes each), blues, dorian, whole (six even steps).
+#
+# A duet reads the longest gene of each file, codon by codon, side by side.  Where they
+# agree there is one note.  Where they differ you hear both, the second one harsh, with
+# a clang: they are shown together, in yellow when the amino acid is still the same and in
+# red when it is not.  When one has bases that the other lacks, it slides over them.
+#
+# Classic:
 # The first base picks the instrument, the other two pick one of its 16
 # sounds:
 #   T..  drums: the third base is thump, hiss, zap or clang, the second
@@ -20,12 +33,19 @@
 # bytes make four codons.  The first megabyte of it, at most.
   MAIN B
 .include "fasta.inc"            # first: the OS's assembler needs a .const before its use
+.include "dna.inc"
+.const GENA 0x500000            # a duet: the bases of each gene
+.const GENB 0x560000
+.const GENMAX 300000
+.const LOOKS 60                 # how many missing bases a duet looks past
 :MAIN
   SNDCARD N NOCARD *
   FA_ARGS C
   FA_ARG1 F FETCH8 GOTARG *
   &"/dna/small/human-insulin.fa" FA_ARG1 T
 :GOTARG
+  FA_ARG2 F OPTIONS C
+  FILE2 F DUET *
   FA_ARG1 F FA_LOAD C N END *
   FA_SEQ SEQ T
   FA_LEN F K 2 M FA_SIZE F G ISDNA *
@@ -35,8 +55,12 @@
   FA_TITLE FETCH8 N TOP *
   FA_TITLE PUTS CR
 :TOP
-  FA_LEN F K 3 V D CODONS T PUTN " codons.  space pauses, + - speed, q stops" CR
-  "\e[93mT drums  \e[96mC pulse  \e[95mA organ  \e[92mG bass\e[0m" CR CR
+  FA_LEN F K 3 V D CODONS T PUTN " codons.  space pauses, + - speed, s scale, t style, q stops" CR
+  STYLE F SCALEN F O TOP1 *
+  "\e[93mT drums  \e[96mC pulse  \e[95mA organ  \e[92mG bass\e[0m" CR CR TOP2 B
+:TOP1
+  TELLIT C CR
+:TOP2
   COLS K 4 V K 1 MAX WIDE T
   __TICKS F NEXT T
 :LOOP
@@ -44,8 +68,10 @@
   BYE F STOPPED *
   PAUSED F IDLE *
   __TICKS F NEXT F L IDLE *
+  FILE2 F TWO *
   NOW F CODONS F L N ENDING *
-  NOW F K 3 M SEQ F A FA_CODON C  D SHOW C  SING C
+  NOW F K 3 M SEQ F A FA_CODON C  D SHOW C  SINGIT C
+:LOOPN
   NOW F K 1 A NOW T
   NEXT F DELAY F A __TICKS F MAX NEXT T
   LOOP B
@@ -57,10 +83,136 @@
   WAIT ENDING B
 :STOPPED
   SNDOFF "\e[0m" CR "played " NOW F PUTN " of " CODONS F PUTN " codons" CR
+  FILE2 F N END *
+  SAMES F PUTN " the same, " SILENTS F PUTN " differ but mean the same, " CHANGES F PUTN " mean another amino acid, "
+  GAPS F PUTN " gaps" CR
 :END
   R
 :NOCARD
   "dnasong needs a sound card (an AC'97, as in VirtualBox)" CR R
+
+# ---------------------------------------------------------------------
+# words after the file: styles, scales, or another file
+# ---------------------------------------------------------------------
+:OPTIONS                           # (p --)
+  D FETCH8 N OP_E *
+  D FA_NEXT C                      # ( p next )
+  U OPTEND C                       # the word ends in a 0 now
+  U STYLES K 4 LOOKUP C D K 0 L OP_1 *
+  STYLE T  STYLE F K 3 < PACES A F DELAY T  OP_N B
+:OP_1
+  ! U SCALES K 5 LOOKUP C D K 0 L OP_2 *
+  SCALEN T OP_N B
+:OP_2
+  ! U FILE2 T
+:OP_N                              # ( p next )
+  Z ! OPTIONS B
+:OP_E
+  ! R
+:OPTEND                            # (p --)
+  D FETCH8 K 32 G N OPE_1 *
+  K 1 A OPTEND B
+:OPE_1
+  K 0 Z STORE8 R
+:LOOKUP                            # (word table n -- which | -1)
+  LK_N T LK_T T  K 0
+:LK_L                              # ( word i )
+  D LK_N F L N LK_NO *
+  U U K 3 < LK_T F A F STREQ LK_Y *
+  K 1 A LK_L B
+:LK_Y
+  Z ! R
+:LK_NO
+  ! ! K -1 R
+:TELLIT                            # what is chosen
+  "\e[0m[" STYLE F K 3 < STYLES A F PUTS ", " SCALEN F K 3 < SCALES A F PUTS "]" CR R
+
+# ---------------------------------------------------------------------
+# a duet
+# ---------------------------------------------------------------------
+:DUET
+  FA_ARG1 F GENA ONEGENE C D N END0 * LENA T
+  FILE2 F GENB ONEGENE C D N END0 * LENB T
+  LENA F K 3 V CODONS T
+  FA_ARG1 F PUTS " and " FILE2 F PUTS ": " LENA F K 3 V PUTN " and " LENB F K 3 V PUTN " codons" CR
+  "white: the same  \e[93myellow: another codon, the same amino acid  \e[91mred: another amino acid  \e[96mblue: only one has it\e[0m" CR
+  TELLIT C CR
+  COLS K 8 V K 1 MAX WIDE T
+  __TICKS F NEXT T
+  LOOP B
+:END0
+  ! R
+:ONEGENE                           # (name to -- bases | 0)  its longest gene; with none, all of it
+  GP T
+  FA_LOAD C N OG_NO *
+  K 20 FA_ORFS C
+  FA_SEQ FA_LEN F K 3 V
+  FA_NORF F N OG_1 *
+  ! ! K 0 FA_GENE C
+:OG_1                              # ( address codons )
+  K 3 M GENMAX MIN D GN T
+  D N OG_2 *
+  U GP F K 2 ' MOVE
+:OG_2
+  Z ! R
+:OG_NO
+  K 0 R
+
+:TWO                               # (--)  the next codon of both
+  AT1 F K 3 A LENA F G ENDING *
+  AT2 F K 3 A LENB F G ENDING *
+  AT1 F GENA A FA_CODON C C1 T  AT2 F GENB A FA_CODON C C2 T
+  C1 F C2 F E TW_SAME *
+  AT1 F K 3 A AT2 F K 3 A ALIKE C TW_DIFF *     # only this one differs
+  K 1
+:TW_G                              # ( d )  has one of them d bases more?
+  D LOOKS G TW_G0 *
+  D AT1 F A AT2 F ALIKE C TW_G1 *
+  D AT2 F A AT1 F Z ALIKE C TW_G2 *
+  K 1 A TW_G B
+:TW_G0
+  !
+:TW_DIFF                           # both, and a clang
+  C1 F FA_CODE A FETCH8 C2 F FA_CODE A FETCH8 E TW_SIL *
+  "\e[91m" CHANGES F K 1 A CHANGES T TW_D1 B
+:TW_SIL
+  "\e[93m" SILENTS F K 1 A SILENTS T
+:TW_D1
+  C1 F LETTERS C "/" C2 F LETTERS C "\e[0m "
+  C1 F SINGIT C
+  K 25 DELAY F M K 180 MAX MS T
+  C2 F K 15 P NOTE T  K 3 HZOF C K 130 MS F SOUND !
+  K 7 K 22000 K 90 K 120 SOUND !
+  TW_ON B
+:TW_SAME
+  C1 F LETTERS C "     " SAMES F K 1 A SAMES T
+  C1 F SINGIT C
+:TW_ON
+  AT1 F K 3 A AT1 T  AT2 F K 3 A AT2 T
+:TW_N
+  NOW F K 1 A WIDE F % LOOPN *
+  CR LOOPN B
+:TW_G1                             # the first has d more
+  D AT1 F A AT1 T K 40000 K 120000 TW_SLIDE B
+:TW_G2
+  D AT2 F A AT2 T K 120000 K 40000
+:TW_SLIDE                          # ( d from to )
+  { K 2 Z K 150 K 300 SOUND } Z BEND
+  GAPS F K 1 A GAPS T
+  "\e[96m+" D PUTN "\e[0m" FA_DIGITS C K 1 A
+:TW_PAD                            # ( width so far )
+  D K 8 L N TW_PE *
+  " " K 1 A TW_PAD B
+:TW_PE
+  ! TW_N B
+
+:ALIKE                             # (first second -- flag)  do 12 bases from there on match?
+  Z U K 12 A LENB F G  U K 12 A LENA F G  O AL_NO *
+  GENA A Z GENB A                  # ( p q )
+  U F U F E N AL_NO *
+  K 8 A FETCH32 Z K 8 A FETCH32 E R
+:AL_NO
+  ! ! K 0 R
 
 # ---------------------------------------------------------------------
 # any file as DNA
@@ -86,6 +238,33 @@
 # ---------------------------------------------------------------------
 # one codon (0..63, T=0 C=1 A=2 G=3)
 # ---------------------------------------------------------------------
+:SINGIT                            # (codon --)  in the style that is chosen
+  STYLE F N SING *
+  DELAY F K 25 M K 180 MAX MS T
+  D K 35 E S_START *
+  D K 10 E U K 11 E O U K 14 E O S_STOP *
+  D K 15 P NOTE T
+  STYLE F K 3 E S_KIT *
+  K 4 > STYLE F K 1 S K 2 < A K 5 < VOICES A SV T       # its instrument: wave, volume, shift, length
+  SV F F HZOF C  SV F K 16 A F D K 0 L SI_LOW *
+  < SI_GO B
+:SI_LOW
+  ~ >
+:SI_GO
+  SV F K 8 A F  DELAY F SV F K 24 A F M K 60 MAX K 4000 MIN SOUND ! R
+:S_KIT                             # the drums, tuned by the note
+  K 4 > D N KI_KICK *
+  D K 1 E KI_HAT *
+  K 2 E KI_SNARE *
+  HZOF C D { K 4 Z K 170 K 260 SOUND } K 1 > Z BEND R
+:KI_KICK
+  ! K 4 NOTE F K 600 M K 11000 A K 255 K 200 SOUND K 3500 Z BEND R
+:KI_HAT
+  ! K 6 NOTE F K 60000 M K 900000 A K 90 NOTE F K 6 M K 30 A SOUND ! R
+:KI_SNARE
+  K 6 NOTE F K 20000 M K 350000 A K 140 K 150 SOUND !
+  K 2 K 19000 K 120 K 80 SOUND ! R
+
 :SING                              # (codon --)
   DELAY F K 25 M K 180 MAX MS T                # each rings on over the next two
   D K 35 E S_START *
@@ -100,7 +279,11 @@
 :S_ORGAN
   K 5 HZOF C K 1 < K 200 MS F K 2 M SOUND ! R
 :HZOF                              # (-- pitch of NOTE)
+  SCALEN F HZ_1 *
   SCALE NOTE F K 3 < A F R
+:HZ_1                              # another scale: semitones above A2
+  SCALEN F K 1 S K 4 < NOTE F A STEPS A FETCH8
+  D K 12 V Z K 12 % K 3 < HALVES A F Z < R
 
 :S_START                           # ATG: up an octave and a half, with a fifth
   ! K 4 K 44000 K 200 K 600 SOUND K 132000 Z BEND
@@ -151,12 +334,20 @@
   D K 32 E KY_PAUSE *
   D K 43 E U K 61 E O KY_FAST *
   D K 45 E KY_SLOW *
+  D K 32 O K 115 E KY_SCALE *
+  D K 32 O K 116 E KY_STYLE *
   D K 113 E Z K 27 E O N KEYS *
   K 1 BYE T R
 :KY_E
   ! R
 :KY_PAUSE
   ! PAUSED F N PAUSED T  __TICKS F NEXT T  KEYS B
+:KY_SCALE
+  ! SCALEN F K 1 A K 5 % SCALEN T KY_TELL B
+:KY_STYLE
+  ! STYLE F K 1 A K 4 % STYLE T
+:KY_TELL                           # on a line of its own
+  CR TELLIT C KEYS B
 :KY_FAST
   ! DELAY F K 3 M K 4 V K 4 MAX DELAY T KEYS B
 :KY_SLOW
@@ -168,6 +359,31 @@
 :SCALE                             # A minor pentatonic from A2, in hundredths of a hertz
 .quad 11000 13081 14683 16481 19600 22000 26163 29366
 .quad 32963 39200 44000 52325 58733 65926 78399 88000
+:HALVES  .quad 11000 11654 12347 13081 13859 14683 15556 16481 17461 18500 19600 20765
+:STYLES  .quad ST0 ST1 ST2 ST3
+:PACES   .quad 14 45 9 10          # ticks a codon to begin with
+:SCALES  .quad SC0 SC1 SC2 SC3 SC4
+# for T C A G: wave, volume, octaves up, length in ticks of 10 ms x codons
+:VOICES  .quad 4 130 -1 60   20 90 0 50   21 60 0 60   20 150 -1 70
+         .quad 2 190 -1 10    0 90 1 12    1 100 0 16   18 220 -1 10
+:STYLE   .quad 0
+:SCALEN  .quad 0
+:FILE2   .quad 0
+:SV      .quad 0
+:LK_N    .quad 0
+:LK_T    .quad 0
+:GP      .quad 0
+:GN      .quad 0
+:LENA    .quad 0
+:LENB    .quad 0
+:AT1     .quad 0
+:AT2     .quad 0
+:C1      .quad 0
+:C2      .quad 0
+:SAMES   .quad 0
+:SILENTS .quad 0
+:CHANGES .quad 0
+:GAPS    .quad 0
 :SEQ     .quad 0
 :CODONS  .quad 0
 :NOW     .quad 0
@@ -181,3 +397,16 @@
 :HIGH    .quad 0
 :BYTE    .quad 0
 :RP      .quad 0
+:STEPS   .byte 0 2 4 7 9 12 14 16 19 21 24 26 28 31 33 36          # major, five notes
+.byte 0 3 5 6 7 10 12 15 17 18 19 22 24 27 29 30                   # blues
+.byte 0 2 3 5 7 9 10 12 14 15 17 19 21 22 24 26                    # dorian
+.byte 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30                   # whole tones
+:ST0 .string "classic"
+:ST1 .string "ambient"
+:ST2 .string "chiptune"
+:ST3 .string "drums"
+:SC0 .string "minor"
+:SC1 .string "major"
+:SC2 .string "blues"
+:SC3 .string "dorian"
+:SC4 .string "whole"

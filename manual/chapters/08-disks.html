@@ -106,6 +106,7 @@ R
 <tr><td class="m">badge FILE</td><td>a file's own icon and its own three-second jingle: see <a href="#badge">below</a></td></tr>
 <tr><td class="m">oracle FILE [poem|story] [N]</td><td>the poem or the story in a gene: see <a href="#oracle">below</a></td></tr>
 <tr><td class="m">tracker [FILE]</td><td>a music editor whose songs are genes: see <a href="#tracker">below</a></td></tr>
+<tr><td class="m">piano [FILE]</td><td>the keyboard as a piano, with a recorder: see <a href="#piano">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -462,6 +463,11 @@ catg> oracle dna/medium/hiv-1.fa poem 3               its third longest gene
 <h3 id="duet">Styles, scales and duets: dnasong</h3>
 <p><code>dnasong FILE</code> can be told how to play: a style, <code>classic</code>, <code>ambient</code> (long and soft), <code>chiptune</code> (short and square) or <code>drums</code> (T kicks, C is a hi-hat, A a snare, G a tom), and a scale, <code>minor</code>, <code>major</code>, <code>blues</code>, <code>dorian</code> or <code>whole</code>. While it plays, <span class="m">t</span> changes the style and <span class="m">s</span> the scale.</p>
 <p><b>Two files are a duet.</b> <code>dnasong dna/small/human-insulin.fa dna/small/mouse-insulin-2.fa</code> reads the longest gene of each, codon by codon, side by side. Where they are the same there is one note. Where they differ you hear both and a clang, and the two codons are shown together: yellow when they mean the same amino acid, red when they do not. If one gene has bases that the other lacks, it slides over them (<span class="m">+9</span>) and goes on in step. At the end it counts: of the 111 codons it compares in these two insulins, 62 are the same, 29 differ but mean the same, and 20 mean another amino acid. That is what selection does: changes that alter nothing are the ones that last.</p>
+
+<h3 id="piano">Playing it yourself: piano</h3>
+<shot name="piano"><code>piano</code>, recording. Time goes to the right, high notes are high, and the colour is the sound.</shot>
+<p>The two rows of letters are two octaves, black keys above the white ones: <span class="m">Z S X D C V …</span> and <span class="m">Q 2 W 3 E R …</span>. The mouse plays too, also drawn across the keys. Up and down change the octave, left and right the sound: bell, organ, flute, reed, chip, strings, metal, pluck.</p>
+<p><b>Enter</b> records. The clock starts with your first note, so there is no hurry, and Enter again stops. <b>Space</b> plays the tune. Press Enter while it plays and you record a second part over it, up to eight notes at a time. <b>Ctrl+S</b> saves it as a gene, <span class="m">tune1.fa</span> or the name you gave, exactly as <a href="#tracker">tracker</a> does: <code>music tune1.fa</code> plays it in the background, <code>tracker tune1.fa</code> corrects a wrong note, and <code>ribosome tune1.fa</code> shows the protein your tune would be. A tune can be four minutes long.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

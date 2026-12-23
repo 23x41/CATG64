@@ -151,6 +151,8 @@ jobs:
         run: python3 tests/trackertest.py
       - name: "dnasong: styles, scales and duets, every sound against the same rules in Python"
         run: python3 tests/songtest.py
+      - name: "piano: every key's pitch, a recording against the clock, the tune as DNA"
+        run: python3 tests/pianotest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

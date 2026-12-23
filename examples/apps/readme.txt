@@ -47,6 +47,7 @@ DNA (try the genes in /dna: ls dna/small):
   vault FILE [OUT.fa]   keep any file as DNA, with error correction; vault OUT.fa reads it
   secret FILE [NEWFILE TEXT]  hide a message in a gene, its protein stays the same; read it
   gel FILE           cut DNA with EcoRI and BamHI, and run the pieces on a gel
+  oracle FILE [story]  a poem, or a story: every codon of the gene chooses a word
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 

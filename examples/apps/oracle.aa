@@ -1,0 +1,270 @@
+# oracle.aa -- every gene has a poem in it, and a story
+#   catg> oracle dna/small/human-insulin.fa
+#   catg> oracle dna/small/human-insulin.fa story
+#   catg> oracle dna/medium/hiv-1.fa poem 3          its third longest gene
+#
+# The words come from a grammar, at the end of this file.  Wherever it has a
+# choice, the next codon of the gene decides: number c (0..63, in the order
+# T C A G) takes the choice c * choices / 64.  So the same gene tells the same
+# poem every time, and a mutation changes a word, or, when it changes which
+# sentence comes, everything after it.  A word has the colour of the amino acid
+# that chose it: oily yellow, acid red, basic blue, polar green, and white for
+# C G P Y.  When the gene is over before the poem is, it is read from its start again.
+#
+# In the grammar | is between choices and <X is the rule X, chosen anew.  A
+# digit is a choice that is made once and kept: the hero of a story.  ~ is "a",
+# or "an" before a vowel, and _ goes to the next line.
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG1 F FA_LOAD C N END *
+  FA_LEN F K 3 L SHORT *
+  FA_ARG2 F ARG T
+  POEM RULE T
+  ARG F &"story" WORDIS C N MA_1 *
+  STORY RULE T
+:MA_1
+  ARG F &"poem" WORDIS C !
+  ARG F ATOI K 1 MAX NTH T
+  PICKGENE C
+  COLS K 2 S K 72 MIN K 20 MAX WIDE T
+  K 1 CAPS T
+  CR
+  RULE F TELL C
+  FLUSH C
+  "\e[0m" CR CR "\e[90m"
+  USED F PUTN " codons of " GENEN F PUTN " chose the words"
+  USED F GENEN F G N MA_2 *
+  " (it was read more than once)"
+:MA_2
+  "\e[0m" CR
+:END
+  R
+:SHORT
+  "that is too short to say anything" CR R
+:USAGE
+  "usage: oracle FILE [poem|story] [N]   what the file's Nth longest gene has to say" CR R
+
+:WORDIS                             # (p word -- flag)  is it the next word?  Then ARG is past it
+  Z ARGP T                          # ( word )
+:WI_L
+  D FETCH8 D N WI_Y *
+  ARGP F FETCH8 E N WI_N *
+  ARGP F K 1 A ARGP T  K 1 A WI_L B
+:WI_Y
+  ! ! ARGP F FETCH8 K 32 G WI_N1 *  # (poems is not poem)
+  ARGP F FA_NEXT C ARG T K 1 R
+:WI_N
+  !
+:WI_N1
+  K 0 R
+
+:PICKGENE                           # GENEA is its first base, GENEN its codons without the stop
+  K 10 FA_ORFS C
+  FA_NORF F N PG_ALL *
+  NTH F FA_NORF F MIN K 1 S D FA_ORF C F GENEN T
+  FA_GENE C ! GENEA T
+  "\e[90mgene " NTH F FA_NORF F MIN PUTN " of " FA_NORF F PUTN ", " GENEN F PUTN " amino acids\e[0m" CR R
+:PG_ALL                             # no gene: all of it, as it comes
+  FA_SEQ GENEA T  FA_LEN F K 3 V GENEN T
+  "\e[90mno gene in it: read from its first base\e[0m" CR R
+
+:CHOOSE                             # (choices -- 0..choices-1)  the next codon decides
+  USED F GENEN F % K 3 M GENEA F A FA_CODON C
+  USED F K 1 A USED T
+  D FA_CODE A FETCH8 K 'A' S D K 0 L CH_STOP *
+  KINDS A FETCH8 INK T
+  M K 6 > R
+:CH_STOP
+  ! K 0 INK T M K 6 > R
+
+# ---------------------------------------------------------------------
+# the grammar
+# ---------------------------------------------------------------------
+:TELL                               # (rule --)  one of its choices, and what is in it
+  D HOWMANY C CHOOSE C
+:TELLN                              # (rule n --)
+  D N TE_L *
+  U FETCH8 K '|' E S                # past a |: one choice fewer to go
+  Z K 1 A Z TELLN B
+:TE_L                               # ( p 0 )
+  !
+:TE_C                               # ( p )
+  D FETCH8
+  D N TE_E *
+  D K '|' E TE_E *
+  D K '<' E TE_R *
+  PUTIT C K 1 A TE_C B
+:TE_E
+  ! ! R
+:TE_R
+  ! K 1 A D FETCH8                  # ( p letter )
+  INK F {                           # (what comes after it has the colour from before)
+  D K 64 L TE_D *
+  D K 97 L TE_U *
+  K 97 S K 3 < SMALLR A F TELL C TE_B B
+:TE_U
+  K 65 S K 3 < BIGR A F TELL C
+:TE_B
+  } INK T  K 1 A TE_C B
+:TE_D                               # a choice that is kept
+  K 49 S                            # ( p i )
+  D K 3 < KEPT A F K 0 L N TE_D1 *
+  D K 3 < KEEPR A F HOWMANY C CHOOSE C  U K 3 < KEPT A T
+  INK F U K 3 < KEPTI A T
+:TE_D1
+  D K 3 < KEPTI A F INK T
+  D K 3 < KEEPR A F  Z K 3 < KEPT A F  TELLN C TE_B B
+
+:HOWMANY                            # (rule -- choices)
+  K 1 Z
+:HM_L                               # ( n p )
+  D FETCH8 D N HM_E *
+  K '|' E @ A Z  K 1 A HM_L B
+:HM_E
+  ! ! R
+
+# ---------------------------------------------------------------------
+# letters, and words that are not broken over a line
+# ---------------------------------------------------------------------
+:PUTIT                              # (byte --)
+  D K '~' E PU_A *
+  ARTICLE F N PU_1 *
+  K 0 ARTICLE T                     # the letter after a: does it need an n?
+  D K 32 O VOWEL C N PU_0 *
+  K 'n' ADDL C
+:PU_0
+  K 32 ADDL C
+:PU_1
+  D K '_' E PU_NL *
+  D K 97 L U K 122 G O PU_2 *
+  CAPS F N PU_2 *
+  K 32 S
+:PU_2
+  D K 33 L U K '"' E O PU_3 *       # (spaces and quotes do not use up a capital)
+  D K '.' E U K '?' E O U K '!' E O CAPS T
+  ADDL B
+:PU_3
+  ADDL B
+:PU_NL
+  ! FLUSH C CR K 0 COL T K 1 CAPS T R
+:PU_A
+  ! K 'a' PUTIT C K 1 ARTICLE T R
+:VOWEL                              # (small letter -- flag)
+  D K 'a' E U K 'e' E O U K 'i' E O U K 'o' E O Z K 'u' E O R
+
+:ADDL                               # (byte --)  into the word; a space ends it
+  D K 32 E AD_SP *
+  WLEN F K 1 < WORDS A STORE8  INK F WLEN F K 1 < WORDS A K 1 A STORE8
+  WLEN F K 1 A K 60 MIN WLEN T R
+:AD_SP
+  ! FLUSH C K 1 SPACE T R
+:FLUSH                              # (--)  the word goes out, on the next line if it has to
+  WLEN F N FL_R *
+  COL F N FL_2 *
+  COL F SPACE F A WLEN F A WIDE F G FL_1 *
+  SPACE F N FL_2 *
+  K 32 PUTC  COL F K 1 A COL T FL_2 B
+:FL_1
+  CR K 0 COL T
+:FL_2
+  K 0 SPACE T K 0
+:FL_L                               # ( i )
+  D WLEN F L N FL_E *
+  D K 1 < WORDS A K 1 A FETCH8 D SHOWN F E FL_3 *
+  D SHOWN T K 3 < INKS A PUTS FL_4 B
+:FL_3
+  !
+:FL_4
+  D K 1 < WORDS A FETCH8 PUTC
+  K 1 A FL_L B
+:FL_E
+  COL F A COL T K 0 WLEN T
+:FL_R
+  R
+
+.align 8
+:ARG    .quad 0
+:ARGP   .quad 0
+:NTH    .quad 1
+:RULE   .quad 0
+:GENEA  .quad 0
+:GENEN  .quad 0
+:USED   .quad 0
+:WIDE   .quad 0
+:COL    .quad 0
+:CAPS   .quad 0
+:ARTICLE .quad 0
+:SPACE  .quad 0
+:INK    .quad 0
+:SHOWN  .quad -1
+:WLEN   .quad 0
+:KEPT   .quad -1 -1 -1 -1 -1
+:KEPTI  .quad 0 0 0 0 0
+:KEEPR  .quad HERO NAMES THING FOE PLACE
+:BIGR   .quad RA RB RC RD RE RF RG RH RI RJ RK RL RM RN RO RP RQ RR RS RT RU RV RW RX RY RZ
+:SMALLR .quad SA SB SC SD SE SF SG SH SI SJ SK SL SM SN SO SP
+:WORDS  .zero 128
+:INKS   .byte "\e[97m" 0 0 0 "\e[93m" 0 0 0 "\e[91m" 0 0 0 "\e[94m" 0 0 0 "\e[92m" 0 0 0
+# A to Z: 0 C G P Y and stops  1 oily  2 acid  3 basic  4 polar
+:KINDS  .byte 1 0 0 2 2 1 0 3 1 0 3 1 1 4 0 0 4 3 4 4 0 1 1 0 0 0
+
+# ---------------------------------------------------------------------
+# a poem
+# ---------------------------------------------------------------------
+:POEM   .string "<T__<Q__<Q__<E|<T__<Q__<Q__<Q__<E|<T__<O_<Q__<Q__<E|<T__<Q__<F__<Q__<E"
+:RT     .string "the <A <B|song of the <B|what the <C <K|~<A <C|letter to ~<B|<B and <C|<D, ~<B|the <B <Y"
+:RQ     .string "<L,_<L;_<M,_<N.|<M,_<L._<L,_<N.|<O_<L,_<L,_<N.|<L,_and <L._<O_<M.|<D ~<B <X,_<D ~<B <X;_<M,_<N.|<M._<M._<L,_<N."
+:RF     .string "<A <B, <A <B,_<X <Y.|<B, <B, <B:_<M.|not the <C, not the <C:_the <B.|<A, <A, <A,_the <C <X."
+:RL     .string "the <A <B <V the <C|~<A <B <V ~<C|the <B and the <B <W <Y|no <B <V the <A <C|the <C <X <Y|~<C <X, <A and <A|under the <C ~<B <X|<D the <B <X <Y"
+:RM     .string "I <I the <B in the <C|you <I me, ~<A <B|we <I what the <C <K|I was ~<A <B once|my <B <X <Y|your <C is ~<A <B|we are <A, we are <A|I <I your <A <C"
+:RN     .string "and the <B <X|until the <C <X|and nothing <K|so the <B <X <Y|and only the <C <K|as if ~<B <V the <C|then the <A <C <X|and the <B <V us"
+:RO     .string "what <V the <B?|who <K the <A <C?|O <A <B!|listen: the <C <X.|which <B <V the <C?|where does the <C end?|come, <A <B!|hush: ~<B <X."
+:RE     .string "start to stop, <L._read me again.|<L._this was written in four letters.|<M._the rest is silence, and a stop.|<L,_and <L,_and then the word that means the end.|copy this, and get one letter wrong:_<L.|<M._I am three letters at a time.|say it backwards, and it is my other half:_<L.|<L._stop."
+:RA     .string "silver|quiet|unwritten|salt|patient|hollow|blue|folded|burning|ancient|small|electric|sleeping|broken|golden|endless"
+:RB     .string "river|helix|letter|sparrow|cell|wolf|child|seed|moth|stranger|heart|whale|fern|ghost|sister|messenger"
+:RC     .string "sea|night|garden|moon|ladder|mirror|city|winter|mountain|library|harbour|storm|orchard|desert|window|dark"
+:RD     .string "here|tonight|somewhere|again|slowly|beyond the door|before the word|after the flood"
+:RI     .string "carry|remember|copy|follow|forgive|read|lose|mend"
+:RK     .string "knows|keeps|loses|remembers|hides|reads|forgives|forgets"
+:RV     .string "carries|copies|remembers|opens|swallows|forgives|follows|unwinds|mends|names|forgets|crosses|reads|lights|keeps|answers"
+:RW     .string "wander|divide|sing|wait|burn|drift|fall|return"
+:RX     .string "sleeps|turns|waits|sings|divides|begins|falls|wakes|drifts|burns|listens|folds|returns|breathes|shines|dissolves"
+:RY     .string "in the rain|at dawn|without a sound|as before|in twos|by heart|far from home|all at once|like glass|for a thousand years|in the dark|one by one|toward the light|again and again|under the snow|while we sleep"
+:RG
+:RH
+:RJ
+:RP
+:RR
+:RS
+:RU
+:RZ     .string ""
+
+# ---------------------------------------------------------------------
+# a story: 1 the hero, 2 the name, 3 the thing, 4 who has it, 5 the place
+# ---------------------------------------------------------------------
+:STORY  .string "<2 and the <3__<a__<d__<g__<k__<n"
+:HERO   .string "fox|moth|old cell|young virus|ribosome|librarian|lighthouse keeper|wolf"
+:NAMES  .string "Ada|Cyto|Guan|Timmin|Lys|Mira|Orin|Val"
+:THING  .string "missing codon|silver key|last seed|lost letter|stolen gene|glass heart|map of the cell|first word"
+:FOE    .string "hungry phage|winter king|grey enzyme|thief of letters|sleepless whale|clockmaker|queen of mutations|shadow under the stairs"
+:PLACE  .string "nucleus|salt city|drowned library|garden of proteins|mountain of glass|house with no door|harbour at the edge of the cell|forest of hairpins"
+:SA     .string "once, in the <5, there lived ~<1 called <2, who <b. <c.|there was ~<1 in the <5, and the name of the <1 was <2. <2 <b. <c.|long before the first copy was made, ~<1 called <2 came to the <5. <2 <b. <c.|this happened in the <5. ~<1 lived there, <2 by name, who <b. <c."
+:SB     .string "was afraid of the dark|had never seen the sea|counted everything twice|could read every letter but one|kept a small fire in a jar|spoke only in threes|had forgotten how to sleep|collected broken clocks"
+:SC     .string "every evening the <A <C came to the window|nobody had ever asked why|it was a good life, and a quiet one|over the door it said: start here|the neighbours were all proteins, and kept to themselves|the winters were long, and the summers longer|there was soup on most days|and that would have been all"
+:SD     .string "but one <e the <3 was gone, and the <4 had taken it. <f|then, one <e, a letter came: the <4 has the <3. <f|one <e ~<B knocked, and said that the <4 had stolen the <3. <f|but the <4 wanted the <3, and one <e it was not there any more. <f"
+:SE     .string "morning|night|winter|Tuesday"
+:SF     .string "without it nothing could begin.|without it the <C would never end.|everyone wept, except <2.|nobody dared to go, so <2 went.|<2 put on a coat and left.|<2 laughed, and then did not.|that was the end of the quiet life.|there were sixty-four doors, and behind one of them it had to be."
+:SG     .string "<2 walked for <h. <i. <j.|for <h <2 followed the <A <B. <i. <j.|the road was <h long. <i. <j.|<2 went by boat, for <h. <i. <j."
+:SH     .string "three days|sixty-four nights|a year and a day|one long breath"
+:SI     .string "on the way ~<A <B gave <2 a riddle, and <2 gave it back|at the <C <2 traded a shadow for a lamp|it rained letters, and <2 caught four of them|~<B went along for a while, and asked for nothing|<2 slept under the <C and dreamed of ~<B|a bridge asked for a password, and <2 said: ATG|<2 got lost twice, both times on purpose|every signpost pointed at <2"
+:SJ     .string "it grew cold|the <C <V the <C|nothing was where it had been|somebody was singing|the <B <X <Y|and the stars came out in pairs|there were footprints, and they were <2's own|then the path stopped, and so did <2"
+:SK     .string "at last there was the <4, <l, with the <3. <m|and there sat the <4, <l. the <3 lay beside it. <m|the <4 was waiting, <l. <m|the <4 opened the door, <l. <m"
+:SL     .string "much smaller than in the stories|half asleep|reading a book about <2|crying|as tall as the <C|counting backwards|with ~<A smile|mending the <3 with a needle"
+:SM     .string "\"take it,\" said the <4. \"I only wanted someone to come.\"|they played for it, three letters a turn, and <2 won by one.|<2 told the story from the start, and the <4 fell asleep.|\"it was always yours,\" said the <4, \"but you had to read it.\"|<2 made a copy, and left the copy there. nobody has noticed yet.|they looked at each other, and saw the same face.|<2 asked nicely. nobody ever had.|\"you may have it,\" said the <4, \"for one mistake.\" <2 has never said which."
+:SN     .string "<2 went home, and <o|<2 never went home, but <o|the way back was shorter, and <o|now the <3 is in the <5 again, and <o"
+:SO     .string "the <C <X.|that is why the <B <X <Y.|if you listen, you can hear the <B.|the <1 was never afraid again.|there was soup.|nobody took anything, for a while.|somewhere it all starts again, with three letters.|this is where the reading stops."
+:SP     .string ""

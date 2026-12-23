@@ -919,6 +919,10 @@ another letter there gives another icon and another tune, and the same file look
 same on every machine. The desktop shows the icons on its tiles, and `j` plays the jingle of the
 chosen file. A program of your own can use `BADGE`, `BADGEDRAW` and `JINGLE`.
 
+With a sound card the desktop has sounds of its own (a window opens, closes, a program crashes) and
+a volume in the taskbar for everything that plays: click or draw along the bar, click the loudspeaker
+to be silent, or use `+`, `-` and `m`.
+
 `oracle FILE` reads a poem out of a gene, and `oracle FILE story` a story. A grammar offers the
 choices and the codons make them, one each, so the same gene always tells the same text and a
 mutation tells another. A word has the colour of the kind of amino acid that chose it. The
@@ -1446,6 +1450,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `vaulttest` | `vault`: Reed and Solomon over GF(256), every strand and every saved file against the same code in Python; damaged, burst and destroyed strands mended; the screen, the keys and the OS's own build of it |
 | `secrettest` | `secret`: every file it saves, byte for byte, against the same code in Python (both strands, RNA, small letters, N), proteins unchanged, every codon on the screen; no message by chance in any gene of `/dna`; the OS's own build of it |
 | `geltest` | `gel`: every piece of phage lambda and of a ring against string searches in Python, every band in the pixels, the saved pieces; the OS's own build of it |
+| `desksoundtest` | the desktop's sounds, and the volume in its taskbar: by key, click and drag, on the screen and in the samples the card played |
 | `badgetest` | `badge` and the desktop's tiles: the 49 squares and every note of the jingle against the same rules in Python; 2000 files, no two alike; the OS's own build of it |
 | `oracletest` | `oracle`: 25 poems and stories, every word, colour and line, against the same grammar followed in Python; 6000 made-up genes; the OS's own build of it |
 | `trackertest` | `tracker`, `song.inc`, `music`: songs typed and clicked in, byte for byte what the kernel is given to play and what is saved, against the same in Python; three songs there and back; the OS's own build |

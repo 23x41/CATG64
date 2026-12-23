@@ -858,7 +858,7 @@ def resolve(prog: Program):
     return missing
 
 LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "music.aa", "badge.aa", "task.aa", "edit.aa",
-             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsrx.aa", "jsdom.aa", "img.aa", "browse.aa", "brform.aa", "brimg.aa", "gui.aa", "hv.aa"]   # auto-included, in this order
+             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsrx.aa", "jsdom.aa", "img.aa", "browse.aa", "brform.aa", "brimg.aa", "gui.aa", "tips.aa", "hv.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):

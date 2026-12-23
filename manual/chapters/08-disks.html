@@ -111,6 +111,7 @@ R
 <tr><td class="m">phage [DROP]</td><td>a 3-D space shooter, and you are the virus: see <a href="#phage">below</a></td></tr>
 <tr><td class="m">racer [FILE]</td><td>a race through a double helix made of any gene: see <a href="#racer">below</a></td></tr>
 <tr><td class="m">battle [FOLDER]</td><td>a fight between genes: see <a href="#battle">below</a></td></tr>
+<tr><td class="m">crispr [JOB]</td><td>a CRISPR surgeon on real genes: see <a href="#crispr">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -548,6 +549,26 @@ numbers are what that protein is made of. Choose one, and it meets six others: t
 <p>The moves are keys <b>1</b> to <b>4</b>, or a click: <b>Strike</b>; the type's own attack, which goes half under the armour; <b>Sting</b>, or <b>Fold</b> for more armour; and, twice a fight, what
 the gene is known for. Silk ties the other one up, glowing proteins blind it, lysozyme bursts its armour, antifreeze freezes it, RecA mends itself, viruses feed on it, growth hormone and insulin grow.</p>
 <p>The proteins and what they are known for are real, the rules of the fight are invented. <code>tests/battletest.py balance</code> prints how often each gene wins when it is played well.</p>
+
+<h3 id="crispr">CRISPR surgeon</h3>
+<shot name="crispr"><code>crispr</code>: job 1, mended. Green is a PAM, red the letter the job is about, grey the DNA outside the gene.</shot>
+<p><code>crispr</code> gives you four jobs on real genes of <code>/dna/small</code>; <code>crispr 3</code> starts at the third. Two of them are real experiments.</p>
+<table>
+<tr><th>job</th><th>gene</th><th>what</th></tr>
+<tr><td>1 sickle cell</td><td>human beta globin</td><td>codon 7 has been spoilt to GTG (valine); mend it to GAG (glutamate)</td></tr>
+<tr><td>2 knock out lacZ</td><td>E. coli lacZ</td><td>break it early, so the frame shifts and the protein is cut short</td></tr>
+<tr><td>3 APOE4 to APOE3</td><td>human APOE</td><td>codon 130 has been spoilt to CGC (arginine); mend it to TGC (cysteine)</td></tr>
+<tr><td>4 disable a virus</td><td>hepatitis B</td><td>break its gene near the start</td></tr>
+</table>
+<p>Cas9 cuts only where the DNA reads NGG, or CCN on the other strand: those three bases are the <b>PAM</b>, and the 20 before them are the <b>guide</b>. The arrows move the cursor a base,
+PgUp and PgDn thirty, and <b>n</b> and <b>p</b> jump from PAM to PAM. <b>Space</b> takes the guide under the cursor; the program then looks for it everywhere else in the gene, on both
+strands. Cas9 is fussy about the ten bases next to the PAM and careless about the rest, so another site with up to eight mismatches, of which at most one in those ten, is cut too: an
+<b>off-target</b>, and each one costs 12 points.</p>
+<p><b>c</b> cuts, between the 17th and 18th base of the guide. Then the cell mends the break, and you choose how: <b>1</b> is NHEJ, which joins the ends and loses 1 to 3 bases, so the
+reading frame shifts and everything after it is nonsense; <b>2</b> is HDR, which copies the right letter from donor DNA, but only within 12 bases of the cut. The gene is translated
+again and the two proteins are shown. A job wants one of the two repairs; the other costs 20 points, and more than three off-targets, or a protein that is neither mended nor
+knocked out, fails.</p>
+<p>The genes, the two mutations, the PAM rule, where Cas9 cuts and the two repairs are real; the scoring is invented, and a real cell does not let you choose how to mend a break.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

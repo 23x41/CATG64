@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (171 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (174 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -130,6 +130,15 @@ go up, Tab for the start menu (About, Shell, Reboot, Halt), Esc back to
 rectangle (`__TERM_WINDOW`) and calls the desktop back whenever the program
 waits for input, which is when the pointer moves, the clock ticks and the
 buttons work. Drag a window by its title bar to move it.
+
+**What is this?** Rest the pointer on a tile for half a second and a box says
+what it is, with its kind and size. A DNA file shows its title line, an `.aa`
+file the comment it begins with, a text file its first sentence. The programs
+and folders that come with CATG64 have their words in a list at the end of
+`lib/tips.aa`; put a line there for a program you add to the disk. For a
+program of your own, keep its source beside it (`NAME.aa` next to `NAME`) and
+the box shows the source's first comment. Moving off the tile, a key or a click
+takes the box away.
 
 **Several windows at once.** With 354 MB of RAM or more (the VM gets 4096 MB),
 every program opens in a window of its own and runs in a **task** of its own
@@ -977,6 +986,13 @@ Every number comes from the real protein: glycine, alanine and serine are armour
 hurt; cysteine is a sting, so the cone snail's venom poisons; charged amino acids are power. There are four types, and a
 fourth move for what a gene is known for: silk ties up, luciferase blinds, antifreeze freezes. Keys 1 to 4, or the mouse.
 
+`crispr` is a CRISPR surgeon. Four jobs on real genes: mend the sickle-cell letter in haemoglobin, knock out lacZ,
+turn APOE4 into APOE3, and disable a hepatitis B gene. Move along the gene with the arrows or from PAM to PAM with
+`n` and `p` (Cas9 cuts only beside an NGG or a CCN), take the 20 bases under the cursor as the guide with space, and
+the program counts everywhere else that guide would cut too. `c` cuts, three bases from the PAM; then the cell mends
+it, either by joining the ends and losing 1 to 3 bases (NHEJ, which shifts the frame and kills the gene) or from the
+donor DNA (HDR, which only reaches 12 bases). The protein is translated again and the job is judged.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -995,7 +1011,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1475,6 +1491,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `vaulttest` | `vault`: Reed and Solomon over GF(256), every strand and every saved file against the same code in Python; damaged, burst and destroyed strands mended; the screen, the keys and the OS's own build of it |
 | `secrettest` | `secret`: every file it saves, byte for byte, against the same code in Python (both strands, RNA, small letters, N), proteins unchanged, every codon on the screen; no message by chance in any gene of `/dna`; the OS's own build of it |
 | `geltest` | `gel`: every piece of phage lambda and of a ring against string searches in Python, every band in the pixels, the saved pieces; the OS's own build of it |
+| `tiptest` | the box that says what a tile is: what it says for sources, DNA, text, other files, folders and programs, where it is and when it goes; every program in `examples/apps` has a description |
 | `desksoundtest` | the desktop's sounds, and the volume in its taskbar: by key, click and drag, on the screen and in the samples the card played |
 | `badgetest` | `badge` and the desktop's tiles: the 49 squares and every note of the jingle against the same rules in Python; 2000 files, no two alike; the OS's own build of it |
 | `oracletest` | `oracle`: 25 poems and stories, every word, colour and line, against the same grammar followed in Python; 6000 made-up genes; the OS's own build of it |
@@ -1485,6 +1502,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `phagetest` | `phage`: flying, landing, injecting, bursting, antibodies and CRISPR against the same rules in Python; the scanner; a bot that clears all three drops with the keys |
 | `racertest` | `racer`: the track, every tick of the ride and every note against the same rules in Python; the road's colours in the picture; a bot that wins two races |
 | `battletest` | `battle`: the numbers of 64 fighters from their proteins, and whole matches with the same dice, turn by turn against the same rules in Python; how often a gene wins |
+| `crisprtest` | `crispr`: PAM sites, guides, off-target counting, the cut, NHEJ and HDR and the protein that comes out, against the same rules in Python; a bot that wins all four jobs |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

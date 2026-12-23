@@ -14,7 +14,8 @@
 # maximize it or make it smaller again, and one to close it, which also
 # stops a program that is still running.  When the program ends its
 # window stays, so what it printed can be read, until it is closed (Esc).
-# Arrows move the selection, PgUp/PgDn turn pages, Backspace goes up,
+# A pointer that rests on a tile brings up a box that says what the tile
+# is (lib/tips.aa).  Arrows move the selection, PgUp/PgDn turn pages, Backspace goes up,
 # Esc leaves.  The taskbar has a start menu (About, Shell, Reboot, Halt),
 # the window's program, the folder, the free disk space and a clock.
 #
@@ -55,6 +56,7 @@
 .const GUI_BTW 34
 .const GUI_ARGMAX 60
 .const GUI_WREC 240            # a window (see __GU_WCUR)
+.const GUI_TIPD 50             # ticks (of 100 a second) the pointer rests on a tile before its box comes
 
 # colours
 .const GC_PINK  0xFF2BD6
@@ -123,6 +125,7 @@
   K 0xFFFF P D K 2000 L __GU_KEYK *
   ! __GU_KEYS B                                  # a click event no program wanted
 :__GU_KEYK
+  __GU_TIPOFF C
   __GU_KEY C
   __GU_QUIT F __GU_LEAVE *
   __GU_KEYS B
@@ -142,6 +145,9 @@
   __GU_VSET C                                    # the volume follows the pointer
 :__GU_NOVDR
   __GU_MB F __GU_PB F  __GU_MB F __GU_PB T       # ( now before )
+  U K 3 P N __GU_NOTIP *
+  __GU_TIPOFF C                                  # a button: the box goes
+:__GU_NOTIP
   U K 1 P N N  U K 1 P N  P N __GU_NOCLICK *
   __GU_VCLICK C __GU_NOCLICK *                   # on the loudspeaker or its volume
   __GU_MX F __GU_MY F __GM_PRESS C               # the window under it comes to the front
@@ -151,6 +157,7 @@
   K 2 P N  Z K 2 P N N  P N __GU_NORCLICK *          # the right button: a program's arguments
   __GU_MX F __GU_MY F __GU_RCLICK C
 :__GU_NORCLICK
+  __GU_TIPTICK C
   __GU_MT F N __GU_NOSTEP *
   __GM_STEP C                                    # every task's turn
   __GU_PSHOW C
@@ -193,6 +200,7 @@
 :__GU_RSP  .quad 0
 
 :__GU_SCAN
+  K -1 __GU_TIP T  K -1 __GU_TIPW T  K 0 __GU_TIPT T
   K 0 __GU_N T  K 0 __GU_SEL T  K 0 __GU_PAGE T
   __FS_READY C N __GU_SC_SYS *
   __FS_CWD FETCH8 K 47 E  __FS_CWD K 1 A FETCH8 N  P __GU_SC_ROOT *
@@ -427,6 +435,9 @@
   __GU_HEAD C
   __GU_TILES C
   __GU_BAR C
+  __GU_TIP F K 0 L __GU_CM_NOTIP *
+  __TIP_DRAW C
+:__GU_CM_NOTIP
   __GU_MENU F N __GU_CM_NOM *
   __GU_MENUDRAW C
 :__GU_CM_NOM
@@ -749,22 +760,52 @@
   __GU_ABOUT F __GU_HV_E *
   __GU_MENU F __GU_HV_MENU *
   __GU_MT F N __GU_HV_1 *
-  __GU_MX F __GU_MY F __GM_PICK C __GU_HV_E * __GU_HV_GO B
+  __GU_MX F __GU_MY F __GM_PICK C __GU_HV_OFF * __GU_HV_GO B
 :__GU_HV_1
   __GU_WOPEN F N __GU_HV_GO *
-  __GU_MX F __GU_MY F __GU_INWIN C __GU_HV_E *   # tiles under the window don't count
+  __GU_MX F __GU_MY F __GU_INWIN C __GU_HV_OFF * # tiles under the window don't count
 :__GU_HV_GO
-  __GU_MX F __GU_MY F __GU_HIT C D K 0 L __GU_HV_X *
-  D __GU_SEL F E __GU_HV_X *
+  __GU_MX F __GU_MY F __GU_HIT C
+  D __GU_TIPAT C __GU_TIPCH T                    # its box comes in a moment, another tile's goes
+  D K 0 L __GU_HV_T *
+  D __GU_SEL F E __GU_HV_T *
   __GU_SEL T __GU_SELSAY C
   __GU_MT F N __GU_HV_C *  __GU_FOC F N __GU_HV_C *
   K 0 __GM_FOCUS C                               # a tile picked on the desktop: the keys are the desktop's (d, e, Enter)
 :__GU_HV_C
   __GU_COMPOSE C R
+:__GU_HV_T                     # ( index )  the same selection
+  ! __GU_TIPCH F N __GU_HV_E *
+  __GU_COMPOSE C R
+:__GU_HV_OFF                   # over a window: no tile
+  K -1 __GU_TIPAT C N __GU_HV_E *
+  __GU_COMPOSE C R
 :__GU_HV_X
   !
 :__GU_HV_E
   R
+
+# the box that says what a tile is (lib/tips.aa)
+:__GU_TIPAT                    # ( index | -1 -- gone? )  the pointer is on that tile; 1: a box was up for another
+  D __GU_TIPW F E __GU_TA_SAME *
+  __GU_TIPW T  __TICKS F K 1 O __GU_TIPT T
+  __GU_TIP F K 0 L N  K -1 __GU_TIP T R
+:__GU_TA_SAME
+  ! K 0 R
+:__GU_TIPOFF                   # (--)  a key or a click: no box until the pointer is on another tile
+  K 0 __GU_TIPT T
+  __GU_TIP F K 0 L __GU_HV_E *
+  K -1 __GU_TIP T __GU_COMPOSE C R
+:__GU_TIPTICK                  # (--)  has the pointer rested long enough?
+  __GU_TIPT F N __GU_HV_E *
+  __TICKS F __GU_TIPT F S GUI_TIPD L __GU_HV_E *
+  __GU_MENU F __GU_ABOUT F O __GU_DRAG F O __GU_HV_E *
+  K 0 __GU_TIPT T
+  __GU_TIPW F K 0 L __GU_HV_E *
+  __GU_TIPW F D __GU_TIP T __TIP_OF C  __TIP_PLACE C
+  &"gui: tip " __GU_SER C __TIP_NAME F __GU_SER C &": " __GU_SER C __TIP_TXT __GU_SER C
+  &" (" __GU_SER C __TIP_LAST __GU_SER C &")\n" __GU_SER C
+  __GU_COMPOSE C R
 :__GU_HV_MENU
   __GU_MX F __GU_MY F __GU_MHIT C D __GU_MHOV F E __GU_HV_X *
   __GU_MHOV T __GU_COMPOSE C R
@@ -1807,6 +1848,10 @@
 :__GU_MHOV  .quad 0
 :__GU_ABOUT .quad 0
 :__GU_SEC   .quad 0
+:__GU_TIP   .quad -1         # the tile whose box is up, -1 none
+:__GU_TIPW  .quad -1         # the tile under the pointer
+:__GU_TIPT  .quad 0          # since when (ticks), 0: its box has been up, or is not wanted
+:__GU_TIPCH .quad 0
 :__GU_MX    .quad 0
 :__GU_MY    .quad 0
 :__GU_MB    .quad 0

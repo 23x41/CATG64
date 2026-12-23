@@ -1,0 +1,1188 @@
+# vault.aa -- any file kept as DNA, with error correction
+#   catg> vault readme.txt                 store it, and see it
+#   catg> vault readme.txt keep.fa         store it in a file
+#   catg> vault keep.fa                    look at a vault, damage it, mend it
+#   catg> vault keep.fa back.txt           take the file out again
+#
+#   D  damage one base          S  scrub: read it back and mend what is wrong
+#   B  a burst of eight         R  the vault as it was
+#   K  destroy a whole strand   Enter  save        up down  more strands   Q quit
+#
+# The file is cut into strands, as DNA is really stored (Church 2012, Goldman 2013,
+# Grass 2015).  Each strand is 100 bytes: 2 for its number, 78 of the file, and 20
+# of Reed and Solomon's parity (1960) over GF(256), which mends up to 10 wrong
+# bytes anywhere in that strand.  The 100 bytes are then scrambled with numbers the
+# strand's own number gives, which breaks up long runs of one base and keeps the
+# GC share near a half, and each byte becomes four bases (T C A G for 0 1 2 3).
+# Strand 0 holds the name, the length and a CRC-32 of the file; the last strand is
+# the XOR of all the others, so one strand that is too far gone to mend, or missing
+# altogether, can still be worked out from the rest.
+#
+# What a real DNA archive does and this does not: it writes each strand many times
+# over, it puts a code across the strands as well (not just one XOR), and it throws
+# away strands whose runs or GC are bad instead of hoping.  Here a file is 4.07
+# bases a byte and 128 KB at most.
+
+.const RAWB   0x500000              # the file's own bytes
+.const STRB   0x540000              # the strands as the vault has them, 100 bytes each
+.const NOWB   0x580000              # ... and as they are now, after any damage
+.const BACKB   0x5C0000              # the file that comes back out
+.const FIXB   0x600000              # which bytes the last scrub mended
+.const DRWB   0x640000              # what each place on the screen shows now
+.const PAYB   0x680000              # each strand's 78 bytes of the file, once mended
+.const GOTB   0x6D0000              # which strands came back
+.const TXTB   0x700000              # the FASTA text of a vault
+.const TXTMAX 0x180000
+.const BMAX   131072                # the biggest file
+.const SMAX   1700                  # strands
+.const PAY    78                    # bytes of the file in a strand
+.const PARN   20                    # parity bytes
+.const SLEN   100                   # 2 + PAY + PARN
+.const SBASES 400                   # 4 * SLEN
+.const NAMEMAX 32
+.const DRMAX  4000                  # places on the screen
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  GF_INIT C
+  FA_ARG2 F FETCH8 N NOSECOND *
+  FA_ARG2 F D OUTNAME T
+:MA_W                               # the second name ends at a space
+  D FETCH8 K 32 G N MA_WE *
+  K 1 A MA_W B
+:MA_WE
+  K 0 Z STORE8
+:NOSECOND
+  FA_ARG1 F LOADRAW C N END *
+  OPENV C OPENED T
+  OPENED F MA_O *
+  RAWLEN F N MA_EMPTY *
+  RAWLEN F BMAX G MA_BIG *
+  PACK C
+:MA_O
+  OUTNAME F N MA_PIC *
+  OUTNAME F FETCH8 N MA_PIC *
+  OPENED F MA_OUT *
+  SAVEVAULT C  SAYMADE C  END B
+:MA_OUT
+  SCRUB C
+  BACK F N MA_LOST *
+  SAVEBACK C  SAYBACK C  END B
+:MA_LOST
+  SAYLOST C END B
+:MA_PIC
+  GWIDTH N MA_TEXT *
+  PICTURE C END B
+:MA_TEXT
+  OPENED F MA_TO *
+  SAYMADE C END B
+:MA_TO
+  SCRUB C SAYOPEN C
+:END
+  R
+:MA_EMPTY
+  FA_ARG1 F PUTS " is empty" CR R
+:MA_BIG
+  FA_ARG1 F PUTS " is " RAWLEN F PUTN " bytes; a vault takes " BMAX PUTN " at most" CR R
+:USAGE
+  "usage: vault FILE [OUT.fa]    keep a file as DNA, with error correction" CR
+  "       vault VAULT.fa [OUT]   look at one, damage it, mend it, take the file out" CR R
+
+# ---------------------------------------------------------------------
+# what it says without a screen of pixels
+# ---------------------------------------------------------------------
+:SAYMADE
+  OUTNAME F N SM_1 *
+  OUTNAME F FETCH8 N SM_1 *
+  OUTNAME F PUTS ": "
+:SM_1
+  FA_ARG1 F PUTS " is " RAWLEN F PUTN " bytes in " NSTR F PUTN " strands of " SBASES PUTN " bases"
+  ", " NSTR F SBASES M PUTN " in all" CR
+  "each strand mends up to " PARN K 2 V PUTN " wrong bytes; the last one is the spare" CR R
+:SAYOPEN
+  FA_TITLE PUTS " is " OUTLEN F PUTN " bytes in " NSTR F PUTN " strands" CR
+  WRONG F N SO_OK *
+  WRONG F D PUTN " wrong byte" K 1 E SO_S *
+  "s"
+:SO_S
+  " mended" SAYMEND B
+:SO_OK
+  "nothing is wrong with it"
+:SAYMEND
+  REBUILT F K 0 L SM_RB *
+  ", strand " REBUILT F PUTN " was worked out from the spare"
+:SM_RB
+  BACK F N SO_NO *
+  ".  The file comes back whole" CR R
+:SO_NO
+  ".  The file does NOT come back: " LOSTN F D PUTN " strand" K 1 E SN_S *
+  "s"
+:SN_S
+  " past mending" CR R
+:SAYBACK
+  OUTNAME F PUTS ": " OUTLEN F PUTN " bytes back from " NSTR F PUTN " strands"
+  WRONG F N SB_1 *
+  ", " WRONG F D PUTN " wrong byte" K 1 E SB_S *
+  "s"
+:SB_S
+  " mended"
+:SB_1
+  CR R
+:SAYLOST
+  "the file does not come back: " LOSTN F D PUTN " strand" K 1 E SL_S *
+  "s"
+:SL_S
+  " past mending" CR R
+
+# ---------------------------------------------------------------------
+# files
+# ---------------------------------------------------------------------
+:LOADRAW                            # (name -- ok)  a file as it is, to RAWB
+  D FA_FILE T
+  FSFIND D N LR_NF *
+  D FSSIZE D K 0 L LR_DIR *
+  D BMAX K 4 M G LR_BIG *
+  RAWLEN T
+  RAWB FSLOAD N LR_IO *
+  K 1 R
+:LR_NF
+  ! "no such file: " FA_FILE F PUTS CR K 0 R
+:LR_DIR
+  ! ! FA_FILE F PUTS " is a folder, not a file" CR K 0 R
+:LR_BIG
+  ! ! FA_FILE F PUTS " is too big" CR K 0 R
+:LR_IO
+  "disk read error" CR K 0 R
+
+:SAVEVAULT                          # the vault as OUTNAME
+  WRITETXT C
+  OUTNAME F TXTB TXTN F K 0 FSSAVE D SV_BAD *
+  ! R
+:SV_BAD
+  "not saved: error " PUTN CR R
+:SAVEBACK                           # the file that came out
+  OUTNAME F BACKB OUTLEN F K 0 FSSAVE D SB_BAD *
+  ! R
+:SB_BAD
+  "not saved: error " PUTN CR R
+
+# ---------------------------------------------------------------------
+# GF(256): x^8 + x^4 + x^3 + x^2 + 1, and the generator polynomial
+# ---------------------------------------------------------------------
+:GF_INIT
+  K 1 GX T K 0 GI T
+:GI_L
+  GI F K 255 L N GI_E *
+  GX F GFEXP GI F A STORE8
+  GX F GFLOG A GI F Z STORE8
+  GX F K 1 < D GX T K 0x100 P N GI_N *
+  GX F K 0x11D X GX T
+:GI_N
+  GI F K 1 A GI T GI_L B
+:GI_E
+  K 255 GI T
+:GI_L2
+  GI F K 512 L N GI_E2 *
+  GFEXP GI F K 255 S A FETCH8 GFEXP GI F A STORE8
+  GI F K 1 A GI T GI_L2 B
+:GI_E2
+  GENPOLY B
+
+:GMUL                               # (a b -- a*b)
+  D N GM_0 *
+  Z D N GM_0 *
+  GFLOG A FETCH8 Z GFLOG A FETCH8 A GFEXP A FETCH8 R
+:GM_0
+  ! ! K 0 R
+:GINV                               # (a -- 1/a)
+  GFLOG A FETCH8 K 255 Z S GFEXP A FETCH8 R
+
+:GENPOLY                            # ascending in GENA, then descending in GEN
+  K 1 GENA STORE8  K 0 GDEG T
+  K 0 GI T
+:GP_L
+  GI F PARN L N GP_E *
+  GENA GDEG F A K 1 A K 0 Z STORE8
+  GDEG F K 1 A GJ T
+:GP_J                               # g[j] = g[j-1] ^ g[j] * a^i, downward
+  GJ F K 0 G N GP_J1 *
+  GENA GJ F A F8 C  GFEXP GI F A FETCH8 GMUL C
+  GENA GJ F K 1 S A F8 C X
+  GENA GJ F A STORE8
+  GJ F K 1 S GJ T GP_J B
+:GP_J1
+  GENA F8 C GFEXP GI F A FETCH8 GMUL C GENA STORE8
+  GDEG F K 1 A GDEG T
+  GI F K 1 A GI T GP_L B
+:GP_E
+  K 0 GI T
+:GP_R
+  GI F PARN K 1 A L N GP_RE *
+  GENA PARN GI F S A FETCH8 GEN GI F A STORE8
+  GI F K 1 A GI T GP_R B
+:GP_RE
+  R
+:F8                                 # (addr -- byte)
+  FETCH8 R
+
+# ---------------------------------------------------------------------
+# Reed-Solomon
+# ---------------------------------------------------------------------
+:RS_ENC                             # (addr --)  80 bytes there, 20 parity after them
+  CW T
+  CW F ENCB SLEN PARN S MOVE        # the dividing changes them, so keep them
+  CW F SLEN PARN S A PARN K 0 FILL
+  K 0 EI T
+:RE_L
+  EI F SLEN PARN S L N RE_E *
+  CW F EI F A FETCH8 D N RE_N *
+  RC T
+  K 1 EJ T
+:RE_J
+  EJ F PARN G RE_J1 *
+  GEN EJ F A FETCH8 RC F GMUL C
+  CW F EI F A EJ F A D F8 C @ X Z STORE8
+  EJ F K 1 A EJ T RE_J B
+:RE_J1
+  EI F K 1 A EI T RE_L B
+:RE_N
+  ! EI F K 1 A EI T RE_L B
+:RE_E
+  ENCB CW F SLEN PARN S MOVE        # and put them back
+  R
+
+:RS_SYN                             # (addr -- any)  SYN[0..PARN-1]
+  CW T K 0 YI T K 0 RANY T
+:RY_L
+  YI F PARN L N RY_E *
+  GFEXP YI F A FETCH8 RX T
+  K 0 RV T K 0 YJ T
+:RY_J
+  YJ F SLEN L N RY_J1 *
+  RV F RX F GMUL C CW F YJ F A FETCH8 X RV T
+  YJ F K 1 A YJ T RY_J B
+:RY_J1
+  RV F SYN YI F A STORE8
+  RV F RANY F O RANY T
+  YI F K 1 A YI T RY_L B
+:RY_E
+  RANY F R
+
+:RS_DEC                             # (addr -- mended | -1)
+  D CW T
+  RS_SYN C N RD_CLEAN *
+  BM C                              # -> LAM, LN
+  LN F K 1 S D NERR T
+  D K 0 G N RD_NO *
+  PARN K 2 V G RD_NO *
+  CHIEN C N RD_NO *
+  FORNEY C N RD_NO *
+  CW F RS_SYN C RD_NO *
+  NERR F R
+:RD_CLEAN
+  K 0 R
+:RD_NO
+  K -1 R
+
+:BM                                 # Berlekamp and Massey: LAM (ascending), LN its length
+  K 1 LAM STORE8 K 1 LN T
+  K 1 BP STORE8 K 1 BN T
+  K 0 BL T K 1 BMM T
+  K 0 RI T
+:BM_L
+  RI F PARN L N BM_E *
+  SYN RI F A FETCH8 BD T
+  K 1 RJ T
+:BM_D
+  RJ F BL F G BM_D1 *
+  RJ F LN F L N BM_D1 *
+  LAM RJ F A FETCH8 SYN RI F RJ F S A FETCH8 GMUL C BD F X BD T
+  RJ F K 1 A RJ T BM_D B
+:BM_D1
+  BD F N BM_SK *
+  LAM TMP LN F MOVE  LN F TN T      # the old lambda, kept
+  BN F BMM F A D LN F G N BM_W *
+  D LAM LN F A U LN F S K 0 FILL
+  LN T
+:BM_W
+  !
+:BM_W1
+  K 0 RJ T
+:BM_B
+  RJ F BN F L N BM_B1 *
+  BP RJ F A FETCH8 BD F GMUL C
+  LAM RJ F BMM F A A D F8 C @ X Z STORE8
+  RJ F K 1 A RJ T BM_B B
+:BM_B1
+  BL F K 2 M RI F G BM_EL *
+  RI F K 1 A BL F S BL T
+  BD F GINV C BDI T
+  K 0 RJ T
+:BM_SC
+  RJ F TN F L N BM_SC1 *
+  TMP RJ F A FETCH8 BDI F GMUL C BP RJ F A STORE8
+  RJ F K 1 A RJ T BM_SC B
+:BM_SC1
+  TN F BN T  K 1 BMM T  BM_N B
+:BM_EL
+  BMM F K 1 A BMM T BM_N B
+:BM_SK
+  BMM F K 1 A BMM T
+:BM_N
+  RI F K 1 A RI T BM_L B
+:BM_E
+:BM_TRIM
+  LN F K 1 G N BM_R *
+  LAM LN F K 1 S A FETCH8 BM_R *
+  LN F K 1 S LN T BM_TRIM B
+:BM_R
+  R
+
+:LAMAT                              # (x -- LAM(x))  ascending
+  LX T K 0 LV T K 1 LP T
+  K 0 RJ T
+:LA_L
+  RJ F LN F L N LA_E *
+  LAM RJ F A FETCH8 LP F GMUL C LV F X LV T
+  LP F LX F GMUL C LP T
+  RJ F K 1 A RJ T LA_L B
+:LA_E
+  LV F R
+
+:CHIEN                              # (-- ok)  NPOS places into POS
+  K 0 NPOS T K 0 RI T
+:CH_L
+  RI F SLEN L N CH_E *
+  GFEXP SLEN K 1 S RI F S A FETCH8 GINV C LAMAT C CH_N *
+  NPOS F NERR F L N CH_BAD *
+  RI F POS NPOS F A STORE8
+  NPOS F K 1 A NPOS T
+:CH_N
+  RI F K 1 A RI T CH_L B
+:CH_E
+  NPOS F NERR F E R
+:CH_BAD
+  K 0 R
+
+:FORNEY                             # (-- ok)  mend the bytes at POS
+  K 0 RI T
+:FO_O                               # omega = SYN * LAM, the first NERR
+:FO_OL
+  RI F NERR F L N FO_OE *
+  K 0 RV T K 0 RJ T
+:FO_OJ
+  RJ F RI F G FO_OJ1 *
+  RJ F LN F L N FO_OJ1 *
+  LAM RJ F A FETCH8 SYN RI F RJ F S A FETCH8 GMUL C RV F X RV T
+  RJ F K 1 A RJ T FO_OJ B
+:FO_OJ1
+  RV F OMG RI F A STORE8
+  RI F K 1 A RI T FO_OL B
+:FO_OE
+  K 0 RI T
+:FO_L
+  RI F NPOS F L N FO_E *
+  POS RI F A FETCH8 FP T
+  GFEXP SLEN K 1 S FP F S A FETCH8 FXI T
+  FXI F GINV C FXV T
+  K 0 RV T K 1 LP T                 # omega(x^-1), ascending over NERR terms
+  K 0 RJ T
+:FO_NJ
+  RJ F NERR F L N FO_NJ1 *
+  OMG RJ F A FETCH8 LP F GMUL C RV F X RV T
+  LP F FXV F GMUL C LP T
+  RJ F K 1 A RJ T FO_NJ B
+:FO_NJ1
+  RV F FNUM T
+  K 0 RV T K 1 RJ T                 # lambda', the odd powers
+:FO_DJ
+  RJ F LN F L N FO_DJ1 *
+  LAM RJ F A FETCH8 FPOW C RV F X RV T
+  RJ F K 2 A RJ T FO_DJ B
+:FO_DJ1
+  RV F D FDEN T N FO_BAD *
+  FNUM F FDEN F GINV C GMUL C FXI F GMUL C
+  CW F FP F A D F8 C @ X Z STORE8
+  RI F K 1 A RI T FO_L B
+:FO_E
+  K 1 R
+:FO_BAD
+  K 0 R
+:FPOW                               # (v -- v * FXV^(j-1))  j = RJ
+  RJ F K 1 S FK T
+:FW_L
+  FK F K 0 G N FW_E *
+  FXV F GMUL C
+  FK F K 1 S FK T FW_L B
+:FW_E
+  R
+
+# ---------------------------------------------------------------------
+# strands: scrambling, bases, packing
+# ---------------------------------------------------------------------
+:SCRAM                              # (addr idx --)  the same both ways
+  K 1 A K 0x9E3779B97F4A7C15 M D N SC_1 *
+  SC_2 B
+:SC_1
+  ! K 1
+:SC_2
+  RS T  CW T
+  K 0 SI T
+:SC_L
+  SI F SLEN L N SC_E *
+  RS F D K 12 > X D K 25 < X D K 27 > X D RS T
+  K 0x2545F4914F6CDD1D M K 56 >
+  CW F SI F A D F8 C @ X Z STORE8
+  SI F K 1 A SI T SC_L B
+:SC_E
+  R
+
+:TOBASES                            # (addr to --)  SLEN bytes -> SBASES letters
+  TB T CW T  K 0 TI T
+:TB_L
+  TI F SLEN L N TB_E *
+  CW F TI F A FETCH8 TV T
+  K 6 TS2 T
+:TB_B
+  TS2 F K 0 L TB_B1 *
+  TV F TS2 F > K 3 P FA_LETTERS A FETCH8
+  TB F TI F K 2 < A K 6 TS2 F S K 1 > A STORE8
+  TS2 F K 2 S TS2 T TB_B B
+:TB_B1
+  TI F K 1 A TI T TB_L B
+:TB_E
+  R
+
+:FROMB                              # (from addr -- ok)  SBASES letters -> SLEN bytes
+  CW T TB T  K 0 FI T
+:FB_L
+  FI F SLEN L N FB_E *
+  K 0 TV T K 0 TS2 T
+:FB_B
+  TS2 F K 4 L N FB_B1 *
+  TB F FI F K 2 < A TS2 F A FETCH8 FA_CODEOF C
+  D K 0 L FB_BAD *
+  TV F K 2 < O TV T
+  TS2 F K 1 A TS2 T FB_B B
+:FB_B1
+  TV F CW F FI F A STORE8
+  FI F K 1 A FI T FB_L B
+:FB_E
+  K 1 R
+:FB_BAD
+  ! K 0 R
+
+:CRC32                              # (addr n -- crc)
+  CN T CW T  K 0xFFFFFFFF
+  K 0 CI T
+:CR_L                               # ( crc )
+  CI F CN F L N CR_E *
+  CW F CI F A FETCH8 X
+  K 8 CJ T
+:CR_B
+  CJ F K 0 G N CR_B1 *
+  D K 1 P N CR_Z *
+  K 1 > K 0xEDB88320 X CR_B2 B
+:CR_Z
+  K 1 >
+:CR_B2
+  CJ F K 1 S CJ T CR_B B
+:CR_B1
+  CI F K 1 A CI T CR_L B
+:CR_E
+  K 0xFFFFFFFF X R
+
+:PACK                               # the file at RAWB into the strands
+  RAWLEN F PAY K 1 S A PAY V K 2 A NSTR T
+  NSTR F SMAX G PK_MANY *
+  STRB NSTR F SLEN M K 0 FILL
+  FA_FILE F D NAMEB2 T                # the name, without the folders before it
+:PK_SL
+  D FETCH8 D N PK_SL1 *
+  K '/' E N PK_SL2 *
+  D K 1 A NAMEB2 T
+:PK_SL2
+  K 1 A PK_SL B
+:PK_SL1
+  ! !
+  NAMEB NAMEMAX K 1 A K 0 FILL
+  NAMEB2 F NAMEB NAMEB2 F STRLEN NAMEMAX MIN MOVE
+  K 0 PI T
+:PK_H                               # strand 0: the name, the length, the check
+  PI F NAMEMAX L N PK_H1 *
+  NAMEB PI F A FETCH8 STRB K 2 A PI F A STORE8
+  PI F K 1 A PI T PK_H B
+:PK_H1
+  RAWLEN F STRB K 2 A NAMEMAX A PUT4 C
+  RAWB RAWLEN F CRC32 C STRB K 2 A NAMEMAX A K 4 A PUT4 C
+  K 1 PI T
+:PK_D                               # the file itself
+  PI F NSTR F K 1 S L N PK_D1 *
+  RAWB PI F K 1 S PAY M A
+  STRB PI F SLEN M A K 2 A
+  RAWLEN F PI F K 1 S PAY M S PAY MIN MOVE
+  PI F K 1 A PI T PK_D B
+:PK_D1
+  K 0 PI T                          # the spare: the XOR of all the rest
+:PK_X
+  PI F NSTR F K 1 S L N PK_X1 *
+  K 0 PJ T
+:PK_XJ
+  PJ F PAY L N PK_XJ1 *
+  STRB PI F SLEN M A K 2 A PJ F A FETCH8
+  STRB NSTR F K 1 S SLEN M A K 2 A PJ F A D F8 C @ X Z STORE8
+  PJ F K 1 A PJ T PK_XJ B
+:PK_XJ1
+  PI F K 1 A PI T PK_X B
+:PK_X1
+  K 0 PI T
+:PK_E                               # number, parity, scramble
+  PI F NSTR F L N PK_EE *
+  STRB PI F SLEN M A SADR T
+  PI F K 8 > SADR F STORE8  PI F K 255 P SADR F K 1 A STORE8
+  SADR F RS_ENC C
+  SADR F PI F SCRAM C
+  PI F K 1 A PI T PK_E B
+:PK_EE
+  STRB NOWB NSTR F SLEN M MOVE
+  K 0 FA_TITLE STORE8                 # a packed file has no title of its own
+  K 0 OPENED T R
+:PK_MANY
+  K 0 NSTR T R
+
+:PUT4                               # (n addr --)  four bytes, the big end first
+  Z D K 24 > K 255 P K 2 ' STORE8
+  D K 16 > K 255 P K 2 ' K 1 A STORE8
+  D K 8 > K 255 P K 2 ' K 2 A STORE8
+  K 255 P Z K 3 A STORE8 R
+:GET4                               # (addr -- n)
+  D FETCH8 K 24 <
+  U K 1 A FETCH8 K 16 < O
+  U K 2 A FETCH8 K 8 < O
+  Z K 3 A FETCH8 O R
+
+# ---------------------------------------------------------------------
+# a vault read back: the text -> strands
+# ---------------------------------------------------------------------
+:OPENV                              # (-- ok)  is what is loaded a vault?
+  K 0 NSTR T
+  RAWB RAWLEN F A RAWEND T
+  K 0 TITLED T
+  RAWB
+:OV_L                               # ( p )
+  D RAWEND F ULT N OV_E *
+  D FETCH8 D K 62 E U K 59 E O OV_H *
+  !
+  OV_SEQ B
+:OV_H                               # a > line: a strand begins
+  !
+  NSTR F SMAX G OV_FULL *
+  K 0 SBN T  K 1 INREC T
+  TITLED F OV_H1 *
+  K 1 TITLED T  D TAKETITLE C
+:OV_H1
+:OV_SK
+  D RAWEND F ULT N OV_E *
+  D FETCH8 K 10 E OV_SKE *
+  K 1 A OV_SK B
+:OV_SKE
+  K 1 A OV_SEQ2 B
+:OV_SEQ
+:OV_SEQ2                            # letters until the next > line
+  D RAWEND F ULT N OV_E *
+  D FETCH8
+  D K 62 E U K 59 E O OV_NEXT *
+  D K 10 E OV_NL *
+  INREC F N OV_SKIPC *
+  D K 96 G U K 123 L P N OV_UC *
+  K 32 S
+:OV_UC
+  D K 85 E N OV_U *
+  ! K 84
+:OV_U
+  FA_CODEOF C D K 0 L OV_NOTB *
+  SBN F SBASES L N OV_OVER *
+  FA_LETTERS A FETCH8 BASEB SBN F A STORE8
+  SBN F K 1 A SBN T
+  K 1 A OV_SEQ2 B
+:OV_OVER                            # more bases than a strand holds: count on, so it fails later
+  ! SBN F K 1 A SBN T K 1 A OV_SEQ2 B
+:OV_NOTB
+  ! K 1 A OV_SEQ2 B
+:OV_SKIPC
+  ! K 1 A OV_SEQ2 B
+:OV_NL
+  ! K 1 A OV_SEQ2 B
+:OV_NEXT                            # ( p ch )  this strand is done
+  ! ENDREC C
+  OV_L B
+:OV_E
+  ! ENDREC C
+  NSTR F K 3 L OV_NO *
+  STRB NOWB NSTR F SLEN M MOVE
+  CHECKHEAD B
+:OV_FULL
+  ! K 0 R
+:OV_NO
+  K 0 NSTR T K 0 R
+
+:ENDREC                             # (--)  the letters gathered are a strand
+  INREC F N ER_R *
+  K 0 INREC T
+  SBN F SBASES E N ER_BAD *
+  BASEB STRB NSTR F SLEN M A FROMB C N ER_BAD *
+:ER_KEEP
+  NSTR F K 1 A NSTR T R
+:ER_BAD                             # a strand of the wrong length is kept as rubbish, to be mended
+  STRB NSTR F SLEN M A SLEN K 0 FILL
+  ER_KEEP B
+:ER_R
+  R
+
+:TAKETITLE                          # (p --)  the first > line, for FA_TITLE
+  K 1 A K 0 RI T
+:TT_L
+  D FETCH8 D K 10 L TT_E *
+  FA_TITLE RI F A STORE8
+  RI F K 1 A D RI T K 76 G TT_E2 *
+  K 1 A TT_L B
+:TT_E
+  !
+:TT_E2
+  ! K 0 FA_TITLE RI F A STORE8 R
+
+:CHECKHEAD                          # (-- ok)  do these look like a vault's strands?
+  K 0 OUTLEN T                      # the length comes from the header, once it is mended
+  FA_TITLE &"vault" PREFIX C R
+
+:PREFIX                             # (text start -- flag)
+  PFB T PFA T
+  K 0 PFI T
+:PF_L
+  PFB F PFI F A FETCH8 D N PF_Y *
+  PFA F PFI F A FETCH8 E N PF_N *
+  PFI F K 1 A PFI T PF_L B
+:PF_Y
+  ! K 1 R
+:PF_N
+  K 0 R
+
+# ---------------------------------------------------------------------
+# reading it back: mend every strand, then put the file together
+# ---------------------------------------------------------------------
+:SCRUB
+  K 0 WRONG T K 0 LOSTN T K -1 REBUILT T K 0 BACK T K 1 CHECKED T
+  FIXB NSTR F SLEN M K 0 FILL
+  GOTB NSTR F K 0 FILL
+  K 0 UI T
+:SCB_L
+  UI F NSTR F L N SCB_E *
+  NOWB UI F SLEN M A TMP2 SLEN MOVE
+  TMP2 UI F SCRAM C
+  TMP2 RS_DEC C D K 0 L SCB_LOST *
+  WRONG F A WRONG T
+  TMP2 FETCH8 K 8 < TMP2 K 1 A FETCH8 O UI F E N SCB_LOST2 *
+  K 1 GOTB UI F A STORE8
+  TMP2 K 2 A PAYB UI F PAY M A PAY MOVE
+  UI F MARKFIX C
+  UI F K 1 A UI T SCB_L B
+:SCB_LOST
+  !
+:SCB_LOST2
+  LOSTN F K 1 A LOSTN T
+  UI F K 1 A UI T SCB_L B
+:SCB_E
+  LOSTN F K 1 E N SCB_1 *
+  SPAREFIX C
+:SCB_1
+  LOSTN F N SCB_OK *
+  K 0 BACK T R
+:SCB_OK
+  ASSEMBLE B
+
+:MARKFIX                            # (strand --)  which of its bytes the mending changed
+  SADR T
+  TMP2 TMP3 SLEN MOVE
+  TMP3 SADR F SCRAM C                 # as the strand should look
+  K 0 MJ T
+:MF_L
+  MJ F SLEN L N MF_E *
+  TMP3 MJ F A FETCH8 NOWB SADR F SLEN M A MJ F A FETCH8 E MF_N *
+  K 1 FIXB SADR F SLEN M A MJ F A STORE8
+:MF_N
+  MJ F K 1 A MJ T MF_L B
+:MF_E
+  TMP3 NOWB SADR F SLEN M A SLEN MOVE   # and it is written out again
+  R
+
+:SPAREFIX                           # one strand missing: the XOR of the others gives it
+  K 0 XI T
+:SF_F
+  GOTB XI F A FETCH8 N SF_FOUND *
+  XI F K 1 A D XI T NSTR F L SF_F *
+  R
+:SF_FOUND
+  XI F MISS T
+  PAYB MISS F PAY M A PAY K 0 FILL
+  K 0 XJ T
+:SF_L
+  XJ F NSTR F L N SF_E *
+  XJ F MISS F E SF_N *
+  K 0 XK T
+:SF_K
+  XK F PAY L N SF_K1 *
+  PAYB XJ F PAY M A XK F A FETCH8
+  PAYB MISS F PAY M A XK F A D F8 C @ X Z STORE8
+  XK F K 1 A XK T SF_K B
+:SF_K1
+:SF_N
+  XJ F K 1 A XJ T SF_L B
+:SF_E
+  K 1 GOTB MISS F A STORE8
+  MISS F REBUILT T
+  K 0 LOSTN T
+:REMAKE                             # the strand that was lost, made again from the spare
+  TMP2 SLEN K 0 FILL
+  MISS F K 8 > TMP2 STORE8  MISS F K 255 P TMP2 K 1 A STORE8
+  PAYB MISS F PAY M A TMP2 K 2 A PAY MOVE
+  TMP2 RS_ENC C
+  TMP2 MISS F SCRAM C
+  TMP2 NOWB MISS F SLEN M A SLEN MOVE
+  FIXB MISS F SLEN M A SLEN K 1 FILL
+  R
+
+:ASSEMBLE                           # the payloads -> the file at BACKB
+  PAYB NAMEMAX A GET4 C OUTLEN T
+  PAYB NAMEMAX A K 4 A GET4 C WANTCRC T
+  OUTLEN F BMAX G AS_NO *
+  K 0 AI T
+:AS_L
+  AI F NSTR F K 2 S L N AS_E *
+  PAYB AI F K 1 A PAY M A
+  BACKB AI F PAY M A
+  OUTLEN F AI F PAY M S PAY MIN K 0 MAX MOVE
+  AI F K 1 A AI T AS_L B
+:AS_E
+  BACKB OUTLEN F CRC32 C WANTCRC F E BACK T
+  R
+:AS_NO
+  K 0 BACK T R
+
+# ---------------------------------------------------------------------
+# damage
+# ---------------------------------------------------------------------
+:HURT                               # (strand base --)  one base of a strand, to another letter
+  HB T HS T
+  HS F NSTR F ULT N HU_R *
+  NOWB HS F SLEN M A HB F K 2 > A D F8 C                # ( addr byte )
+  K 6 HB F K 3 P K 2 M S HSH T      # which two bits of the byte that base is
+  D HSH F > K 3 P K 1 A K 3 FA_RAND C A K 3 P          # another of the four
+  HSH F <  Z K 3 HSH F < \ P O
+  Z STORE8
+:HU_R
+  R
+:HURT1                              # one base, anywhere
+  NSTR F FA_RAND C SBASES FA_RAND C HURT B
+:BURST                              # eight next to each other
+  NSTR F FA_RAND C HS2 T
+  SBASES K 8 S FA_RAND C HB2 T
+  K 0 RI2 T
+:BU_L
+  RI2 F K 8 L N BU_E *
+  HS2 F HB2 F RI2 F A HURT C
+  RI2 F K 1 A RI2 T BU_L B
+:BU_E
+  R
+:KILL                               # a whole strand, gone
+  NSTR F FA_RAND C D HS2 T
+  NOWB Z SLEN M A SLEN K 0 FILL R
+:RESET
+  STRB NOWB NSTR F SLEN M MOVE
+  FIXB NSTR F SLEN M K 0 FILL R
+
+:COUNTBAD                           # (-- n)  bytes that differ from the vault
+  K 0 RI2 T K 0
+:CB_L
+  RI2 F NSTR F SLEN M L N CB_E *
+  STRB RI2 F A FETCH8 NOWB RI2 F A FETCH8 E N CB_1 *
+  CB_N B
+:CB_1
+  K 1 A
+:CB_N
+  RI2 F K 1 A RI2 T CB_L B
+:CB_E
+  R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:PICTURE
+  __TICKS F K 1 O FA_STATE T          # where the damage falls
+  SCRUB C
+  K 0 TOP T K 1 NEWLAY T
+  GBEGIN
+:PI_L
+  GWIDTH SW F E GHEIGHT SH F E P N PI_LAY *
+  NEWLAY F N PI_D *
+:PI_LAY
+  LAYOUT C
+:PI_D
+  DRAWCELLS C
+  BARAT F N PI_K *
+  K 0 BARAT T PANEL C
+:PI_K
+  KEYS C
+  QUITS F PI_Q *
+  WAIT PI_L B
+:PI_Q
+  GEND R
+
+:LAYOUT
+  K 0 NEWLAY T
+  GWIDTH SW T GHEIGHT SH T
+  SW F K 960 V K 1 MAX TS T
+  SW F K 8 M K 9 V SLEN V K 1 MAX CELW T
+  CELW F K 4 M K 3 V K 1 MAX CH T
+  SH F TS F K 148 M S BY T
+  BY F TS F K 24 M S CH F V K 1 MAX NROWS T
+  NROWS F NSTR F MIN NROWS T
+  NROWS F SLEN M DRMAX MIN PLACES T
+  SW F SLEN CELW F M S K 2 V K 1 MAX LEFT T
+  K 0 K 0 SW F SH F K 0x070A14 FILLRECT
+  DRWB DRMAX K 3 < K 255 FILL
+  K 1 BARAT T R
+
+:DRAWCELLS
+  K 0 RI2 T
+:DC_L
+  RI2 F PLACES F L N DC_E *
+  RI2 F SLEN V TOP F A SLEN M RI2 F SLEN % A CELLWHAT C DCW T
+  DRWB RI2 F K 3 < A F DCW F E DC_N *
+  DCW F DRWB RI2 F K 3 < A T
+  RI2 F DCW F CELL C
+:DC_N
+  RI2 F K 1 A RI2 T DC_L B
+:DC_E
+  R
+
+:CELLWHAT                           # (byte -- what)  0 fine, 1 wrong now, 2 mended, 3 past the end
+  D NSTR F SLEN M ULT N CW_OUT *
+  D FIXB A FETCH8 N CW_1 *
+  ! K 2 R
+:CW_1
+  D STRB A FETCH8 Z NOWB A FETCH8 E N CW_BAD *
+  K 0 R
+:CW_BAD
+  K 1 R
+:CW_OUT
+  ! K 3 R
+
+:CELL                               # (place what --)
+  WHAT T
+  D SLEN % CELW F M LEFT F A CX T
+  SLEN V CH F M TS F K 20 M A CY T
+  CX F CY F CELW F K 1 S K 1 MAX CH F K 1 S K 1 MAX
+  WHAT F K 2 < CELLINK A FETCH32 FILLRECT R
+
+:PANEL
+  K 0 K 0 SW F TS F K 20 M K 0x101830 FILLRECT
+  K 2 TOPAT C
+  FA_TITLE FETCH8 N PA_N *
+  FA_TITLE K 0xF0F6FF SAY C PA_N1 B
+:PA_N
+  &"vault of " LAB C FA_ARG1 F K 0xF0F6FF SAY C
+:PA_N1
+  &"   " LAB C NSTR F VAL C &" strands of " LAB C SBASES VAL C &" bases   " LAB C
+  OUTLEN F VAL C &" bytes" LAB C
+  TOP F N PA_T *
+  &"   from strand " LAB C TOP F VAL C
+:PA_T
+  K 0 BY F SW F SH F BY F S K 0x101830 FILLRECT
+  K 0 BY F SW F TS F K 0xFF2BD6 FILLRECT
+  K 12 ROWAT C
+  &"damaged " LAB C COUNTBAD C D VAL C &" bytes" LAB C
+  N PA_D *
+  &"   mended " LAB C WRONG F VAL C
+:PA_D
+  LOSTN F N PA_L *
+  &"   past mending " LAB C LOSTN F K 0xFF4A6A SAY C &" strands" LAB C
+:PA_L
+  REBUILT F K 0 L PA_R *
+  &"   strand " LAB C REBUILT F VAL C &" came from the spare" LAB C
+:PA_R
+  K 32 ROWAT C
+  &"the file: " LAB C
+  CHECKED F N PA_UNK *
+  BACK F N PA_NO *
+  &"comes back whole" K 0x20D8B0 SAY C PA_E B
+:PA_UNK
+  &"press S to read it back" K 0xFFE45E SAY C PA_E B
+:PA_NO
+  &"is lost" K 0xFF4A6A SAY C
+:PA_E
+  K 52 ROWAT C
+  NOTE FETCH8 N PA_K *
+  NOTE K 0xFFE45E SAY C
+:PA_K
+  K 72 ROWAT C
+  &"D damage a base   B a burst   K a whole strand   S scrub   R as it was   Enter save   up down   Q" LAB B
+
+:ROWAT                              # (down --)  a row of the panel at the bottom
+  TS F M BY F A ROWY T  TS F K 8 M TX T R
+:TOPAT                              # (down --)  a row of the strip at the top
+  TS F M ROWY T  TS F K 8 M TX T R
+:LAB  K 0x8A93B8 SAY B
+:VAL  DIGITS C K 0xFFE45E
+:SAY                                # (text rgb --)
+  U TX F ROWY F K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+:ADDS
+  D STRLEN K 1 A NOTE D STRLEN A Z MOVE R
+:ADDN
+  DIGITS C ADDS B
+:DIGITS                             # (n -- text)
+  NUM K 20 A K 0 U STORE8
+:DI_L
+  K 1 S Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8
+  D N DI_E *
+  Z DI_L B
+:DI_E
+  ! R
+
+:KEYS
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E KE_Q *
+  D K 1001 E KE_U *  D K 1002 E KE_D *
+  D K 10 E U K 13 E O KE_S *
+  K 0xDF P
+  D K 'Q' E KE_Q *
+  D K 'D' E KE_DM *  D K 'B' E KE_BU *  D K 'K' E KE_KI *
+  D K 'S' E KE_SC *  D K 'R' E KE_RE *
+  ! KEYS B
+:KE_E  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_U  ! TOP F NROWS F S K 0 MAX TOP T K 1 NEWLAY T KEYS B
+:KE_D  ! TOP F NROWS F A D NSTR F L N KE_X * TOP T K 1 NEWLAY T KEYS B
+:KE_X  ! KEYS B
+:KE_DM ! HURT1 C AFTER C KEYS B
+:KE_BU ! BURST C AFTER C KEYS B
+:KE_KI ! KILL C K 0 NOTE STORE8 &"strand " ADDS C HS2 F ADDN C &" destroyed" ADDS C AFTER2 C KEYS B
+:KE_SC ! SCRUB C MENDED C AFTER3 C KEYS B
+:KE_RE ! RESET C SCRUB C K 0 NOTE STORE8 &"the vault as it was" ADDS C AFTER3 C KEYS B
+:KE_S  ! SAVE C KEYS B
+:AFTER
+  K 0 NOTE STORE8
+:AFTER2
+  K 0 CHECKED T
+:AFTER3
+  K 1 BARAT T  DRWB DRMAX K 3 < K 255 FILL R
+:MENDED
+  K 0 NOTE STORE8
+  WRONG F N ME_0 *
+  &"scrubbed: " ADDS C WRONG F ADDN C &" bytes mended" ADDS C
+  REBUILT F K 0 L ME_1 *
+  &", strand " ADDS C REBUILT F ADDN C &" from the spare" ADDS C
+:ME_1
+  LOSTN F N ME_R *
+  &", " ADDS C LOSTN F ADDN C &" strands past mending" ADDS C R
+:ME_0
+  &"scrubbed: nothing was wrong" ADDS C
+:ME_R
+  R
+
+:SAVE
+  K 0 NOTE STORE8 K 1 BARAT T
+  OPENED F SA_OUT *
+  SAVENAME C &".fa" ADDS C
+  NOTE SAVEB K 64 MOVE
+  WRITETXT C
+  SAVEB TXTB TXTN F K 0 FSSAVE SA_SAID B
+:SA_OUT
+  BACK F N SA_LOST *
+  SCRUB C
+  SAVENAME C
+  NOTE SAVEB K 64 MOVE
+  SAVEB BACKB OUTLEN F K 0 FSSAVE
+:SA_SAID
+  D SA_BAD *
+  ! K 0 NOTE STORE8 &"saved as " ADDS C SAVEB ADDS B
+:SA_BAD
+  K 0 NOTE STORE8 &"not saved: error " ADDS C ADDN B
+:SA_LOST
+  &"too much is broken to save the file: scrub, or R" ADDS B
+:SAVENAME                           # NOTE <- the first vaultN that is free
+  K 1
+:SN_L
+  K 0 NOTE STORE8 &"vault" ADDS C D ADDN C
+  OPENED F N SN_1 *
+  SN_2 B
+:SN_1
+  &".fa" ADDS C
+:SN_2
+  NOTE FSFIND N SN_F *
+  K 1 A D K 1000 L SN_L *
+:SN_F
+  K 0 NOTE STORE8 &"vault" ADDS C ADDN C R
+
+:WRITETXT                           # the strands as FASTA, at TXTB
+  TXTB GP T
+  K 0 RI2 T
+:WT_L
+  RI2 F NSTR F L N WT_E *
+  &">vault " PUTT C  RI2 F PUTTN C  &" of " PUTT C  NSTR F PUTTN C
+  RI2 F WT_H *
+  &"  " PUTT C  NAMEB PUTT C
+:WT_H
+  K 10 PUTTC C
+  NOWB RI2 F SLEN M A BASEB TOBASES C
+  K 0 RJ2 T
+:WT_B
+  RJ2 F SBASES L N WT_B1 *
+  BASEB RJ2 F A FETCH8 PUTTC C
+  RJ2 F K 1 A D RJ2 T K 60 % N WT_NL *
+  WT_B B
+:WT_NL
+  K 10 PUTTC C WT_B B
+:WT_B1
+  RJ2 F K 60 % N WT_N *
+  K 10 PUTTC C
+:WT_N
+  RI2 F K 1 A RI2 T WT_L B
+:WT_E
+  GP F TXTB S TXTN T R
+:PUTTC                              # (ch --)
+  GP F STORE8 GP F K 1 A GP T R
+:PUTT                               # (text --)
+  D STRLEN PUTTL T
+  GP F PUTTL F MOVE
+  GP F PUTTL F A GP T R
+:PUTTN                              # (n --)
+  DIGITS C PUTT B
+
+.align 8
+:RAWLEN  .quad 0
+:OUTLEN  .quad 0
+:NSTR    .quad 0
+:OPENED  .quad 0
+:OUTNAME .quad 0
+:TXTN    .quad 0
+:WANTCRC .quad 0
+:WRONG   .quad 0
+:LOSTN   .quad 0
+:REBUILT .quad -1
+:BACK    .quad 0
+:CHECKED .quad 0
+:MISS    .quad 0
+:RAWEND  .quad 0
+:TITLED  .quad 0
+:INREC   .quad 0
+:SBN     .quad 0
+:PFA     .quad 0
+:PFB     .quad 0
+:PFI     .quad 0
+:SADR    .quad 0
+:GX      .quad 0
+:GI      .quad 0
+:GJ      .quad 0
+:GDEG    .quad 0
+:CW      .quad 0
+:CN      .quad 0
+:SI      .quad 0
+:TI      .quad 0
+:FI      .quad 0
+:CI      .quad 0
+:CJ      .quad 0
+:PI      .quad 0
+:PJ      .quad 0
+:EI      .quad 0
+:EJ      .quad 0
+:YI      .quad 0
+:YJ      .quad 0
+:UI      .quad 0
+:MJ      .quad 0
+:XI      .quad 0
+:XJ      .quad 0
+:XK      .quad 0
+:AI      .quad 0
+:RI      .quad 0
+:RJ      .quad 0
+:RK      .quad 0
+:RC      .quad 0
+:RV      .quad 0
+:RX      .quad 0
+:RS      .quad 0
+:RANY    .quad 0
+:LN      .quad 0
+:BN      .quad 0
+:TN      .quad 0
+:BL      .quad 0
+:BMM     .quad 0
+:BD      .quad 0
+:BDI     .quad 0
+:NERR    .quad 0
+:NPOS    .quad 0
+:LX      .quad 0
+:LV      .quad 0
+:LP      .quad 0
+:FP      .quad 0
+:FXI     .quad 0
+:FXV     .quad 0
+:FNUM    .quad 0
+:FDEN    .quad 0
+:FK      .quad 0
+:TB      .quad 0
+:TV      .quad 0
+:TS2     .quad 0
+:HS      .quad 0
+:HB      .quad 0
+:HSH     .quad 0
+:HS2     .quad 0
+:HB2     .quad 0
+:RI2     .quad 0
+:RJ2     .quad 0
+:GP      .quad 0
+:PUTTL   .quad 0
+:QUITS   .quad 0
+:BARAT   .quad 0
+:NEWLAY  .quad 0
+:TOP     .quad 0
+:NROWS    .quad 0
+:PLACES  .quad 0
+:SW      .quad 0
+:SH      .quad 0
+:TS      .quad 1
+:CELW    .quad 0
+:CH      .quad 0
+:LEFT    .quad 0
+:BY      .quad 0
+:TX      .quad 0
+:ROWY    .quad 0
+:CX      .quad 0
+:CY      .quad 0
+:WHAT    .quad 0
+:DCW     .quad 0
+:NUM     .zero 24
+:NAMEB   .zero 64
+:SAVEB   .zero 64
+:NAMEB2  .quad 0
+:NOTE    .zero 264
+:SYN     .zero 32
+:LAM     .zero 32
+:BP      .zero 32
+:TMP     .zero 32
+:OMG     .zero 32
+:POS     .zero 32
+:GEN     .zero 32
+:GENA    .zero 32
+:ENCB    .zero 128
+:TMP2    .zero 128
+:TMP3    .zero 128
+:BASEB   .zero 512
+:GFLOG   .zero 256
+:GFEXP   .zero 512
+.align 4
+:CELLINK .dword 0x2A3350 0xFF4A6A 0x20D8B0 0x0B0E18

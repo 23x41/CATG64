@@ -100,6 +100,7 @@ R
 <tr><td class="m">ribosome FILE</td><td>a gene being translated, in 3-D and with sound: see <a href="#ribosome">below</a></td></tr>
 <tr><td class="m">fold FILE [BASE [HOW MANY]]</td><td>an RNA folds by its base pairs, and a protein puzzle: see <a href="#fold">below</a></td></tr>
 <tr><td class="m">family [FOLDER [WORDS]]</td><td>a family tree of animals or viruses, from their DNA: see <a href="#family">below</a></td></tr>
+<tr><td class="m">vault FILE [OUT.fa]</td><td>keep any file as DNA, with error correction: see <a href="#vault">below</a></td></tr>
 <tr><td class="m">secret FILE [NEWFILE TEXT]</td><td>hide a message in a gene, or read it: see <a href="#secret">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
@@ -370,6 +371,38 @@ catg> /dna/small/human-insulin.fa       374 opcodes ran
 catg> love.fa                           410 opcodes ran
 </term>
 <p><b>It is hidden, not encrypted</b>: anyone with this program can read it. Where genes overlap, as in many viruses, only the protein of the gene you chose is sure to stay the same. In a living cell the choice of codons does matter a little, for example for how fast a protein is made. Arita and Ohashi put tags in the genes of living things in 2004. <code>tests/secrettest.py</code> makes every file again in Python and compares them byte for byte.</p>
+
+<h3 id="vault">A file kept as DNA: vault</h3>
+<shot name="vault"><code>vault</code> on a text file: 40 strands, a row each, a block a byte. Pink is damage done on purpose with D, B and K.</shot>
+<p>DNA is a real way to keep data: it is small, it needs no power, and it lasts for thousands of years. Writing and reading it is slow and makes mistakes, so an archive leans on error correction. <code>vault FILE</code> does the same here.</p>
+<ol>
+<li>The file is cut into strands. Each is 100 bytes: 2 for the strand's number, 78 of the file, and 20 of parity from Reed and Solomon's code (1960) over GF(256), which mends up to 10 wrong bytes anywhere in that strand.</li>
+<li>Those 100 bytes are scrambled with numbers the strand's own number gives. That breaks up long runs of one base and keeps the GC share near a half, both of which real synthesis wants.</li>
+<li>Each byte becomes four bases, two bits each (T C A G for 0 1 2 3), so a strand is 400 bases and the whole file is 4.07 bases a byte.</li>
+<li>Strand 0 holds the name, the length and a CRC-32 of the file. The last strand is the XOR of all the others, so one strand that is past mending, or gone altogether, can still be worked out from the rest.</li>
+</ol>
+<shot name="vault-mended">After S: the mended bytes and the strand rebuilt from the spare are green, and the file comes back whole.</shot>
+<div class="tw"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
+<tr><td class="m">D B K</td><td>damage one base; a burst of eight; destroy a whole strand</td></tr>
+<tr><td class="m">S</td><td>scrub: read every strand back, mend what is wrong and write it out again</td></tr>
+<tr><td class="m">R</td><td>the vault as it was</td></tr>
+<tr><td class="m">Enter</td><td>save: the vault, or the file that comes out of it</td></tr>
+<tr><td class="m">up down</td><td>more strands</td></tr>
+<tr><td class="m">Q</td><td>quit</td></tr>
+</tbody></table></div>
+<p>It works from the command line too:</p>
+<term>
+catg> vault readme.txt keep.fa
+keep.fa: readme.txt is 2889 bytes in 40 strands of 400 bases, 16000 in all
+catg> vault keep.fa back.txt
+back.txt: 2889 bytes back from 40 strands, 37 wrong bytes mended
+</term>
+<p><b>What a real DNA archive does and this does not:</b> it writes each strand many times over, it
+puts a code across the strands as well, not just one XOR, and it throws away strands whose runs or
+GC are bad instead of hoping. Here a file is 128 KB at most. Reed and Solomon's code is also what
+mends a scratched CD, a QR code and a probe's radio. <code>tests/vaulttest.py</code> works the
+code and every strand out again in Python, and damages vaults on purpose to see them come back.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

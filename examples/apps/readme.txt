@@ -43,6 +43,7 @@ DNA (try the genes in /dna: ls dna/small):
   ribosome FILE      a gene being translated in 3-D, a bead and a note for each amino acid
   fold FILE [BASE [HOW MANY]]  an RNA folds by its base pairs; key 2: a protein puzzle
   family [FOLDER [WORD,WORD...]]  a family tree of the animals in /dna/large, from their DNA
+  vault FILE [OUT.fa]   keep any file as DNA, with error correction; vault OUT.fa reads it
   secret FILE [NEWFILE TEXT]  hide a message in a gene, its protein stays the same; read it
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3

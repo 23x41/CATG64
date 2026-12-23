@@ -39,6 +39,7 @@ DNA (try the genes in /dna: ls dna/small):
   strand FILE [BASE]  the double helix itself, in 3-D (needs a graphics screen)
   garden FILE        every gene grows a plant; M changes a base, D deletes one
   creatures FILE [FILE2]  a gene as an animal; two of them have children, S saves one
+  landscape FILE     a genome as an island to fly over: GC is height, genes are cities
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 

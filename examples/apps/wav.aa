@@ -1,0 +1,224 @@
+# wav.aa -- play a sound file, and see it
+#   catg> wav songs/bells.wav
+#
+# WAV files as nearly every program writes them: whole numbers of 8, 16, 24 or 32
+# bits, any rate up to 96000, mono or stereo (both sides are mixed together: the driver
+# has one channel).  Any length: it is read from the disk a piece at a time.
+#
+#   space        pause, go on             left right   5 seconds back, on
+#   up down      volume                   Home         from the beginning
+#   v            bars, scope, both        a click on the line at the bottom: go there
+#   q or Esc     quit
+#
+# scope shows the same pictures of whatever else is playing.
+
+.const RAW   0x500000               # a piece of the file
+.const PCM   0x540000               # and as the driver wants it
+.const PIECE 8192                   # frames in one
+  MAIN B
+.include "fasta.inc"                # FA_ARGS
+.include "ui.inc"
+.include "vis.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  SNDCARD N NOCARD *
+  FA_ARG1 F FSFIND D N NOFILE * ID T
+  HEADER C N BAD *
+  UI_OPEN C N NOFB *
+  FRESH C  OPENIT C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  FRESH C
+:LO_1
+  FEED C  DRAW C
+  FRAMES F K 1 A FRAMES T
+  WAIT
+  ATEND F N PAUSED F O LOOP *
+  SNDLEFT LOOP *
+:BYE
+  SNDOFF GEND R
+:USAGE
+  "usage: wav FILE.wav      (try: wav songs/bells.wav)" CR R
+:NOCARD
+  "wav needs a sound card (an AC'97, as in VirtualBox)" CR R
+:NOFILE
+  ! "no such file: " FA_ARG1 F PUTS CR R
+:NOFB
+  "wav draws pixels, and this screen is text only (boot an image with .video)" CR R
+:BAD
+  FA_ARG1 F PUTS " is not a WAV file that this can play: " WHY F PUTS CR R
+
+# ---------------------------------------------------------------------
+# the file:  RIFF size WAVE, then chunks: a name, a size, the bytes
+# ---------------------------------------------------------------------
+:HEADER                             # (-- ok)
+  &"it does not begin with RIFF and WAVE" WHY T
+  K 0 K 12 GET C K 12 L HD_NO *
+  RAW FETCH32 K 0x46464952 E  RAW K 8 A FETCH32 K 0x45564157 E  P N HD_NO *
+  &"it has no sound in it" WHY T
+  K 12
+:HD_L                               # ( at )
+  D K 40 GET C K 8 L HD_NO1 *
+  RAW K 4 A FETCH32 SIZE T
+  RAW FETCH32 D K 0x20746D66 E HD_FMT *
+  K 0x61746164 E HD_DATA *
+  HD_NEXT B
+:HD_FMT                             # "fmt ": what kind of numbers
+  !
+  RAW K 8 A FETCH16 FMT T  RAW K 10 A FETCH16 CHANS T  RAW K 12 A FETCH32 RATE T
+  RAW K 20 A FETCH16 FRAME T  RAW K 22 A FETCH16 BITS T
+  FMT F K 0xFFFE E N HD_NEXT *
+  RAW K 32 A FETCH16 FMT T          # (the long kind says it further on)
+:HD_NEXT
+  SIZE F K 1 A K 1 > K 1 < A K 8 A HD_L B
+:HD_DATA                            # "data"
+  K 8 A DATA T
+  &"its numbers are not plain whole ones (it is compressed, or floating point)" WHY T
+  FMT F K 1 E N HD_NO *
+  BITS F K 8 E BITS F K 16 E O BITS F K 24 E O BITS F K 32 E O N HD_NO *
+  &"its header makes no sense" WHY T
+  CHANS F K 1 S K 16 ULT N  RATE F K 1 S K 96000 ULT N O  FRAME F CHANS F BITS F M K 3 > E N O HD_NO *
+  SIZE F ID F FSSIZE DATA F S K 0 MAX MIN  FRAME F V D TOTAL T  # (a file that was cut short plays as far as it goes)
+  N HD_NO *
+  K 1 R
+:HD_NO1
+  !
+:HD_NO
+  K 0 R
+:GET                                # (at n -- got)  bytes of the file to RAW
+  { ID F Z RAW } FSREAD R
+
+:CONVERT                            # (frames --)  RAW to PCM
+  K 0
+:CV_L                               # ( n i )
+  U U G N CV_E *
+  D FRAME F M RAW A SAMPLE C        # ( n i s )
+  CHANS F K 2 L CV_1 *
+  U FRAME F M RAW A BITS F K 3 > A SAMPLE C A K 1 SAR
+:CV_1
+  U K 1 < PCM A STORE16
+  K 1 A CV_L B
+:CV_E
+  ! ! R
+:SAMPLE                             # (address -- -32768..32767)
+  BITS F K 8 E SA_8 *
+  BITS F K 3 > A K 2 S FETCH16 K 48 < K 48 SAR R         # the two high bytes
+:SA_8
+  FETCH8 K 128 S K 8 < R
+
+# ---------------------------------------------------------------------
+# playing
+# ---------------------------------------------------------------------
+:OPENIT                             # (--)  from frame FED on
+  RATE F K 255 SNDSTREAM VOICE T
+  FED F FROM T  __TICKS F K 16 A BEGAN T    # (0.1 s of silence first, and 60 ms on the way)
+  K 0 HAVE T K 0 ATEND T R
+:NOWAT                              # (-- the frame that is heard, about)
+  PAUSED F NW_P *
+  __TICKS F BEGAN F S K 0 MAX RATE F M K 100 V FROM F A  TOTAL F MIN R
+:NW_P
+  FROM F R
+:FEED
+  PAUSED F ATEND F O FE_R *
+  HAVE F FE_GO *
+  DATA F FED F FRAME F M A  PIECE FRAME F M GET C  FRAME F V   # the next piece
+  D K 0 G N FE_END *
+  TOTAL F FED F S MIN D HAVE T CONVERT C K 0 DONE T
+  HAVE F N FE_END1 *
+:FE_GO
+  PCM DONE F K 1 < A HAVE F VOICE F SNDFEED
+  D K 0 L FE_DEAD *
+  D FED F A FED T  D DONE F A DONE T  HAVE F Z S HAVE T
+  HAVE F N FEED *                   # it took all: more
+:FE_R
+  R
+:FE_END
+  !
+:FE_END1
+  K 1 ATEND T R
+:FE_DEAD                            # it ran dry (the disk was slow): begin again there
+  ! OPENIT B
+:GOTO                               # (frame --)
+  K 0 MAX TOTAL F MIN  FED T
+  SNDOFF FED F FROM T K 0 HAVE T K 0 ATEND T
+  PAUSED F FE_R *
+  OPENIT B
+
+:KEYS
+  UI_KEY C
+  D K -1 E KE_E *
+  D K 27 E U K 'Q' E O KE_Q *
+  D K 'V' E KE_V *  D K 32 E KE_P *
+  D K 1001 E KE_U *  D K 1002 E KE_D *  D K 1003 E KE_R *  D K 1004 E KE_L *  D K 1005 E KE_H *
+  K 2000 E KE_C *
+  KEYS B
+:KE_E  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_V  ! MODE F K 1 A K 3 % MODE T FRESH C KEYS B
+:KE_P
+  ! PAUSED F KE_GO *
+  NOWAT C FROM T K 1 PAUSED T SNDOFF KEYS B
+:KE_GO
+  K 0 PAUSED T FROM F GOTO C KEYS B
+:KE_U  ! VOLUME F K 16 A K 255 MIN VOLUME T VOLUME F SNDVOL KEYS B
+:KE_D  ! VOLUME F K 16 S K 0 MAX VOLUME T VOLUME F SNDVOL KEYS B
+:KE_R  ! NOWAT C RATE F K 5 M A GOTO C KEYS B
+:KE_L  ! NOWAT C RATE F K 5 M S GOTO C KEYS B
+:KE_H  ! K 0 GOTO C KEYS B
+:KE_C
+  UI_MY F UI_AH F UI_TS F K 14 M S L KEYS *
+  UI_MY F UI_AH F L N KEYS *
+  UI_MX F TOTAL F M UI_W F V GOTO C KEYS B
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:FRESH
+  UI_FIT C FA_ARG1 F UI_BAR C K -1 SEC T R
+:DRAW
+  K 0 K 0 UI_W F UI_AH F UI_TS F K 16 M S MODE F VIS_DRAW C
+  NOWAT C UI_W F M TOTAL F V        # ( x )  how far
+  K 0 UI_AH F UI_TS F K 12 M S K 2 ' UI_TS F K 8 M K 0xFF2BD6 FILLRECT
+  D UI_AH F UI_TS F K 12 M S UI_W F K 3 ' S UI_TS F K 8 M K 0x2A2048 FILLRECT
+  !
+  NOWAT C RATE F V D SEC F E DR_SAME *
+  SEC T
+  FA_ARG1 F UI_BAR C
+  SEC F TIME C &" of " K 0x5A6488 UI_SAY C TOTAL F RATE F V TIME C
+  &"   " K 0 UI_SAY C RATE F K 0xA9B8D0 UI_SAYN C &" Hz  " K 0x5A6488 UI_SAY C BITS F K 0xA9B8D0 UI_SAYN C &" bits  " K 0x5A6488 UI_SAY C
+  CHANS F K 0xA9B8D0 UI_SAYN C &" channels    space pause   arrows seek, volume   v picture   q quit" K 0x5A6488 UI_SAY B
+:DR_SAME
+  ! R
+:TIME                               # (seconds --)  as 3:07
+  TXTB UI_NEW C
+  D K 60 V UI_ADDN C &":" UI_ADD C K 60 % D K 10 V UI_ADDN C K 10 % UI_ADDN C
+  TXTB K 0xFFE45E UI_SAY B
+
+.align 8
+:ID     .quad 0
+:WHY    .quad 0
+:SIZE   .quad 0
+:FMT    .quad 0
+:CHANS  .quad 0
+:RATE   .quad 1
+:FRAME  .quad 0
+:BITS   .quad 0
+:DATA   .quad 0
+:TOTAL  .quad 0                     # frames in the file
+:FED    .quad 0                     # given to the driver
+:HAVE   .quad 0                     # waiting in PCM
+:DONE   .quad 0                     # and the ones before them that went
+:ATEND  .quad 0
+:VOICE  .quad -1
+:FROM   .quad 0
+:BEGAN  .quad 0
+:PAUSED .quad 0
+:VOLUME .quad 255
+:MODE   .quad 2
+:SEC    .quad -1
+:QUITS  .quad 0
+:FRAMES .quad 0
+:TXTB   .zero 32

@@ -40,7 +40,7 @@ class Listener(Machine):
         self.wr(v["__SM_P"], 8, self.rd(v["__SM_P"], 8) + 8 * n); self.wr(v["__SM_LT"], 8, level); self.wr(v["__SM_LV"], 8, level)
 
 
-WATCH = {"__SND_SOUND": ("SOUND", 4), "__SND_BEND": ("BEND", 2), "__MUS_PLAY": ("SONG", 3), "__MUS_OFF": ("SONGOFF", 0)}
+WATCH = {"__SND_SOUND": ("SOUND", 4), "__SND_BEND": ("BEND", 2), "__SND_STREAM": ("STREAM", 2), "__MUS_PLAY": ("SONG", 3), "__MUS_OFF": ("SONGOFF", 0)}
 
 
 def ready(programs, files=None, video=(320, 240), sources=(), card=False, folders=()):
@@ -75,6 +75,7 @@ class Run:
     def __init__(self, em, program, line):
         if program not in _labels: _labels[program] = labels(program)[0]
         self.em, self.at = em, _labels[program]
+        if "FRAMES" in self.at: em.wr(self.at["FRAMES"], 8, 0)      # (what an earlier program left there)
         self.prompts = em.said().count("catg> "); em.calls = []
         em.type(line.encode() + b"\n"); em.until(lambda: not em.inp.buf, chunk=5000)
 

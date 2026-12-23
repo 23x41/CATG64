@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (165 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (167 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -486,7 +486,7 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | EVENT COLS ROWS | one terminal event (keys the arrows included, and the mouse), and the size of the screen (`lib/term.aa`) |
 | KEYDOWN | `( scancode -- flag )` is that key held down now? Scancode set 1, +0x80 for the keys sent with E0 (the arrows are 0xC8 0xCB 0xCD 0xD0); 0 asks whether the keyboard is this program's. Only the window in front sees keys, and keys from COM1 are never down, as a serial line has no releases (`lib/term.aa`, `games/helix`) |
 | GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GTEXTS GTARGET GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
-| SOUND BEND TONE NOISE SNDPLAY SNDVOL SNDOFF SNDLEFT SNDCARD | the sound card: eight voices at once (`lib/sound.aa`, [Sound](#sound)) |
+| SOUND BEND TONE NOISE SNDPLAY SNDSTREAM SNDFEED SNDHEARD SNDVOL SNDOFF SNDLEFT SNDCARD | the sound card: eight voices at once (`lib/sound.aa`, [Sound](#sound)) |
 | SONG SONGOFF SONGAT | a song in the background (`lib/music.aa`, [Sound](#sound)) |
 | FSSAVE | `( path buffer bytes kind -- errno )` make a file, or replace what is in it; kind 0 is data, 1 a program, and errno 0 is done |
 | BADGE BADGEDRAW JINGLE | `( path -- n )` `( n x y cell -- )` `( n -- ok )` a file's own icon and jingle (`lib/badge.aa`) |
@@ -596,6 +596,9 @@ of the card, so a call starts a sound and comes straight back.
 | `BEND` | `( pitch voice -- )` | the voice slides to that pitch by its end |
 | `TONE` `NOISE` | `( hz ms -- )` `( ms -- )` | the short way |
 | `SNDPLAY` | `( addr n rate volume -- voice \| -1 )` | n signed 16-bit mono samples (at most 55296; they are copied) |
+| `SNDSTREAM` | `( rate volume -- voice \| -1 )` | open a sound of any length; it begins after 0.1 s |
+| `SNDFEED` | `( addr n voice -- taken \| -1 )` | more samples for it; it takes what fits (28672 wait at most), -1 when it has ended |
+| `SNDHEARD` | `( addr n -- )` | the latest n samples (at most 4320) of everything that is playing |
 | `SNDVOL` | `( 0..255 -- )` | everything louder or softer |
 | `SNDOFF` `SNDLEFT` | `( -- )` `( -- n )` | stop this program's sounds; how many still play |
 | `SNDCARD` | `( -- flag )` | is there a card? Without one the others do nothing |
@@ -938,6 +941,13 @@ where they differ you hear both, with a clang, and see them in yellow (the same 
 mouse plays too. Enter records from the first note on, space plays the tune, and Enter while it plays
 records over it. Ctrl+S saves it as DNA, like `tracker`, which can edit it.
 
+`wav FILE.wav` plays a sound file of any length (8, 16, 24 or 32 bits, up to 96000 Hz, mono or stereo
+mixed to one channel) with pause, seek and volume, and shows it as bars and a scope; `wav songs/bells.wav` is one
+to try. `scope` shows the same pictures of whatever is playing: a song from `music`, or a program in
+another window. For your own programs: `SNDSTREAM ( rate volume -- voice )` opens a sound of any length,
+`SNDFEED ( addr n voice -- taken | -1 )` gives it more samples, `SNDHEARD ( addr n -- )` is the latest that all programs
+play, `FSREAD ( id pos buf n -- count )` reads a part of a file, and `vis.inc` draws the pictures.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -956,7 +966,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1441,6 +1451,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `trackertest` | `tracker`, `song.inc`, `music`: songs typed and clicked in, byte for byte what the kernel is given to play and what is saved, against the same in Python; three songs there and back; the OS's own build |
 | `songtest` | `dnasong`'s styles, scales and duets: every sound asked for, against the same rules in Python, on all codons, on real pairs of genes and on one with known mutations |
 | `pianotest` | `piano`: the pitch of every key and click, a recording against the times the keys were struck, and the tune as DNA |
+| `wavtest` | `wav`, `scope`: every sample the card played against the file, in six formats; the spectrum against Python's; `SNDSTREAM`, `SNDFEED`, `SNDHEARD`, `FSREAD` |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

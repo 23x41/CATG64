@@ -478,210 +478,222 @@
 .string "FSLOAD"
 .byte 2
 .quad __ASM_M27
-.string "FSSAVE"
+.string "FSREAD"
 .byte 2
 .quad __ASM_M28
-.string "FSSIZE"
+.string "FSSAVE"
 .byte 2
 .quad __ASM_M29
-.string "GBEGIN"
+.string "FSSIZE"
 .byte 2
 .quad __ASM_M30
-.string "GE"
+.string "GBEGIN"
 .byte 2
 .quad __ASM_M31
-.string "GEND"
+.string "GE"
 .byte 2
 .quad __ASM_M32
-.string "GETC"
+.string "GEND"
 .byte 2
 .quad __ASM_M33
-.string "GHEIGHT"
+.string "GETC"
 .byte 2
 .quad __ASM_M34
-.string "GMOUSE"
+.string "GHEIGHT"
 .byte 2
 .quad __ASM_M35
-.string "GTARGET"
+.string "GMOUSE"
 .byte 2
 .quad __ASM_M36
-.string "GTEXT"
+.string "GTARGET"
 .byte 2
 .quad __ASM_M37
-.string "GTEXTS"
+.string "GTEXT"
 .byte 2
 .quad __ASM_M38
-.string "GWIDTH"
+.string "GTEXTS"
 .byte 2
 .quad __ASM_M39
-.string "IN"
+.string "GWIDTH"
 .byte 2
 .quad __ASM_M40
-.string "INC"
+.string "IN"
 .byte 2
 .quad __ASM_M41
-.string "IRQOFF"
+.string "INC"
 .byte 2
 .quad __ASM_M42
-.string "IRQON"
+.string "IRQOFF"
 .byte 2
 .quad __ASM_M43
-.string "JINGLE"
+.string "IRQON"
 .byte 2
 .quad __ASM_M44
-.string "KEYDOWN"
+.string "JINGLE"
 .byte 2
 .quad __ASM_M45
-.string "LE"
+.string "KEYDOWN"
 .byte 2
 .quad __ASM_M46
-.string "MADD"
+.string "LE"
 .byte 2
 .quad __ASM_M47
-.string "MAX"
+.string "MADD"
 .byte 2
 .quad __ASM_M48
-.string "MIN"
+.string "MAX"
 .byte 2
 .quad __ASM_M49
-.string "NE"
+.string "MIN"
 .byte 2
 .quad __ASM_M50
-.string "NIP"
+.string "NE"
 .byte 2
 .quad __ASM_M51
-.string "NOISE"
+.string "NIP"
 .byte 2
 .quad __ASM_M52
-.string "NROLL"
+.string "NOISE"
 .byte 2
 .quad __ASM_M53
-.string "ONE"
+.string "NROLL"
 .byte 2
 .quad __ASM_M54
-.string "PGET"
+.string "ONE"
 .byte 2
 .quad __ASM_M55
-.string "PITHZ"
+.string "PGET"
 .byte 2
 .quad __ASM_M56
-.string "POLLC"
+.string "PITHZ"
 .byte 2
 .quad __ASM_M57
-.string "PSET"
+.string "POLLC"
 .byte 2
 .quad __ASM_M58
+.string "PSET"
+.byte 2
+.quad __ASM_M59
 .string "PSTO"
 .byte 2
-.quad __ASM_M59
+.quad __ASM_M60
 .string "PUTC"
 .byte 2
-.quad __ASM_M60
+.quad __ASM_M61
 .string "PUTHEX"
 .byte 2
-.quad __ASM_M61
+.quad __ASM_M62
 .string "PUTN"
 .byte 2
-.quad __ASM_M62
+.quad __ASM_M63
 .string "PUTS"
 .byte 2
-.quad __ASM_M63
+.quad __ASM_M64
 .string "PUTU"
 .byte 2
-.quad __ASM_M64
+.quad __ASM_M65
 .string "QUIT"
 .byte 2
-.quad __ASM_M65
+.quad __ASM_M66
 .string "RAND"
 .byte 2
-.quad __ASM_M66
+.quad __ASM_M67
 .string "RDROP"
 .byte 2
-.quad __ASM_M67
+.quad __ASM_M68
 .string "READLINE"
 .byte 2
-.quad __ASM_M68
+.quad __ASM_M69
 .string "READNUM"
 .byte 2
-.quad __ASM_M69
+.quad __ASM_M70
 .string "RFETCH"
 .byte 2
-.quad __ASM_M70
+.quad __ASM_M71
 .string "ROWS"
 .byte 2
-.quad __ASM_M71
+.quad __ASM_M72
 .string "SCAN"
 .byte 2
-.quad __ASM_M72
+.quad __ASM_M73
 .string "SETCOLOR"
 .byte 2
-.quad __ASM_M73
+.quad __ASM_M74
 .string "SETVEC"
 .byte 2
-.quad __ASM_M74
+.quad __ASM_M75
 .string "SIGN"
 .byte 2
-.quad __ASM_M75
+.quad __ASM_M76
 .string "SNDCARD"
 .byte 2
-.quad __ASM_M76
-.string "SNDLEFT"
-.byte 2
 .quad __ASM_M77
-.string "SNDOFF"
+.string "SNDFEED"
 .byte 2
 .quad __ASM_M78
-.string "SNDPLAY"
+.string "SNDHEARD"
 .byte 2
 .quad __ASM_M79
-.string "SNDVOL"
+.string "SNDLEFT"
 .byte 2
 .quad __ASM_M80
-.string "SONG"
+.string "SNDOFF"
 .byte 2
 .quad __ASM_M81
-.string "SONGAT"
+.string "SNDPLAY"
 .byte 2
 .quad __ASM_M82
-.string "SONGOFF"
+.string "SNDSTREAM"
 .byte 2
 .quad __ASM_M83
-.string "SOUND"
+.string "SNDVOL"
 .byte 2
 .quad __ASM_M84
-.string "STREQ"
+.string "SONG"
 .byte 2
 .quad __ASM_M85
-.string "STRLEN"
+.string "SONGAT"
 .byte 2
 .quad __ASM_M86
-.string "TONE"
+.string "SONGOFF"
 .byte 2
 .quad __ASM_M87
-.string "TSWP"
+.string "SOUND"
 .byte 2
 .quad __ASM_M88
-.string "TUCK"
+.string "STREQ"
 .byte 2
 .quad __ASM_M89
-.string "UGE"
+.string "STRLEN"
 .byte 2
 .quad __ASM_M90
-.string "UGT"
+.string "TONE"
 .byte 2
 .quad __ASM_M91
-.string "ULE"
+.string "TSWP"
 .byte 2
 .quad __ASM_M92
-.string "UNDER"
+.string "TUCK"
 .byte 2
 .quad __ASM_M93
+.string "UGE"
+.byte 2
+.quad __ASM_M94
+.string "UGT"
+.byte 2
+.quad __ASM_M95
+.string "ULE"
+.byte 2
+.quad __ASM_M96
+.string "UNDER"
+.byte 2
+.quad __ASM_M97
 .string "ZERO"
 .byte 2
-.quad __ASM_M59
+.quad __ASM_M60
 .string "EMIT"
 .byte 2
-.quad __ASM_M61
+.quad __ASM_M62
 .string "PRINT"
 .byte 3
 .quad 16777216
@@ -1067,6 +1079,18 @@
 .byte 4
 .quad 3704
 .string "__BADGE_SONG"
+.byte 4
+.quad 3712
+.string "__FS_READ"
+.byte 4
+.quad 3720
+.string "__SND_STREAM"
+.byte 4
+.quad 3728
+.string "__SND_FEED"
+.byte 4
+.quad 3736
+.string "__SND_HEARD"
 .byte 0
 :__ASM_M0 .string "__ABS C"
 :__ASM_M1 .string "__ARGS F"
@@ -1095,73 +1119,77 @@
 :__ASM_M24 .string "__FS_FIND C"
 :__ASM_M25 .string "__FS_DIR C"
 :__ASM_M26 .string "__FS_LOAD C"
-:__ASM_M27 .string "__FS_SAVE C"
-:__ASM_M28 .string "__FS_SIZE C"
-:__ASM_M29 .string "__GFX_BEGIN C"
-:__ASM_M30 .string "LT NOT"
-:__ASM_M31 .string "__GFX_END C"
-:__ASM_M32 .string "__GETC C"
-:__ASM_M33 .string "__GFX_H C"
-:__ASM_M34 .string "__GFX_MOUSE C"
-:__ASM_M35 .string "__GFX_TARGET C"
-:__ASM_M36 .string "__GFX_TEXT C"
-:__ASM_M37 .string "__GFX_TEXTS C"
-:__ASM_M38 .string "__GFX_W C"
-:__ASM_M39 .string "__READNUM C"
-:__ASM_M40 .string "K 1 A"
-:__ASM_M41 .string "__IRQOFF C"
-:__ASM_M42 .string "__IRQON C"
-:__ASM_M43 .string "__BADGE_SONG C"
-:__ASM_M44 .string "__TERM_KEYDOWN C"
-:__ASM_M45 .string "GT NOT"
-:__ASM_M46 .string "SWAP OVER FETCH A SWAP STORE"
-:__ASM_M47 .string "__MAX C"
-:__ASM_M48 .string "__MIN C"
-:__ASM_M49 .string "EQ NOT"
-:__ASM_M50 .string "SWAP DROP"
-:__ASM_M51 .string "__SND_NOISE C"
-:__ASM_M52 .string "ROT ROT"
-:__ASM_M53 .string "K 1"
-:__ASM_M54 .string "__GFX_PGET C"
-:__ASM_M55 .string "__PITHZ C"
-:__ASM_M56 .string "__POLLC C"
-:__ASM_M57 .string "__GFX_PSET C"
-:__ASM_M58 .string "DUP FETCH K 1 A SWAP STORE"
-:__ASM_M59 .string "__PUTC C"
-:__ASM_M60 .string "__PUTHEX C"
-:__ASM_M61 .string "__PUTN C"
-:__ASM_M62 .string "__PUTS C"
-:__ASM_M63 .string "__PUTU C"
-:__ASM_M64 .string "DROP HALT"
-:__ASM_M65 .string "__RAND C"
-:__ASM_M66 .string "RFROM DROP"
-:__ASM_M67 .string "__READLINE C"
-:__ASM_M68 .string "__READNUM C"
-:__ASM_M69 .string "RFROM DUP TOR"
-:__ASM_M70 .string "__TERM_ROWS C"
-:__ASM_M71 .string "__SCAN C"
-:__ASM_M72 .string "__SETCOLOR C"
-:__ASM_M73 .string "__SETVEC C"
-:__ASM_M74 .string "__SIGN C"
-:__ASM_M75 .string "__SND_CARD C"
-:__ASM_M76 .string "__SND_LEFT C"
-:__ASM_M77 .string "__SND_OFF C"
-:__ASM_M78 .string "__SND_PLAY C"
-:__ASM_M79 .string "__SND_VOLUME C"
-:__ASM_M80 .string "__MUS_PLAY C"
-:__ASM_M81 .string "__MUS_POS C"
-:__ASM_M82 .string "__MUS_OFF C"
-:__ASM_M83 .string "__SND_SOUND C"
-:__ASM_M84 .string "__STREQ C"
-:__ASM_M85 .string "__STRLEN C"
-:__ASM_M86 .string "__SND_TONE C"
-:__ASM_M87 .string "ROT TOR ROT RFROM"
-:__ASM_M88 .string "SWAP OVER"
-:__ASM_M89 .string "ULT NOT"
-:__ASM_M90 .string "SWAP ULT"
-:__ASM_M91 .string "SWAP ULT NOT"
-:__ASM_M92 .string "OVER SWAP"
-:__ASM_M93 .string "K 0"
+:__ASM_M27 .string "__FS_READ C"
+:__ASM_M28 .string "__FS_SAVE C"
+:__ASM_M29 .string "__FS_SIZE C"
+:__ASM_M30 .string "__GFX_BEGIN C"
+:__ASM_M31 .string "LT NOT"
+:__ASM_M32 .string "__GFX_END C"
+:__ASM_M33 .string "__GETC C"
+:__ASM_M34 .string "__GFX_H C"
+:__ASM_M35 .string "__GFX_MOUSE C"
+:__ASM_M36 .string "__GFX_TARGET C"
+:__ASM_M37 .string "__GFX_TEXT C"
+:__ASM_M38 .string "__GFX_TEXTS C"
+:__ASM_M39 .string "__GFX_W C"
+:__ASM_M40 .string "__READNUM C"
+:__ASM_M41 .string "K 1 A"
+:__ASM_M42 .string "__IRQOFF C"
+:__ASM_M43 .string "__IRQON C"
+:__ASM_M44 .string "__BADGE_SONG C"
+:__ASM_M45 .string "__TERM_KEYDOWN C"
+:__ASM_M46 .string "GT NOT"
+:__ASM_M47 .string "SWAP OVER FETCH A SWAP STORE"
+:__ASM_M48 .string "__MAX C"
+:__ASM_M49 .string "__MIN C"
+:__ASM_M50 .string "EQ NOT"
+:__ASM_M51 .string "SWAP DROP"
+:__ASM_M52 .string "__SND_NOISE C"
+:__ASM_M53 .string "ROT ROT"
+:__ASM_M54 .string "K 1"
+:__ASM_M55 .string "__GFX_PGET C"
+:__ASM_M56 .string "__PITHZ C"
+:__ASM_M57 .string "__POLLC C"
+:__ASM_M58 .string "__GFX_PSET C"
+:__ASM_M59 .string "DUP FETCH K 1 A SWAP STORE"
+:__ASM_M60 .string "__PUTC C"
+:__ASM_M61 .string "__PUTHEX C"
+:__ASM_M62 .string "__PUTN C"
+:__ASM_M63 .string "__PUTS C"
+:__ASM_M64 .string "__PUTU C"
+:__ASM_M65 .string "DROP HALT"
+:__ASM_M66 .string "__RAND C"
+:__ASM_M67 .string "RFROM DROP"
+:__ASM_M68 .string "__READLINE C"
+:__ASM_M69 .string "__READNUM C"
+:__ASM_M70 .string "RFROM DUP TOR"
+:__ASM_M71 .string "__TERM_ROWS C"
+:__ASM_M72 .string "__SCAN C"
+:__ASM_M73 .string "__SETCOLOR C"
+:__ASM_M74 .string "__SETVEC C"
+:__ASM_M75 .string "__SIGN C"
+:__ASM_M76 .string "__SND_CARD C"
+:__ASM_M77 .string "__SND_FEED C"
+:__ASM_M78 .string "__SND_HEARD C"
+:__ASM_M79 .string "__SND_LEFT C"
+:__ASM_M80 .string "__SND_OFF C"
+:__ASM_M81 .string "__SND_PLAY C"
+:__ASM_M82 .string "__SND_STREAM C"
+:__ASM_M83 .string "__SND_VOLUME C"
+:__ASM_M84 .string "__MUS_PLAY C"
+:__ASM_M85 .string "__MUS_POS C"
+:__ASM_M86 .string "__MUS_OFF C"
+:__ASM_M87 .string "__SND_SOUND C"
+:__ASM_M88 .string "__STREQ C"
+:__ASM_M89 .string "__STRLEN C"
+:__ASM_M90 .string "__SND_TONE C"
+:__ASM_M91 .string "ROT TOR ROT RFROM"
+:__ASM_M92 .string "SWAP OVER"
+:__ASM_M93 .string "ULT NOT"
+:__ASM_M94 .string "SWAP ULT"
+:__ASM_M95 .string "SWAP ULT NOT"
+:__ASM_M96 .string "OVER SWAP"
+:__ASM_M97 .string "K 0"
 
 # one-character symbols -> opcode byte (1..64) or the address of a macro's text
 .align 8
@@ -1170,20 +1198,20 @@
 .quad 0 0 0 0 0 0 0 0
 .quad 0 0 0 0 0 0 0 0
 .quad 0 0 0 0 0 0 0 0
-.quad 0 3 0 0 __ASM_M65 14 __ASM_M50 7
-.quad __ASM_M93 __ASM_M53 31 __ASM_M40 __ASM_M16 __ASM_M15 __ASM_M0 __ASM_M30
+.quad 0 3 0 0 __ASM_M66 14 __ASM_M51 7
+.quad __ASM_M97 __ASM_M54 31 __ASM_M41 __ASM_M16 __ASM_M15 __ASM_M0 __ASM_M31
 .quad 0 0 0 0 0 0 0 0
-.quad 0 0 0 __ASM_M48 21 __ASM_M49 22 __ASM_M32
+.quad 0 0 0 __ASM_M49 21 __ASM_M50 22 __ASM_M33
 .quad 6 10 29 32 2 24 35 26
 .quad 34 47 30 1 25 12 28 18
 .quad 17 63 33 11 36 5 13 62
-.quad 19 50 4 __ASM_M14 20 __ASM_M13 __ASM_M45 51
-.quad __ASM_M88 23 57 53 56 54 37 59
+.quad 19 50 4 __ASM_M14 20 __ASM_M13 __ASM_M46 51
+.quad __ASM_M92 23 57 53 56 54 37 59
 .quad 39 45 40 41 42 43 55 46
 .quad 48 61 58 60 38 27 15 52
-.quad 64 49 44 8 __ASM_M47 9 16 0
+.quad 64 49 44 8 __ASM_M48 9 16 0
 
-.const __API_COUNT 80
+.const __API_COUNT 84
 :__API_NAMES                    # 24 bytes per slot
 .byte 95 95 69 88 73 84 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 .byte 95 95 65 82 71 83 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
@@ -1265,3 +1293,7 @@
 .byte 95 95 66 65 68 71 69 95 79 70 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 .byte 95 95 66 65 68 71 69 95 68 82 65 87 0 0 0 0 0 0 0 0 0 0 0 0
 .byte 95 95 66 65 68 71 69 95 83 79 78 71 0 0 0 0 0 0 0 0 0 0 0 0
+.byte 95 95 70 83 95 82 69 65 68 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+.byte 95 95 83 78 68 95 83 84 82 69 65 77 0 0 0 0 0 0 0 0 0 0 0 0
+.byte 95 95 83 78 68 95 70 69 69 68 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+.byte 95 95 83 78 68 95 72 69 65 82 68 0 0 0 0 0 0 0 0 0 0 0 0 0

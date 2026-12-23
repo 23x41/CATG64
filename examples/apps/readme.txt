@@ -56,6 +56,7 @@ DNA (try the genes in /dna: ls dna/small):
   oracle FILE [story]  a poem, or a story: every codon of the gene chooses a word
   phage [DROP]       you are a virus: land on a cell, inject, and get away
                      before it bursts (3-D, needs a graphics screen)
+  racer [FILE]       a race through a double helix made of a gene, with music from its bases
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 

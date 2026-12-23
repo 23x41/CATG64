@@ -1,0 +1,460 @@
+# racer.aa -- a race through a double helix that is built from a real sequence
+#   catg> racer dna/small/human-insulin.fa        (without a file: that one)
+#
+# You are inside the helix, and it is a tunnel.  Its two strands wind round you as two
+# coloured roads, a tile for each base: A green, C blue, G yellow, T red, and
+# the tile across is its partner.  On a strand you gain speed, beside it you lose it.  (Real
+# DNA winds round once in 10.5 pairs, this one in 42.7, or nobody could steer; that the strands are not
+# opposite each other, but have a wide groove on one side and a narrow one on the other, is real.)
+#   a stop codon, TAA TAG TGA in any frame, is a wall on one strand: change to the other
+#   ATG, a start, is a stretch of light on both: it throws you forward
+#   behind you comes the helicase, which unzips the DNA.  It gets faster
+#   the tunnel bends where the bases do: G+C against the average left and right, A+G up and down
+#   and the music is the sequence: a note at every pair you pass, so it runs as fast as you
+#
+#   left right (or A D)   round the tunnel     P  pause     Q or Esc  quit
+#
+# The race has 400 to 1200 pairs; a shorter gene is run again and again.  Places on
+# the track are in pairs, 65536 = 1; angles 1024 to a turn, with 8 more bits (ANG, WSPEED).
+
+.const MEM3D  0x700000
+.const RINGS  0x600000              # the race, a byte a pair (over the file: it has been read by then)
+.const WALLS  0x601000              # what is there: 0 nothing, 1 2 a wall on that strand, 3 light
+.const BENDX  0x602000              # how the tunnel bends, a quad a pair
+.const BENDY  0x605000
+.const PLACE  0x608000              # the picture: x y of the tunnel's middle at each pair, 16 bytes
+.const AHEAD  44                    # so many pairs are drawn
+.const TWIST  24                    # units of angle from pair to pair
+.const GROOVE 427                   # from one strand to the other: 150 degrees
+.const WIDE   78                    # half a strand's width
+.const FASTR  17000                 # pairs a tick
+.const SLOWR  6000
+.const RADIUS 144179                # 2.2
+.const WALLR  150000
+.const CARRY  154                   # the helix carries you round with it, 0.6 of the way; steer the rest
+.const BACKC  4                     # the camera is so many pairs behind you
+  MAIN B
+.include "fasta.inc"
+.include "g3d.inc"
+.include "ui.inc"
+.include "song.inc"
+.include "play.inc"
+:MAIN
+  GWIDTH N NOFB *
+  FA_ARGS C
+  FA_ARG1 F FETCH8 MA_F *
+  &"/dna/small/human-insulin.fa" FA_ARG1 T
+:MA_F
+  FA_ARG1 F FA_LOAD C N END *
+  FA_LEN F K 60 L SHORT *
+  TRACK C
+  GBEGIN
+  K 40 GWIDTH K 960 V K 1 MAX M G3_KEEP T
+  MEM3D K 640 K 360 G3_INIT C
+  UI_FIT C
+  K 2 K 6 K -3 G3_LIGHT C
+  READY C  K 1 MODE T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  K 12 PL_TICKS C
+  MODE F PAUSED F O PL_FRONT C N O LO_W *
+:LO_T
+  D N LO_D *
+  TICK C  MODE F LO_D *
+  K 1 S LO_T B
+:LO_W
+  D SPIN F A SPIN T
+:LO_D
+  ! DRAW C
+  FRAMES F K 1 A FRAMES T
+  LOOP B
+:BYE
+  SNDOFF GEND
+  "racer: " POS F K 16 SAR PUTN " of " LONG F PUTN " pairs in " TICKN F K 100 V PUTN " s" CR
+:END
+  R
+:NOFB
+  "racer draws pixels, and this screen is text only (boot an image with .video)" CR R
+:SHORT
+  "racer needs 60 bases or more" CR R
+
+# ---------------------------------------------------------------------
+# the track
+# ---------------------------------------------------------------------
+:TRACK
+  FA_LEN F K 1200 MIN  K 399 U A U V M LONG T     # whole rounds of it, 400 pairs or more
+  LONG F K 1200 MIN LONG T
+  K 0
+:TR_C                               # the bases, moved down to their places
+  D LONG F L N TR_C1 *
+  D FA_LEN F % FA_SEQ A FETCH8 U PLACE A STORE8        # (by way of PLACE: RINGS lies on the file)
+  K 1 A TR_C B
+:TR_C1
+  ! PLACE RINGS LONG F MOVE
+  RINGS LONG F A K 64 K 0 FILL
+  WALLS LONG F K 64 A K 0 FILL
+  K 0 MEANX T K 0 MEANY T  K 0
+:TR_S                               # how many are G or C, and A or G, of all
+  D LONG F L N TR_S1 *
+  D RINGS A FETCH8 D K 1 P MEANX F A MEANX T  K 1 > MEANY F A MEANY T
+  K 1 A TR_S B
+:TR_S1
+  ! K 0
+:TR_B                               # the bend at each: 24 pairs around it against the average
+  D LONG F L N TR_B1 *
+  K 0 SUMX T K 0 SUMY T  K 24
+:TR_W                               # ( i n )
+  K 1 S
+  U U A K 12 S LONG F A LONG F % RINGS A FETCH8  D K 1 P SUMX F A SUMX T  K 1 > SUMY F A SUMY T
+  D TR_W *
+  !
+  SUMX F LONG F M MEANX F K 24 M S K 160 M LONG F V  U K 3 < BENDX A T
+  SUMY F LONG F M MEANY F K 24 M S K 160 M LONG F V  U K 3 < BENDY A T
+  K 1 A TR_B B
+:TR_B1
+  ! K 20  K 0 LASTW T
+:TR_G                               # walls and lights
+  D LONG F K 12 S L N TR_G1 *
+  D RINGS A D FETCH8 K 4 < U K 1 A FETCH8 K 2 < A Z K 2 A FETCH8 A   # the codon
+  D K 35 E TR_ATG *
+  D K 10 E U K 11 E O Z K 14 E O N TR_G2 *
+  D LASTW F K 12 A L TR_G2 *        # time to change over
+  D LASTW T
+  D RINGS A K 3 A FETCH8 K 1 > N K 1 A U WALLS A STORE8              # purine next: strand 1
+  TR_G2 B
+:TR_ATG
+  ! K 3 U WALLS A STORE8
+:TR_G2
+  K 1 A TR_G B
+:TR_G1
+  ! R
+
+:READY                              # to the start
+  K 0 POS T  SLOWR SPEED T  K 0 ANG T  K 0 WSPEED T  K -30 K 16 < HELI T  K 0 TICKN T  K 0 HITS T  K 0 LIGHTS T
+  K 0 ONIT T  K 0 FLASH T  K 0 NOTE T  K -1 BARAT T
+  PL_CLEAR C R
+
+# ---------------------------------------------------------------------
+# keys, and one tick
+# ---------------------------------------------------------------------
+:KEYS
+  PL_KEY C
+  D K -1 E KE_E *
+  D K 27 E U K 'Q' E O KE_Q *
+  MODE F KE_TEXT *
+  D K 'P' E KE_P *
+  ! KEYS B
+:KE_Q
+  ! K 1 QUITS T R
+:KE_P
+  ! PAUSED F N PAUSED T KEYS B
+:KE_TEXT                            # not by a key that is still down from the race
+  ! __TICKS F MODET F S K 60 L KEYS *
+  READY C K 0 MODE T KEYS B
+:KE_E
+  ! R
+:SHOWS  MODE T __TICKS F MODET T R  # (mode --)  0 the race 1 the title 2 through 3 caught
+
+:TICK
+  TICKN F K 1 A TICKN T  FLASH F K 1 S K 0 MAX FLASH T
+  K 1 PL_WAY C K 7 PL_WAY C O  K 0 PL_WAY C K 5 PL_WAY C O  S      # -1 0 1
+  D N TI_ROLL *
+  K 130 M WSPEED F A K -2000 MAX K 2000 MIN WSPEED T  TI_1 B
+:TI_ROLL
+  ! WSPEED F K 7 M K 8 V WSPEED T
+:TI_1
+  ANG F WSPEED F A  SPEED F TWIST M CARRY M K 16 SAR A  K 0x3FFFF P ANG T
+  SIDES C
+  OFF1 F ABS WIDE L  OFF2 F ABS WIDE L  O D ON T     # on one of them?
+  N TI_OFF *
+  ONIT F K 1 A ONIT T
+  SPEED F K 26 A FASTR MIN SPEED T  TI_2 B
+:TI_OFF
+  SPEED F K 34 S SLOWR MAX SPEED T
+:TI_2
+  POS F D SPEED F A D POS T  K 16 SAR Z K 16 SAR   # ( now before )
+:TI_P
+  K 1 A
+  U U L TI_P1 *                     # (now < next)
+  D PASS C
+  U U G TI_P *
+:TI_P1
+  ! !
+  HELI F K 9200 TICKN F K 2 V A K 13800 MIN A HELI T
+  POS F K 16 SAR LONG F L TI_3 *
+  LONG F K 16 < POS T  K 2 SHOWS C
+  K 5 K 52325 K 200 K 1500 SOUND !  K 5 K 65926 K 200 K 1500 SOUND !  K 5 K 78399 K 200 K 1500 SOUND !  R
+:TI_3
+  HELI F POS F L TI_4 *
+  K 3 SHOWS C  K 3 K 30000 K 220 K 1200 SOUND K 4000 Z BEND
+:TI_4
+  R
+:SIDES                              # how far you are from each strand
+  ANG F K 8 >  POS F TWIST M K 16 SAR PL_NEAR C OFF1 T
+  ANG F K 8 >  POS F TWIST M K 16 SAR GROOVE A PL_NEAR C OFF2 T R
+
+:PASS                               # (pair --)  you go through it
+  D LONG F L N PA_R1 *
+  D CHIME C
+  WALLS A FETCH8
+  D N PA_R1 *
+  D K 3 E PA_LIGHT *
+  K 1 E PA_ONE *
+  OFF2 F PA_WALL B
+:PA_ONE
+  OFF1 F
+:PA_WALL
+  ABS K 92 L N PA_R2 *
+  SLOWR K 1500 S SPEED T  HITS F K 1 A HITS T  K 30 FLASH T
+  K 6 K 60000 K 230 K 300 SOUND K 9000 Z BEND R
+:PA_LIGHT
+  ! ON F N PA_R2 *
+  SPEED F K 2500 A FASTR MIN SPEED T  LIGHTS F K 1 A LIGHTS T
+  K 4 K 104650 K 150 K 400 SOUND K 209300 Z BEND R
+:PA_R1
+  !
+:PA_R2
+  R
+
+:CHIME                               # (pair --)  the music: chord by chord, 16 pairs each
+  D K 15 P TO_1 *
+  D RINGS A D FETCH8 Z K 1 A FETCH8 A K 3 P K 3 < CHORDS A F CHORD T     # the next one, from its first two bases
+:TO_1
+  D RINGS A FETCH8 CHORD F A FETCH8 U K 1 P K 12 M A   # this base's note, every other an octave up
+  D NOTE T
+  SG_HZ C K 4 Z K 120 K 500 SOUND !
+  D K 7 P TO_2 *
+  K 2 CHORD F K 1 A FETCH8 K 24 S SG_HZ C K 200 K 700 SOUND !          # bass
+:TO_2
+  D K 3 P K 0 E N TO_3 *
+  K 6 K 9000 U K 4 P K 0 E K 90 M K 60 A K 60 SOUND !                  # drum
+:TO_3
+  ! R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:DRAW
+  MODE F K 1 E DR_TITLE *
+  K 0x060318 D G3_TOP T G3_LOW T
+  FLASH F N DR_0 *
+  K 0x500818 G3_TOP T
+:DR_0
+  SCENE C
+  G3_SHOW C
+  G3_NEW F UI_SIZED C O N DR_1 *
+  K 0 G3_NEW T SIZES C K -1 BARAT T
+:DR_1
+  TICKN F K 4 > MODE F K 40 < A PAUSED F K 50 < A D BARAT F E DR_2 *
+  BARAT T BARDRAW B
+:DR_2
+  ! R
+:SIZES
+  GWIDTH UI_W T GHEIGHT UI_H T
+  UI_W F K 960 V K 1 MAX UI_TS T  UI_H F UI_TS F K 40 M S UI_AH T
+  UI_TS F K 40 M D G3_KEEP F E SI_SAME *
+  G3_KEEP T K 1 G3_SW T R
+:SI_SAME
+  ! R
+
+:SCENE
+  K 8 K 16 < K 36 K 16 < K 0x060318 G3_FOG C
+  K 0 K -56000 K 0 K 0 K 0 K 0 G3_CAMERA C       # a little below the middle
+  G3_BEGIN C
+  LAYOUT C
+  K 1 G3_BOTH T
+  K 0
+:SC_L                               # ( k )  from here to the next pair
+  D AHEAD K 1 S L N SC_E *
+  D HOOP C
+  D FIRST F A D K 0 L U LONG F L N O SC_2 *
+  WALLS A FETCH8 WALL T
+  D D FIRST F A RINGS A FETCH8 K 0 STRIP C
+  D D FIRST F A RINGS A FETCH8 K 2 X GROOVE STRIP C       # the partner
+  WALL F D N Z K 3 E O SC_3 *
+  D WALL F K 1 E N GROOVE M BLOCK C
+  SC_3 B
+:SC_2
+  !
+:SC_3
+  K 1 A SC_L B
+:SC_E
+  ! K 0 G3_BOTH T
+  MODE F K 1 E SC_R *
+  CRAFT C
+:SC_R
+  R
+
+:LAYOUT                             # where the middle of the tunnel is at each pair
+  POS F BACKC K 16 < S  D K 16 SAR FIRST T  K 0xFFFF P PART T
+  FIRST F BENDAT C  PART F M K 16 SAR ~ HY T  PART F M K 16 SAR ~ HX T
+  K 0 LX T K 0 LY T  K 0
+:LA_L
+  D AHEAD L N LA_E *
+  D K 4 < PLACE A  LX F U T  LY F Z K 8 A T
+  LX F HX F A LX T  LY F HY F A LY T
+  D FIRST F A BENDAT C HY F A HY T HX F A HX T
+  K 1 A LA_L B
+:LA_E
+  ! R
+:BENDAT                             # (pair -- x y)
+  K 0 MAX LONG F K 1 S MIN K 3 <  D BENDX A F Z BENDY A F R
+
+:ROUND                              # (angle radius k --)  the next point: there; you are at the bottom
+  QK T QR T
+  ANG F K 8 > S
+  D G3_SIN C QR F G3_MUL C QK F K 4 < PLACE A F A
+  Z G3_COS C QR F G3_MUL C ~ QK F K 4 < PLACE A K 8 A F A
+  QK F K 16 < PART F S  G3_POINT C ! R
+:QUAD                               # (--)  the last four points, going round, in INK
+  K 0 K 1 K 2 INK F G3_TRI C  K 0 K 2 K 3 INK F G3_TRI C R
+:TURNED                             # (k -- angle)  of strand 1 there
+  FIRST F A TWIST M R
+
+:STRIP                              # (k base strand's-angle --)  a tile of the road, on to the next pair
+  STRA T
+  K 2 < TILES A FETCH32
+  WALL F K 3 E N ST_1 *
+  K 0xFFFFFF K 190 G3_MIX C K 0x1000000 O
+:ST_1
+  INK T
+  G3_WORLD C
+  D TURNED C STRA F A STRA T
+  STRA F WIDE S RADIUS K 2 ' ROUND C
+  STRA F WIDE A RADIUS K 2 ' ROUND C
+  K 1 A
+  STRA F TWIST A WIDE A RADIUS K 2 ' ROUND C
+  STRA F TWIST A WIDE S RADIUS K 2 ' ROUND C
+  ! QUAD B
+
+:BLOCK                              # (k strand's-angle --)  a wall on it
+  STRA T  G3_WORLD C  K 0x1FF2040 INK T
+  D TURNED C STRA F A STRA T
+  STRA F K 85 S RADIUS K 2 ' ROUND C
+  STRA F K 85 A RADIUS K 2 ' ROUND C
+  STRA F K 85 A K 78000 K 2 ' ROUND C
+  STRA F K 85 S K 78000 K 2 ' ROUND C
+  ! QUAD B
+
+:HOOP                               # (k --)  the tunnel's skin, four pairs of it, or what is left of them
+  D FIRST F A K 3 P D N K 3 ' N O N HO_R1 *         # ( k into )  one begins here, or the picture does
+  K 4 Z S U A D HEND T  AHEAD L N HO_R *
+  K 0
+:HO_L                               # ( k j )
+  D K 12 L N HO_E *
+  G3_WORLD C
+  D FIRST F K 3 ' A K 2 SAR A K 1 P HO_1 *
+  K 0x32246A INK T HO_2 B
+:HO_1
+  K 0x4A3698 INK T
+:HO_2
+  D K 1024 M K 12 V STRA T
+  STRA F WALLR K 3 ' ROUND C  STRA F K 86 A WALLR K 3 ' ROUND C
+  STRA F K 86 A WALLR HEND F ROUND C  STRA F WALLR HEND F ROUND C
+  QUAD C
+  K 1 A HO_L B
+:HO_E
+  ! ! R
+:HO_R1
+  !
+:HO_R
+  ! R
+
+:CRAFT                              # you: a small dart
+  PLACE K 64 A F  PLACE K 72 A F K 100000 S  BACKC K 16 <
+  K 0 K 0 WSPEED F K 12 V ~ K 40000 G3_PLACE C
+  DART3D G3_MESH C
+  K 0 K 8000 K -26000 K 9000 K 7000 SPEED F A ON F K 7000 M A K 0x1FFB040 G3_BALL C R
+
+:DR_TITLE
+  BARAT F K -2 E UI_SIZED C N P SC_R *
+  K 0x060318 D G3_TOP T G3_LOW T
+  SCENE C G3_SHOW C
+  SIZES C K 0 G3_NEW T
+  &"RACER" UI_TS F K 40 M UI_TS F K 30 M K 0x00F0FF UI_TS F K 5 M K -1 Z GTEXTS
+  &"The tunnel is a double helix, built from" K 6 K 0xF0F6FF TLINE C
+  FA_TITLE SHORTT C
+  &"Stay on a strand, and you gain speed." K 9 K 0xF0F6FF TLINE C
+  &"A stop codon is a wall on it: change to the other." K 10 K 0xF0F6FF TLINE C
+  &"ATG is light, and throws you forward." K 11 K 0xF0F6FF TLINE C
+  &"The helicase is behind you, and unzips the DNA." K 12 K 0xFF8090 TLINE C
+  &"left right  round the tunnel     P  pause     Q  quit" K 15 K 0xA9B8D0 TLINE C
+  K -2 BARAT T  &"press a key" UI_BAR B
+:TLINE                              # (text row rgb --)
+  INK T UI_TS F K 20 M M UI_TS F K 40 M Z INK F UI_PUT B
+:SHORTT                             # (text --)  the sequence's name, as much as fits
+  D FETCH8 SH_1 *
+  ! FA_ARG1 F
+:SH_1
+  MSG K 60 MOVE  K 0 MSG K 60 A STORE8
+  MSG K 7 K 0xFFE45E TLINE B
+
+:BARDRAW
+  MSG UI_NEW C
+  MODE F K 2 E BD_WON *  MODE F K 3 E BD_LOST *  PAUSED F BD_PAUSE *
+  &"" UI_BAR C BD_NUM B
+:BD_WON   &"Through!  A key: again" UI_BAR C BD_NUM B
+:BD_LOST  &"The helicase has caught you.  A key: again" UI_BAR C BD_NUM B
+:BD_PAUSE &"paused: P goes on" UI_BAR C
+:BD_NUM
+  &"pair " K 0x5A8AA8 UI_SAY C  POS F K 16 SAR K 0xF0F6FF UI_SAYN C  &" of " K 0x5A8AA8 UI_SAY C  LONG F K 0xF0F6FF UI_SAYN C
+  &"   speed " K 0x5A8AA8 UI_SAY C  SPEED F K 100 M K 16 SAR ON F K 0x39FF14 M ON F N K 0xF0F6FF M A UI_SAYN C
+  &"   time " K 0x5A8AA8 UI_SAY C  TICKN F K 100 V K 0xF0F6FF UI_SAYN C
+  &"   walls hit " K 0x5A8AA8 UI_SAY C  HITS F K 0xFF4060 UI_SAYN C
+  &"   helicase " K 0x5A8AA8 UI_SAY C  POS F HELI F S K 16 SAR K 0 MAX K 0xFFE45E UI_SAYN C  &" behind" K 0x5A8AA8 UI_SAY B
+
+.align 8
+:DART3D
+.quad 5 6
+.quad 0 0 60000   -34000 0 -30000   34000 0 -30000   0 16000 -24000   0 -6000 -20000
+.dword 0 3 1 0x40F0FF  0 2 3 0x30C0E0  0 1 4 0x208098  0 4 2 0x186070  1 3 4 0xC040A0  2 4 3 0xA03088
+:TILES   .dword 0xF03838 0x3878F0 0x30C850 0xF0C020       # T C A G
+.align 8
+:CHORDS  .quad CH_AM CH_F CH_C CH_G
+:CH_AM   .byte 57 60 64 69          # the note of T C A G
+:CH_F    .byte 53 57 60 65
+:CH_C    .byte 55 60 64 67
+:CH_G    .byte 55 59 62 67
+.align 8
+:LONG    .quad 0
+:MODE    .quad 1
+:MODET   .quad 0
+:QUITS   .quad 0
+:PAUSED  .quad 0
+:FRAMES  .quad 0
+:SPIN    .quad 0
+:TICKN   .quad 0
+:POS     .quad 0
+:SPEED   .quad 0
+:ANG     .quad 0
+:WSPEED  .quad 0
+:HELI    .quad 0
+:HITS    .quad 0
+:LIGHTS  .quad 0
+:ON      .quad 0
+:ONIT    .quad 0                    # ticks on a strand
+:OFF1    .quad 0
+:OFF2    .quad 0
+:FLASH   .quad 0
+:NOTE    .quad 0
+:CHORD   .quad 0
+:BARAT   .quad -1
+:MEANX   .quad 0
+:MEANY   .quad 0
+:SUMX    .quad 0
+:SUMY    .quad 0
+:LASTW   .quad 0
+:FIRST   .quad 0
+:PART    .quad 0
+:HX      .quad 0
+:HY      .quad 0
+:LX      .quad 0
+:LY      .quad 0
+:QK      .quad 0
+:QR      .quad 0
+:STRA    .quad 0
+:WALL    .quad 0
+:INK     .quad 0
+:HEND    .quad 0
+:MSG     .zero 128

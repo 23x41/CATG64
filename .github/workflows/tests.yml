@@ -159,6 +159,17 @@ jobs:
         run: python3 tests/wavtest.py
       - name: "the desktop's sounds, and the volume in its taskbar"
         run: python3 tests/desksoundtest.py
+  play:
+    name: the DNA games
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: "racer: track, ride and music against Python, and a bot that wins"
+        run: python3 tests/racertest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

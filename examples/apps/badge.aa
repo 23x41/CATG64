@@ -1,0 +1,188 @@
+# badge.aa -- a file's own icon, and its own jingle of three seconds
+#   catg> badge dna/small/human-insulin.fa
+#   catg> badge dna/medium            every file of a folder: arrows, Enter plays
+#
+#   Enter or J  its jingle        arrows, a click  another one        Q or Esc  quit
+#
+# Both come from the file's size and its first 64 KB, and nothing else: change
+# one letter there and it has another icon and another tune.  The kernel makes them
+# (lib/badge.aa), as the desktop shows the same icons on its tiles, where J plays
+# the jingle.
+#   BADGE (path -- n)   BADGEDRAW (n x y cell --)   JINGLE (n -- ok)
+
+.const NAMES1 0x600000              # a folder: 64 bytes each, the name first, the kind at 40
+.const NMAX   2000
+.const NUMS   0x640000              # their badges, 0 not worked out yet
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  NUMS NMAX K 3 < K 0 FILL
+  FA_ARG1 F BADGE D N FOLDER *
+  NUMS T K 1 COUNT T K 1 SINGLE T
+  FA_ARG1 F NAMES1 FA_ARG1 F STRLEN K 1 A K 60 MIN MOVE K 0 NAMES1 K 60 A STORE8
+  GO B
+:FOLDER
+  !
+  FA_ARG1 F NAMES1 NMAX FSLIST D K 0 L NOFILE *
+  FILES C
+  COUNT F N EMPTY *
+:GO
+  UI_OPEN C N NOFB *
+  K 1 STALE T
+  SINGLE F N LOOP *
+  PLAY C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C K 1 STALE T
+:LO_1
+  STALE F N LO_2 *
+  K 0 STALE T DRAW C
+:LO_2
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  GEND
+:END
+  R
+:NOFILE
+  ! "no such file or folder: " FA_ARG1 F PUTS CR R
+:EMPTY
+  "no files in there" CR R
+:NOFB
+  "badge draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: badge FILE   its icon and its jingle      badge FOLDER   all of them" CR R
+
+:FILES                              # (n --)  only the files, moved together
+  TOTAL T K 0 COUNT T K 0
+:FI_L                               # ( i )
+  D TOTAL F L N FI_E *
+  D K 6 < NAMES1 A                  # ( i entry )
+  D K 40 A FETCH8 K 1 E N FI_N *
+  D COUNT F K 6 < NAMES1 A K 64 MOVE
+  COUNT F K 1 A COUNT T
+:FI_N
+  ! K 1 A FI_L B
+:FI_E
+  ! R
+
+:NUMBER                             # (i -- its badge)
+  D K 3 < NUMS A F D NU_R *
+  !
+  PATHB UI_NEW C FA_ARG1 F UI_ADD C &"/" UI_ADD C
+  D K 6 < NAMES1 A UI_ADD C
+  PATHB BADGE  U K 3 < NUMS A U Z T
+:NU_R
+  Z ! R
+
+:PLAY                               # the jingle of the one that is chosen
+  SEL F NUMBER C JINGLE PL_R *
+  K 1 MUTE T
+:PL_R
+  R
+
+:KEYS
+  UI_KEY C
+  D K -1 E KE_E *
+  D K 27 E U K 'Q' E O KE_Q *
+  D K 10 E U K 13 E O U K 'J' E O U K 32 E O KE_P *
+  D K 1001 E KE_U *  D K 1002 E KE_D *  D K 1003 E KE_N *  D K 1004 E KE_L *
+  D K 2000 E KE_X *
+  ! KEYS B
+:KE_E  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_P  ! PLAY C KEYS B
+:KE_U  ! ACROSS F ~ STEP C KEYS B
+:KE_D  ! ACROSS F STEP C KEYS B
+:KE_N  ! K 1 STEP C KEYS B
+:KE_L  ! K -1 STEP C KEYS B
+:STEP                               # (by --)
+  SEL F A D K 0 L U COUNT F L N O ST_X *
+  SEL T K 1 STALE T R
+:ST_X
+  ! R
+:KE_X                               # the one under the pointer; the chosen one plays
+  ! SINGLE F KE_XP *
+  UI_MY F DOWNA F V D HIGH F L N KE_X0 *
+  UI_MX F WIDE F V D ACROSS F L N KE_X1 *
+  Z ACROSS F M A  SEL F D PAGE F % S A        # and the page's first
+  D COUNT F L N KE_X0 *
+  D SEL F E KE_X0P *
+  SEL T K 1 STALE T KEYS B
+:KE_X0P
+  !
+:KE_XP
+  PLAY C KEYS B
+:KE_X1
+  !
+:KE_X0
+  ! KEYS B
+
+:DRAW
+  K 0 K 0 UI_W F UI_AH F UI_BACK F FILLRECT
+  UI_TS F K 144 M D WIDE T UI_TS F K 28 M S DOWNA T
+  UI_W F WIDE F V K 1 MAX ACROSS T  UI_AH F DOWNA F V K 1 MAX HIGH T
+  SINGLE F N DR_ALL *
+  UI_AH F K 3 M K 28 V D CEL T      # one: as big as it goes
+  K 7 M UI_W F Z S K 1 >  UI_AH F CEL F K 7 M S K 1 >
+  K 0 NUMBER C @ @ CEL F BADGEDRAW
+  BAR B
+:DR_ALL
+  ACROSS F HIGH F M D PAGE T
+  SEL F Z % SEL F Z S               # the page's first: SEL - SEL % PAGE
+  K 0
+:DR_L                               # ( first place )
+  D PAGE F L N DR_E *
+  U U A D COUNT F L N DR_E1 *
+  U ACROSS F % WIDE F M XX T  U ACROSS F V DOWNA F M YY T
+  D SEL F E N DR_1 *
+  XX F UI_TS F K 2 M A YY F UI_TS F K 2 M A WIDE F UI_TS F K 4 M S DOWNA F UI_TS F K 4 M S K 0x3A0F50 FILLRECT
+:DR_1
+  D NUMBER C XX F UI_TS F K 44 M A YY F UI_TS F K 16 M A UI_TS F K 8 M BADGEDRAW
+  K 6 < NAMES1 A LABB K 16 MOVE  K 0 LABB K 16 A STORE8
+  LABB  XX F WIDE F LABB STRLEN K 3 < UI_TS F M S K 1 > A  YY F UI_TS F K 84 M A  K 0xA9B8D0 UI_PUT C
+  K 1 A DR_L B
+:DR_E1
+  !
+:DR_E
+  ! !
+:BAR
+  PATHB UI_NEW C
+  SINGLE F BA_1 *
+  FA_ARG1 F UI_ADD C &"/" UI_ADD C
+:BA_1
+  SEL F K 6 < NAMES1 A UI_ADD C PATHB UI_BAR C
+  SINGLE F BA_2 *
+  SEL F K 1 A K 0xFFE45E UI_SAYN C &" of " K 0x8A93B8 UI_SAY C COUNT F K 0xFFE45E UI_SAYN C
+  &" files   arrows   " K 0x8A93B8 UI_SAY C
+:BA_2
+  &"Enter its jingle   Q quit" K 0x8A93B8 UI_SAY C
+  MUTE F N BA_R *
+  &"   no sound card" K 0xFF6A3D UI_SAY C
+:BA_R
+  R
+
+.align 8
+:COUNT  .quad 0
+:TOTAL  .quad 0
+:SINGLE    .quad 0
+:SEL    .quad 0
+:STALE  .quad 0
+:MUTE   .quad 0
+:FRAMES .quad 0
+:QUITS  .quad 0
+:ACROSS .quad 1
+:HIGH   .quad 1
+:WIDE   .quad 1
+:DOWNA  .quad 1
+:PAGE   .quad 1
+:CEL    .quad 0
+:XX     .quad 0
+:YY     .quad 0
+:LABB   .zero 24
+:PATHB  .zero 400

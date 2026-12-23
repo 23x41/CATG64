@@ -247,10 +247,19 @@
   __GU_T1 F K 40 A STORE8
   __GU_T1 F K 39 MOVE
   K 0 __GU_T1 F K 39 A STORE8
+  K -1 __GU_N F K 3 < GUI_BDGS A T                # its badge is worked out when it is seen
   __GU_N F K 1 A __GU_N T R
 
 :__GU_ITEM                     # (i -- addr)
   GUI_ISZ M GUI_ITEMS A R
+:__GU_BADGE                    # (i -- its badge's number)  0: a folder, or something in the kernel
+  D __GU_KIND C D GK_PROG L Z D GK_TXT G Z GK_SYS E O O __GU_BD_0 *
+  D K 3 < GUI_BDGS A F D K -1 E N __GU_BD_R *
+  ! D __GU_ITEM C __BADGE_OF C  D K 2 ' K 3 < GUI_BDGS A T
+:__GU_BD_R
+  Z ! R
+:__GU_BD_0
+  ! K 0 R
 :__GU_KIND                     # (i -- kind)
   __GU_ITEM C K 40 A FETCH8 R
 
@@ -442,7 +451,7 @@
   &"\xE2\x97\x88 CATG64" GUI_X0 K 3 A K 27 GC_SHADE K -1 K 2 __GFX_TEXTS C
   &"\xE2\x97\x88 CATG64" GUI_X0 K 24 GC_PINK K -1 K 2 __GFX_TEXTS C
   &"// desktop" GUI_X0 K 160 A K 40 GC_CYAN K -1 __GFX_TEXT C
-  &"click: run \xC2\xB7 right click or Shift+Enter: arguments \xC2\xB7 e: edit \xC2\xB7 d: to DNA \xC2\xB7 arrows + Enter \xC2\xB7 Backspace: up \xC2\xB7 Tab: menu \xC2\xB7 Esc: shell"
+  &"click: run \xC2\xB7 right click or Shift+Enter: arguments \xC2\xB7 e: edit \xC2\xB7 d: to DNA \xC2\xB7 j: jingle \xC2\xB7 arrows + Enter \xC2\xB7 Backspace: up \xC2\xB7 Tab: menu \xC2\xB7 Esc: shell"
   GUI_X0 K 64 GC_DIM K -1 __GFX_TEXT C R
 
 :__GU_TILES
@@ -492,9 +501,13 @@
 :__GU_TBIG                     # ( colour badge )  a big letter with a shadow, a badge in the corner
   Z __GU_TCOL T
   __GU_TX F GUI_TW A K 30 S __GU_TY F K 6 A GC_DIM K -1 __GFX_TEXT C
+  __GU_TI F __GU_BADGE C D __GU_TBADGE *         # a file has an icon of its own,
+  !                                              # what is in the kernel a big letter
   __GU_LETTER __GU_TX F GUI_TW K 1 > A K 16 S K 3 A  __GU_TY F K 14 A  GC_SHADE K -1 K 4 __GFX_TEXTS C
   __GU_LETTER __GU_TX F GUI_TW K 1 > A K 16 S  __GU_TY F K 11 A  __GU_TCOL F K -1 K 4 __GFX_TEXTS C
   __GU_TLABEL B
+:__GU_TBADGE                   # ( number )
+  __GU_TX F K 36 A __GU_TY F K 22 A K 8 __BADGE_DRAW C __GU_TLABEL B
 :__GU_TUP
   &"\xE2\x86\x91" __GU_TX F GUI_TW K 1 > A K 16 S  __GU_TY F K 11 A  GC_WHITE K -1 K 4 __GFX_TEXTS C
   __GU_TLABEL B
@@ -763,6 +776,7 @@
   D K 127 E __GU_K_BACK *
   D K 101 E __GU_K_EDIT *
   D K 100 E __GU_K_DNA *
+  D K 106 E __GU_K_JING *
   D K 1003 E __GU_K_RIGHT *
   D K 1004 E __GU_K_LEFT *
   D K 1001 E __GU_K_UPK *
@@ -814,6 +828,11 @@
   __GU_SEL F __GU_KIND C GK_SRC E N __GU_CK_NONE0 *
   __GU_SEL F __GU_ITEM C  K 3 __GU_ED T  __GU_RUN C  K 0 __GU_ED T
   __GU_RESCAN C __GU_COMPOSE C R
+:__GU_K_JING                   # j: the selected file's jingle
+  ! __GU_N F N __GU_CK_NONE0 *
+  __GU_SEL F __GU_BADGE C D N __GU_CK_NONE *
+  &"gui: jingle " __GU_SER C  __GU_SEL F __GU_ITEM C __GU_SER C  &"\n" __GU_SER C
+  __BADGE_SONG C ! R
 :__GU_K_RIGHT  ! K 1 __GU_MOVE B
 :__GU_K_LEFT   ! K -1 __GU_MOVE B
 :__GU_K_UPK    ! __GU_COLS F ~ __GU_MOVE B
@@ -1776,6 +1795,8 @@
 :GUI_PAIRS   .quad 0x39FF14 0xFF2B5E 0xFF2B5E 0x39FF14 0xFFC400 0x2E9BFF 0x2E9BFF 0xFFC400   # A-T, T-A, G-C, C-G
 :__GU_LETTER .zero 8
 :GUI_LBL    .zero 16
+.align 8
+:GUI_BDGS   .zero 4096                        # each tile's badge, -1 not known yet
 :GUI_NUMB   .zero 24
 :GUI_CPU    .zero 16
 :GUI_PSAVE  .zero 912

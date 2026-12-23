@@ -1,0 +1,151 @@
+# =====================================================================
+# badge.aa  --  a file's own icon and its own three-second jingle
+#
+#   __BADGE_OF   (path -- n | 0)      the file's number, from its size and its first
+#                                     64 KB: another byte there, another number.
+#                                     0: no such file, or a folder
+#   __BADGE_DRAW (n x y cell --)      its icon, 7 x 7 squares of cell x cell pixels,
+#                                     the same left and right; for n = 0 nothing
+#   __BADGE_SONG (n -- ok)            its jingle, in the background (lib/music.aa): it
+#                                     takes the place of a song that plays.  0: no card
+#
+# Everything comes from random numbers that n starts, so the same file has
+# the same icon and jingle on every machine.  The desktop (lib/gui.aa) shows
+# the icons, examples/apps/badge.aa both.
+# =====================================================================
+
+:__BADGE_OF
+  __FS_FIND C D N __BG_NO *
+  D __FS_SIZE C D K 0 L __BG_DIR *              # ( id size )
+  D K 0x9E3779B97F4A7C15 M K 0xCBF29CE484222325 X __BG_H T
+  K 65536 __MIN C __BG_N T  __BG_ID T
+  K 0
+:__BG_L                        # ( pos )  a cluster at a time, zeros after the end
+  D __BG_N F L N __BG_E *
+  __BG_BUF K 4096 K 0 FILL
+  __BG_ID F U __BG_BUF K 4096 __FS_READ C K 1 L __BG_E *
+  __BG_BUF __BG_H F
+:__BG_W                        # ( pos p h )  eight bytes at a time
+  U __BG_BUF K 4096 A ULT N __BG_WE *
+  U F X K 0x100000001B3 M  D K 32 > X
+  Z K 8 A Z __BG_W B
+:__BG_WE
+  __BG_H T !  K 4096 A __BG_L B
+:__BG_E
+  ! __BG_H F D __BG_R *
+  ! K 1
+:__BG_R
+  R
+:__BG_DIR
+  !
+:__BG_NO
+  ! K 0 R
+
+:__BG_SEED                     # (n --)
+  K 0x5851F42D4C957F2D X D __BG_SD1 *
+  ! K 1
+:__BG_SD1
+  __BG_S T R
+:__BG_RND                      # (n -- 0..n-1)  xorshift64*
+  __BG_S F
+  D K 12 > X  D K 25 < X  D K 27 > X
+  D __BG_S T
+  K 0x2545F4914F6CDD1D M K 32 >  M K 32 > R
+
+# ---------------------------------------------------------------------
+# the icon
+# ---------------------------------------------------------------------
+:__BADGE_DRAW
+  __BG_CELL T __BG_Y T __BG_X T
+  D N __BG_NODRAW *
+  __BG_SEED C
+  K 8 __BG_RND C                                # two colours that are not the same
+  D K 2 < __BG_PAL A FETCH32 __BG_C1 T
+  K 1 A K 6 __BG_RND C A K 7 P K 2 < __BG_PAL A FETCH32 __BG_C2 T
+  __BG_X F __BG_Y F __BG_CELL F K 7 M D K 0x1A1230 __GFX_RECT C
+  K 0
+:__BG_DL                       # ( i )  row * 4 + column, of the left four
+  D K 28 L N __BG_DE *
+  K 8 __BG_RND C
+  D K 4 L __BG_DN *
+  K 7 E K 3 < __BG_C1 A F __BG_CC T             # C2 is the quad after C1
+  D K 3 P __BG_SQ C
+  D K 3 P K 6 Z S __BG_SQ C
+  K 1 A __BG_DL B
+:__BG_DN
+  ! K 1 A __BG_DL B
+:__BG_NODRAW
+:__BG_DE
+  ! R
+:__BG_SQ                       # ( i column -- i )
+  __BG_CELL F M __BG_X F A  U K 2 > __BG_CELL F M __BG_Y F A
+  __BG_CELL F D __BG_CC F __GFX_RECT C R
+
+# ---------------------------------------------------------------------
+# the jingle: a lead, a bass and a hat, 16 rows of 180 ms
+# ---------------------------------------------------------------------
+:__BADGE_SONG
+  D N __BG_NOSONG *
+  __BG_SEED C
+  __BG_HEAD __BG_BUF K 41 MOVE
+  __BG_BUF K 41 A K 96 K 0 FILL
+  K 5 __BG_RND C __BG_WAVES A FETCH8 __BG_BUF K 16 A STORE8
+  K 2 __BG_RND C K 10 M __BG_SCALE A __BG_SC T      # major or minor, five notes of it
+  K 60 K 8 __BG_RND C A __BG_ROOT T
+  K 2 K 5 __BG_RND C A __BG_AT T
+  K 0
+:__BG_SL                       # ( row )
+  D K 15 L N __BG_SE *
+  D K 14 E __BG_S14 *                           # it ends at home, and rings on
+  D N __BG_S1 *
+  K 4 __BG_RND C N __BG_S2 *                    # a rest, now and then
+:__BG_S1                       # up or down a little
+  __BG_AT F K 5 __BG_RND C A K 2 S K 0 __MAX C K 9 __MIN C __BG_AT T
+  D __BG_AT F __BG_NOTE C K 0 __BG_PUT C
+:__BG_S2
+  D K 3 P __BG_S3 *
+  D D K 12 E N K 3 __BG_RND C M __BG_NOTE C K 24 S K 1 __BG_PUT C
+:__BG_S3
+  K 3 __BG_RND C __BG_S4 *
+  D K 110 K 2 __BG_PUT C
+:__BG_S4
+  K 1 A __BG_SL B
+:__BG_S14
+  D K 5 __BG_NOTE C K 0 __BG_PUT C
+  D K 0 __BG_NOTE C K 24 S K 1 __BG_PUT C
+  __BG_S4 B
+:__BG_SE
+  !
+  __BG_BUF K 137 K 2 __MUS_PLAY C R
+:__BG_NOSONG
+  R                                             # ( 0 )
+:__BG_NOTE                     # (step -- midi)
+  __BG_SC F A FETCH8 __BG_ROOT F A R
+:__BG_PUT                      # (row note channel --)  a channel has the instrument of its number
+  D __BG_T T  @ K 3 M A K 1 < __BG_BUF A K 41 A  # ( note address )
+  __BG_T F U K 1 A STORE8  STORE8 R
+
+.align 8
+:__BG_H    .quad 0
+:__BG_S    .quad 1
+:__BG_N    .quad 0
+:__BG_ID   .quad 0
+:__BG_X    .quad 0
+:__BG_Y    .quad 0
+:__BG_CELL .quad 0
+:__BG_C1   .quad 0
+:__BG_C2   .quad 0
+:__BG_CC   .quad 0
+:__BG_SC   .quad 0
+:__BG_ROOT .quad 0
+:__BG_AT   .quad 0
+:__BG_T    .quad 0
+:__BG_PAL  .dword 0xFF2BD6 0x00F0FF 0x39FF14 0xFFE45E 0xFF6A3D 0x8A6CFF 0x3D9BFF 0xFF4F6E
+:__BG_WAVES .byte 0 1 2 4 5
+:__BG_SCALE .byte 0 2 4 7 9 12 14 16 19 21  0 3 5 7 10 12 15 17 19 22
+# ticks a row, rows, channels, patterns, order's length, where it loops, instruments, volume; then
+# each instrument: wave, volume, ms, slide, move; and the order: pattern 0
+:__BG_HEAD .byte "CATGSONG" 18 16 3 1 1 0 3 190
+.byte 0 150 124 1 0 0 0 0   2 220 188 2 0 0 0 0   6 70 40 0 0 0 0 0   0
+.align 8
+:__BG_BUF  .zero 4096

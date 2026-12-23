@@ -103,6 +103,7 @@ R
 <tr><td class="m">vault FILE [OUT.fa]</td><td>keep any file as DNA, with error correction: see <a href="#vault">below</a></td></tr>
 <tr><td class="m">secret FILE [NEWFILE TEXT]</td><td>hide a message in a gene, or read it: see <a href="#secret">below</a></td></tr>
 <tr><td class="m">gel FILE</td><td>cut DNA with EcoRI and BamHI and run it on a gel: see <a href="#gel">below</a></td></tr>
+<tr><td class="m">badge FILE</td><td>a file's own icon and its own three-second jingle: see <a href="#badge">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -418,6 +419,17 @@ code and every strand out again in Python, and damages vaults on purpose to see 
 <tr><td class="m">space, R</td><td>stop, run it again</td></tr>
 </tbody></table></div>
 <p><code>tests/geltest.py</code> finds every site again in Python and looks for every band in the picture. The screen, keys and texts are in <code>ui.inc</code>, for programs of your own.</p>
+
+<h3 id="badge">An icon and a jingle for every file: badge</h3>
+<shot name="badge"><code>badge dna/medium</code>: every gene has its own face, and Enter plays its tune.</shot>
+<p>A file's size and its first 64 KB are boiled down to one number, eight bytes at a time. The number starts a row of random numbers, and these choose everything: two colours and 28 squares, which are mirrored, so that most icons look like a face; and for the jingle a key, major or minor, an instrument, and a tune that goes up and down in small steps for 14 beats and ends at home. The same file has the same icon and jingle on every machine, and another letter in it gives others.</p>
+<p>The desktop shows the icons on the tiles of files, and <b>j</b> plays the jingle of the chosen one. A program can use both:</p>
+<div class="tw"><table>
+<thead><tr><th>word</th><th>stack</th><th></th></tr></thead><tbody>
+<tr><td class="m">BADGE</td><td class="m">( path -- n )</td><td>the file's number; 0: no such file, or a folder</td></tr>
+<tr><td class="m">BADGEDRAW</td><td class="m">( n x y cell -- )</td><td>its icon, 7 × 7 squares of cell × cell pixels</td></tr>
+<tr><td class="m">JINGLE</td><td class="m">( n -- ok )</td><td>its jingle, in the background; 0: no sound card</td></tr>
+</tbody></table></div>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

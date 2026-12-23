@@ -11,6 +11,7 @@ Programs on this disk (type ls):
   tune               a minuet, on the sound card
   music NAME         a song in the background: replication, drift, transcription
   dnasong FILE       play a file: every codon is a different sound
+  badge FILE         a file's own icon and jingle; badge FOLDER shows all of them
   date               the CMOS clock, as a date (date EPOCH formats one)
   guess              guess the number
   orbit              Collatz orbit (the GATC64 example, unchanged)

@@ -95,13 +95,13 @@ jobs:
   helix:
     name: the 3-D game
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: "games/helix: its walls against a raycaster in Python, a bot that plays every level; KEYDOWN in the shell and in windows"
+      - name: "games/helix: its walls against a raycaster in Python, a bot that plays every level; levels out of genes; KEYDOWN in the shell and in windows"
         run: python3 tests/helixtest.py
       - name: "solid 3-D (g3d.inc) pixel by pixel against a ray caster in Python; strand, the double helix"
         run: python3 tests/g3dtest.py

@@ -1,5 +1,6 @@
 # helix.aa -- a first-person 3-D shooter inside an infected cell
 #   catg> games/helix          (games/helix 2 starts on level 2)
+#   catg> games/helix dna/small/human-insulin.fa      three levels out of that gene (genemap.inc)
 #
 # You are an immune cell.  Shoot the viruses, collect A, C, G and T: all
 # four open the purple door to the nucleus.  Touch the nucleus to go on.
@@ -46,9 +47,14 @@
 # kinds of thing: 1 slow 2 fast 3 tough virus, 4-7 A C G T, 8 health, 9 ammo, 10 the nucleus
 # states of a virus: 0 waiting 1 hunting 2 hit 3 bursting
 
+.include "genemap.inc"
 :MAIN
   GWIDTH N NOFB *
   ARGV ATOI K 1 MAX K 3 MIN LEVEL T
+  ARGV FETCH8 D N Z K 48 S K 10 ULT O MA_GO *  # nothing, or a number: that level
+  GM_OPEN C D GENE T N MA_NO *
+  K 1 LEVEL T
+:MA_GO
   SINES C PALETTE C PICTURES C
   GBEGIN
   LAYOUT C
@@ -75,6 +81,8 @@
   SNDOFF GEND
   "helix: level " LEVEL F PUTN ", " KILLS F PUTN " viruses, "
   FRAMES F PUTN " frames in " DRAWT F PUTN " ticks (100 a second)" CR R
+:MA_NO
+  R
 :NOFB
   "helix draws pixels, and this screen is text only (boot an image with .video)" CR R
 
@@ -967,6 +975,9 @@
   &"left right   turn      A D   sideways" K 17 K 0xA9B8D0 TS F LINE C
   &"space   shoot      E   open a door" K 19 K 0xA9B8D0 TS F LINE C
   &"M map   P pause   Q quit" K 21 K 0xA9B8D0 TS F LINE C
+  GENE F N TI_KEY *
+  GM_NAME K 28 K 0x39FF14 TS F LINE C
+:TI_KEY
   &"press a key" K 25 K 0xFFE45E MID C LINE B
 
 :PAUSESC
@@ -1018,20 +1029,27 @@
   K 0 DOORN T  K 0 BASES T  K 0 LKILLS T  K 0 LVIR T  K 0 GUNT T  K 0 FLASHT T
   K 0 WALKT T  K 0 TICKN T  K 0 BART T  K 0 USEIT T  K 0 TRIGGER T
   LEVEL F K 1 S K 3 < LEVELS A F LDP T
+  GENE F N LD_0 *
+  LEVEL F GM_BUILD C  GM_MAP LDP T
+:LD_0
   K 0 LDY T
 :LD_ROW
   LDP F FETCH8 N LD_E *                        # an empty line ends the map
-  K 0 LDX T
+  LDP F LDROW T  K 0 LDX T
 :LD_C
   LDP F FETCH8  LDP F K 1 A LDP T
   D N LD_NR *
   LDCELL C
   LDX F K 1 A LDX T LD_C B
 :LD_NR
-  ! LDY F K 1 A LDY T LD_ROW B
+  ! LDY F K 1 A LDY T
+  GENE F N LD_ROW *  LDROW F GM_STR A LDP T LD_ROW B
 :LD_E
   ANG F COS C DX T  ANG F SIN C DY T
+  GENE F LD_GENE *
   LEVEL F K 1 S K 3 < LNAMES A F SAY B
+:LD_GENE
+  LEVEL F K 1 S K 3 < GNAMES A F SAY B
 
 :LDCELL                            # (character --)
   LDC T
@@ -1286,6 +1304,10 @@
 .byte 0x0E 0x11 0x10 0x17 0x11 0x11 0x0E
 .byte 0x1F 0x04 0x04 0x04 0x04 0x04 0x04
 .byte 0x11 0x11 0x0A 0x04 0x04 0x04 0x04
+:GNAMES .quad GNAME1 GNAME2 GNAME3
+:GNAME1 .string "Level 1: the gene as it is written"
+:GNAME2 .string "Level 2: its other strand"
+:GNAME3 .string "Level 3: from its middle on"
 :NAME1 .string "Level 1: the membrane"
 :NAME2 .string "Level 2: the mitochondria"
 :NAME3 .string "Level 3: the reading room"
@@ -1362,6 +1384,8 @@
 
 .align 8
 :LEVEL   .quad 1
+:GENE    .quad 0                   # the levels come from a file
+:LDROW   .quad 0
 :HP      .quad 0
 :AMMO    .quad 0
 :KILLS   .quad 0

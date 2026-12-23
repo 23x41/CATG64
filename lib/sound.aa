@@ -181,7 +181,7 @@
   __SND_QUIET F K 1 A __SND_QUIET T R
 :__SFL_OUT
   K 0 __SND_QUIET T
-  __SND_VOL F K 1 A __SM_MV T
+  __SND_VOL F K 1 A __SND_USER F M K 8 > __SM_MV T
   SND_ACC
 :__SFO_L                       # ( p )
   D F __SM_MV F M K 8 a
@@ -452,6 +452,9 @@
 :__SND_RUN   .quad 0           # it is playing
 :__SND_LVI   .quad 0           # the last buffer mixed
 :__SND_QUIET .quad 0           # silent buffers in a row
+# The program's volume (SNDVOL) goes back to 255 when it ends; the user's, on the
+# desktop's taskbar, stays.  0 is silent, 256 is all of it.
+:__SND_USER  .quad 256
 :__SND_VOL   .quad 255
 :__SND_BUSY  .quad 0           # a program is inside SOUND, BEND or SNDPLAY
 :__SM_OUT    .quad 0           # (the interrupt's variables)

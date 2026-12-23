@@ -327,7 +327,10 @@
   __XR_FLAGS F K 18 SETREG                       # interrupts on again if they were
 :__XR_RESTED
   __APP_BAD F N __XR_OK *
-  K -5 R
+  __APP_BADHOOK F D N __XR_NBH *
+  C K -5 R
+:__XR_NBH
+  ! K -5 R
 :__XR_OK
   K 0 R
 
@@ -393,6 +396,7 @@
 :__APP_N       .quad 0             # programs running (in all tasks)
 :__APP_IDS     .quad 0             # programs started so far
 :__APP_ENDHOOK .quad 0             # (--) called when a program has ended, or 0 (lib/sound.aa)
+:__APP_BADHOOK .quad 0             # (--) and this when an exception ended it, or 0 (lib/gui.aa)
 .align 8
 :__ATA_ID      .zero 512
 :__XR_HANDLERS .zero 2048

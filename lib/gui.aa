@@ -102,6 +102,7 @@
   __TK_INIT C __GU_MT T  __GM_ONKILL __TK_ONKILL T  __GM_KEYOK __T_KEYOK T
   __GFX_BEGIN C
   K 1 __G_FULL T  K 1 __T_NOMP T  __GU_PHIDE __T_PHOOK T
+  __GU_OOPS __APP_BADHOOK T  K 0 __GU_VDR T
   __GU_WALL C
   __GU_SCAN C
   __GU_RAWM C __GU_PB T __GU_PY T __GU_PX T
@@ -112,9 +113,7 @@
   __GU_QUIT F __GU_LEAVE *
   __EPOCH C D __GU_SEC F E __GU_SAMESEC *      # once a second: the clock
   __GU_SEC T
-  GUI_BB __GFX_TARGET C __GU_BAR C K 0 __GFX_TARGET C
-  __GU_H F GUI_TB S __GU_H F __GU_FLIP C
-  __GU_PSHOW C
+  __GU_BARNOW C
   __GU_KEYS B
 :__GU_SAMESEC
   !
@@ -137,10 +136,14 @@
   __GU_PSHOW C
 :__GU_NOMOVE
   __GU_MB F K 1 P __GU_HELD *                    # the left button up: a drag ends
-  K 0 __GU_DRAG T
+  K 0 __GU_DRAG T  K 0 __GU_VDR T
 :__GU_HELD
+  __GU_VDR F N __GU_NOVDR *
+  __GU_VSET C                                    # the volume follows the pointer
+:__GU_NOVDR
   __GU_MB F __GU_PB F  __GU_MB F __GU_PB T       # ( now before )
   U K 1 P N N  U K 1 P N  P N __GU_NOCLICK *
+  __GU_VCLICK C __GU_NOCLICK *                   # on the loudspeaker or its volume
   __GU_MX F __GU_MY F __GM_PRESS C               # the window under it comes to the front
   __GU_MX F __GU_MY F __GU_DRAGGO C __GU_NOCLICK *   # on the title bar: the window moves
   __GU_MX F __GU_MY F __GU_CLICK C
@@ -169,6 +172,7 @@
   __GU_WOPEN F N __GU_UN_W *
   K 0 __GU_WOPEN T __TERM_FULL C
 :__GU_UN_W
+  K 0 __APP_BADHOOK T
   K 0 __T_PHOOK T  K 0 __T_NOMP T  K 0 __G_FULL T  K 0 __T_WMHOOK T  K 0 __T_MTRACK T  K 0 __T_KEYOK T
   "\e[0m\e[?25h" R
 
@@ -564,7 +568,8 @@
   &" of " GC_DIM __GU_TXT C  __GU_PAGES C __GU_NUM C GC_WHITE __GU_TXT C
   &" \xE2\x96\xB6" GC_PINK __GU_TXT C
 :__GU_BP_CLK                   # the right end: free disk, then the clock
-  __GU_W F K 280 S __GU_TXX T
+  __GU_VDRAW C
+  __GU_W F K 280 S  __SND_CARD C K 24 M S __GU_TXX T
   __FS_READY C N __GU_BP_TIME *
   __FS_FREE C K 20 > __GU_NUM C GC_TEXT __GU_TXT C  &" MB free" GC_DIM __GU_TXT C
 :__GU_BP_TIME
@@ -572,6 +577,71 @@
   __EPOCH C K 86400 % D K 3600 V __GU_TWO C GC_WHITE __GU_TXT C &":" GC_PINK __GU_TXT C
   D K 3600 % K 60 V __GU_TWO C GC_WHITE __GU_TXT C &":" GC_PINK __GU_TXT C
   K 60 % __GU_TWO C GC_WHITE __GU_TXT C R
+
+# ---------------------------------------------------------------------
+# the volume on the taskbar, and the desktop's own sounds.  Without a
+# sound card there is neither.
+# ---------------------------------------------------------------------
+:__GU_VX  __GU_W F K 188 S R   # (-- x)  the loudspeaker; its volume begins 22 further on
+:__GU_VDRAW
+  __SND_CARD C N __GU_V_R *
+  GC_CYAN GC_DIM __SND_USER F __GU_PICK C __GU_VC T
+  __GU_VX C        __GU_BY F K 17 A  K 4 K 8  __GU_VC F __GFX_RECT C
+  __GU_VX C K 4 A  __GU_BY F K 14 A  K 3 K 14 __GU_VC F __GFX_RECT C
+  __GU_VX C K 7 A  __GU_BY F K 11 A  K 3 K 20 __GU_VC F __GFX_RECT C
+  __SND_USER F N __GU_V_OFF *
+  __GU_VX C K 13 A __GU_BY F K 16 A  K 2 K 10 __GU_VC F __GFX_RECT C
+  __GU_V_BAR B
+:__GU_V_OFF                    # silent: a stroke through it
+  __GU_VX C __GU_BY F K 32 A __GU_VX C K 14 A __GU_BY F K 9 A GC_PINK __GFX_LINE C
+  __GU_VX C K 1 A __GU_BY F K 32 A __GU_VX C K 15 A __GU_BY F K 9 A GC_PINK __GFX_LINE C
+:__GU_V_BAR
+  __GU_VX C K 22 A __GU_BY F K 18 A K 52 K 6 GC_EDGE __GFX_RECT C
+  __GU_VX C K 22 A __GU_BY F K 18 A __GU_VOL F K 52 M K 255 V K 6 __GU_VC F __GFX_RECT B
+:__GU_V_R
+  R
+:__GU_BARNOW                   # (--)  the taskbar again, by itself
+  GUI_BB __GFX_TARGET C __GU_BAR C K 0 __GFX_TARGET C
+  __GU_H F GUI_TB S __GU_H F __GU_FLIP C
+  __GU_PSHOW B
+
+:__GU_VCLICK                   # (-- flag)  a press at the pointer: was it for the volume?
+  __SND_CARD C N  __GU_MY F __GU_H F GUI_TB S L O  __GU_VX C K 4 S __GU_MX F Z S K 86 ULT N O __GU_VK_NO *
+  __GU_MX F __GU_VX C K 18 A L N __GU_VK_BAR *
+  __GU_MUTE C K 1 R
+:__GU_VK_BAR
+  K 1 __GU_VDR T __GU_VSET C K 3 __GU_SFX C K 1 R
+:__GU_VK_NO
+  K 0 R
+:__GU_VSET                     # (--)  as loud as the pointer is far to the right
+  __GU_MX F __GU_VX C K 22 A S K 255 M K 51 V
+:__GU_SETVOL                   # (volume --)  0..255
+  K 0 __MAX C K 255 __MIN C
+  D __GU_VOL F E  U K 1 A __SND_USER F E  P __GU_VS_SAME *
+  D __GU_VOL T  D N N Z K 1 A M __SND_USER T     # (0 is silent)
+  &"gui: volume " __GU_SER C __GU_VOL F __GU_NUM C __GU_SER C &"\n" __GU_SER C
+  __GU_BARNOW B
+:__GU_VS_SAME
+  ! R
+:__GU_MUTE                     # (--)  silent, or as loud as before
+  __SND_USER F __GU_MU_OFF *
+  __GU_VOL F K 26 __MAX C D __GU_VOL T K 1 A __SND_USER T
+  &"gui: sound on\n" __GU_SER C  K 3 __GU_SFX C __GU_BARNOW B
+:__GU_MU_OFF
+  K 0 __SND_USER T
+  &"gui: sound off\n" __GU_SER C  __GU_BARNOW B
+
+:__GU_OOPS  K 2                # (--)  something went wrong: a program crashed, or no window is free
+:__GU_SFX                      # (which --)  0 a window opens  1 closes  2 wrong  3 a tick
+  K 40 M __GU_SFXT A __GU_VC T
+  __GU_VC F F  __GU_VC F K 8 A F  __GU_VC F K 24 A F  __GU_VC F K 32 A F  __SND_SOUND C
+  __GU_VC F K 16 A F Z __SND_BEND C R
+.align 8
+:__GU_SFXT                     # wave, pitch, pitch at the end, volume, ms
+.quad 2 52325 78399 90 110   2 65926 39200 90 110   0 11654 8731 90 260   4 88000 88000 70 50
+:__GU_VC   .quad 0
+:__GU_VOL  .quad 255
+:__GU_VDR  .quad 0
 
 :__GU_PAGES                    # (-- pages)
   __GU_N F __GU_PER F A K 1 S __GU_PER F V K 1 __MAX C R
@@ -777,6 +847,9 @@
   D K 101 E __GU_K_EDIT *
   D K 100 E __GU_K_DNA *
   D K 106 E __GU_K_JING *
+  D K 109 E __GU_K_MUTE *
+  D K 43 E U K 61 E O __GU_K_LOUD *
+  D K 45 E __GU_K_QUIET *
   D K 1003 E __GU_K_RIGHT *
   D K 1004 E __GU_K_LEFT *
   D K 1001 E __GU_K_UPK *
@@ -833,6 +906,9 @@
   __GU_SEL F __GU_BADGE C D N __GU_CK_NONE *
   &"gui: jingle " __GU_SER C  __GU_SEL F __GU_ITEM C __GU_SER C  &"\n" __GU_SER C
   __BADGE_SONG C ! R
+:__GU_K_MUTE   ! __GU_MUTE B
+:__GU_K_LOUD   ! __GU_VOL F K 26 A __GU_SETVOL B
+:__GU_K_QUIET  ! __GU_VOL F K 26 S __GU_SETVOL B
 :__GU_K_RIGHT  ! K 1 __GU_MOVE B
 :__GU_K_LEFT   ! K -1 __GU_MOVE B
 :__GU_K_UPK    ! __GU_COLS F ~ __GU_MOVE B
@@ -900,6 +976,7 @@
   K 0 __GU_MENU T  K 0 __GU_ABOUT T  K 0 __GU_WDIRTY T
   __GU_WLAYOUT C __GU_WTERM C
   __GU_COMPOSE C
+  K 0 __GU_SFX C
   K 0 __GFX_ON T                                 # the console draws its cursor again
   "\e[0m\e[?25h" __T_CLEARALL C
   __GU_WM __T_WMHOOK T                           # the buttons work while it runs
@@ -1092,6 +1169,7 @@
   K 0 __GU_WOPEN T  K 0 __GU_DRAG T
   __GU_PHIDE C __TERM_FULL C
   &"gui: shut\n" __GU_SER C
+  K 1 __GU_SFX C
   __GU_COMPOSE C R
 
 :__GU_WM                       # (--)  the console calls this while the program waits for input
@@ -1422,7 +1500,7 @@
 :__GM_RUN                      # ( name -- )  a new window, its program in a task of its own
   __GU_ED F N __GMRN_NEW *
   __GM_PUT C __GM_FINDKIND C D N __GMRN_NONE *     # the editor or the browser, and DNA: one at a time
-  Z ! &"gui: busy\n" __GU_SER C __GM_FOCUS B
+  Z ! &"gui: busy\n" __GU_SER C K 2 __GU_SFX C __GM_FOCUS B
 :__GMRN_NONE
   !
 :__GMRN_NEW
@@ -1446,12 +1524,13 @@
   __TK_UNVIEW C
   __GM_COVER C
   &"gui: open " __GU_SER C GUI_RUNNAME __GU_SER C &" in " __GU_SER C __GU_FOC F __GU_NUM C __GU_SER C &"\n" __GU_SER C
+  K 0 __GU_SFX C
   __GU_COMPOSE C
   __GU_PHIDE C __GU_WFRAME C __GU_PSHOW B
 :__GM_EK  .quad 0
 :__GMRN_FULL                  # ( name -1 )  no room: a finished window makes way, or none can
   ! __GM_REAP C __GMRN_NEW *
-  ! &"gui: full\n" __GU_SER C R
+  ! &"gui: full\n" __GU_SER C __GU_OOPS B
 
 :__GM_REAP                     # ( -- 1 | 0 )  closes the window furthest back whose program has finished
   K 0
@@ -1543,7 +1622,7 @@
   D __TK_FREE C
   D __GM_ZDEL C
   &"gui: shut " __GU_SER C D __GU_NUM C __GU_SER C &"\n" __GU_SER C
-  K 0 __GU_DRAG T
+  K 0 __GU_DRAG T  K 1 __GU_SFX C
   __GU_FOC F E N __GMCL_NF *
   K 0 __GU_FOC T  __GM_TOP C D __GU_FOC T __GM_GET C
   __GM_COVER C __GM_REPAINT B

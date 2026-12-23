@@ -48,7 +48,7 @@ file on the disk, a <code>.aa</code> source (assembled and run) or DNA (run as a
 <h2 id="desktop">The desktop</h2>
 <shot name="os-desktop" class="os">The desktop. A file's tile has its <a href="@disks#badge">own icon</a>, worked out from its bytes; <kbd>j</kbd> plays its jingle.</shot>
 <p><code>gui</code> opens the desktop (<code>lib/gui.aa</code>). Every program, folder, <code>.aa</code> source, DNA and text file in the current folder is a tile; at <code>/</code> the programs built into the kernel are tiles too, and so is <b>edit</b>, <a href="#editor">the editor</a>.
-The taskbar along the bottom has the start menu, the program in the window, the folder, the free disk space and a clock.</p>
+The taskbar along the bottom has the start menu, the program in the window, the folder, the free disk space, the volume and a clock.</p>
 <div class="tbl"><table>
 <thead><tr><th>to</th><th>mouse</th><th>keys</th></tr></thead>
 <tbody>
@@ -59,6 +59,7 @@ The taskbar along the bottom has the start menu, the program in the window, the 
 <tr><td>close the window (stopping its program)</td><td>the × button</td><td><kbd>Esc</kbd> once the program has ended</td></tr>
 <tr><td>open a folder, go up</td><td>its tile, the <b>↑ ..</b> tile</td><td><kbd>Enter</kbd>, <kbd>Backspace</kbd></td></tr>
 <tr><td>more tiles than fit</td><td>the <b>◀ page ▶</b> arrows in the taskbar</td><td><kbd>PgUp</kbd> <kbd>PgDn</kbd></td></tr>
+<tr><td>louder, quieter, silent (with a sound card)</td><td>the bar in the taskbar; the loudspeaker beside it</td><td><kbd>+</kbd> <kbd>-</kbd> <kbd>m</kbd></td></tr>
 <tr><td>About, Shell, Reboot, Halt</td><td>the <b>◈ CATG64</b> button</td><td><kbd>Tab</kbd></td></tr>
 <tr><td>back to <code>catg&gt;</code></td><td>Shell in the menu</td><td><kbd>Esc</kbd></td></tr>
 </tbody></table></div>
@@ -68,6 +69,7 @@ The taskbar along the bottom has the start menu, the program in the window, the 
 While the program waits for input the console calls the desktop back (<code>__T_WMHOOK</code>): that moves the pointer, keeps the clock going and works the buttons.
 So the × stops a program that is waiting for a key, and the shell's own way of ending a program (the one that catches a crash) does the rest. One program runs at a time.
 When it ends its window stays, with what it printed, until it is closed.</p>
+<p>With a sound card the desktop makes small sounds of its own: two notes up when a window opens, two down when it closes, and a low growl when a program crashes or there is no room for another window. The volume in the taskbar is for everything that plays, songs and games too, and it stays as you set it until the machine is switched off. A program's own <code>SNDVOL</code> works within it.</p>
 <p>The desktop is drawn into a buffer in memory and copied to the screen around the window in one go, so it doesn't flicker; the pointer keeps a copy of the pixels
 under it and puts them back before anything is drawn there. The desktop writes what it does to COM1 as <code>gui: ...</code> lines, which is how <code>tests/guitest.py</code>
 follows it on the emulator.</p>

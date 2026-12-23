@@ -928,6 +928,12 @@ song is one long gene, which `ribosome` can translate and which runs as a progra
 `tracker songs/drift.song` opens a song that comes with the disk, and `music mysong.fa` plays one.
 The DNA part is `song.inc`, for programs of your own.
 
+`dnasong` also takes a style (`classic`, `ambient`, `chiptune`, `drums`) and a scale (`minor`, `major`,
+`blues`, `dorian`, `whole`): `dnasong FILE ambient major`. With two files it plays a duet of their longest
+genes: `dnasong dna/small/human-insulin.fa dna/small/mouse-insulin-2.fa`. Where they agree there is one note;
+where they differ you hear both, with a clang, and see them in yellow (the same amino acid) or red
+(another one); it slides over bases that only one of them has.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -1429,6 +1435,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `badgetest` | `badge` and the desktop's tiles: the 49 squares and every note of the jingle against the same rules in Python; 2000 files, no two alike; the OS's own build of it |
 | `oracletest` | `oracle`: 25 poems and stories, every word, colour and line, against the same grammar followed in Python; 6000 made-up genes; the OS's own build of it |
 | `trackertest` | `tracker`, `song.inc`, `music`: songs typed and clicked in, byte for byte what the kernel is given to play and what is saved, against the same in Python; three songs there and back; the OS's own build |
+| `songtest` | `dnasong`'s styles, scales and duets: every sound asked for, against the same rules in Python, on all codons, on real pairs of genes and on one with known mutations |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

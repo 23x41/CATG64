@@ -149,6 +149,8 @@ jobs:
           python-version: "3.13"
       - name: "tracker: a music editor, every byte of its songs and of their DNA against the same in Python"
         run: python3 tests/trackertest.py
+      - name: "dnasong: styles, scales and duets, every sound against the same rules in Python"
+        run: python3 tests/songtest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

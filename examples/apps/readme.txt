@@ -10,6 +10,7 @@ Programs on this disk (type ls):
   calc EXPR          integer arithmetic: calc 2+3*(10-4)
   tune               a minuet, on the sound card
   music NAME         a song in the background: replication, drift, transcription
+  piano [FILE]       play the keyboard as a piano, record it, save the tune as DNA
   tracker [FILE]     a music editor: patterns, instruments, mouse; a song is saved as DNA
   dnasong FILE       play a file: every codon is a different sound
   dnasong FILE drums blues     in a style and a scale

@@ -1,0 +1,436 @@
+# piano.aa -- play the keyboard as a piano, record a tune, keep it as DNA
+#   catg> piano               a new tune
+#   catg> piano mytune.fa     that one to play along with, or the name to save under
+#
+#   Z S X D C V G B H N J M   an octave from C      , and  Q 2 W 3 E R 5 T ...   the next one and a bit
+#   the mouse                 on the keys, too
+#   up, down     the octave            left, right   the sound (eight of them)
+#   Enter        record: it begins with the first note; Enter again stops
+#   space        play the tune, stop   Ctrl+S  save as .fa      Esc  quit (twice, if not saved)
+#
+# While a tune plays you can record over it: the new notes go into a channel that is free
+# there.  A saved tune is a song (song.inc): music plays it, tracker edits it, ribosome
+# translates it, and its name alone runs it as a program.
+
+.const SONGB   0xC00000             # the tune: a song of one pattern after another
+.const CELLS   0x500000             # its cells: (row channel) 2 bytes each, 4032 rows of 8
+.const MAXROWS 4032               # four minutes
+.const TPR     6                    # ticks in a row: 60 ms
+.const NKEYS   29
+.const NSOUND  8
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+.include "song.inc"
+:MAIN
+  FA_ARGS C
+  CELLS K 65536 K 0 FILL
+  FA_ARG1 F FETCH8 N PM_NEW *
+  FA_ARG1 F FSFIND N PM_NEW *
+  FA_ARG1 F SG_READ C D N PM_BAD *
+  U U SG_GOOD C N PM_ILL *
+  ! TAKE C N PM_ILL2 *
+:PM_NEW
+  NAMEIT C
+  UI_OPEN C N NOFB *
+  FRESH C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  FRESH C
+:LO_1
+  TICK C
+  STALE F N LO_2 *
+  DRAW C
+:LO_2
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  SONGOFF SNDOFF GEND
+:PE_R
+  R
+:PM_BAD
+  ! ! R
+:PM_ILL
+  ! !
+:PM_ILL2
+  "that is a song piano cannot take: it has to be one of its own (tracker opens any)" CR R
+:NOFB
+  "piano draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# the tune: cells here, a song (lib/music.aa) to play and save
+# ---------------------------------------------------------------------
+:CELL  K 3 < A K 1 < CELLS A R      # (channel row -- address)
+:TAKE                               # (addr -- flag)  a song of piano's: 8 channels of 64 rows, in order
+  SG_A T
+  K 9 SG_AT C K 64 E  K 10 SG_AT C K 8 E P  K 11 SG_AT C K 12 SG_AT C E P  K 8 SG_AT C TPR E P
+  K 14 SG_AT C NSOUND E P  N TK_NO *
+  K 0
+:TK_L                               # ( i )  the patterns one after another?
+  D K 12 SG_AT C L N TK_OK *
+  D D NSOUND K 3 < A K 16 A SG_AT C E N TK_NO1 *
+  K 1 A TK_L B
+:TK_NO1
+  ! K 0 R
+:TK_OK
+  K 6 < ROWS_ T
+  SG_A F K 16 A SOUNDS NSOUND K 3 < MOVE
+  SG_A F K 16 A NSOUND K 3 < A K 12 SG_AT C A  CELLS ROWS_ F K 4 < MOVE
+  TRIM C K 1 R
+:TK_NO
+  K 0 R
+:TRIM                               # rows after the last note do not count
+  ROWS_ F N PE_R *
+  K 0 ROWS_ F K 1 S CELL C D F Z K 8 A F O PE_R *
+  ROWS_ F K 1 S ROWS_ T TRIM B
+
+:NPATS  ROWS_ F K 63 A K 6 > R      # (-- patterns)
+:GIVE                               # (-- n)  the tune as a song at SONGB
+  SG_MAGIC SONGB K 8 MOVE
+  HEAD SONGB K 8 A K 8 MOVE
+  NPATS C D SONGB K 11 A STORE8 NPATS C SONGB K 12 A STORE8 !
+  SOUNDS SONGB K 16 A NSOUND K 3 < MOVE
+  K 0
+:GI_L
+  D NPATS C L N GI_E *
+  D D SONGB K 16 A NSOUND K 3 < A A STORE8 K 1 A GI_L B
+:GI_E
+  !
+  CELLS SONGB K 16 A NSOUND K 3 < A NPATS C A  NPATS C K 10 < MOVE
+  K 16 NSOUND K 3 < A NPATS C K 1025 M A R
+
+:NAMEIT
+  NAMEB UI_NEW C
+  FA_ARG1 F FETCH8 NA_1 *
+  K 1
+:NA_FREE                            # ( n )  tune1.fa, or the first that is not there yet
+  NAMEB UI_NEW C &"tune" UI_ADD C D UI_ADDN C &".fa" UI_ADD C
+  NAMEB FSFIND N NA_F1 *
+  K 1 A NA_FREE B
+:NA_F1
+  ! R
+:NA_1
+  FA_ARG1 F D STRLEN K 3 L NA_2 *
+  FA_ARG1 F D STRLEN A K 3 S &".fa" STREQ NA_3 *
+:NA_2
+  FA_ARG1 F UI_ADD C &".fa" UI_ADD B
+:NA_3
+  FA_ARG1 F UI_ADD B
+
+:SAVE
+  NOTE UI_NEW C K 1 STALE T
+  ROWS_ F N SA_NONE *
+  GIVE C SG_N T
+  NAMEB TITLEB SONGB SG_N F SG_SAVE C
+  D SA_BAD *
+  ! K 0 DIRTY T
+  &"saved as " UI_ADD C NAMEB UI_ADD C &", " UI_ADD C SG_N F K 1 A K 2 V K 9 M K 15 A UI_ADDN C &" bases" UI_ADD B
+:SA_BAD
+  &"not saved: error " UI_ADD C UI_ADDN B
+:SA_NONE
+  &"nothing to save yet: Enter, and play" UI_ADD B
+
+# ---------------------------------------------------------------------
+# time: recording and playing
+# ---------------------------------------------------------------------
+:NOWROW                             # (-- the row the clock is in)
+  __TICKS F BEGAN F S K 0 MAX TPR K 1 > A TPR V R
+:STARTIT                            # (--)  the tune from the beginning
+  NOTE UI_NEW C K 1 STALE T
+  ROWS_ F N SA_NONE *
+  GIVE C SONGB Z K 0 SONG PE_R *
+  &"no sound card (an AC'97, as in VirtualBox)" UI_ADD B
+:TICK                               # every hundredth of a second
+  RECING F N TI_1 *
+  STARTED F N TI_R *                # it waits for the first note
+  NOWROW C D ATROW F E TI_SAME *
+  D ATROW T K 1 STALE T
+  MAXROWS L N RECSTOP *
+  R
+:TI_SAME
+  ! R
+:TI_1
+  PLAYING F N TI_R *
+  SONGAT D K 0 L TI_OFF *
+  K 1 S K 0 MAX D ATROW F E TI_SAME *
+  D ATROW T K 1 STALE T
+  ROWS_ F K 8 A L N TI_END *       # (and the last ones ring)
+:TI_R
+  R
+:TI_OFF
+  !
+:TI_END
+  SONGOFF K 0 PLAYING T K 0 ATROW T K 1 STALE T R
+
+:RECSTOP
+  K 0 RECING T K 0 STARTED T TI_END B
+
+:PUTNOTE                            # (note --)  into the tune, now, in a channel that is free
+  RECING F N PU_R *
+  STARTED F PU_1 *
+  K 1 STARTED T __TICKS F BEGAN T
+  ALONG F N PU_1 *
+  { STARTIT C }
+:PU_1
+  NOWROW C D MAXROWS L N PU_R2 *
+  K 0
+:PU_L                               # ( note row channel )
+  D K 8 L N PU_FULL *
+  U U Z CELL C D FETCH8 N PU_HERE *
+  ! K 1 A PU_L B
+:PU_HERE                            # ( note row channel cell )
+  K 3 ' U STORE8 SND F Z K 1 A STORE8
+  ! K 1 A ROWS_ F MAX ROWS_ T
+  K 1 DIRTY T
+  !
+  R
+:PU_FULL
+  !
+:PU_R2
+  !
+:PU_R
+  ! R
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS
+  UI_KEY C
+  UI_HELD F KE_M *
+  K -1 MKEY T
+:KE_M
+  D K 27 E KE_Q *
+  D K -1 E KE_E *
+  K 0 SURE T
+  D K 2000 E KE_CLICK *
+  D K 19 E KE_SAVE *
+  D K 32 E KE_SPACE *  D K 10 E U K 13 E O KE_REC *
+  D K 1001 E KE_U *  D K 1002 E KE_D *  D K 1003 E KE_R *  D K 1004 E KE_L *
+  SG_KEY C D K 0 L KE_X *
+  STRIKE C KEYS B
+:KE_X  ! KEYS B
+:KE_E                               # the mouse goes over the keys with its button down
+  !
+  UI_HELD F N PE_R *
+  MOUSEKEY C D MKEY F E KE_E1 *
+  D MKEY T D K 0 L KE_E1 *
+  STRIKE B
+:KE_E1
+  ! R
+:KE_CLICK
+  ! MOUSEKEY C D MKEY T D K 0 L KE_X *
+  STRIKE C KEYS B
+:KE_Q
+  ! DIRTY F N SURE F O QUITS T
+  QUITS F PE_R *
+  K 1 SURE T NOTE UI_NEW C &"not saved!  Ctrl+S saves, Esc again quits without" UI_ADD C K 1 STALE T KEYS B
+:KE_SAVE ! SAVE C KEYS B
+:KE_SPACE
+  ! RECING F KE_RSTOP *
+  PLAYING F KE_PSTOP *
+  STARTIT C K 1 PLAYING T K -1 ATROW T
+  SONGAT K 0 L N KEYS *
+  K 0 PLAYING T K 0 ATROW T KEYS B
+:KE_PSTOP TI_END C KEYS B
+:KE_RSTOP RECSTOP C KEYS B
+:KE_REC
+  ! RECING F KE_RSTOP *
+  PLAYING F ALONG T TI_END C         # while the tune plays: over it; else a new one
+  ALONG F KE_R1 *
+  CELLS K 65536 K 0 FILL K 0 ROWS_ T
+:KE_R1
+  K 1 RECING T K 0 STARTED T K 0 ATROW T NOTE UI_NEW C K 1 STALE T KEYS B
+:KE_U ! OCTAVE F K 1 A K 7 MIN OCTAVE T K 1 STALE T KEYS B
+:KE_D ! OCTAVE F K 1 S K 1 MAX OCTAVE T K 1 STALE T KEYS B
+:KE_R ! SND F K 1 A NSOUND % SND T K 1 STALE T KEYS B
+:KE_L ! SND F NSOUND A K 1 S NSOUND % SND T K 1 STALE T KEYS B
+
+:STRIKE                             # (key 0..28 --)
+  D __TICKS F Z K 3 < GLOW A T  K 1 STALE T
+  OCTAVE F K 1 A K 12 M A           # ( note )
+  D SOUNDIT C PUTNOTE B
+:SOUNDIT                            # (note --)
+  SND F K 3 < SOUNDS A IP T
+  IP F FETCH8 Z SG_HZ C IP F K 1 A FETCH8 IP F K 2 A FETCH16 SOUND ! R
+
+:MOUSEKEY                           # (-- key | -1)  the black ones lie on top
+  UI_MY F KY F L UI_MY F KY F KH F A L N O MK_NO *
+  UI_MY F KY F KH F K 5 M K 8 V A L N MK_WHITE *
+  K 0
+:MK_L
+  D NKEYS L N MK_W0 *
+  D BLACK C N MK_N *
+  D KEYX C KW F K 3 V S UI_MX F Z S K 0 KW F K 2 M K 3 V INSIDE C MK_Y *
+:MK_N
+  K 1 A MK_L B
+:MK_Y
+  R
+:MK_W0
+  !
+:MK_WHITE
+  UI_MX F KX F S D K 0 L MK_NO1 *
+  KW F V D K 17 L N MK_NO1 *
+  D K 7 V K 12 M Z K 7 % WHITES A FETCH8 A R
+:MK_NO1
+  !
+:MK_NO
+  K -1 R
+:INSIDE                             # (v from to -- flag)  from <= v < to
+  K 2 ' G { U Z L N } P Z ! R
+:BLACK  K 12 % K 0x54A Z > K 1 P R  # (key -- flag)
+:KEYX                               # (key -- x)  the left edge of a white key, the middle of a black one
+  D K 12 V K 7 M Z K 12 % PLACE A FETCH8 A KW F M KX F A R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:FRESH
+  UI_FIT C
+  UI_W F UI_TS F K 16 M S K 17 V KW T
+  UI_W F KW F K 17 M S K 1 > KX T
+  UI_AH F K 2 V KY T  UI_AH F KY F S UI_TS F K 8 M S KH T
+  K 1 STALE T R
+
+:LITUP                              # (key -- flag)  struck a moment ago?
+  K 3 < GLOW A F D N LU_NO *
+  __TICKS F Z S K 25 L R
+:LU_NO
+  R
+
+:DRAW
+  K 0 STALE T
+  K 0 K 0 UI_W F UI_AH F UI_BACK F FILLRECT
+  ROLL C
+  K 0
+:DK_L                               # ( key )  the white ones
+  D NKEYS L N DK_E *
+  D BLACK C DK_N *
+  D KEYX C XX T
+  XX F K 1 A KY F KW F K 2 S KH F K 0x00F0FF K 0xF0F0F8 K 6 ' LITUP C PICK2 C FILLRECT
+  D K 0x202840 KEYNAME C
+:DK_N
+  K 1 A DK_L B
+:DK_E
+  ! K 0
+:DB_L                               # and the black ones
+  D NKEYS L N DB_E *
+  D BLACK C N DB_N *
+  D KEYX C KW F K 3 V S XX T
+  XX F KY F KW F K 2 M K 3 V KH F K 5 M K 8 V K 0xFF2BD6 K 0x181028 K 6 ' LITUP C PICK2 C FILLRECT
+  D K 0xA9B8D0 KEYNAME C
+:DB_N
+  K 1 A DB_L B
+:DB_E
+  !
+  STILL C
+  TITLEB UI_BAR C
+  NOTE FETCH8 DR_N *
+  RECING F DR_REC *
+  &"octave " K 0xA9B8D0 UI_SAY C OCTAVE F K 0xFFE45E UI_SAYN C &"   sound " K 0xA9B8D0 UI_SAY C SND F K 3 < SNAMES A F K 0xFFE45E UI_SAY C
+  &"   Enter record   space play   Ctrl+S save as " K 0x5A6488 UI_SAY C NAMEB K 0xA9B8D0 UI_SAY C &"   Esc quit" K 0x5A6488 UI_SAY B
+:DR_REC
+  &"recording" K 0xFF5060 UI_SAY C STARTED F DR_R1 *
+  &": it begins with your first note" K 0xA9B8D0 UI_SAY B
+:DR_R1
+  &"   row " K 0xA9B8D0 UI_SAY C ATROW F K 0xFFE45E UI_SAYN C &"   Enter stops" K 0x5A6488 UI_SAY B
+:DR_N
+  NOTE K 0x39FF14 UI_SAY B
+:STILL                              # a key that is lit has to go out again: draw once more
+  K 0
+:SL_L
+  D NKEYS L N SL_E *
+  D LITUP C SL_Y *
+  K 1 A SL_L B
+:SL_Y
+  K 1 STALE T
+:SL_E
+  ! R
+
+:KEYNAME                            # (key rgb --)  the letter that plays it, at its foot
+  INK T
+  D KNAMES A FETCH8 TXTB STORE8 K 0 TXTB K 1 A STORE8
+  BLACK C KN_B *
+  TXTB XX F KW F K 1 > A UI_TS F K 4 M S KY F KH F A UI_TS F K 20 M S INK F UI_PUT B
+:KN_B
+  TXTB XX F KW F K 3 V A UI_TS F K 4 M S KY F KH F K 5 M K 8 V A UI_TS F K 20 M S INK F UI_PUT B
+:PICK2                              # (a b flag -- a if flag else b)
+  P2_A *
+  Z ! R
+:P2_A
+  ! R
+
+:ROLL                               # the tune above the keys: time goes to the right, high notes are high
+  UI_W F K 8 V COLS_ T              # rows that fit
+  ATROW F COLS_ F K 2 V S K 0 MAX FROM T
+  K 0
+:RO_L                               # ( i )
+  D COLS_ F L N RO_E *
+  D FROM F A ROWS_ F L N RO_E *
+  K 0
+:RO_C                               # ( i channel )
+  D K 8 L N RO_N *
+  D K 2 ' FROM F A CELL C D FETCH8 D N RO_S *
+  K 24 S K 0 MAX K 95 MIN KY F UI_TS F K 12 M S M K 96 V KY F UI_TS F K 10 M S Z S YY T     # ( i channel cell )
+  K 1 A FETCH8 K 7 P K 2 < CHCOL A FETCH32 INK T
+  U K 3 < YY F K 23 UI_TS F K 5 M INK F FILLRECT      # (three rows long, or till the next one)
+  K 1 A RO_C B
+:RO_S
+  ! ! K 1 A RO_C B
+:RO_N
+  ! K 1 A RO_L B
+:RO_E
+  !
+  ROWS_ F STARTED F O N PE_R *
+  ATROW F FROM F S K 3 < K 0 K 2 KY F UI_TS F K 4 M S K 0xFF2BD6 FILLRECT R
+
+.align 8
+:HEAD   .byte 6 64 8 0 0 0 8 230    # ticks, rows, channels, patterns, order, loop, sounds, volume
+:SOUNDS .byte 4 200 232 3 0 0 0 0      5 150 32 3 0 0 0 0      2 190 144 1 0 0 0 0      1 120 244 1 0 0 0 0
+.byte 0 100 200 0 0 0 0 0              3 120 144 1 0 0 0 0      7 110 220 5 0 0 0 0      4 220 150 0 0 0 0 0
+:SNAMES .quad N0 N1 N2 N3 N4 N5 N6 N7
+:OCTAVE .quad 4
+:SND    .quad 0
+:ROWS_  .quad 0
+:COLS_  .quad 0
+:FROM   .quad 0
+:ATROW  .quad 0
+:BEGAN  .quad 0
+:RECING .quad 0
+:STARTED .quad 0
+:ALONG   .quad 0
+:PLAYING .quad 0
+:DIRTY  .quad 0
+:SURE   .quad 0
+:QUITS  .quad 0
+:STALE  .quad 1
+:FRAMES .quad 0
+:MKEY   .quad -1
+:IP     .quad 0
+:KX     .quad 0
+:KY     .quad 0
+:KW     .quad 0
+:KH     .quad 0
+:XX     .quad 0
+:YY     .quad 0
+:INK    .quad 0
+.align 4
+:CHCOL  .dword 0xF0F6FF 0xFFE45E 0x39FF14 0x00F0FF 0xFF7AC8 0xFFA040 0xB090FF 0x80E0C0
+:WHITES .byte 0 2 4 5 7 9 11
+:PLACE  .byte 0 1 1 2 2 3 4 4 5 5 6 6      # a key's white key, or the one right of a black key
+:KNAMES .string "ZSXDCVGBHNJMQ2W3ER5T6Y7UI9O0P"
+:N0  .string "bell"
+:N1  .string "organ"
+:N2  .string "flute"
+:N3  .string "reed"
+:N4  .string "chip"
+:N5  .string "strings"
+:N6  .string "metal"
+:N7  .string "pluck"
+:TITLEB .string "a tune for CATG64: a gene that plays (piano.aa)"
+:TXTB   .zero 32
+:NOTE   .zero 200
+:NAMEB  .zero 280
+.align 8
+:GLOW    .zero 232

@@ -110,6 +110,24 @@ class Run:
         im.putdata([(c >> 16, c >> 8 & 255, c & 255) for r in p for c in r]); im.save(path)
 
 
+class Game(Run):
+    """a game that includes play.inc and has FRAMES, TICKN, MODE and a DRAW without arguments"""
+    def __init__(self, program, line, blind=True, em=None):
+        super().__init__(em or READY, program, line)
+        if blind: self.blind().em.blind[self.at["DRAW"]] = 0
+        self.frames(2)
+    def until(self, f): self.wait(f, chunk=800); self.frames(1)          # (and to the end of that tick)
+    def ticks(self, n):
+        """n ticks of the game, or until it is over (then its clock stops)"""
+        end, mode = self.var("TICKN") + n, self.var("MODE"); self.wait(lambda: self.var("TICKN") >= end or self.var("MODE") != mode, chunk=800)
+    def hold(self, *ways):
+        """these of play.inc's nine ways are down"""
+        for w in range(9): self.set("PL_HOLD", 100000 if w in ways else 0, w)
+    def later(self, k="x", n=2, ticks=70): self.kernel("__TICKS", self.kernel("__TICKS") + ticks); self.key(k, n)
+    def text(self, name="MSG"): return self.bytes(name, 127).split(b"\0")[0].decode("latin-1")
+    def quit(self): self.em.type(b"\x1b"); self.ended()
+
+
 def builds(em, name):
     """the OS's own assembler builds /src/NAME.aa, and byte for byte the same as CATG64.py disk"""
     r = Run(em, os.path.join(APPS, name + ".aa"), "cd src"); r.ended()

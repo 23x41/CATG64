@@ -109,6 +109,7 @@ R
 <tr><td class="m">piano [FILE]</td><td>the keyboard as a piano, with a recorder: see <a href="#piano">below</a></td></tr>
 <tr><td class="m">wav FILE, scope</td><td>play sound files, and see any sound: <a href="#wav">below</a></td></tr>
 <tr><td class="m">phage [DROP]</td><td>a 3-D space shooter, and you are the virus: see <a href="#phage">below</a></td></tr>
+<tr><td class="m">racer [FILE]</td><td>a race through a double helix made of any gene: see <a href="#racer">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -512,6 +513,23 @@ A dart destroys one, and another comes from the edge. Each burst mends your caps
 it cannot steer or shoot: it drifts until it bumps into a cell. Antibodies do bind phages, though not in pond water.</p>
 <p>The picture is <a href="#solid">g3d.inc</a>'s, 640 &times; 360 at most. A cell is two balls and a rod. The world moves a step a timer tick, at most 12 for a picture, so a
 slow machine slows the game down instead of jumping. <code>tests/phagetest.py</code> works out the flying, landing and bursting in Python, and a bot that only presses keys clears all three drops.</p>
+
+<h3 id="racer">racer: through the double helix</h3>
+<shot name="racer"><code>racer dna/small/human-beta-globin.fa</code>: a stop codon is a red wall on one strand. The other one, on the far side, is free.</shot>
+<p><code>racer FILE</code> builds a tunnel from any DNA file of 60 bases or more, and you race through it. Its two strands wind round you as two roads, a tile for each base:
+A green, C blue, G yellow, T red. Across from each lies the tile of its partner. On a strand you gain speed, beside it you lose it.</p>
+<table>
+<tr><th>in the gene</th><th>in the race</th></tr>
+<tr><td>TAA, TAG, TGA in any frame</td><td>a wall on one strand; if the next base is A or G on yours, else on the partner's. There are 12 pairs or more between two</td></tr>
+<tr><td>ATG in any frame</td><td>light on both strands: it throws you forward</td></tr>
+<tr><td>more G+C than the gene's average</td><td>a bend to the right, less to the left</td></tr>
+<tr><td>more A+G</td><td>a bend up, less down</td></tr>
+<tr><td>each base</td><td>a note of the chord. The first two bases of every 16 pairs choose the chord: A minor, F, C or G</td></tr>
+</table>
+<p>Because every note comes when you pass its pair, the music speeds up and slows down with you. Behind you comes the <b>helicase</b>, the enzyme that really unzips DNA to copy it,
+and it gets faster. A race has 400 to 1200 pairs, and a shorter gene is run several times. Left and right (or <b>A D</b>) go round the tunnel, <b>P</b> pauses, <b>Q</b> quits.</p>
+<p>Real DNA turns once in 10.5 pairs. This one turns once in 42.7, or nobody could steer. That the two strands are not opposite each other, but have a wide groove on one side and a
+narrow one on the other, is real.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

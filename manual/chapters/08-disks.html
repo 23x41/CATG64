@@ -112,6 +112,7 @@ R
 <tr><td class="m">racer [FILE]</td><td>a race through a double helix made of any gene: see <a href="#racer">below</a></td></tr>
 <tr><td class="m">battle [FOLDER]</td><td>a fight between genes: see <a href="#battle">below</a></td></tr>
 <tr><td class="m">crispr [JOB]</td><td>a CRISPR surgeon on real genes: see <a href="#crispr">below</a></td></tr>
+<tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -569,6 +570,36 @@ reading frame shifts and everything after it is nonsense; <b>2</b> is HDR, which
 again and the two proteins are shown. A job wants one of the two repairs; the other costs 20 points, and more than three off-targets, or a protein that is neither mended nor
 knocked out, fails.</p>
 <p>The genes, the two mutations, the PAM rule, where Cas9 cuts and the two repairs are real; the scoring is invented, and a real cell does not let you choose how to mend a break.</p>
+
+<h3 id="world">A place to walk about in: world</h3>
+<shot name="world"><code>world cat-agouti sars-cov-2 human-tp53 jellyfish-gfp</code>: the cat's agouti gene, on the coronavirus, between plants of p53. The green animal, a jellyfish's gene, has come to look.</shot>
+<p><code>world</code> makes a place out of three files and puts you in it. Three other programs supply the rules:</p>
+<table>
+<tr><th>you pick</th><th>it becomes</th><th>as in</th></tr>
+<tr><td>a creature</td><td>you: an animal made of the file's longest gene, seen from behind</td><td><a href="#creatures">creatures</a></td></tr>
+<tr><td>a second creature, or nobody</td><td>somebody who wanders about, and comes over when you are near</td><td><a href="#creatures">creatures</a></td></tr>
+<tr><td>a landscape</td><td>the island: GC content is height, stop codons are springs, genes are fields with a city</td><td><a href="#landscape">landscape</a></td></tr>
+<tr><td>a garden</td><td>its five longest genes are five kinds of plants, most of them where the landscape has no gene</td><td><a href="#garden">garden</a></td></tr>
+</table>
+<shot name="worldmenu">The menus. A list opens at the folder and the file that are chosen.</shot>
+<p>The lists show the folders of <code>/dna</code> and the <code>.fa</code> files in them. Click, or use the arrows and Enter; a letter jumps to the next name that begins with it, and the wheel
+scrolls. <b>R</b> picks everything at random. A file without a gene of 20 amino acids makes no animal and no plant, and the menu says so. To skip the menus, name the creature, the
+landscape, the garden and, if you like, the second creature: files, or just names from the folders of <code>/dna</code>.</p>
+<div class="tbl"><table>
+<thead><tr><th>key</th><th></th></tr></thead>
+<tbody>
+<tr><td>up down, W S</td><td>walk, and back</td></tr>
+<tr><td>left right, A D</td><td>turn</td></tr>
+<tr><td>Shift</td><td>run; R changes between running and walking</td></tr>
+<tr><td>+ -, the wheel</td><td>the camera nearer, farther</td></tr>
+<tr><td>M, N</td><td>the map; night, when the flowers glow</td></tr>
+<tr><td>Tab, Q</td><td>back to the menus; quit</td></tr>
+</tbody></table></div>
+<p>How fast an animal walks depends on its steps, and those on its legs and gait, so on its gene. You can wade through rivers, but lakes, houses and the sea stop you. The bottom rows say which
+base of the landscape you stand on, in which gene, and which plant is next to you (<code>aa</code> is amino acids). Where the plants stand is decided by random numbers that start from the garden's bases: the same
+garden always grows in the same places.</p>
+<p>A plant can have hundreds of parts, so each kind is drawn once from eight sides into a small picture, and the far ones are that picture. How near a plant has to be to be drawn in full
+goes up and down with the speed of the machine. The parts are include files for programs of your own: <code>isle.inc</code>, <code>flora.inc</code> and <code>fauna.inc</code>.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

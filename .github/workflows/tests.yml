@@ -176,6 +176,8 @@ jobs:
         run: python3 tests/battletest.py
       - name: "crispr: guides, off-targets, cutting and repair against the same rules in Python"
         run: python3 tests/crisprtest.py
+      - name: "world: the island, plants and animals, every step of a walk, and the menus against the same rules in Python"
+        run: python3 tests/worldtest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

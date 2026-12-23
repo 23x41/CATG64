@@ -59,6 +59,8 @@ DNA (try the genes in /dna: ls dna/small):
   racer [FILE]       a race through a double helix made of a gene, with music from its bases
   battle [FOLDER]    genes fight: silk is armour, conotoxin is poison
   crispr [JOB]       a CRISPR surgeon: find the guide, cut, and mend the gene (1 to 4)
+  world              pick DNA for a creature, a landscape and a garden, and walk about in it
+                     (or: world human-insulin ebola-virus arabidopsis-leafy cat-agouti)
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 

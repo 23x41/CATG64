@@ -1,0 +1,898 @@
+# fold.aa -- fold an RNA by its base pairs, and a protein by hand, in 3-D
+#   catg> fold dna/small/viroid-pstvd.fa
+#   catg> fold dna/small/human-insulin.fa 60 200     200 bases from base 60 on
+#
+#   1  the RNA: the fold with the least energy      2  the protein: a puzzle on a grid
+#   N  the next piece of it      + -  nearer, farther      Q or Esc  quit
+#
+#   1: M  change one base, and fold it again    U  as it is in the file
+#      R  watch it fold again                   arrows  look somewhere else
+#   2: left right  choose a place               up down  turn all after it
+#      F  flip the corner there   U  undo       R  straight again
+#      C  the computer tries      B  the best one so far
+#
+# The RNA (T is U; 400 bases at most) folds the way that has the least free energy
+# of all: Zuker's method (1981).  Pairs that lie on each other hold it together, with the
+# energies measured by Turner's group (2004); loops cost, the more the longer.  Some
+# finer rules are left out, and so are knots, so a real one may look different.
+# Every loop is drawn as a ring with equal sides; two pairs in a row are a square.
+#
+# The protein is the longest gene's.  In water, oily amino acids hide from it
+# inside: that is most of why proteins fold.  Dill's model (1985) keeps just this: a
+# chain on a grid, and a point for every two oily ones (amber) that touch, but
+# are not next to each other in the chain.  Even so the best fold is hard to find.
+
+.const NMAX   400
+.const ROW1   402                   # places in a row of the tables
+.const BASES  0x500000              # the piece: base 1, 2 ... a byte each
+.const PAIR   0x501000              # whom each is paired with, or 0
+.const PX     0x502000              # where they are drawn
+.const PY     0x503000
+.const TODO   0x504000              # what is left to trace: kind, i, j
+.const ENDS   0x508000              # the least energy of the first j bases
+.const PROT   0x510000              # the protein, as letters
+.const DIRS   0x512000              # which way each bond goes: 0 right, 1 up, 2 left, 3 down
+.const DIRSB  0x512100              # the best so far,
+.const DIRSU  0x512200              # before the last change,
+.const DIRST  0x512300              # and before the computer's try
+.const GX     0x513000              # where they are on the grid
+.const GY     0x513400
+.const GRID   0x520000              # 256 x 256: who is there, + STAMP
+.const VTAB   0x680000              # the least energy of i..j if i pairs with j,
+.const MTAB   0x7BC000              # and as a part of a loop with branches
+.const MEM3D  0x900000              # (over what fasta.inc and dna.inc have made)
+.const SEQMAX 500000
+.const PROTMAX 4000
+.const NONE1  1000000               # more than any energy
+.const ONEB   32                    # amino acids in a puzzle
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "g3d.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG1 F FA_LOAD C N END *
+  FA_LEN F K 10 L SHORT *
+  FA_ARG2 F ATOI K 1 MAX FA_LEN F K 9 S MIN K 1 S FROM1 T
+  FA_ARG2 F FA_NEXT C ATOI D K 10 L N MA_1 *
+  ! NMAX
+:MA_1
+  NMAX MIN WANT T
+  GWIDTH N NOFB *
+  KEEPPROT C
+  FA_SEED C
+  FA_LEN F SEQMAX MIN SEQN T
+  FROM1 F SEQN F K 10 S MIN FROM1 T
+  GBEGIN
+  GWIDTH K 960 V K 1 MAX TS T
+  TS F K 76 M G3_KEEP T
+  K 0x0A1020 G3_TOP T K 0x243458 G3_LOW T
+  MEM3D K 960 K 540 G3_INIT C
+  K -4 K 6 K -7 G3_LIGHT C  K 100 G3_AMB T
+  PIECE C  NEWCHAIN C
+  __TICKS F LAST T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  __TICKS F D LAST F S  Z LAST T
+  D N IDLE *
+  D TIME F A TIME T
+  K 20 MIN MOVES C
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  LOOP B
+:IDLE
+  ! WAIT LOOP B
+:BYE
+  GEND
+  "fold: " FRAMES F PUTN " pictures in " TIME F PUTN " ticks (100 a second)" CR
+:END
+  R
+:SHORT
+  "too short: 10 bases at least, please" CR R
+:NOFB
+  "fold draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: fold FILE [BASE [HOW MANY]]   an RNA folds by its base pairs; key 2: a protein, by hand" CR R
+
+:KEEPPROT                           # the longest gene's amino acids
+  K 0 PROTN T
+  K 20 FA_ORFS C
+  FA_NORF F N KP_R *
+  K 0 FA_GENE C                     # ( address codons )
+  K 0 FA_ORF C F MIN PROTMAX MIN PROTN T
+  K 0
+:KP_L                               # ( address i )
+  D PROTN F L N KP_E *
+  U FA_CODON C FA_CODE A FETCH8 U PROT A STORE8
+  K 1 A Z K 3 A Z KP_L B
+:KP_E
+  ! !
+:KP_R
+  R
+
+# ---------------------------------------------------------------------
+# keys and time
+# ---------------------------------------------------------------------
+:KEYS
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E KE_Q *
+  D K '1' E KE_1 *  D K '2' E KE_2 *
+  D K '+' E U K '=' E O KE_P *  D K '-' E KE_M *
+  D K 1001 S K 4 ULT KE_ARR *
+  K 0xDF P                          # small letters are capitals here
+  D K 'Q' E KE_Q *  D K 'N' E KE_N *
+  MODE F KE_PR *
+  D K 'M' E KE_MU *  D K 'U' E KE_U *  D K 'R' E KE_R *
+  ! KEYS B
+:KE_PR
+  D K 'F' E KE_F *  D K 'U' E KE_UN *  D K 'R' E KE_S *  D K 'C' E KE_C *  D K 'B' E KE_B *
+  ! KEYS B
+:KE_E
+  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_1  ! K 0 MODE T K 1 STALE T KEYS B
+:KE_2  ! PROTN F K 4 L KE_2N *
+  K 1 MODE T K 1 STALE T KEYS B
+:KE_2N &"no gene of 20 amino acids or more here, so no protein" TELL C KEYS B
+:KE_P  ! ZOOM F K 5 M K 2 > K 1000000 MIN ZOOM T KEYS B
+:KE_M  ! ZOOM F K 3 M K 2 > K 20000 MAX ZOOM T KEYS B
+:KE_ARR
+  K 1001 S MODE F KE_AP *           # 0 up 1 down 2 right 3 left
+  D K 0 E U K 1 E S FARNOW F K 5 V M LOOKY F A LOOKY T
+  D K 2 E Z K 3 E S FARNOW F K 5 V M LOOKX F A LOOKX T KEYS B
+:KE_AP
+  D K 2 E KA_R *  D K 3 E KA_L *
+  N K 1 < K 1 S TURNTAIL C KEYS B   # up: to the left (1), down: to the right (-1)
+:KA_R  ! CURSOR F K 1 A NP F K 2 S MIN CURSOR T K 1 STALE T KEYS B
+:KA_L  ! CURSOR F K 1 S K 1 MAX CURSOR T K 1 STALE T KEYS B
+:KE_N  ! MODE F KN_P *
+  FROM1 F NB F A D SEQN F K 10 S G N M FROM1 T PIECE C KEYS B
+:KN_P
+  PFROM F NP F A D PROTN F K 4 S G N M PFROM T NEWCHAIN C KEYS B
+:KE_MU ! MUTATE C KEYS B
+:KE_U  ! PIECE C KEYS B
+:KE_R  ! K 0 GROWN T KEYS B
+:KE_F  ! FLIP C KEYS B
+:KE_UN ! DIRSU DIRS K 256 MOVE  JUDGE C ! K 0 BUSY T K 0 MSG T K 1 STALE T KEYS B
+:KE_S  ! KEEPU C STRAIGHT C K 0 BUSY T K 0 MSG T K 1 STALE T KEYS B
+:KE_C  ! BUSY F N BUSY T K 0 MSG T K 1 STALE T BUSY F KEYS * SHOWBEST C KEYS B
+:KE_B  ! KEEPU C K 0 BUSY T SHOWBEST C KEYS B
+:TELL                               # (text --)  in the bottom row
+  MSG T K 1 STALE T R
+
+:MOVES                              # (ticks --)
+  D CLOCK F A CLOCK T
+  MODE F MO_P *
+  K 440 M GROWN F A K 65536 MIN GROWN T R         # a second and a half
+:MO_P
+  SINCE F A SINCE T
+  BUSY F N SINCE F K 12 L O MO_R *  # eight times a second, so that one can see something
+  K 0 SINCE T  K 1000
+:MO_L                               # it tries again and again
+  TRY C
+  K 1 S D MO_L *
+  !
+:MO_R
+  R
+
+# ---------------------------------------------------------------------
+# the RNA: energies, in hundredths of a kcal/mol
+# ---------------------------------------------------------------------
+# A pair's kind is 1 CG  2 GC  3 GU  4 UG  5 AU  6 UA, 0 none.
+:KINDP                              # (i j -- kind)
+  BASES A FETCH8 Z BASES A FETCH8 K 2 < A PAIRS A FETCH8 R
+:ENDCOST                            # (kind -- cost)  a helix that ends in AU or GU
+  K 2 G K 50 M R
+:HAIRPIN                            # (-- energy)  I to J with nothing in between
+  JJ F II F S K 1 S LL T
+  LL F K 30 MIN K 3 < HAIRS A F  LL F K 30 S K 0 MAX K 1 < K 280 MIN A
+  LL F K 3 E HP_3 *
+  K 80 S
+  II F BASES A K 1 A FETCH8 K 2 < JJ F BASES A K 1 S FETCH8 O        # UU or GA inside is a bit better
+  D N Z K 14 E O K 90 M S R
+:HP_3
+  KIND F ENDCOST C A R
+:INNER                              # (-- energy)  I to J, with P to Q inside
+  QQ F PP F KINDP C KIND2 T         # (seen from inside)
+  PP F II F S K 1 S LL T  JJ F QQ F S K 1 S LR T
+  LL F LR F O N IN_S *
+  LL F LR F M N IN_B *
+  LL F LR F A K 3 < LOOPS A F
+  LL F LR F S ABS K 60 M K 300 MIN A
+  KIND F K 2 G KIND2 F K 2 G A K 70 M A R
+:IN_S                               # one pair on the other
+  KIND F K 6 M KIND2 F A K 7 S K 3 < STACKS A F R
+:IN_B                               # bases stick out on one side
+  LL F LR F A D K 3 < BULGES A F
+  Z K 1 E IN_B1 *
+  KIND F ENDCOST C A KIND2 F ENDCOST C A R
+:IN_B1
+  IN_S C A R
+
+:VAT                                # (i j -- address)
+  Z ROW1 M A K 3 < VTAB A R
+:MAT
+  Z ROW1 M A K 3 < MTAB A R
+
+# ---------------------------------------------------------------------
+# the least energy, from short pieces to long ones
+# ---------------------------------------------------------------------
+:FOLDIT
+  VTAB ROW1 D M K 3 < K 15 FILL     # (so many 15s are far more than NONE1)
+  MTAB ROW1 D M K 3 < K 15 FILL
+  __TICKS F YIELDT T
+  K 4 DD T
+:FI_D
+  DD F NB F L N FI_E *
+  K 1 II T
+:FI_I
+  II F DD F A D JJ T  NB F G FI_N *
+  CELL C
+  II F K 1 A II T FI_I B
+:FI_N
+  __TICKS F YIELDT F S K 8 L FI_N1 *
+  PROGRESS C WAIT __TICKS F YIELDT T            # (others want to run too)
+:FI_N1
+  DD F K 1 A DD T FI_D B
+:FI_E
+  K 0 ENDS T
+  K 1 JJ T
+:FI_J                               # and from the first base to each
+  JJ F NB F G FI_R *
+  JJ F K 1 S K 3 < ENDS A F BEST T
+  K 1 II T
+:FI_JI
+  II F JJ F K 4 S G FI_J1 *
+  II F JJ F VAT C F D NONE1 L N FI_J2 *
+  II F K 1 S K 3 < ENDS A F A  II F JJ F KINDP C ENDCOST C A  D BEST F MIN BEST T
+:FI_J2
+  ! II F K 1 A II T FI_JI B
+:FI_J1
+  BEST F JJ F K 3 < ENDS A T
+  JJ F K 1 A JJ T FI_J B
+:FI_R
+  R
+
+:CELL                               # I to J
+  II F JJ F KINDP C D KIND T N CE_M *
+  HAIRPIN C BEST T
+  II F K 1 A PP T
+:CE_P
+  PP F II F K 31 A JJ F K 5 S MIN G CE_B *
+  JJ F K 1 S QQ T
+  PP F K 4 A  JJ F K 32 S PP F A II F S  MAX QEND T
+  PP F QQ F VAT C VPTR T
+:CE_Q
+  QQ F QEND F L CE_PN *
+  VPTR F F D NONE1 L N CE_QN *
+  INNER C A D BEST F MIN BEST T
+:CE_QN
+  !
+  VPTR F K 8 S VPTR T  QQ F K 1 S QQ T CE_Q B
+:CE_PN
+  PP F K 1 A PP T CE_P B
+:CE_B                               # two or more branches
+  II F K 1 A JJ F K 1 S SPLIT C K 380 A KIND F ENDCOST C A BEST F MIN
+  D II F JJ F VAT C T
+  K 40 A KIND F ENDCOST C A CE_M1 B
+:CE_M
+  NONE1 K 4 <
+:CE_M1                              # ( as a branch )
+  II F K 1 A JJ F MAT C F MIN  II F JJ F K 1 S MAT C F MIN
+  II F JJ F SPLIT C MIN  II F JJ F MAT C T R
+
+:SPLIT                              # (i j -- energy)  the best place to cut it in two parts with branches
+  JB T IA T
+  NONE1 K 4 < LEAST T
+  IA F K 4 A CUT T
+  IA F CUT F MAT C  CUT F K 1 A JB F MAT C      # ( a b )
+:SI_L
+  CUT F JB F K 5 S G SI_E *
+  U F U F A LEAST F MIN LEAST T
+  ROW1 K 3 < A Z K 8 A Z
+  CUT F K 1 A CUT T SI_L B
+:SI_E
+  ! ! LEAST F R
+
+# ---------------------------------------------------------------------
+# and which fold has it
+# ---------------------------------------------------------------------
+:TRACE
+  PAIR K 4096 K 0 FILL  K 0 NPAIR T K 0 NHAIR T
+  K 0 TOP1 T
+  K 0 K 0 NB F LATER C
+:TR_L
+  TOP1 F N TR_R *
+  TOP1 F K 1 S D TOP1 T K 24 M TODO A
+  D F Z D K 8 A F II T K 16 A F JJ T
+  D K 1 E TR_V * K 2 E TR_M *
+  JJ F K 5 L TR_L *                 # the first J bases
+  JJ F K 3 < ENDS A F BEST T
+  JJ F K 1 S K 3 < ENDS A F BEST F E N TR_0 *
+  K 0 K 0 JJ F K 1 S LATER C TR_L B
+:TR_0
+  K 1 II T
+:TR_0L
+  II F JJ F VAT C F D NONE1 L N TR_0N *
+  II F K 1 S K 3 < ENDS A F A  II F JJ F KINDP C ENDCOST C A BEST F E N TR_0M *
+  K 1 II F JJ F LATER C  K 0 K 0 II F K 1 S LATER C TR_L B
+:TR_0N
+  !
+:TR_0M
+  II F K 1 A II T TR_0L B
+:TR_V                               # I pairs with J
+  !
+  JJ F II F K 3 < PAIR A T  II F JJ F K 3 < PAIR A T  NPAIR F K 1 A NPAIR T
+  II F JJ F KINDP C KIND T  II F JJ F VAT C F BEST T
+  HAIRPIN C BEST F E N TR_V1 *
+  NHAIR F K 1 A NHAIR T TR_L B
+:TR_V1
+  II F K 1 A PP T
+:TR_P
+  PP F II F K 31 A JJ F K 5 S MIN G TR_B *
+  JJ F K 1 S QQ T
+  PP F K 4 A  JJ F K 32 S PP F A II F S  MAX QEND T
+:TR_Q
+  QQ F QEND F L TR_PN *
+  PP F QQ F VAT C F D NONE1 L N TR_QN *
+  INNER C A BEST F E N TR_QM *
+  K 1 PP F QQ F LATER C TR_L B
+:TR_QN
+  !
+:TR_QM
+  QQ F K 1 S QQ T TR_Q B
+:TR_PN
+  PP F K 1 A PP T TR_P B
+:TR_B
+  BEST F K 380 S KIND F ENDCOST C S BEST T
+  II F K 1 A II T JJ F K 1 S JJ T TR_C B
+:TR_M                               # I to J is a part with branches
+  II F JJ F MAT C F BEST T
+  II F JJ F KINDP C D KIND T N TR_M1 *
+  II F JJ F VAT C F K 40 A KIND F ENDCOST C A BEST F E N TR_M1 *
+  K 1 II F JJ F LATER C TR_L B
+:TR_M1
+  II F K 1 A JJ F MAT C F BEST F E N TR_M2 *
+  K 2 II F K 1 A JJ F LATER C TR_L B
+:TR_M2
+  II F JJ F K 1 S MAT C F BEST F E N TR_C *
+  K 2 II F JJ F K 1 S LATER C TR_L B
+:TR_C                               # two parts
+  II F K 4 A CUT T
+:TR_CL
+  II F CUT F MAT C F  CUT F K 1 A JJ F MAT C F A BEST F E TR_CY *
+  CUT F K 1 A D CUT T JJ F L TR_CL *
+  TR_L B
+:TR_CY
+  K 2 II F CUT F LATER C  K 2 CUT F K 1 A JJ F LATER C TR_L B
+:TR_R
+  R
+:LATER                              # (kind i j --)
+  TOP1 F K 24 M TODO A              # ( kind i j to )
+  D { K 16 A T } D { K 8 A T } T
+  TOP1 F K 1 A TOP1 T R
+
+# ---------------------------------------------------------------------
+# where to draw it
+# ---------------------------------------------------------------------
+# Every loop is a ring with equal sides, on the pair that closes it; its other
+# pairs carry the next rings.  Outside of all pairs there is a ring too: it is
+# closed by a base 0 and a base NB + 1, which are not there.
+:SHAPE
+  NB F K 1 A D K 0 K 3 < PAIR A T  K 0 Z K 3 < PAIR A T
+  K 0 PX T K 0 PY T  K 65536 NB F K 1 A K 3 < PX A T  K 0 NB F K 1 A K 3 < PY A T
+  K 0 TOP1 T  K 0 K 0 NB F K 1 A LATER C
+:SA_L
+  TOP1 F N SA_E *
+  TOP1 F K 1 S D TOP1 T K 24 M TODO A  D K 8 A F II T K 16 A F JJ T
+  RING C SA_L B
+:SA_E
+  R
+
+:RING
+  K 2 CORNERS T                     # how many corners
+  II F K 1 A
+:RI_C                               # ( p )
+  D JJ F L N RI_1 *
+  D K 3 < PAIR A F D N RI_C1 *
+  Z ! K 2 CORNERS F A CORNERS T K 1 A RI_C B
+:RI_C1
+  ! CORNERS F K 1 A CORNERS T K 1 A RI_C B
+:RI_1
+  !
+  CORNERS F K 2 E RI_R *            # (nothing inside)
+  II F K 3 < D PX A F AX1 T PY A F AY1 T
+  JJ F K 3 < D PX A F AX1 F S DX T PY A F AY1 F S DY T
+  K 33554432 CORNERS F V D HALFA T  # half of the angle for each side: 512 / corners
+  D COSF C K 15 < Z SINF C V HIGH1 T                    # how far the middle is from the closing pair
+  AX1 F DX F K 1 SAR A DY F HIGH1 F G3_MUL C S MX T
+  AY1 F DY F K 1 SAR A DX F HIGH1 F G3_MUL C A MY T
+  K 0 CORN T
+  II F K 1 A
+:RI_L                               # ( p )
+  D JJ F L N RI_E *
+  D CORNER C
+  D K 3 < PAIR A F D N RI_L1 *
+  Z K 1 Z K 2 ' LATER C             # ( q )  P to Q comes later
+  D CORNER C K 1 A RI_L B
+:RI_L1
+  ! K 1 A RI_L B
+:RI_E
+  !
+:RI_R
+  R
+:CORNER                             # (p --)  it is at the next corner
+  CORN F K 1 A D CORN T HALFA F M K 1 < D SINF C SN1 T COSF C CS1 T
+  AX1 F MX F S VX T  AY1 F MY F S VY T
+  VX F CS1 F G3_MUL C VY F SN1 F G3_MUL C A MX F A U K 3 < PX A T
+  VY F CS1 F G3_MUL C VX F SN1 F G3_MUL C S MY F A Z K 3 < PY A T R
+:COSF
+  K 0x1000000 A
+:SINF                               # (angle, 16.16 of 1024 -- sine)  finer than the library's
+  D K 16 SAR G3_SIN C  U K 16 SAR K 1 A G3_SIN C U S  @ K 0xFFFF P M K 16 SAR A R
+
+:FRAME                              # turn it so that it is wide, and find its middle and size
+  K 1 FARTHEST C D D K 3 < PX A F AX1 T K 3 < PY A F AY1 T FARTHEST C
+  D K 3 < PX A F AX1 F S DX T K 3 < PY A F AY1 F S DY T
+  DX F D M DY F D M A G3_SQRT C K 1 MAX HIGH1 T
+  DX F K 16 < HIGH1 F V CS1 T DY F K 16 < HIGH1 F V SN1 T
+  NONE1 K 20 < D LOX T D LOY T ~ D HIX T HIY T
+  K 1
+:FM_L                               # ( p )
+  D NB F G FM_E *
+  D K 3 < PX A F VX T D K 3 < PY A F VY T
+  VX F CS1 F G3_MUL C VY F SN1 F G3_MUL C A D LOX F MIN LOX T D HIX F MAX HIX T U K 3 < PX A T
+  VY F CS1 F G3_MUL C VX F SN1 F G3_MUL C S D LOY F MIN LOY T D HIY F MAX HIY T U K 3 < PY A T
+  K 1 A FM_L B
+:FM_E
+  !
+  LOX F HIX F A K 1 SAR MX T LOY F HIY F A K 1 SAR MY T
+  HIX F LOX F S K 15 M K 4 >  HIY F LOY F S K 32 M K 4 > MAX K 200000 A FARR T R
+:FARTHEST                           # (p -- the one farthest from it)
+  D K 3 < PX A F AX1 T K 3 < PY A F AY1 T
+  K -1 LEAST T K 1 CUT T  K 1
+:FT_L
+  D NB F G FT_E *
+  D K 3 < PX A F AX1 F S ABS U K 3 < PY A F AY1 F S ABS A
+  D LEAST F G N FT_N *
+  D LEAST T U CUT T
+:FT_N
+  ! K 1 A FT_L B
+:FT_E
+  ! CUT F R
+
+:PIECE                              # (--)  the bases from FROM1 on
+  SEQN F FROM1 F S WANT F MIN NB T
+  FROM1 F FA_SEQ A BASES K 1 A NB F MOVE
+  K 0 MSG T
+:REFOLD
+  K 1 STALE T
+  FOLDIT C TRACE C SHAPE C FRAME C
+  K 0 GROWN T K 0 LOOKX T K 0 LOOKY T
+  __TICKS F LAST T R
+
+:MUTATE
+  NB F FA_RAND C K 1 A D POSN T BASES A
+  D FETCH8 D OLDB T K 1 A K 3 FA_RAND C A K 3 P D NEWB T Z STORE8
+  NB F K 3 < ENDS A F OLDE T
+  REFOLD C
+  K 1 MSG T R
+
+# ---------------------------------------------------------------------
+# the protein on its grid
+# ---------------------------------------------------------------------
+:NEWCHAIN
+  PROTN F PFROM F S ONEB MIN D NP T K 4 L NC_R *
+  STRAIGHT C
+  DIRS DIRSB K 256 MOVE  DIRS DIRSU K 256 MOVE
+  SCORE F BESTS T K 0 MSG T K 0 BUSY T
+  NP F K 1 > CURSOR T K 1 STALE T
+:NC_R
+  R
+:STRAIGHT
+  DIRS K 256 K 0 FILL JUDGE C ! R
+:KEEPU
+  DIRS DIRSU K 256 MOVE R
+:OILY                               # (i -- 0|1)
+  PFROM F A PROT A FETCH8 KINDOF C N R
+:KINDOF                             # (letter -- 0..4)
+  K 'A' S KINDS A FETCH8 R
+
+:JUDGE                              # (-- 0|1)  walk along the chain: is every place free?  Then SCORE is new
+  STAMP F K 256 A D K 0xFFFFFFFF P STAMP T  K 32 > STAMP F N O N JU_0 *
+  GRID K 0x40000 K 0 FILL K 256 STAMP T         # (after 16 million walks, or the first one)
+:JU_0
+  K 128 WX1 T K 128 WY1 T  K 0
+:JU_L                               # ( i )
+  D NP F L N JU_1 *
+  WX1 F U K 3 < GX A T WY1 F U K 3 < GY A T
+  WY1 F K 8 < WX1 F A K 2 < GRID A
+  D FETCH32 STAMP F L N JU_NO *
+  U STAMP F A Z STORE32
+  D DIRS A FETCH8 K 3 P K 3 < D STEPX A F WX1 F A WX1 T STEPY A F WY1 F A WY1 T
+  K 1 A JU_L B
+:JU_NO
+  ! ! K 0 R
+:JU_1
+  ! K 0 SUM1 T K 0
+:JU_S                               # ( i )  to the right and up of each oily one
+  D NP F L N JU_2 *
+  D OILY C N JU_SN *
+  D K 1 TOUCH C U K 256 TOUCH C A SUM1 F A SUM1 T
+:JU_SN
+  K 1 A JU_S B
+:JU_2
+  ! SUM1 F SCORE T K 1 R
+:TOUCH                              # (i offset -- 0|1)  is there an oily one, not next to it in the chain?
+  U K 3 < GY A F K 8 < K 2 ' K 3 < GX A F A A K 2 < GRID A FETCH32 STAMP F S      # ( i j )
+  D K 0 L TO_N *
+  D OILY C N TO_N *
+  S ABS K 1 G R
+:TO_N
+  ! ! K 0 R
+
+:TURNTAIL                           # (1 left | -1 right --)  all bonds from the cursor on
+  KEEPU C
+  CURSOR F
+:TT_L                               # ( by i )
+  D NP F L N TT_E *
+  D DIRS A D FETCH8 K 3 ' A K 3 P Z STORE8
+  K 1 A TT_L B
+:TT_E
+  ! !
+:BYHAND                             # was that possible?
+  K 0 BUSY T K 0 MSG T K 1 STALE T
+  JUDGE C BH_OK *
+  DIRSU DIRS K 256 MOVE JUDGE C !
+  &"no: a place would be taken twice" TELL B
+:BH_OK
+:RECORD
+  SCORE F BESTS F G N RC_R *
+  SCORE F BESTS T DIRS DIRSB K 256 MOVE K 1 STALE T
+:RC_R
+  R
+:FLIP                               # the corner at the cursor: the bonds before and after it change places
+  KEEPU C CURSOR F D K 1 S Z SWAPB C BYHAND B
+:SWAPB                              # (bond bond --)
+  DIRS A Z DIRS A D FETCH8 K 2 ' FETCH8 @ STORE8 Z STORE8 R
+:SHOWBEST
+  DIRSB DIRS K 256 MOVE JUDGE C ! K 1 STALE T R
+
+:TRY                                # one try of the computer's: Metropolis (1953), hot and cold by turns
+  DIRS DIRST K 256 MOVE SCORE F OLDS T
+  K 2 FA_RAND C TY_S *
+  NP F K 2 S FA_RAND C K 1 A        # ( bond )  turn all after it
+  K 2 FA_RAND C K 1 < K 1 S
+:TY_L                               # ( i by )
+  U DIRS A D FETCH8 K 2 ' A K 3 P Z STORE8
+  Z K 1 A Z U NP F L TY_L *
+  ! ! TY_J B
+:TY_S                               # or two bonds change places: what is between them moves
+  NP F K 1 S FA_RAND C D K 1 A K 8 FA_RAND C A NP F K 1 S % SWAPB C
+:TY_J
+  JUDGE C N TY_NO *
+  RECORD C
+  TRIES F K 1 A K 0xFFF P TRIES T
+  SCORE F OLDS F L N TY_R *         # not worse: keep it.  Worse by n: with a chance of (HOW / 256)^n
+  K 40 TRIES F K 7 > S HOW T
+  OLDS F SCORE F S K 256
+:TY_C                               # ( n chance )
+  U N TY_C1 *
+  HOW F M K 8 > Z K 1 S Z TY_C B
+:TY_C1
+  Z ! K 256 FA_RAND C G TY_R *
+:TY_NO
+  DIRST DIRS K 256 MOVE JUDGE C !
+:TY_R
+  R
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:DRAW
+  G3_BEGIN C
+  MODE F DR_P *
+  DRAWRNA C DR_1 B
+:DR_P
+  DRAWCHAIN C
+:DR_1
+  G3_SHOW C
+  STALE F G3_NEW F O N DR_R *
+  BAR C
+:DR_R
+  R
+
+:LOOKAT                             # (x y far --)  swaying a little to both sides
+  K 16 < ZOOM F V D FARNOW T LF T
+  CLOCK F K 1 > G3_SIN C K 40 M K 16 SAR ANG T
+  MODE F N M1ST T LOOKY F M1ST F M A LFY T LOOKX F M1ST F M A       # (arrows look about in 1 only)
+  ANG F G3_SIN C LF F G3_MUL C S  LFY F  ANG F G3_COS C LF F G3_MUL C ~  ANG F K 0 K 0 G3_CAMERA C
+  G3_WORLD B
+
+:DRAWRNA
+  GROWN F D D G3_MUL C Z K 1 < K 196608 Z S G3_MUL C HOW T
+  MX F MY F  FARR F NB F K 36000 M FARR F S K 0 MAX K 65536 HOW F S G3_MUL C A  LOOKAT C        # (the open ring may be wider)
+  K 1
+:DN_L                               # ( p )
+  D NB F G DN_E *
+  D WHEREIS C QX T QY T QZ T
+  D BASES A FETCH8 K 2 < COLORS A FETCH32 INK T
+  QX F QY F QZ F K 21000 INK F G3_BALL C
+  D K 1 E DN_1 *
+  LQX F LQY F LQZ F QX F QY F QZ F K 7500 K 0xB0B4C8 G3_ROD C
+:DN_1
+  QX F LQX T QY F LQY T QZ F LQZ T
+  D K 3 < PAIR A F U U L N DN_2 *   # to the one it pairs with, from the first of the two
+  GROWN F K 30000 L DN_2 *
+  D WHEREIS C AX1 T AY1 T CZ1 T
+  U U KINDP C K 1 S K 1 > K 2 < BONDS A FETCH32 INK T
+  QX F QY F QZ F AX1 F AY1 F CZ1 F K 9000 INK F G3_ROD C
+:DN_2
+  !
+  K 1 A DN_L B
+:DN_E
+  ! R
+:WHEREIS                            # (p -- z y x)  on its way from the open ring to the fold
+  D K 1024 M NB F K 1 A V K 768 S ~ ANGP T
+  D K 3 < PX A F HOW F G3_MUL C  ANGP F G3_COS C NB F M K 7 V K 65536 HOW F S G3_MUL C A MX F K 65536 HOW F S G3_MUL C A
+  Z K 3 < PY A F HOW F G3_MUL C  ANGP F G3_SIN C NB F M K 7 V K 65536 HOW F S G3_MUL C A MY F K 65536 HOW F S G3_MUL C A
+  K 0 @ @ Z R
+
+:DRAWCHAIN
+  MIDDLEP C
+  FOLLOW C
+  K 0
+:DC_L                               # ( i )
+  D NP F L N DC_E *
+  D PLACEP C QY T QX T
+  D PFROM F A PROT A FETCH8 LETTER T
+  LETTER F KINDOF C K 2 < HUES A FETCH32 INK T
+  LETTER F KINDOF C N K 6000 M K 18000 A RAD T
+  QX F QY F K 0 RAD F INK F G3_BALL C
+  D CURSOR F E BUSY F N P N DC_1 *
+  QX F QY F K -26000 K 9000 K 0x1FFFFFF G3_BALL C        # here you are
+:DC_1
+  D N DC_2 *
+  LQX F LQY F K 0 QX F QY F K 0 K 8500 K 0xB0B4C8 G3_ROD C
+:DC_2
+  QX F LQX T QY F LQY T
+  D OILY C N DC_3 *                 # the points: glowing
+  D K 1 TOUCH C N DC_4 *
+  QX F QY F K 0 QX F K 65536 A QY F K 0 K 4500 K 0x1FFE060 G3_ROD C
+:DC_4
+  D K 256 TOUCH C N DC_3 *
+  QX F QY F K 0 QX F QY F K 65536 A K 0 K 4500 K 0x1FFE060 G3_ROD C
+:DC_3
+  K 1 A DC_L B
+:DC_E
+  ! R
+:PLACEP                             # (i -- x y)
+  K 3 < D GX A F K 128 S K 16 < Z GY A F K 128 S K 16 < R
+:MIDDLEP                            # its middle, and how wide it is
+  NONE1 D LOX T D LOY T ~ D HIX T HIY T  K 0
+:MP_L
+  D NP F L N MP_E *
+  D K 3 < GX A F K 128 S D LOX F MIN LOX T HIX F MAX HIX T
+  D K 3 < GY A F K 128 S D LOY F MIN LOY T HIY F MAX HIY T
+  K 1 A MP_L B
+:MP_E
+  ! R
+:FOLLOW                             # the camera goes there slowly
+  LOX F HIX F A K 15 < CAMX F S K 3 SAR CAMX F A CAMX T
+  LOY F HIY F A K 15 < CAMY F S K 3 SAR CAMY F A CAMY T
+  HIX F LOX F S K 57344 M HIY F LOY F S K 122880 M MAX K 330000 A CAMF F S K 3 SAR CAMF F A CAMF T
+  CAMX F CAMY F CAMF F LOOKAT B
+
+# the rows at the bottom
+:PROGRESS                           # while it thinks
+  GHEIGHT G3_KEEP F S BY T
+  K 0 BY F GWIDTH DD F M NB F V TS F K 3 M K 0xFFE45E FILLRECT
+  K 1 STALE T R
+:BAR
+  K 0 STALE T  K 0 G3_NEW T
+  GHEIGHT G3_KEEP F S BY T
+  K 0 BY F GWIDTH G3_KEEP F K 0x0A0418 FILLRECT
+  K 0 BY F GWIDTH TS F K 0xFF2BD6 FILLRECT
+  K 5 ROW C  FA_TITLE K 0xF0F6FF SAY C
+  K 23 ROW C
+  MODE F BA_P *
+  &"RNA, bases " LAB C FROM1 F K 1 A VAL C &" to " LAB C FROM1 F NB F A VAL C &": " LAB C
+  NPAIR F VAL C &" pairs, " LAB C NHAIR F VAL C &" hairpins, " LAB C NB F K 3 < ENDS A F KCAL C &" kcal/mol" LAB C
+  K 41 ROW C  K 1
+:BA_L                               # ( p )  ( ) pairs and . for none, in the colour of the base
+  D NB F K 118 MIN G BA_E *
+  D K 3 < PAIR A F D N BA_D *
+  U G K 41 Z S BA_1 B               # ( is 40, ) is 41
+:BA_D
+  ! K 46
+:BA_1
+  LET STORE8 LET U BASES A FETCH8 K 2 < COLORS A FETCH32 SAY C
+  K 1 A BA_L B
+:BA_E
+  !
+  K 59 ROW C
+  MSG F K 1 E BA_M *
+  MSG F D BA_T *
+  ! &"M change a base   U as it was   R again   arrows + - look   N next piece   2 protein puzzle   Q" LAB B
+:BA_T
+  K 0xFF78C0 SAY B
+:BA_M
+  &"base " LAB C FROM1 F POSN F A VAL C &": " LAB C OLDB F LETTR C &" became " LAB C NEWB F LETTR C
+  &", and the energy went from " LAB C OLDE F KCAL C &" to " LAB C NB F K 3 < ENDS A F KCAL C &"   M again   U as it was" LAB B
+:BA_P
+  &"amino acids " LAB C PFROM F K 1 A VAL C &" to " LAB C PFROM F NP F A VAL C &" of " LAB C PROTN F VAL C
+  &": " LAB C SCORE F VAL C &" points   best " LAB C BESTS F VAL C
+  BUSY F N BA_P1 *
+  &"   the computer is trying: C stops it" K 0x78F0A0 SAY C
+:BA_P1
+  K 41 ROW C  K 0
+:BA_PL                              # ( i )
+  D NP F L N BA_PE *
+  D PFROM F A PROT A FETCH8 D LET STORE8 KINDOF C K 2 < HUES A FETCH32
+  U CURSOR F E N BA_PN *
+  ! K 0xFFFFFF &"[" U SAY C LET U SAY C ! &"]" K 0xFFFFFF SAY C BA_PM B
+:BA_PN
+  LET Z SAY C
+:BA_PM
+  K 1 A BA_PL B
+:BA_PE
+  !
+  K 59 ROW C
+  MSG F D BA_T *
+  ! &"left right choose   up down turn the rest   F flip   U undo   R straight   C computer   B best   N next   1 RNA   Q" LAB B
+:LETTR                              # (base --)
+  K 3 P D FA_LETTERS A FETCH8 LET STORE8 LET Z K 2 < COLORS A FETCH32 SAY B
+:KCAL                               # (hundredths --)  as -12.3
+  D K 0 L N KC_1 *
+  &"-" K 0xFFE45E SAY C
+:KC_1
+  ABS K 5 A K 10 V D K 10 V VAL C &"." K 0xFFE45E SAY C K 10 % VAL B
+:ROW                                # (dots down --)
+  TS F M BY F A ROWY T  TS F K 8 M TX T R
+:LAB  K 0x8A93B8 SAY B
+:VAL  DIGITS C K 0xFFE45E
+:SAY                                # (text rgb --)  and move along
+  U TX F ROWY F K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+:DIGITS                             # (n -- text)
+  NUM K 20 A K 0 U STORE8           # ( n end )
+:DI_L
+  K 1 S Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8              # ( p n/10 )
+  D N DI_E *
+  Z DI_L B
+:DI_E
+  ! R
+
+.align 8
+# what loops of 0, 1, 2 ... 30 bases cost: at the end of a helix, on one side, on both
+:HAIRS  .quad 0 0 0 540 560 570 540 600 550 640
+        .quad 650 660 670 680 690 690 700 710 710 720
+        .quad 720 730 730 740 740 750 750 750 760 760
+        .quad 770
+:BULGES .quad 0 380 280 320 360 400 440 459 470 480
+        .quad 490 500 510 520 530 540 540 550 550 560
+        .quad 570 570 580 580 580 590 590 600 600 600
+        .quad 610
+:LOOPS  .quad 0 0 100 100 110 200 200 210 230 240
+        .quad 250 260 270 280 290 290 300 310 310 320
+        .quad 330 330 340 340 350 350 350 360 360 370
+        .quad 370
+# a pair on the next one, seen from outside and from inside: CG GC GU UG AU UA
+:STACKS .quad -240 -330 -210 -140 -210 -210
+        .quad -330 -340 -250 -150 -220 -240
+        .quad -210 -250 130 -50 -140 -130
+        .quad -140 -150 -50 30 -60 -100
+        .quad -210 -220 -140 -60 -110 -90
+        .quad -210 -240 -130 -100 -90 -130
+:FROM1  .quad 0
+:WANT   .quad 0
+:SEQN   .quad 0
+:NB     .quad 0
+:PROTN  .quad 0
+:PFROM  .quad 0
+:NP     .quad 0
+:MODE   .quad 0
+:QUITS  .quad 0
+:LAST   .quad 0
+:TIME   .quad 0
+:FRAMES .quad 0
+:CLOCK  .quad 0
+:STALE  .quad 0
+:MSG    .quad 0
+:ZOOM   .quad 65536
+:LOOKX  .quad 0
+:LOOKY  .quad 0
+:FARNOW .quad 0
+:GROWN  .quad 0
+:BUSY   .quad 0
+:SINCE  .quad 0
+:CURSOR .quad 0
+:DD     .quad 0
+:II     .quad 0
+:JJ     .quad 0
+:PP     .quad 0
+:QQ     .quad 0
+:QEND   .quad 0
+:VPTR   .quad 0
+:KIND   .quad 0
+:KIND2  .quad 0
+:LL     .quad 0
+:LR     .quad 0
+:BEST   .quad 0
+:YIELDT .quad 0
+:IA     .quad 0
+:JB     .quad 0
+:CUT    .quad 0
+:LEAST  .quad 0
+:TOP1   .quad 0
+:NPAIR  .quad 0
+:NHAIR  .quad 0
+:CORNERS .quad 0
+:CORN   .quad 0
+:HALFA  .quad 0
+:HIGH1  .quad 0
+:AX1    .quad 0
+:AY1    .quad 0
+:CZ1    .quad 0
+:DX     .quad 0
+:DY     .quad 0
+:MX     .quad 0
+:MY     .quad 0
+:VX     .quad 0
+:VY     .quad 0
+:SN1    .quad 0
+:CS1    .quad 0
+:LOX    .quad 0
+:LOY    .quad 0
+:HIX    .quad 0
+:HIY    .quad 0
+:FARR   .quad 0
+:POSN   .quad 0
+:OLDB   .quad 0
+:NEWB   .quad 0
+:OLDE   .quad 0
+:STAMP  .quad 0xFFFFFF00
+:WX1    .quad 0
+:WY1    .quad 0
+:SUM1   .quad 0
+:SCORE  .quad 0
+:BESTS  .quad 0
+:OLDS   .quad 0
+:TRIES  .quad 0
+:HOW    .quad 0
+:LF     .quad 0
+:LFY    .quad 0
+:M1ST   .quad 0
+:ANG    .quad 0
+:ANGP   .quad 0
+:QX     .quad 0
+:QY     .quad 0
+:QZ     .quad 0
+:LQX    .quad 0
+:LQY    .quad 0
+:LQZ    .quad 0
+:INK    .quad 0
+:RAD    .quad 0
+:LETTER .quad 0
+:CAMX   .quad 0
+:CAMY   .quad 0
+:CAMF   .quad 1500000
+:TS     .quad 1
+:TX     .quad 0
+:BY     .quad 0
+:ROWY   .quad 0
+:LET    .quad 0
+:STEPX  .quad 1 0 -1 0
+:STEPY  .quad 0 1 0 -1
+:NUM    .zero 24
+.align 4
+:COLORS .dword 0xFF3048 0x4A8CFF 0x39E030 0xFFC030      # T C A G
+:BONDS  .dword 0xFFFFFF 0x9060A0 0x80D0D8               # GC, GU, AU
+:HUES   .dword 0xE8B04C 0xE05050 0x4878E8 0x58C088 0xD8D8E0
+#             TT TC TA TG  CT CC CA CG  AT AC AA AG  GT GC GA GG
+:PAIRS  .byte 0 0 6 4  0 0 0 1  5 0 0 0  3 2 0 0
+#             A B C D E F G H I J K L M N O P Q R S T U V W  X Y Z
+:KINDS  .byte 0 0 4 1 1 0 4 2 0 0 2 0 0 3 0 4 3 2 3 3 0 0 0  0 4 0

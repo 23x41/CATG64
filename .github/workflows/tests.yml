@@ -115,6 +115,8 @@ jobs:
         run: python3 tests/landscapetest.py
       - name: "ribosome: genes, notes and every bead of the chain against the same rules in Python"
         run: python3 tests/ribosometest.py
+      - name: "fold: the least energy of every piece of an RNA against the same rules in Python; the protein puzzle"
+        run: python3 tests/foldtest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

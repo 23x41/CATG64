@@ -30,6 +30,8 @@ In three dimensions (needs a graphics screen, better with sound)
                      turn, space shoots, E opens a door, M map, P pause.
                      A C G and T open the purple door to the nucleus.
                      Three levels; "helix 2" starts on the second
+  helix FILE         three levels made of a gene: its length sets the
+                     size, G+C the walls, stop codons the doors
 
 Words and numbers
   hangman            a word out of this machine and its biology
@@ -83,7 +85,8 @@ touches an FPU - so mandel scales every number by 2^24 and shifts a
 product back down with SAR.  That is the whole of its arithmetic.
 
 tests/helixtest.py checks helix's walls against a raycaster in Python
-and has a bot play its levels to the end.
+and has a bot play its levels to the end.  genemap.inc makes a level
+of a gene; the test makes the same one in Python and compares.
 
 tests/gametest.py plays the others in the emulator and checks what
 they do against an answer worked out in Python: the nim-sum, a

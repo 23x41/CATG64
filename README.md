@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (167 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (168 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -96,6 +96,15 @@ walk, A D step sideways, left/right turn, space shoots, E opens a door, M shows 
 map, P pauses, Q quits. Collect A, C, G and T: they open the purple door to the
 nucleus. It needs a graphics screen, so play it in VirtualBox. In a VM at
 1920 × 1080 it draws 100 frames a second, as fast as the timer ticks.
+
+`games/helix FILE` builds its three levels out of a gene, any gene:
+`games/helix dna/small/human-insulin.fa`. The length sets the size, 3 × 3 rooms up to
+500 bases and 7 × 7 from 20,000. The bases, read one by one as up, right, down and
+left, dig the way through. G+C sets the look: membranes under 42 %, mitochondria under
+56 %, else DNA. A stop codon in a passage's 24 bases hangs a door there, and codons
+decide which viruses and supplies a room has. Level 2 is the other strand, level 3
+starts in the middle. Every room can be reached, whatever the gene
+(`examples/apps/games/genemap.inc`).
 
 Every disk also has `/dna` (192 real genes) and `/examples` (one program per opcode).
 
@@ -1439,7 +1448,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `symtest` `packtest` `dnatest` | one symbol per opcode, genome packing, `dna X.aa` |
 | `fstest` `edittest` `pulltest` `montest` | the file system, the editor, copying files out, the monitor |
 | `apptest` `gametest` `biokittest` | calc, date and snake; twelve of the games; the DNA programs |
-| `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, and `KEYDOWN` |
+| `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, `KEYDOWN`, and levels out of genes, cell for cell against the same rules in Python |
 | `g3dtest` | the 3-D library, pixel by pixel against a ray caster in Python; `strand`, and the OS's own assembler building it |
 | `gardentest` | `garden`: every part of nine plants against the same rules in Python, and the plants after mutations |
 | `creaturestest` | `creatures`: every number and part of the animals of ten genes against the same rules in Python; children, mutants, and saved ones read again |

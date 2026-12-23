@@ -13,13 +13,17 @@ keyboard, scancodes and releases, as a person would.
 The screen is tiny (80 x 64), because the emulator is slow: the game draws
 whatever fits.
 """
-import collections, io, math, os, struct, sys, time
+import collections, io, math, os, random, struct, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import emu as E  # noqa: E402
 import CATG64 as C  # noqa: E402
+import genemap  # noqa: E402
 
 HELIX = os.path.join(E.ROOT, "examples/apps/games/helix.aa")
+GENES = {n: os.path.join(E.ROOT, "examples/dna", p) for n, p in (("human-insulin.fa", "small/human-insulin.fa"), ("zebrafish-insulin.fa", "small/zebrafish-insulin.fa"), ("phage-lambda.fa", "large/phage-lambda.fa"))}
+def gene(n):
+    with open(GENES[n]) as f: return "".join(ln.strip().upper() for ln in f if ln[0] != ">")
 KEYPROG = os.path.join(E.ROOT, "tests/keyprog.aa")
 TICK = 20_000                                            # emulator steps in 10 ms, while playing
 ONE = 65536
@@ -84,25 +88,27 @@ def program(path):
     _, addrs = C.codegen(prog.items, C.APP_BASE)
     names = {n: addrs[i] for n, i in prog.labels.items()}
     import re
-    for n, v in re.findall(r"^\.const (\w+)\s+(\w+)", open(path, encoding="utf-8").read(), re.M): names[n] = int(v, 0)
+    here = os.path.dirname(path)
+    for f in [path] + [os.path.join(here, i) for i in re.findall(r'^\.include "(.+?)"', open(path, encoding="utf-8").read(), re.M)]:
+        for n, v in re.findall(r"^\.const (\w+)\s+(\w+)", open(f, encoding="utf-8").read(), re.M): names[n] = int(v, 0)
     return names
 
 
 def boot(video):
     items, _, _ = C.load_program(E.KERNEL)
     labels = C.load_program.meta.labels
-    em = Machine(items, out=io.BytesIO(), inp=Wire(), timer=5000, disk=E.disk_of(HELIX, KEYPROG),
+    em = Machine(items, out=io.BytesIO(), inp=Wire(), timer=5000, disk=E.disk_of(HELIX, KEYPROG, *GENES.values()),
                  bundle=C.build_bundle(C.load_program.meta.builtins), video=video)
     em.down, em.labels = set(), {n: em.addrs[i] for n, i in labels.items()}
     em.until(lambda: "catg> " in em.said(), 100_000_000, 500_000)
     return em
 
 
-def start(level, key=b"x"):
+def start(level, key=b"x", line=None):
     """the game, on its first frame of that level"""
     em = READY
     em.timer = TICK
-    em.inp.buf = b"helix %d\n" % level
+    em.inp.buf = line or b"helix %d\n" % level
     em.until(lambda: em.rd(GAME["SCDRAW"], 8) == GAME["TITLE"])
     em.go(60 * TICK)
     em.inp.buf = key
@@ -139,22 +145,72 @@ def flood(m, start, shut):
     return seen
 
 
+def t_genemaps():
+    """the rules in Python: 1500 made-up genes, all of whose levels can be won"""
+    R, bad, sizes, chars = random.Random(22), [], collections.Counter(), collections.Counter()
+    for i in range(1500):
+        g = R.random(); s = "".join(R.choices("ACGT", (1 - g, g, g, 1 - g), k=int(30 * 1500 ** R.random()))); level = i % 3 + 1; m = genemap.build(s, level)
+        sizes[len(m)] += 1; chars.update("".join(m))
+        for good, what in check(m, i):
+            if not good: bad.append((i, what))
+    return [(not bad, f"1500 made-up genes: every level is walled in and can be won {bad[:3] or ''}"), (set(sizes) == {13, 17, 21, 25, 29}, f"3 x 3 to 7 x 7 rooms: {dict(sorted(sizes.items()))}"),
+            (all(chars[c] for c in "#%&DN123ha"), f"with all there is: {' '.join(f'{c} {chars[c]}' for c in '#%&D123ha')}")]
+
+
+def levels(genes):
+    """the machine's maps against Python's: the game is given other bases between two levels"""
+    r = []; em = start(1, line=b"helix human-insulin.fa\n"); em["VW"], em["VH"], em["VPIT"], em["PROJ"] = 4, 8, 16, 4 * 49648
+    level = 1
+    for name, s in genes:
+        em.mem[GAME["GM_SEQ"]:GAME["GM_SEQ"] + len(s)] = bytes("TCAG".index(c) for c in s); em["GM_LEN"] = len(s); bad = []
+        for _ in range(3):
+            em["ENDED"] = 2; last = level == 3; em.until(lambda: em["SCDRAW"] == GAME["WINSC" if last else "CLEARED"]); em.go(60 * TICK); level = level % 3 + 1
+            em.inp.buf = b"x"; em.until(lambda: em["LEVEL"] == level and em["TICKN"] > 1 and em["ENDED"] == 0); m = genemap.build(s, level); n = len(m)
+            got = [bytes(em.mem[GAME["GM_MAP"] + 33 * y:GAME["GM_MAP"] + 33 * y + n + 1]).split(b"\0")[0].decode("latin-1") for y in range(n + 1)]
+            if got != m + [""]: bad.append((level, [(x, y) for y in range(n) for x, (a, b) in enumerate(zip(got[y], m[y])) if a != b][:4]))
+            codes = {".": 0, "#": 1, "%": 2, "&": 3, "D": 4, "N": 5}; grid = em.mem[GAME["GRID"]:GAME["GRID"] + 1024]
+            if any(grid[32 * y + x] != codes.get(m[y][x], 0) for y in range(n) for x in range(n)): bad.append((level, "the grid"))
+            if em["LVIR"] != sum(c in "123" for row in m for c in row): bad.append((level, "viruses", em["LVIR"]))
+        r.append((not bad, f"{name}, {len(s)} bases: three levels of {n} x {n}, cell for cell {bad or ''}"))
+    return r
+
+
+def made(seed, n, g): return "".join(random.Random(seed).choices("ACGT", (1 - g, g, g, 1 - g), k=n))
+def t_genes1(): return levels([(n, gene(n)) for n in GENES])
+def t_genes2(): return levels([("made up", made(k, n, g)) for k, (n, g) in enumerate(((30, .5), (31, .2), (500, .8), (501, .5)))])
+def t_genes3(): return levels([("made up", made(k, n, g)) for k, (n, g) in enumerate(((1500, .3), (1501, .6), (5000, .5), (5001, .1)))])
+def t_genes4(): return levels([("made up", made(k, n, g)) for k, (n, g) in enumerate(((20000, .5), (20001, .9), (60000, .35)))])
+
+
+def t_file():
+    r = []
+    for line, want in ((b"helix nothing.fa\n", "no such file: nothing.fa"), (b"helix helix.txt\n", "no such file")):
+        em = READY; n = em.said().count("catg> "); em.inp.buf = line; em.until(lambda: em.said().count("catg> ") > n); r.append((want in em.said(), want))
+    em = start(1, line=b"helix phage-lambda.fa\n"); s = gene("phage-lambda.fa"); r.append((em["GM_LEN"] == len(s) and bytes(em.mem[GAME["GM_SEQ"]:GAME["GM_SEQ"] + len(s)]) == bytes("TCAG".index(c) for c in s), f"{len(s)} bases read right"))
+    return r
+
+
 def t_maps():
     r = []
-    for k, m in enumerate(maps(), 1):
-        w, h = len(m[0]), len(m)
-        r.append(({len(x) for x in m} == {w} and w <= 32 and h <= 32 and
-                  all(m[y][x] in "#%&" for y in range(h) for x in range(w) if x in (0, w - 1) or y in (0, h - 1)),
-                  f"level {k}: {w} x {h}, walled in"))
-        you, = find(m, "><v^")
-        near, far = flood(m, you, "#%&N"), flood(m, you, "#%&")
-        r.append((all(len(find(m, b)) == 1 and find(m, b)[0] in near for b in "ACGT"), "the four bases can be reached"))
-        r.append((len(find(m, "X")) == 1 and not set(find(m, "X")) & near and find(m, "X")[0] in far,
-                  "the nucleus can, but only through the purple door"))
-        r.append((all(p in far for p in find(m, "123ha")), "and so can everything else"))
-        r.append((all((m[y][x - 1] in "#%&" and m[y][x + 1] in "#%&") != (m[y - 1][x] in "#%&" and m[y + 1][x] in "#%&")
-                      for x, y in find(m, "DN")), "every door hangs between two walls"))
-        r.append((len(find(m, "123")) + len(find(m, "ACGThaX")) <= 64, "it fits the table of things"))
+    for k, m in enumerate(maps(), 1): r += check(m, k)
+    return r
+
+
+def check(m, k):
+    r = []
+    w, h = len(m[0]), len(m)
+    r.append(({len(x) for x in m} == {w} and w <= 32 and h <= 32 and
+              all(m[y][x] in "#%&" for y in range(h) for x in range(w) if x in (0, w - 1) or y in (0, h - 1)),
+              f"level {k}: {w} x {h}, walled in"))
+    you, = find(m, "><v^")
+    near, far = flood(m, you, "#%&N"), flood(m, you, "#%&")
+    r.append((all(len(find(m, b)) == 1 and find(m, b)[0] in near for b in "ACGT"), "the four bases can be reached"))
+    r.append((len(find(m, "X")) == 1 and not set(find(m, "X")) & near and find(m, "X")[0] in far,
+              "the nucleus can, but only through the purple door"))
+    r.append((all(p in far for p in find(m, "123ha")), "and so can everything else"))
+    r.append((all((m[y][x - 1] in "#%&" and m[y][x + 1] in "#%&") != (m[y - 1][x] in "#%&" and m[y + 1][x] in "#%&")
+                  for x, y in find(m, "DN")), "every door hangs between two walls"))
+    r.append((len(find(m, "123")) + len(find(m, "ACGThaX")) <= 64, "it fits the table of things"))
     return r
 
 
@@ -213,9 +269,10 @@ def t_rays():
 # a bot that plays a level to its end
 # ---------------------------------------------------------------------
 class Bot:
-    def __init__(self, level):
-        self.m = maps()[level - 1]
-        em = self.em = start(level)
+    def __init__(self, level, file=None):
+        self.m = genemap.build(gene(file), level) if file else maps()[level - 1]
+        em = self.em = start(level, line=file and b"helix %s\n" % file.encode())
+        if file and level > 1: em["LEVEL"], em["ENDED"] = level - 1, 2; em.until(lambda: em["SCDRAW"] == GAME["CLEARED"]); em.go(60 * TICK); em.inp.buf = b"x"; em.until(lambda: em["LEVEL"] == level and em["TICKN"] > 1 and em["ENDED"] == 0)
         # a picture of 4 x 8: the drawing is most of the work, and t_rays looks at that
         em["VW"], em["VH"], em["VPIT"], em["PROJ"] = 4, 8, 16, 4 * 49648
         em.timer = 7000
@@ -284,8 +341,8 @@ class Bot:
         return {0: "out of time", 1: "died", 2: "through"}[em["ENDED"]]
 
 
-def bot(level):
-    b = Bot(level)
+def bot(level, file=None):
+    b = Bot(level, file)
     em = b.em
     how = b.play(240)
     secs, hp, kills, all_ = em["TICKN"] / 100, em["HP"], em["KILLS"], em["LVIR"]
@@ -300,6 +357,11 @@ def bot(level):
     nxt = level % 3 + 1
     r.append((em.until(lambda: em["LEVEL"] == nxt and em["TICKN"] < 100 and em["BASES"] == 0), f"a key, and level {nxt} starts"))
     return r
+
+
+def t_gene1(): return bot(1, "human-insulin.fa")
+def t_gene2(): return bot(2, "human-insulin.fa")
+def t_gene3(): return bot(3, "zebrafish-insulin.fa")
 
 
 def t_level1(): return bot(1)

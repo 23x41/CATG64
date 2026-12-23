@@ -207,6 +207,22 @@ every answer is 0. <code>K 0 KEYDOWN</code> asks just that, and <code>helix</cod
 press is a short step. <code>tests/helixtest.py</code> checks the walls against a raycaster in Python, column by column, and a bot plays every level to its end
 on an emulated keyboard.</p>
 
+<h4 id="genemap">Levels out of a gene</h4>
+<shot name="helix-gene"><code>games/helix dna/large/phage-lambda.fa</code>: the room on the right has more G and C than the one ahead, and the door on the left is a stop codon.</shot>
+<p><code>games/helix FILE</code> builds its three levels from any DNA file. Level 1 reads the gene as it is written, level 2 its other strand, level 3 from its middle on.
+The same gene always gives the same levels.</p>
+<table>
+<tr><th>in the gene</th><th>in the level</th></tr>
+<tr><td>its length</td><td>3 &times; 3 rooms up to 500 bases, then 4 &times; 4, 5 &times; 5 from 1500, 6 &times; 6 from 5000, 7 &times; 7 from 20,000</td></tr>
+<tr><td>its bases, one after the other</td><td>the way through: T digs up, C right, A down, G left. Where that is no way the next letter's is tried, and at a dead end it goes back, so every room is reached</td></tr>
+<tr><td>G+C of a room's 64 bases</td><td>its walls: membranes under 42 %, mitochondria under 56 %, else DNA</td></tr>
+<tr><td>few G and C between two rooms</td><td>the wall there falls in: a short cut</td></tr>
+<tr><td>a stop codon, in any frame, in a passage's 24 bases</td><td>a door</td></tr>
+<tr><td>a room's first codon</td><td>which virus, in which corner, and sometimes a health pack</td></tr>
+</table>
+<p>The nucleus is the room at the end of the longest way. <code>examples/apps/games/genemap.inc</code> does it. The test has the same rules in Python: it compares real
+and made-up genes cell for cell, shows for 1500 made-up ones that every level can be won, and has the bot play three levels made of insulin genes.</p>
+
 <h3 id="solid">Solid 3-D: g3d.inc and strand</h3>
 <shot name="strand"><code>strand dna/small/human-beta-globin.fa</code>: one strand is blue, the other pink, and the letters below are the bases around the middle.</shot>
 <p><code>strand FILE [BASE]</code> draws a DNA file as the molecule it is. The proportions are those of real B-DNA: 10.5 pairs a turn, 3.4&nbsp;&Aring; from pair to pair,

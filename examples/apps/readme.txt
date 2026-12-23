@@ -42,6 +42,7 @@ DNA (try the genes in /dna: ls dna/small):
   landscape FILE     a genome as an island to fly over: GC is height, genes are cities
   ribosome FILE      a gene being translated in 3-D, a bead and a note for each amino acid
   fold FILE [BASE [HOW MANY]]  an RNA folds by its base pairs; key 2: a protein puzzle
+  family [FOLDER [WORD,WORD...]]  a family tree of the animals in /dna/large, from their DNA
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 

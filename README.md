@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (171 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (172 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -130,6 +130,15 @@ go up, Tab for the start menu (About, Shell, Reboot, Halt), Esc back to
 rectangle (`__TERM_WINDOW`) and calls the desktop back whenever the program
 waits for input, which is when the pointer moves, the clock ticks and the
 buttons work. Drag a window by its title bar to move it.
+
+**What is this?** Rest the pointer on a tile for half a second and a box says
+what it is, with its kind and size. A DNA file shows its title line, an `.aa`
+file the comment it begins with, a text file its first sentence. The programs
+and folders that come with CATG64 have their words in a list at the end of
+`lib/tips.aa`; put a line there for a program you add to the disk. For a
+program of your own, keep its source beside it (`NAME.aa` next to `NAME`) and
+the box shows the source's first comment. Moving off the tile, a key or a click
+takes the box away.
 
 **Several windows at once.** With 354 MB of RAM or more (the VM gets 4096 MB),
 every program opens in a window of its own and runs in a **task** of its own
@@ -1475,6 +1484,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `vaulttest` | `vault`: Reed and Solomon over GF(256), every strand and every saved file against the same code in Python; damaged, burst and destroyed strands mended; the screen, the keys and the OS's own build of it |
 | `secrettest` | `secret`: every file it saves, byte for byte, against the same code in Python (both strands, RNA, small letters, N), proteins unchanged, every codon on the screen; no message by chance in any gene of `/dna`; the OS's own build of it |
 | `geltest` | `gel`: every piece of phage lambda and of a ring against string searches in Python, every band in the pixels, the saved pieces; the OS's own build of it |
+| `tiptest` | the box that says what a tile is: what it says for sources, DNA, text, other files, folders and programs, where it is and when it goes; every program in `examples/apps` has a description |
 | `desksoundtest` | the desktop's sounds, and the volume in its taskbar: by key, click and drag, on the screen and in the samples the card played |
 | `badgetest` | `badge` and the desktop's tiles: the 49 squares and every note of the jingle against the same rules in Python; 2000 files, no two alike; the OS's own build of it |
 | `oracletest` | `oracle`: 25 poems and stories, every word, colour and line, against the same grammar followed in Python; 6000 made-up genes; the OS's own build of it |

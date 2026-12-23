@@ -57,6 +57,7 @@ The taskbar along the bottom has the start menu, the program in the window, the 
 <tr><td>edit a file in a window</td><td>click a text file; the <b>edit</b> tile asks for a name</td><td><kbd>e</kbd> on a text, <code>.aa</code> or DNA file</td></tr>
 <tr><td>maximize the window, or make it smaller</td><td>the □ button</td><td></td></tr>
 <tr><td>close the window (stopping its program)</td><td>the × button</td><td><kbd>Esc</kbd> once the program has ended</td></tr>
+<tr><td>read what a tile is</td><td>rest the pointer on it</td><td></td></tr>
 <tr><td>open a folder, go up</td><td>its tile, the <b>↑ ..</b> tile</td><td><kbd>Enter</kbd>, <kbd>Backspace</kbd></td></tr>
 <tr><td>more tiles than fit</td><td>the <b>◀ page ▶</b> arrows in the taskbar</td><td><kbd>PgUp</kbd> <kbd>PgDn</kbd></td></tr>
 <tr><td>louder, quieter, silent (with a sound card)</td><td>the bar in the taskbar; the loudspeaker beside it</td><td><kbd>+</kbd> <kbd>-</kbd> <kbd>m</kbd></td></tr>
@@ -69,6 +70,7 @@ The taskbar along the bottom has the start menu, the program in the window, the 
 While the program waits for input the console calls the desktop back (<code>__T_WMHOOK</code>): that moves the pointer, keeps the clock going and works the buttons.
 So the × stops a program that is waiting for a key, and the shell's own way of ending a program (the one that catches a crash) does the rest. One program runs at a time.
 When it ends its window stays, with what it printed, until it is closed.</p>
+<p>When the pointer rests on a tile for half a second a box says what it is, with its kind and size (<code>lib/tips.aa</code>). A DNA file shows its title line, an <code>.aa</code> file the comment it begins with, a text file its first sentence. The programs and folders that come with CATG64 are in a list at the end of <code>lib/tips.aa</code>; for a program of your own, keep its source beside it and the box shows that source's first comment.</p>
 <p>With a sound card the desktop makes small sounds of its own: two notes up when a window opens, two down when it closes, and a low growl when a program crashes or there is no room for another window. The volume in the taskbar is for everything that plays, songs and games too, and it stays as you set it until the machine is switched off. A program's own <code>SNDVOL</code> works within it.</p>
 <p>The desktop is drawn into a buffer in memory and copied to the screen around the window in one go, so it doesn't flicker; the pointer keeps a copy of the pixels
 under it and puts them back before anything is drawn there. The desktop writes what it does to COM1 as <code>gui: ...</code> lines, which is how <code>tests/guitest.py</code>

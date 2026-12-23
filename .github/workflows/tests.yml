@@ -157,6 +157,8 @@ jobs:
         run: python3 tests/pianotest.py
       - name: "wav, scope: every sample the card played against the file, the spectrum against Python's"
         run: python3 tests/wavtest.py
+      - name: "the box that says what a tile on the desktop is"
+        run: python3 tests/tiptest.py
       - name: "the desktop's sounds, and the volume in its taskbar"
         run: python3 tests/desksoundtest.py
   play:

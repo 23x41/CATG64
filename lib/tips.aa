@@ -1,0 +1,444 @@
+# =====================================================================
+# tips.aa  --  what a tile on the desktop is, in a few words
+#
+#   __TIP_OF     (i --)   works out the box for tile i of lib/gui.aa: its name,
+#                         its description in lines, and its kind and size
+#   __TIP_PLACE  (--)     where the box goes: beside its tile, clear of windows
+#   __TIP_DRAW   (--)     draws it
+#
+# The words come from the file itself where it has some:
+#   source (.aa)   the comment it begins with, after "name.aa --"
+#   DNA (.fa ...)  its title line, after the >
+#   other text     its first sentence
+# A program is machine code, which says nothing.  If its source is beside it
+# (NAME.aa) that speaks for it; the ones that come with CATG64, and its
+# folders, are in the list at the end of this file.
+#
+# tests/tiptest.py checks the list against examples/apps.
+# =====================================================================
+
+.const TIP_COLS 44             # letters in a line
+.const TIP_ROWS 4              # lines of description at most
+.const TIP_LSZ  48             # bytes kept for a line
+.const TIP_MAX  236            # letters of description looked at
+.const TIP_READ 1024           # bytes of the file looked at
+
+:__TIP_OF
+  D __TIP_I T
+  D __GU_ITEM C __TIP_NAME T  __GU_KIND C __TIP_K T
+  K 0 __TIP_TXT STORE8
+  __TIP_DESC C
+  __TIP_TXT FETCH8 __TIP_OF1 *
+  __TIP_K F K 3 < __TIP_DEFS A F __TIP_TXT __TIP_CPY C     # nothing to say: what such a file is
+:__TIP_OF1
+  __TIP_WRAP C
+  __TIP_KIND C
+  __TIP_NAME F __STRLEN C  K 30 __MAX C  K 0           # as wide as its longest line
+:__TIP_OFW                     # ( width i )
+  D __TIP_N F L N __TIP_OFE *
+  D TIP_LSZ M __TIP_LN A __STRLEN C  @ __MAX C  Z
+  K 1 A __TIP_OFW B
+:__TIP_OFE
+  !  K 3 < K 24 A __TIP_W T
+  __TIP_N F K 18 M K 56 A __TIP_H T R
+
+# ---------------------------------------------------------------------
+# the words
+# ---------------------------------------------------------------------
+:__TIP_DESC                    # (--)  into __TIP_TXT, or nothing
+  __TIP_K F GK_SRC E __TIP_D_SRC *
+  __TIP_K F GK_DNA E __TIP_D_DNA *
+  __TIP_K F GK_TXT E __TIP_D_TXT *
+  __TIP_K F GK_DIR E __TIP_D_DIR *
+  __TIP_K F GK_PROG E N __TIP_D_LIST *
+  &".aa" __TIP_NAMED C                             # a program: its source, if that is here
+  __TIP_KEY K 1 __TIP_FILE C N __TIP_D_LIST *
+  R
+:__TIP_D_LIST
+  __TIP_NAME F __TIP_LOOK B
+:__TIP_D_SRC
+  __TIP_NAME F K 1 __TIP_FILE C ! R
+:__TIP_D_DNA
+  __TIP_NAME F K 2 __TIP_FILE C ! R
+:__TIP_D_TXT
+  __TIP_NAME F  __TIP_NAME F &".inc" __AS_ISEXT C  __TIP_FILE C __TIP_D_R *
+  __TIP_NAME F &".wav" __AS_ISEXT C __TIP_D_WAV *
+  __TIP_NAME F &".song" __AS_ISEXT C __TIP_D_SONG *
+:__TIP_D_R
+  R
+:__TIP_D_WAV
+  &"A recorded sound. Play it with: wav NAME" __TIP_TXT __TIP_CPY B
+:__TIP_D_SONG
+  &"A song. Play it with: music NAME, or change it with: tracker NAME" __TIP_TXT __TIP_CPY B
+:__TIP_D_DIR                   # a folder is in the list with a / after its name
+  &"/" __TIP_NAMED C  __TIP_KEY __TIP_LOOK B
+
+:__TIP_NAMED                   # (end --)  the tile's name with that after it, in __TIP_KEY
+  __TIP_NAME F __TIP_KEY __TIP_CPY C
+  __TIP_KEY D __STRLEN C A __TIP_CPY B
+:__TIP_CPY                     # (from to --)  a string
+  U __STRLEN C K 1 A MOVE R
+
+:__TIP_LOOK                    # (name --)  its words in the list below, if it is there
+  __TIP_T1 T  __TIP_LIST
+:__TIP_LK_L                    # ( entry )
+  D FETCH8 N __TIP_LK_E *
+  D __TIP_T1 F __STREQ C __TIP_LK_YES *
+  __TIP_NEXT C __TIP_NEXT C __TIP_LK_L B
+:__TIP_LK_YES
+  __TIP_NEXT C __TIP_TXT __TIP_CPY B
+:__TIP_LK_E
+  ! R
+:__TIP_NEXT                    # (string -- the one after it)
+  D __STRLEN C A K 1 A R
+
+# the first words of a file.  mode 0: text  1: source, in its comment  2: DNA, its title line
+:__TIP_FILE                    # (path mode -- found?)
+  __TIP_M T
+  __FS_FIND C D N __TIP_F_NO *
+  D __FS_SIZE C K 0 L __TIP_F_NO *                 # a folder
+  K 0 __TIP_BUF TIP_READ __FS_READ C
+  __TIP_BUF A D __TIP_END T  K 0 Z STORE8
+  __TIP_BUF __TIP_P T  __TIP_TXT __TIP_O T
+  __TIP_M F K 1 E __TIP_F_SRC *
+  __TIP_M F N __TIP_F_SKIP *
+  __TIP_BUF FETCH8 K 62 E __TIP_F_SKIP *           # DNA without a title: letters only
+  K 0 R
+:__TIP_F_SRC                   # source: only what a comment says
+  __TIP_P F FETCH8 D N __TIP_F_NO *
+  D K 33 L N __TIP_F_SRC1 *
+  ! __TIP_P F K 1 A __TIP_P T __TIP_F_SRC B
+:__TIP_F_SRC1
+  K 35 E __TIP_F_SKIP *
+  K 0 R
+:__TIP_F_NO
+  ! K 0 R
+:__TIP_F_SKIP                  # over blank lines and the marks of a comment, to the first word
+  __TIP_P F FETCH8 D N __TIP_F_NO *
+  __TIP_MARK C N __TIP_F_L *
+  __TIP_P F K 1 A __TIP_P T __TIP_F_SKIP B
+:__TIP_F_L                     # a letter at a time
+  __TIP_O F __TIP_TXT S TIP_MAX L N __TIP_F_E *
+  __TIP_P F FETCH8
+  D N __TIP_F_Z *
+  D K 10 E __TIP_F_NL *
+  D K 127 G __TIP_F_HI *
+  D K 32 G __TIP_F_PUT *
+  D K 32 E  U K 9 E O  U K 13 E O  __TIP_F_SP *
+:__TIP_F_BIN                   # ( c )  this is no text
+  ! K 0 __TIP_TXT STORE8  K 0 R
+:__TIP_F_Z                     # ( 0 )  the end, or a zero in the file
+  __TIP_P F __TIP_END F L __TIP_F_BIN *
+  ! __TIP_F_E B
+:__TIP_F_HI                    # ( c )  UTF-8: one ? a letter
+  K 192 L __TIP_F_NX *
+  K 63 __TIP_OUT C __TIP_F_NX B
+:__TIP_F_SP
+  ! __TIP_GAP C __TIP_F_NX B
+:__TIP_F_PUT                   # ( c )
+  D __TIP_OUT C
+  K 46 E N __TIP_F_NX *                            # a full stop with a space after it ends it
+  __TIP_M F K 2 E __TIP_F_NX *                     # (not in DNA: "str. K-12")
+  __TIP_P F K 1 A FETCH8 K 33 L N __TIP_F_NX *
+  __TIP_O F __TIP_TXT S K 12 G __TIP_F_E *
+:__TIP_F_NX
+  __TIP_P F K 1 A __TIP_P T __TIP_F_L B
+:__TIP_F_NL                    # ( c )  does the next line go on?
+  !  __TIP_M F K 2 E __TIP_F_E *
+  __TIP_P F K 1 A __TIP_P T
+  __TIP_M F N __TIP_F_NL1 *
+  __TIP_P F FETCH8 K 35 E N __TIP_F_E *            # in a comment: "# ", then a word
+  __TIP_P F K 1 A FETCH8 K 32 E N __TIP_F_E *
+  __TIP_P F K 2 A __TIP_P T
+  __TIP_P F FETCH8 K 61 E N __TIP_F_NL1 *
+:__TIP_F_RULE                  # a line of ===: on to the next one
+  __TIP_P F FETCH8 D N __TIP_F_RE *
+  K 10 E __TIP_F_RN *
+  __TIP_P F K 1 A __TIP_P T __TIP_F_RULE B
+:__TIP_F_RE
+  ! __TIP_F_E B
+:__TIP_F_RN
+  K 10 __TIP_F_NL B
+:__TIP_F_NL1
+  __TIP_P F FETCH8 D K 33 L  Z __TIP_MARK C  O __TIP_F_E *
+  __TIP_GAP C __TIP_F_L B
+:__TIP_F_E
+  K 0 __TIP_O F STORE8
+  __TIP_M F K 2 E __TIP_F_R *
+  __TIP_M F K 1 E N __TIP_F_CAP *
+  __TIP_TXT                                        # "name.aa -- " goes: one word, then the --
+:__TIP_F_D                     # ( p )
+  D FETCH8 K 33 L __TIP_F_D1 *
+  K 1 A __TIP_F_D B
+:__TIP_F_D1
+  D FETCH32 K 0x202D2D20 E N __TIP_F_D0 *
+  K 4 A __TIP_TXT __TIP_CPY C __TIP_F_CAP B
+:__TIP_F_D0
+  !
+:__TIP_F_CAP
+  __TIP_TXT FETCH8 __GU_UPPER C __TIP_TXT STORE8
+:__TIP_F_R
+  __TIP_TXT FETCH8 N N R
+
+:__TIP_MARK                    # (c -- flag)  a blank, or a mark that only frames a comment
+  __TIP_T1 T  __TIP_MARKS
+:__TIP_MK_L                    # ( p )
+  D FETCH8 D N __TIP_MK_NO *
+  __TIP_T1 F E __TIP_MK_YES *
+  K 1 A __TIP_MK_L B
+:__TIP_MK_NO
+  ! ! K 0 R
+:__TIP_MK_YES
+  ! K 1 R
+:__TIP_OUT                     # (c --)
+  __TIP_O F STORE8  __TIP_O F K 1 A __TIP_O T R
+:__TIP_GAP                     # (--)  one space, however many there are
+  __TIP_O F K 1 S FETCH8 K 32 E __TIP_GP_R *
+  K 32 __TIP_OUT C
+:__TIP_GP_R
+  R
+
+# ---------------------------------------------------------------------
+# into lines
+# ---------------------------------------------------------------------
+:__TIP_WRAP                    # (--)  __TIP_TXT into __TIP_N lines at __TIP_LN
+  K 0 __TIP_N T  __TIP_TXT __TIP_P T
+:__TIP_W_L
+  __TIP_P F FETCH8 K 32 E N __TIP_W_1 *            # no space at the start of a line
+  __TIP_P F K 1 A __TIP_P T __TIP_W_L B
+:__TIP_W_1
+  __TIP_P F FETCH8 N __TIP_W_R *
+  __TIP_N F TIP_ROWS L N __TIP_W_MORE *
+  __TIP_P F __STRLEN C D TIP_COLS G N __TIP_W_CUT *
+  ! TIP_COLS
+:__TIP_W_SP                    # ( n )  back to a space
+  D __TIP_P F A FETCH8 K 32 E __TIP_W_CUT *
+  K 1 S D __TIP_W_SP *
+  ! TIP_COLS                                       # one long word
+:__TIP_W_CUT                   # ( n )
+  D __TIP_T1 T
+  __TIP_P F  __TIP_N F TIP_LSZ M __TIP_LN A  D __TIP_T2 T  @ MOVE
+  K 0 __TIP_T2 F __TIP_T1 F A STORE8
+  __TIP_P F __TIP_T1 F A __TIP_P T
+  __TIP_N F K 1 A __TIP_N T __TIP_W_L B
+:__TIP_W_MORE                  # there was more: the last line ends in ...
+  &"..."  __TIP_T2 F  __TIP_T1 F TIP_COLS K 3 S __MIN C A  __TIP_CPY C
+:__TIP_W_R
+  R
+
+# ---------------------------------------------------------------------
+# the last line: what kind of file, how big
+# ---------------------------------------------------------------------
+:__TIP_KIND
+  __TIP_K F K 3 < __TIP_KINDS A F __TIP_LAST __TIP_CPY C
+  __TIP_K F GK_DIR E __TIP_K_DIR *
+  __TIP_K F D GK_PROG L  Z GK_TXT G  O __TIP_K_R *
+  __TIP_K F GK_SYS E __TIP_K_R *
+  __TIP_NAME F __FS_FIND C D N __TIP_K_NO *
+  __FS_SIZE C  &" \xC2\xB7 " __TIP_ADD C
+  D K 10240 L __TIP_K_B *
+  D K 10485760 L __TIP_K_KB *
+  K 20 > __GU_NUM C __TIP_ADD C &" MB" __TIP_ADD B
+:__TIP_K_B
+  __GU_NUM C __TIP_ADD C &" bytes" __TIP_ADD B
+:__TIP_K_KB
+  K 10 > __GU_NUM C __TIP_ADD C &" KB" __TIP_ADD B
+:__TIP_K_DIR
+  __TIP_NAME F __FS_FIND C D N __TIP_K_NO *
+  GUI_IDS GUI_MAXI __FS_LIST C                     # (the desktop has read its own list by now)
+  &" \xC2\xB7 " __TIP_ADD C  D __GU_NUM C __TIP_ADD C
+  K 1 E &" item" &" items" @ __GU_PICK C __TIP_ADD B
+:__TIP_K_NO
+  !
+:__TIP_K_R
+  R
+:__TIP_ADD                     # (string --)
+  __TIP_LAST D __STRLEN C A __TIP_CPY B
+
+# ---------------------------------------------------------------------
+# on the screen
+# ---------------------------------------------------------------------
+:__TIP_PLACE                   # under its tile, over it, right or left: the first with room and no window
+  __TIP_I F __GU_PAGE F __GU_PER F M S __GU_SLOTXY C __TIP_PY T __TIP_PX T
+  K 0
+:__TIP_PL_L                    # ( i )
+  D K 4 L N __TIP_PL_ANY *
+  D __TIP_AT C
+  __TIP_FITS C __TIP_CLEAR C P __TIP_PL_E *
+  K 1 A __TIP_PL_L B
+:__TIP_PL_ANY                  # windows everywhere: they are in front of it
+  ! K 0
+:__TIP_PL_A
+  D K 4 L N __TIP_PL_0 *
+  D __TIP_AT C  __TIP_FITS C __TIP_PL_E *
+  K 1 A __TIP_PL_A B
+:__TIP_PL_0
+  K 0 __TIP_AT C
+:__TIP_PL_E
+  ! R
+:__TIP_AT                      # (i --)  the i-th of these places into __TIP_X __TIP_Y
+  D K 1 G __TIP_AT_SIDE *
+  __GU_W F __TIP_W F S K 8 S  __TIP_PX F __MIN C  K 0 __MAX C __TIP_X T
+  __TIP_AT_UP *
+  __TIP_PY F GUI_TH A K 8 A __TIP_Y T R
+:__TIP_AT_UP
+  __TIP_PY F __TIP_H F S K 8 S __TIP_Y T R
+:__TIP_AT_SIDE
+  __TIP_PY F __TIP_Y T
+  K 2 E __TIP_AT_RIGHT *
+  __TIP_PX F __TIP_W F S K 8 S __TIP_X T R
+:__TIP_AT_RIGHT
+  __TIP_PX F GUI_TW A K 8 A __TIP_X T R
+:__TIP_FITS                    # (-- flag)
+  __TIP_X F K 0 L N  __TIP_X F __TIP_W F A __GU_W F G N  P
+  __TIP_Y F K 4 L N  P
+  __TIP_Y F __TIP_H F A K 6 A  __GU_H F GUI_TB S  G N  P R
+:__TIP_CLEAR                   # (-- flag)  no window is on the box
+  __GU_MT F N __TIP_C_YES *
+  __GM_PUT C __GM_RECTS C  K 0
+:__TIP_C_L                     # ( i )
+  D __GM_NR F L N __TIP_C_E *
+  D K 5 < GUI_RECTS A
+  D F __TIP_X F __TIP_W F A L
+  U D F Z K 16 A F A __TIP_X F G  P
+  U K 8 A F __TIP_Y F __TIP_H F A L  P
+  U D K 8 A F Z K 24 A F A __TIP_Y F G  P
+  Z ! __TIP_C_NO *
+  K 1 A __TIP_C_L B
+:__TIP_C_NO
+  ! K 0 R
+:__TIP_C_E
+  !
+:__TIP_C_YES
+  K 1 R
+
+:__TIP_DRAW
+  __TIP_X F K 5 A __TIP_Y F K 5 A __TIP_W F __TIP_H F K 0x05030C __GFX_RECT C      # shadow
+  __TIP_X F __TIP_Y F __TIP_W F __TIP_H F GC_CYAN __GFX_RECT C
+  __TIP_X F K 1 A __TIP_Y F K 1 A __TIP_W F K 2 S __TIP_H F K 2 S GC_NIGHT __GFX_RECT C
+  __TIP_NAME F __TIP_X F K 12 A __TIP_Y F K 9 A GC_WHITE K -1 __GFX_TEXT C
+  K 0
+:__TIP_DR_L                    # ( i )
+  D __TIP_N F L N __TIP_DR_E *
+  D TIP_LSZ M __TIP_LN A  __TIP_X F K 12 A  K 2 ' K 18 M K 29 A __TIP_Y F A  GC_TEXT K -1 __GFX_TEXT C
+  K 1 A __TIP_DR_L B
+:__TIP_DR_E
+  !
+  __TIP_LAST __TIP_X F K 12 A  __TIP_Y F __TIP_H F A K 24 S  GC_CYAN K -1 __GFX_TEXT C R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:__TIP_I    .quad 0            # the tile
+:__TIP_K    .quad 0            # its kind
+:__TIP_NAME .quad 0
+:__TIP_N    .quad 0            # lines
+:__TIP_X    .quad 0
+:__TIP_Y    .quad 0
+:__TIP_W    .quad 0
+:__TIP_PX   .quad 0            # its tile
+:__TIP_PY   .quad 0
+:__TIP_H    .quad 0
+:__TIP_M    .quad 0
+:__TIP_P    .quad 0
+:__TIP_O    .quad 0
+:__TIP_END  .quad 0
+:__TIP_T1   .quad 0
+:__TIP_T2   .quad 0
+:__TIP_TXT  .zero 256
+:__TIP_LN   .zero 240
+:__TIP_KEY  .zero 64
+:__TIP_LAST .zero 64
+:__TIP_BUF  .zero 1032
+:__TIP_MARKS .byte 32 9 10 13 "#=->;*" 0
+.align 8
+# by kind (GK_UP ...): the last line, and what to say when there are no words
+:__TIP_KINDS .quad __TIP_K0 __TIP_K1 __TIP_K2 __TIP_K3 __TIP_K4 __TIP_K5 __TIP_K6 __TIP_K7 __TIP_K8
+:__TIP_DEFS  .quad __TIP_E0 __TIP_E1 __TIP_E2 __TIP_E3 __TIP_E4 __TIP_E5 __TIP_E6 __TIP_E5 __TIP_E5
+:__TIP_K0 .string "folder"
+:__TIP_K1 .string "folder"
+:__TIP_K2 .string "program"
+:__TIP_K3 .string "CATG64 source"
+:__TIP_K4 .string "DNA"
+:__TIP_K5 .string "built into the kernel"
+:__TIP_K6 .string "file"
+:__TIP_K7 .string "built into the kernel"
+:__TIP_K8 .string "built into the kernel"
+:__TIP_E0 .string "Back to the folder above this one."
+:__TIP_E1 .string "A folder. Click to look inside."
+:__TIP_E2 .string "A program. With its source beside it (NAME.aa), the comment that begins with is shown here."
+:__TIP_E3 .string "A program's source, without a comment at its start."
+:__TIP_E4 .string "A DNA sequence without a title."
+:__TIP_E5 .string "A program inside the kernel."
+:__TIP_E6 .string "A file that is empty, or not text."
+
+# name, words.  An empty name ends the list
+:__TIP_LIST
+.string "shell" .string "The GATC shell: the classic command line, inside a window."
+.string "dnakit" .string "DNA tools: view a sequence in colour, its reverse complement, its GC content."
+.string "life" .string "Conway's Game of Life: cells that live, breed and die by simple rules."
+.string "paint" .string "A paint program for the mouse and the keyboard. Pictures are saved as DNA."
+.string "hexeditor" .string "Looks at a file byte by byte, and changes it."
+.string "netkit" .string "Twelve network tools, such as ping and dig."
+.string "edit" .string "The text editor. It asks which file to open; a new name makes a new file."
+.string "web" .string "The web browser. It asks for an address."
+.string "apps/" .string "Programs that come with CATG64."
+.string "games/" .string "Games: snake, reversi, a maze, a 3-D shooter and more."
+.string "songs/" .string "Songs and sounds for music, tracker and wav."
+.string "dna/" .string "Real DNA from NCBI: genes, viruses and whole mitochondria."
+.string "small/" .string "Short sequences: single genes and tiny viruses."
+.string "medium/" .string "Middle-sized sequences, 2,000 to 10,000 bases."
+.string "large/" .string "Long sequences, 10,000 to 60,000 bases: viruses, mitochondria, giant genes."
+.string "examples/" .string "64 small programs in source, one for each opcode."
+.string "badge" .string "A file's own icon and jingle, made from its bytes. Needs a file or a folder."
+.string "battle" .string "Genes fight each other in turns: silk is armour, conotoxin is poison."
+.string "calc" .string "A calculator for whole numbers. Right click and type a sum, like 2+3*(10-4)."
+.string "codonuse" .string "Which of the 64 codons a gene uses, and how often. Needs a DNA file."
+.string "creatures" .string "Turns a gene into a 3-D animal; two of them can have children. Needs a DNA file."
+.string "crispr" .string "A CRISPR surgeon game: find the guide, cut, and mend the gene."
+.string "date" .string "The date and the time, from the computer's clock."
+.string "dnasong" .string "Plays a file as music: every codon is a different sound. Needs a file."
+.string "family" .string "Draws a family tree of animals, worked out from their DNA."
+.string "fault" .string "Crashes on purpose, to show that only the program ends and not the system."
+.string "fold" .string "Folds an RNA by its base pairs in 3-D, with a protein puzzle. Needs a DNA file."
+.string "garden" .string "Every gene grows its own plant, in 3-D. Needs a DNA file."
+.string "gc" .string "Counts the letters of a DNA file: its length, A C G T and GC content."
+.string "gel" .string "Cuts DNA with enzymes and runs the pieces on a gel. Needs a DNA file."
+.string "guess" .string "Guess the number the computer is thinking of, from 1 to 100."
+.string "hello" .string "The smallest program: it says hello and shows its arguments."
+.string "kmers" .string "Finds the most common short runs of letters in a DNA file."
+.string "landscape" .string "Turns a genome into an island that you fly over in 3-D. Needs a DNA file."
+.string "lens" .string "Shows DNA as a fractal, a walk, a dot plot and stained glass. Needs a DNA file."
+.string "music" .string "Plays a song in the background while you do something else."
+.string "neon" .string "A synthwave sunset, drawn in pixels."
+.string "oracle" .string "Finds a poem or a story in a gene. Needs a DNA file."
+.string "orbit" .string "The Collatz orbit: halve even numbers, 3n+1 the odd ones, until 1."
+.string "orf" .string "Finds the genes in a DNA file: its open reading frames, longest first."
+.string "phage" .string "A 3-D game: you are a virus. Land on a cell, inject, and get away."
+.string "piano" .string "Play the keyboard as a piano, record a tune and save it as DNA."
+.string "primes" .string "Lists the prime numbers up to the one you give."
+.string "racer" .string "A race through a double helix made of a gene."
+.string "ribosome" .string "Watch and hear a gene being made into protein, in 3-D. Needs a DNA file."
+.string "scope" .string "Shows whatever is playing as bars and a wave."
+.string "secret" .string "Hides a message in a gene without changing its protein, and reads it back."
+.string "strand" .string "A DNA file as the double helix it is, in 3-D. Needs a DNA file."
+.string "tracker" .string "A music editor with patterns and instruments. Songs are saved as DNA."
+.string "translate" .string "Turns a DNA file into protein, one letter for each amino acid."
+.string "tune" .string "Plays the Minuet in G on the sound card."
+.string "vault" .string "Keeps any file as DNA, with error correction, and reads it back."
+.string "wav" .string "Plays a sound file and shows it. Needs a .wav file."
+.string "bulls" .string "Bulls and cows: find four different digits in ten guesses."
+.string "codon" .string "A quiz: ten questions on the genetic code."
+.string "dice" .string "Push your luck to 100: a 1 loses the turn."
+.string "hangman" .string "Guess the word one letter at a time."
+.string "helix" .string "A 3-D shooter: you are an immune cell inside an infected cell."
+.string "mandel" .string "The Mandelbrot set. The arrows pan, + and - zoom."
+.string "maze" .string "A new maze every time. Find the way out."
+.string "mutate" .string "Change one base of a codon to land on the amino acid named."
+.string "nim" .string "Three heaps: take as many as you like from one. It never misses a win."
+.string "protein" .string "Read DNA back as protein, one letter for each codon."
+.string "reversi" .string "Flip discs on an 8 x 8 board, against the computer."
+.string "snake" .string "Eat and grow. Arrows or WASD turn, P pauses, Q leaves."
+.string "tictactoe" .string "Three in a row against the computer. It can't be beaten."
+.byte 0

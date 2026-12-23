@@ -138,6 +138,8 @@ jobs:
         run: python3 tests/badgetest.py
       - name: "oracle: poems and stories out of genes, word for word against the same grammar in Python"
         run: python3 tests/oracletest.py
+      - name: "phage: every rule of the game against Python, and a bot that clears all three drops"
+        run: python3 tests/phagetest.py
   music:
     name: the music programs
     runs-on: ubuntu-latest

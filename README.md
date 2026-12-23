@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (168 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (169 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -961,6 +961,12 @@ another window. For your own programs: `SNDSTREAM ( rate volume -- voice )` open
 `SNDFEED ( addr n voice -- taken | -1 )` gives it more samples, `SNDHEARD ( addr n -- )` is the latest that all programs
 play, `FSREAD ( id pos buf n -- count )` reads a part of a file, and `vis.inc` draws the pictures.
 
+`phage` is a 3-D space shooter in a drop of water, and you are a bacteriophage. Land on a green bacterium,
+slowly, and space injects your genome; then get away, for nine seconds later the cell bursts, and its 100 to 200
+new phages infect the green cells nearby. Purple cells have CRISPR and cut your DNA. White antibodies come after you:
+shoot them. Arrows turn, W is faster, S brakes and backs off, P pauses, Q quits. All green cells of the drop have to
+go; there are three drops, and `phage 2` starts in the second.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -979,7 +985,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1466,6 +1472,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `songtest` | `dnasong`'s styles, scales and duets: every sound asked for, against the same rules in Python, on all codons, on real pairs of genes and on one with known mutations |
 | `pianotest` | `piano`: the pitch of every key and click, a recording against the times the keys were struck, and the tune as DNA |
 | `wavtest` | `wav`, `scope`: every sample the card played against the file, in six formats; the spectrum against Python's; `SNDSTREAM`, `SNDFEED`, `SNDHEARD`, `FSREAD` |
+| `phagetest` | `phage`: flying, landing, injecting, bursting, antibodies and CRISPR against the same rules in Python; the scanner; a bot that clears all three drops with the keys |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

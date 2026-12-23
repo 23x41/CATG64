@@ -108,6 +108,7 @@ R
 <tr><td class="m">tracker [FILE]</td><td>a music editor whose songs are genes: see <a href="#tracker">below</a></td></tr>
 <tr><td class="m">piano [FILE]</td><td>the keyboard as a piano, with a recorder: see <a href="#piano">below</a></td></tr>
 <tr><td class="m">wav FILE, scope</td><td>play sound files, and see any sound: <a href="#wav">below</a></td></tr>
+<tr><td class="m">phage [DROP]</td><td>a 3-D space shooter, and you are the virus: see <a href="#phage">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -491,6 +492,26 @@ catg> oracle dna/medium/hiv-1.fa poem 3               its third longest gene
 <p><code>wav FILE.wav</code> plays the sound files that nearly every program can write: plain numbers of 8, 16, 24 or 32 bits, up to 96,000 a second, mono or stereo. The two sides of a stereo file are mixed, as the driver has one channel. A file can be any length, for it is read from the disk a piece at a time. Space pauses, left and right go five seconds back and on, up and down change the volume, <span class="m">v</span> the picture, and a click on the line at the bottom goes there.</p>
 <p><code>scope</code> shows the same pictures of whatever is playing. Start a song with <code>music drift</code> and then <code>scope</code>, or open it in a window beside <code>tracker</code> or a game.</p>
 <p>The scope starts each picture where the wave goes up through zero, which is why it stands still. The bars are a Fourier transform of the last 21 milliseconds, 1,024 samples, gathered into 32 bands from 47 Hz to 21 kHz; the height is in decibels, and the yellow marks are the loudest of a moment ago. Both are in <span class="m">vis.inc</span>, for programs of your own.</p>
+
+<h3 id="phage">phage: a space shooter in a drop of water</h3>
+<shot name="phage"><code>phage</code>, the first drop: a green cell ahead, and at the top right the scanner. Lines go from its dots to your own height.</shot>
+<p>You are a bacteriophage, a virus that eats bacteria. Touch a green cell with your legs, slower than 55 on the dial, and you sit on it. Space injects your genome, which
+takes three seconds. Then back off, turn and fly: the cell turns yellow, swells, and nine seconds after it was infected it bursts. Within 4.5 of its skin that hurts, the more
+the nearer you are. The new phages, 100 to 200 of them, infect every green cell within 6, so one landing can clear half a drop. When no green cell is left, the next drop comes.</p>
+<table>
+<tr><th>key</th><th></th></tr>
+<tr><td class="m">arrows</td><td>turn; up looks up</td></tr>
+<tr><td class="m">W</td><td>faster. You keep your speed when you let go</td></tr>
+<tr><td class="m">S</td><td>brake, then backwards; also takes off from a cell</td></tr>
+<tr><td class="m">space</td><td>shoot; on a cell, inject</td></tr>
+<tr><td class="m">P, Q</td><td>pause, quit</td></tr>
+</table>
+<p>Purple cells have CRISPR: they remember phages, and cut your DNA when you inject it. That costs a third of your capsid. White antibodies come for you once they are within 9.
+A dart destroys one, and another comes from the edge. Each burst mends your capsid a little.</p>
+<p>The genome's 168,903 letters are those of the real phage T4, which looks as you do here, and T4 really makes 100 to 200 phages a cell. It takes 25 minutes, not nine seconds, and
+it cannot steer or shoot: it drifts until it bumps into a cell. Antibodies do bind phages, though not in pond water.</p>
+<p>The picture is <a href="#solid">g3d.inc</a>'s, 640 &times; 360 at most. A cell is two balls and a rod. The world moves a step a timer tick, at most 12 for a picture, so a
+slow machine slows the game down instead of jumping. <code>tests/phagetest.py</code> works out the flying, landing and bursting in Python, and a bot that only presses keys clears all three drops.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

@@ -1,0 +1,813 @@
+# phage.aa -- you are a bacteriophage: a 3-D space shooter in a drop of water
+#   catg> phage            (phage 2 starts in the second drop)
+#
+# Land on a bacterium, slowly.  Space injects your genome.  Then get away: the cell
+# makes new phages, swells, and bursts, and they infect the cells nearby.  All green cells
+# of the drop have to go.  The purple ones have CRISPR: they know you, and cut your DNA.
+# White antibodies come after you; shoot them.
+#
+#   left right up down    turn             W S      faster; brake, and back
+#   space                 shoot, or, on a cell, inject
+#   P pause               Q or Esc quit
+#
+# The scanner at the top right is seen from above with you in the middle, ahead is up:
+# green cells, purple ones, yellow for those about to burst, white for antibodies.  A
+# line goes from each dot down or up to your own height.
+#
+# Numbers are fixed point, 65536 = 1, the width of a cell is 2.  The world moves a step a
+# tick of the 100 Hz timer.  g3d.inc draws.  Keys that are held come from KEYDOWN; over
+# a serial line there are no releases, and a key press counts for a short while (HOLD).
+
+.const MEM3D  0x500000
+.const WALL   1048576               # how far the drop reaches from its middle: 16
+.const NCELL  9                     # cells, at most
+.const CSZ    96
+#      a cell: +0 state +8 x y z +32 its axis, a unit vector +56 ticks since it was infected
+#      states: 0 none  1 healthy  2 resistant  3 infected  4 burst
+.const NBODY  12                    # antibodies, darts and new phages: +0 ticks to live
+.const NDART  8                     #   +8 x y z  +32 speed x y z
+.const NSPARK 24
+.const BSZ    64
+.const HALF   98304                 # half the length of a cell's axis: 1.5
+.const FAST   4200                  # the most in a tick: 6.4 a second
+.const BACKW  -1600
+.const SOFT   2300                  # slower than this is a landing
+.const REACH  58000                 # from your middle to the ends of your legs
+.const INJECT 300                   # ticks
+.const SWELL  900
+.const BLAST  360448                # 5.5
+  MAIN B
+.include "g3d.inc"
+.include "ui.inc"
+:MAIN
+  GWIDTH N NOFB *
+  ARGV ATOI K 1 MAX K 3 MIN LEVEL T
+  GBEGIN
+  K 40 GWIDTH K 960 V K 1 MAX M G3_KEEP T
+  MEM3D K 640 K 360 G3_INIT C
+  UI_FIT C
+  K -4 K 6 K -3 G3_LIGHT C
+  K 0 SCORE T
+  K 1 SETUP C
+  K 1 MODE T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  __TICKS F D LAST F S  Z LAST T
+  D N IDLE *
+  K 0 KEYDOWN N MODE F O PAUSED F O WAITS *    # a text is up, or another window in front
+  K 12 MIN                                     # a slow machine slows down, it does not jump
+:LO_T
+  D N LO_D *
+  TICK C  MODE F LO_D *
+  K 1 S LO_T B
+:WAITS
+  SPIN F K 1 A SPIN T
+:LO_D
+  ! DRAW C
+  FRAMES F K 1 A FRAMES T
+  LOOP B
+:IDLE
+  ! WAIT LOOP B
+:BYE
+  SNDOFF GEND
+  "phage: drop " LEVEL F PUTN ", " SCORE F PUTN " new phages, " FRAMES F PUTN " frames" CR R
+:NOFB
+  "phage draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# a new drop
+# ---------------------------------------------------------------------
+:RND                                # (n -- 0..n-1)
+  SEED F K 6364136223846793005 M K 1442695040888963407 A D SEED T K 33 > Z % R
+:RNDS  D K 1 < RND C Z S R          # (n -- -n..n-1)
+
+:SETUP                              # (new --)  1: the drop's own beginning; the same drop each time
+  !
+  LEVEL F K 7919 M SEED T
+  CELLS NCELL CSZ M K 0 FILL
+  BODIES BSZ NBODY M K 0 FILL  DARTS BSZ NDART M K 0 FILL  SPARKS BSZ NSPARK M K 0 FILL
+  HOLD K 48 K 0 FILL
+  K 100 HP T  K 0 SPEED T  K 0 YAW T  K 0 PITCH T  K 0 LANDED T  K 0 INJ T  K 0 GUNT T  K 0 TICKN T  K 0 HURTT T
+  K 0 PX T  K 0 PY T  K -14 K 16 < PZ T
+  K 0 MSG STORE8 K 0 MSGT T
+  LEVEL F K 2 A NGOOD T
+  K 0
+:SE_L                               # ( i )  level + 2 green ones, and as many purple as the level
+  D NGOOD F LEVEL F A L N SE_B *
+  D CSZ M CELLS A CE T
+  D NGOOD F L N K 1 A CE F T
+:SE_TRY                             # a place for it, 5 away from the others and from you
+  K 13 K 16 < RNDS C CE F K 8 A T  K 7 K 16 < RNDS C CE F K 16 A T  K 13 K 16 < RNDS C CE F K 24 A T
+  D SE_ELSE *                       # the first one is ahead of you
+  K -2 K 16 < CE F K 8 A T  K 0 CE F K 16 A T  K -5 K 16 < CE F K 24 A T
+:SE_ELSE
+  D ROOMY C N SE_TRY *
+  K 1024 RND C SA T  K 200 RNDS C SB T
+  SA F G3_SIN C SB F G3_COS C G3_MUL C CE F K 32 A T
+  SB F G3_SIN C CE F K 40 A T
+  SA F G3_COS C SB F G3_COS C G3_MUL C CE F K 48 A T
+  K 1 A SE_L B
+:SE_B
+  ! K 0
+:SE_BL                              # antibodies: 3, 6, 9
+  D LEVEL F K 3 M L N SE_E *
+  D K 6 < BODIES A NEWBODY C
+  K 1 A SE_BL B
+:SE_E
+  ! LEFTOVER C
+  __TICKS F LAST T R
+:ROOMY                              # (i -- flag)  is cell i far from those before it?
+  CE F K 8 A F  CE F K 16 A F  CE F K 24 A F PZ F S  LENGTH C K 5 K 16 < L RO_NO *
+:RO_L
+  D N RO_YES *
+  K 1 S
+  D CSZ M CELLS A D K 8 A F CE F K 8 A F S  U K 16 A F CE F K 16 A F S  @ K 24 A F CE F K 24 A F S
+  LENGTH C K 5 K 16 < L N RO_L *
+:RO_NO
+  ! K 0 R
+:RO_YES
+  ! K 1 R
+:LENGTH                             # (x y z -- how long)
+  D M Z D M A Z D M A G3_SQRT C R
+:NEWBODY                            # (record --)  an antibody somewhere at the edge
+  BO T
+  K 1 BO F T
+  K 1024 RND C SA T
+  SA F G3_SIN C K 14 M BO F K 8 A T  K 8 K 16 < RNDS C BO F K 16 A T  SA F G3_COS C K 14 M BO F K 24 A T
+  K 300 RNDS C BO F K 32 A T  K 200 RNDS C BO F K 40 A T  K 300 RNDS C BO F K 48 A T R
+:LEFTOVER                           # (--)  green cells still there, to LEFT
+  K 0 K 0
+:LE_L
+  D NCELL L N LE_E *
+  D CSZ M CELLS A F K 1 E  U NCELL L P  @ A Z
+  K 1 A LE_L B
+:LE_E
+  ! LEFT T R
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS
+  UI_KEY C
+  D K -1 E KE_HELD *
+  D K 27 E U K 'Q' E O KE_Q *
+  MODE F KE_TEXT *
+  D K 'P' E KE_P *
+  D K 32 E KE_FIRE *
+  D K 1004 E KE_1 *  D K 1003 E KE_2 *  D K 1001 E KE_3 *  D K 1002 E KE_4 *
+  D K 'W' E KE_5 *  D K 'S' E KE_6 *
+:KE_X
+  ! KEYS B
+:KE_Q     ! K 1 QUITS T R
+:KE_P     ! PAUSED F N PAUSED T KEYS B
+:KE_FIRE  ! K 1 TRIGGER T KEYS B
+:KE_1     ! K 0 NUDGE C KEYS B
+:KE_2     ! K 1 NUDGE C KEYS B
+:KE_3     ! K 2 NUDGE C KEYS B
+:KE_4     ! K 3 NUDGE C KEYS B
+:KE_5     ! K 4 NUDGE C KEYS B
+:KE_6     ! K 5 NUDGE C KEYS B
+:KE_TEXT                            # a text is on the screen: on with it, but not by a key still held
+  __TICKS F MODET F S K 50 L KE_X *
+  !
+  MODE F K 3 E N KE_T1 *            # the drop is done: the next one, or the first again
+  LEVEL F K 3 % K 1 A LEVEL T
+  LEVEL F K 1 E N KE_T1 *  K 0 SCORE T
+:KE_T1
+  MODE F K 1 E KE_T2 *
+  K 1 SETUP C
+:KE_T2
+  K 0 MODE T K 0 TRIGGER T  __TICKS F LAST T  KEYS B
+:KE_HELD
+  !
+  K 0xCB KEYDOWN HELD T
+  K 0xCD KEYDOWN HELD K 8 A T
+  K 0xC8 KEYDOWN HELD K 16 A T
+  K 0xD0 KEYDOWN HELD K 24 A T
+  K 0x11 KEYDOWN HELD K 32 A T
+  K 0x1F KEYDOWN HELD K 40 A T
+  K 0x39 KEYDOWN FIRING T R
+:NUDGE                              # (way --)  a key with no release: a short while
+  D SCANS A FETCH8 KEYDOWN NU_NO *  # (the keyboard says it itself when it is let go)
+  K 15 Z K 3 < HOLD A T R
+:NU_NO
+  ! R
+:WAY                                # (way -- flag)  is it going that way this tick?
+  K 3 < D HOLD A F D N WA_HELD *
+  K 1 S Z HOLD A T K 1 R
+:WA_HELD
+  ! HELD A F R
+
+# ---------------------------------------------------------------------
+# one tick
+# ---------------------------------------------------------------------
+:TICK
+  TICKN F K 1 A TICKN T  SPIN F K 1 A SPIN T
+  GUNT F K 1 S K 0 MAX GUNT T  MSGT F K 1 S K 0 MAX MSGT T  HURTT F K 1 S K 0 MAX HURTT T
+  STEER C
+  LANDED F TI_ON *
+  FLY C TI_GUN B
+:TI_ON
+  SITTING C
+:TI_GUN
+  DARTGO C CELLGO C BODYGO C SPARKGO C
+  K 0 TRIGGER T
+  MODE F TI_R *
+  HP F K 1 L TI_DEAD *
+  LEFT F TI_R *
+  BUSY F TI_R *                     # (the last one still has to burst)
+  K 3 SHOWS C  K 2 K 52325 K 200 K 900 SOUND K 104650 Z BEND
+:TI_R
+  R
+:TI_DEAD
+  K 0 HP T  K 2 SHOWS C  K 3 K 22000 K 200 K 1200 SOUND K 4000 Z BEND R
+:SHOWS                              # (mode --)  1 the title  2 you are dead  3 the drop is clear
+  MODE T __TICKS F MODET T R
+
+:STEER
+  K 1 WAY C K 0 WAY C S TURNX C YAW F A K 1023 P YAW T
+  K 2 WAY C K 3 WAY C S PITCH F A K -220 MAX K 220 MIN PITCH T
+  SINCOS B
+:TURNX                              # (-1 0 1 -- how far)  faster after a moment, so a tap aims finely
+  D N TU_NO *
+  TURNT F K 1 A TURNT T  TURNT F K 10 G K 1 A M R
+:TU_NO
+  K 0 TURNT T R
+:SINCOS                             # the way you look
+  YAW F G3_SIN C PITCH F G3_COS C G3_MUL C DX T
+  PITCH F G3_SIN C DY T
+  YAW F G3_COS C PITCH F G3_COS C G3_MUL C DZ T R
+
+:FLY
+  K 4 WAY C N FL_1 *
+  SPEED F K 60 A FAST MIN SPEED T
+:FL_1
+  K 5 WAY C N FL_2 *
+  SPEED F K 90 S BACKW MAX SPEED T  FL_3 B
+:FL_2
+  SPEED F K 0 L N FL_3 *            # backwards it stops by itself
+  SPEED F K 30 A K 0 MIN SPEED T
+:FL_3
+  PX F DX F SPEED F G3_MUL C A INDROP C PX T
+  PY F DY F SPEED F G3_MUL C A INDROP C PY T
+  PZ F DZ F SPEED F G3_MUL C A INDROP C PZ T
+  TRIGGER F FIRING F O GUNT F N P N FL_4 *
+  SHOOT C
+:FL_4
+  K 0                               # is there a cell?
+:FL_C
+  D NCELL L N FL_E *
+  D CSZ M CELLS A CE T
+  CE F F D N Z K 4 E O FL_N *
+  PX F PY F PZ F NEARTO C REACH L FL_HIT *
+:FL_N
+  K 1 A FL_C B
+:FL_E
+  ! R
+:FL_HIT                             # ( i )  touched
+  !
+  REACH DIST F S OUT C              # to its surface
+  DX F NX F G3_MUL C DY F NY F G3_MUL C A DZ F NZ F G3_MUL C A K -32768 G FL_SLIDE *   # not with the legs
+  SPEED F K 0 G N FL_SLIDE *
+  SPEED F SOFT G FL_BUMP *
+  CE F LANDED T  K 0 SPEED T  K 0 INJ T
+  K 2 K 30000 K 160 K 120 SOUND !
+  &"Landed. Space injects your genome" SAY B
+:FL_BUMP
+  K 0 SPEED T  K 39321 OUT C  K 9 HURT C
+  &"Too fast! Brake with S before you touch a cell" SAY B
+:FL_SLIDE
+  R
+:OUT                                # (how far --)  away from the cell
+  D NX F G3_MUL C PX F A PX T  D NY F G3_MUL C PY F A PY T  NZ F G3_MUL C PZ F A PZ T R
+:INDROP                             # (v -- v)  the drop ends there
+  WALL MIN WALL ~ MAX R
+
+:NEARTO                             # (x y z -- distance)  from the skin of cell CE; NX NY NZ away from it
+  CE F K 24 A F S QZ T  CE F K 16 A F S QY T  CE F K 8 A F S QX T
+  QX F CE F K 32 A F G3_MUL C QY F CE F K 40 A F G3_MUL C A QZ F CE F K 48 A F G3_MUL C A
+  HALF MIN HALF ~ MAX QT T          # the nearest point of the axis
+  QX F QT F CE F K 32 A F G3_MUL C S QX T
+  QY F QT F CE F K 40 A F G3_MUL C S QY T
+  QZ F QT F CE F K 48 A F G3_MUL C S QZ T
+  QX F QY F QZ F LENGTH C K 1 MAX QT T
+  QX F K 16 < QT F V NX T  QY F K 16 < QT F V NY T  QZ F K 16 < QT F V NZ T
+  QT F CE F RADIUS C S D DIST T R
+:RADIUS                             # (cell -- how thick)  1, and it swells
+  D F K 3 E RA_1 *
+  ! K 65536 R
+:RA_1
+  K 56 A F K 28 M K 65536 A R
+
+:SITTING                            # on cell LANDED
+  LANDED F F K 4 E SI_OFF *         # (it burst)
+  K 5 WAY C SI_GO *
+  INJ F SI_INJ *
+  TRIGGER F N SI_R *
+  LANDED F F K 3 E SI_FULL *
+  K 1 INJ T
+  K 4 K 90000 K 150 INJECT K 10 M SOUND K 20000 Z BEND
+  &"Injecting 168903 letters of DNA. Stay!" SAY B
+:SI_FULL
+  &"It has your genome already. Go!" SAY B
+:SI_INJ
+  INJ F K 1 A D INJ T
+  INJECT L SI_R *
+  K 0 INJ T
+  LANDED F F K 2 E SI_CUT *
+  LANDED F INFECT C
+  &"Infected! Back off with S, turn, and get away" SAY B
+:SI_CUT                             # CRISPR
+  K 34 HURT C
+  LANDED F KNOWN C
+  &"CRISPR! This cell knew you, and cut your DNA" SAY B
+:SI_GO
+  INJ F N SI_OFF *
+  &"Too early: the DNA is torn off" SAY C
+:SI_OFF
+  K 0 INJ T K 0 LANDED T  BACKW SPEED T
+:SI_R
+  R
+:KNOWN  K 1 Z K 64 A T R            # (cell --)  it shows its colour more clearly
+:INFECT                             # (cell --)
+  D F K 1 E N IN_NO *
+  K 3 U T  K 0 Z K 56 A T  LEFTOVER B
+:IN_NO
+  ! R
+
+:HURT                               # (n --)
+  HP F Z S HP T  K 25 HURTT T
+  K 0 K 14000 K 170 K 160 SOUND K 7000 Z BEND R
+:SAY                                # (text --)  for four seconds
+  D MSG Z STRLEN K 1 A MOVE K 400 MSGT T R
+
+:SHOOT
+  K 0
+:SH_L
+  D NDART L N SH_E *
+  D K 6 < DARTS A D F N SH_NEW *
+  ! K 1 A SH_L B
+:SH_NEW
+  BO T !
+  K 90 BO F T
+  PX F DX F A BO F K 8 A T  PY F DY F A BO F K 16 A T  PZ F DZ F A BO F K 24 A T
+  DX F K 4 V BO F K 32 A T  DY F K 4 V BO F K 40 A T  DZ F K 4 V BO F K 48 A T
+  K 16 GUNT T
+  K 1 K 90000 K 90 K 90 SOUND K 40000 Z BEND R
+:SH_E
+  ! R
+:MOVEIT                             # (--)  BO goes on by its speed
+  BO F K 8 A D F BO F K 32 A F A Z T  BO F K 16 A D F BO F K 40 A F A Z T  BO F K 24 A D F BO F K 48 A F A Z T R
+:FROMBO                             # (x y z -- distance)  from BO
+  BO F K 24 A F S Z BO F K 16 A F S @ BO F K 8 A F S LENGTH B
+
+:DARTGO
+  K 0
+:DA_L                               # ( i )
+  D NDART L N SH_E *
+  D K 6 < DARTS A BO T
+  BO F F N DA_N *
+  BO F F K 1 S BO F T
+  MOVEIT C
+  K 0
+:DA_B                               # ( i j )  an antibody there?
+  D NBODY L N DA_C *
+  D K 6 < BODIES A TO T
+  TO F F K 1 E N DA_BN *
+  TO F K 8 A F TO F K 16 A F TO F K 24 A F FROMBO C K 58000 L N DA_BN *
+  K -200 TO F T                     # gone; another one comes after two seconds
+  K 0 BO F T
+  SCORE F K 1 A SCORE T
+  K 6 K 500000 K 150 K 160 SOUND K 80000 Z BEND
+  TO F K 4 SPLASH C
+  ! DA_N B
+:DA_BN
+  K 1 A DA_B B
+:DA_C
+  !
+  K 0
+:DA_CL                              # cells stop a dart
+  D NCELL L N DA_CE *
+  D CSZ M CELLS A CE T
+  CE F F D N Z K 4 E O DA_CN *
+  BO F K 8 A F BO F K 16 A F BO F K 24 A F NEARTO C K 0 L N DA_CN *
+  K 0 BO F T
+:DA_CN
+  K 1 A DA_CL B
+:DA_CE
+  !
+:DA_N
+  K 1 A DA_L B
+
+:SPLASH                             # (record n --)  n new phages fly from there
+  SPN T TO T K 0
+:SP_L
+  SPN F N SP_E *
+  D NSPARK L N SP_E *
+  D K 6 < SPARKS A BO T
+  BO F F SP_N *
+  K 60 K 60 RND C A BO F T
+  TO F K 8 A BO F K 8 A K 24 MOVE
+  K 3000 RNDS C BO F K 32 A T  K 3000 RNDS C BO F K 40 A T  K 3000 RNDS C BO F K 48 A T
+  SPN F K 1 S SPN T
+:SP_N
+  K 1 A SP_L B
+:SP_E
+  ! R
+:SPARKGO
+  K 0
+:SG_L
+  D NSPARK L N SP_E *
+  D K 6 < SPARKS A BO T
+  BO F F N SG_N *
+  BO F F K 1 S BO F T  MOVEIT C
+:SG_N
+  K 1 A SG_L B
+
+:CELLGO                             # the infected ones swell and burst
+  K 0 BUSY T K 0
+:CG_L
+  D NCELL L N SP_E *
+  D CSZ M CELLS A CE T
+  CE F F K 3 E N CG_N *
+  K 1 BUSY T
+  CE F K 56 A D F K 1 A Z T
+  CE F K 56 A F D K 600 G Z K 50 % N P N CG_1 *             # the last three seconds are counted
+  K 1 K 70000 K 110 K 60 SOUND !
+:CG_1
+  CE F K 56 A F SWELL L CG_N *
+  BURST C
+:CG_N
+  K 1 A CG_L B
+:BURST                              # cell CE
+  K 4 CE F T
+  K 100 K 101 RND C A D SCORE F A SCORE T  BURSTN T
+  K 6 K 200000 K 255 K 900 SOUND K 20000 Z BEND
+  K 0 K 9000 K 220 K 700 SOUND K 3000 Z BEND
+  CE F K 24 SPLASH C
+  HP F K 20 A K 100 MIN HP T
+  PX F PY F PZ F NEARTO C D BLAST L N BU_FAR *
+  BLAST Z S K 14 M K 16 SAR K 4 A HURT C                    # near it, it hurts: 4 to 81
+  LANDED F CE F E N BU_1 *
+  K 0 LANDED T K 0 INJ T
+:BU_1
+  &"You were too near when it burst" SAY C BU_2 B
+:BU_FAR
+  !
+  MSG UI_NEW C &"Burst: " UI_ADD C BURSTN F UI_ADDN C &" new phages" UI_ADD C K 400 MSGT T
+:BU_2                               # and they infect the green ones nearby
+  CE F TO T  K 0
+:BU_L
+  D NCELL L N BU_E *
+  D CSZ M CELLS A CE T
+  CE F F K 1 E N BU_N *
+  TO F K 8 A F TO F K 16 A F TO F K 24 A F NEARTO C K 6 K 16 < L N BU_N *
+  CE F INFECT C
+:BU_N
+  K 1 A BU_L B
+:BU_E
+  ! TO F CE T LEFTOVER B
+
+:BODYGO                             # antibodies: near you they come, else they drift
+  K 0
+:BG_L
+  D NBODY L N SP_E *
+  D K 6 < BODIES A BO T
+  BO F F N BG_N *
+  BO F F K 0 L BG_WAIT *
+  MOVEIT C
+  PX F PY F PZ F FROMBO C D DIST T
+  D K 50000 L BG_TOUCH *
+  K 9 K 16 < L N BG_DRIFT *
+  PX F K 8 BG_AIM C  PY F K 16 BG_AIM C  PZ F K 24 BG_AIM C BG_N B
+:BG_DRIFT                           # turns round at the drop's edge
+  K 8 BG_EDGE C K 16 BG_EDGE C K 24 BG_EDGE C BG_N B
+:BG_WAIT
+  BO F F K 1 A D BO F T BG_N *
+  BO F NEWBODY C BG_N B
+:BG_TOUCH
+  ! BO F TO T K 3 SPLASHBO C  K 8 HURT C
+  &"An antibody has you. Shoot them before they come near" SAY C
+:BG_N
+  K 1 A BG_L B
+:SPLASHBO                           # (n --)  and it is gone
+  BO F SBO T  TO F Z SPLASH C  K -200 SBO F T R
+:BG_AIM                             # (your place, offset --)  its speed goes slowly over to you
+  SA T BO F SA F A F S              # how far
+  LEVEL F K 300 M K 900 A M DIST F K 1 MAX V
+  BO F SA F A K 24 A  D F K 15 M @ A K 4 SAR Z T R
+:BG_EDGE                            # (offset --)
+  BO F A D F D ABS WALL L BE_IN *   # ( place v )
+  K 0 L K 1 < K 1 S K 400 M Z K 24 A T R
+:BE_IN
+  ! ! R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:DRAW
+  MODE F K 1 E DR_TITLE *
+  K 0x02101C G3_TOP T  K 0x04304A G3_LOW T
+  HURTT F N DR_0 *
+  K 0x40101C G3_TOP T
+:DR_0
+  K 524288 K 1835008 K 0x032033 G3_FOG C
+  PX F DX F K 7 M K 1 SAR S  PY F DY F K 7 M K 1 SAR S K 72000 A  PZ F DZ F K 7 M K 1 SAR S   # behind you, and a little above
+  YAW F PITCH F K 0 G3_CAMERA C
+  G3_BEGIN C
+  DUST C CELLSD C BODYD C DARTD C SPARKD C
+  PX F PY F PZ F YAW F PITCH F ROLL C K 26214 PHAGE C
+  SCANNER C
+  G3_SHOW C
+  G3_NEW F UI_SIZED C O N DR_1 *
+  K 0 G3_NEW T SIZES C K -1 BARAT T
+:DR_1
+  TICKN F K 4 > MODE F K 40 < A PAUSED F K 50 < A D BARAT F E DR_2 *
+  BARAT T BARDRAW B
+:DR_2
+  ! R
+:SIZES                              # the letters again
+  GWIDTH UI_W T GHEIGHT UI_H T
+  UI_W F K 960 V K 1 MAX UI_TS T  UI_H F UI_TS F K 40 M S UI_AH T
+  UI_TS F K 40 M D G3_KEEP F E SI_SAME *
+  G3_KEEP T K 1 G3_SW T R           # the 3-D part measures again at the next frame
+:SI_SAME
+  ! R
+:ROLL                               # (-- a)  it leans into a turn
+  HELD K 8 A F HELD F S K 40 M LEAN F K 7 M A K 3 SAR D LEAN T R
+
+:DR_TITLE
+  BARAT F K -2 E UI_SIZED C N P DR_R *
+  K 0x02101C G3_TOP T  K 0x0A3A50 G3_LOW T
+  K 0 K 0 K 0 G3_FOG C
+  K 0 K 0 K 0 K 0 K 0 K 0 G3_CAMERA C
+  G3_BEGIN C
+  K 190000 K -20000 K 560000 K 640 K 150 K 60 K 65536 PHAGE C
+  G3_SHOW C
+  SIZES C K 0 G3_NEW T
+  &"PHAGE" UI_TS F K 40 M UI_TS F K 30 M K 0x00F0FF K 5 BIGTEXT C
+  &"You are a virus that eats bacteria." K 7 K 0xF0F6FF TLINE C
+  &"Land on a green cell, slowly," K 9 K 0xF0F6FF TLINE C
+  &"inject your genome with space," K 10 K 0xF0F6FF TLINE C
+  &"and be far away when it bursts." K 11 K 0xF0F6FF TLINE C
+  &"Purple cells have CRISPR. They cut you." K 13 K 0xC9A0FF TLINE C
+  &"Shoot the white antibodies." K 14 K 0xF0F6FF TLINE C
+  &"arrows  turn      W  faster      S  brake, back" K 17 K 0xA9B8D0 TLINE C
+  &"space  shoot, inject     P  pause     Q  quit" K 18 K 0xA9B8D0 TLINE C
+  K -2 BARAT T  &"press a key" UI_BAR B
+:DR_R
+  R
+:TLINE                              # (text row rgb --)
+  INK T UI_TS F K 20 M M UI_TS F K 40 M Z INK F UI_PUT B
+:BIGTEXT                            # (text x y rgb times --)
+  UI_TS F M K -1 Z GTEXTS R
+
+:BARDRAW
+  MSGT F BD_MSG *
+  MSG UI_NEW C
+:BD_MSG
+  &"" MODE F K 2 E BD_DEAD *  MODE F K 3 E BD_DONE *
+  PAUSED F BD_PAUSE *
+  ! MSG UI_BAR C BD_NUM B
+:BD_DEAD  ! &"Your capsid is broken. A key: the same drop again" UI_BAR C BD_NUM B
+:BD_DONE  ! &"The drop is clear!  A key: the next one" UI_BAR C BD_NUM B
+:BD_PAUSE ! &"paused: P goes on" UI_BAR C
+:BD_NUM
+  &"capsid " K 0x5A8AA8 UI_SAY C  HP F K 0xFF4060 K 0x39FF14 HP F K 35 L PICK2 C UI_SAYN C
+  &"   speed " K 0x5A8AA8 UI_SAY C  SPEED F ABS K 100 M FAST V K 0xFF4060 K 0xF0F6FF SPEED F SOFT G PICK2 C UI_SAYN C
+  &"   green cells " K 0x5A8AA8 UI_SAY C  LEFT F K 0x39FF14 UI_SAYN C
+  &"   new phages " K 0x5A8AA8 UI_SAY C  SCORE F K 0xFFE45E UI_SAYN C
+  &"   drop " K 0x5A8AA8 UI_SAY C  LEVEL F K 0xF0F6FF UI_SAYN C
+  INJ F N DR_R *
+  &"   injected " K 0x5A8AA8 UI_SAY C  INJ F K 100 M INJECT V K 0xFFE45E UI_SAYN C &" %" K 0x5A8AA8 UI_SAY B
+:PICK2                              # (a b flag -- a if flag else b)
+  P2_A *
+  Z
+:P2_A
+  ! R
+
+:PHAGE                              # (x y z yaw pitch roll size --)  head behind, legs ahead
+  G3_PLACE C
+  HEAD3D G3_MESH C
+  K 0 K 0 K -20000 K 0 K 0 K 70000 K 13000 K 0x9AB8D8 G3_ROD C        # the tail
+  K 0 K 0 K 66000 K 0 K 0 K 78000 K 26000 K 0xE0A040 G3_ROD C         # its plate
+  K 0
+:PH_L                               # six legs, bent at the knee
+  D K 6 L N SP_E *
+  D K 1024 M K 6 V SA T
+  SA F G3_COS C K 26000 G3_MUL C SA F G3_SIN C K 26000 G3_MUL C K 72000
+  SA F G3_COS C K 100000 G3_MUL C D KX T SA F G3_SIN C K 100000 G3_MUL C D KY T K 40000
+  K 6000 K 0x70D0C0 G3_ROD C
+  KX F KY F K 40000 SA F G3_COS C K 120000 G3_MUL C SA F G3_SIN C K 120000 G3_MUL C K 135000
+  K 5000 K 0x70D0C0 G3_ROD C
+  K 1 A PH_L B
+
+:CELLSD
+  G3_WORLD C K 0
+:CD_L
+  D NCELL L N SP_E *
+  D CSZ M CELLS A CE T
+  CE F F D N Z K 4 E O CD_N *
+  CE F RADIUS C CRAD T
+  COLOUR C INK T
+  CE F K 8 A F CE F K 32 A F ENDX C QX T  CE F K 16 A F CE F K 40 A F ENDX C QY T  CE F K 24 A F CE F K 48 A F ENDX C QZ T
+  QX F QY F QZ F CRAD F INK F G3_BALL C
+  CE F K 8 A F K 1 < QX F S  CE F K 16 A F K 1 < QY F S  CE F K 24 A F K 1 < QZ F S CRAD F INK F G3_BALL C
+  QX F QY F QZ F  CE F K 8 A F K 1 < QX F S  CE F K 16 A F K 1 < QY F S  CE F K 24 A F K 1 < QZ F S CRAD F INK F G3_ROD C
+  QX F QY F QZ F                    # its tail: a flagellum
+  QX F CE F K 32 A F K 3 M A  QY F CE F K 40 A F K 3 M A SPIN F K 3 < G3_SIN C K 1 SAR A  QZ F CE F K 48 A F K 3 M A
+  K 5000 INK F K 150 G3_DIM C G3_ROD C
+:CD_N
+  K 1 A CD_L B
+:ENDX  K 3 M K 1 SAR A R            # (middle axis -- one end)  1.5 along it
+:COLOUR                             # (-- rgb)  of cell CE
+  CE F F K 2 E CO_2 *
+  CE F F K 3 E CO_3 *
+  K 0x40B860 R
+:CO_2
+  K 0xD040FF K 0x9040D0 CE F K 64 A F PICK2 B
+:CO_3                               # from green to a yellow that glows, and it flickers at the end
+  CE F K 56 A F K 600 G SPIN F K 16 P P CO_W *
+  K 0x40B860 K 0xFFD020 CE F K 56 A F K 256 M SWELL V G3_MIX C R
+:CO_W
+  K 0x1FFFFFF R
+
+:BODYD                              # antibodies: a Y each
+  K 0
+:BD_L
+  D NBODY L N SP_E *
+  D K 6 < BODIES A BO T
+  BO F F K 1 E N BD_N *
+  BO F K 8 A F BO F K 16 A F BO F K 24 A F  SPIN F K 1 < K 4 ' K 90 M A K 1023 P  SPIN F K 1023 P K 0 K 26214 G3_PLACE C
+  K 0 K -60000 K 0 K 0 K 0 K 0 K 11000 K 0xE8E8F0 G3_ROD C
+  K 0 K 0 K 0 K 45000 K 45000 K 0 K 11000 K 0xE8E8F0 G3_ROD C
+  K 0 K 0 K 0 K -45000 K 45000 K 0 K 11000 K 0xE8E8F0 G3_ROD C
+  K 45000 K 45000 K 0 K 19000 K 0xFF6080 G3_BALL C
+  K -45000 K 45000 K 0 K 19000 K 0xFF6080 G3_BALL C
+:BD_N
+  K 1 A BD_L B
+:DARTD
+  G3_WORLD C K 0
+:DD_L
+  D NDART L N SP_E *
+  D K 6 < DARTS A BO T
+  BO F F N DD_N *
+  BO F K 8 A F BO F K 16 A F BO F K 24 A F K 6500 K 0x1FFE45E G3_BALL C
+:DD_N
+  K 1 A DD_L B
+:SPARKD
+  K 0
+:SD_L
+  D NSPARK L N SP_E *
+  D K 6 < SPARKS A BO T
+  BO F F N SD_N *
+  BO F K 8 A F BO F K 16 A F BO F K 24 A F K 9000 K 0x70E0FF G3_BALL C
+:SD_N
+  K 1 A SD_L B
+:DUST                               # specks in the water, always round you: they show that you move
+  G3_WORLD C K 0
+:DU_L
+  D K 48 L N SP_E *
+  D K 7919 M K 123 A PX F DU_AT C  U K 6151 M K 77 A PY F DU_AT C  K 2 ' K 9973 M K 31 A PZ F DU_AT C
+  K 1400 K 0x1306880 G3_BALL C
+  K 1 A DU_L B
+:DU_AT                              # (n you -- place)  every 8 there is another
+  Z K 104729 M U S K 0x7FFFF P A K 262144 S R
+
+# ---------------------------------------------------------------------
+# the scanner, and the sight: dots straight into the 3-D part's picture
+# ---------------------------------------------------------------------
+:DOT                                # (x y w h rgb --)  what is outside is left out
+  DTC T DTH T DTW T DTY T DTX T
+:DO_L
+  DTH F K 0 G N DR_R *
+  DTY F G3_H F ULT N DO_N *
+  DTX F K 0 L DTX F DTW F A G3_W F G O DO_N *
+  DTY F G3_PIT F M DTX F K 2 < A G3_VIEW F A  K 0
+:DO_P                               # ( address i )
+  D DTW F L N DO_PE *
+  U U K 2 < A DTC F Z STORE32
+  K 1 A DO_P B
+:DO_PE
+  ! !
+:DO_N
+  DTY F K 1 A DTY T DTH F K 1 S DTH T DO_L B
+:SCANNER
+  G3_W F K 2 V G3_H F K 2 V D K 6 S K 2 ' Z K 1 K 4 K 0x1FFE45E K 0xFFFFFF P DOT C          # where the darts go
+  U K 4 S U K 1 K 1 K 0xFFFFFF DOT C  U K 4 A U K 1 K 1 K 0xFFFFFF DOT C  ! !
+  G3_W F K 8 V SCR T                # its radius
+  G3_W F SCR F S K 6 S SCX T  SCR F K 1 > K 10 A SCY T
+  SCX F SCR F S SCY F SCR F K 1 < K 1 K 0x206080 DOT C
+  SCX F SCY F SCR F K 1 > S K 1 SCR F K 0x206080 DOT C
+  SCX F K 1 S SCY F K 1 S K 3 K 3 K 0xFFFFFF DOT C
+  K 0
+:SC_L
+  D NCELL L N SC_B *
+  D CSZ M CELLS A CE T
+  CE F F D N Z K 4 E O SC_N *
+  K 0x40FF60  CE F F K 2 E N SC_1 *  ! K 0xC060FF
+:SC_1
+  CE F F K 3 E N SC_2 *  ! K 0xFFE020
+:SC_2
+  CE F K 8 A K 3 BLIP C
+:SC_N
+  K 1 A SC_L B
+:SC_B
+  ! K 0
+:SC_BL
+  D NBODY L N SP_E *
+  D K 6 < BODIES A D F K 1 E N SC_BN *
+  K 0xFFFFFF Z K 8 A K 2 BLIP C K 1 A SC_BL B
+:SC_BN
+  ! K 1 A SC_BL B
+:BLIP                               # (rgb place size --)
+  SA T D F PX F S QX T D K 8 A F PY F S QY T K 16 A F PZ F S QZ T INK T
+  QX F YAW F G3_COS C G3_MUL C QZ F YAW F G3_SIN C G3_MUL C S  SCR F M K 21 SAR SCX F A KX T      # to the right
+  QX F YAW F G3_SIN C G3_MUL C QZ F YAW F G3_COS C G3_MUL C A  SCR F M K 22 SAR SCY F Z S KY T    # ahead
+  QY F SCR F M K 22 SAR QT T        # up
+  KX F K 1 A KY F KY F QT F S MIN K 1 QT F ABS INK F K 130 G3_DIM C DOT C
+  KX F KY F QT F S K 1 S SA F K 2 SA F MIN INK F DOT B
+
+.align 8
+:HEAD3D                             # an icosahedron, drawn out: the head, full of DNA
+.quad 12 20
+.quad 0 0 -110000            0 44000 -82000         41800 13600 -82000      25800 -35600 -82000
+.quad -25800 -35600 -82000   -41800 13600 -82000    25800 35600 -34000      41800 -13600 -34000
+.quad 0 -44000 -34000        -41800 -13600 -34000   -25800 35600 -34000     0 0 -12000
+.dword 0 1 2 0x40A0E0   0 2 3 0x3890D0   0 3 4 0x3080C0   0 4 5 0x3890D0   0 5 1 0x48A8E8
+.dword 1 6 2 0x50B0F0   2 6 7 0x4098D8   2 7 3 0x3888C8   3 7 8 0x3078B0   3 8 4 0x2870A8
+.dword 4 8 9 0x3078B0   4 9 5 0x3888C8   5 9 10 0x4098D8  5 10 1 0x50B0F0  1 10 6 0x58B8F8
+.dword 11 7 6 0x4098D8  11 8 7 0x3078B0  11 9 8 0x2870A8  11 10 9 0x3078B0 11 6 10 0x4098D8
+.align 8
+:LEVEL   .quad 1
+:MODE    .quad 1                    # 0 playing 1 the title 2 dead 3 the drop is clear
+:MODET   .quad 0
+:SCORE   .quad 0
+:HP      .quad 100
+:LEFT    .quad 0
+:BUSY    .quad 0
+:NGOOD   .quad 0
+:SEED    .quad 1
+:TICKN   .quad 0
+:SPIN    .quad 0
+:FRAMES  .quad 0
+:LAST    .quad 0
+:QUITS   .quad 0
+:PAUSED  .quad 0
+:PX      .quad 0
+:PY      .quad 0
+:PZ      .quad 0
+:DX      .quad 0
+:DY      .quad 0
+:DZ      .quad 65536
+:YAW     .quad 0
+:PITCH   .quad 0
+:LEAN    .quad 0
+:SPEED   .quad 0
+:TURNT   .quad 0
+:LANDED  .quad 0
+:INJ     .quad 0
+:GUNT    .quad 0
+:HURTT   .quad 0
+:MSGT    .quad 0
+:TRIGGER .quad 0
+:FIRING  .quad 0
+:HELD    .zero 48                   # left right up down, faster, back
+:HOLD    .zero 48
+:SCANS   .byte 0xCB 0xCD 0xC8 0xD0 0x11 0x1F
+.align 8
+:CE      .quad 0
+:BO      .quad 0
+:TO      .quad 0
+:SBO     .quad 0
+:SPN     .quad 0
+:BURSTN  .quad 0
+:DIST    .quad 0
+:NX      .quad 0
+:NY      .quad 0
+:NZ      .quad 0
+:QX      .quad 0
+:QY      .quad 0
+:QZ      .quad 0
+:QT      .quad 0
+:SA      .quad 0
+:SB      .quad 0
+:KX      .quad 0
+:KY      .quad 0
+:CRAD    .quad 0
+:INK     .quad 0
+:BARAT   .quad -1
+:DTX     .quad 0
+:DTY     .quad 0
+:DTW     .quad 0
+:DTH     .quad 0
+:DTC     .quad 0
+:SCX     .quad 0
+:SCY     .quad 0
+:SCR     .quad 0
+:CELLS   .zero 864
+:BODIES  .zero 768
+:DARTS   .zero 512
+:SPARKS  .zero 1536
+:MSG     .zero 128

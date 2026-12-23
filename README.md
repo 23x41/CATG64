@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (157 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (158 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -902,6 +902,13 @@ altogether, is worked out from a spare strand that is the XOR of all the others.
 purpose with D, B and K, press S to scrub, and watch the file come back. `vault FILE OUT.fa`
 and `vault OUT.fa FILE` do it without the picture.
 
+`gel FILE` cuts DNA with restriction enzymes and runs the pieces on an agarose gel: a ladder,
+the DNA uncut, EcoRI, BamHI, and both. Short pieces run faster, long ones hold more dye and glow
+brighter. The arrows choose a band and show where in the DNA it is from, S cuts it out and saves
+it as a file, + and - change the agarose, and C joins the ends into a ring first. On
+`dna/large/phage-lambda.fa` the bands are the ones every catalogue prints: 21226, 7421, 5804,
+5643, 4878 and 3530 for EcoRI.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -920,7 +927,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1399,6 +1406,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `familytest` | `family`: genes, alignment, distances, every branch and the hundred trees' method against the same rules in Python; the root, the keys, and the OS's own build of it |
 | `vaulttest` | `vault`: Reed and Solomon over GF(256), every strand and every saved file against the same code in Python; damaged, burst and destroyed strands mended; the screen, the keys and the OS's own build of it |
 | `secrettest` | `secret`: every file it saves, byte for byte, against the same code in Python (both strands, RNA, small letters, N), proteins unchanged, every codon on the screen; no message by chance in any gene of `/dna`; the OS's own build of it |
+| `geltest` | `gel`: every piece of phage lambda and of a ring against string searches in Python, every band in the pixels, the saved pieces; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

@@ -1,0 +1,516 @@
+# crispr.aa -- CRISPR surgeon: find the target, cut it, repair it, and do no other harm
+#   catg> crispr          (job 1)
+#   catg> crispr 3        (the third job)
+#
+# Four jobs on real genes of /dna/small.  Two are real experiments: the sickle-cell change in
+# haemoglobin (GAG -> GTG, Glu6Val) and APOE4 -> APOE3 (Arg112Cys).  The other two knock a gene
+# out, which is what a frame shift does.
+#
+#   1  move along the gene.  A guide is 20 bases that end at a PAM, the three bases NGG (or CCN
+#      on the other strand) that Cas9 needs; without one it does not cut.  n and p jump
+#      from PAM to PAM, the arrows move a base, PgUp and PgDn 30
+#   2  space takes the guide under the cursor.  The program then looks for the same 20 bases
+#      everywhere else in the gene, on both strands: an off-target is one with 3 mismatches or
+#      fewer, of which at most 1 in the 12 bases next to the PAM (the seed).  Every one costs you
+#   3  c cuts.  Cas9 cuts between the 17th and 18th base of the guide, three before the PAM
+#   4  the cell repairs the cut: 1 NHEJ, which loses 1 to 3 bases and shifts the frame, or
+#      2 HDR, which needs the donor DNA and only works within 12 bases of the cut
+#   5  the protein is translated again, and the job is judged
+#
+# Score: 100, less 12 for each off-target and 20 for a repair the job did not want. More than
+# three off-targets, or a protein that is neither mended nor knocked out, is a failure.
+
+.const EDIT   0xA00000              # the gene as it is now
+.const PROT0  0xA40000              # the protein it should have
+.const PROT1  0xA60000              # the one it has
+.const MAXB   0x30000
+.const SEED   12                    # bases next to the PAM
+.const MAXMM  3
+.const SEEDMM 1
+.const HDRFAR 12                    # how far the donor reaches
+.const ROWB   60                    # bases a row
+.const NROWS   7
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "ui.inc"
+.include "play.inc"
+:MAIN
+  ARGV ATOI K 1 MAX K 4 MIN LEVEL T
+  UI_OPEN C N NOFB *
+  __TICKS F PL_SEED T
+  SETUP C N END *
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C K 1 STALE T
+:LO_1
+  STALE F N LO_2 *
+  K 0 STALE T DRAW C
+:LO_2
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  SNDOFF GEND
+  "crispr: job " LEVEL F PUTN ", score " SCORE F PUTN CR
+:END
+  R
+:NOFB
+  "crispr draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# a job
+# ---------------------------------------------------------------------
+:SETUP
+  LEVEL F K 1 S K 6 M K 3 < LEVELS A JOB T
+  JOB F F FA_LOAD C N SE_NO *
+  FA_LEN F MAXB G SE_BIG *
+  K 20 FA_ORFS C
+  FA_NORF F N SE_NOORF *
+  K 0 FA_ORF C D K 24 A F K 1 S ORFA T  D K 8 A F K 0 L SE_MINUS *
+  K 32 A F ORFB T
+  FA_SEQ EDIT FA_LEN F MOVE
+  JOB F K 8 A F K 1 S K 3 M ORFA F A JOB F K 16 A F A TARGET T     # the base the job is about
+  JOB F K 32 A F N SE_ILL *
+  TARGET F EDIT A FETCH8 JOB F K 24 A F E N SE_ILL1 *              # it must be the healthy one
+  JOB F K 32 A F TARGET F EDIT A STORE8                            # make it ill
+:SE_ILL
+  ORFA F PROT0 TRANSLATE C LEN0 T
+  K 0 CUR T  K -1 GUIDE T  K 0 OFFS T  K 0 PHASE T  K 0 CUT T  K 0 DEL T  K 100 SCORE T  K 0 WON T
+  K 0 MSG STORE8
+  TARGET F K 40 S K 0 MAX CUR T
+  NEXTPAM C
+  K 1 STALE T K 1 R
+:SE_ILL1
+  "this gene is not the one the job knows (it has been changed?)" CR K 0 R
+:SE_MINUS
+  ! ! "the gene runs backwards in this file" CR K 0 R
+:SE_NOORF
+  "no protein in " JOB F F PUTS CR K 0 R
+:SE_BIG
+  "that gene is too big for this program" CR K 0 R
+:SE_NO
+  K 0 R
+
+:TRANSLATE                          # (orf-start buffer -- amino acids)  until a stop or the end
+  TRP T TRQ T  K 0
+:TR_L                               # ( n )
+  TRQ F K 3 ' K 3 M A D K 2 A FA_LEN F DEL F S L N TR_E *
+  EDIT A FA_CODON C FA_CODE A FETCH8
+  D K 42 E TR_E1 *
+  U TRP F A STORE8
+  K 1 A TR_L B
+:TR_E1
+  !
+:TR_E
+  ! D TRP F A K 0 Z STORE8 R
+
+# ---------------------------------------------------------------------
+# PAM sites and guides
+# ---------------------------------------------------------------------
+:PAMAT                              # (i -- 1 plus, 2 minus, 0 none)  a site whose guide fits
+  D K 20 L PA_NO *
+  D K 2 A FA_LEN F DEL F S L N PA_NO *
+  D K 1 A EDIT A FETCH8 K 3 E U K 2 A EDIT A FETCH8 K 3 E P PA_PLUS *
+  D EDIT A FETCH8 K 1 E U K 1 A EDIT A FETCH8 K 1 E P N PA_NO *
+  D K 22 A FA_LEN F DEL F S L N PA_NO *
+  ! K 2 R
+:PA_PLUS
+  ! K 1 R
+:PA_NO
+  ! K 0 R
+:GUIDEOF                            # (i -- )  the 20 bases of the site at i, to GBUF, PAM-end last
+  D PAMAT C D GSTR T K 2 E GO_MINUS *
+  K 20 S  K 0
+:GO_L                               # ( from j )
+  D K 20 L N GO_E *
+  U U A EDIT A FETCH8  U GBUF A STORE8
+  K 1 A GO_L B
+:GO_E
+  ! ! R
+:GO_MINUS                           # its own strand reads back from i+22 to i+3
+  K 22 A  K 0
+:GO_ML
+  D K 20 L N GO_E *
+  U U S EDIT A FETCH8 K 2 X  U GBUF A STORE8
+  K 1 A GO_ML B
+:CUTOF                              # (i -- where the cut is)  three bases from the PAM
+  D PAMAT C K 2 E CU_M *
+  K 3 S R
+:CU_M
+  K 6 A R
+
+:TAKE                               # (i --)  this site becomes the guide
+  D GUIDE T  D GUIDEOF C  GSTR F GSTRAND T
+  CUTOF C CUT T
+  COUNTOFF C OFFS T
+  K 1 PHASE T  K 0 DEL T
+  K 4 K 60000 K 150 K 150 SOUND ! R
+:COUNTOFF                           # (-- how many other sites the guide nearly matches)
+  K 0 OFFN T  K 0
+:CO_L                               # ( i )
+  D FA_LEN F DEL F S L N CO_E *
+  D GUIDE F E CO_N *
+  D PAMAT C N CO_N *
+  D OBUF GUIDEOF2 C
+  MISMATCH C N CO_N *
+  OFFN F K 1 A OFFN T
+:CO_N
+  K 1 A CO_L B
+:CO_E
+  ! OFFN F R
+:GUIDEOF2                           # (i buffer --)  as GUIDEOF, into another place
+  OB T  D GUIDEOF C
+  K 0
+:G2_L
+  D K 20 L N G2_E *
+  D GBUF A FETCH8 U OB F A STORE8
+  K 1 A G2_L B
+:G2_E
+  ! R
+:MISMATCH                           # (-- flag)  is OBUF near enough to GBUF to be cut too?
+  K 0 MMN T K 0 MMS T  K 0
+:MM_L
+  D K 20 L N MM_E *
+  D GBUF A FETCH8 U OBUF A FETCH8 E MM_N *
+  MMN F K 1 A MMN T
+  D K 8 G N MM_N *                  # the seed: the 12 next to the PAM
+  MMS F K 1 A MMS T
+:MM_N
+  K 1 A MM_L B
+:MM_E
+  !
+  MMN F MAXMM G N MMS F SEEDMM G N P R
+
+:NEXTPAM                            # on to the next site
+  CUR F
+:NP_L
+  K 1 A
+  D FA_LEN F DEL F S L N NP_E *
+  D PAMAT C N NP_L *
+  CUR T R
+:NP_E
+  ! R
+:PREVPAM
+  CUR F
+:PP_L
+  K 1 S
+  D K 0 L NP_E *
+  D PAMAT C N PP_L *
+  CUR T R
+
+# ---------------------------------------------------------------------
+# cutting and repair
+# ---------------------------------------------------------------------
+:DOCUT
+  K 2 PHASE T
+  K 6 K 40000 K 200 K 250 SOUND K 9000 Z BEND R
+:REPAIR                             # (1 NHEJ, 2 HDR --)
+  D HOW T K 2 E RE_HDR *
+  K 3 PL_RND C K 1 A D DEL T        # 1 to 3 bases are lost
+  CUT F EDIT A D U A FA_LEN F CUT F S DEL F S MOVE
+  &"The cut is joined again, and " SAY C DEL F SAYN C &" bases are gone." SAY C
+  JUDGE B
+:RE_HDR
+  CUT F TARGET F S ABS HDRFAR G RE_FAR *
+  JOB F K 32 A F N RE_NODON *
+  JOB F K 24 A F TARGET F EDIT A STORE8
+  &"The donor is copied in. The letter is mended." SAY C
+  JUDGE B
+:RE_FAR
+  &"The donor does not reach: the cut is " SAY C CUT F TARGET F S ABS SAYN C &" bases away. Nothing is mended." SAY C
+  JUDGE B
+:RE_NODON
+  &"There is no donor for this job: the cut is simply joined." SAY C
+  JUDGE B
+:JUDGE
+  ORFA F PROT1 TRANSLATE C LEN1 T
+  OFFS F K 12 M SCORE F Z S K 0 MAX SCORE T
+  JOB F K 40 A F HOW F E N JU_WRONG *
+  JU_1 B
+:JU_WRONG
+  SCORE F K 20 S K 0 MAX SCORE T
+:JU_1
+  JOB F K 40 A F K 2 E JU_MEND *
+  LEN1 F K 5 M LEN0 F K 3 M L WON T  JU_2 B
+:JU_MEND
+  LEN1 F LEN0 F E SAMEPROT C P WON T
+:JU_2
+  OFFS F MAXMM G N JU_3 *
+  K 0 WON T
+  &" Too many other cuts: the genome is in pieces." SAY C
+:JU_3
+  SCORE F K 1 L N JU_4 *
+  K 0 WON T
+:JU_4
+  WON F N JU_LOST *
+  K 4 PHASE T
+  K 4 K 52325 K 180 K 400 SOUND !  K 4 K 65926 K 180 K 400 SOUND !  K 4 K 78399 K 180 K 700 SOUND ! R
+:JU_LOST
+  K 5 PHASE T  K 0 SCORE T
+  K 3 K 24000 K 200 K 900 SOUND K 5000 Z BEND R
+:SAMEPROT                           # (-- flag)
+  K 0
+:SP_L
+  D LEN0 F L N SP_Y *
+  D PROT0 A FETCH8 U PROT1 A FETCH8 E N SP_N *
+  K 1 A SP_L B
+:SP_Y
+  ! K 1 R
+:SP_N
+  ! K 0 R
+:SAY                                # (text --)  on at the end of the message
+  MSG MSGEND F A UI_NEW C UI_ADD C
+  MSG STRLEN MSGEND T R
+:SAYN
+  UI_NUM C SAY B
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS
+  UI_KEY C
+  D K -1 E KE_E *
+  D K 27 E U K 'Q' E O KE_Q *
+  PHASE F K 4 L N KE_DONE *
+  D K 1004 E KE_L *  D K 1003 E KE_R *  D K 1007 E KE_PU *  D K 1008 E KE_PD *
+  D K 'N' E KE_N *   D K 'P' E KE_P *
+  D K 32 E KE_SP *   D K 'C' E KE_C *
+  PHASE F K 2 E N KE_X *
+  D K '1' E KE_1 *   K '2' E KE_2 *
+  R
+:KE_E
+  ! R
+:KE_X
+  ! R
+:KE_Q
+  ! K 1 QUITS T R
+:KE_L   ! K -1 KE_BY B
+:KE_R   ! K 1 KE_BY B
+:KE_PU  ! K -30 KE_BY B
+:KE_PD  ! K 30
+:KE_BY
+  CUR F A K 0 MAX FA_LEN F DEL F S K 1 S MIN CUR T K 1 STALE T R
+:KE_N   ! NEXTPAM C K 1 STALE T R
+:KE_P   ! PREVPAM C K 1 STALE T R
+:KE_SP
+  ! PHASE F K 2 G KE_X *
+  CUR F PAMAT C N KE_NOPAM *
+  K 0 MSGEND T K 0 MSG STORE8
+  CUR F TAKE C K 1 STALE T R
+:KE_NOPAM
+  K 0 MSGEND T K 0 MSG STORE8
+  &"No PAM here: Cas9 cannot cut without NGG (or CCN). Press n for the next one." SAY C K 1 STALE T R
+:KE_C
+  ! PHASE F K 1 E N KE_X1 *
+  DOCUT C K 1 STALE T R
+:KE_X1
+  R
+:KE_1   ! K 1 KE_REP B
+:KE_2   K 2
+:KE_REP
+  PHASE F K 2 E N KE_X1 *
+  REPAIR C K 1 STALE T R
+:KE_DONE                            # a key goes on to the next job, or tries this one again
+  D K 1 S K 10 ULT N KE_X2 *
+  WON F N KE_AGAIN *
+  LEVEL F K 4 L N KE_AGAIN *
+  LEVEL F K 1 A LEVEL T
+:KE_AGAIN
+  ! SETUP C ! R
+:KE_X2
+  ! R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:DRAW
+  K 0 K 0 UI_W F UI_AH F K 0x080412 FILLRECT
+  JOB F K 48 A F  UI_TS F K 4 M  UI_TS F K 3 M  K 0xFF2BD6  UI_PUT C
+  JOB F F  UI_TS F K 4 M  UI_TS F K 21 M  K 0x5A8AA8  UI_PUT C
+  LINEB UI_NEW C &"job " UI_ADD C LEVEL F UI_ADDN C &" of 4    " UI_ADD C JOB F K 56 A F UI_ADD C
+  LINEB UI_TS F K 4 M UI_TS F K 36 M K 0xF0F6FF UI_PUT C
+  BASES C
+  PANEL C
+  PHASE F K 3 < SAYS A F UI_BAR C
+  LINEB UI_NEW C &"score " UI_ADD C SCORE F UI_ADDN C &"   off-target cuts " UI_ADD C
+  PHASE F K 1 L KE_X2 *
+  OFFS F UI_ADDN C
+  LINEB K 0xA9B8D0 UI_SAY B
+
+:ROWTOP  K 56 A UI_TS F M R         # (row -- y in dots)
+:BASES                              # the gene round the cursor
+  CUR F ROWB K 3 M K 2 V S ROWB V ROWB M K 0 MAX FROM T
+  K 0
+:BA_R                               # ( row )
+  D NROWS L N BA_E *
+  D ROWB M FROM F A                 # ( row first )
+  D FA_LEN F DEL F S L N BA_NR *
+  D LINEB UI_NEW C
+  LINEB K 4 ' K 6 M ROWTOP C UI_TS F K 44 M K 0x202840 FILLRECT         # (the number's lane)
+  LINEB UI_NEW C U K 1 A UI_ADDN C
+  LINEB UI_TS F M K 3 ' K 6 M ROWTOP C K 0x5A6488 UI_PUT C
+  K 0
+:BA_C                               # ( row first j )
+  D ROWB L N BA_NC *
+  U U A D FA_LEN F DEL F S L N BA_NC *
+  D ONEB C
+  K 1 A BA_C B
+:BA_NC
+  ! !
+:BA_NR
+  ! K 1 A BA_R B
+:BA_E
+  ! R
+:ONEB                                # (row base-index --)  one letter, in the colour of what it is
+  D BX T
+  COLOUROF C INKB T
+  GUIDE F K 0 L ON_1 *
+  BX F GUIDE F K 20 S GUIDE F INSIDE C GSTRAND F K 1 E P
+  BX F GUIDE F K 3 A GUIDE F K 23 A INSIDE C GSTRAND F K 2 E P O N ON_1 *
+  BX F FROM F S ROWB % UI_TS F K 6 M M UI_TS F K 44 M A   # x
+  K 2 ' K 6 M ROWTOP C UI_TS F K 6 M UI_TS F K 8 M K 0x283060 FILLRECT
+:ON_1
+  PHASE F K 1 G N ON_2 *
+  BX F CUT F E N ON_2 *
+  BX F FROM F S ROWB % UI_TS F K 6 M M UI_TS F K 44 M A K 1 S
+  K 2 ' K 6 M ROWTOP C K 2 UI_TS F M UI_TS F K 8 M K 0xFF2BD6 FILLRECT
+:ON_2
+  BX F CUR F E N ON_3 *
+  BX F FROM F S ROWB % UI_TS F K 6 M M UI_TS F K 44 M A
+  K 2 ' K 6 M ROWTOP C UI_TS F K 6 M UI_TS F K 8 M K 0x606090 FILLRECT
+:ON_3
+  LETTER C
+  BX F FROM F S ROWB % UI_TS F K 6 M M UI_TS F K 44 M A
+  K 3 ' K 6 M ROWTOP C INKB F UI_PUT C R
+:LETTER                             # (-- text)  one base
+  LETB BX F EDIT A FETCH8 K 3 < &"TCAG" A FETCH8 STORE8  K 0 LETB K 1 A STORE8  LETB R
+:COLOUROF                           # (base-index -- rgb)
+  D TARGET F E CO_T *
+  D PAMAT C CO_P *
+  D ORFA F L U ORFB F G O CO_OUT *
+  ! K 0xF0F6FF R
+:CO_T   ! K 0xFF4060 R
+:CO_P   ! K 0x39FF14 R
+:CO_OUT ! K 0x707898 R
+:INSIDE                             # (i a b -- flag)  a <= i < b
+  @ D K 3 ' L N IN_NO *
+  K 2 ' ULT Z ! R
+:IN_NO
+  ! ! ! K 0 R
+
+:PANEL                              # the guide, the off-targets, the proteins, the message
+  NROWS K 1 A K 6 M ROWTOP C PY T
+  PHASE F N PA_MSG *
+  LINEB UI_NEW C &"guide " UI_ADD C
+  K 0
+:PA_G
+  D K 20 L N PA_GE *
+  D GBUF A FETCH8 K 3 < &"TCAG" A FETCH8 UI_ADDC C
+  K 1 A PA_G B
+:PA_GE
+  !
+  &"   " UI_ADD C GSTRAND F K 1 E &"+ strand" &"- strand" PICK2 C UI_ADD C
+  &"   off-target cuts " UI_ADD C OFFS F UI_ADDN C
+  LINEB UI_TS F K 4 M PY F K 0xFFE45E UI_PUT C
+  LINEB UI_NEW C &"cut between " UI_ADD C CUT F UI_ADDN C &" and " UI_ADD C CUT F K 1 A UI_ADDN C
+  &",  " UI_ADD C CUT F TARGET F S ABS UI_ADDN C &" bases from the target letter" UI_ADD C
+  LINEB UI_TS F K 4 M PY F UI_TS F K 11 M A K 0xA9B8D0 UI_PUT C
+  PY F UI_TS F K 22 M A PY T
+:PA_MSG
+  PHASE F K 2 L N PA_P *
+  MSG UI_TS F K 4 M PY F K 0xF0F6FF UI_PUT C
+  PY F UI_TS F K 11 M A PY T
+:PA_P
+  PHASE F K 3 L N PA_R *
+  LINEB UI_NEW C &"protein wanted  " UI_ADD C LEN0 F UI_ADDN C &" amino acids: " UI_ADD C PROT0 K 24 SHORT C
+  LINEB UI_TS F K 4 M PY F K 0x5A8AA8 UI_PUT C
+  LINEB UI_NEW C &"protein now     " UI_ADD C LEN1 F UI_ADDN C &" amino acids: " UI_ADD C PROT1 K 24 SHORT C
+  LINEB UI_TS F K 4 M PY F UI_TS F K 11 M A WON F K 0x39FF14 K 0xFF4060 PICK2 C UI_PUT C
+:PA_R
+  R
+:SHORT                              # (addr n --)  n letters of it, then dots
+  SHN T SHA T  K 0
+:SH_L
+  D SHN F L N SH_E *
+  D SHA F A FETCH8 D N SH_E1 *
+  UI_ADDC C
+  K 1 A SH_L B
+:SH_E1
+  !
+:SH_E
+  ! &"..." UI_ADD B
+:PICK2                              # (flag a b -- a if flag else b)
+  @ P2_A *
+  Z ! R
+:P2_A
+  ! R
+
+.align 8
+:SAYS   .quad SY_0 SY_1 SY_2 SY_3 SY_4 SY_5
+:SY_0 .string "arrows move   n p  next PAM   space  take the guide   Q  quit"
+:SY_1 .string "c  cut here, or take another guide with space"
+:SY_2 .string "the cell repairs it:  1  NHEJ, 1 to 3 bases lost    2  HDR, with the donor"
+:SY_3 .string ""
+:SY_4 .string "Done!  A key: the next job"
+:SY_5 .string "That did not work.  A key: this job again"
+# a job: file, codon of the ORF, base in it (0 1 2), healthy base, ill base (0 = none),
+#        the repair it wants (1 NHEJ 2 HDR), name, what to do
+:LEVELS
+.quad L1_F  7   1  2  0  2  L1_N  L1_W
+.quad L2_F 10   1  3  0  1  L2_N  L2_W
+.quad L3_F 130  1  0  1  2  L3_N  L3_W
+.quad L4_F 10   1  3  0  1  L4_N  L4_W
+:L1_F .string "/dna/small/human-beta-globin.fa"
+:L1_N .string "1  SICKLE CELL"
+:L1_W .string "The 17th letter of the gene is T; it should be A. Mend it with the donor (HDR)."
+:L2_F .string "/dna/small/ecoli-lacz.fa"
+:L2_N .string "2  KNOCK OUT lacZ"
+:L2_W .string "Break this gene early, so that the frame shifts and the protein is cut short (NHEJ)."
+:L3_F .string "/dna/small/human-apoe.fa"
+:L3_N .string "3  APOE4 -> APOE3"
+:L3_W .string "Codon 130 reads CGC (arginine); APOE3 has TGC (cysteine). Mend the first letter (HDR)."
+:L4_F .string "/dna/small/hepatitis-b-virus.fa"
+:L4_N .string "4  DISABLE A VIRUS"
+:L4_W .string "Cut the virus's gene near its start and let the cell join it badly (NHEJ)."
+.align 8
+:LEVEL   .quad 1
+:JOB     .quad 0
+:STALE   .quad 1
+:QUITS   .quad 0
+:FRAMES  .quad 0
+:CUR     .quad 0
+:FROM    .quad 0
+:GUIDE   .quad -1
+:GSTR    .quad 0
+:GSTRAND .quad 0
+:OFFS    .quad 0
+:OFFN    .quad 0
+:OB      .quad 0
+:MMN     .quad 0
+:MMS     .quad 0
+:PHASE   .quad 0
+:CUT     .quad 0
+:DEL     .quad 0
+:HOW     .quad 0
+:SCORE   .quad 100
+:WON     .quad 0
+:ORFA    .quad 0
+:ORFB    .quad 0
+:TARGET  .quad 0
+:LEN0    .quad 0
+:LEN1    .quad 0
+:TRP     .quad 0
+:TRQ     .quad 0
+:BX      .quad 0
+:INKB    .quad 0
+:PY      .quad 0
+:SHA     .quad 0
+:SHN     .quad 0
+:MSGEND  .quad 0
+:GBUF    .zero 24
+:OBUF    .zero 24
+:LETB    .zero 8
+:MSG     .zero 400
+:LINEB   .zero 200

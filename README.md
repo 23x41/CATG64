@@ -4,7 +4,7 @@
 
 [Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (162 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (164 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -921,6 +921,13 @@ choices and the codons make them, one each, so the same gene always tells the sa
 mutation tells another. A word has the colour of the kind of amino acid that chose it. The
 grammar is at the end of `oracle.aa`, in plain text, for your own words.
 
+`tracker [FILE]` is a music editor: up to 64 patterns of 64 rows and eight channels, 16 instruments,
+and an order to play them in, with the keyboard as a piano or with the mouse. The song plays in the
+background while you edit. It is saved as DNA: ATG, 61 sense codons used as digits, TAA. So a
+song is one long gene, which `ribosome` can translate and which runs as a program by its name.
+`tracker songs/drift.song` opens a song that comes with the disk, and `music mysong.fa` plays one.
+The DNA part is `song.inc`, for programs of your own.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -939,7 +946,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1421,6 +1428,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `geltest` | `gel`: every piece of phage lambda and of a ring against string searches in Python, every band in the pixels, the saved pieces; the OS's own build of it |
 | `badgetest` | `badge` and the desktop's tiles: the 49 squares and every note of the jingle against the same rules in Python; 2000 files, no two alike; the OS's own build of it |
 | `oracletest` | `oracle`: 25 poems and stories, every word, colour and line, against the same grammar followed in Python; 6000 made-up genes; the OS's own build of it |
+| `trackertest` | `tracker`, `song.inc`, `music`: songs typed and clicked in, byte for byte what the kernel is given to play and what is saved, against the same in Python; three songs there and back; the OS's own build |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

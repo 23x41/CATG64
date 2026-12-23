@@ -4,37 +4,36 @@
 #   catg> music drift once
 #   catg> music off                music alone lists the songs there are
 #
-# NAME is /songs/NAME.song, or any file.  tools/mksongs.py writes them.
+# NAME is /songs/NAME.song, or any file: a .song (tools/mksongs.py writes them), or
+# DNA that has a song in it, from tracker or piano (song.inc).
   MAIN B
 .const SONGBUF 0x600000
-.const SONGMAX 65536
 .const PATH    0x5F0000
 .include "fasta.inc"            # FA_ARGS
+.include "song.inc"             # SG_READ
 :MAIN
   FA_ARGS C
   FA_ARG1 F FETCH8 N LIST *
   FA_ARG1 F &"off" STREQ STOP *
   SNDCARD N NOCARD *
   PATH &"/songs/" CAT C  FA_ARG1 F CAT C  &".song" CAT C !
-  PATH FSFIND D FOUND *
-  ! FA_ARG1 F FSFIND D FOUND *
+  PATH NAMEP T PATH FSFIND D FOUND *
+  ! FA_ARG1 F NAMEP T FA_ARG1 F FSFIND D FOUND *
   ! "no such song: " FA_ARG1 F PUTS CR LIST B
 :FOUND                             # ( id )
-  D FSSIZE D K 1 L U SONGMAX G O BAD *
-  SIZE T
-  SONGBUF FSLOAD N IOERR *
+  !
+  NAMEP F SG_READ C D SIZE T  D N NONE *   # (it has said why)
+  SONGBUF Z MOVE
   FA_ARG2 F &"once" STREQ N K 2 O  # 1 round and round, 2 after this program ends
   FL T
   SONGBUF SIZE F FL F SONG N BAD1 *
   "playing " FA_ARG1 F PUTS "   (music off stops it)" CR R
 :STOP
   SONGOFF R
-:BAD
+:NONE
   ! !
 :BAD1
   FA_ARG1 F PUTS " is not a song" CR R
-:IOERR
-  "disk read error" CR R
 :NOCARD
   "music needs a sound card (an AC'97, as in VirtualBox)" CR R
 :LIST
@@ -50,5 +49,6 @@
   STRLEN A R
 
 .align 8
+:NAMEP .quad 0
 :SIZE .quad 0
 :FL   .quad 0

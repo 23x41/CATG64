@@ -1,0 +1,658 @@
+# tracker.aa -- a music editor; a song is saved as DNA, so it is a gene too
+#   catg> tracker                       a new song
+#   catg> tracker mysong.fa             that one, or a new one of that name
+#   catg> tracker songs/drift.song      (it is saved as drift.fa)
+#
+# A song is patterns, played in an order.  A pattern has a row for every beat
+# and a column for every channel.  Rows go by from top to bottom, and each cell is
+# a note, its instrument and its volume (0 to F; . is full):  C#4 2 9
+#
+#   Z S X D C V G B H N J M   the piano: an octave from C       , and Q 2 W 3 E R ...  the next one
+#   arrows, a click    another cell; left and right also go to its instrument and volume,
+#                      where 0 to 9 and A to F type them       Del or . or Backspace  empty it
+#   space  play the song, stop            Enter  play this pattern, round and round
+#   PgUp PgDn  the place in the order     Ctrl+S  save           Esc  quit (twice, if not saved)
+#   On the right: a click on - or + changes a number, the wheel's way too with Tab: then
+#   up and down choose one, left and right change it, and Tab goes back.
+#
+# The timer interrupt plays (lib/music.aa), so the editor goes on meanwhile.
+# What you change is heard when you start it again; what you type goes where the song is, and
+# when it stops the cursor goes back to where it was.  song.inc is the DNA part.
+
+.const PATS   0x500000              # 64 patterns, each 64 rows of 8 cells of 2 bytes
+.const PATB   1024
+.const SONGB  0xC00000              # the song as lib/music.aa wants it
+.const NFIELD 15
+.const NBUTT  5
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+.include "song.inc"
+:MAIN
+  FA_ARGS C
+  NEWSONG C  NAMEIT C
+  FA_ARG1 F FETCH8 N MA_NEW *
+  FA_ARG1 F D FSFIND MA_READ *
+  ! NAMEB D FSFIND MA_READ *
+  ! MA_NEW B
+:MA_READ
+  SG_READ C D N MA_BAD *
+  U U SG_GOOD C N MA_ILL *
+  ! TAKE C
+:MA_NEW
+  PULLI C
+  UI_OPEN C N NOFB *
+  FRESH C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  FRESH C
+:LO_1
+  FOLLOW C
+  STALE F N LO_2 *
+  DRAW C
+:LO_2
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  SONGOFF SNDOFF GEND
+:END
+  R
+:MA_BAD
+  ! ! R
+:MA_ILL
+  ! ! "that song is damaged" CR R
+:NOFB
+  "tracker draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# the song
+# ---------------------------------------------------------------------
+:CELL                               # (row channel -- address)  in this pattern
+  Z K 8 M A K 1 < CURP F PATB M A PATS A R
+:PATAT  PATB M PATS A R
+
+:NEWSONG
+  PATS PATB K 64 M K 0 FILL
+  ORDER K 256 K 0 FILL
+  INS K 128 K 0 FILL
+  STARTI INS K 64 MOVE R
+
+:TAKE                               # (addr --)  a good song: into its parts
+  SG_A T
+  K 8 SG_AT C TICKS T  K 9 SG_AT C NROWS T  K 10 SG_AT C NCH T  K 11 SG_AT C NPAT T
+  K 12 SG_AT C OLEN T  K 13 SG_AT C LOOPAT T  K 14 SG_AT C NINS T  K 15 SG_AT C VOLUME T
+  INS K 128 K 0 FILL
+  SG_A F K 16 A INS NINS F K 3 < MOVE
+  SG_A F K 16 A NINS F K 3 < A  D ORDER OLEN F MOVE
+  OLEN F A                          # ( p )  the patterns
+  K 0
+:TA_L                               # ( p n )  rows, counted through all of them
+  D NPAT F NROWS F M L N TA_E *
+  U U D NROWS F V PATAT C Z NROWS F % K 4 < A  NCH F K 1 < MOVE
+  Z NCH F K 1 < A Z K 1 A TA_L B
+:TA_E
+  ! !
+  ORDER FETCH8 CURP T R
+
+:GIVE                               # (-- n)  the parts as one song at SONGB
+  SG_MAGIC SONGB K 8 MOVE
+  TICKS F K 8 GB C  NROWS F K 9 GB C  NCH F K 10 GB C  NPAT F K 11 GB C
+  OLEN F K 12 GB C  LOOPAT F K 13 GB C  NINS F K 14 GB C  VOLUME F K 15 GB C
+  INS SONGB K 16 A NINS F K 3 < MOVE
+  SONGB K 16 A NINS F K 3 < A  ORDER U OLEN F MOVE  OLEN F A
+  K 0
+:GI_L
+  D NPAT F NROWS F M L N GI_E *
+  D D NROWS F V PATAT C Z NROWS F % K 4 < A  K 2 '  NCH F K 1 < MOVE
+  Z NCH F K 1 < A Z K 1 A GI_L B
+:GI_E
+  ! SONGB S R
+:GB  SONGB A STORE8 R               # (value offset --)
+
+:HOWBIG                             # (-- bytes the song has)
+  NINS F K 3 < K 16 A OLEN F A  NPAT F NROWS F M NCH F M K 1 < A R
+
+:NAMEIT                             # the file it is saved as: the name with .fa
+  NAMEB UI_NEW C
+  FA_ARG1 F FETCH8 NA_1 *
+  K 1
+:NA_FREE                            # ( n )  song1.fa, or the first that is not there yet
+  NAMEB UI_NEW C &"song" UI_ADD C D UI_ADDN C &".fa" UI_ADD C
+  NAMEB FSFIND N NA_F1 *
+  K 1 A NA_FREE B
+:NA_F1
+  ! R
+:NA_1
+  FA_ARG1 F D
+:NA_L                               # ( last p )  after the last /, if it was a .song
+  D FETCH8 D N NA_E *
+  K '/' E N NA_N *
+  Z ! K 1 A D NA_L B
+:NA_N
+  K 1 A NA_L B
+:NA_E
+  ! D K 5 S &".song" STREQ NA_S *   # ( last end )
+  D K 3 S &".fa" STREQ NA_F *
+  ! ! FA_ARG1 F UI_ADD C &".fa" UI_ADD B
+:NA_F
+  ! ! FA_ARG1 F UI_ADD B
+:NA_S
+  ! UI_ADD C  UI_SP F K 5 S UI_SP T  &".fa" UI_ADD B
+
+:SAVE
+  NOTE UI_NEW C K 1 STALE T
+  HOWBIG C K 65535 G SA_BIG *
+  GIVE C SG_N T
+  NAMEB TITLEB SONGB SG_N F SG_SAVE C
+  D SA_BAD *
+  ! K 0 DIRTY T
+  &"saved as " UI_ADD C NAMEB UI_ADD C &", " UI_ADD C SG_N F K 1 A K 2 V K 9 M K 15 A UI_ADDN C &" bases" UI_ADD B
+:SA_BAD
+  &"not saved: error " UI_ADD C UI_ADDN B
+:SA_BIG
+  &"too long: fewer rows, channels or patterns, please" UI_ADD B
+
+# ---------------------------------------------------------------------
+# playing
+# ---------------------------------------------------------------------
+:PLAY                               # (0 the song | 1 this pattern --)
+  ONLY T K 1 STALE T NOTE UI_NEW C
+  PLAYING F PL_0 *
+  ROW F ROWWAS T POS F POSWAS T     # where the hand was: it goes back there
+:PL_0
+  HOWBIG C K 65535 G SA_BIG *
+  GIVE C D SG_N T                   # ( n )
+  ONLY F N PL_1 *
+  K 1 K 12 GB C K 0 K 13 GB C       # an order of one
+  CURP F SONGB K 16 A NINS F K 3 < A STORE8
+  SONGB K 16 A NINS F K 3 < A D OLEN F A Z K 1 A NPAT F NROWS F M NCH F M K 1 < MOVE
+  OLEN F S K 1 A
+:PL_1
+  SONGB Z K 1 SONG D PLAYING T
+  PL_R *
+  &"no sound card (an AC'97, as in VirtualBox)" UI_ADD B
+:PL_R
+  R
+
+:STOPIT
+  PLAYING F N PL_R *
+  SONGOFF K 0 PLAYING T K -1 PLROW T
+  ROWWAS F NROWS F K 1 S MIN ROW T
+  ONLY F PL_R1 *
+  POSWAS F OLEN F K 1 S MIN GOPOS B
+:PL_R1
+  K 1 STALE T R
+
+:FOLLOW                             # where is it?  The picture goes along with the song
+  PLAYING F N PL_R *
+  SONGAT D K 0 L FO_OFF *
+  K 1 S K 0 MAX
+  D NROWS F % Z NROWS F V           # ( row place )
+  ONLY F FO_ONLY *
+  D OLEN F L FO_2 *                 # after the end it goes round from LOOPAT on
+  OLEN F S OLEN F LOOPAT F S % LOOPAT F A
+:FO_2
+  D POS F E FO_1 *
+  D GOPOS C
+  FO_1 B
+:FO_ONLY
+  ! K 0
+:FO_1
+  !
+  D PLROW F E FO_SAME *
+  D ROW T PLROW T K 1 STALE T R
+:FO_SAME
+  ! R
+:FO_OFF
+  ! STOPIT B
+
+:GOPOS                              # (place in the order --)
+  D POS T ORDER A FETCH8 CURP T K 1 STALE T R
+
+:SOUNDIT                            # (note --)  with the instrument of the hand
+  D N SO_NO *
+  INST F K 3 < INS A IP T
+  IP F K 5 A FETCH8 SIGNED C A K 0 MAX K 119 MIN  D SG_HZ C   # ( note pitch )
+  IP F FETCH8 Z IP F K 1 A FETCH8 IP F K 2 A FETCH16 SOUND    # ( note voice )
+  IP F K 4 A FETCH8 N SO_1 *
+  D K 0 L SO_1 *
+  Z IP F K 4 A FETCH8 SIGNED C A K 0 MAX K 119 MIN SG_HZ C Z BEND R
+:SO_1
+  !
+:SO_NO
+  ! R
+:SIGNED                             # (byte -- number)
+  D K 127 G N SI_R *
+  K 256 S
+:SI_R
+  R
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS
+  UI_KEY C
+  D K -1 E KE_E *
+  D K 27 E KE_Q *
+  K 0 SURE T
+  D K 19 E KE_SAVE *
+  D K 32 E KE_SPACE *  D K 10 E U K 13 E O KE_ENTER *
+  D K 9 E KE_TAB *
+  D K 1007 E KE_PU *  D K 1008 E KE_PD *
+  D K 2000 E KE_CLICK *
+  PANELON F KE_PANEL *
+  D K 1001 E KE_U *  D K 1002 E KE_D *  D K 1003 E KE_R *  D K 1004 E KE_L *
+  D K 1009 E U K 8 E O U K 127 E O U K '.' E O KE_CLR *
+  COLU F KE_HEX *
+  SG_KEY C D K 0 L KE_X *
+  OCTAVE F K 1 A K 12 M A K 119 MIN      # ( note )
+  D SOUNDIT C
+  D HERE C STORE8
+  INST F HERE C K 1 A U U FETCH8 K 0xF0 P O Z STORE8
+  ! !
+:KE_CH                              # changed: and one row down
+  K 1 DIRTY T
+:KE_D1
+  ROW F K 1 A NROWS F % ROW T K 1 STALE T KEYS B
+:KE_E  ! R
+:KE_X  ! KEYS B
+:KE_Q                               # not saved: ask by waiting for a second Esc
+  ! DIRTY F N SURE F O QUITS T
+  QUITS F KE_QR *
+  K 1 SURE T NOTE UI_NEW C &"not saved!  Ctrl+S saves, Esc again quits without" UI_ADD C K 1 STALE T KEYS B
+:KE_QR
+  R
+:KE_SAVE  ! SAVE C KEYS B
+:KE_SPACE ! PLAYING F KE_STOP *  K 0 PLAY C KEYS B
+:KE_ENTER ! K 1 PLAY C KEYS B
+:KE_STOP  STOPIT C KEYS B
+:KE_TAB   ! PANELON F N PANELON T K 1 STALE T KEYS B
+:KE_PU    ! POS F K 1 S K 0 MAX GOPOS C KEYS B
+:KE_PD    ! POS F K 1 A OLEN F K 1 S MIN GOPOS C KEYS B
+:KE_U     ! ROW F NROWS F A K 1 S NROWS F % ROW T K 1 STALE T KEYS B
+:KE_D     ! KE_D1 B
+:KE_R                               # note, instrument, volume, the next channel's note
+  ! COLU F K 1 A D COLU T K 3 L KE_ST *
+  K 0 COLU T CHAN F K 1 A NCH F % CHAN T KE_ST B
+:KE_L
+  ! COLU F K 1 S D COLU T K 0 L N KE_ST *
+  K 2 COLU T CHAN F NCH F A K 1 S NCH F % CHAN T
+:KE_ST  K 1 STALE T KEYS B
+:KE_CLR ! K 0 HERE C STORE16 KE_CH B
+:HERE  ROW F CHAN F CELL B          # (-- address of the cell of the cursor)
+:KE_HEX                             # ( key )  a digit for the instrument or the volume
+  D K 48 S K 10 ULT KE_H1 *
+  D K 65 S K 6 ULT N KE_X *
+  K 7 S
+:KE_H1
+  K 48 S                            # ( digit )
+  HERE C FETCH8 N KE_X *            # (nothing without a note)
+  COLU F K 1 E KE_HI *
+  K 4 < HERE C K 1 A FETCH8 K 15 P O HERE C K 1 A STORE8 KE_CH B
+:KE_HI
+  D NINS F K 1 S G KE_X *
+  HERE C K 1 A FETCH8 K 0xF0 P O HERE C K 1 A STORE8 KE_CH B
+
+:KE_PANEL                           # the numbers on the right
+  D K 1001 E KP_U *  D K 1002 E KP_D *  D K 1003 E KP_R *  D K 1004 E KP_L *
+  ! KEYS B
+:KP_U  ! FIELD F NFIELD A K 1 S NFIELD % FIELD T KE_ST B
+:KP_D  ! FIELD F K 1 A NFIELD % FIELD T KE_ST B
+:KP_R  ! FIELD F K 1 CHANGE C KEYS B
+:KP_L  ! FIELD F K -1 CHANGE C KEYS B
+
+:KE_CLICK
+  !
+  UI_MY F UI_TS F K 24 M L CK_BUTT *
+  UI_MX F PX F L N CK_PANEL *
+  UI_MX F UI_TS F K 56 M L CK_ORDER *
+  UI_MX F GX0 F S D K 0 L KE_X *
+  D UI_TS F K 72 M % UI_TS F K 8 M V Z       # ( letter dots )
+  UI_TS F K 72 M V CH0 F A                   # ( letter channel )
+  D NCH F L N CK_NO *
+  UI_MY F GY0 F S UI_TS F K 16 M V ROW0 F A  # ( letter channel row )
+  UI_MY F GY0 F L CK_NO1 *
+  D NROWS F L N CK_NO1 *
+  ROW T CHAN T
+  D K 3 G Z K 5 G A COLU T  K 0 PANELON T KE_ST B
+:CK_NO1 !
+:CK_NO  ! ! KEYS B
+:CK_BUTT
+  UI_MX F UI_TS F K 88 M V D NBUTT L N KE_X *
+  K 3 < BUTTDO A F C KEYS B
+:CK_ORDER
+  UI_MY F GY0 F S D K 0 L KE_X *
+  UI_TS F K 16 M V ORD0 F A D OLEN F L N KE_X *
+  GOPOS C KEYS B
+:CK_PANEL
+  UI_MY F GY0 F S D K 0 L KE_X *
+  UI_TS F K 20 M V D NFIELD L N KE_X *
+  D FIELD T K 1 STALE T
+  UI_MX F PX F S UI_TS F K 128 M L KE_X *
+  UI_MX F PX F S UI_TS F K 152 M L CK_LESS *
+  UI_MX F PX F S UI_TS F K 200 M L KE_X *
+  K 1 CHANGE C KEYS B
+:CK_LESS
+  K -1 CHANGE C KEYS B
+
+:BU_PLAY  K 0 PLAY B
+:BU_PAT   K 1 PLAY B
+:BU_OCT                             # the hand's octave goes round
+  OCTAVE F K 1 A K 8 % OCTAVE T K 1 STALE T R
+
+# ---------------------------------------------------------------------
+# the numbers: a record each: name, variable, least, most, step
+# ---------------------------------------------------------------------
+:FREC  K 40 M FIELDS A R            # (field -- record)
+:CHANGE                             # (field by --)
+  Z D WHATF T FREC C FR T           # ( by )
+  FR F K 32 A F M FR F K 8 A F F A
+  FR F K 16 A F MAX FR F K 24 A F MIN
+  FR F K 8 A F T
+  K 1 STALE T
+  WHATF F K 7 S K 2 ULT CH_1 *      # (the hand's octave and instrument are not in the song)
+  K 1 DIRTY T
+:CH_1
+  WHATF F K 3 < AFTER A F B
+
+:AF_NONE  R
+:AF_ROWS
+  ROW F NROWS F K 1 S MIN ROW T R
+:AF_CHAN
+  CHAN F NCH F K 1 S MIN CHAN T R
+:AF_LEN                             # the order: a new place has the pattern of the one before it
+  OLEN F K 1 S D N AF_L1 *
+  D OLDLEN F L AF_L1 *
+  D ORDER A K 1 S FETCH8 U ORDER A STORE8
+:AF_L1
+  ! OLEN F OLDLEN T
+  LOOPAT F OLEN F K 1 S MIN LOOPAT T
+  POS F OLEN F K 1 S MIN GOPOS B
+:AF_PAT                             # another pattern in this place; one after the last is a new one
+  CURP F NPAT F MIN CURP T
+  CURP F NPAT F L AF_P1 *
+  NPAT F K 1 A NPAT T
+:AF_P1
+  CURP F ORDER POS F A STORE8 R
+:AF_LOOP
+  LOOPAT F OLEN F K 1 S MIN LOOPAT T R
+:AF_INST                            # the instrument of the hand
+  INST F K 1 A NINS F MAX NINS T
+:PULLI                              # (--)  its bytes into the variables
+  INST F K 3 < INS A IP T
+  OLEN F OLDLEN T
+  IP F FETCH8 D K 7 P IWAVE T K 4 > IHOLD T  IP F K 1 A FETCH8 IVOL T
+  IP F K 2 A FETCH16 IMS T
+  IP F K 4 A FETCH8 SIGNED C ISLIDE T  IP F K 5 A FETCH8 SIGNED C IMOVE T R
+:AF_INS                             # and back
+  INST F K 3 < INS A IP T
+  IWAVE F IHOLD F K 4 < O IP F STORE8  IVOL F IP F K 1 A STORE8
+  IMS F IP F K 2 A STORE16
+  ISLIDE F IP F K 4 A STORE8  IMOVE F IP F K 5 A STORE8
+  OCTAVE F K 1 A K 12 M SOUNDIT B
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:FRESH
+  UI_FIT C
+  UI_TS F K 96 M GX0 T  UI_TS F K 46 M GY0 T
+  UI_W F UI_TS F K 224 M S PX T
+  PX F GX0 F S UI_TS F K 72 M V K 1 MAX VISCH T
+  UI_AH F GY0 F S UI_TS F K 16 M V K 1 MAX VISROW T
+  K 1 STALE T R
+
+:DRAW
+  K 0 STALE T
+  ROW F VISROW F K 2 V S NROWS F VISROW F S MIN K 0 MAX ROW0 T
+  CHAN F VISCH F S K 1 A CH0 F MAX CHAN F MIN CH0 T
+  BUTTONS C HEADS C
+  K 0
+:DR_L                               # ( line )
+  D VISROW F L N DR_E *
+  D DRAWROW C D DRAWORD C K 1 A DR_L B
+:DR_E
+  !
+  PANEL C
+  TITLEB UI_BAR C
+  NOTE FETCH8 DR_N *
+  NAMEB K 0xA9B8D0 UI_SAY C &"  " K 0 UI_SAY C HOWBIG C K 1 A K 2 V K 9 M K 15 A K 0xFFE45E UI_SAYN C
+  &" bases   space play   Enter pattern   Tab numbers   Ctrl+S save   Esc quit" K 0x5A6488 UI_SAY B
+:DR_N
+  NOTE K 0x39FF14 UI_SAY B
+
+:BUTTONS
+  K 0
+:BT_L                               # ( i )
+  D NBUTT L N BT_E *
+  D UI_TS F K 88 M M XX T
+  XX F UI_TS F K 2 M A UI_TS F K 2 M UI_TS F K 84 M UI_TS F K 20 M
+  K 0x5A1040 K 0x2A0F45 K 6 ' N PLAYING F P PICK2 C FILLRECT
+  D K 3 < BUTTNAME A F XX F UI_TS F K 10 M A UI_TS F K 4 M K 0xF0F6FF UI_PUT C
+  K 1 A BT_L B
+:BT_E
+  !
+  OCTAVE F XX F UI_TS F K 66 M A UI_TS F K 4 M K 0xFFE45E UI_PUTN B
+
+:HEADS                              # the channels' numbers
+  K 0 UI_TS F K 24 M PX F UI_TS F K 22 M UI_BACK F FILLRECT
+  &"order" UI_TS F K 6 M UI_TS F K 27 M K 0x5A6488 UI_PUT C
+  K 0
+:HD_L                               # ( i )
+  D VISCH F L N HD_E *
+  D CH0 F A NCH F L N HD_E *
+  D CH0 F A K 1 A U UI_TS F K 72 M M GX0 F A UI_TS F K 8 M A UI_TS F K 27 M K 0x00F0FF UI_PUTN C
+  K 1 A HD_L B
+:HD_E
+  ! R
+
+:DRAWROW                            # (line --)
+  D UI_TS F K 16 M M GY0 F A YY T
+  ROW0 F A RR T
+  UI_TS F K 56 M YY F PX F UI_TS F K 60 M S UI_TS F K 16 M  ROWCOL C FILLRECT
+  RR F NROWS F L N DW_R *
+  RR F UI_TS F K 64 M YY F K 0x8A93B8 K 0x5A6488 RR F K 3 P N PICK2 C UI_PUTN C
+  K 0
+:DW_L                               # ( i )
+  D VISCH F L N DW_E *
+  D CH0 F A D NCH F L N DW_E1 *
+  RR F Z CELL C CP T                # ( i )
+  D UI_TS F K 72 M M GX0 F A XX T
+  D CH0 F A CHAN F E RR F ROW F E P N DW_1 *
+  COLU F K 0 E DW_C0 *
+  XX F COLU F K 1 < K 2 A UI_TS F K 8 M M A YY F UI_TS F K 10 M DW_C B
+:DW_C0
+  XX F YY F UI_TS F K 28 M
+:DW_C                               # the cursor
+  UI_TS F K 16 M K 0xFF2BD6 K 0x6A3080 PANELON F N PICK2 C FILLRECT
+:DW_1
+  CP F FETCH8 D N DW_NONE *
+  D K 12 % K 1 < TONES A TXTB K 2 MOVE
+  K 12 V K 47 A TXTB K 2 A STORE8
+  K 32 TXTB K 3 A STORE8
+  CP F K 1 A FETCH8 D K 15 P HEXD C TXTB K 4 A STORE8
+  K 32 TXTB K 5 A STORE8
+  K 4 > D N DW_FULL *
+  HEXD C DW_V B
+:DW_FULL
+  ! K '.'
+:DW_V
+  TXTB K 6 A STORE8  K 0 TXTB K 7 A STORE8
+  TXTB XX F YY F CP F K 1 A FETCH8 K 7 P K 2 < CHCOL A FETCH32 UI_PUT C
+  K 1 A DW_L B
+:DW_NONE
+  ! &"\xC2\xB7\xC2\xB7\xC2\xB7" XX F YY F K 0x3A4060 UI_PUT C
+  K 1 A DW_L B
+:DW_E1
+  !
+:DW_E
+  !
+:DW_R
+  R
+:ROWCOL                             # (-- rgb)  behind row RR
+  RR F NROWS F L N RC_OUT *
+  RR F PLROW F E PLAYING F P RC_PLAY *
+  RR F ROW F E RC_HERE *
+  RR F K 3 P N RC_BEAT *
+  K 0x0C0818 R
+:RC_BEAT  K 0x171030 R
+:RC_HERE  K 0x2A1A4A R
+:RC_PLAY  K 0x0A4A5A R
+:RC_OUT   UI_BACK F R
+:HEXD                               # (0..15 -- letter)
+  D K 9 G N HX_1 *
+  K 7 A
+:HX_1
+  K 48 A R
+:PICK2                              # (a b flag -- a if flag else b)
+  P2_A *
+  Z ! R
+:P2_A
+  ! R
+
+:DRAWORD                            # (line --)  the order, on the left
+  POS F VISROW F K 2 V S OLEN F VISROW F S MIN K 0 MAX ORD0 T
+  D UI_TS F K 16 M M GY0 F A YY T
+  ORD0 F A RR T
+  K 0 YY F UI_TS F K 52 M UI_TS F K 16 M K 0x5A1040 UI_BACK F RR F POS F E PICK2 C FILLRECT
+  RR F OLEN F L N DO_R *
+  RR F UI_TS F K 4 M YY F K 0x5A6488 UI_PUTN C
+  RR F ORDER A FETCH8 UI_TS F K 32 M YY F K 0xFFE45E UI_PUTN C
+  RR F LOOPAT F E N DO_R *
+  UI_TS F K 26 M YY F UI_TS F K 3 M UI_TS F K 16 M K 0x39FF14 FILLRECT    # it goes round to here
+:DO_R
+  R
+
+:PANEL
+  PX F UI_TS F K 24 M UI_W F PX F S UI_AH F UI_TS F K 24 M S K 0x0D0818 FILLRECT
+  &"song" PX F UI_TS F K 8 M A UI_TS F K 27 M K 0x5A6488 UI_PUT C
+  K 0
+:PN_L                               # ( field )
+  D NFIELD L N PN_E *
+  D FREC C FR T
+  D UI_TS F K 20 M M GY0 F A YY T
+  D FIELD F E PANELON F P N PN_1 *
+  PX F YY F UI_W F PX F S UI_TS F K 20 M K 0x5A1040 FILLRECT
+:PN_1
+  FR F F PX F UI_TS F K 8 M A YY F UI_TS F K 2 M A  K 0xA9B8D0 UI_PUT C
+  PX F UI_TS F K 132 M A YY F UI_TS F K 1 M A SMALLB C
+  &"-" PX F UI_TS F K 138 M A YY F UI_TS F K 2 M A K 0xF0F6FF UI_PUT C
+  PX F UI_TS F K 202 M A YY F UI_TS F K 1 M A SMALLB C
+  &"+" PX F UI_TS F K 208 M A YY F UI_TS F K 2 M A K 0xF0F6FF UI_PUT C
+  D K 9 E PN_WAVE *
+  TXTB UI_NEW C
+  FR F K 8 A F F D K 0 L N PN_2 *
+  K '-' UI_ADDC C ~
+:PN_2
+  UI_ADDN C TXTB PN_3 B
+:PN_WAVE
+  IWAVE F K 3 < WAVES A F
+:PN_3
+  PX F UI_TS F K 156 M A YY F UI_TS F K 2 M A K 0xFFE45E UI_PUT C
+  K 1 A PN_L B
+:PN_E
+  ! R
+:SMALLB                             # (x y --)  a little button
+  UI_TS F K 18 M D K 0x3A2A5A FILLRECT R
+
+.align 8
+:TICKS  .quad 12
+:NROWS  .quad 32
+:NCH    .quad 4
+:NPAT   .quad 1
+:OLEN   .quad 1
+:OLDLEN .quad 1
+:LOOPAT .quad 0
+:NINS   .quad 8
+:VOLUME .quad 220
+:CURP   .quad 0                     # the pattern that is seen
+:POS    .quad 0                     # and its place in the order
+:ROW    .quad 0
+:CHAN   .quad 0
+:COLU   .quad 0                     # 0 the note, 1 the instrument, 2 the volume
+:OCTAVE .quad 4
+:INST   .quad 0
+:IWAVE  .quad 0
+:IHOLD  .quad 0
+:IVOL   .quad 0
+:IMS    .quad 0
+:ISLIDE .quad 0
+:IMOVE  .quad 0
+:IP     .quad 0
+:FIELD  .quad 0
+:PANELON .quad 0
+:WHATF  .quad 0
+:FR     .quad 0
+:ONLY   .quad 0
+:PLAYING .quad 0
+:PLROW  .quad -1
+:ROWWAS .quad 0
+:POSWAS .quad 0
+:DIRTY  .quad 0
+:SURE   .quad 0
+:QUITS  .quad 0
+:STALE  .quad 1
+:FRAMES .quad 0
+:GX0    .quad 0
+:GY0    .quad 0
+:PX     .quad 0
+:VISCH  .quad 1
+:VISROW .quad 1
+:ROW0   .quad 0
+:CH0    .quad 0
+:ORD0   .quad 0
+:XX     .quad 0
+:YY     .quad 0
+:RR     .quad 0
+:CP     .quad 0
+:FIELDS                             # name, variable, least, most, step
+.quad F0 TICKS 1 60 1     F1 NROWS 4 64 4     F2 NCH 1 8 1       F3 OLEN 1 255 1
+.quad F4 CURP 0 63 1      F5 LOOPAT 0 254 1   F6 VOLUME 0 255 5  F7 OCTAVE 0 8 1
+.quad F8 INST 0 15 1      F9 IWAVE 0 7 1      F10 IHOLD 0 1 1    F11 IVOL 0 255 5
+.quad F12 IMS 20 6000 20  F13 ISLIDE -60 60 1  F14 IMOVE -60 60 1
+:AFTER  .quad AF_NONE AF_ROWS AF_CHAN AF_LEN AF_PAT AF_LOOP AF_NONE AF_NONE AF_INST AF_INS AF_INS AF_INS AF_INS AF_INS AF_INS
+:WAVES  .quad W0 W1 W2 W3 W4 W5 W6 W7
+:BUTTDO .quad BU_PLAY BU_PAT STOPIT SAVE BU_OCT
+:BUTTNAME .quad B0 B1 B2 B3 B4
+.align 4
+:CHCOL  .dword 0xF0F6FF 0xFFE45E 0x39FF14 0x00F0FF 0xFF7AC8 0xFFA040 0xB090FF 0x80E0C0
+:STARTI .byte 1 130 220 0 0 0 0 0      3 110 200 0 0 0 0 0      2 200 144 1 0 0 0 0     5 110 88 2 0 0 0 0
+.byte 4 255 170 0 226 0 0 0            6 110 130 0 0 36 0 0     6 45 40 0 0 48 0 0      4 120 188 2 0 12 0 0
+:TONES  .ascii "C-C#D-D#E-F-F#G-G#A-A#B-"
+:F0  .string "ticks a row"
+:F1  .string "rows"
+:F2  .string "channels"
+:F3  .string "order's length"
+:F4  .string "pattern here"
+:F5  .string "round to place"
+:F6  .string "volume"
+:F7  .string "octave (hand)"
+:F8  .string "instrument"
+:F9  .string " wave"
+:F10 .string " held"
+:F11 .string " volume"
+:F12 .string " ms"
+:F13 .string " slides"
+:F14 .string " moved"
+:W0  .string "square"
+:W1  .string "pulse"
+:W2  .string "tri"
+:W3  .string "saw"
+:W4  .string "sine"
+:W5  .string "organ"
+:W6  .string "noise"
+:W7  .string "metal"
+:B0  .string "\xE2\x96\xB6 song"
+:B1  .string "\xE2\x96\xB6 pattern"
+:B2  .string "stop"
+:B3  .string "save"
+:B4  .string "octave"
+:TITLEB .string "a CATG64 song: a gene that plays (lib/music.aa)"
+:TXTB   .zero 32
+:NOTE   .zero 200
+:NAMEB  .zero 280
+.align 8
+:ORDER  .zero 256
+:INS    .zero 128

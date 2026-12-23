@@ -1,0 +1,1413 @@
+# world.aa -- a place made of DNA, and you walk about in it as an animal
+#   catg> world                              pick the DNA in three menus
+#   catg> world human-beta-globin ebola-virus arabidopsis-leafy cat-agouti
+#                                            CREATURE LANDSCAPE GARDEN [another CREATURE]: files, or
+#                                            names of files in the folders of /dna
+#
+#   up down (W S)     walk, and back         + - (the wheel)  the camera nearer, farther
+#   left right (A D)  turn                   M  the map       N  night
+#   Shift  run (R: always)                   Tab  the menus   Q or Esc  quit
+#
+# Three files make the place, by the rules of three other programs:
+#
+#   the creature    its longest gene is an animal: creatures.aa (fauna.inc).  This is you
+#   the landscape   the whole sequence is an island: landscape.aa (isle.inc).  GC is height,
+#                   stop codons are springs, genes are fields with a city in the middle
+#   the garden      its five longest genes are five kinds of plants: garden.aa (flora.inc).
+#                   Where they stand is decided by random numbers that start from its bases,
+#                   so the same garden always grows in the same places
+#
+# Another creature is somebody else on the island.  It wanders about, and when it sees
+# you it comes over to have a look.
+#
+# A plant can have hundreds of parts.  So each is drawn once from eight sides into a small
+# picture (SPRITES), and the far ones are that picture, as big as it has to be and with a
+# depth, so that hills hide it.  How near one has to be to be drawn in full (NEARBY) goes
+# up and down with the time a picture takes.
+
+.const VEGK   0x5A0000              # for each place, a quad: which plant stands there, 1 to 5, or 0,
+.const VEGX   0x5A8000              # where exactly,
+.const VEGZ   0x5B0000
+.const VEGS   0x5B8000              # how big,
+.const VEGY   0x5C0000              # and which side it shows
+.const REGION 0x5C8000              # which places one can walk to from each other
+.const QUEUE  0x5D0000
+.const LIST   0x5E0000              # a folder, 64 bytes a file
+.const LISTMAX 256
+.const SPANS  0x5E4000              # of each row of a plant's picture: where it begins and ends, a byte each
+.const PICS   0x6A0000              # the pictures of the plants: 8 sides of 5, 96 x 128 dots
+.const PICW   96
+.const PICH   128
+.const PICB   49152
+.const MEM3D  0x900000              # (over what fasta.inc and dna.inc have made)
+.const BEASTSZ 16384                # an animal is a quarter as big here as in creatures.aa
+.const TURNS  200000                # a tick's turn: 110 degrees a second
+# what WALKERS keeps of an animal, 128 bytes: 0 is you, 1 the other one
+.const W_X    0                     # where
+.const W_Z    8
+.const W_YAW  16                    # which way, 1024 a round, 16.16
+.const W_V    24                    # how far in a tick
+.const W_TURN 32
+.const W_PITCH 40                   # up a hill
+.const W_WALK 48                    # how fast it walks
+.const W_STEP 56                    # how long its steps are
+.const W_GX   64                    # where it wants to go
+.const W_GZ   72
+.const W_MOOD 80                    # 0 wanders, 1 comes to you, 2 looks at you
+.const W_WAIT 88                    # ticks until it wants something else
+.const W_BUMP 96                    # there is something in the way
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "g3d.inc"
+.include "ui.inc"
+.include "play.inc"
+.include "isle.inc"
+.include "flora.inc"
+.include "fauna.inc"
+:MAIN
+  FA_ARGS C
+  __TICKS F EPOCH A PL_SEED T
+  FA_ARG1 F FETCH8 N MA_MENU *
+  FA_ARG1 F CHO WORD C !
+  FA_ARG2 F CHO K 128 A WORD C  CHO K 192 A WORD C  CHO K 64 A WORD C !
+  CHO K 192 A FETCH8 N USAGE *
+  GWIDTH N NOFB *
+  FINDDIRS C
+  K 0 LOOKUP C  K 1 LOOKUP C  K 2 LOOKUP C  K 3 LOOKUP C
+  LOADALL C N MA_BAD *
+  GBEGIN
+  MA_PLAY B
+:MA_BAD
+  ERR FETCH8 N MA_R *
+  ERR PUTS CR
+:MA_R
+  R
+:MA_MENU
+  GWIDTH N NOFB *
+  DEFAULTS C
+  GBEGIN
+:MA_M
+  MENU C N BYE *
+  LOADALL C MA_PLAY *
+  ERR FETCH8 MA_M *
+  ERR UI_NEW C &"one of the files cannot be read" UI_ADD C
+  MA_M B
+:MA_PLAY
+  PLAY C MA_M *
+:BYE
+  GEND
+  "world: " FRAMES F PUTN " pictures in " TICKN F PUTN " ticks (100 a second)" CR
+  R
+:NOFB
+  "world draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: world   or   world CREATURE LANDSCAPE GARDEN [CREATURE]   three files of DNA make a place" CR R
+
+:LOOKUP                             # (slot --)  a file that is not there is looked for in /dna, with .fa
+  K 6 < CHO A WT T
+  WT F FETCH8 N LU_R *
+  WT F FSFIND LU_R *
+  K 1
+:LU_L                               # ( folder )
+  D NDIRS F G LU_E *
+  PATHB UI_NEW C &"/dna/" UI_ADD C D DIRNAME C UI_ADD C &"/" UI_ADD C WT F UI_ADD C
+  PATHB FSFIND LU_Y *
+  &".fa" UI_ADD C
+  PATHB FSFIND LU_Y *
+  K 1 A LU_L B
+:LU_Y
+  PATHB STRLEN K 63 G LU_E *
+  PATHB WT F K 64 MOVE
+:LU_E
+  !
+:LU_R
+  R
+
+:WORD                               # (from to -- next)  a word, 62 letters at most
+  WT T K 0 WN T
+:WO_L                               # ( p )
+  D FETCH8 D K 32 G N WO_E *
+  WN F K 62 L N WO_S *
+  WT F WN F A STORE8  WN F K 1 A WN T
+  K 1 A WO_L B
+:WO_S
+  ! K 1 A WO_L B
+:WO_E
+  !  K 0 WT F WN F A STORE8
+  FA_NEXT B
+
+# ---------------------------------------------------------------------
+# the files become an animal or two, plants and an island
+# ---------------------------------------------------------------------
+:LOADALL                            # (-- ok)  if not: ERR says why, or it is printed already
+  K 0 ERR STORE8
+  AN_ANIMALS K 2048 K 0 FILL
+  K 0 K 0 BEAST C N LD_NO *
+  CHO K 64 A FETCH8 N LD_1 *
+  K 1 K 1 BEAST C N LD_NO *
+:LD_1
+  CHO K 192 A FA_LOAD C N LD_NO *
+  K 20 FA_ORFS C
+  FA_NORF F N LD_GENE *
+  FA_SEED C FA_STATE F GSEED T
+  FA_NORF F K 5 MIN NPL T
+  TITLES K 160 A TITLE C
+  K 0
+:LD_G                               # ( plant )
+  D NPL F L N LD_G1 *
+  D PN_KEEPGENE C K 1 A LD_G B
+:LD_G1
+  !
+  CHO K 128 A FA_LOAD C N LD_NO *
+  FA_LEN F K 60 L LD_SHORT *
+  TITLES K 80 A TITLE C
+  IS_MITO C IS_ISLAND C IS_CODE0 C
+  IS_TALL F K 9 M K 4 > IS_TALL T                   # hills to walk on, not mountains to fly over
+  K 1 R
+:LD_GENE
+  K 3 NOGENE C K 0 R
+:LD_SHORT
+  ERR UI_NEW C CHO K 128 A UI_ADD C &" is too short: an island takes 60 bases or more" UI_ADD C
+:LD_NO
+  K 0 R
+:NOGENE                             # (slot --)
+  ERR UI_NEW C K 6 < CHO A UI_ADD C &" has no gene of 20 amino acids or more" UI_ADD B
+:TITLE                              # (to --)
+  FA_TITLE Z K 79 MOVE R
+
+:BEAST                              # (slot animal -- ok)
+  U K 6 < CHO A FA_LOAD C N BE_NO *
+  U K 6 < CHO A U AN_READ C N BE_NONE *
+  AN_BUILD C
+  D N N BE_1 *
+  TITLES TITLE C
+:BE_1
+  ! ! K 1 R
+:BE_NONE
+  ! NOGENE C K 0 R
+:BE_NO
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# the place, before it is walked in
+# ---------------------------------------------------------------------
+:PLAY                               # (-- 0|1)  1: back to the menus
+  K 0 K 0 GWIDTH GHEIGHT K 0x0A0418 FILLRECT
+  GWIDTH K 960 V K 1 MAX TS T
+  TS F K 58 M G3_KEEP T
+  TS F K 16 M D &"the island rises, and the garden grows ..." @ @ K 0xF0F6FF K -1 TS F GTEXTS
+  MEM3D K 960 K 540 G3_INIT C
+  K -5 K 5 K -3 G3_LIGHT C
+  K 0
+:PY_B                               # ( plant )
+  D NPL F L N PY_B1 *
+  D PN_BUILD C D MEASURE C K 1 A PY_B B
+:PY_B1
+  !
+  IS_SKY C SPRITES C
+  VEGET C REGIONS C SETTLE C
+  K 0 LEAVE T  K -1 BARAT T
+  PL_CLEAR C  __TICKS F PL_LAST T
+  K 1 MODE T
+:PY_L
+  KEYS C
+  LEAVE F PY_E *
+  K 12 PL_TICKS C D TOOK T
+:PY_T
+  D N PY_D *
+  TICK C K 1 S PY_T B
+:PY_D
+  !
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  PY_L B
+:PY_E
+  K 0 MODE T
+  LEAVE F K 2 E R
+
+:PLACEX                             # (place -- x)  in the world
+  IS_SIDE F % IS_WORLDAT B
+:PLACEZ
+  IS_SIDE F V IS_WORLDAT B
+
+:VEGET                              # what grows where
+  GSEED F FA_STATE T
+  K 0 VEGN T
+  K 0
+:VE_L                               # ( place )
+  D IS_CELLS F L N VE_E *
+  K 0 U VEGK IS_SET C
+  K 256 FA_RAND C                   # ( place dice )
+  U IS_OWN IS_OF C N K 76 M K 20 A L N VE_N *       # 96 in 256 in the forest, 20 in a field
+  D IS_HOUSE IS_OF C VE_N *
+  D IS_WET C VE_N *
+  D IS_LEV IS_OF C K 800 G VE_N *                   # not on the peaks
+  NPL F FA_RAND C K 1 A U VEGK IS_SET C
+  K 32768 FA_RAND C K 16384 S U PLACEX C A U VEGX IS_SET C
+  K 32768 FA_RAND C K 16384 S U PLACEZ C A U VEGZ IS_SET C
+  K 18000 FA_RAND C K 26000 A U VEGS IS_SET C
+  K 1024 FA_RAND C U VEGY IS_SET C
+  VEGN F K 1 A VEGN T
+:VE_N
+  K 1 A VE_L B
+:VE_E
+  ! R
+
+# Lakes are too deep to walk in, so a part of the island may be cut off.  Every
+# place gets the number of the part it is in, and LARGEST is the largest one's.
+:REGIONS
+  REGION IS_CELLS F K 3 < K 0 FILL
+  K 0 PARTN T K 0 LARGEN T K 0 LARGEST T
+  K 0
+:RG_L                               # ( place )
+  D IS_CELLS F L N RG_E *
+  D REGION IS_OF C U IS_LAKE C O RG_N *
+  PARTN F K 1 A PARTN T
+  K 0 QIN T K 0 QOUT T
+  D RG_ADD C
+:RG_F
+  QOUT F QIN F L N RG_F1 *
+  QOUT F QUEUE IS_OF C  QOUT F K 1 A QOUT T        # ( place p )
+  D IS_SIDE F % N RG_1 *  D K 1 S RG_ADD C
+:RG_1
+  D K 1 A IS_SIDE F % N RG_2 *  D K 1 A RG_ADD C
+:RG_2
+  D IS_SIDE F L RG_3 *  D IS_SIDE F S RG_ADD C
+:RG_3
+  D IS_SIDE F A IS_CELLS F L N RG_4 *  D IS_SIDE F A RG_ADD C
+:RG_4
+  ! RG_F B
+:RG_F1
+  QIN F LARGEN F G N RG_N *
+  QIN F LARGEN T  PARTN F LARGEST T
+:RG_N
+  K 1 A RG_L B
+:RG_E
+  ! R
+:RG_ADD                             # (place --)
+  D REGION IS_OF C U IS_LAKE C O RG_ADDN *
+  PARTN F U REGION IS_SET C
+  QIN F QUEUE IS_SET C  QIN F K 1 A QIN T R
+:RG_ADDN
+  ! R
+
+:SETTLE                             # both animals get their place
+  WALKERS K 256 K 0 FILL
+  IS_NGENE F K 0 G IS_GENET K 32 A F M CELL T      # where the longest gene begins, or the sequence
+  CELL F K 0
+:SL_L                               # ( from n )  along the curve to the first good place
+  D IS_CELLS F L N SL_1 *
+  U U A IS_CELLS F % IS_PLACEOF IS_OF C
+  D GOODP C SL_2 *
+  ! K 1 A SL_L B
+:SL_1
+  K 0                               # (none: there is only one place, then)
+:SL_2                               # ( from n place )
+  Z ! Z !
+  K 0 WHO C
+  D PLACEX C WP F W_X A T  D PLACEZ C WP F W_Z A T
+  IS_NGENE F N SL_3 *                               # looking at the city
+  IS_GENET K 32 A F IS_GENET K 40 A F A K 1 > IS_PLACEOF IS_OF C
+  D PLACEX C WP F W_X A F S  Z PLACEZ C WP F W_Z A F S  AIM C K 16 < WP F W_YAW A T
+:SL_3
+  WP F W_YAW A F CAMYAW T
+  AN_ANIMALS K 1024 A AN_I_NC A F D N SL_4 *
+  K 1 WHO C
+  K 300
+:SL_5                               # ( place nc tries )  the other one a few steps away
+  D N SL_6 *
+  K 2 ' NEARP C D GOODP C SL_7 *
+  ! K 1 S SL_5 B
+:SL_6
+  K 2 '
+:SL_7                               # ( place nc tries place2 )
+  D PLACEX C D WP F W_X A T WP F W_GX A T  PLACEZ C D WP F W_Z A T WP F W_GZ A T
+  !
+:SL_4
+  ! ! R
+:GOODP                              # (place -- flag)  can somebody stand there?
+  D REGION IS_OF C LARGEST F E
+  U IS_HOUSE IS_OF C N P
+  U IS_FLOW IS_OF C IS_RIVER F L P
+  Z D PLACEX C Z PLACEZ C FREE C P R
+:NEARP                              # (place -- place2)  not more than 7 from it, by dice
+  K 15 PL_RND C K 7 S U IS_SIDE F % A K 1 MAX IS_SIDE F K 2 S MIN
+  Z IS_SIDE F V K 15 PL_RND C A K 7 S K 1 MAX IS_SIDE F K 2 S MIN
+  IS_SIDE F M A R
+
+:WHO                                # (n --)  WP and AN_PI are its now, and how it walks is worked out
+  D K 7 < WALKERS A WP T
+  AN_HERE C
+  AN_PI F AN_I_NC A F N WH_R *
+  AN_SIZES C
+  AN_STRIDE F WP F W_STEP A T
+  AN_STRIDE F K 60 V K 620 A WP F W_WALK A T        # .9 to 1.8 places a second
+:WH_R
+  R
+
+:AIM                                # (dx dz -- angle)  1024 a round
+  DZ T DX T  K -0x7FFFFFFFFFFF BEST T  K 0
+:AI_L                               # ( a )
+  D K 1024 L N AI_E *
+  D G3_SIN C DX F G3_MUL C U G3_COS C DZ F G3_MUL C A
+  D BEST F G N AI_N *
+  BEST T D BESTA T K 0
+:AI_N
+  ! K 8 A AI_L B
+:AI_E
+  ! BESTA F R
+
+# ---------------------------------------------------------------------
+# the ground: how high it is, and where one cannot go
+# ---------------------------------------------------------------------
+:GROUND                             # (x z -- y)  on the same triangles that are drawn
+  D K 65535 P SFZ T  K 16 SAR IS_SIDE F K 1 > A SJJ T
+  D K 65535 P SFX T  K 16 SAR IS_SIDE F K 1 > A SII T
+  SFX F SFZ F L N SLOW T                            # which of the two
+  SII F SJJ F IS_HIGHAT C                           # ( h0 )
+  SII F K 1 A SJJ F K 1 A IS_HIGHAT C               # ( h0 h2 )
+  SLOW F GR_1 *
+  SII F SJJ F K 1 A IS_HIGHAT C                     # ( h0 h2 h3 )
+  D { S SFX F G3_MUL C } K 2 ' S SFZ F G3_MUL C
+  GR_2 B
+:GR_1
+  SII F K 1 A SJJ F IS_HIGHAT C                     # ( h0 h2 h1 )
+  D { S SFZ F G3_MUL C } K 2 ' S SFX F G3_MUL C
+:GR_2                               # ( h0 a b )
+  A A R
+
+:FREE                               # (x z -- flag)
+  GROUND C K 5000 L FR_NO *                         # the sea
+  SII F SJJ F IS_INSIDE C  SII F K 1 A SJJ F K 1 A IS_INSIDE C  P N FR_1 *
+  SJJ F IS_SIDE F M SII F A
+  D IS_LAKE C  U IS_SIDE F A K 1 A IS_LAKE C P
+  Z SLOW F FR_S *
+  IS_SIDE F A FR_T B
+:FR_S
+  K 1 A
+:FR_T
+  IS_LAKE C P FR_NO *                               # all three corners in a lake
+:FR_1
+  SFX F K 32768 A K 16 SAR SII F A  SFZ F K 32768 A K 16 SAR SJJ F A        # the nearest place: a house?
+  U U IS_INSIDE C N FR_2 *
+  IS_SIDE F M A IS_HOUSE IS_OF C N FR_YES *
+  SFX F K 32768 A K 65535 P K 32768 S ABS K 31000 L
+  SFZ F K 32768 A K 65535 P K 32768 S ABS K 31000 L P N R
+:FR_2
+  ! !
+:FR_YES
+  K 1 R
+:FR_NO
+  K 0 R
+
+# ---------------------------------------------------------------------
+# a tick
+# ---------------------------------------------------------------------
+:TICK
+  TICKN F K 1 A TICKN T
+  AN_CLOCK F K 1 A AN_CLOCK T
+  K 0 WHO C
+  K 1 PL_WAY C K 7 PL_WAY C O  K 0 PL_WAY C K 5 PL_WAY C O S TURNS M
+  K 2 PL_WAY C K 4 PL_WAY C O  K 3 PL_WAY C K 6 PL_WAY C O S
+  WP F W_WALK A F M                                 # ( turn go )
+  D K 0 G FASTER C P N TI_1 *
+  K 9 M K 2 >
+:TI_1
+  D K 0 L N TI_2 *
+  K 2 V                                             # back is slower
+:TI_2
+  WALK C
+  WP F W_YAW A F CAMYAW F S K 0x2000000 A K 0x3FFFFFF P K 0x2000000 S      # the camera comes round
+  K 14 V CAMYAW F A K 0x3FFFFFF P CAMYAW T
+  AN_ANIMALS K 1024 A AN_I_NC A F N TI_R *
+  K 1 WHO C THINK C WALK C
+:TI_R
+  R
+:FASTER                             # (-- flag)
+  K 0x2A KEYDOWN K 0x36 KEYDOWN O RUNS F X R
+
+:WALK                               # (turn go --)  WP's animal
+  WP F W_V A F S K 8 V WP F W_V A F A D ABS K 8 G M WP F W_V A T
+  WP F W_TURN A F S K 5 V WP F W_TURN A F A D ABS K 5 G M WP F W_TURN A T
+  WP F W_YAW A F WP F W_TURN A F A K 0x3FFFFFF P D WP F W_YAW A T
+  K 16 > D G3_SIN C SN T G3_COS C CS T
+  K 0 WP F W_BUMP A T
+  WP F W_V A F D N WA_STAND *
+  D SN F G3_MUL C DX T  CS F G3_MUL C DZ T
+  DX F DZ F TRY C WA_1 *                            # or along what is in the way
+  K 1 WP F W_BUMP A T
+  DX F K 0 TRY C WA_1 *
+  K 0 DZ F TRY C WA_1 *
+  K 0 WP F W_V A T
+:WA_1                               # its feet
+  WP F W_V A F K 10 < WP F W_STEP A F K 1 MAX V K 32 MIN K -32 MAX
+  AN_PI F AN_I_STEP A D F @ A Z T
+  WA_2 B
+:WA_STAND
+  !
+:WA_2                               # and the slope it stands on
+  SN F K 13 M K 6 SAR DX T  CS F K 13 M K 6 SAR DZ T
+  WP F W_X A F DX F A WP F W_Z A F DZ F A GROUND C K 0 MAX
+  WP F W_X A F DX F S WP F W_Z A F DZ F S GROUND C K 0 MAX  S
+  K 400 M K 16 SAR K 130 MIN K -130 MAX K 8 <
+  WP F W_PITCH A F S K 12 V WP F W_PITCH A F A WP F W_PITCH A T R
+:TRY                                # (dx dz -- ok)
+  WP F W_Z A F A Z WP F W_X A F A Z                 # ( x z )
+  U U FREE C N TR_NO *
+  U U APART C N TR_NO *
+  WP F W_Z A T WP F W_X A T K 1 R
+:TR_NO
+  ! ! K 0 R
+
+:APART                              # (x z -- flag)  not into the other animal; away from it is all right
+  AN_ANIMALS K 1024 A AN_I_NC A F N AP_YES *
+  WP F WALKERS E K 7 < WALKERS A OP T
+  U U OP F W_Z A F S D G3_MUL C Z OP F F S D G3_MUL C A       # ( x z far )
+  D K 22000 G AP_YES1 *
+  WP F F OP F F S D G3_MUL C  WP F W_Z A F OP F W_Z A F S D G3_MUL C A  G AP_YES *
+  ! ! K 0 R
+:AP_YES1
+  !
+:AP_YES
+  ! ! K 1 R
+
+# the other one's mind
+:THINK                              # (-- turn go)
+  WALKERS F WP F W_X A F S DX T  WALKERS W_Z A F WP F W_Z A F S DZ T
+  DX F D G3_MUL C DZ F D G3_MUL C A G3_SQRT C K 8 < AWAYP T        # how far you are
+  WP F W_WAIT A F K 1 S K 0 MAX WP F W_WAIT A T
+  WP F W_MOOD A F K 2 E TH_LOOK *
+  WP F W_MOOD A F TH_COME *
+  WP F W_WAIT A F AWAYP F K 262144 L N O TH_1 *     # near enough to be curious?
+  K 1 WP F W_MOOD A T
+  K 1500 WP F W_WAIT A T
+:TH_COME
+  AWAYP F K 400000 G WP F W_WAIT A F N O TH_BORED *
+  BESIDE C                                          # ( x z )  there it wants to stand
+  U WP F W_X A F S D G3_MUL C  U WP F W_Z A F S D G3_MUL C A K 24000 L TH_C1 *
+  GOTO B
+:TH_C1
+  ! !
+  K 2 WP F W_MOOD A T  K 700 WP F W_WAIT A T
+:TH_LOOK
+  WP F W_WAIT A F N TH_BORED *
+  AWAYP F K 180000 G N TH_L1 *
+  K 1 WP F W_MOOD A T  K 1500 WP F W_WAIT A T TH_COME B
+:TH_L1
+  WALKERS F WALKERS W_Z A F GOTO C ! K 0 R          # it turns to you
+:TH_BORED
+  K 0 WP F W_MOOD A T  K 2000 WP F W_WAIT A T       # you are not interesting for a while
+  NEWGOAL C
+:TH_1
+  WP F W_GX A F WP F W_X A F S D G3_MUL C  WP F W_GZ A F WP F W_Z A F S D G3_MUL C A K 40000 L
+  WP F W_BUMP A F O N TH_2 *
+  NEWGOAL C
+:TH_2
+  WP F W_GX A F WP F W_GZ A F GOTO B
+:BESIDE                             # (-- x z)  in front of you and a little to the side; from behind it comes round first
+  WALKERS W_YAW A F K 16 > D G3_SIN C SN T G3_COS C CS T
+  DX F CS F G3_MUL C DZ F SN F G3_MUL C S           # ( right )  DX DZ is from it to you
+  K 0 G K 1 < K 1 S SIDE1 T                         # so it is on your left (1) or your right (-1)
+  DX F SN F G3_MUL C DZ F CS F G3_MUL C A K 0 L     # is it ahead of you?
+  D K 88000 M K 6000 A K 0 MAX AHEAD1 T
+  K 52000 M K 78000 Z S SIDE1 F ~ M SIDE1 T         # ahead 1.4 and beside .4, or beside 1.2
+  WALKERS F SN F AHEAD1 F G3_MUL C A CS F SIDE1 F G3_MUL C A
+  WALKERS W_Z A F CS F AHEAD1 F G3_MUL C A SN F SIDE1 F G3_MUL C S
+  U U FREE C BS_R *
+  ! ! WALKERS F WALKERS W_Z A F                     # it cannot stand there: to you, then
+:BS_R
+  R
+:NEWGOAL
+  WP F W_Z A F K 32768 A K 16 SAR IS_SIDE F K 1 > A IS_SIDE F M
+  WP F W_X A F K 32768 A K 16 SAR IS_SIDE F K 1 > A A       # ( place )
+  K 0 MAX IS_CELLS F K 1 S MIN
+  K 40
+:NG_L                               # ( place tries )
+  D N NG_E *
+  U NEARP C D GOODP C NG_OK *
+  ! K 1 S NG_L B
+:NG_OK
+  D PLACEX C WP F W_GX A T PLACEZ C WP F W_GZ A T
+:NG_E
+  ! ! R
+:GOTO                               # (x z -- turn go)
+  WP F W_Z A F S DZ T WP F W_X A F S DX T
+  WP F W_YAW A F K 16 > D G3_SIN C SN T G3_COS C CS T
+  DX F CS F G3_MUL C DZ F SN F G3_MUL C S           # ( right )
+  DX F SN F G3_MUL C DZ F CS F G3_MUL C A           # ( right ahead )
+  D K 1 L GO_BACK *
+  U K 163 M U V K 16 < K 40 V TURNS MIN K 0 TURNS S MAX       # ( right ahead turn )
+  @ ABS @ L                                         # ( turn straight )  still turning: slowly
+  WP F W_WALK A F Z GO_1 *
+  K 2 >
+:GO_1
+  R
+:GO_BACK
+  ! K 0 L K -2 M K 1 A TURNS M WP F W_WALK A F K 3 > R
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS
+  PL_KEY C
+  D K -1 E KE_E *
+  D K 27 E U K 'Q' E O KE_Q *
+  D K 9 E KE_T *
+  D K 'M' E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *
+  D K '+' E U K '=' E O U K 2002 E O KE_P *
+  D K '-' E U K 2003 E O KE_M *
+  ! KEYS B
+:KE_E ! R
+:KE_Q ! K 1 LEAVE T R
+:KE_T ! K 2 LEAVE T R
+:KE_C ! MAPON F N MAPON T KEYS B
+:KE_N ! IS_NIGHT F N IS_NIGHT T IS_SKY C SPRITES C IS_SKY C K -1 BARAT T KEYS B
+:KE_R ! RUNS F N RUNS T KEYS B
+:KE_P ! DIST F K 7 M K 3 > K 45000 MAX DIST T KEYS B
+:KE_M ! DIST F K 9 M K 3 > K 330000 MIN DIST T KEYS B
+
+# ---------------------------------------------------------------------
+# a picture
+# ---------------------------------------------------------------------
+:DRAW
+  ADAPT C
+  K 0 WHO C
+  CAMYAW F K 16 > ANG T
+  ANG F G3_SIN C IS_SY T  ANG F G3_COS C IS_CY T
+  WP F W_X A F D IS_ATX T  IS_SY F DIST F G3_MUL C S IS_EX T
+  WP F W_Z A F D IS_ATZ T  IS_CY F DIST F G3_MUL C S IS_EZ T
+  IS_ATX F IS_ATZ F GROUND C K 30000 A D HEADY T
+  DIST F K 19 M K 6 SAR A
+  IS_EX F IS_EZ F GROUND C K 24000 A MAX EY T
+  HEADY F EY F S K 163 M DIST F V K -200 MAX K 60 MIN IS_PITCH T
+  IS_HEAVEN C
+  IS_EX F EY F IS_EZ F ANG F IS_PITCH F K 0 G3_CAMERA C
+  G3_WORLD C
+  K 0 G3_BOTH T
+  IS_SEA C
+  K 0 FULLN T K 0 PICN T
+  IS_EX F K 16 SAR IS_SIDE F K 1 > A MIDX T  IS_EZ F K 16 SAR IS_SIDE F K 1 > A MIDZ T
+  MIDZ F REACHC F S K -1 MAX IS_JJ T
+:DR_J
+  IS_JJ F MIDZ F REACHC F A IS_SIDE F K 1 S MIN G DR_E *
+  MIDX F REACHC F S K -1 MAX IS_II T
+:DR_I
+  IS_II F MIDX F REACHC F A IS_SIDE F K 1 S MIN G DR_J1 *
+  IS_II F IS_WORLDAT C D IS_WX T K 32768 A  IS_JJ F IS_WORLDAT C D IS_WZ T K 32768 A  IS_SEEN C N DR_N *
+  IS_PATCH C
+  IS_II F IS_JJ F IS_INSIDE C N DR_N *
+  IS_JJ F IS_SIDE F M IS_II F A D VEGK IS_OF C DR_V *
+  ! DR_N B
+:DR_V
+  VEGETABLE C
+:DR_N
+  IS_II F K 1 A IS_II T DR_I B
+:DR_J1
+  IS_JJ F K 1 A IS_JJ T DR_J B
+:DR_E
+  K 0 ANIMAL C  K 1 ANIMAL C
+  MAPON F N DR_M *
+  IS_CHARTS C  OTHERDOT C
+:DR_M
+  G3_SHOW C
+  BARSUM C D BARAT F E N G3_NEW F O N DR_R *
+  BARAT T BAR C K 0
+:DR_R
+  ! R
+
+:ADAPT                              # what is drawn in full, by how long the last picture took
+  FIXED F AD_R *
+  TOOK F K 5 G AD_LESS *
+  TOOK F K 4 L N AD_R *
+  NEARBY F K 4000 A K 327680 MIN NEARBY T R
+:AD_LESS
+  NEARBY F K 7 M K 3 SAR K 80000 MAX NEARBY T
+:AD_R
+  R
+
+:ANIMAL                             # (n --)
+  D WHO C
+  AN_PI F AN_I_NC A F N AM_R *
+  D AN_SHAPE C
+  WP F W_X A F  D WP F W_Z A F GROUND C  WP F W_Z A F
+  WP F W_YAW A F K 16 >  WP F W_PITCH A F K 8 SAR  K 0 BEASTSZ G3_PLACE C
+  K 1 G3_BOTH T
+  AN_DRAW C
+  K 0 G3_BOTH T
+  G3_WORLD C
+:AM_R
+  ! R
+
+:OTHERDOT                           # the other one on the map
+  K 1 WHO C
+  AN_PI F AN_I_NC A F N G3_W F K 320 L O OD_R *
+  K 0x40E8FF
+  WP F W_X A F K 32768 A K 16 SAR IS_SIDE F K 1 > A K 0 MAX IS_SIDE F K 1 S MIN
+  WP F W_Z A F K 32768 A K 16 SAR IS_SIDE F K 1 > A K 0 MAX IS_SIDE F K 1 S MIN
+  K 1 IS_DOT C
+:OD_R
+  R
+
+:VEGETABLE                          # (place --)  the plant there
+  D VEGK IS_OF C K 1 S KD T
+  D VEGX IS_OF C PX T  D VEGZ IS_OF C PZ T
+  D VEGS IS_OF C PSIZE T  VEGY IS_OF C PYAW T
+  PX F PZ F GROUND C K 1500 S PY T
+  PX F IS_EX F S DX T  PZ F IS_EZ F S DZ T
+  DX F IS_SY F G3_MUL C DZ F IS_CY F G3_MUL C A     # how far ahead
+  D K 16384 L VG_R *
+  NEARBY F G PICTURE *
+  FULLN F K 1 A FULLN T
+  KD F PN_INFO C PN_PI T
+  PX F PY F PZ F PYAW F K 0 K 0 PN_PI F PN_I_SIZE A F PSIZE F G3_MUL C G3_PLACE C
+  K 1 G3_BOTH T
+  KD F PN_PLANT C
+  K 0 G3_BOTH T
+  G3_WORLD B
+:VG_R
+  ! R
+
+# ---------------------------------------------------------------------
+# the pictures of the plants
+# ---------------------------------------------------------------------
+:MEASURE                            # (plant --)  how far it reaches, and how big its picture is
+  KD T
+  KD F PN_INFO C PN_PI T
+  K 6554 REACHR T K 6554 REACHY T
+  KD F K 17 < PN_PRIMS A  PN_PI F PN_I_NP A F
+:ME_L                               # ( part n )
+  D N ME_E *
+  U PN_REC T
+  PN_REC F F D N ME_ROD *
+  K 2 E ME_FL *
+  K 65536 K 0 POINTAT C  K 32768 K 65536 POINTAT C  K 32768 K -65536 POINTAT C ME_N B
+:ME_FL
+  K 73000 K 0 POINTAT C  K -73000 K 0 POINTAT C  K 0 K 73000 POINTAT C  K 0 K -73000 POINTAT C ME_N B
+:ME_ROD
+  !
+  PN_REC F K 40 A F PN_REC F K 48 A F PN_REC F K 56 A F REACHES C
+:ME_N
+  Z K 128 A Z K 1 S ME_L B
+:ME_E
+  ! !
+  REACHR F PN_PI F PN_I_SIZE A F G3_MUL C D REACHR T
+  REACHY F PN_PI F PN_I_SIZE A F G3_MUL C D REACHY T
+  K 0x8000000000 Z V Z K 0x3000000000 Z V MIN K 218 M K 8 >       # dots for 1: 128 / its height, or 48 / its width
+  KD F K 3 < SCALES A T
+  REACHY F KD F K 3 < HIGHS A T
+  REACHR F REACHY F MAX K 3 < KD F K 3 < BACKS A T R
+:POINTAT                            # (along side --)  of a leaf or a flower
+  PN_VK T PN_VA T
+  K 0 PT_1 C K 8 PT_1 C K 16 PT_1 C REACHES B
+:PT_1
+  PN_REC F A D K 16 A F  U K 40 A F PN_VA F G3_MUL C A  Z K 64 A F PN_VK F G3_MUL C A R
+:REACHES                            # (x y z --)
+  D M Z REACHY F MAX REACHY T Z D M A G3_SQRT C REACHR F MAX REACHR T R
+
+:SPRITES                            # draw them all: eight sides of each
+  G3_W F { G3_H F { G3_PIT F { G3_CX F { G3_CY F {
+  PICW G3_W T  PICH G3_H T  PICW K 2 < G3_PIT T  PICW K 7 < G3_CX T  PICH K 7 < G3_CY T
+  K 0 K 0 K 0 G3_FOG C
+  K 1 G3_BOTH T
+  K 0
+:SP_K                               # ( plant )
+  D NPL F L N SP_KE *
+  K 0
+:SP_V                               # ( plant side )
+  D VIEWS F L N SP_VE *
+  U U ONEPIC C
+  K 1 A SP_V B
+:SP_VE
+  ! K 1 A SP_K B
+:SP_KE
+  !
+  K 0 G3_BOTH T
+  } G3_CY T } G3_CX T } G3_PIT T } G3_H T } G3_W T
+  IS_SKY B
+
+:ONEPIC                             # (plant side --)
+  VW T KD T
+  KD F PN_INFO C PN_PI T
+  G3_BEGIN C
+  KD F K 3 < BACKS A F  D KD F K 3 < SCALES A F K 8 SAR M K 16 SAR G3_P T     # from far away, and with a long lens
+  K 0 KD F K 3 < HIGHS A F K 1 > @ ~ K 0 K 0 K 0 G3_CAMERA C
+  K 0 K 0 K 0 VW F K 10 < VIEWS F V K 0 K 0 PN_PI F PN_I_SIZE A F G3_PLACE C
+  KD F PN_PLANT C
+  KD F VW F PICOF C
+  G3_ZB F
+  K 0
+:OP_R                               # ( from row )
+  D PICH L N OP_E *
+  K 0 SPA T K 0 SPB T
+  K 0
+:OP_L                               # ( from row i )
+  D PICW L N OP_N *
+  K 2 ' FETCH32 D N OP_0 *          # nothing drawn: no depth
+  !
+  SPB F N N OP_1 *
+  D SPA T
+:OP_1
+  D K 1 A SPB T
+  K 2 ' G3_OFF F A FETCH32 K 0xFFFFFF P K 0xFF000000 O
+:OP_0
+  PICP F STORE32  PICP F K 4 A PICP T
+  @ K 4 A @ @
+  K 1 A OP_L B
+:OP_N
+  !
+  SPA F SPANP F STORE8  SPB F SPANP F K 1 A STORE8  SPANP F K 2 A SPANP T
+  K 1 A OP_R B
+:OP_E
+  ! ! R
+:PICOF                              # (plant side --)  PICP is its picture, SPANP its rows
+  Z K 3 < A D PICB M PICS A PICP T  K 8 < SPANS A SPANP T R
+
+# One of them, standing at PX PY PZ.  XS YS is where that is on the screen, in
+# 1/256 of a dot; from there STEPU dots of the picture (16.16) are one on the screen.
+:PICTURE
+  PX F PY F PZ F G3_MAXV G3_REC C G3_PUT C
+  G3_R F K 16 A F D G3_Z T
+  D K 40000 L Z G3_FFAR F G O PI_R *
+  G3_R F F K 163 M G3_Z F V ANG F A PYAW F Z S K 1023 P VIEWS F M K 512 A K 10 > VIEWS F % VW T     # from which side
+  KD F VW F PICOF C
+  G3_R F G3_PROJ C
+  G3_R F K 24 A F XS T  G3_R F K 32 A F YS T  G3_R F K 40 A F NEARZ T
+  KD F K 3 < SCALES A F D K 8 <
+  PSIZE F G3_P F M G3_Z F V K 1 MAX V K 1 MAX STEPU T              # ( dots for 1 )
+  KD F K 3 < HIGHS A F K 1 > M K 16 SAR PICH K 15 < A FOOTV T      # its foot in the picture
+  G3_Z F G3_FNEAR F S K 8 < G3_FFAR F G3_FNEAR F S K 1 MAX V K 0 MAX K 256 MIN     # the haze
+  D G3_FC F Z G3_DIM C HAZED T  K 256 Z S CLEAR T
+  YS F FOOTV F K 8 < STEPU F V S G3_ROWOF C K 0 MAX PROW T
+  YS F PICH K 16 < FOOTV F S K 8 < STEPU F V A G3_ROWOF C G3_H F MIN PEND T
+  PROW F PEND F L N PI_R *
+  PICN F K 1 A PICN T
+:PI_L
+  PROW F K 8 < K 128 A YS F S STEPU F M K 8 SAR FOOTV F A K 16 SAR K 0 MAX PICH K 1 S MIN      # ( row of the picture )
+  D K 1 < SPANP F A D FETCH8 PSA T K 1 A FETCH8 PSB T
+  PSB F N PI_NEXT *
+  PICW K 2 < M PICP F A PTR T
+  PSA F PICW K 1 > S K 24 < STEPU F V XS F A G3_ROWOF C K 0 MAX D PXA T
+  PSB F PICW K 1 > S K 24 < STEPU F V XS F A G3_ROWOF C G3_W F MIN D PXB T
+  L N PI_N *
+  PXA F K 8 < K 128 A XS F S STEPU F M K 8 SAR PICW K 15 < A       # ( u )
+  PROW F G3_PIT F M G3_ZB F A  D PXB F K 2 < A PPE T  PXA F K 2 < A       # ( u p )
+:PI_P
+  U K 16 > K 127 P K 2 < PTR F A FETCH32            # ( u p dot )
+  D N PI_1 *
+  U FETCH32 NEARZ F L N PI_1 *
+  NEARZ F K 2 ' STORE32
+  HAZED F N PI_2 *
+  CLEAR F G3_DIM C HAZED F A
+:PI_2
+  U G3_OFF F A STORE32 PI_X B
+:PI_1
+  !
+:PI_X
+  K 4 A Z STEPU F A Z
+  D PPE F L PI_P *
+  ! !
+:PI_N
+  PROW F K 1 A D PROW T
+  PEND F L PI_L *
+:PI_R
+  R
+:PI_NEXT
+  ! PI_N B
+
+# ---------------------------------------------------------------------
+# the rows at the bottom
+# ---------------------------------------------------------------------
+:BARSUM                             # (-- what they say, as a number)
+  K 0 WHO C
+  IS_UNDER1 C HERE1 T
+  CLOSEST C
+  HERE1 F K 8 M PNEAR F A K 1 A
+  WALKERS K 128 A W_MOOD A F K 20 < O R
+:CLOSEST                            # PNEAR: the kind of the plant next to you, or 0
+  K 0 PNEAR T K 40000 PBEST T
+  K 0
+:CL_L                               # ( n )  of the nine places around
+  D K 9 L N CL_E *
+  D K 3 % K 1 S IS_ATX F K 32768 A K 16 SAR IS_SIDE F K 1 > A A
+  U K 3 V K 1 S IS_ATZ F K 32768 A K 16 SAR IS_SIDE F K 1 > A A       # ( n i j )
+  U U IS_INSIDE C N CL_N2 *
+  IS_SIDE F M A
+  D VEGK IS_OF C N CL_N1 *
+  D VEGX IS_OF C IS_ATX F S D G3_MUL C  U VEGZ IS_OF C IS_ATZ F S D G3_MUL C A     # ( n p far )
+  D PBEST F L N CL_N2 *
+  PBEST T  VEGK IS_OF C PNEAR T CL_N B
+:CL_N2
+  !
+:CL_N1
+  !
+:CL_N
+  K 1 A CL_L B
+:CL_E
+  ! R
+
+:BAR
+  K 0 G3_NEW T
+  GHEIGHT G3_KEEP F S BY T
+  K 0 BY F GWIDTH G3_KEEP F K 0x0A0418 FILLRECT
+  K 0 BY F GWIDTH TS F K 0xFF2BD6 FILLRECT
+  K 0 WHO C
+  K 5 ROW C
+  AN_PI F AN_I_NAME A K 0xF0F6FF SAY C &"  on  " LAB C  TITLES K 80 A K 0xF0F6FF SAY C
+  K 23 ROW C
+  HERE1 F K 0 L BA_S *
+  &"base " LAB C HERE1 F IS_MIDB C K 1 A VAL C &"   GC " LAB C
+  HERE1 F IS_PLACEOF IS_OF C BP T
+  BP F IS_HT IS_OF C IS_HIGH F IS_LOW F S M K 1023 V IS_LOW F A K 100 M K 12 > VAL C &"%   " LAB C
+  BP F IS_FLOW IS_OF C IS_RIVER F L BA_1 *
+  &"a river, " LAB C BP F IS_FLOW IS_OF C VAL C &" stop codons up   " LAB C
+:BA_1
+  BP F IS_OWN IS_OF C D N BA_F *
+  &"gene " LAB C D VAL C &" of " LAB C IS_NGENE F VAL C
+  K 1 S K 6 < IS_GENET A F &" (" LAB C VAL C &" aa)   " LAB C BA_P B
+:BA_F
+  ! &"no gene here   " LAB C BA_P B
+:BA_S
+  &"on the beach   " LAB C
+:BA_P
+  PNEAR F D N BA_2 *
+  &"plant " LAB C D VAL C &" of " LAB C NPL F VAL C &" (" LAB C
+  D K 1 S PN_INFO C PN_I_AA A F VAL C &" aa)   " LAB C
+:BA_2
+  !
+  AN_ANIMALS K 1024 A AN_I_NC A F N BA_K *
+  AN_ANIMALS K 1024 A AN_I_NAME A K 0x40E8FF SAY C
+  WALKERS K 128 A W_MOOD A F K 3 < MOODS A F LAB C
+:BA_K
+  K 41 ROW C
+  &"up down walk   left right turn   Shift run   + - camera   M map   N night   Tab other DNA   Q" K 0x8A93B8 SAY B
+:ROW                                # (dots down --)
+  TS F M BY F A ROWY T  TS F K 8 M TX T R
+:LAB  K 0x8A93B8 SAY B
+:VAL  UI_NUM C K 0xFFE45E
+:SAY                                # (text rgb --)  and move along
+  U TX F ROWY F K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+
+# ---------------------------------------------------------------------
+# the menus
+# ---------------------------------------------------------------------
+# SLOT 0 to 3 are the four lists (CHO is what is chosen), 4 is Random and 5 Start.
+# OPENED is 1 while a list is down: AT is its row, TOPROW the first one shown, and
+# FOLDER the folder it shows, or 0 for the folders themselves.
+.const LROWS 11                     # of an open list
+.const ROWH  18
+.const BOXX  190                    # a box: from there, so wide, so high, and the next one so much lower
+.const BOXW  420
+.const BOXH  26
+.const BOXY  92
+.const BOXD  60
+
+:DEFAULTS                           # something to begin with, if it is on the disk
+  K 0
+:DE_L
+  D K 4 L N DE_E *
+  D K 3 < FIRSTS A F D FETCH8 N DE_N *
+  D FSFIND N DE_N *
+  U K 6 < CHO A  U STRLEN K 1 A MOVE K 0
+:DE_N
+  ! K 1 A DE_L B
+:DE_E
+  ! R
+
+:MENU                               # (-- 0|1)  1: begin
+  UI_FIT C  K 0 OPENED T  K 1 STALE T  K 0 GOING T
+:MN_L
+  MKEYS C
+  GOING F MN_E *
+  UI_SIZED C N MN_1 *
+  UI_FIT C K 1 STALE T
+:MN_1
+  STALE F N MN_2 *
+  K 0 STALE T PAPER C
+:MN_2
+  FRAMES F K 1 A FRAMES T
+  WAIT MN_L B
+:MN_E
+  GOING F K 2 E R
+
+:MKEYS
+  UI_KEY C
+  D K -1 E MK_E *
+  K 1 STALE T
+  D K 2000 E MK_C *
+  OPENED F MK_O *
+  D K 27 E U K 'Q' E O MK_Q *
+  D K 1001 E MK_U *
+  D K 1002 E U K 9 E O MK_D *
+  D K 10 E U K 32 E O U K 1003 E O MK_G *
+  D K 'R' E MK_R *
+  ! MKEYS B
+:MK_E ! R
+:MK_Q ! K 1 GOING T R
+:MK_U ! SLOT F K 5 A K 6 % SLOT T MKEYS B
+:MK_D ! SLOT F K 1 A K 6 % SLOT T MKEYS B
+:MK_R ! ANY C MKEYS B
+:MK_G ! PRESS C MKEYS B
+:MK_C ! CLICK C MKEYS B
+:MK_O                               # a list is down
+  D K 27 E MO_X *
+  D K 1001 E U K 2002 E O MO_U *  D K 1002 E U K 2003 E O MO_D *
+  D K 1007 E MO_PU *  D K 1008 E MO_PD *
+  D K 10 E U K 1003 E O MO_G *
+  D K 1004 E U K 8 E O MO_B *
+  D K 'A' S K 26 ULT MO_J *
+  ! MKEYS B
+:MO_X ! K 0 OPENED T MKEYS B
+:MO_U ! K -1 MOVEBY C MKEYS B
+:MO_D ! K 1 MOVEBY C MKEYS B
+:MO_PU ! K 0 LROWS S MOVEBY C MKEYS B
+:MO_PD ! LROWS MOVEBY C MKEYS B
+:MO_G ! TAKE C MKEYS B
+:MO_B ! K 0 FOLDER T FILLED C MKEYS B
+:MO_J                               # a letter: the next one that begins with it
+  K 32 A LETTER T
+  K 1
+:MO_J1                              # ( n )
+  D NLIST F G MO_J2 *
+  D AT F A NLIST F %
+  D NAMEAT C FETCH8 LETTER F E MO_J3 *
+  ! K 1 A MO_J1 B
+:MO_J3
+  AT T SHOWN C
+:MO_J2
+  ! MKEYS B
+
+:PRESS                              # the box or button at SLOT
+  SLOT F K 4 E ANY *
+  SLOT F K 5 E PR_GO *
+  K 1 OPENED T
+  K 0 ERR STORE8
+  FINDDIRS C
+  FROMCHO C FILLED B
+:PR_GO
+  CHO FETCH8 N PR_ASK *  CHO K 128 A FETCH8 N PR_ASK *  CHO K 192 A FETCH8 N PR_ASK *
+  K 0 ERR STORE8
+  K 2 GOING T R
+:PR_ASK
+  ERR UI_NEW C &"a place needs a creature, a landscape and a garden" UI_ADD B
+
+:FROMCHO                            # FOLDER is the one the file in SLOT is in
+  K 0 FOLDER T
+  SLOT F K 6 < CHO A D FETCH8 N FC_N *
+  PATHB K 64 MOVE
+  PATHB LASTOF C D PATHB E FC_E *
+  D K 1 S K 0 Z STORE8
+  PATHB LASTOF C FOLDERS C          # is it one of /dna?
+  FC_E B
+:FC_N
+:FC_E
+  ! R
+:FOLDERS                            # (name --)  FOLDER is its number, from 1
+  WT T
+  K 1
+:FO1_L
+  D NDIRS F G FO1_E *
+  D DIRNAME C WT F STREQ FO1_Y *
+  K 1 A FO1_L B
+:FO1_Y
+  FOLDER T R
+:FO1_E
+  ! R
+:DIRNAME                            # (n -- name)
+  K 1 S K 5 < DIRS A R
+:LASTOF                             # (path -- name)  after the last /
+  D
+:LO_L                               # ( from p )
+  D FETCH8 D N LO_E *
+  K '/' E N LO_N *
+  K 1 A Z ! D LO_L B
+:LO_N
+  K 1 A LO_L B
+:LO_E
+  ! ! R
+
+:FILLED                             # LIST and NLIST are what the open list shows
+  FINDDIRS C
+  K 0 NLIST T K 0 AT T K 0 TOPROW T
+  FOLDER F N FI_R *
+  FOLDER F READDIR C
+  SLOT F K 6 < CHO A LASTOF C WT T                  # the chosen one is the row it opens at
+  K 0
+:FI_L                               # ( i )
+  D NLIST F L N FI_E *
+  D NAMEAT C WT F STREQ FI_Y *
+  K 1 A FI_L B
+:FI_Y
+  AT T SHOWN B
+:FI_E
+  !
+:FI_R
+  R
+:FINDDIRS                           # the folders of /dna
+  K 0 NDIRS T
+  &"/dna" LIST LISTMAX FSLIST TOTAL T
+  K 0
+:FD_L                               # ( i )
+  D TOTAL F L N FD_E *
+  D K 6 < LIST A
+  D K 40 A FETCH8 K 2 E N NDIRS F K 7 G O FD_N *
+  NDIRS F K 1 A D NDIRS T DIRNAME C U Z K 31 MOVE
+:FD_N
+  ! K 1 A FD_L B
+:FD_E
+  ! R
+:READDIR                            # (folder --)  its .fa files
+  K 0 NLIST T
+  PATHB UI_NEW C &"/dna/" UI_ADD C DIRNAME C UI_ADD C
+  PATHB LIST LISTMAX FSLIST TOTAL T
+  K 0
+:RD_L                               # ( i )
+  D TOTAL F L N RD_E *
+  D K 6 < LIST A                    # ( i entry )
+  D K 40 A FETCH8 K 1 E N RD_N *
+  D STRLEN K 4 L RD_N *
+  D D STRLEN A K 3 S &".fa" STREQ N RD_N *
+  D NLIST F K 6 < LIST A K 64 MOVE
+  NLIST F K 1 A NLIST T
+:RD_N
+  ! K 1 A RD_L B
+:RD_E
+  ! R
+
+# The rows of a list: first UPS of them that are not files ("(nobody)" for the
+# second creature, "back to the folders" in a folder), then folders or files.
+:NROWS                              # (-- how many)
+  FOLDER F N NR_1 *
+  NLIST F K 1 A R
+:NR_1
+  NDIRS F SLOT F K 1 E A R
+:NAMEAT                             # (i -- name)
+  K 6 < LIST A R
+:MOVEBY                             # (rows --)
+  CURROW C A K 0 MAX NROWS C K 1 S MIN K 0 MAX SETROW B
+:CURROW                             # (-- row)  AT counts files, and is -1 at the row above them
+  AT F FOLDER F N N A R
+:SETROW
+  FOLDER F N N S AT T
+:SHOWN                              # AT is among the rows shown
+  CURROW C
+  D TOPROW F MIN TOPROW T
+  LROWS S K 1 A TOPROW F MAX TOPROW T R
+
+:TAKE                               # the row at AT
+  FOLDER F TA_FILE *
+  AT F SLOT F K 1 E S               # which folder
+  D K 0 L TA_NOBODY *
+  K 1 A D NDIRS F G TA_R *
+  FOLDER T FILLED B
+:TA_NOBODY
+  ! K 0 CHO K 64 A STORE8  K 0 OPENED T R
+:TA_R
+  ! R
+:TA_FILE
+  AT F K 0 L TA_UP *
+  AT F NLIST F L N TA_X *
+  AT F CHOOSE C
+:TA_X
+  K 0 OPENED T R
+:TA_UP
+  K 0 FOLDER T FILLED B
+:CHOOSE                             # (file --)  of FOLDER into SLOT
+  PATHB UI_NEW C &"/dna/" UI_ADD C FOLDER F DIRNAME C UI_ADD C &"/" UI_ADD C NAMEAT C UI_ADD C
+  PATHB STRLEN K 63 G CH1_R *
+  PATHB SLOT F K 6 < CHO A K 64 MOVE
+:CH1_R
+  R
+
+:ANY                                # dice for all four
+  FINDDIRS C
+  K 0 ERR STORE8
+  NDIRS F N AN1_R *
+  SLOT F { K 0
+:AN1_L
+  D K 4 L N AN1_E *
+  D SLOT T
+  NDIRS F PL_RND C K 1 A D FOLDER T READDIR C
+  NLIST F N AN1_N *
+  NLIST F PL_RND C CHOOSE C
+:AN1_N
+  K 1 A AN1_L B
+:AN1_E
+  ! } SLOT T
+:AN1_R
+  R
+
+:CLICK
+  OPENED F D WASOPEN T N CK_BOX *
+  K 0
+:CK_L                               # ( row )  of the open list
+  D LROWS L N CK_OUT *
+  D ROWAT C UI_IN C CK_ROW *
+  K 1 A CK_L B
+:CK_ROW
+  TOPROW F A D NROWS C L N CK_NONE *
+  SETROW C TAKE B
+:CK_OUT
+  !
+  LISTX C LROWS ROWH M TS1 C UI_IN C CK_BAR *
+  K 0 OPENED T                      # beside it: it closes
+:CK_BOX
+  K 0
+:CK_B                               # ( slot )
+  D K 6 L N CK_NONE *
+  D BOXAT C UI_IN C CK_HIT *
+  K 1 A CK_B B
+:CK_HIT
+  D SLOT F E WASOPEN F P  Z SLOT T CK_R *           # (a click on the open one closes it)
+  PRESS B
+:CK_BAR                             # on the bar at its right: there
+  UI_MY F LISTY C S NROWS C M LROWS ROWH M TS1 C V MOVETO1 B
+:CK_NONE
+  !
+:CK_R
+  R
+:MOVETO1                            # (row --)
+  K 0 MAX NROWS C K 1 S MIN SETROW B
+
+:TS1                                # (n -- n * size of a dot)
+  UI_TS F M R
+:SIDEX                              # (-- x)  so that all of it is in the middle
+  UI_W F K 640 TS1 C S K 1 > K 0 MAX R
+:BOXAT                              # (slot -- x y w h)
+  D K 4 L N BO_B *
+  SIDEX C BOXX TS1 C A  Z BOXD M BOXY A TS1 C  BOXW TS1 C BOXH TS1 C R
+:BO_B
+  K 4 S K 215 M BOXX A TS1 C SIDEX C A
+  K 4 BOXD M BOXY A K 4 A TS1 C  K 205 TS1 C  K 30 TS1 C R
+:LISTY                              # (-- y)  below its box, or above it
+  SLOT F BOXAT C ! ! Z !            # ( box's y )
+  SLOT F K 2 L LY_1 *
+  LROWS ROWH M K 2 A TS1 C S R
+:LY_1
+  BOXH K 2 A TS1 C A R
+:ROWAT                              # (row -- x y w h)
+  SIDEX C BOXX TS1 C A  Z ROWH M TS1 C LISTY C A  BOXW K 14 S TS1 C  ROWH TS1 C R
+:LISTX                              # (-- x y w)  the bar; the height is still to come
+  SIDEX C BOXX BOXW A K 14 S TS1 C A  LISTY C  K 14 TS1 C R
+
+:PAPER                              # draw it all
+  K 0 K 0 UI_W F UI_H F UI_BACK F FILLRECT
+  &"WORLD" SIDEX C K 20 TS1 C A K 14 TS1 C K 0xF0F6FF K -1 K 3 TS1 C GTEXTS
+  &"three files of DNA make a place, and you live in it" SIDEX C BOXX TS1 C A K 36 TS1 C K 0x8A93B8 UI_PUT C
+  K 0
+:PA_L                               # ( slot )
+  D K 4 L N PA_1 *
+  D K 3 < LABELS A F SIDEX C K 20 TS1 C A  K 2 ' BOXAT C ! ! Z !  K 5 TS1 C A  K 0xF0F6FF UI_PUT C
+  D K 3 < HELPS A F  U BOXAT C ! !  BOXH K 5 A TS1 C A  K 0x6A7398 UI_PUT C
+  D FRAME C
+  D K 6 < CHO A
+  D FETCH8 PA_F *
+  ! D K 1 E PA_NO *
+  &"choose ..." PA_S B
+:PA_NO
+  &"(nobody)"
+:PA_S
+  U BOXAT C ! ! K 5 TS1 C A Z K 8 TS1 C A Z K 0x6A7398 UI_PUT C PA_N B
+:PA_F                               # its name, and the folder on the right
+  D LASTOF C PLAIN C  K 2 ' BOXAT C ! ! K 5 TS1 C A Z K 8 TS1 C A Z K 0xFFE45E UI_PUT C
+  PATHB K 64 MOVE
+  PATHB LASTOF C D PATHB E PA_N1 *
+  K 1 S K 0 Z STORE8
+  PATHB LASTOF C D STRLEN K 3 < K 26 A TS1 C
+  K 2 ' BOXAT C ! Z { A Z S }                   # ( text x y )
+  K 5 TS1 C A K 0x8A93B8 UI_PUT C PA_N B
+:PA_N1
+  !
+:PA_N
+  &"v" U BOXAT C ! Z { A K 14 TS1 C S } K 5 TS1 C A K 0xFF2BD6 UI_PUT C
+  K 1 A PA_L B
+:PA_1
+  !
+  K 4 FRAME C  K 5 FRAME C
+  &"Random" K 4 BUTTON C  &"Start" K 5 BUTTON C
+  ERR FETCH8 PA_E *
+  &"up down, Enter   R random   a click opens a list   Q" K 0x8A93B8 PA_M B
+:PA_E
+  ERR K 0xFF6A6A
+:PA_M
+  SIDEX C K 20 TS1 C A  K 372 TS1 C @ UI_PUT C
+  OPENED F PA_LIST *
+  R
+:BUTTON                             # (text slot --)
+  BOXAT C ! ! K 7 TS1 C A Z K 14 TS1 C A Z K 0xF0F6FF UI_PUT B
+:FRAME                              # (slot --)  a box, brighter if it is the one
+  D SLOT F E K 3 < EDGES A F COL T
+  BOXAT C                           # ( x y w h )
+  K 3 ' K 3 ' K 3 ' K 3 ' COL F FILLRECT
+  UI_TS F S UI_TS F S { UI_TS F S UI_TS F S { UI_TS F A Z UI_TS F A Z } } K 0x18122E FILLRECT R
+:PLAIN                              # (name -- text)  without its .fa
+  SHORTN K 40 MOVE K 0 SHORTN K 40 A STORE8
+  SHORTN D STRLEN A K 3 S D &".fa" STREQ N PN1_R *
+  D K 0 Z STORE8
+:PN1_R
+  ! SHORTN R
+
+:PA_LIST
+  LISTX C LROWS ROWH M TS1 C K 0x2A2050 FILLRECT
+  K 0
+:PL1_L                              # ( row )
+  D LROWS L N PL1_E *
+  D TOPROW F A CURROW C E K 3 < SHADES A F COL T
+  D ROWAT C COL F FILLRECT
+  D TOPROW F A D NROWS C L N PL1_N *
+  ROWTEXT C                         # ( row text rgb )
+  K 2 ' ROWAT C ! ! Z K 8 TS1 C A Z K 1 TS1 C A @ UI_PUT C PL1_N1 B
+:PL1_N
+  !
+:PL1_N1
+  K 1 A PL1_L B
+:PL1_E
+  !
+  NROWS C LROWS G N PL1_R *          # where one is in it
+  LISTX C ! TOPROW F LROWS ROWH M TS1 C M NROWS C V A  K 14 TS1 C
+  LROWS D ROWH M M TS1 C NROWS C V K 0xFF2BD6 FILLRECT
+:PL1_R
+  R
+:ROWTEXT                            # (row -- text rgb)
+  FOLDER F RT_F *
+  SLOT F K 1 E S D K 0 L RT_NO *
+  K 1 A DIRNAME C TEXTB UI_NEW C UI_ADD C &"/" UI_ADD C TEXTB K 0xF0F6FF R
+:RT_NO
+  ! &"(nobody)" K 0x8A93B8 R
+:RT_F
+  D N RT_UP *
+  K 1 S NAMEAT C PLAIN C K 0xFFE45E R
+:RT_UP
+  ! &"< back to the folders" K 0x8A93B8 R
+
+.align 8
+:LABELS .quad LB0 LB1 LB2 LB3
+:HELPS  .quad HL0 HL1 HL2 HL3
+:FIRSTS .quad FS0 FS1 FS2 FS3
+:EDGES  .quad 0x4A3F78 0xFF2BD6
+:SHADES .quad 0x140E28 0x4A2A6E
+:MOODS  .quad MD0 MD1 MD2
+:WALKERS .zero 256
+:WP     .quad 0
+:MODE   .quad 0
+:TICKN  .quad 0
+:FRAMES .quad 0
+:LEAVE  .quad 0
+:TOOK   .quad 0
+:TS     .quad 1
+:NPL    .quad 0
+:GSEED  .quad 0
+:VEGN   .quad 0
+:PARTN  .quad 0
+:LARGEN .quad 0
+:LARGEST .quad 0
+:QIN    .quad 0
+:QOUT   .quad 0
+:CELL   .quad 0
+:DX     .quad 0
+:DZ     .quad 0
+:SN     .quad 0
+:CS     .quad 0
+:BEST   .quad 0
+:BESTA  .quad 0
+:AWAYP  .quad 0
+:OP     .quad 0
+:SIDE1  .quad 0
+:AHEAD1 .quad 0
+:SII    .quad 0
+:SJJ    .quad 0
+:SFX    .quad 0
+:SFZ    .quad 0
+:SLOW   .quad 0
+:RUNS   .quad 0
+:MAPON  .quad 1
+:CAMYAW .quad 0
+:DIST   .quad 140000
+:ANG    .quad 0
+:EY     .quad 0
+:HEADY  .quad 0
+:MIDX   .quad 0
+:MIDZ   .quad 0
+:REACHC .quad 28
+:FIXED  .quad 0                     # 1: NEARBY stays as it is
+:NEARBY .quad 200000
+:FULLN  .quad 0                     # plants in this picture in full, and as pictures
+:PICN   .quad 0
+:KD     .quad 0
+:PX     .quad 0
+:PY     .quad 0
+:PZ     .quad 0
+:PSIZE  .quad 0
+:PYAW   .quad 0
+:VIEWS  .quad 8
+:VW     .quad 0
+:SCALES .zero 40
+:HIGHS  .zero 40
+:BACKS  .zero 40
+:REACHR .quad 0
+:REACHY .quad 0
+:SPA    .quad 0
+:SPB    .quad 0
+:PICP   .quad 0
+:SPANP  .quad 0
+:XS     .quad 0
+:YS     .quad 0
+:NEARZ  .quad 0
+:STEPU  .quad 0
+:FOOTV  .quad 0
+:HAZED  .quad 0
+:CLEAR  .quad 0
+:PROW   .quad 0
+:PEND   .quad 0
+:PSA    .quad 0
+:PSB    .quad 0
+:PXA    .quad 0
+:PXB    .quad 0
+:PPE    .quad 0
+:PTR    .quad 0
+:HERE1  .quad 0
+:PNEAR  .quad 0
+:PBEST  .quad 0
+:BP     .quad 0
+:BARAT  .quad -1
+:BY     .quad 0
+:TX     .quad 0
+:ROWY   .quad 0
+:SLOT   .quad 5
+:OPENED .quad 0
+:STALE  .quad 0
+:WASOPEN .quad 0
+:GOING  .quad 0
+:FOLDER .quad 0
+:AT     .quad 0
+:TOPROW .quad 0
+:NLIST  .quad 0
+:NDIRS  .quad 0
+:TOTAL  .quad 0
+:LETTER .quad 0
+:COL    .quad 0
+:WT     .quad 0
+:WN     .quad 0
+:CHO    .zero 256                   # the four files: you, the other one, the landscape, the garden
+:DIRS   .zero 256
+:TITLES .zero 240
+:ERR    .zero 200
+:PATHB  .zero 200
+:TEXTB  .zero 80
+:SHORTN .zero 48
+:LB0 .string "Creature"
+:LB1 .string "2nd creature"
+:LB2 .string "Landscape"
+:LB3 .string "Garden"
+:HL0 .string "you: an animal made of its longest gene"
+:HL1 .string "somebody to meet, if you like"
+:HL2 .string "the whole sequence is the island"
+:HL3 .string "its five longest genes are the plants"
+:FS0 .string "/dna/small/human-beta-globin.fa"
+:FS1 .string ""
+:FS2 .string "/dna/large/ebola-virus.fa"
+:FS3 .string "/dna/small/arabidopsis-leafy.fa"
+:MD0 .string " wanders about"
+:MD1 .string " comes to see you"
+:MD2 .string " looks at you"

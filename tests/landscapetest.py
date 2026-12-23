@@ -159,7 +159,7 @@ def t_picture():
     x, z = (sum(v) / len(city) - side // 2 for v in zip(*((p % side, p // side) for p in city)))
     for n, v in dict(AUTO=0, SPEED=0, BANK=0, YAW=20 * ONE, EX=round((x - 1) * ONE), EZ=round((z - 7) * ONE), EY=7 * ONE).items(): g.set(n, v)
     g.frames(2)
-    f = g.var("FRAMES"); g.em.until(lambda: g.var("FRAMES") > f, chunk=500)
+    g.set("BARAT", -5); g.em.until(lambda: g.var("BARAT") != -5, chunk=1000)     # a picture is done: it writes the rows below now
     w, h = g.var("G3_W"), g.var("G3_H")
     a = g.var("ANG"); bank = max(-45, min(45, g.var("BANK") * 32 >> 16))
     cam = basis(a, g.var("PITCH"), -bank); eye = [g.var(v) / ONE for v in ("G3_EX", "G3_EY", "G3_EZ")]

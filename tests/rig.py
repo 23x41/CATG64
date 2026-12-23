@@ -20,11 +20,24 @@ UP, DOWN, RIGHT, LEFT = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D"
 
 class Listener(Machine):
     """notes what SOUND and the other routines in `watch` are asked for: [(name, args...)]"""
-    watch, calls = {}, ()
+    watch, calls, room, seg, blind = {}, (), 0, None, {}
     def op_CALL(self, _):
-        w = self.watch.get(self.rd(self.rbx, 8))
+        a = self.rd(self.rbx, 8)
+        if a == self.seg: return self.segment()
+        if a in self.blind:
+            for _ in range(1 + self.blind[a]): self.pop()
+            return
+        w = self.watch.get(a)
+        if w and self.room and self.timer != self.room and w[1]:   # a sound begins: from now on ticks with room to mix it
+            self.timer = self.room; self.next_tick = self.steps + self.room
         if w: self.calls.append((w[0], *(C.s64(self.rd(self.rbx + 8 * k, 8)) for k in range(w[1], 0, -1))))
         super().op_CALL(_)
+    def segment(self):
+        """__SND_SEG (frames level --), which adds one voice's samples to the mix, without the samples:
+        it is nearly all the work of the sound driver, and soundtest.py is about what it makes"""
+        self.pop(); level, n, v = self.pop(), self.pop(), self.lab
+        self.wr(v["__SM_PH"], 8, self.rd(v["__SM_PH"], 8) + self.rd(v["__SM_ST"], 8) * n & (1 << 64) - 1)
+        self.wr(v["__SM_P"], 8, self.rd(v["__SM_P"], 8) + 8 * n); self.wr(v["__SM_LT"], 8, level); self.wr(v["__SM_LV"], 8, level)
 
 
 WATCH = {"__SND_SOUND": ("SOUND", 4), "__SND_BEND": ("BEND", 2), "__MUS_PLAY": ("SONG", 3), "__MUS_OFF": ("SONGOFF", 0)}
@@ -51,6 +64,7 @@ def ready(programs, files=None, video=(320, 240), sources=(), card=False, folder
     em = Listener(items, out=io.BytesIO(), inp=Wire(), timer=5000, disk=fs.to_bytes(),
                   bundle=C.build_bundle(C.load_program.meta.builtins), video=video, **kw)
     em.lab = {n: em.addrs[i] for n, i in lab.items()}
+    if card: em.room, em.seg = 100_000, em.lab["__SND_SEG"]; em.ac97.tick = em.room
     em.watch, em.calls = {em.lab[n]: w for n, w in WATCH.items()}, []
     em.until(lambda: "catg> " in em.said())
     return em
@@ -67,7 +81,9 @@ class Run:
     def var(self, n, i=0): return C.s64(self.em.rd(self.at[n] + 8 * i, 8))
     def set(self, n, v, i=0): self.em.wr(self.at[n] + 8 * i, 8, v)
     def bytes(self, a, n): a = self.at.get(a, a); return bytes(self.em.mem[a:a + n])
-    def wait(self, f, steps=400_000_000, chunk=5000): self.em.until(f, steps, chunk)
+    def wait(self, f, steps=400_000_000, chunk=5000):
+        if self.em.timer > 5000: steps, chunk = steps * 20, chunk * 4
+        self.em.until(f, steps, chunk)
     def frames(self, n=1): f = self.var("FRAMES") + n; self.wait(lambda: self.var("FRAMES") >= f)
     def key(self, k, n=2):
         self.em.type(k.encode("latin-1")); self.wait(lambda: not self.em.inp.buf)
@@ -79,6 +95,9 @@ class Run:
         self.kernel("__T_MX", x); self.kernel("__T_MY", y); self.kernel("__T_MOLD", 1); self.frames(n)
         self.kernel("__T_MOLD", 0); self.frames(n)
     def ended(self): self.wait(lambda: self.em.said().count("catg> ") > self.prompts)
+    def blind(self):
+        """from now on this machine draws nothing: for tests that look at no picture, which are far quicker so"""
+        self.em.blind = {self.em.lab[n]: k for n, k in (("__GFX_RECT", 5), ("__GFX_TEXTS", 6), ("__GFX_TEXT", 5), ("__GFX_BLIT", 5))}; return self
     def said(self): return self.em.said().split("catg> ", self.prompts)[-1]
     def picture(self):
         w, h, b = self.em.framebuffer(); f = memoryview(bytes(b)).cast("I")

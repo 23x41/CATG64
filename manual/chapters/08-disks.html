@@ -105,6 +105,7 @@ R
 <tr><td class="m">gel FILE</td><td>cut DNA with EcoRI and BamHI and run it on a gel: see <a href="#gel">below</a></td></tr>
 <tr><td class="m">badge FILE</td><td>a file's own icon and its own three-second jingle: see <a href="#badge">below</a></td></tr>
 <tr><td class="m">oracle FILE [poem|story] [N]</td><td>the poem or the story in a gene: see <a href="#oracle">below</a></td></tr>
+<tr><td class="m">tracker [FILE]</td><td>a music editor whose songs are genes: see <a href="#tracker">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -441,6 +442,22 @@ catg> oracle dna/small/human-insulin.fa story
 catg> oracle dna/medium/hiv-1.fa poem 3               its third longest gene
 </term>
 <p>The grammar is plain text at the end of <code>oracle.aa</code>. <code>|</code> stands between choices, <code>&lt;B</code> is rule B chosen anew, <code>&lt;1</code> is a choice that is made once and kept, such as the hero of the story, <code>~</code> is <i>a</i> or <i>an</i>, and <code>_</code> begins a new line. Change the words, type <code>oracle.aa FILE</code> in the OS, and it speaks yours. Nothing here is biology except the reading.</p>
+
+<h3 id="tracker">Writing music: tracker</h3>
+<shot name="tracker"><code>tracker songs/replication.song</code>. Rows go by from top to bottom; a cell is a note, its instrument and its volume.</shot>
+<p>A tracker is how much of the music of the 1990s was made. A <b>pattern</b> is a table: a row for each beat, a column for each channel. The <b>order</b> on the left says which pattern comes when. Up to eight notes sound at once, on 16 instruments that are a wave, a length, a volume and perhaps a slide.</p>
+<div class="tw"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
+<tr><td class="m">Z S X D C V G B H N J M</td><td>an octave of notes, laid out like a piano; <span class="m">Q 2 W 3 E R …</span> is the next one</td></tr>
+<tr><td class="m">arrows</td><td>move; left and right also go to a note's instrument and volume, where 0 to F are typed</td></tr>
+<tr><td class="m">Del or .</td><td>empty the cell</td></tr>
+<tr><td class="m">space, Enter</td><td>play the song, or only this pattern; space stops it</td></tr>
+<tr><td class="m">PgUp PgDn</td><td>the place in the order</td></tr>
+<tr><td class="m">Tab</td><td>the numbers on the right: up and down choose, left and right change. A click on − or + does it too</td></tr>
+<tr><td class="m">Ctrl+S, Esc</td><td>save, quit</td></tr>
+</tbody></table></div>
+<p>Everything can be done with the mouse but the notes. The timer interrupt plays the song (<a href="#songs">songs</a>), so the editor goes on; what you change is heard when you start it again.</p>
+<p><b>A song is a gene.</b> It is saved as one open reading frame: ATG, then the song's bytes, then TAA. Two bytes are a number below 65,536, written as three digits in base 61, because 61 of the 64 codons are not stops. So <code>ribosome mysong.fa</code> makes a protein of it, <code>orf</code> finds it, <code>vault</code> and <code>secret</code> can keep it, and <code>mysong.fa</code> alone runs it as a program. A base changed by hand changes a note; one that makes a stop codon cuts the song short, and <code>tracker</code> says so. <code>music mysong.fa</code> plays it in the background.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

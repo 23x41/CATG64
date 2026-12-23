@@ -138,6 +138,17 @@ jobs:
         run: python3 tests/badgetest.py
       - name: "oracle: poems and stories out of genes, word for word against the same grammar in Python"
         run: python3 tests/oracletest.py
+  music:
+    name: the music programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: "tracker: a music editor, every byte of its songs and of their DNA against the same in Python"
+        run: python3 tests/trackertest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

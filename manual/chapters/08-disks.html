@@ -97,6 +97,7 @@ R
 <tr><td class="m">garden FILE</td><td>a plant from every gene, and what mutations do to it: see <a href="#garden">below</a></td></tr>
 <tr><td class="m">creatures FILE [FILE2]</td><td>genes as animals, which can be bred and saved: see <a href="#creatures">below</a></td></tr>
 <tr><td class="m">landscape FILE</td><td>a genome as an island to fly over: see <a href="#landscape">below</a></td></tr>
+<tr><td class="m">ribosome FILE</td><td>a gene being translated, in 3-D and with sound: see <a href="#ribosome">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -284,6 +285,19 @@ and what it makes is missing: no tail, white skin, and the animal stands still.<
 <b>G</b> goes to the next gene, the longest first, <b>N</b> makes it night, <b>M</b> hides the map, <b>Q</b> quits.</p>
 <p>Stop codons are made mostly of A and T, so springs are common where GC is low, in the valleys. In a mitochondrion TGA is read as W and not as a stop, as animals do. The island is invented; what it shows is real.
 <code>tests/landscapetest.py</code> has the same rules in Python and compares every place of three islands.</p>
+
+<h3 id="ribosome">A gene being translated: ribosome</h3>
+<shot name="ribosome"><code>ribosome dna/small/human-beta-globin.fa</code>: codon 97 of 148. The mRNA runs along the bottom, the tRNAs stand on it, and the chain goes off to the right.</shot>
+<p><code>ribosome FILE</code> finds the open reading frames of at least 20 amino acids in a file (the eight longest) and translates them in front of you. The ribosome is cut open. For every codon:</p>
+<ol>
+<li>a tRNA comes to the free place on the right, the A site. Its three letters pair with the codon, and it carries the amino acid that the codon stands for;</li>
+<li>the chain goes over from the tRNA in the middle, the P site, to the new amino acid: one bead more, and one note;</li>
+<li>everything moves on by a codon, and the empty tRNA leaves on the left, from the E site.</li>
+</ol>
+<p>It begins with <code>ATG</code>, whose tRNA comes with the two halves. No tRNA fits a stop codon. There a release factor (pink) comes, the chain is let go, and the ribosome falls into its halves. T stands for U in the letters.</p>
+<p>A bead is as big as its amino acid. The kind gives its colour and its instrument: amber and an organ for oily, red and a saw for acid, blue and a pulse for basic, green and a triangle for polar, white and a sine for C G P Y. The bigger the amino acid, the lower the note, on a five-note scale.</p>
+<p><b>+</b> and <b>-</b> change the speed (a human cell adds about 5 a second, <i>E. coli</i> about 15), <b>left</b> and <b>right</b> the gene, <b>R</b> starts again, <b>S</b> turns the sound off, <b>space</b> stops, <b>Q</b> quits.</p>
+<p>The steps, the letters and the protein are real. The notes are invented, and the chain is drawn as one long alpha helix with 3.6 amino acids a turn, not as it would fold. <code>tests/ribosometest.py</code> works out the genes, the notes and the place of every bead again in Python.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

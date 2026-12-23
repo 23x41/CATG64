@@ -1,0 +1,635 @@
+# ribosome.aa -- watch and hear a gene being translated, in 3-D
+#   catg> ribosome dna/small/human-insulin.fa
+#
+#   space  stop, go on      + -    faster, slower       left right  another gene
+#   R      again            S      sound off, on        Q or Esc    quit
+#
+# The gene is an open reading frame of the file, the longest first (at most
+# eight, of 20 amino acids or more).  Its mRNA slides through the ribosome, which
+# is cut open here, three letters at a time:
+#
+#   1  a tRNA comes to the free place on the right (the A site).  Its three letters
+#      pair with the codon (T stands for U here), and it carries the amino acid
+#      that the codon stands for
+#   2  the chain goes over from the tRNA in the middle (the P site) to the new
+#      amino acid: one bead more, and one note
+#   3  everything moves on by a codon, and the empty tRNA leaves on the left (the E site)
+#
+# It begins with ATG and its tRNA in the middle.  No tRNA fits a stop codon: a
+# release factor (pink) comes, the chain is let go, and the ribosome falls into its halves.
+#
+# A bead is as big as its amino acid.  Its colour and its instrument are the
+# kind: oily amber, acid red, basic blue, polar green, and C G P Y white; the
+# note is lower the bigger it is.  All that is real; the notes are not.  The chain
+# is drawn as one long alpha helix, 3.6 to a turn: this is not how it folds.
+# In a mitochondrion (the title says so) TGA is W and not a stop.
+
+.const GENEB  0x500000              # the bases of each gene, with some before and after it
+.const SLOT   0x1E000
+.const BEADS  0x5F0000              # where the beads are: x y z, 32 bytes each, the newest first
+.const MEM3D  0x900000              # (over what fasta.inc and dna.inc have made, when that is copied)
+.const MAXGENE 8
+.const MAXCOD 40000
+.const EDGE   60                    # bases before and after the gene
+.const PITCH1 36044                 # from base to base, 0.55
+.const CODONW 108132                # three of them
+.const RISE   19661                 # from bead to bead, 0.3
+.const MAXBEAD 136
+.const TIPY   275251                # the end of a tRNA, 4.2
+.const T_BOND 26214                 # when in a step the chain goes over: 0.4
+.const T_MOVE 36045                 # and when it moves on: 0.55
+# what INFO keeps of a gene
+.const I_AA   0
+.const I_SIGN 8
+.const I_FROM 16
+.const I_COD  24                    # codons, with the stop
+.const I_LEAD 32                    # bases before it
+.const I_ALL  40                    # bases in all
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "g3d.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG1 F FA_LOAD C N END *
+  MITO C
+  K 20 FA_ORFS C
+  FA_NORF F N NONE *
+  GWIDTH N NOFB *
+  FA_NORF F MAXGENE MIN NGENE T
+  K 0
+:MA_G
+  D NGENE F L N MA_G1 *
+  D KEEPGENE C K 1 A MA_G B
+:MA_G1
+  !
+  GBEGIN
+  GWIDTH K 960 V K 1 MAX TS T
+  TS F K 76 M G3_KEEP T
+  K 0x060A1C G3_TOP T K 0x1A2850 G3_LOW T
+  MEM3D K 960 K 540 G3_INIT C
+  K -4 K 6 K -7 G3_LIGHT C
+  K 1270000 K 2200000 K 0x141F42 G3_FOG C
+  K 0 CHOOSE C
+  __TICKS F LAST T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  __TICKS F D LAST F S  Z LAST T
+  D N IDLE *
+  D TIME F A TIME T
+  K 20 MIN MOVES C
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  LOOP B
+:IDLE
+  ! WAIT LOOP B
+:BYE
+  SNDOFF
+  GEND
+  "ribosome: " FRAMES F PUTN " pictures in " TIME F PUTN " ticks (100 a second)" CR
+:END
+  R
+:NONE
+  "no gene of 20 amino acids or more in it" CR R
+:NOFB
+  "ribosome draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: ribosome FILE   a gene being translated: a bead and a note for every amino acid" CR R
+
+:MITO                               # a mitochondrion: TGA is W
+  FA_TITLE
+:MI_L
+  D FETCH8 N MI_E *
+  D &"mitochondrion"
+:MI_C                               # ( p a b )
+  D FETCH8 N MI_Y *
+  U FETCH8 U FETCH8 E N MI_N *
+  K 1 A Z K 1 A Z MI_C B
+:MI_N
+  ! ! K 1 A MI_L B
+:MI_Y
+  ! !  K 'W' FA_CODE K 14 A STORE8
+:MI_E
+  ! R
+
+:INFO                               # (gene -- its numbers)
+  K 6 < GENES A R
+:KEEPGENE                           # (gene --)
+  D INFO C PI T
+  D SLOT M GENEB A GB T
+  FA_ORF C REC T
+  REC F F PI F I_AA A T  REC F K 8 A F PI F I_SIGN A T  REC F K 24 A F PI F I_FROM A T
+  REC F F K 1 A REC F K 40 A F S MAXCOD MIN PI F I_COD A T
+  REC F K 8 A F K 0 G KG_P *
+  FA_LEN F REC F K 24 A F S FA_RC KG_C B
+:KG_P
+  REC F K 24 A F K 1 S FA_SEQ
+:KG_C                               # ( first strand )
+  U EDGE MIN PI F I_LEAD A T
+  U PI F I_COD A F K 3 M A EDGE A FA_LEN F MIN  K 2 ' S PI F I_LEAD A F A PI F I_ALL A T
+  A PI F I_LEAD A F S GB F PI F I_ALL A F MOVE R
+
+:BASEOF                             # (n -- its code)  base n of the gene; those before it are negative
+  PI F I_LEAD A F A GB F A FETCH8 R
+:CODN                               # (n -- codon n)
+  K 3 M PI F I_LEAD A F A GB F A FA_CODON B
+:AMINO                              # (n -- the letter of codon n)
+  CODN C FA_CODE A FETCH8 R
+:KINDOF                             # (letter -- 0..4)
+  K 'A' S KINDS A FETCH8 R
+:COLOUR                             # (letter -- rgb)
+  KINDOF C K 2 < HUES A FETCH32 R
+:SIZEOF                             # (letter -- radius)
+  K 'A' S BULK A FETCH8 K 1311 M K 13107 A R
+
+# ---------------------------------------------------------------------
+# keys and time
+# ---------------------------------------------------------------------
+# STEP is the codon that is being read, PART how far that is (16.16), and PHASE
+# 0 the halves come together, 1 translating, 2 it is over.  REL, 0 to 1, is how
+# far apart the halves are.
+:KEYS
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E KE_Q *
+  D K 1003 E KE_R *  D K 1004 E KE_L *
+  D K 32 E KE_S *
+  D K '+' E U K '=' E O KE_P *  D K '-' E KE_M *
+  K 0xDF P                          # small letters are capitals here
+  D K 'Q' E KE_Q *  D K 'R' E KE_G *  D K 'S' E KE_V *
+  ! KEYS B
+:KE_E
+  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_R  ! SEL F K 1 A NGENE F % CHOOSE C KEYS B
+:KE_L  ! SEL F NGENE F A K 1 S NGENE F % CHOOSE C KEYS B
+:KE_G  ! SEL F CHOOSE C KEYS B
+:KE_S  ! AUTO F N AUTO T K 1 STALE T KEYS B
+:KE_P  ! PACE F K 3 M K 2 > K 5 MAX PACE T K 1 STALE T KEYS B
+:KE_M  ! PACE F K 4 M K 3 V K 1 A K 300 MIN PACE T K 1 STALE T KEYS B
+:KE_V  ! LOUD F N LOUD T SNDOFF K 1 STALE T KEYS B
+
+:CHOOSE                             # (gene --)
+  D SEL T D INFO C PI T SLOT M GENEB A GB T
+  K 1 STEP T K 0 PART T K 0 SUNG T K 0 PHASE T K 65536 REL T K 1 STALE T
+  SNDOFF R
+
+:MOVES                              # (ticks --)
+  D CLOCK F A CLOCK T
+  AUTO F N MO_R *
+  PHASE F D N MO_COME * K 2 E MO_GO *
+  K 16 < PACE F V PART F A PART T
+:MO_L                               # what has happened by now: with a slow screen it may be more than one thing
+  SUNG F PART F T_BOND L O MO_1 *
+  K 1 SUNG T  STEP F READ C
+:MO_1
+  PART F K 65536 L MO_E *
+  ENDING C MO_OVER *
+  PART F K 65536 S PART T  STEP F K 1 A STEP T  K 0 SUNG T  K 1 STALE T
+  MO_L B
+:MO_OVER
+  K 2 PHASE T K 65536 PART T K 1 STALE T
+:MO_E
+  R
+:MO_COME                            # ( ticks 0 )
+  !
+  K 550 M REL F Z S K 0 MAX D REL T N N MO_E *
+  K 1 PHASE T  K 1 STALE T  K 0 READ B
+:MO_GO
+  K 400 M REL F A K 65536 MIN REL T R
+:MO_R
+  ! R
+
+:ENDING                             # (-- 0|1)  is this step the last one?
+  STEP F PI F I_COD A F L N EN_Y *
+  STEP F AMINO C K '*' E R
+:EN_Y
+  K 1 R
+
+:READ                               # (codon number --)  its sound
+  LOUD F N RD_R *
+  D PI F I_COD A F L N RD_R *
+  D N RD_START *
+  AMINO C D K '*' E RD_STOP *
+  LETTER T
+  LETTER F KINDOF C K 3 < WAVE A F
+  LETTER F K 'A' S NOTES A FETCH8 K 3 < SCALE A F
+  LETTER F KINDOF C K 3 < LEVEL A F
+  PACE F K 16 M K 200 MAX K 900 MIN SOUND ! R
+:RD_START                           # up an octave and a half, with a fifth
+  !
+  K 4 K 44000 K 170 K 600 SOUND K 132000 Z BEND
+  K 4 K 66000 K 130 K 600 SOUND K 198000 Z BEND R
+:RD_STOP                            # and down
+  !
+  K 2 K 44000 K 170 K 900 SOUND K 11000 Z BEND
+  K 5 K 66000 K 110 K 900 SOUND K 16481 Z BEND R
+:RD_R
+  ! R
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:EASE                               # (from to -- 0..65536)  how far PART is between them, slowly at both ends
+  U S Z PART F Z S K 0 MAX K 16 < Z V K 65536 MIN
+:EASED                              # (t -- t t (3 - 2 t))
+  D K -2 M K 196608 A U G3_MUL C G3_MUL B
+
+:DRAW
+  G3_BEGIN C
+  CLOCK F G3_SIN C K 12 M K 16 SAR ANG T        # it sways a little
+  K 275251 ANG F G3_SIN C K -14 M A  K 240000  K -1020000  ANG F K 0 K 0 G3_CAMERA C
+  G3_WORLD C
+  K 0 SHIFT T K 65536 COMES T K 0 BOND T
+  PHASE F N DR_1 *
+  K 0 T_BOND EASE C COMES T
+  T_BOND K 45875 EASE C BOND T
+  ENDING C DR_1 *
+  T_MOVE K 65536 EASE C SHIFT T
+:DR_1
+  REL F EASED C APART T
+  HALVES C
+  STRAND C
+  CARRIERS C
+  CHAIN C
+  DRIFT C
+  G3_SHOW C
+  STALE F G3_NEW F O N DR_R *
+  BAR C
+:DR_R
+  R
+
+:HALVES                             # the ribosome: lumps, behind what they hold
+  LUMPS
+:HA_L                               # ( p )
+  D K 24 A F D N HA_E *             # its radius
+  RAD T
+  D K 32 A F INK T
+  D F  U K 8 A F  K 2 ' K 40 A F APART F G3_MUL C A  K 2 ' K 16 A F
+  RAD F INK F G3_BALL C
+  K 48 A HA_L B
+:HA_E
+  ! ! R
+
+:STRAND                             # the mRNA
+  STEP F K 1 S K 3 M K 1 A MIDB T   # the base in the middle
+  MIDB F K 14 S PI F I_LEAD A F ~ MAX
+  D FIRST T
+:SR_L                               # ( n )
+  D MIDB F AFTER F A L N SR_E *
+  D PI F I_ALL A F PI F I_LEAD A F S L N SR_E *
+  D MIDB F S PITCH1 M SHIFT F CODONW G3_MUL C S BX T
+  BX F WAVEY C BY1 T
+  BX F BY1 F K 0 K 9500 K 0xB8B0D0 G3_BALL C
+  D FIRST F E SR_1 *
+  LBX F LBY F K 0 BX F BY1 F K 0 K 6000 K 0x9890B8 G3_ROD C
+:SR_1
+  BX F LBX T BY1 F LBY T
+  D BASEOF C K 2 < COLORS A FETCH32 INK T
+  BX F BY1 F K 0 BX F BY1 F K 34079 A K 0 K 8500 INK F G3_ROD C
+  K 1 A SR_L B
+:SR_E
+  ! R
+:WAVEY                              # (x -- y)  straight in the ribosome, and loose outside
+  D ABS K 190000 S K 0 MAX K 2 > K 24000 MIN
+  Z K 9 SAR CLOCK F A G3_SIN C G3_MUL C R
+
+# A tRNA in its own place: it stands on the codon at 0, and its end leans LEAN to the side.
+:TRNA                               # (letter first second third --)  the letters it pairs with
+  A3 T A2 T A1 T  LETTER T
+  LETTER F COLOUR C K 0x8890A8 K 130 G3_MIX C INK T
+  K -36044 A1 F LEG1 C  K 0 A2 F LEG1 C  K 36044 A3 F LEG1 C
+  K -40000 K 68000 K 0  K 40000 K 68000 K 0  K 8000 INK F G3_ROD C
+  K 0 K 68000 K 0  K 0 K 196608 K 9000  K 15000 INK F G3_ROD C
+  K 0 K 196608 K 9000  K 17000 INK F G3_BALL C
+  K 0 K 196608 K 9000  LEAN F ~ K 30000 S K 216000 K 45000  K 14000 INK F G3_ROD C
+  LEAN F ~ K 30000 S K 216000 K 45000  K 18000 INK F G3_BALL C
+  K 0 K 196608 K 9000  LEAN F TIPY K 16000 S K 0  K 11000 INK F G3_ROD B
+:LEG1                               # (x base --)  the letter that pairs with it: A with U, G with C
+  K 2 X K 2 < COLORS A FETCH32 { D K 68000 K 0 @ K 37000 K 0 K 8500 } G3_ROD B
+:CARRY                              # (codon --)  the tRNA for it, with the letters
+  D AMINO C Z K 3 M D BASEOF C Z D K 1 A BASEOF C Z K 2 A BASEOF C TRNA B
+
+:CARRIERS                           # the three places
+  STEP F K 2 S K 0 L CS_P *         # E: it leaves while the next one comes
+  PHASE F K 1 E N CS_P *
+  COMES F K 65536 E CS_P *
+  K -1 COMES F ~ K 5 M  COMES F K 2 M  COMES F ~ K 4 M  COMES F K 7 > STAND C
+  STEP F K 2 S CARRY C
+:CS_P
+  PHASE F CS_P1 *                   # P.  The first one comes with the ribosome
+  K 0 APART F K 3 M ~ APART F K 5 M APART F ~ K 4 M K 0 STAND C
+  K 0 TIPY K 13107 A K 0 K 'M' SIZEOF C K 'M' COLOUR C G3_BALL C CS_P2 B
+:CS_P1
+  K 0 K 0 K 0 K 0 K 0 STAND C
+  PHASE F K 2 E N CS_P2 *
+  K 0 APART F K 7 M ~ APART F K 2 M APART F ~ K 5 M APART F K 8 > STAND C
+:CS_P2
+  STEP F K 1 S CARRY C
+  PHASE F N CS_R *
+  STEP F PI F I_COD A F L N CS_R *            # A.  (or there is nothing more to read)
+  K 1  K 65536 COMES F S AWAY T
+  AWAY F K 9 M  AWAY F K 3 M  AWAY F K -5 M  AWAY F K 7 > ~ STAND C
+  STEP F AMINO C K '*' E CS_F *
+  STEP F CARRY C
+  SUNG F CS_R *                     # its amino acid, until the chain has it
+  LEAN F TIPY K 13107 A K 0 STEP F AMINO C D SIZEOF C Z COLOUR C G3_BALL C
+:CS_R
+  G3_WORLD B
+:CS_F                               # a release factor
+  PHASE F K 2 E N CS_F1 *
+  K 1 APART F K 9 M APART F ~ APART F ~ K 4 M K 0 STAND C
+:CS_F1
+  K 0 K 70000 K 0 K 0 K 150000 K 0 K 30000 K 0xF050A0 G3_ROD C
+  K 0 K 75000 K 0 K 32000 K 0xF050A0 G3_BALL C
+  K 5000 K 165000 K 0 K 47000 K 0xF868B0 G3_BALL C
+  K 0 K 165000 K 0 LEAN F TIPY K 0 K 16000 K 0xF050A0 G3_ROD C
+  LEAN F TIPY K 0 K 19000 K 0xFFA0D0 G3_BALL C
+  G3_WORLD B
+:STAND                              # (place dx dy dz roll --)  E is -1, P 0 and A 1, and so far away from it
+  TILT T OFZ T OFY T OFX T
+  CODONW M SHIFT F CODONW G3_MUL C S D SLOTX T
+  K 19661 G3_MUL C SLOTX F S LEAN T    # the ends of the ones in A and P meet
+  SLOTX F OFX F A OFY F OFZ F K 0 K 0 TILT F K 65536 G3_PLACE B
+
+# The chain: out of the top, over to the right, and round and round.  Where a
+# bead is only depends on how far it is from the newest one.
+:CHAIN
+  K 0 SHOWN T
+  STEP F SUNG F ENDING C N P A MADE T           # how many beads it has
+  PHASE F N CH_R *                  # (the first one is still coming)
+  MADE F K 1 S HEADB T
+  MADE F STEP F G JOINS T           # is the newest one still on the tRNA in A?
+  JOINS F K 65536 SHIFT F S M CODONW G3_MUL C K 19661 G3_MUL C HEADX T
+  K 0
+:CH_L                               # ( n )  the n-th from the newest
+  D HEADB F G U MAXBEAD L N O CH_E *
+  D RISE M  JOINS F K 65536 BOND F S M RISE G3_MUL C S K 0 MAX    # the others move up as it joins
+  PHASE F K 2 E APART F K 5 M K 1 > M A          # let go, it drifts out
+  AXIS C N CH_E *
+  D HELIX C
+  HEADB F U S AMINO C LETTER T
+  D K 5 < BEADS A REC T  QX F REC F T QY F REC F K 8 A T QZ F REC F K 16 A T
+  QX F QY F QZ F LETTER F SIZEOF C LETTER F COLOUR C G3_BALL C
+  D N CH_1 *
+  LQX F LQY F LQZ F QX F QY F QZ F K 6500 K 0xC8C8D8 G3_ROD C
+:CH_1
+  QX F LQX T QY F LQY T QZ F LQZ T
+  K 1 A CH_L B
+:CH_E
+  SHOWN T
+:CH_R
+  R
+
+:AXIS                               # (s -- 0|1)  the middle of the helix, s from its start, and which way it goes
+  D K 65536 MIN K 27525 G3_MUL C WIDTHH T        # it is stretched out at first
+  D K 111411 K 0 MAX MIN K 65536 Z K 38551 G3_MUL C S K 0 MAX HEADX F G3_MUL C K 6554 A AXX T
+  K 0 AXZ T
+  D K 111411 G AX_2 *
+  K 288358 A AXY T  K 0 TXX T K 65536 TXY T K 1 R
+:AX_2                               # a quarter turn
+  K 111411 S
+  D K 123532 G AX_3 *
+  K 8 < K 123532 V D G3_SIN C D TXX T K 78643 G3_MUL C K 399769 A AXY T
+  G3_COS C D TXY T K 65536 Z S K 78643 G3_MUL C K 6554 A AXX T K 1 R
+:AX_3                               # over to the right
+  K 123532 S  K 478413 AXY T
+  D K 432538 G AX_4 *
+  K 85197 A AXX T  K 65536 TXX T K 0 TXY T K 1 R
+:AX_4                               # and a spiral, two turns
+  K 432538 S K 68 M K 16 SAR        # ( angle )
+  D K 2048 G AX_N *
+  D K 48 M K 196608 Z S SPIR T
+  D K 22 M AXZ T
+  D G3_SIN C D TXY T SPIR F G3_MUL C K 517735 A AXX T
+  G3_COS C D TXX T SPIR F G3_MUL C K 281805 A AXY T
+  TXY F ~ TXY T K 1 R
+:AX_N
+  ! K 0 R
+:HELIX                              # (n --)  QX QY QZ: the n-th bead from the newest, 100 degrees on from the next
+  HEADB F Z S K 2560 M K 9 V
+  D G3_COS C WIDTHH F G3_MUL C QR T
+  G3_SIN C WIDTHH F G3_MUL C AXZ F A QZ T
+  AXX F TXY F QR F G3_MUL C S QX T
+  AXY F TXX F QR F G3_MUL C A QY T R
+
+:DRIFT                              # others are about, far behind
+  K 0
+:DF_L                               # ( n )
+  D OTHERS F L N DF_E *
+  D K 170 M CLOCK F K 1 > A ANG T
+  K 0 LEAN T
+  D K 5 M K 7 % K 4 M K 7 S K 16 <  ANG F G3_SIN C K 3 M A
+  U K 3 M K 5 % K 2 M K 1 S K 16 <  ANG F G3_COS C K 2 M A
+  K 2 ' K 65536 M K 800000 A
+  ANG F ANG F K 1 < K 3 ' K 200 M K 45875 G3_PLACE C
+  D K 7 M STEP F K 3 > A K 63 P D FA_CODE A FETCH8 Z D K 4 > Z D K 2 > K 3 P Z K 3 P TRNA C
+  K 1 A DF_L B
+:DF_E
+  ! G3_WORLD B
+
+# the rows at the bottom
+:BAR
+  K 0 STALE T  K 0 G3_NEW T
+  GHEIGHT G3_KEEP F S BY T
+  K 0 BY F GWIDTH G3_KEEP F K 0x0A0418 FILLRECT
+  K 0 BY F GWIDTH TS F K 0xFF2BD6 FILLRECT
+  K 5 ROW C  FA_TITLE K 0xF0F6FF SAY C
+  K 23 ROW C
+  &"gene " LAB C SEL F K 1 A VAL C &" of " LAB C NGENE F VAL C
+  &": " LAB C PI F I_AA A F VAL C &" amino acids from base " LAB C PI F I_FROM A F VAL C
+  PI F I_SIGN A F K 0 G BA_1 *
+  &" on the other strand" LAB C
+:BA_1
+  &"   " LAB C K 1000 PACE F V DIGITS C D STRLEN K 1 E BA_2 *    # tenths
+  LASTDOT C BA_3 B
+:BA_2
+  &"0." K 0xFFE45E SAY C
+:BA_3
+  K 0xFFE45E SAY C
+  &" a second (E. coli 15, a human cell 5)" LAB C
+  LOUD F BA_4 *
+  &"   sound off" LAB C
+:BA_4
+  K 41 ROW C  WHATNOW C
+  K 59 ROW C
+  AUTO F N BA_K *
+  STEP F K 9 L BA_K *
+  PROTEIN B
+:BA_K
+  &"space stop   + - speed   left right gene   R again   S sound   Q" LAB B
+:LASTDOT                            # (digits -- digits)  a point before the last one
+  D DOTTED U STRLEN K 1 S MOVE
+  D STRLEN K 1 S D DOTTED A K '.' Z STORE8
+  D DOTTED A K 1 A @ @ A FETCH8 U STORE8 K 0 Z K 1 A STORE8
+  DOTTED R
+
+:WHATNOW
+  PHASE F N WN_0 *
+  PHASE F K 2 E WN_2 *
+  STEP F PI F I_COD A F L N WN_N *
+  &"codon " LAB C STEP F K 1 A VAL C &" of " LAB C PI F I_COD A F VAL C &": " LAB C
+  STEP F CODN C
+  D K 4 > LETTR C D K 2 > LETTR C LETTR C
+  STEP F AMINO C D K '*' E WN_S *
+  &" is " LAB C
+  D COLOUR C INK T
+  K 'A' S K 3 < AMINOS A F INK F SAY B
+:WN_S
+  ! &" is a stop: a release factor comes" K 0xFF78C0 SAY B
+:WN_0
+  &"the two halves and the first tRNA come together at " LAB C &"ATG" K 0xFFE45E SAY B
+:WN_N
+  &"the file ends here, without a stop codon" K 0xFF78C0 SAY B
+:WN_2
+  &"done: the chain of " LAB C STEP F VAL C &" amino acids is free, and the halves can be used again.   R again" LAB B
+:LETTR                              # (base --)
+  K 3 P D FA_LETTERS A FETCH8 LET STORE8 LET Z K 2 < COLORS A FETCH32 SAY B
+
+:PROTEIN                            # the chain so far, as letters
+  &"chain " LAB C
+  STEP F  D K 90 S K 0 MAX          # ( end i )
+:PR_L
+  U U G N PR_E *
+  D AMINO C D LET STORE8 COLOUR C LET Z SAY C
+  K 1 A PR_L B
+:PR_E
+  ! ! R
+:ROW                                # (dots down --)
+  TS F M BY F A ROWY T  TS F K 8 M TX T R
+:LAB  K 0x8A93B8 SAY B
+:VAL  DIGITS C K 0xFFE45E
+:SAY                                # (text rgb --)  and move along
+  U TX F ROWY F K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+:DIGITS                             # (n -- text)
+  NUM K 20 A K 0 U STORE8           # ( n end )
+:DI_L
+  K 1 S Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8              # ( p n/10 )
+  D N DI_E *
+  Z DI_L B
+:DI_E
+  ! R
+
+.align 8
+# the halves: x y z, radius, colour, and how far they go apart
+:LUMPS  .quad -111411 242483 235930 144179 0x4A5CB4 3
+        .quad 98304 255590 242483 150733 0x5466C0 3
+        .quad -13107 380109 242483 137626 0x4658AC 3
+        .quad -183501 347341 268698 104858 0x5C70C8 3
+        .quad 190054 353894 275251 98304 0x4A5CB4 3
+        .quad 0 190054 301466 163840 0x3E4E9C 3
+        .quad -104858 -78643 190054 98304 0x2A8A92 -2
+        .quad 78643 -85197 196608 104858 0x30969E -2
+        .quad -6554 -131072 203162 91750 0x267E86 -2
+        .quad 176947 -45875 222822 72090 0x38A2A8 -2
+        .quad 0 0 0 0
+:AMINOS .quad AM_A AM_A AM_C AM_D AM_E AM_F AM_G AM_H AM_I AM_A AM_K AM_L AM_M
+        .quad AM_N AM_A AM_P AM_Q AM_R AM_S AM_T AM_A AM_V AM_W AM_A AM_Y AM_A
+# by kind: oily, acid, basic, polar, and C G P Y
+:WAVE   .quad 5 3 1 2 4
+:LEVEL  .quad 150 95 105 200 190
+:SCALE                              # A minor pentatonic from A2, in hundredths of a hertz
+        .quad 11000 13081 14683 16481 19600 22000 26163 29366
+        .quad 32963 39200 44000 52325 58733 65926 78399 88000
+:GENES  .zero 512
+:NGENE  .quad 0
+:OTHERS .quad 6                     # tRNAs in the background
+:AFTER  .quad 32                    # bases drawn after the middle one
+:SEL    .quad 0
+:PI     .quad 0
+:GB     .quad 0
+:REC    .quad 0
+:STEP   .quad 1
+:PART   .quad 0
+:SUNG   .quad 0
+:PHASE  .quad 0
+:REL    .quad 65536
+:PACE   .quad 50
+:AUTO   .quad 1
+:LOUD   .quad 1
+:STALE  .quad 0
+:QUITS  .quad 0
+:LAST   .quad 0
+:TIME   .quad 0
+:FRAMES .quad 0
+:CLOCK  .quad 0
+:TS     .quad 1
+:LETTER .quad 0
+:ANG    .quad 0
+:SHIFT  .quad 0
+:COMES  .quad 0
+:BOND   .quad 0
+:APART  .quad 0
+:RAD    .quad 0
+:INK    .quad 0
+:MIDB   .quad 0
+:FIRST  .quad 0
+:BX     .quad 0
+:BY1    .quad 0
+:LBX    .quad 0
+:LBY    .quad 0
+:A1     .quad 0
+:A2     .quad 0
+:A3     .quad 0
+:LEAN   .quad 0
+:AWAY   .quad 0
+:TILT   .quad 0
+:OFX    .quad 0
+:OFY    .quad 0
+:OFZ    .quad 0
+:SLOTX  .quad 0
+:MADE   .quad 0
+:JOINS  .quad 0
+:HEADB  .quad 0
+:HEADX  .quad 0
+:SHOWN  .quad 0
+:QX     .quad 0
+:QY     .quad 0
+:QZ     .quad 0
+:QR     .quad 0
+:LQX    .quad 0
+:LQY    .quad 0
+:LQZ    .quad 0
+:AXX    .quad 0
+:AXY    .quad 0
+:AXZ    .quad 0
+:TXX    .quad 0
+:TXY    .quad 0
+:WIDTHH .quad 0
+:SPIR   .quad 0
+:TX     .quad 0
+:BY     .quad 0
+:ROWY   .quad 0
+:LET    .quad 0
+:NUM    .zero 24
+:DOTTED .zero 24
+.align 4
+:COLORS .dword 0xFF3048 0x4A8CFF 0x39E030 0xFFC030      # T C A G
+:HUES   .dword 0xE8B04C 0xE05050 0x4878E8 0x58C088 0xD8D8E0
+#             A B C D E F G H I J K L M N O P Q R S T U V W  X Y Z
+:KINDS  .byte 0 0 4 1 1 0 4 2 0 0 2 0 0 3 0 4 3 2 3 3 0 0 0  0 4 0
+:BULK   .byte 2 0 4 5 6 8 1 7 6 0 7 6 7 5 0 4 6 9 3 4 0 5 11 0 9 0
+:NOTES  .byte 12 0 10 10 8 5 13 9 9 0 7 8 7 8 0 11 6 5 11 9 0 10 3 0 4 0
+:AM_A  .string "A, alanine"
+:AM_C  .string "C, cysteine"
+:AM_D  .string "D, aspartic acid"
+:AM_E  .string "E, glutamic acid"
+:AM_F  .string "F, phenylalanine"
+:AM_G  .string "G, glycine"
+:AM_H  .string "H, histidine"
+:AM_I  .string "I, isoleucine"
+:AM_K  .string "K, lysine"
+:AM_L  .string "L, leucine"
+:AM_M  .string "M, methionine"
+:AM_N  .string "N, asparagine"
+:AM_P  .string "P, proline"
+:AM_Q  .string "Q, glutamine"
+:AM_R  .string "R, arginine"
+:AM_S  .string "S, serine"
+:AM_T  .string "T, threonine"
+:AM_V  .string "V, valine"
+:AM_W  .string "W, tryptophan"
+:AM_Y  .string "Y, tyrosine"

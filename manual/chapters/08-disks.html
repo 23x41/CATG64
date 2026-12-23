@@ -102,6 +102,7 @@ R
 <tr><td class="m">family [FOLDER [WORDS]]</td><td>a family tree of animals or viruses, from their DNA: see <a href="#family">below</a></td></tr>
 <tr><td class="m">vault FILE [OUT.fa]</td><td>keep any file as DNA, with error correction: see <a href="#vault">below</a></td></tr>
 <tr><td class="m">secret FILE [NEWFILE TEXT]</td><td>hide a message in a gene, or read it: see <a href="#secret">below</a></td></tr>
+<tr><td class="m">gel FILE</td><td>cut DNA with EcoRI and BamHI and run it on a gel: see <a href="#gel">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -403,6 +404,20 @@ puts a code across the strands as well, not just one XOR, and it throws away str
 GC are bad instead of hoping. Here a file is 128 KB at most. Reed and Solomon's code is also what
 mends a scratched CD, a QR code and a probe's radio. <code>tests/vaulttest.py</code> works the
 code and every strand out again in Python, and damages vaults on purpose to see them come back.</p>
+
+<h3 id="gel">Cutting DNA and seeing it: gel</h3>
+<shot name="gel"><code>gel</code> on phage λ. The EcoRI lane has the six bands of 21226 to 3530 bases that every enzyme catalogue shows.</shot>
+<p>Restriction enzymes are how bacteria cut up the DNA of phages, and how laboratories cut DNA where they want to. EcoRI cuts <code>G^AATTC</code> and BamHI cuts <code>G^GATCC</code>, wherever they find it. <code>gel FILE</code> cuts the file with each and with both, and runs the pieces on a gel beside a ladder of known sizes.</p>
+<p>DNA is negative, so an electric field pulls it through the gel, and the net of agarose holds long pieces back. How far a piece of <i>L</i> bases gets is <i>K</i> / (<i>K</i> + <i>L</i>) of the way, a simple rule that fits real gels well (Southern, 1979). There is the same number of every piece, so a long one holds more dye and glows brighter under ultraviolet light.</p>
+<div class="tw"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
+<tr><td class="m">left right, up down</td><td>choose a lane, a band; a click does it too. The list on the right says where in the DNA each piece is from</td></tr>
+<tr><td class="m">S</td><td>cut the band out and save it as <code>cut1.fa</code>, for any other program to read</td></tr>
+<tr><td class="m">C</td><td>join the ends into a ring, like a plasmid: one piece fewer</td></tr>
+<tr><td class="m">+ -</td><td>more or less agarose: 0.7% tells long pieces apart, 2% short ones</td></tr>
+<tr><td class="m">space, R</td><td>stop, run it again</td></tr>
+</tbody></table></div>
+<p><code>tests/geltest.py</code> finds every site again in Python and looks for every band in the picture. The screen, keys and texts are in <code>ui.inc</code>, for programs of your own.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

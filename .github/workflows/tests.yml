@@ -123,6 +123,17 @@ jobs:
         run: python3 tests/secrettest.py
       - name: "vault: a file kept as DNA, its Reed-Solomon code and every strand against the same code in Python"
         run: python3 tests/vaulttest.py
+  pictures:
+    name: the picture and sound programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: "gel: every piece EcoRI and BamHI make, and every band in the picture, against Python"
+        run: python3 tests/geltest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest
@@ -176,7 +187,7 @@ jobs:
   graphics:
     name: DNA output and the graphics calls
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -1,0 +1,428 @@
+# gel.aa -- cut DNA with restriction enzymes and run it on a gel
+#   catg> gel dna/large/phage-lambda.fa
+#
+#   space  stop, go on      R    run it again          + -   more, less agarose
+#   left right  a lane      up down  a band            C     a ring, or a straight piece
+#   S      cut the band out and save it as cut1.fa      Q or Esc  quit
+#   A click on the gel chooses the lane and the nearest band.
+#
+# EcoRI cuts G^AATTC and BamHI cuts G^GATCC, on both strands, wherever they
+# find it.  The pieces go into the wells at the top.  DNA is negative, so the
+# current pulls it down, and the net of agarose holds long pieces back: how
+# far one of L bases comes is K / (K + L) of the way, a good fit for real gels
+# (Southern 1979).  K is 6000 in 0.7% agarose, 3000 in 1% and 1000 in 2%.
+# There are as many of each piece as of any other, so a long one holds more dye
+# and glows brighter.
+#
+# Lanes: a ladder of known sizes, the DNA uncut, EcoRI, BamHI, and both.
+
+.const FRAGS  0xC00000              # the pieces, 24 bytes each: first base (0-based), bases, dots down
+.const FRMAX  2000                  # in a lane
+.const LANEB  48000
+.const LEVEL  0xD00000              # how bright each row of a lane is, and
+.const SHOWNL 0xD10000              # what is on the screen, 16 KB a lane
+.const TEXTB  0xD40000              # a file being written
+.const LANES  5
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG1 F FA_LOAD C N END *
+  FA_LEN F K 12 L SHORT *
+  UI_OPEN C N NOFB *
+  CUTALL C  FRESH C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C FRESH C
+:LO_1
+  __TICKS F D LAST F S  Z LAST T    # ( ticks since the last picture )
+  D N IDLE *
+  AUTO F M RUN F A K 1000 MIN RUN T
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  LOOP B
+:IDLE
+  ! WAIT LOOP B
+:BYE
+  GEND
+:END
+  R
+:SHORT
+  "12 bases at least, please" CR R
+:NOFB
+  "gel draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: gel FILE   cut DNA with EcoRI and BamHI, and see the pieces run on a gel" CR R
+
+# ---------------------------------------------------------------------
+# cutting
+# ---------------------------------------------------------------------
+:FRAG                               # (lane n -- its record)
+  K 24 M Z LANEB M A FRAGS A R
+:COUNT                              # (lane -- address of how many pieces)
+  K 3 < COUNTS A R
+
+:CUTALL
+  K 0
+:CA_L                               # ( lane )
+  D LANES L N CA_E *
+  D COUNT C K 0 Z T
+  D CUT C  D SORT C
+  K 1 A CA_L B
+:CA_E
+  ! R
+
+:CUT                                # (lane --)
+  D LANE T
+  D N CU_LAD *
+  K 3 < CUTS A F MASK T
+  K 0 PREV T K -1 FIRST T K 0 WORDV T
+  K 0
+:CU_L                               # ( j )  the base that ends the six; in a ring five more come round
+  D FA_LEN F RING F K 5 M A L N CU_E *
+  D FA_LEN F % FA_SEQ A FETCH8 WORDV F K 2 < O K 4095 P WORDV T
+  D K 5 L CU_N *
+  WORDV F SITE C MASK F P N CU_N *
+  D K 4 S                           # ( j cut )  after the first of the six
+  D PREV F S  PREV F Z PIECE C
+  D PREV T
+  FIRST F K 0 L N CU_1 *
+  D FIRST T
+:CU_1
+  !
+:CU_N
+  K 1 A CU_L B
+:CU_E
+  !
+  RING F FIRST F K 0 L N P CU_R *
+  PREV F FA_LEN F PREV F S PIECE B
+:CU_R                               # a ring: what is after the last cut goes on to the first
+  LANE F K 0 FRAG C  FIRST F FA_LEN F A PREV F S  U K 8 A T  PREV F FA_LEN F % Z T R
+:CU_LAD                             # the ladder
+  !
+  K 0
+:CL_L
+  D K 3 < LADDER A F D N CL_E *
+  K 0 Z PIECE C K 1 A CL_L B
+:CL_E
+  ! ! R
+
+:PIECE                              # (first bases --)  one more in this lane
+  D K 1 L PI_X *
+  LANE F COUNT C F FRMAX L N PI_X *
+  LANE F D COUNT C F FRAG C         # ( first bases record )
+  Z U K 8 A T T
+  LANE F COUNT C D F K 1 A Z T R
+:PI_X
+  ! ! R
+
+:SITE                               # (six bases -- 1 EcoRI, 2 BamHI, 0)
+  D K 3713 E Z K 3973 E K 1 < O R   # GAATTC, GGATCC in base 4: T=0 C=1 A=2 G=3
+
+:SORT                               # (lane --)  longest first; equal ones keep their order
+  LANE T K 1
+:SO_L                               # ( k )
+  D LANE F COUNT C F L N SO_E *
+  LANE F U FRAG C KEEPR K 24 MOVE
+  D
+:SO_IN                              # ( k j )
+  D N SO_PUT *
+  LANE F U K 1 S FRAG C D K 8 A F KEEPR K 8 A F L N SO_PUT1 *
+  D K 24 A K 24 MOVE
+  K 1 S SO_IN B
+:SO_PUT1
+  !
+:SO_PUT
+  KEEPR Z LANE F Z FRAG C K 24 MOVE
+  K 1 A SO_L B
+:SO_E
+  ! R
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS
+  UI_KEY C
+  D K -1 E KE_E *
+  D K 27 E U K 'Q' E O KE_Q *
+  D K 32 E KE_S *
+  D K 'R' E KE_R *
+  D K 'C' E KE_C *
+  D K 'S' E KE_W *
+  D K '+' E U K '=' E O KE_P *  D K '-' E KE_M *
+  D K 1001 E KE_U *  D K 1002 E KE_D *  D K 1003 E KE_N *  D K 1004 E KE_L *
+  D K 2000 E KE_X *
+  ! KEYS B
+:KE_E  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_S  ! AUTO F N AUTO T KEYS B
+:KE_R  ! K 0 RUN T K 1 AUTO T K -1 LABELR T KEYS B
+:KE_C  ! RING F N RING T CUTALL C K 0 BAND T FRESH C KEYS B
+:KE_P  ! AGAR F K 1 A K 2 MIN AGAR T FRESH C KEYS B
+:KE_M  ! AGAR F K 1 S K 0 MAX AGAR T FRESH C KEYS B
+:KE_U  ! BAND F K 1 S K 0 MAX BAND T K 1 STALE T KEYS B
+:KE_D  ! BAND F K 1 A SEL F COUNT C F K 1 S MIN BAND T K 1 STALE T KEYS B
+:KE_N  ! SEL F K 1 A LANES % PICKL C KEYS B
+:KE_L  ! SEL F LANES A K 1 S LANES % PICKL C KEYS B
+:KE_W  ! CUTOUT C KEYS B
+:PICKL                              # (lane --)
+  SEL T K 0 BAND T K 0 NOTE STORE8 K 1 STALE T R
+:KE_X                               # the lane there, and the band nearest to it
+  !
+  UI_MX F GX0 F S LANEW F V D LANES ULT N KE_X1 *
+  PICKL C
+  K 1000000 BEST T K 0
+:KX_L                               # ( band )
+  D SEL F COUNT C F L N KE_X1 *
+  SEL F U FRAG C K 16 A F UI_MY F S ABS  D BEST F L N KX_N *
+  D BEST T U BAND T
+:KX_N
+  ! K 1 A KX_L B
+:KE_X1
+  ! KEYS B
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:FRESH                              # everything again
+  UI_FIT C
+  UI_TS F K 60 M GX0 T
+  UI_W F K 58 M K 100 V GX0 F S LANES V LANEW T
+  UI_TS F K 44 M WELL T
+  UI_AH F UI_TS F K 12 M S WELL F S DEEP T
+  GX0 F UI_TS F K 22 M  LANEW F LANES M  UI_AH F UI_TS F K 26 M S K 0x1A0A14 FILLRECT
+  SHOWNL LANES K 14 < K 255 FILL
+  K 0
+:FR_L                               # ( lane )  names and wells
+  D LANES L N FR_E *
+  D K 3 < NAMES A F  U LANEX C  UI_TS F K 4 M  WHITE C
+  D LANEX C WELL F UI_TS F K 8 M S  LANEI C UI_TS F K 5 M K 0x05020A FILLRECT
+  K 1 A FR_L B
+:FR_E
+  !
+  K 1 STALE T K -1 LABELR T R
+:WHITE                              # (text x y --)
+  K 0xF0F6FF UI_PUT B
+:LANEX  LANEW F M GX0 F A LANEW F K 10 V A R
+:LANEI  LANEW F LANEW F K 5 V S R
+
+:DOWNTO                             # (bases -- dots down)
+  AGAR F K 3 < KS A F  Z U A        # ( K K+L )
+  Z DEEP F M RUN F M  Z V K 1000 V WELL F A R
+
+:DRAW
+  STALE F N DR_1 *
+  K 0 STALE T PANEL C
+:DR_1
+  K 0
+:DR_L                               # ( lane )
+  D LANES L N DR_E *
+  D GLOW C D PAINT C
+  K 1 A DR_L B
+:DR_E
+  !
+  RUN F K 40 V D LABELR F E DR_R *
+  D LABELR T LABELS C
+:DR_R
+  ! R
+
+:GLOW                               # (lane --)  add its bands up
+  LANE T
+  LEVEL UI_AH F K 3 < K 0 FILL
+  UI_TS F K 3 M WIDE T
+  LANE F K 0 FRAG C K 8 A F K 1 MAX LONGEST T
+  K 0
+:GL_L                               # ( band )
+  D LANE F COUNT C F L N GL_E *
+  LANE F U FRAG C  D K 8 A F        # ( band record bases )
+  D DOWNTO C D YY T K 2 ' K 16 A T
+  Z !
+  K 65536 M LONGEST F V UI_SQRT C K 180 M K 8 > K 75 A BRIGHT T
+  WIDE F ~
+:GL_R                               # ( band d )  a hill, brightest in the middle
+  D WIDE F G GL_X *
+  D YY F A D UI_AH F ULT N GL_N *
+  K 3 < LEVEL A                     # ( band d address )
+  WIDE F K 1 A D M K 2 ' D M S BRIGHT F M WIDE F K 1 A D M V
+  U F A K 255 MIN Z T
+  K 1 A GL_R B
+:GL_N
+  ! K 1 A GL_R B
+:GL_X
+  ! K 1 A GL_L B
+:GL_E
+  ! R
+
+:PAINT                              # (lane --)  the rows that are not as they were
+  D K 14 < SHOWNL A OLD T  LANEX C XX T
+  WELL F
+:PA_L                               # ( y )
+  D UI_AH F UI_TS F K 4 M S L N PA_E *
+  D K 3 < LEVEL A F  U K 3 < OLD F A
+  U U F E PA_N *
+  U U T !                           # ( y level )
+  XX F K 2 ' LANEI C K 1 K 4 ' K 5 M K 3 > HOT C FILLRECT
+  XX F LANEI C K 12 V A K 2 ' LANEI C K 10 M K 12 V K 1 K 4 ' HOT C FILLRECT
+  K 0
+:PA_N
+  ! ! K 1 A PA_L B
+:PA_E
+  ! R
+:HOT                                # (0..255 -- rgb)  ethidium bromide under ultraviolet light
+  D K 128 L N HO_1 *
+  K 0x1A0A14 K 0xE04818 @ K 1 < UI_MIX B
+:HO_1
+  K 128 S K 1 < K 0xE04818 K 0xFFF0C0 @ UI_MIX B
+
+:LABELS                             # the ladder's sizes, where there is room for them
+  K 0 UI_TS F K 22 M GX0 F UI_TS F K 2 M S UI_AH F UI_TS F K 26 M S UI_BACK F FILLRECT
+  K -1000 PREV T K 0
+:LB_L                               # ( band )
+  D K 0 COUNT C F L N LB_E *
+  K 0 U FRAG C K 16 A F YY T
+  YY F PREV F S UI_TS F K 15 M L LB_N *
+  YY F PREV T
+  K 0 U FRAG C K 8 A F  D FA_DIGITS C K 3 < UI_TS F M GX0 F UI_TS F K 8 M S Z S
+  YY F UI_TS F K 8 M S K 0x8A93B8 UI_PUTN C
+:LB_N
+  K 1 A LB_L B
+:LB_E
+  ! R
+
+:PANEL                              # on the right: the pieces of the lane; and the bar
+  GX0 F LANEW F LANES M A UI_TS F K 24 M A PX T
+  PX F K 0 UI_W F PX F S UI_AH F UI_BACK F FILLRECT
+  SEL F K 3 < NAMES A F PX F UI_TS F K 4 M K 0xFFE45E UI_PUT C
+  &"  bases     from       to" PX F UI_TS F K 24 M K 0x5A6488 UI_PUT C
+  UI_AH F UI_TS F K 48 M S UI_TS F K 18 M V K 1 MAX NROWS T
+  BAND F NROWS F V NROWS F M D TOPB T
+:PN_L                               # ( band )
+  D SEL F COUNT C F L N PN_E *
+  D TOPB F NROWS F A L N PN_E *
+  D TOPB F S K 18 M K 44 A UI_TS F M YY T
+  D BAND F E N PN_1 *
+  PX F UI_TS F K 4 M S YY F UI_TS F S UI_TS F K 208 M UI_TS F K 18 M K 0x5A1040 FILLRECT
+:PN_1
+  SEL F U FRAG C REC T
+  REC F K 8 A F K 7 COLUMN C
+  SEL F N PN_2 *
+  REC F F K 1 A K 16 COLUMN C
+  REC F F REC F K 8 A F A K 1 S FA_LEN F % K 1 A K 25 COLUMN C
+:PN_2
+  K 1 A PN_L B
+:PN_E
+  !
+  FA_TITLE FETCH8 PN_3 *
+  FA_ARG1 F PN_4 B
+:PN_3
+  FA_TITLE
+:PN_4
+  UI_BAR C
+  SEL F COUNT C F K 0xFFE45E UI_SAYN C &" pieces, " K 0x8A93B8 UI_SAY C
+  AGAR F K 3 < PERCENT A F K 0x8A93B8 UI_SAY C
+  RING F N PN_5 *
+  &", a ring" K 0x8A93B8 UI_SAY C
+:PN_5
+  &"   " K 0 UI_SAY C
+  NOTE FETCH8 PN_6 *
+  &"arrows  space  R again  + - agarose  C ring  S save  Q" K 0x5A6488 UI_SAY B
+:PN_6
+  NOTE K 0x39FF14 UI_SAY B
+:COLUMN                             # (n column --)  a number that ends there, on this row
+  U FA_DIGITS C S K 3 < UI_TS F M PX F A YY F K 0xD0D8F0 UI_PUTN B
+
+# ---------------------------------------------------------------------
+# a band cut out of the gel
+# ---------------------------------------------------------------------
+:CUTOUT                             # as the first cutN.fa that is free
+  NOTE UI_NEW C K 1 STALE T
+  SEL F N CO_LAD *
+  SEL F BAND F FRAG C REC T
+  REC F K 8 A F K 700000 G CO_BIG *
+  K 1
+:CO_N                               # ( n )
+  NAMEB UI_NEW C &"cut" UI_ADD C D UI_ADDN C &".fa" UI_ADD C
+  NAMEB FSFIND N CO_F *
+  K 1 A D K 1000 L CO_N *
+:CO_F
+  !
+  TEXTB UI_NEW C
+  &">" UI_ADD C SEL F K 3 < NAMES A F UI_ADD C &" piece, bases " UI_ADD C
+  REC F F K 1 A UI_ADDN C &" to " UI_ADD C REC F F REC F K 8 A F A K 1 S FA_LEN F % K 1 A UI_ADDN C
+  &" of " UI_ADD C FA_ARG1 F UI_ADD C
+  UI_SP F K 0
+:CO_L                               # ( p i )
+  D K 60 % CO_1 *
+  K 10 K 2 ' STORE8 Z K 1 A Z
+:CO_1
+  D REC F K 8 A F L N CO_E *
+  D REC F F A FA_LEN F % FA_SEQ A FETCH8 ACGT A FETCH8 K 2 ' STORE8
+  K 1 A Z K 1 A Z CO_L B
+:CO_E
+  !
+  K 10 U STORE8 K 1 A TEXTB S       # ( bytes )
+  NAMEB Z TEXTB Z K 0 FSSAVE
+  NOTE UI_NEW C
+  D CO_BAD *
+  ! &"saved as " UI_ADD C NAMEB UI_ADD C &": try gel or orf on it" UI_ADD B
+:CO_BAD
+  &"not saved: error " UI_ADD C UI_ADDN B
+:CO_BIG
+  &"too long to save here (700,000 bases at most)" UI_ADD B
+:CO_LAD
+  &"the ladder is not yours to cut" UI_ADD B
+
+.align 8
+:LADDER .quad 10000 8000 6000 5000 4000 3000 2500 2000 1500 1000 750 500 250 0
+:NAMES  .quad NAME0 NAME1 NAME2 NAME3 NAME4
+:CUTS   .quad 0 0 1 2 3             # what is in each lane: 1 EcoRI, 2 BamHI
+:KS     .quad 6000 3000 1000
+:PERCENT .quad PCT0 PCT1 PCT2
+:COUNTS .zero 40
+:KEEPR  .zero 24
+:LANE   .quad 0
+:MASK   .quad 0
+:PREV   .quad 0
+:FIRST  .quad 0
+:WORDV  .quad 0
+:RING   .quad 0
+:AGAR   .quad 1
+:RUN    .quad 0                     # how far it is, 0..1000
+:AUTO   .quad 1
+:LAST   .quad 0
+:FRAMES .quad 0
+:QUITS  .quad 0
+:STALE  .quad 1
+:SEL    .quad 2
+:BAND   .quad 0
+:TOPB   .quad 0
+:NROWS   .quad 1
+:LABELR .quad -1
+:BEST   .quad 0
+:GX0    .quad 0
+:LANEW  .quad 1
+:WELL   .quad 0
+:DEEP   .quad 0
+:WIDE   .quad 0
+:LONGEST .quad 1
+:BRIGHT .quad 0
+:YY     .quad 0
+:XX     .quad 0
+:OLD    .quad 0
+:PX     .quad 0
+:REC    .quad 0
+:ACGT   .ascii "TCAG"
+:NAME0  .string "ladder"
+:NAME1  .string "uncut"
+:NAME2  .string "EcoRI"
+:NAME3  .string "BamHI"
+:NAME4  .string "both"
+:PCT0   .string "0.7% agarose"
+:PCT1   .string "1% agarose"
+:PCT2   .string "2% agarose"
+:NOTE   .zero 120
+:NAMEB  .zero 40

@@ -96,6 +96,7 @@ R
 <tr><td class="m">strand FILE</td><td>a DNA file as the double helix, in 3-D: see <a href="#solid">below</a></td></tr>
 <tr><td class="m">garden FILE</td><td>a plant from every gene, and what mutations do to it: see <a href="#garden">below</a></td></tr>
 <tr><td class="m">creatures FILE [FILE2]</td><td>genes as animals, which can be bred and saved: see <a href="#creatures">below</a></td></tr>
+<tr><td class="m">landscape FILE</td><td>a genome as an island to fly over: see <a href="#landscape">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -267,6 +268,22 @@ What counts is how far each is from an average protein. More oily ones in the ne
 <p>The bottom row says what a mutation did. Many do nothing: the codon still means the same amino acid, or another of the same kind. After a new stop the rest of the gene is not read,
 and what it makes is missing: no tail, white skin, and the animal stands still.</p>
 <p>The body plan is invented. The genes, crossing over and what mutations do to a protein are real, and the Hox genes, which lay out real bodies, do lie in the order of the body parts. <code>tests/creaturestest.py</code> has the same rules in Python and compares every part.</p>
+
+<h3 id="landscape">A genome to fly over: landscape</h3>
+<shot name="landscape"><code>landscape dna/large/ebola-virus.fa</code>: hills with much G and C, a river of stop codons, and two genes' cities. The map at the top right shows the whole genome.</shot>
+<p><code>landscape FILE</code> makes an island of a sequence of 60 bases or more. A Hilbert curve folds it into a square, so bases that are near each other in the genome are near each other on the island.</p>
+<div class="tw"><table>
+<thead><tr><th>On the island</th><th>In the genome</th></tr></thead><tbody>
+<tr><td class="m">height</td><td>GC content, from the lowest place of this genome to the highest</td></tr>
+<tr><td class="m">rivers</td><td>every stop codon, in the three frames of the file's strand, is a spring. Its water runs downhill to the sea, and where enough comes together there is a river. Hollows fill up and are lakes</td></tr>
+<tr><td class="m">fields</td><td>genes: open reading frames of 50 amino acids or more, on both strands, without those that lie mostly in a longer one</td></tr>
+<tr><td class="m">cities</td><td>the middle of a gene. A house is as high as its amino acid is big: amber is oily, red acid, blue basic, green polar, white the rest</td></tr>
+<tr><td class="m">forest</td><td>everything that is in no gene</td></tr>
+</tbody></table></div>
+<p>The autopilot follows the genome from the first base to the last, and the bottom rows say where you are. <b>Left</b> and <b>right</b> take the wheel, <b>up</b> and <b>down</b> change the height, <b>+</b> and <b>-</b> the speed, and <b>space</b> gives the wheel back.
+<b>G</b> goes to the next gene, the longest first, <b>N</b> makes it night, <b>M</b> hides the map, <b>Q</b> quits.</p>
+<p>Stop codons are made mostly of A and T, so springs are common where GC is low, in the valleys. In a mitochondrion TGA is read as W and not as a stop, as animals do. The island is invented; what it shows is real.
+<code>tests/landscapetest.py</code> has the same rules in Python and compares every place of three islands.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

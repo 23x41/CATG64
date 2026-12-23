@@ -1,0 +1,903 @@
+# landscape.aa -- a genome as an island, and you fly over it
+#   catg> landscape dna/large/ebola-virus.fa
+#
+#   left right (A D)  turn: you have the wheel     space  the autopilot: first base to last
+#   up down (W S)     higher, lower                G  to the next gene, the longest first
+#   + -    faster, slower       N  night           M  the map       Q or Esc  quit
+#
+# The sequence is folded into a square by a Hilbert curve, so bases that are
+# near each other in the genome are near each other on the island.
+#
+#   height     GC content: the peaks are the places with the most G and C.  The scale
+#              goes from the lowest place of this genome to the highest
+#   rivers     every stop codon (TAA TAG TGA, in the three frames of the file's strand)
+#              is a spring.  Its water runs downhill to the sea, and where enough of it
+#              comes together there is a river.  Hollows fill up and are lakes
+#   fields     genes: open reading frames of 50 amino acids or more on both strands,
+#              the longest first, without those that lie mostly in a longer one
+#   cities     the middle of each gene.  A house is as high as its amino acid is big, and
+#              has the colour of its kind: oily amber, acid red, basic blue, polar green
+#   forest     everything that is in no gene
+#
+# Stop codons have two or three letters of A and T, so water rises mostly in the
+# valleys by itself.  In a mitochondrion (the title says so) TGA is no stop but
+# W, as in all animals.  The island is invented; what it shows is real.
+
+.const HT     0x500000              # for each place (z * SIDE + x), a quad: its height, 0 to 1023,
+.const LEV    0x508000              # and with the hollows filled up
+.const FLOW   0x510000              # the stop codons whose water comes through
+.const DRAIN  0x518000              # the place it runs on to, + 1.  0: the sea
+.const OWN    0x520000              # the gene there, 1 ..., or 0
+.const HOUSE  0x528000              # how high, 16.16
+.const PAINT  0x530000              # and which colour
+.const LAND   0x538000              # the colour of the ground,
+.const CHART  0x540000              # and on the map
+.const PLACEOF 0x548000             # curve -> place
+.const CURVEOF 0x550000             # place -> curve
+.const LINK   0x558000              # the flood: the next one in the queue,
+.const ORDER  0x560000              # who was reached when,
+.const HEADQ  0x568000              # and a queue for each height
+.const TAILQ  0x56A000
+.const GENET  0x56C000              # the genes, 64 bytes each: amino acids, strand, from, to, first and last cell
+.const MEM3D  0x900000              # (over what fasta.inc and dna.inc have made, when the island is built)
+.const MAXGENE 99
+.const DEEP   80                    # a hollow filled up this much is a lake
+.const WATERC 0x2C78E0
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "g3d.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N USAGE *
+  FA_ARG1 F FA_LOAD C N END *
+  FA_LEN F K 60 L SHORT *
+  GWIDTH N NOFB *
+  MITO C
+  ISLAND C
+  GBEGIN
+  GWIDTH K 960 V K 1 MAX TS T
+  TS F K 58 M G3_KEEP T
+  MEM3D K 960 K 540 G3_INIT C
+  K -5 K 5 K -3 G3_LIGHT C
+  SKY C
+  K 0 POS T K 0 LEAPTO C
+  __TICKS F LAST T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  __TICKS F D LAST F S  Z LAST T
+  D N IDLE *
+  D TIME F A TIME T
+  K 12 MIN MOVES C
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  LOOP B
+:IDLE
+  ! WAIT LOOP B
+:BYE
+  GEND
+  "landscape: " FRAMES F PUTN " pictures in " TIME F PUTN " ticks (100 a second)" CR
+:END
+  R
+:SHORT
+  "too short: an island takes 60 bases or more" CR R
+:NOFB
+  "landscape draws pixels, and this screen is text only (boot an image with .video)" CR R
+:USAGE
+  "usage: landscape FILE   a genome as an island to fly over: GC is height, genes are cities" CR R
+
+:OF                                 # (place table -- what it has there)
+  Z K 3 < A F R
+:SET                                # (what place table --)
+  Z K 3 < A T R
+
+# ---------------------------------------------------------------------
+# building the island
+# ---------------------------------------------------------------------
+:MITO                               # a mitochondrion: TGA is W
+  FA_TITLE
+:MI_L
+  D FETCH8 N MI_E *
+  D &"mitochondrion"
+:MI_C                               # ( p a b )
+  D FETCH8 N MI_Y *
+  U FETCH8 U FETCH8 E N MI_N *
+  K 1 A Z K 1 A Z MI_C B
+:MI_N
+  ! ! K 1 A MI_L B
+:MI_Y
+  ! !  K 'W' FA_CODE K 14 A STORE8
+:MI_E
+  ! R
+
+:ISLAND
+  FA_LEN F K 4096 L K 32 M K 64 Z S SIDE T
+  SIDE F D M CELLS T
+  SIDE F K 11000 M K -344000 A K 200000 MAX TALL T       # how high the peaks are: 5.5, or 3
+  HT K 0x6E000 K 0 FILL
+  FOLD C  HEIGHTS C
+  K 3
+:IS_S                               # rounder: three times each way
+  K 1 SMOOTH C SIDE F SMOOTH C
+  K 1 S D IS_S *
+  !
+  STRETCH C  FLOOD C  GATHER C  GENES C  COLOURS B
+
+:FIRSTB                             # (cell -- its first base)
+  FA_LEN F M CELLS F V R
+:MIDB                               # (cell -- its middle one)
+  D FIRSTB C Z K 1 A FIRSTB C A K 1 > R
+
+:FOLD                               # the Hilbert curve
+  K 0
+:HB_L                               # ( d )
+  D CELLS F L N HB_E *
+  K 0 HX T K 0 HY T  K 1 HS T
+  D                                 # ( d rest )
+:HB_S
+  HS F SIDE F L N HB_P *
+  D K 1 > K 1 P RX T  D RX F X K 1 P RY T
+  RY F HB_M *
+  RX F N HB_X *
+  HS F K 1 S D HX F S HX T HY F S HY T
+:HB_X
+  HX F HY F HX T HY T
+:HB_M
+  HS F RX F M HX F A HX T  HS F RY F M HY F A HY T
+  K 2 >  HS F K 1 < HS T HB_S B
+:HB_P
+  !
+  D HY F SIDE F M HX F A            # ( d d place )
+  U U CURVEOF SET C
+  Z PLACEOF SET C
+  K 1 A HB_L B
+:HB_E
+  ! R
+
+:HEIGHTS                            # how many of the bases around each place are C or G, in 4096ths; and its springs
+  FA_LEN F K 1 < CELLS F V K 20 MAX WIN T
+  K 0
+:HE_L                               # ( c )
+  D CELLS F L N HE_E *
+  D PLACEOF OF C HP T
+  D MIDB C D WIN F S K 0 MAX WA T  WIN F A FA_LEN F MIN WB T
+  K 0 WA F
+:HE_B                               # ( c n i )
+  D WB F L N HE_B1 *
+  D FA_SEQ A FETCH8 K 1 P @ A Z K 1 A HE_B B
+:HE_B1
+  !
+  K 12 < WB F WA F S V HP F HT SET C
+  D K 1 A FIRSTB C FA_LEN F K 2 S MIN WB T
+  K 0 U FIRSTB C
+:HE_S                               # ( c n i )
+  D WB F L N HE_S1 *
+  D FA_SEQ A FA_CODON C FA_CODE A FETCH8 K '*' E @ A Z K 1 A HE_S B
+:HE_S1
+  !
+  D STOPS F A STOPS T
+  HP F FLOW SET C
+  K 1 A HE_L B
+:HE_E
+  ! R
+
+:SMOOTH                             # (step --)  a quarter of both neighbours, along x (1) or z (SIDE)
+  STEPP T
+  HT ORDER CELLS F K 3 < MOVE       # (ORDER is free until the flood)
+  K 0
+:SM_L                               # ( p )
+  D CELLS F L N SM_E *
+  D STEPP F K 1 E N SM_Z *
+  SIDE F % SM_1 B
+:SM_Z
+  SIDE F V
+:SM_1                               # ( p how-far-along )
+  ALONG T
+  D ORDER OF C K 1 < HV T
+  D ALONG F K 0 G STEPP F M S ORDER OF C HV F A HV T
+  D ALONG F SIDE F K 1 S L STEPP F M A ORDER OF C HV F A K 2 >
+  U HT SET C
+  K 1 A SM_L B
+:SM_E
+  ! R
+
+:STRETCH                            # the lowest becomes 0 and the highest 1023
+  K 4096 LOW T K 0 HIGH T
+  K 0
+:ST_L
+  D CELLS F L N ST_M *
+  D HT OF C D LOW F MIN LOW T HIGH F MAX HIGH T
+  K 1 A ST_L B
+:ST_M
+  ! K 0
+:ST_N
+  D CELLS F L N ST_E *
+  D HT OF C LOW F S K 1023 M HIGH F LOW F S K 1 MAX V
+  U HT SET C
+  K 1 A ST_N B
+:ST_E
+  ! R
+
+# The sea rises and comes in from the coast, always over the lowest place it
+# can reach.  Where it came from is where water runs off to; and a place that
+# is lower than its way out is filled up to it.
+:FLOOD
+  K 0 DONE T
+  K 0
+:FL_C                               # the coast
+  D CELLS F L N FL_C1 *
+  D SIDE F % D N Z SIDE F K 1 S E O
+  U SIDE F V D N Z SIDE F K 1 S E O O N FL_CN *
+  D K 0 U HT OF C REACH C
+:FL_CN
+  K 1 A FL_C B
+:FL_C1
+  !
+  K 0
+:FL_L                               # ( height )
+  D K 1024 L N FL_E *
+  D K 3 < HEADQ A D F D N FL_N *    # ( height queue place+1 )
+  D K 1 S LINK OF C K 2 ' T
+  Z !
+  K 1 S D DONE F ORDER SET C  DONE F K 1 A DONE T     # ( height place )
+  D SIDE F % N FL_1 *
+  D K 1 S SPREAD C
+:FL_1
+  D SIDE F % SIDE F K 1 S E FL_2 *
+  D K 1 A SPREAD C
+:FL_2
+  D SIDE F L FL_3 *
+  D SIDE F S SPREAD C
+:FL_3
+  D SIDE F A CELLS F L N FL_4 *
+  D SIDE F A SPREAD C
+:FL_4
+  ! FL_L B
+:FL_N
+  ! ! K 1 A FL_L B
+:FL_E
+  ! R
+:SPREAD                             # ( height place next -- height place )
+  D OWN OF C SP_N *                 # (OWN says who was reached, until there are genes)
+  U K 1 A  U HT OF C K 4 ' MAX  REACH C R
+:SP_N
+  ! R
+:REACH                              # (place from+1 level --)  into the queue of its level
+  LVL T U DRAIN SET C
+  LVL F U LEV SET C
+  K 1 U OWN SET C
+  K 0 U LINK SET C
+  K 1 A                             # ( place+1 )
+  LVL F K 3 < HEADQ A F N RE_1 *
+  D LVL F K 3 < TAILQ A F K 1 S LINK SET C RE_2 B
+:RE_1
+  D LVL F K 3 < HEADQ A T
+:RE_2
+  LVL F K 3 < TAILQ A T R
+
+:GATHER                             # the water: from the place reached last to the first
+  CELLS F
+:GA_L
+  D N GA_E *
+  K 1 S
+  D ORDER OF C D DRAIN OF C D N GA_N *          # ( i place to+1 )
+  K 1 S  Z FLOW OF C U FLOW OF C A Z FLOW SET C
+  GA_L B
+:GA_N
+  ! ! GA_L B
+:GA_E
+  !
+  STOPS F K 48 V K 2 MAX RIVER T
+  OWN CELLS F K 3 < K 0 FILL R
+
+:WET                                # (place -- river or lake?)
+  D FLOW OF C RIVER F L N Z LAKE C O R
+:LAKE                               # (place -- 0|1)
+  D LEV OF C Z HT OF C S DEEP L N R
+
+:GENES
+  K 50 FA_ORFS C
+  K 0
+:GE_L                               # ( i )
+  D FA_NORF F L N GE_E *
+  NGENE F MAXGENE L N GE_E *
+  D FA_ORF C REC T
+  REC F K 24 A F REC F K 32 A F U U MIN K 1 S GFROM T MAX GTO T
+  GFROM F CELLS F M FA_LEN F V CA T
+  GTO F K 1 S CELLS F M FA_LEN F V CB T
+  K 0 CA F
+:GE_C                               # ( i taken c )
+  D CB F G GE_C1 *
+  D PLACEOF OF C OWN OF C K 0 G @ A Z K 1 A GE_C B
+:GE_C1
+  !
+  K 1 < CB F CA F S K 1 A G GE_N *  # most of it is in a longer one
+  NGENE F K 6 < GENET A
+  REC F F U T  REC F K 8 A F U K 8 A T
+  GFROM F U K 16 A T  GTO F U K 24 A T  CA F U K 32 A T  CB F Z K 40 A T
+  NGENE F K 1 A NGENE T
+  CB F CA F S K 1 A D K 1 > CA F A CM T  K 3 > K 60 MIN HALF T
+  CA F
+:GE_O                               # ( i c )
+  D CB F G GE_O1 *
+  D PLACEOF OF C HP T
+  HP F OWN OF C GE_ON *
+  NGENE F HP F OWN SET C
+  D CM F S ABS D HALF F G HP F WET C O GE_ON1 *
+  U BUILD C GE_ON B
+:GE_ON1
+  !
+:GE_ON
+  K 1 A GE_O B
+:GE_O1
+  !
+:GE_N
+  K 1 A GE_L B
+:GE_E
+  ! R
+
+:BUILD                              # (from-the-middle cell --)  the house at HP
+  MIDB C GFROM F MAX GTO F K 1 S MIN
+  REC F K 8 A F K 0 G BL_P *
+  GTO F K 1 S Z S K 3 V K 3 M FA_LEN F GTO F S A FA_RC BL_1 B
+:BL_P
+  GFROM F S K 3 V K 3 M GFROM F A FA_SEQ
+:BL_1
+  A FA_CODON C FA_CODE A FETCH8     # ( away letter )
+  D K '*' E BL_S *
+  K 'A' S D KINDS A FETCH8 K 2 < HUES A FETCH32 HP F PAINT SET C
+  BULK A FETCH8 K 9000 M K 20000 A BL_2 B
+:BL_S
+  ! K 0x404048 HP F PAINT SET C K 20000
+:BL_2                               # ( away high )  lower to the outskirts, and a tower in the middle
+  U K 160 M HALF F K 1 A V K 256 Z S M K 8 >
+  Z N K 1 A M
+  HP F HOUSE SET C R
+
+:COLOURS                            # the ground and the map
+  K 0
+:CO_L                               # ( p )
+  D CELLS F L N CO_E *
+  D OWN OF C D N CO_W *
+  K 3 P K 2 < FIELDS A FETCH32 CO_1 B
+:CO_W
+  ! D LEV OF C K 7 > K 2 < WILDS A FETCH32
+:CO_1                               # ( p rgb )
+  U HOUSE OF C N CO_2 *
+  ! K 0x74748A
+:CO_2
+  U K 1 P K 34 M K 256 Z S U Z G3_DIM C K 2 ' LAND SET C      # in strips
+  U LEV OF C K 3 > K 128 A G3_DIM C              # the map is darker below, and has the water
+  U HOUSE OF C N CO_3 *
+  ! K 0xFF5AB4
+:CO_3
+  U LAKE C N CO_4 *
+  ! K 0x58A8F0
+:CO_4
+  U FLOW OF C RIVER F L CO_5 *
+  ! WATERC
+:CO_5
+  U CHART SET C
+  K 1 A CO_L B
+:CO_E
+  ! R
+
+# ---------------------------------------------------------------------
+# keys, and flying
+# ---------------------------------------------------------------------
+:KEYS
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E KE_Q *
+  D K 1001 E K 0xC8 KEYDOWN N P KE_U *         # a serial line has no releases:
+  D K 1002 E K 0xD0 KEYDOWN N P KE_D *         # there a press is a step
+  D K 1003 E K 0xCD KEYDOWN N P KE_R *
+  D K 1004 E K 0xCB KEYDOWN N P KE_L *
+  D K 32 E KE_A *
+  D K '+' E U K '=' E O KE_P *  D K '-' E KE_M *
+  K 0xDF P                          # small letters are capitals here
+  D K 'Q' E KE_Q *  D K 'G' E KE_G *  D K 'N' E KE_N *  D K 'M' E KE_C *
+  ! KEYS B
+:KE_E
+  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_U  ! K 40 CLIMB C KEYS B
+:KE_D  ! K -40 CLIMB C KEYS B
+:KE_R  ! K 0 AUTO T YAW F K 0x180000 A YAW T KEYS B
+:KE_L  ! K 0 AUTO T YAW F K 0x180000 S YAW T KEYS B
+:KE_A  ! AUTO F N AUTO T KEYS B
+:KE_P  ! SPEED F K 5 M K 2 > K 13000 MIN SPEED T KEYS B
+:KE_M  ! SPEED F K 3 M K 2 > K 600 MAX SPEED T KEYS B
+:KE_N  ! NIGHT F N NIGHT T SKY C K -1 BARAT T KEYS B
+:KE_C  ! MAPON F N MAPON T KEYS B
+:KE_G  ! NEXTG C KEYS B
+
+:NEXTG                              # to the next gene
+  NGENE F N NG_R *
+  GSEL F K 1 A NGENE F % D GSEL T
+  K 6 < GENET A K 32 A F LEAPTO C  K 1 AUTO T
+:NG_R
+  R
+
+:SKY
+  NIGHT F SK_N *
+  K 0x2868C0 SKYTOP T K 0xC8DCF0 D G3_LOW T G3_TOP T K 110 G3_AMB T
+  K 589824 K 1835008 K 0xC8DCF0 G3_FOG B
+:SK_N
+  K 0x02040E SKYTOP T K 0x141C40 D G3_LOW T G3_TOP T K 150 G3_AMB T
+  K 589824 K 1835008 K 0x141C40 G3_FOG B
+
+:CLIMB                              # (ticks --)
+  K 2600 M HOVER F A K 110000 MAX K 900000 MIN HOVER T R
+
+:WAY                                # (cell -- x z)  the middle of the curve around there: a smooth way
+  D SIDE F S K 0 MAX WA T  SIDE F A CELLS F K 1 S MIN WB T
+  K 0 WX T K 0 WZ T
+  WA F
+:WY_L                               # ( c )
+  D WB F G WY_E *
+  D PLACEOF OF C D SIDE F % WX F A WX T  SIDE F V WZ F A WZ T
+  K 1 A WY_L B
+:WY_E
+  !
+  WX F MIDDLE C WZ F
+:MIDDLE                             # (sum over WA to WB -- where)
+  K 16 < WB F WA F S K 1 A V  SIDE F K 15 < S R
+
+:LEAPTO                               # (cell --)  to there, looking along the curve
+  D POS T
+  D K 24 S K 0 MAX WAY C EZ T EX T
+  K 24 A CELLS F K 1 S MIN WAY C EZ F S DZ T EX F S DX T
+  K -0x7FFFFFFFFFFF BEST T  K 0
+:JU_L                               # ( a )
+  D K 1024 L N JU_E *
+  D G3_SIN C DX F G3_MUL C U G3_COS C DZ F G3_MUL C A
+  D BEST F G N JU_N *
+  BEST T D K 16 < YAW T K 0
+:JU_N
+  ! K 8 A JU_L B
+:JU_E
+  ! K 0 BANK T
+  EX F EZ F GROUND C HOVER F A EY T
+  K -1 BARAT T R
+
+:MOVES                              # (ticks --)
+  DT T
+  K 0xC8 KEYDOWN K 0x11 KEYDOWN O  K 0xD0 KEYDOWN K 0x1F KEYDOWN O S DT F M CLIMB C
+  K 0xCD KEYDOWN K 0x20 KEYDOWN O  K 0xCB KEYDOWN K 0x1E KEYDOWN O S       # ( way )
+  D N MO_1 *
+  K 0 AUTO T
+:MO_1
+  AUTO F N MO_2 *
+  ! STEER C MO_3 B
+:MO_2
+  K 60000 M
+:MO_3                               # ( turn wanted )  the wings follow it
+  BANK F S DT F M K 24 V BANK F A BANK T
+  BANK F DT F M YAW F A YAW T
+  YAW F K 16 SAR D G3_SIN C SY T G3_COS C CY T
+  SPEED F DT F M D SY F G3_MUL C EX F A HOLDIN C EX T
+  CY F G3_MUL C EZ F A HOLDIN C EZ T
+  EX F EZ F GROUND C                # the highest of here and a little ahead
+  EX F SY F K 1 < A EZ F CY F K 1 < A GROUND C MAX
+  EX F SY F K 2 < A EZ F CY F K 2 < A GROUND C MAX
+  HOVER F A EY F S DT F M K 60 V EY F A EY T R
+:HOLDIN                             # (x -- x)  not too far out to sea
+  SIDE F K 1 > K 10 A K 16 < D ~ @ MAX MIN R
+
+:STEER                              # (-- turn)  to a place on the way that is always a bit ahead
+  K 24
+:SE_L                               # ( tries )
+  POS F WAY C EZ F S DZ T EX F S DX T
+  DX F D G3_MUL C DZ F D G3_MUL C A NEAR2 F L N SE_1 *
+  POS F K 2 A D CELLS F L M POS T   # after the last base, the first again
+  K 1 S D SE_L *
+:SE_1
+  !
+  YAW F K 16 SAR D G3_SIN C SY T G3_COS C CY T
+  DX F CY F G3_MUL C DZ F SY F G3_MUL C S       # how far to the right
+  DX F SY F G3_MUL C DZ F CY F G3_MUL C A       # and ahead
+  K 0 L SE_B *
+  SPEED F M K 408 M                 # the circle that leads there, and a bit tighter
+  DX F D G3_MUL C DZ F D G3_MUL C A K 65536 MAX V
+  SPEED F K 41 M D ~ @ MAX MIN R    # but 4 places wide at least
+:SE_B                               # behind: all the way round
+  K 0 L K -2 M K 1 A SPEED F M K 41 M R
+
+:GROUND                             # (x z -- y)  the highest of the four places around
+  K 16 SAR SIDE F K 1 > A GZ T  K 16 SAR SIDE F K 1 > A GX T
+  GX F GZ F HIGHAT C  GX F K 1 A GZ F HIGHAT C MAX
+  GX F GZ F K 1 A HIGHAT C MAX  GX F K 1 A GZ F K 1 A HIGHAT C MAX R
+
+:INSIDE                             # (i j -- 0|1)
+  SIDE F ULT Z SIDE F ULT P R
+:HIGHAT                             # (i j -- y)  the ground; around the island it goes below the sea
+  U U INSIDE C N HI_S *
+  SIDE F M A LEV OF C TALL F M K 1023 V K 20000 A R
+:HI_S
+  ! ! K -26000 R
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:DRAW
+  HOVER F K 13 > K 14 A ~ PITCH T
+  HEAVEN C
+  YAW F K 16 SAR ANG T
+  ANG F G3_SIN C SY T ANG F G3_COS C CY T
+  EX F EY F EZ F ANG F  PITCH F  BANK F K 32 M K 16 SAR K -45 MAX K 45 MIN ~ G3_CAMERA C
+  G3_WORLD C
+  SEA C
+  EX F K 16 SAR SIDE F K 1 > A MIDX T  EZ F K 16 SAR SIDE F K 1 > A MIDZ T
+  MIDZ F REACHC F S K -1 MAX JJ T
+:DR_J
+  JJ F MIDZ F REACHC F A SIDE F K 1 S MIN G DR_E *
+  MIDX F REACHC F S K -1 MAX II T
+:DR_I
+  II F MIDX F REACHC F A SIDE F K 1 S MIN G DR_J1 *
+  II F WORLDAT C D WX T K 32768 A  JJ F WORLDAT C D WZ T K 32768 A  SEEN C N DR_N *
+  PATCH C
+:DR_N
+  II F K 1 A II T DR_I B
+:DR_J1
+  JJ F K 1 A JJ T DR_J B
+:DR_E
+  MAPON F N DR_M *
+  CHARTS C
+:DR_M
+  G3_SHOW C
+  UNDER1 C BARAT F E N G3_NEW F O N DR_R *
+  BAR C
+:DR_R
+  R
+# The library's background goes from the top of the picture to the bottom.
+# Here the sky has to end at the horizon, in the colour of the haze.
+:HEAVEN
+  G3_BEGIN C
+  G3_H F D K 1 >  PITCH F K 20 A D G3_SIN C G3_P F M Z G3_COS C V K 8 SAR A      # ( rows horizon )
+  K 1 MAX U MIN G3_H T
+  SKYTOP F G3_TOP T
+  G3_VIEW F K 0 G3_BE_R C
+  G3_H T  G3_LOW F G3_TOP T R
+:WORLDAT                            # (i -- x)
+  SIDE F K 1 > S K 16 < R
+:SEEN                               # (x z -- 0|1)  may it be in the picture?  AWAY is how far ahead it is
+  EZ F S DZ T EX F S DX T
+  DX F SY F G3_MUL C DZ F CY F G3_MUL C A D AWAY T
+  D K -130000 L U K 1900000 G O SN_N *
+  K 3 M K 2 SAR K 200000 A  DX F CY F G3_MUL C DZ F SY F G3_MUL C S ABS G R
+:SN_N
+  ! K 0 R
+
+:TINT                               # (rgb -- rgb)  at night everything is darker
+  NIGHT F N TI_R *
+  K 70 G3_DIM C
+:TI_R
+  R
+
+:SEA                                # tiles, so that each has its own share of the fog
+  EX F K 18 > K 18 < SEAX T  EZ F K 18 > K 18 < SEAZ T
+  K 0
+:SA_L                               # ( n )
+  D K 225 L N SA_E *
+  D K 15 % K 7 S K 18 < SEAX F A WX T  D K 15 V K 7 S K 18 < SEAZ F A WZ T
+  WX F K 131072 A WZ F K 131072 A SEEN C N SA_N *
+  WX F K 131072 A ABS WZ F K 131072 A ABS MAX SIDE F K 1 > K 4 S K 16 < L SA_N *      # under the island
+  K 0 G3_NV T
+  WX F K 0 WZ F G3_POINT C !  WX F K 262144 A K 0 WZ F G3_POINT C !
+  WX F K 262144 A K 0 WZ F K 262144 A G3_POINT C !  WX F K 0 WZ F K 262144 A G3_POINT C !
+  WX F WZ F X K 18 > K 1 P K 2 < WAVES A FETCH32 TINT C INK T
+  K 0 K 1 K 2 INK F G3_TRI C  K 0 K 2 K 3 INK F G3_TRI C
+:SA_N
+  K 1 A SA_L B
+:SA_E
+  ! R
+
+:PATCH                              # the ground from II, JJ to the next ones, and what stands at II, JJ
+  II F JJ F HIGHAT C H0 T
+  K 0 G3_NV T
+  WX F H0 F WZ F G3_POINT C !
+  WX F K 65536 A II F K 1 A JJ F HIGHAT C WZ F G3_POINT C !
+  WX F K 65536 A II F K 1 A JJ F K 1 A HIGHAT C WZ F K 65536 A G3_POINT C !
+  WX F II F JJ F K 1 A HIGHAT C WZ F K 65536 A G3_POINT C !
+  II F JJ F INSIDE C HERE T
+  HERE F  II F K 1 A JJ F K 1 A INSIDE C  P PA_L *
+  K 0xD8C48C TINT C INK T           # the beach
+  K 0 K 1 K 2 INK F G3_TRI C  K 0 K 2 K 3 INK F G3_TRI C
+  HERE F PA_T * R
+:PA_L
+  JJ F SIDE F M II F A HP T
+  HP F LAND OF C TINT C INK T
+  HP F LAKE C HP F SIDE F A K 1 A LAKE C P SHORE T       # a lake where all three corners are in it
+  K 0 K 1 K 2  HP F K 1 A GROUNDC C G3_TRI C
+  K 0 K 2 K 3  HP F SIDE F A GROUNDC C G3_TRI C
+:PA_T
+  JJ F SIDE F M II F A HP T
+  HP F FLOW OF C RIVER F L PA_1 *
+  STREAM C R
+:PA_1
+  HP F HOUSE OF C D N PA_2 *
+  HOUSES B
+:PA_2
+  !
+  HP F OWN OF C PA_R *
+  HP F LEV OF C K 700 G HP F LAKE C O PA_R *
+  AWAY F K 1200000 G PA_R *
+  TREE B
+:PA_R
+  R
+:GROUNDC                            # (third corner -- rgb)
+  LAKE C SHORE F P GC_W *
+  INK F R
+:GC_W
+  WATERC TINT C R
+
+:HOUSES                             # (high --)
+  H0 F A TOPY T  H0 F K 40000 S LOWY T
+  HP F PAINT OF C NIGHT F N HO_1 *
+  K 0x1000000 O
+:HO_1
+  INK T
+  K 0 G3_NV T
+  LOWY F SQUARE C TOPY F SQUARE C
+  K 0
+:HO_L                               # ( side )  0..3 below, 4..7 above
+  D K 4 L N HO_E *
+  D D K 1 A K 3 P SB T
+  SB F SB F K 4 A INK F G3_TRI C                  # ( side )
+  D SB F K 4 A U K 4 A INK F G3_TRI C
+  K 1 A HO_L B
+:HO_E
+  !
+  INK F K 0xFFFFFF K 90 G3_MIX C NIGHT F K 24 < O INK T
+  K 4 K 5 K 6 INK F G3_TRI C  K 4 K 6 K 7 INK F G3_TRI B
+:SQUARE                             # (y --)  its corners at that height
+  HV T
+  WX F K 21000 S HV F WZ F K 21000 S G3_POINT C !
+  WX F K 21000 A HV F WZ F K 21000 S G3_POINT C !
+  WX F K 21000 A HV F WZ F K 21000 A G3_POINT C !
+  WX F K 21000 S HV F WZ F K 21000 A G3_POINT C ! R
+
+:TREE
+  HP F K 0x9E3779B1 M K 12 > D K 0x7FFF P K 16384 S WX F A TX0 T      # not in rows
+  D K 3 > K 0x7FFF P K 16384 S WZ F A TZ0 T
+  K 5 > K 0x7FFF P K 16000 A HV T                              # and not all as high
+  K 0 G3_NV T
+  TX0 F K 9500 S H0 F K 14000 S TZ0 F K 9500 S G3_POINT C !
+  TX0 F K 9500 A H0 F K 14000 S TZ0 F K 9500 S G3_POINT C !
+  TX0 F H0 F K 14000 S TZ0 F K 12500 A G3_POINT C !
+  TX0 F H0 F HV F A TZ0 F G3_POINT C !
+  K 0x1E6A34 TINT C INK T
+  K 0 K 1 K 3 INK F G3_TRI C  K 1 K 2 K 3 INK F G3_TRI C  K 2 K 0 K 3 INK F G3_TRI B
+
+# A river goes along the edges of the ground, from its place to the next one,
+# and lies on it: at its sides it is as high as the ground is there.
+:STREAM
+  HP F FLOW OF C K 60000 M STOPS F K 1 MAX V K 8000 A K 24000 MIN WIDE T
+  WATERC TINT C INK T
+  K 1 G3_BOTH T  K 0 G3_NV T
+  II F SI T JJ F SJ T
+  K 0 K 0 SHOREP C                  # 0: the place, and 1 to 4 around it
+  K 0 WIDE F SHOREP C  K 1 WIDE F SHOREP C  K 2 WIDE F SHOREP C  K 3 WIDE F SHOREP C
+  K 0 K 1 K 2 INK F G3_TRI C  K 0 K 2 K 3 INK F G3_TRI C
+  K 0 K 3 K 4 INK F G3_TRI C  K 0 K 4 K 1 INK F G3_TRI C
+  DOWNTO C WY T
+  SI F WY F K 3 < STEPX A F A SI T  SJ F WY F K 3 < STEPZ A F A SJ T
+  K 0 K 0 SHOREP C                  # 5: the next place, 6 and 7 its two sides
+  WY F K 1 A K 3 P D WIDE F SHOREP C  K 1 A K 0 Z K 6 INK F G3_TRI C
+  WY F K 3 A K 3 P D WIDE F SHOREP C  K 1 A K 0 Z K 7 INK F G3_TRI C
+  K 0 K 6 K 5 INK F G3_TRI C  K 0 K 7 K 5 INK F G3_TRI C
+  K 0 G3_BOTH T R
+:SHOREP                             # (way w --)  the point w from SI, SJ to the next place that way
+  HV T K 3 < STX T
+  SI F WORLDAT C STX F STEPX A F HV F M A
+  SI F SJ F HIGHAT C
+  SI F STX F STEPX A F A SJ F STX F STEPZ A F A HIGHAT C U S HV F G3_MUL C A K 2200 A
+  SJ F WORLDAT C STX F STEPZ A F HV F M A
+  G3_POINT C ! R
+:DOWNTO                             # (-- way)  0 east, 1 north, 2 west, 3 south: where the water goes
+  HP F DRAIN OF C D N DO_SEA *
+  K 1 S HP F S
+  D K 1 E DO_0 *  D K -1 E DO_2 *  K 0 G DO_N *
+  K 3 R
+:DO_SEA
+  !
+  II F N DO_W *  II F SIDE F K 1 S E DO_EA *  JJ F DO_N * K 3 R
+:DO_0  !
+:DO_EA K 0 R
+:DO_2  !
+:DO_W  K 2 R
+:DO_N  K 1 R
+
+:UNDER1                              # (-- cell)  where on the curve we are, or -1 over the sea
+  EX F K 32768 A K 16 SAR SIDE F K 1 > A GX T  EZ F K 32768 A K 16 SAR SIDE F K 1 > A GZ T
+  GX F GZ F INSIDE C N UN_S *
+  GZ F SIDE F M GX F A CURVEOF OF C R
+:UN_S
+  K -1 R
+
+:CHARTS                             # the map, in the corner of the picture
+  G3_W F K 320 V K 3 MIN D N CH_R *
+  DOTS T
+  K 0
+:CH_L                               # ( p )
+  D CELLS F L N CH_E *
+  D CHART OF C  U SIDE F %  K 2 ' SIDE F V  K 1 DOT C
+  K 1 A CH_L B
+:CH_E
+  !
+  EX F K 32768 A K 16 SAR SIDE F K 1 > A GX T  EZ F K 32768 A K 16 SAR SIDE F K 1 > A GZ T
+  K 0
+:CH_W                               # ( n )  where you are, and where to
+  D K 5 L N CH_W1 *
+  D D K 1 < SY F M K 16 SAR GX F A  Z K 1 < CY F M K 16 SAR GZ F A      # ( n i j )
+  U U INSIDE C N CH_W2 *
+  SJ T SI T  D N K 0xDFDF M K 0xFF2020 O SI F SJ F K 1 DOT C
+  K 1 A CH_W B
+:CH_W2
+  ! ! K 1 A CH_W B
+:CH_W1
+  ! R
+:CH_R
+  ! R
+:DOT                                # (rgb i j size --)  a place on it
+  !
+  SIDE F K 1 S Z S DOTS F M K 4 A   # north is up
+  Z SIDE F Z S DOTS F M G3_W F Z S K 4 S  Z G3_W F M A K 2 < G3_VIEW F A        # ( rgb address )
+  K 0
+:DT_L
+  D DOTS F D M L N DT_E *
+  K 2 ' K 2 ' K 2 ' D DOTS F % Z DOTS F V G3_W F M A K 2 < A STORE32
+  K 1 A DT_L B
+:DT_E
+  ! ! ! R
+
+# the rows at the bottom
+:BAR
+  UNDER1 C BARAT T  K 0 G3_NEW T
+  GHEIGHT G3_KEEP F S BY T
+  K 0 BY F GWIDTH G3_KEEP F K 0x0A0418 FILLRECT
+  K 0 BY F GWIDTH TS F K 0xFF2BD6 FILLRECT
+  K 5 ROW C  FA_TITLE K 0xF0F6FF SAY C
+  K 23 ROW C
+  BARAT F K 0 L BA_S *
+  &"base " LAB C BARAT F MIDB C K 1 A VAL C &"   GC " LAB C
+  BARAT F PLACEOF OF C HP T
+  HP F HT OF C HIGH F LOW F S M K 1023 V LOW F A K 100 M K 12 > VAL C &"%   " LAB C
+  HP F LAKE C N BA_1 *
+  &"a lake   " LAB C
+:BA_1
+  HP F FLOW OF C D RIVER F L BA_2 *
+  &"a river, " LAB C D VAL C &" stop codons up   " LAB C
+:BA_2
+  !
+  HP F OWN OF C D N BA_F *
+  D &"gene " LAB C VAL C &" of " LAB C NGENE F VAL C
+  K 1 S K 6 < GENET A
+  &": " LAB C D F VAL C &" amino acids, bases " LAB C
+  D K 16 A F K 1 A VAL C &" to " LAB C D K 24 A F VAL C
+  K 8 A F K 0 G BA_K *
+  &", the other strand" LAB C BA_K B
+:BA_F
+  ! &"forest: no gene here" LAB C BA_K B
+:BA_S
+  &"over the sea" LAB C
+:BA_K
+  K 41 ROW C
+  &"left right up down   + - speed   space autopilot   G next gene   N night   M map   Q" K 0x8A93B8 SAY B
+:ROW                                # (dots down --)
+  TS F M BY F A ROWY T  TS F K 8 M TX T R
+:LAB  K 0x8A93B8 SAY B
+:VAL  DIGITS C K 0xFFE45E
+:SAY                                # (text rgb --)  and move along
+  U TX F ROWY F K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+:DIGITS                             # (n -- text)
+  NUM K 20 A K 0 U STORE8           # ( n end )
+:DI_L
+  K 1 S Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8              # ( p n/10 )
+  D N DI_E *
+  Z DI_L B
+:DI_E
+  ! R
+
+.align 8
+:PITCH  .quad 0
+:SKYTOP .quad 0
+:EX     .quad 0
+:EY     .quad 0
+:EZ     .quad 0
+:YAW    .quad 0
+:BANK   .quad 0
+:HOVER  .quad 230000
+:SPEED  .quad 1900
+:NEAR2  .quad 4194304
+:AUTO   .quad 1
+:NIGHT  .quad 0
+:MAPON  .quad 1
+:GSEL   .quad -1
+:REACHC .quad 28
+:BARAT  .quad -1
+:TS     .quad 1
+:SIDE   .quad 0
+:CELLS  .quad 0
+:TALL   .quad 0
+:WIN    .quad 0
+:WA     .quad 0
+:WB     .quad 0
+:HP     .quad 0
+:HX     .quad 0
+:HY     .quad 0
+:HS     .quad 0
+:RX     .quad 0
+:RY     .quad 0
+:STEPP  .quad 0
+:ALONG  .quad 0
+:HV     .quad 0
+:LOW    .quad 0
+:HIGH   .quad 0
+:STOPS  .quad 0
+:RIVER  .quad 0
+:DONE   .quad 0
+:LVL    .quad 0
+:REC    .quad 0
+:GFROM  .quad 0
+:GTO    .quad 0
+:CA     .quad 0
+:CB     .quad 0
+:CM     .quad 0
+:HALF   .quad 0
+:NGENE  .quad 0
+:QUITS  .quad 0
+:LAST   .quad 0
+:TIME   .quad 0
+:FRAMES .quad 0
+:POS    .quad 0
+:DX     .quad 0
+:DZ     .quad 0
+:DT     .quad 0
+:BEST   .quad 0
+:SY     .quad 0
+:CY     .quad 0
+:GX     .quad 0
+:GZ     .quad 0
+:ANG    .quad 0
+:MIDX   .quad 0
+:MIDZ   .quad 0
+:II     .quad 0
+:JJ     .quad 0
+:WX     .quad 0
+:WZ     .quad 0
+:WY     .quad 0
+:AWAY   .quad 0
+:SEAX   .quad 0
+:SEAZ   .quad 0
+:INK    .quad 0
+:H0     .quad 0
+:HERE   .quad 0
+:SHORE  .quad 0
+:TOPY   .quad 0
+:LOWY   .quad 0
+:SB     .quad 0
+:TX0    .quad 0
+:TZ0    .quad 0
+:WIDE   .quad 0
+:SI     .quad 0
+:SJ     .quad 0
+:STX    .quad 0
+:DOTS   .quad 0
+:BY     .quad 0
+:ROWY   .quad 0
+:TX     .quad 0
+:STEPX  .quad 1 0 -1 0
+:STEPZ  .quad 0 1 0 -1
+:NUM    .zero 24
+.align 4
+:FIELDS .dword 0xC8B050 0x9CB84A 0xB88A48 0xD0C878
+:WILDS  .dword 0x2A6838 0x2E7038 0x38783A 0x447E3E 0x587E48 0x6E7A5A 0x8C8884 0xE8EEF8
+:WAVES  .dword 0x2458A8 0x285EB0
+:HUES   .dword 0xE8B04C 0xE05050 0x4878E8 0x58C088 0xD8D8E0      # oily, acid, basic, polar, and C G P Y
+#             A B C D E F G H I J K L M N O P Q R S T U V W  X Y Z
+:KINDS  .byte 0 0 4 1 1 0 4 2 0 0 2 0 0 3 0 4 3 2 3 3 0 0 0  0 4 0
+:BULK   .byte 2 0 4 5 6 8 1 7 6 0 7 6 7 5 0 4 6 9 3 4 0 5 11 0 9 0

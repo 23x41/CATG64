@@ -134,6 +134,8 @@ jobs:
           python-version: "3.13"
       - name: "gel: every piece EcoRI and BamHI make, and every band in the picture, against Python"
         run: python3 tests/geltest.py
+      - name: "badge: a file's icon and jingle, in the program and on the desktop, against the same rules in Python"
+        run: python3 tests/badgetest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

@@ -222,6 +222,8 @@ MACROS = {
     # songs in the background (lib/music.aa), and saving a file (lib/asm.aa)
     "SONG": "__MUS_PLAY C", "SONGOFF": "__MUS_OFF C", "SONGAT": "__MUS_POS C", "FSSAVE": "__FS_SAVE C",
     "FSLIST": "__FS_DIR C",
+    # a file's own icon and jingle (lib/badge.aa)
+    "BADGE": "__BADGE_OF C", "BADGEDRAW": "__BADGE_DRAW C", "JINGLE": "__BADGE_SONG C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -255,6 +257,8 @@ API_NAMES = [
     "__MUS_PLAY", "__MUS_OFF", "__MUS_POS", "__FS_SAVE",
     # what is in a folder (lib/fs.aa)
     "__FS_DIR",
+    # a file's own icon and jingle (lib/badge.aa)
+    "__BADGE_OF", "__BADGE_DRAW", "__BADGE_SONG",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -851,7 +855,7 @@ def resolve(prog: Program):
         else: missing.setdefault(it.ref, it.where)
     return missing
 
-LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "music.aa", "task.aa", "edit.aa",
+LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "music.aa", "badge.aa", "task.aa", "edit.aa",
              "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsrx.aa", "jsdom.aa", "img.aa", "browse.aa", "brform.aa", "brimg.aa", "gui.aa", "hv.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 

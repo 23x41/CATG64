@@ -221,6 +221,7 @@ MACROS = {
     "SNDCARD": "__SND_CARD C",
     # songs in the background (lib/music.aa), and saving a file (lib/asm.aa)
     "SONG": "__MUS_PLAY C", "SONGOFF": "__MUS_OFF C", "SONGAT": "__MUS_POS C", "FSSAVE": "__FS_SAVE C",
+    "FSLIST": "__FS_DIR C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -252,6 +253,8 @@ API_NAMES = [
     "__TERM_KEYDOWN",
     # songs in the background (lib/music.aa), and saving a file (lib/asm.aa)
     "__MUS_PLAY", "__MUS_OFF", "__MUS_POS", "__FS_SAVE",
+    # what is in a folder (lib/fs.aa)
+    "__FS_DIR",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",

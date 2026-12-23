@@ -283,6 +283,29 @@
 :__FXLI_E
   R
 
+:__FS_DIR                      # (path buf max -- n | -1)  its entries, 64 bytes each; -1: no such folder
+  __FXLI_MAX T __FXLI_BUF T
+  __FS_FIND C D N __FXDR_NO *
+  __FS_GETE C __FS_E K 40 A FETCH8 K 2 E N __FXDR_NO1 *
+  __FX_FIRST C __FX_DIT C
+  K 0
+:__FXDR_L                      # ( n )
+  D __FXLI_MAX F L N __FXDR_E *
+  __FX_DNEXT C D N __FXDR_E0 *
+  __FX_EPTR C D N __FXDR_E0 *
+  D FETCH8 N __FXDR_SKIP *
+  U K 6 < __FXLI_BUF F A K 64 MOVE  K 1 A __FXDR_L B
+:__FXDR_SKIP
+  ! __FXDR_L B
+:__FXDR_E0
+  !
+:__FXDR_E
+  R
+:__FXDR_NO
+  !
+:__FXDR_NO1
+  K -1 R
+
 :__FS_REMOVE                   # (id --)  free its clusters and its slot
   D __FS_GETE C __FX_FIRST C __FX_FREECHAIN C
   __FX_EPTR C D N __FXRM_E *

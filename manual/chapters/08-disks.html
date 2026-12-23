@@ -99,6 +99,7 @@ R
 <tr><td class="m">landscape FILE</td><td>a genome as an island to fly over: see <a href="#landscape">below</a></td></tr>
 <tr><td class="m">ribosome FILE</td><td>a gene being translated, in 3-D and with sound: see <a href="#ribosome">below</a></td></tr>
 <tr><td class="m">fold FILE [BASE [HOW MANY]]</td><td>an RNA folds by its base pairs, and a protein puzzle: see <a href="#fold">below</a></td></tr>
+<tr><td class="m">family [FOLDER [WORDS]]</td><td>a family tree of animals or viruses, from their DNA: see <a href="#family">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -319,6 +320,30 @@ and what it makes is missing: no tail, white skin, and the animal stands still.<
 </tbody></table></div>
 <p>Even on a grid the best fold is hard to find: nobody knows a way that is always fast. The computer changes the chain at random, keeps what is better and now and then what is worse (Metropolis, 1953). <code>tests/foldtest.py</code> works out the energies again in Python for every piece of four RNAs.</p>
 
+<h3 id="family">A family tree: family</h3>
+<shot name="family"><code>family</code>: 23 animals, sorted by nothing but their DNA. Amber ones are extinct, and the percentages are what each shares with the chosen one.</shot>
+<p>Every animal cell has mitochondria, and they have a small ring of DNA of their own that comes from the mother. <code>/dna/large</code> has it from 23 animals, nine of them extinct. <code>family</code> works out from it who is related to whom. A longer branch means more changes.</p>
+<ol>
+<li>It takes the genes of the first file and looks for them in every other one: runs of three equal amino acids show where, and Smith and Waterman's method (1981) lays one on the other.</li>
+<li>Only the places that all of them have count. From how many differ comes the distance of each two, with a correction for changes that hide each other (Kimura 1983).</li>
+<li>Neighbour joining (Saitou and Nei 1987) makes the tree.</li>
+<li>It makes a hundred more trees, each from places drawn by lot (Felsenstein 1985). A number at a branch is how many of them have it too. None means 95 or more.</li>
+</ol>
+<shot name="family-round">Key 2: the same tree, round.</shot>
+<div class="tw"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
+<tr><td class="m">1 2 3</td><td>the tree; the tree round; a table of how much each two share</td></tr>
+<tr><td class="m">up down</td><td>choose an animal, to compare the others with</td></tr>
+<tr><td class="m">R</td><td>make it the outsider: the root goes on its branch</td></tr>
+<tr><td class="m">M</td><td>the root is in the middle of the longest way again</td></tr>
+<tr><td class="m">Q</td><td>quit</td></tr>
+</tbody></table></div>
+<p>Other files make other trees: name a folder, and words that the file names have, with commas between them.</p>
+<term>
+catg> family /dna/large dengue,zika,west-nile,yellow,japanese
+</term>
+<p>Much of the tree is right: the apes, the mammoth beside the sea cow, the dog beside the bear, the moa beside the chicken. <b>But it is a guess, and some of it is wrong.</b> Birds are nearer to mammals than to fish, the thylacine is nearer to the dog than to the platypus, and the mouse is nearer to us than the aurochs is. Branches that changed quickly draw each other or the root towards them, and one short piece of DNA from few animals cannot put that right. A high number does not help: it says that the same data give the same tree again, not that the tree is true. <code>tests/familytest.py</code> works out the alignment, the distances and every branch again in Python.</p>
+
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,
 exceptions 0–31 end <i>the program</i> instead of the machine. The kernel reports <code>program stopped by exception 14 at … address …</code> and keeps the vector, RIP and CR2
@@ -379,7 +404,7 @@ and the interrupt flag, and the shell reprograms the timer.</p>
 <tr><td class="m">SONGOFF</td><td class="m">( -- )</td><td>stop it</td></tr>
 <tr><td class="m">SONGAT</td><td class="m">( -- n )</td><td>rows played so far; -1 when none plays</td></tr>
 </tbody></table></div>
-<p><code>music NAME</code> plays <code>/songs/NAME.song</code> while you go on in the shell, and <code>music off</code> stops it. <code>tools/mksongs.py</code> writes the three songs from lines of notes. To save a file, a program calls <code>FSSAVE</code> <code>( path buffer bytes kind -- errno )</code>.</p>
+<p><code>music NAME</code> plays <code>/songs/NAME.song</code> while you go on in the shell, and <code>music off</code> stops it. <code>tools/mksongs.py</code> writes the three songs from lines of notes. To save a file, a program calls <code>FSSAVE</code> <code>( path buffer bytes kind -- errno )</code>; to see what is in a folder, <code>FSLIST</code> <code>( path buffer max -- n )</code>, 64 bytes an entry.</p>
 
 <h2>The kernel API</h2>
 <p>The kernel writes the address of each routine a disk program may call into <code>API_TABLE</code> (<code>0xC00</code>), 8 bytes a slot. A disk program calls slot <i>i</i> with

@@ -1,0 +1,1256 @@
+# family.aa -- a family tree, worked out from DNA
+#   catg> family                                     the animals of /dna/large, by their mitochondria
+#   catg> family /dna/large dengue,zika,west-nile,yellow,japanese      the files with one of these words
+#   catg> family FOLDER                              all .fa files of a folder
+#
+#   1 the tree   2 the same tree, round   3 how alike each two are      Q or Esc  quit
+#   up down  choose one: what is beside the names is how much of its protein each shares with it
+#   R  make the chosen one the outsider      M  the middle of the longest way is the root again
+#
+# 1. The genes (100 amino acids or more) of the first file are looked for in every other
+#    one: runs of 3 equal amino acids show where, and Smith and Waterman's method (1981) lays
+#    one on the other, with the BLOSUM62 scores (1992) and 12 for each gap.
+# 2. Only the places that all of them have count.  From how many differ between two
+#    species comes how far apart they are, changes that hide each other included (Kimura 1983).
+# 3. Neighbour joining (Saitou and Nei 1987) makes the tree: branches are as long as they changed.
+# 4. The same again a hundred times with places drawn by lot (Felsenstein 1985).  A
+#    number at a branch is how many of these trees have it too.  None: 95 or more.
+#
+# A tree like this is a good guess and not the truth: see the manual for where it is wrong.
+
+.const MAXS   40                    # species
+.const ORFMIN 100                   # amino acids of a gene
+.const ORFMAX 8000
+.const MAXORF 1000                  # genes of a file
+.const MAXCOL 26000                 # places
+.const FILEMAX 200000               # bytes of a file
+.const FEW    50                    # with fewer places than this, one is left out
+.const LIST   0x640000              # the folder: 64 bytes each
+.const REFA   0x650000              # amino acids (0..19) of the first file's genes,
+.const OTHA   0x690000              # and of this one's
+.const REFT   0x710000              # its genes: address, amino acids, first base, last + 1, first place (or -1)
+.const OTHT   0x71A000
+.const HEADS  0x724000              # the last place with these three amino acids (+ 1),
+.const NEXTS  0x744000              # and the one before each
+.const BINS   0x74C000              # equal runs for each 32 diagonals
+.const HROW   0x74D000              # a row of scores
+.const LAID   0x750000              # species after species, MAXCOL each: amino acid + 1, or 0
+.const PICKS  0x850000              # which places count
+.const DMAT   0x870000              # how far apart,
+.const WMAT   0x874000              # the same, for the tree to use up,
+.const SAME   0x878000              # and how many places are the same
+.const NAMES  0x87C000              # 40 letters each
+.const ORDER  0x87D000              # the species from top to bottom
+.const TRACE  0xA00000              # which way each score came
+.const MEM3D  0xC10000
+.const ONEQ    1048576               # distances: 2^20 is one change a place
+.const ROOTN  79
+  MAIN B
+.include "fasta.inc"
+.include "dna.inc"
+.include "g3d.inc"
+:MAIN
+  FA_ARGS C
+  &"/dna/large" PATH T  &"mitochondrion" WORDS T
+  FA_ARG1 F FETCH8 N MA_1 *
+  FA_ARG1 F PATH T  FA_ARG2 F WORDS T
+:MA_1
+  PATH F LIST K 4096 FSLIST D NLIST T
+  K 0 L NOFOLD *
+  GWIDTH N NOFB *
+  GBEGIN
+  GWIDTH K 960 V K 1 MAX TS T
+  MEM3D K 16 K 16 G3_INIT C
+  K 0 K 0 GWIDTH GHEIGHT K 0x080412 FILLRECT
+  READALL C
+  QUITS F BYE *
+  NS F K 3 L TOOFEW *
+  COMMON C
+  NS F K 3 L NOTHING *
+  NC F FEW L NOTHING *
+  GENECOUNT C
+  SHORTEN C
+  FIRSTTREE C
+  __TICKS F LAST T
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  __TICKS F D LAST F S Z LAST T  XMAX F M K 150 V GROWN F A XMAX F MIN GROWN T
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  REPS F K 100 L N LO_W *
+  __TICKS F
+:LO_B                               # while it has time
+  AGAIN C
+  REPS F K 100 L N LO_BE *
+  D __TICKS F E LO_B *
+:LO_BE
+  !
+:LO_W
+  WAIT LOOP B
+:BYE
+  GEND R
+:TOOFEW
+  GEND "a tree takes 3 files or more, and " PATH F PUTS " has " NS F PUTN " .fa files like that" CR R
+:NOTHING
+  GEND "these files have too few genes in common for a tree" CR R
+:NOFOLD
+  "no such folder: " PATH F PUTS CR
+  "usage: family [FOLDER [WORD,WORD...]]   a family tree of the .fa files with one of these words" CR R
+:NOFB
+  "family draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# 1: the files and their genes
+# ---------------------------------------------------------------------
+:READALL
+  K 0 ENTRY T  K 0 NS T
+:RA_L
+  ENTRY F NLIST F L N RA_E *
+  NS F MAXS L N RA_E *
+  ENTRY F K 6 < LIST A WANTED C N RA_N *
+  ESCAPE C QUITS F RA_E *
+  ONEFILE C
+:RA_N
+  ENTRY F K 1 A ENTRY T RA_L B
+:RA_E
+  R
+:ESCAPE                             # (--)  Q or Esc while it works
+  EVENT D K -1 E ES_E *
+  K 0xFFFF P D K 27 E U K 81 E O Z K 113 E O QUITS F O QUITS T ESCAPE B
+:ES_E
+  ! R
+
+:WANTED                             # (entry -- 0|1)  a .fa file with one of the words
+  D K 40 A FETCH8 K 1 E N WT_NO *
+  D &".fa" K 3 HAS C N WT_NO *
+  WORDS F
+:WT_L                               # ( name word )
+  D WORDLEN C                       # ( name word n )
+  K 2 ' K 2 ' K 2 ' HAS C WT_YES *  # (an empty word is in every name)
+  A D FETCH8 K 44 E N WT_NO2 *
+  K 1 A WT_L B
+:WT_YES
+  ! ! ! K 1 R
+:WT_NO2
+  !
+:WT_NO
+  ! K 0 R
+:WORDLEN                            # (word -- n)  up to a comma, a space or the end
+  D
+:WL_L
+  D FETCH8 D K 33 L Z K 44 E O WL_E *
+  K 1 A WL_L B
+:WL_E
+  Z S R
+:HAS                                # (text word n -- 0|1)  is it somewhere in the text?
+  HASN T HASW T
+:HA_L                               # ( text )
+  K 0
+:HA_C                               # ( text i )
+  D HASN F L N HA_YES *
+  D HASW F A FETCH8 K 2 ' K 2 ' A FETCH8 E N HA_N *
+  K 1 A HA_C B
+:HA_N
+  !
+  D FETCH8 N HA_NO *
+  K 1 A HA_L B
+:HA_YES
+  ! ! K 1 R
+:HA_NO
+  ! K 0 R
+
+:ONEFILE
+  # FOLDER/NAME
+  PATH F FULL PATH F STRLEN K 200 MIN D PLEN T MOVE
+  K '/' FULL PLEN F A STORE8
+  ENTRY F K 6 < LIST A  FULL PLEN F A K 1 A K 40 MOVE
+  ENTRY F K 6 < LIST A K 48 A F D K 0 G Z FILEMAX G N P N ON_R *
+  ENTRY F K 6 < LIST A  NS F K 40 M NAMES A K 40 MOVE
+  TELL C
+  FULL FA_LOAD C N ON_R *
+  NS F ON_1 *
+  FA_SEED C                         # the first file also decides the lots
+  REFA REFT GENES C  ON F NREF T
+  PLACES C
+:ON_1
+  OTHA OTHT GENES C
+  LAYON C
+  NS F K 1 A NS T
+:ON_R
+  R
+
+:TELL                               # what it is doing
+  NS F K 24 % K 20 M K 40 A TS F M TY T
+  NS F K 24 V K 330 M K 30 A TS F M TX T
+  NS F ON_T *
+  TX F TS F K 12 M &"reading genes, and laying them on those of the first:" @ @ K 0xFF2BD6 K -1 TS F GTEXTS
+:ON_T
+  NS F K 40 M NAMES A TX F TY F K 0x59E0FF K -1 TS F GTEXTS
+  WAIT R
+
+:GENES                              # (acids table --)  of what is loaded, on both strands
+  D OT T OTB T D OA T OAB T K 0 ON T
+  FA_TITLE &"mitochondri" K 11 HAS C K 3 < ACIDS A F CODEP T
+  FA_REVCOMP C
+  K 0 MINUS T  FA_SEQ ONESTR C
+  K 1 MINUS T  FA_RC
+:ONESTR                             # (bases --)
+  GB T K 0 ONEFRAME C K 1 ONEFRAME C K 2
+:ONEFRAME                           # (f --)  from stop to stop
+  OA F OS T
+:OF_L                               # ( i )
+  D K 3 A FA_LEN F G OF_E *
+  D GB F A FA_CODON C CODEP F A FETCH8
+  D K 20 E OF_S *
+  OA F STORE8  OA F K 1 A OA T
+  K 3 A
+  OA F OS F S ORFMAX L OF_L *
+  ENDORF C OF_L B
+:OF_S
+  ! ENDORF C K 3 A OF_L B
+:OF_E
+  ENDORF C ! R
+:ENDORF                             # (i -- i)  base i of this strand comes after it
+  OA F OS F S D OLEN T ORFMIN L EO_NO *
+  ON F MAXORF L N EO_NO *
+  OA F OAB F S K 0x3D000 G EO_NO *
+  OS F OT F T  OLEN F OT F K 8 A T
+  D OLEN F K 3 M S                  # ( i first )
+  MINUS F EO_M *
+  OT F K 16 A T  D OT F K 24 A T EO_1 B
+:EO_M
+  FA_LEN F Z S OT F K 24 A T  D FA_LEN F Z S OT F K 16 A T
+:EO_1
+  K -1 OT F K 32 A T
+  OT F K 40 A OT T  ON F K 1 A ON T  OA F OS T R
+:EO_NO
+  OS F OA T R
+
+:PLACES                             # where each gene of the first file begins
+  K 0 NCOL T  K 0 RG T
+:PL_L
+  RG F NREF F L N PL_E *
+  RG F K 40 M REFT A RP T
+  NCOL F RP F K 8 A F A MAXCOL G PL_X *
+  NCOL F RP F K 32 A T
+  NCOL F RP F K 8 A F A NCOL T
+:PL_X
+  RG F K 1 A RG T PL_L B
+:PL_E
+  R
+
+:LAYON                              # this file's genes on the first one's
+  NS F MAXCOL M LAID A D ROWC T MAXCOL K 0 FILL
+  K 0 RG T
+:LO_L
+  RG F NREF F L N LO_E *
+  RG F K 40 M REFT A RP T
+  RP F K 32 A F K 0 L LO_N *
+  RP F F RA T  RP F K 8 A F LA T
+  SEEK C
+  MOST F K 6 L LO_N *               # (six equal runs near one diagonal)
+  ALIGN C
+:LO_N
+  RG F K 1 A RG T LO_L B
+:LO_E
+  R
+
+:TRIPLE                             # (address -- 0..32767)
+  D FETCH8 K 5 < U K 1 A FETCH8 O K 5 < Z K 2 A FETCH8 O R
+:SEEK                               # -> MOST equal runs in 32 diagonals, of gene BESTG, around MOSTD
+  HEADS K 0x20000 K 0 FILL
+  K 0
+:SK_I                               # ( i )
+  D LA F K 2 S L N SK_J *
+  D RA F A TRIPLE C K 2 < HEADS A   # ( i head )
+  D FETCH32 K 2 ' K 2 < NEXTS A STORE32
+  U K 1 A Z STORE32
+  K 1 A SK_I B
+:SK_J
+  !
+  K 0 MOST T  K 0 OG T
+:SK_G
+  OG F ON F L N SK_E *
+  OG F K 40 M OTHT A D F OB T K 8 A F LB T
+  BINS K 2048 K 0 FILL
+  K 0
+:SK_L                               # ( j )
+  D LB F K 2 S L N SK_N *
+  D OB F A TRIPLE C K 2 < HEADS A FETCH32
+:SK_C                               # ( j i+1 )
+  D N SK_CE *
+  K 1 S
+  U U S K 8192 A K 5 > D BIN T K 2 < BINS A
+  D FETCH32 K 1 A D K 2 ' STORE32 Z !                   # ( j i count )
+  D MOST F G N SK_C1 *
+  D MOST T  BIN F MOSTD T  OG F BESTG T
+:SK_C1
+  ! K 2 < NEXTS A FETCH32 SK_C B
+:SK_CE
+  ! K 1 A SK_L B
+:SK_N
+  ! OG F K 1 A OG T SK_G B
+:SK_E
+  R
+
+:ALIGN                              # gene RA, LA on gene BESTG, 128 diagonals to both sides of MOSTD
+  BESTG F K 40 M OTHT A D F OB T K 8 A F LB T
+  MOSTD F K 5 < K 8304 S SHIFT T    # -8192 + 16 - 128
+  HROW K 2064 K 0 FILL
+  K 0 BESTS T  K 0 RI T
+:AL_I
+  RI F LA F L N AL_E *
+  RI F K 8 < TRACE A D TPTR T K 256 K 0 FILL
+  RI F SHIFT F A D OB F A BPTR T    # ( s )
+  LB F U S K 256 MIN KEND T
+  ~ K 0 MAX                         # ( first k )
+  D KEND F L N AL_IN *
+  RI F RA F A FETCH8 K 20 M BLOSUM A PRF T
+  K 0 Z
+:AL_K                               # ( left k )
+  D K 3 < HROW A F  U BPTR F A FETCH8 PRF F A FETCH8 A K 69 S   # ( left k score )  69 is E, for 0
+  U K 3 < HROW A K 8 A F K 12 S
+  DDUP L AL_UP *
+  ! K 2 ' K 12 S
+  DDUP L AL_LF *
+  ! K 1
+:AL_T                               # ( left k score way )
+  U K 0 G AL_POS *
+  ! ! K 0 K 0
+:AL_POS
+  K 2 ' TPTR F A STORE8
+  D K 2 ' K 3 < HROW A T
+  D BESTS F G N AL_N *
+  D BESTS T  U BESTK T  RI F BESTI T
+:AL_N
+  Z K 1 A @ !
+  D KEND F L AL_K *
+  !
+:AL_IN
+  ! RI F K 1 A RI T AL_I B
+:AL_UP                              # ( left k score up )
+  Z ! K 2 ' K 12 S
+  DDUP L AL_LF *
+  ! K 2 AL_T B
+:AL_LF
+  Z ! K 3 AL_T B
+:AL_E
+  BESTS F K 150 L AL_R *
+  BESTI F RI T  BESTK F
+:AL_B                               # ( k )  back along the best way
+  RI F K 0 L AL_BE *
+  RI F K 8 < TRACE A U A FETCH8
+  D N AL_BE1 *
+  D K 1 E AL_B1 *
+  K 2 E AL_B2 *
+  K 1 S AL_B B
+:AL_B2
+  K 1 A RI F K 1 S RI T AL_B B
+:AL_B1
+  !
+  D RI F A SHIFT F A OB F A FETCH8 K 1 A  RP F K 32 A F RI F A ROWC F A STORE8
+  RI F K 1 S RI T AL_B B
+:AL_BE1
+  !
+:AL_BE
+  !
+:AL_R
+  R
+
+# ---------------------------------------------------------------------
+# 2: the places that all have, and distances
+# ---------------------------------------------------------------------
+:COMMON
+  K 0 LEFTOUT T  K 0 SI T  K 0 SJ T
+:CO_L                               # species SI becomes SJ, or is left out
+  SI F NS F L N CO_2 *
+  SI F MAXCOL M LAID A K 0 K 0      # ( row n c )
+:CO_C
+  D NCOL F L N CO_CE *
+  K 2 ' U A FETCH8 K 0 G @ A Z K 1 A CO_C B
+:CO_CE
+  !                                 # ( row n )
+  FEW L CO_NO *
+  SJ F MAXCOL M LAID A NCOL F MOVE
+  SI F K 40 M NAMES A SJ F K 40 M NAMES A K 40 MOVE
+  SJ F K 1 A SJ T CO_N B
+:CO_NO
+  ! LEFTOUT F K 1 A LEFTOUT T
+:CO_N
+  SI F K 1 A SI T CO_L B
+:CO_2
+  SJ F NS T
+  K 0 NC T  K 0
+:CO_P                               # ( c )
+  D NCOL F L N CO_E *
+  D LAID A  K 0                     # ( c address s )
+:CO_S
+  D NS F L N CO_Y *
+  U FETCH8 N CO_X *
+  K 1 A Z MAXCOL A Z CO_S B
+:CO_Y                               # they all have it: it moves to place NC
+  ! ! D NC F K 2 < PICKS A STORE32
+  D LAID A  NC F LAID A  NS F
+:CO_M                               # ( c from to n )
+  D N CO_ME *
+  K 2 ' FETCH8 K 2 ' STORE8
+  K 1 S @ MAXCOL A @ MAXCOL A @ CO_M B
+:CO_ME
+  !
+  NC F K 1 A NC T
+:CO_X
+  ! ! K 1 A CO_P B
+:CO_E
+  ! R
+
+:LNQ                                # (q -- -ln(q))  of 2^20ths, 0 < q <= 1
+  K 0 LSH T
+:LN_S
+  D ONEQ L N LN_1 *
+  K 1 < LSH F K 1 A LSH T LN_S B
+:LN_1
+  K 0 LFR T K 20
+:LN_L                               # ( q n )  its logarithm, bit by bit
+  D N LN_E *
+  Z D M K 20 >  LFR F K 1 < LFR T
+  D ONEQ K 1 < L LN_N *
+  K 1 >  LFR F K 1 A LFR T
+:LN_N
+  Z K 1 S LN_L B
+:LN_E
+  ! ! LSH F K 20 < LFR F S K 726817 M K 20 SAR R
+
+:APART                              # (different -- distance)
+  K 20 < NC F V                     # ( p )
+  D D M K 20 > K 5 V A ONEQ Z S      # 1 - p - p * p / 5
+  ONEQ K 20 V MAX LNQ B
+
+:MEASURE                            # (matrix --)  between each two, at the places in PICKS
+  MX T  K 0 SI T
+:ME_I
+  SI F NS F L N ME_E *
+  K 0 SI F SI F CELL C T
+  SI F K 1 A SJ T
+:ME_J
+  SJ F NS F L N ME_IN *
+  SI F MAXCOL M LAID A PA T  SJ F MAXCOL M LAID A PB T
+  K 0 PICKS NC F K 2 < A            # ( different p )  from the last one down
+:ME_P
+  K 4 S
+  D FETCH32 D PA F A FETCH8 Z PB F A FETCH8 E N @ A Z
+  D PICKS E N ME_P *
+  !
+  D NDIFF T APART C
+  D SI F SJ F CELL C T  SJ F SI F CELL C T
+  MX F DMAT E N ME_JN *
+  NC F NDIFF F S D  SI F SJ F CELL C K 0x8000 A T  SJ F SI F CELL C K 0x8000 A T        # (SAME)
+:ME_JN
+  SJ F K 1 A SJ T ME_J B
+:ME_IN
+  SI F K 1 A SI T ME_I B
+:ME_E
+  R
+:CELL                               # (row column -- address)
+  Z MAXS M A K 3 < MX F A R
+
+# ---------------------------------------------------------------------
+# 3: neighbour joining
+# ---------------------------------------------------------------------
+# On the matrix MX, which it uses up.  Slot I holds node SLOT[I]: a species,
+# or a joint (NS and up).  MASK is the set of species in it, a bit each.
+:JOIN
+  K 0
+:JO_0                               # ( i )
+  D NS F L N JO_1 *
+  D U K 3 < SLOT A T  K 1 U < U K 3 < MASK A T  K 1 A JO_0 B
+:JO_1
+  !
+  NS F D SLOTS T NODES T
+:JO_L
+  SLOTS F K 2 G N JO_E *
+  SUMS C
+  K 0 FOUND T  K 0 SI T
+:JO_I                               # the two with the least (n - 2) d - sum - sum
+  SI F SLOTS F L N JO_J *
+  SI F K 1 A SJ T
+:JO_IJ
+  SJ F SLOTS F L N JO_IN *
+  SI F SJ F CELL C F SLOTS F K 2 S M  SI F K 3 < SUM A F S  SJ F K 3 < SUM A F S
+  FOUND F N JO_NEW *
+  D LEASTQ F L JO_NEW *
+  ! JO_JN B
+:JO_NEW
+  LEASTQ T K 1 FOUND T SI F BI T SJ F BJ T
+:JO_JN
+  SJ F K 1 A SJ T JO_IJ B
+:JO_IN
+  SI F K 1 A SI T JO_I B
+:JO_J
+  BI F BJ F CELL C F DIJ T
+  DIJ F K 1 SAR  BI F K 3 < SUM A F BJ F K 3 < SUM A F S  SLOTS F K 2 S K 1 < V  A  LI T
+  NODES F  BI F K 3 < SLOT A F  LI F  EDGE C
+  NODES F  BJ F K 3 < SLOT A F  DIJ F LI F S  EDGE C
+  BI F K 3 < SLOT A F K 3 < MASK A F  BJ F K 3 < SLOT A F K 3 < MASK A F  O  NODES F K 3 < MASK A T
+  K 0
+:JO_X                               # ( x )  how far the joint is from the others
+  D SLOTS F L N JO_XE *
+  D BI F E JO_X0 *
+  BI F U CELL C F  BJ F K 2 ' CELL C F A  DIJ F S K 1 SAR JO_XS B
+:JO_X0
+  K 0
+:JO_XS                              # ( x d )
+  D BI F K 3 ' CELL C T  U BI F CELL C T
+  K 1 A JO_X B
+:JO_XE
+  !
+  NODES F BI F K 3 < SLOT A T  NODES F K 1 A NODES T
+  SLOTS F K 1 S D SLOTS T           # the last slot moves to J
+  D BJ F E JO_L1 *
+  D K 3 < SLOT A F BJ F K 3 < SLOT A T
+  K 0
+:JO_R                               # ( last x )
+  D SLOTS F G JO_RE *
+  U U CELL C F  BJ F K 2 ' CELL C T
+  K 1 A JO_R B
+:JO_RE
+  ! K 0
+:JO_C                               # ( last x )
+  D SLOTS F G JO_CE *
+  D K 2 ' CELL C F  U BJ F CELL C T
+  K 1 A JO_C B
+:JO_CE
+  ! K 0 BJ F BJ F CELL C T
+:JO_L1
+  ! JO_L B
+:JO_E
+  SLOT F SLOT K 8 A F K 0 K 1 CELL C F EDGE B
+
+:SUMS
+  K 0
+:SU_I                               # ( i )
+  D SLOTS F L N SU_E *
+  K 0 K 0                           # ( i sum j )
+:SU_J
+  D SLOTS F L N SU_JE *
+  K 2 ' U CELL C F @ A Z K 1 A SU_J B
+:SU_JE
+  ! U K 3 < SUM A T K 1 A SU_I B
+:SU_E
+  ! R
+
+:EDGE                               # (node node length --)
+  KEEPIT F N ED_NO *
+  K 0 MAX EL T EN2 T EN1 T
+  EN1 F EN2 F HALF C EN2 F EN1 F
+:HALF                               # (node to --)
+  U K 3 < DEG A                     # ( node to deg )
+  D F D K 1 A K 2 ' T Z !           # ( node to q )
+  K 2 ' K 3 M A K 3 <               # ( node to at )
+  D NBR A K 2 ' Z T  NBL A EL F Z T ! ! R
+:ED_NO
+  ! ! ! R
+
+:LEASTOF                            # -> LEASTP, what the two most different share
+  K 1000 LEASTP T  K 0
+:TA_M                               # ( i )
+  D NS F D M L N TA_1 *
+  D NS F V U NS F % LIKE C LEASTP F MIN LEASTP T
+  K 1 A TA_M B
+:TA_1
+  ! R
+
+:SPLITOF                            # (mask -- mask)  a branch parts the species in two: the part without the first
+  D K 1 P N SP_R *
+  K 1 NS F < K 1 S X
+:SP_R
+  R
+
+:FIRSTTREE
+  K 0
+:FT_P                               # ( i )
+  D NC F L N FT_1 *
+  D U K 2 < PICKS A STORE32 K 1 A FT_P B
+:FT_1
+  !
+  DMAT MEASURE C
+  K 0 SI T
+:FT_S                               # one is quite like itself
+  SI F NS F L N FT_2 *
+  NC F SI F D CELL C K 0x8000 A T SI F K 1 A SI T FT_S B
+:FT_2
+  DMAT WMAT K 0x4000 MOVE  WMAT MX T
+  DEG K 640 K 0 FILL  K 1 KEEPIT T  JOIN C  K 0 KEEPIT T
+  NODES F ALLN T
+  NS F
+:FT_M                               # ( node )
+  D ALLN F L N FT_E *
+  D K 3 < MASK A F SPLITOF C U K 3 < SPLITS A T
+  K 0 U K 3 < SUPP A T  K 1 A FT_M B
+:FT_E
+  !
+  K 0 REPS T
+  LEASTOF C
+  MIDDLE B
+
+:GENECOUNT                          # how many genes do the places come from, ten or more from each?
+  K 0 GENESN T  K 0 RG T
+:GC_L
+  RG F NREF F L N GC_E *
+  RG F K 40 M REFT A D K 32 A F LOX T K 8 A F LOX F A HIX T
+  K 0 K 0                           # ( n i )
+:GC_I
+  D NC F L N GC_IE *
+  D K 2 < PICKS A FETCH32 D LOX F L N Z HIX F L P @ A Z
+  K 1 A GC_I B
+:GC_IE
+  ! K 9 G GENESN F A GENESN T
+  RG F K 1 A RG T GC_L B
+:GC_E
+  R
+
+:AGAIN                              # 4: a tree with places drawn by lot
+  K 0
+:AG_P                               # ( i )
+  D NC F L N AG_1 *
+  NC F FA_RAND C U K 2 < PICKS A STORE32 K 1 A AG_P B
+:AG_1
+  !
+  WMAT MEASURE C JOIN C
+  NS F
+:AG_M                               # ( node )  which branches of the first tree has it?
+  D ALLN F L N AG_E *
+  D K 3 < SPLITS A F ASKED T  NS F
+:AG_S                               # ( node other )
+  D ALLN F L N AG_NO *
+  D K 3 < MASK A F SPLITOF C ASKED F E AG_Y *
+  K 1 A AG_S B
+:AG_Y
+  U K 3 < SUPP A D F K 1 A Z T
+:AG_NO
+  ! K 1 A AG_M B
+:AG_E
+  !
+  REPS F K 1 A D REPS T K 100 E N AG_R *
+  K 1 STALE T
+:AG_R
+  R
+
+# ---------------------------------------------------------------------
+# the root, and where everything is drawn
+# ---------------------------------------------------------------------
+:PUSHN                              # (node from x --)  to be looked at later
+  TOP1 F K 24 M TODO A              # ( node from x to )
+  D { K 16 A T } D { K 8 A T } T
+  TOP1 F K 1 A TOP1 T R
+:SPREAD                             # from what is in TODO to all behind it: FROMN, NODEX, and NPRE of them in PRE
+  K 0 NPRE T
+:SD_L
+  TOP1 F N SD_E *
+  TOP1 F K 1 S D TOP1 T K 24 M TODO A
+  D F ND T D K 8 A F FR T K 16 A F XX T
+  ND F NPRE F K 3 < PRE A T  NPRE F K 1 A NPRE T
+  FR F ND F K 3 < FROMN A T  XX F ND F K 3 < NODEX A T
+  TOP1 F TOP0 T
+  K 0
+:SD_Q                               # ( q )
+  D ND F K 3 < DEG A F L N SD_QE *
+  D ND F K 3 M A K 3 <              # ( q at )
+  D NBR A F FR F E SD_QN *
+  D NBR A F ND F K 2 ' NBL A F XX F A PUSHN C
+:SD_QN
+  ! K 1 A SD_Q B
+:SD_QE
+  !
+  TOP1 F TOP0 F S K 2 E N SD_L *
+  SMALLER C SD_L B
+:SD_E
+  R
+:SMALLER                            # of the last two in TODO, the one with fewer species comes first
+  TOP1 F K 24 M TODO A K 24 S       # ( last )
+  D F K 3 < COUNT A F  U K 24 S F K 3 < COUNT A F  G SM_X *
+  ! R
+:SM_X
+  D TMP K 24 MOVE  D K 24 S U K 24 MOVE  TMP Z K 24 S K 24 MOVE R
+
+:FAR                                # (species -- the species farthest from it)
+  K 0 TOP1 T K -1 K 0 PUSHN C SPREAD C
+  K 0 K 1                           # ( best i )
+:FA1_L
+  D NS F L N FA1_E *
+  D K 3 < NODEX A F K 2 ' K 3 < NODEX A F G N FA1_N *
+  Z ! D
+:FA1_N
+  K 1 A FA1_L B
+:FA1_E
+  ! R
+:MIDDLE                             # the root is the middle of the longest way between two species
+  K 0 FAR C FAR C                   # ( node )  back from there to the other end
+  D K 3 < NODEX A F FARD T
+:MI_L
+  D K 3 < FROMN A F K 3 < NODEX A F FARD F Z S K 1 < FARD F L N MI_E *
+  K 3 < FROMN A F MI_L B
+:MI_E
+  D ROOTA T K 3 < FROMN A F ROOTB T
+  ROOTA F K 3 < NODEX A F  ROOTB F K 3 < NODEX A F S RLEN T
+  FARD F K 1 > FARD F ROOTA F K 3 < NODEX A F S S ROFF T
+  LAYOUT B
+:OUTSIDER                           # or it is on the way to the chosen one
+  CHOSEN F D ROOTA T K 24 M D NBR A F ROOTB T  NBL A F D RLEN T K 1 > ROFF T
+
+:LAYOUT
+  COUNT K 640 K 0 FILL  DMASK K 640 K 0 FILL
+  FROMROOT C                        # once to count the species behind each,
+  K 0
+:LY_0                               # ( i )
+  D NS F L N LY_1 *
+  D K 3 < DMASK A U K 1 Z < Z T
+  K 1 U K 3 < COUNT A T K 1 A LY_0 B
+:LY_1
+  !
+  NPRE F
+:LY_C                               # ( i )
+  D N LY_2 *
+  K 1 S D K 3 < PRE A F UPSUM C ! LY_C B
+:LY_2
+  !
+  FROMROOT C                        # and again with the smaller part above
+  NODEY K 640 K 0 FILL  K 0 XMAX T
+  K 0 K 0                           # ( row i )
+:LY_Y
+  D NPRE F L N LY_3 *
+  D K 3 < PRE A F                   # ( row i node )
+  D K 3 < NODEX A F XMAX F MAX XMAX T
+  D NS F L N LY_N *
+  K 2 ' K 16 < U K 3 < NODEY A T
+  D K 3 ' K 3 < ORDER A T
+  ! Z K 1 A Z K 1 A LY_Y B
+:LY_N
+  ! K 1 A LY_Y B
+:LY_3
+  ! !
+  NPRE F
+:LY_M                               # ( i )  a joint is in the middle of its two
+  D N LY_4 *
+  K 1 S D K 3 < PRE A F D K 3 < NODEY A F K 1 > Z K 3 < FROMN A F K 3 < NODEY A D F @ A Z T LY_M B
+:LY_4
+  !
+  ROOTA F K 3 < NODEY A F ROOTB F K 3 < NODEY A F A K 1 > ROOTN K 3 < NODEY A T
+  K 0 GROWN T K 1 STALE T __TICKS F LAST T R
+:UPSUM                              # (node --)  how many species are behind it, and which, go to the one before it
+  D K 3 < COUNT A F  U K 3 < FROMN A F K 3 < COUNT A D F @ A Z T
+  D K 3 < DMASK A F  U K 3 < FROMN A F K 3 < DMASK A D F @ O Z T R
+:FROMROOT
+  K 0 TOP1 T  K 0 TOP0 T
+  ROOTB F ROOTA F RLEN F ROFF F S PUSHN C  ROOTA F ROOTB F ROFF F PUSHN C
+  SMALLER C
+  SPREAD C
+  ROOTN ROOTA F K 3 < FROMN A T  ROOTN ROOTB F K 3 < FROMN A T
+  K 0 ROOTN K 3 < NODEX A T R
+
+:SHORTEN                            # "-mitochondrion.fa": what all names end with is left out
+  K 0
+:SH_L                               # ( n )  the last n letters are the same in all
+  D NAMES ENDCH C D N SH_1 *        # ( n letter )
+  K 0
+:SH_S                               # ( n letter s )
+  D NS F L N SH_Y *
+  K 2 ' U K 40 M NAMES A ENDCH C K 2 ' E N SH_X *
+  K 1 A SH_S B
+:SH_Y
+  ! ! K 1 A SH_L B
+:SH_X
+  !
+:SH_1
+  !
+:SH_2                               # it must begin with - or .
+  D N SH_R *
+  D K 1 S NAMES ENDCH C D K 45 E Z K 46 E O SH_3 *
+  K 1 S SH_2 B
+:SH_3
+  K 0
+:SH_C                               # ( n s )
+  D NS F L N SH_4 *
+  D K 40 M NAMES A D STRLEN A K 2 ' S K 0 Z STORE8
+  K 1 A SH_C B
+:SH_4
+  !
+:SH_R
+  ! R
+:ENDCH                              # (n name -- letter)  the one n before the last, 0 if there is none (or it would be the first)
+  D STRLEN D K 3 ' K 2 A L EC_0 *
+  A Z S K 1 S FETCH8 R
+:EC_0
+  ! ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# keys
+# ---------------------------------------------------------------------
+:KEYS
+  EVENT D K -1 E KE_E *
+  K 0xFFFF P
+  D K 27 E KE_Q *
+  D K '1' S K 3 ULT KE_V *
+  D K 1001 E KE_UP *  D K 1002 E KE_DN *
+  K 0xDF P
+  D K 'Q' E KE_Q *  D K 'R' E KE_R *  D K 'M' E KE_M *
+  ! KEYS B
+:KE_E
+  ! R
+:KE_Q  ! K 1 QUITS T R
+:KE_V  K '1' S MODE T K 0 GROWN T K 1 STALE T KEYS B
+:KE_UP ! NS F K 1 S KE_GO B
+:KE_DN ! K 1
+:KE_GO                              # ( by )
+  K 0
+:KG_L
+  D K 3 < ORDER A F CHOSEN F E KG_1 *
+  K 1 A KG_L B
+:KG_1
+  A NS F % K 3 < ORDER A F CHOSEN T K 1 STALE T KEYS B
+:KE_R  ! OUTSIDER C KEYS B
+:KE_M  ! MIDDLE C KEYS B
+
+# ---------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------
+:DRAW
+  GWIDTH SW F E GHEIGHT SH F E P STALE F N P DR_1 *
+  GWIDTH SW T GHEIGHT SH T  SW F K 960 V K 1 MAX TS T
+  SH F TS F K 76 M S AH T
+  AH F NS F V ROWH T
+  ROWH F K 16 V K 1 MAX TS F MIN NTS T
+  TS F K 1 A K 1 > STS T
+  K 0 K 0 SW F SH F K 0x080412 FILLRECT
+  K 0 STALE T K 0 DONE T
+  BAR C
+:DR_1
+  DONE F DR_R *
+  GROWN F XMAX F E DONE T
+  MODE F K 3 < VIEWS A F B
+:DR_R
+  R
+
+:COLOR                              # (node -- rgb)  red at the top, violet at the bottom
+  K 3 < NODEY A F K 1400 M NS F K 16 < V
+:HUE                                # (0..1535 -- rgb)
+  D K 8 > K 2 < HUES A D FETCH32 Z K 4 A FETCH32  @ K 255 P G3_MIX B
+:HEAT                               # (0..255 -- rgb)  violet, pink, amber, white
+  D K 6 > K 2 < STOPS A D FETCH32 Z K 4 A FETCH32  @ K 63 P K 2 < G3_MIX B
+
+:EACH                               # (routine --)  for each node with a branch that has begun: ND, FR, INK
+  EACHR T K 0
+:EA_L                               # ( i )
+  D NPRE F L N EA_E *
+  D K 3 < PRE A F D ND T K 3 < FROMN A F FR T
+  FR F K 3 < NODEX A F GROWN F G EA_N *
+  ND F COLOR C INK T
+  ND F K 3 < NODEX A F GROWN F G N ENDED T
+  EACHR F C
+:EA_N
+  K 1 A EA_L B
+:EA_E
+  ! R
+
+# 1: from left to right
+:TREE
+  TREE1 EACH B
+:SCX                                # (distance -- dots)
+  GROWN F MIN SW F TS F K 290 M S M XMAX F V TS F K 16 M A R
+:SCY                                # (row -- dots)
+  ROWH F M K 16 > ROWH F K 1 > A AH F ROWH F NS F M S K 1 > A R
+:TREE1
+  FR F K 3 < NODEX A F SCX C X1 T  ND F K 3 < NODEX A F SCX C X2 T
+  FR F K 3 < NODEY A F SCY C Y1 T  ND F K 3 < NODEY A F SCY C Y2 T
+  X1 F Y2 F TS F K 1 > S X2 F X1 F S TS F A TS F K 1 A INK F FILLRECT
+  X1 F Y1 F Y2 F MIN TS F Y1 F Y2 F S ABS TS F A INK F FILLRECT
+  ENDED F N T1_R *
+  ND F NS F L T1_LEAF *
+  X2 F TS F K 6 M A Y2 F STS F K 7 M S SUPPORT B
+:T1_LEAF
+  X2 F TS F K 8 M A Y2 F NTS F K 8 M S K 0 NAMEOF B
+:T1_R
+  R
+
+:BRANCHOF                           # (node -- joint | -1)  which joint's branch is the one above it?
+  D ROOTB F E BR_NO *               # (the root's other side is the same branch)
+  K 3 < DMASK A F SPLITOF C ASKED T
+  NS F
+:BR_L                               # ( j )
+  D ALLN F L N BR_NO1 *
+  D K 3 < SPLITS A F ASKED F E BR_Y *
+  K 1 A BR_L B
+:BR_NO1
+  ! K -1 R
+:BR_NO
+  ! K -1
+:BR_Y
+  R
+
+:SUPPORT                            # (x y --)  how many of the hundred trees have branch ND, if it is not nearly all
+  REPS F K 100 L SU_NO *
+  ND F BRANCHOF C D K 0 L SU_NO1 *
+  K 3 < SUPP A F D K 95 L N SU_NO1 *
+  DIGITS C @ @ K 0xFFFFFF K -1 STS F GTEXTS R
+:SU_NO1
+  !
+:SU_NO
+  ! ! R
+
+:NAMEOF                             # (x y left --)  species ND, and what it shares with the chosen one
+  LEFTW T TY T TX T
+  LINE K 64 K 0 FILL
+  ND F K 40 M NAMES A LINE U STRLEN MOVE
+  ND F CHOSEN F E NA_1 *
+  LINE K 2 ENDOFL C                 # two spaces
+  ND F CHOSEN F LIKE C PERCENT C
+:NA_1
+  LEFTW F N NA_2 *
+  TX F LINE STRLEN K 3 < NTS F M S TX T
+:NA_2
+  ND F CHOSEN F E N NA_3 *
+  TX F NTS F K 4 M S TY F  LINE STRLEN K 1 A K 3 < NTS F M NTS F K 16 M K 0x5A2A8C FILLRECT
+:NA_3
+  LINE TX F TY F
+  K 0xE4ECFF ND F DIEDOUT C N NA_4 *
+  ! K 0xFFB040
+:NA_4
+  K -1 NTS F GTEXTS R
+:ENDOFL                             # (text spaces --)  add them
+  U STRLEN @ A                      # ( spaces end )
+:EN_L
+  U N EN_E *
+  K 32 U STORE8 K 1 A Z K 1 S Z EN_L B
+:EN_E
+  ! ! R
+:ADDTO                              # (text --)  to the end of LINE
+  LINE LINE STRLEN A U STRLEN K 1 A MOVE R
+:LIKE                               # (species species -- how much they share, in thousandths)
+  DMAT MX T CELL C K 0x8000 A F K 1000 M NC F V R
+:PERCENT                            # (thousandths --)  as 98.7%, at the end of LINE
+  D K 10 V DIGITS C ADDTO C &"." ADDTO C K 10 % DIGITS C ADDTO C &"%" ADDTO B
+:DIEDOUT                            # (species -- 0|1)
+  K 40 M NAMES A  GONE
+:DO_L                               # ( name word )
+  D FETCH8 N DO_E *
+  D WORDLEN C                       # ( name word n )
+  K 0
+:DO_C                               # ( name word n i )
+  U U G N DO_Y *
+  D K 3 ' A FETCH8 U K 5 ' A FETCH8 E N DO_N *
+  K 1 A DO_C B
+:DO_N
+  ! A K 1 A DO_L B
+:DO_Y
+  ! ! ! ! K 1 R
+:DO_E
+  ! ! K 0 R
+
+# 2: round
+:ROUND
+  SW F K 1 > CX T  AH F K 1 > CY T  AH F K 1 > TS F K 22 M S RR T
+  ROUND1 EACH B
+:POLAR                              # (turn radius -- x y)
+  U U Z G3_SIN C M K 16 SAR CX F A { Z G3_COS C M K 16 SAR CY F Z S } Z R
+:TURN                               # (node -- 0..1023)
+  K 3 < NODEY A F K 32768 A K 10 < NS F K 16 < V R
+:RADIUS                             # (node -- dots)
+  K 3 < NODEX A F GROWN F MIN RR F M XMAX F V R
+:ROUND1
+  FR F RADIUS C R1 T ND F RADIUS C R2 T  ND F TURN C A2 T  FR F TURN C A1 T
+  K 0
+:RO_T                               # ( t )  as thick as it should be
+  D TS F G RO_1 *
+  A2 F R1 F POLAR C Y1 T X1 T  A2 F R2 F POLAR C Y2 T X2 T
+  D X1 F A Y1 F K 2 ' X2 F A Y2 F INK F DRAWLINE
+  X1 F U Y1 F A X2 F K 3 ' Y2 F A INK F DRAWLINE
+  A1 F A2 F MIN
+:RO_A                               # ( t a )  the bow
+  D A1 F A2 F MAX L N RO_AE *
+  D R1 F K 3 ' A POLAR C K 2 ' K 1 A R1 F K 5 ' A POLAR C INK F DRAWLINE
+  K 1 A RO_A B
+:RO_AE
+  ! K 1 A RO_T B
+:RO_1
+  !
+  ENDED F N RO_R *
+  ND F NS F L RO_LEAF *
+  X2 F TS F K 6 M A Y2 F STS F K 8 M S SUPPORT B
+:RO_LEAF
+  A2 F R2 F TS F K 4 M A POLAR C  A2 F RR F TS F K 4 M A POLAR C  K 0x303C60 DRAWLINE         # all names on one circle
+  A2 F RR F TS F K 8 M A POLAR C NTS F K 8 M S
+  A2 F K 512 E TS F M K 3 < A       # one right at the bottom goes lower, clear of the one beside it
+  A2 F K 512 L N NAMEOF B
+:RO_R
+  R
+
+# 3: how much each two share
+:TABLE
+  XMAX F GROWN T K 1 DONE T
+  AH F TS F K 16 M S NS F V  SW F TS F K 270 M S NS F V MIN CELLW T
+  SW F CELLW F NS F M S TS F K 230 M A K 1 > CX T
+  AH F CELLW F NS F M S K 1 > CY T
+  CELLW F K 16 V K 1 MAX NTS F MIN NTS T
+  K 0
+:TA_R                               # ( place )
+  D NS F D M L N TA_E *
+  D NS F V D Y1 T K 3 < ORDER A F D S1 T
+  U NS F % D X1 T K 3 < ORDER A F D S2 T
+  LIKE C LEASTP F S K 255 M K 1000 LEASTP F S K 1 MAX V HEAT C INK T
+  CX F X1 F CELLW F M A CY F Y1 F CELLW F M A CELLW F K 1 S D INK F FILLRECT
+  X1 F TA_N *
+  S1 F ND T
+  CX F TS F K 8 M S CY F Y1 F CELLW F M A CELLW F K 1 > A NTS F K 8 M S K 1 NAMEOF C
+:TA_N
+  K 1 A TA_R B
+:TA_E
+  !
+  K 0
+:TA_C                               # the chosen one's row and column in a frame
+  D K 3 < ORDER A F CHOSEN F E TA_F *
+  K 1 A TA_C B
+:TA_F
+  CELLW F M CX F U CY F A CELLW F NS F M CELLW F FRAMEIT C
+  CX F A CY F CELLW F CELLW F NS F M
+:FRAMEIT                            # (x y w h --)  white
+  HH T WW T TY T TX T
+  TX F TY F WW F TS F K 0xFFFFFF FILLRECT  TX F TY F HH F A TS F S WW F TS F K 0xFFFFFF FILLRECT
+  TX F TY F TS F HH F K 0xFFFFFF FILLRECT  TX F WW F A TS F S TY F TS F HH F K 0xFFFFFF FILLRECT R
+
+# the rows at the bottom
+:BAR
+  SH F TS F K 76 M S BY T
+  K 0 BY F SW F TS F K 76 M K 0x0A0418 FILLRECT
+  K 0 BY F SW F TS F K 0xFF2BD6 FILLRECT
+  K 5 ROW C
+  NS F VAL C &" files, compared by the " LAB C NC F VAL C &" amino acids of " LAB C GENESN F VAL C &" genes that all have" LAB C
+  LEFTOUT F N BA_1 *
+  &"   left out, too little in common: " LAB C LEFTOUT F VAL C
+:BA_1
+  K 23 ROW C
+  CHOSEN F K 40 M NAMES A K 0xFFFFFF SAY C
+  CHOSEN F DIEDOUT C N BA_2 *
+  &" (extinct)" K 0xFFB040 SAY C
+:BA_2
+  &" shares most with " LAB C K 0 MOSTLIKE C &" and least with " LAB C K 1 MOSTLIKE C
+  K 41 ROW C
+  MODE F K 2 E BA_T *
+  REPS F K 100 L BA_W *
+  &"a number at a branch: so many of 100 trees from other draws have it; none: 95 or more" LAB C BA_K B
+:BA_W
+  &"100 more trees are being made, to see which branches are sure" LAB C BA_K B
+:BA_T
+  &"violet: they share " LAB C LINE K 64 K 0 FILL LEASTP F PERCENT C LINE K 0xFFE45E SAY C &"   white: everything" LAB C
+:BA_K
+  K 59 ROW C
+  &"1 tree   2 round   3 table   up down choose   R make it the outsider   M root in the middle   Q" LAB C
+  &"   amber: extinct" K 0xFFB040 SAY B
+:MOSTLIKE                           # (0 most | 1 least --)
+  WHICH T K -1 BI T K 0
+:ML_L                               # ( s )
+  D NS F L N ML_E *
+  D CHOSEN F E ML_N *
+  D CHOSEN F LIKE C WHICH F N ML_1 *
+  ~
+:ML_1
+  BI F K 0 L ML_Y *
+  D BJ F G ML_Y *
+  ! ML_N B
+:ML_Y
+  BJ T D BI T
+:ML_N
+  K 1 A ML_L B
+:ML_E
+  !
+  BI F K 40 M NAMES A K 0xF0F6FF SAY C &" " LAB C
+  LINE K 64 K 0 FILL BJ F ABS PERCENT C LINE K 0xFFE45E SAY B
+:ROW                                # (dots down --)
+  TS F M BY F A ROWY T  TS F K 8 M TX T R
+:LAB  K 0x8A93B8 SAY B
+:VAL  DIGITS C K 0xFFE45E
+:SAY                                # (text rgb --)  and move along
+  U TX F ROWY F K 3 ' K -1 TS F GTEXTS
+  ! STRLEN K 3 < TS F M TX F A TX T R
+:DIGITS                             # (n -- text)
+  NUM K 20 A K 0 U STORE8           # ( n end )
+:DI_L
+  K 1 S Z K 10 UDIVMOD Z K 48 A K 2 ' STORE8              # ( p n/10 )
+  D N DI_E *
+  Z DI_L B
+:DI_E
+  ! R
+
+.align 8
+:VIEWS .quad TREE ROUND TABLE
+:ACIDS .quad ACID1 ACID2
+:PATH    .quad 0
+:WORDS   .quad 0
+:NLIST   .quad 0
+:NS      .quad 0
+:NC      .quad 0
+:NCOL    .quad 0
+:NREF    .quad 0
+:ENTRY   .quad 0
+:LEFTOUT .quad 0
+:GENESN  .quad 0
+:QUITS   .quad 0
+:LAST    .quad 0
+:GROWN   .quad 0
+:XMAX    .quad 0
+:FRAMES  .quad 0
+:REPS    .quad 0
+:STALE   .quad 0
+:DONE    .quad 0
+:MODE    .quad 0
+:CHOSEN  .quad 0
+:HASN    .quad 0
+:HASW    .quad 0
+:PLEN    .quad 0
+:TX      .quad 0
+:TY      .quad 0
+:OA      .quad 0
+:OS      .quad 0
+:OT      .quad 0
+:OTB     .quad 0
+:OAB     .quad 0
+:ON      .quad 0
+:OLEN    .quad 0
+:MINUS   .quad 0
+:GB      .quad 0
+:CODEP   .quad 0
+:RG      .quad 0
+:RP      .quad 0
+:RA      .quad 0
+:LA      .quad 0
+:OB      .quad 0
+:LB      .quad 0
+:ROWC    .quad 0
+:MOST    .quad 0
+:MOSTD   .quad 0
+:BESTG   .quad 0
+:OG      .quad 0
+:BIN     .quad 0
+:SHIFT   .quad 0
+:BESTS   .quad 0
+:BESTI   .quad 0
+:BESTK   .quad 0
+:RI      .quad 0
+:PRF     .quad 0
+:BPTR    .quad 0
+:TPTR    .quad 0
+:KEND    .quad 0
+:SI      .quad 0
+:SJ      .quad 0
+:LSH     .quad 0
+:LFR     .quad 0
+:MX      .quad 0
+:PA      .quad 0
+:PB      .quad 0
+:NDIFF   .quad 0
+:SLOTS   .quad 0
+:NODES   .quad 0
+:FOUND   .quad 0
+:LEASTQ  .quad 0
+:BI      .quad 0
+:BJ      .quad 0
+:DIJ     .quad 0
+:LI      .quad 0
+:KEEPIT  .quad 0
+:EL      .quad 0
+:EN1     .quad 0
+:EN2     .quad 0
+:ALLN    .quad 0
+:ASKED   .quad 0
+:LOX     .quad 0
+:HIX     .quad 0
+:TOP1    .quad 0
+:TOP0    .quad 0
+:NPRE    .quad 0
+:ND      .quad 0
+:FR      .quad 0
+:XX      .quad 0
+:FARD    .quad 0
+:ROOTA   .quad 0
+:ROOTB   .quad 0
+:ROFF    .quad 0
+:RLEN    .quad 0
+:SW      .quad 0
+:SH      .quad 0
+:TS      .quad 0
+:AH      .quad 0
+:ROWH    .quad 0
+:NTS     .quad 0
+:STS     .quad 0
+:INK     .quad 0
+:ENDED   .quad 0
+:EACHR   .quad 0
+:X1      .quad 0
+:X2      .quad 0
+:Y1      .quad 0
+:Y2      .quad 0
+:LEFTW   .quad 0
+:CX      .quad 0
+:CY      .quad 0
+:RR      .quad 0
+:R1      .quad 0
+:R2      .quad 0
+:A1      .quad 0
+:A2      .quad 0
+:CELLW   .quad 0
+:LEASTP  .quad 0
+:S1      .quad 0
+:S2      .quad 0
+:WW      .quad 0
+:HH      .quad 0
+:BY      .quad 0
+:ROWY    .quad 0
+:WHICH   .quad 0
+:SLOT    .zero 320
+:SUM     .zero 320
+:MASK    .zero 640
+:SPLITS  .zero 640
+:SUPP    .zero 640
+:DEG     .zero 640
+:NBR     .zero 1920
+:NBL     .zero 1920
+:PRE     .zero 640
+:FROMN   .zero 640
+:NODEX   .zero 640
+:NODEY   .zero 640
+:COUNT   .zero 640
+:DMASK   .zero 640
+:TODO    .zero 1920
+:TMP     .zero 24
+:NUM     .zero 24
+:LINE    .zero 64
+:FULL    .zero 256
+.align 4
+:STOPS   .dword 0x2A1258 0x7A28C8 0xFF2BD6 0xFFC030 0xFFFFFF
+:HUES    .dword 0xFF3048 0xFFB020 0xB8F040 0x20E070 0x20C8F0 0x5070FF 0xC050F0
+# the 64 codons as amino acids 0..19 in the order ARNDCQEGHILKMFPSTWYV, 20 = stop
+:ACID1 .byte 13 13 10 10 15 15 15 15 18 18 20 20 4 4 20 17 10 10 10 10 14 14 14 14 8 8 5 5 1 1 1 1 9 9 9 12 16 16 16 16 2 2 11 11 15 15 1 1 19 19 19 19 0 0 0 0 3 3 6 6 7 7 7 7
+# and in a mitochondrion: TGA is W, ATA is M (AGA and AGG, stops in ours, are read as R)
+:ACID2 .byte 13 13 10 10 15 15 15 15 18 18 20 20 4 4 17 17 10 10 10 10 14 14 14 14 8 8 5 5 1 1 1 1 9 9 12 12 16 16 16 16 2 2 11 11 15 15 1 1 19 19 19 19 0 0 0 0 3 3 6 6 7 7 7 7
+# BLOSUM62, E = 0 F = 1 D = -1 ...
+:BLOSUM
+  .ascii "IDCCEDDECDDDDCDFEBCE"        # A
+  .ascii "DJECBFECEBCGDBCDDBCB"        # R
+  .ascii "CEKFBEEEFBBECBCFEACB"        # N
+  .ascii "CCFKBEGDDBADBBDEDABB"        # D
+  .ascii "EBBBNBABBDDBDCBDDCCD"        # C
+  .ascii "DFEEBJGCEBCFEBDEDCDC"        # Q
+  .ascii "DEEGAGJCEBBFCBDEDBCC"        # E
+  .ascii "ECEDBCCKCAACBBCECCBB"        # G
+  .ascii "CEFDBEECMBBDCDCDCCGB"        # H
+  .ascii "DBBBDBBABIGBFEBCDBDH"        # I
+  .ascii "DCBADCBABGICGEBCDCDF"        # L
+  .ascii "DGEDBFFCDBCJDBDEDBCC"        # K
+  .ascii "DDCBDECBCFGDJECDDDDF"        # M
+  .ascii "CBBBCBBBDEEBEKACCFHD"        # F
+  .ascii "DCCDBDDCCBBDCALDDABC"        # P
+  .ascii "FDFEDEEEDCCEDCDIFBCC"        # S
+  .ascii "EDEDDDDCCDDDDCDFJCCE"        # T
+  .ascii "BBAACCBCCBCBDFABCPGB"        # W
+  .ascii "CCCBCDCBGDDCDHBCCGLD"        # Y
+  .ascii "EBBBDCCBBHFCFDCCEBDI"        # V
+:GONE .string "mammoth,moa,thylacine,quagga,aurochs,cave-bear,neanderthal,denisovan,steller-sea-cow,"

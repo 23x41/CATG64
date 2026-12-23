@@ -104,6 +104,7 @@ R
 <tr><td class="m">secret FILE [NEWFILE TEXT]</td><td>hide a message in a gene, or read it: see <a href="#secret">below</a></td></tr>
 <tr><td class="m">gel FILE</td><td>cut DNA with EcoRI and BamHI and run it on a gel: see <a href="#gel">below</a></td></tr>
 <tr><td class="m">badge FILE</td><td>a file's own icon and its own three-second jingle: see <a href="#badge">below</a></td></tr>
+<tr><td class="m">oracle FILE [poem|story] [N]</td><td>the poem or the story in a gene: see <a href="#oracle">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -430,6 +431,16 @@ code and every strand out again in Python, and damages vaults on purpose to see 
 <tr><td class="m">BADGEDRAW</td><td class="m">( n x y cell -- )</td><td>its icon, 7 × 7 squares of cell × cell pixels</td></tr>
 <tr><td class="m">JINGLE</td><td class="m">( n -- ok )</td><td>its jingle, in the background; 0: no sound card</td></tr>
 </tbody></table></div>
+
+<h3 id="oracle">A poem in every gene: oracle</h3>
+<shot name="oracle">The poem and the story of human insulin. A word's colour is the kind of amino acid that chose it.</shot>
+<p>A cell reads three letters and picks one of twenty amino acids. <code>oracle</code> reads three letters and picks a word. It follows a grammar from its first rule, and wherever that has a choice, the next codon of the gene decides: codon <i>c</i>, 0 to 63, takes choice <i>c</i> × choices / 64. So a gene always tells the same text. A mutation that changes a noun changes one word; one that changes which sentence comes shifts all the choices after it, much as a lost base shifts the reading frame.</p>
+<term>
+catg> oracle dna/small/human-insulin.fa
+catg> oracle dna/small/human-insulin.fa story
+catg> oracle dna/medium/hiv-1.fa poem 3               its third longest gene
+</term>
+<p>The grammar is plain text at the end of <code>oracle.aa</code>. <code>|</code> stands between choices, <code>&lt;B</code> is rule B chosen anew, <code>&lt;1</code> is a choice that is made once and kept, such as the hero of the story, <code>~</code> is <i>a</i> or <i>an</i>, and <code>_</code> begins a new line. Change the words, type <code>oracle.aa FILE</code> in the OS, and it speaks yours. Nothing here is biology except the reading.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

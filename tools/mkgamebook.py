@@ -46,7 +46,8 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 # (chapter file, accent colour).  One or more chapters per step of the game.
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
-            ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("quests", "violet"), ("reference", "cyan")]
+            ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("quests", "violet"), ("pets", "green"),
+            ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -295,6 +296,32 @@ def gen_story():
             '<th>What it wants of you</th></tr></thead>' + "".join(rows) + "</table>")
 
 
+def gen_eggs():
+    """how a pet is kept and bred, out of pets.inc"""
+    text = source("pets.inc")
+    num = lambda n: int(re.search(rf"\.const {n}\s+(\d+)", text)[1])
+    rows = [("How many you can keep", f"{num('PT_N')}, eggs counted among them"),
+            ("Worn down enough to keep", f"a quarter of its health or less (PT_TAMEAT {num('PT_TAMEAT')})"),
+            ("Likeliest it ever gets", "70 in 100, at its very last breath"),
+            ("Codons a pet carries", f"{num('PT_GSZ') // 3} of its gene"),
+            ("Steps an egg waits", f"{num('PT_HATCH')}"),
+            ("The blow it strikes beside you", "a third of its power, against the armour")]
+    return ('<table><thead><tr><th>Of pets</th><th>How it stands</th></tr></thead>'
+            + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
+
+
+def gen_mutkinds():
+    """the three kinds of change, in the game's own words, out of pets.inc"""
+    text = source("pets.inc")
+    said = re.findall(r':MU_KO?_?\w*\n?\s*&"([^"]*)"', text)
+    rows = [("missense", "a different amino acid, and your numbers move with it"),
+            ("silent", "the same amino acid: the protein is unchanged"),
+            ("nonsense", "a stop where no stop was, thinning every share")]
+    return ('<table><thead><tr><th>Kind</th><th>What it does to you</th></tr></thead>'
+            + "".join(f"<tr><td><b>{esc(a)}</b></td><td>{esc(b)}</td></tr>" for a, b in rows)
+            + "</table>")
+
+
 def gen_games():
     """the five games of the house, and what each pays, out of casino.inc"""
     text = source("casino.inc")
@@ -342,7 +369,8 @@ GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wea
        "levels": gen_levels, "stats": gen_stats, "types": gen_types, "tabs": gen_tabs, "skills": gen_skills,
        "cellparts": gen_cellparts,
        "games": gen_games,
-       "jobkinds": gen_jobkinds, "story": gen_story}
+       "jobkinds": gen_jobkinds, "story": gen_story,
+       "eggs": gen_eggs, "mutkinds": gen_mutkinds}
 
 
 # ---------------------------------------------------------------------

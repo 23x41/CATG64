@@ -15,6 +15,7 @@
 .const RP_TBAG  2                   # the tabs the code names, so a new one can be put
 .const RP_TSKIL 3                   # between them without hunting for numbers
 .const RP_TQUEST 4                  # the jobs, the story and the tally
+.const RP_TPETS 5                   # the ones that walk with you
 .const RP_TCELL 6                   # your cell
 .const RP_TOPT  10
 .const RP_TGAME 12
@@ -81,6 +82,7 @@
   D K 1001 E RPI_UP *    D K 1002 E RPI_DOWN *
   D K 10 E U K 32 E O RPI_GO *
   D K 'S' E U K 's' E O RPI_SELL *
+  D K 'B' E U K 'b' E O RPI_BREED *
   D K 'Q' E U K 'q' E O RPI_QUIT *
   D K '1' S K 9 ULT RPI_NUM *
   ! RP_IKEYS B
@@ -130,6 +132,11 @@
   ! RP_IKEYS B
 :RPI_GO
   ! RP_DOROW C RP_IKEYS B
+:RPI_BREED                          # B: on the Pets tab, two of them leave an egg
+  ! RP_TAB F RP_TPETS E N RPI_BR1 *
+  PT_BREEDROW C
+:RPI_BR1
+  RP_IKEYS B
 :RPI_SELL
   ! RP_SELLROW C RP_IKEYS B
 :RPI_QUIT                           # Q leaves the game from anywhere in here
@@ -189,6 +196,7 @@
   RP_TAB F RP_TSKIL E RPW_SKILL *
   RP_TAB F RP_TCELL E RPW_CELL *
   RP_TAB F RP_TQUEST E RPW_QUEST *
+  RP_TAB F RP_TPETS E RPW_PETS *
   RP_TAB F RP_TOPT E RPW_OPT *
   RP_TAB F RP_TGAME E RPW_GAME *
   K 0 R
@@ -196,15 +204,17 @@
   K 1 IT_SHOPROWS C A IT_NHELD C A IT_NWORNS C A R
 :RPW_YOU
   RP_POINTS F N RPW_0 *
-  K 5 R                             # a point to spend: five numbers to put it on
-:RPW_0
-  K 0 R
+  K 5 MU_ROWS C A R                 # a point to spend: five numbers to put it on, and
+:RPW_0                              # under them the mutations a level brought, if any
+  MU_ROWS C R
 :RPW_SKILL
   SK_N R
 :RPW_CELL
   CE_ROWS B
 :RPW_QUEST
   QU_ROWS B
+:RPW_PETS
+  PT_ROWS B
 :RPW_OPT
   K 13 R
 :RPW_GAME
@@ -216,6 +226,7 @@
   RP_TAB F RP_TSKIL E RPD_SKILL *
   RP_TAB F RP_TCELL E RPD_CELL *
   RP_TAB F RP_TQUEST E RPD_QUEST *
+  RP_TAB F RP_TPETS E RPD_PETS *
   RP_TAB F RP_TOPT E RPD_OPT *
   RP_TAB F RP_TGAME E RPD_GAME *
   R
@@ -223,6 +234,8 @@
   CE_DOROW B
 :RPD_QUEST
   QU_DOROW B
+:RPD_PETS
+  PT_DOROW B
 :RPD_BAG
   RP_ROW F N RPD_MAKE *
   RP_ROW F K 1 S RP_BAGROW T        # the rows under the bench, from 0
@@ -255,11 +268,16 @@
   D K 0 L RPD_BR *
   IT_OFF C ! R
 :RPD_YOU
-  RP_POINTS F N RPD_R *
+  RP_POINTS F N RPD_YMU *           # with no point to spend the rows are the mutations
+  RP_ROW F K 5 L N RPD_YMU2 *       # and from the sixth row down they are too
   RP_ROW F RP_SPEND C N RPD_R *
   RP_NOTE UI_NEW C &"a point on " UI_ADD C RP_ROW F K 3 < RP_STATN A F UI_ADD C
 :RPD_R
   R
+:RPD_YMU2
+  RP_ROW F K 5 S MU_DOROW C R
+:RPD_YMU
+  RP_ROW F MU_DOROW C R
 :RPD_SKILL
   RP_ROW F D SK_HAS C RPD_SK1 *
   D SK_LEARN C N RPD_SK0 *
@@ -493,6 +511,20 @@
   RP_GAP C
   &"a point to spend: choose a row and press Enter" K 0xFFE45E RP_OUTL C
 :RPY_3
+  MU_ON F N RPY_4 *
+  RP_GAP C
+  &"the level copied your gene badly: choose a change and press Enter"
+    K 0x39FF8E RP_OUTL C
+  K 0
+:RPY_ML
+  D K 3 L N RPY_ME *
+  RP_ROWHERE C
+  D MU_LINE C RP_ROWINK C RP_OUTL C
+  RP_RN F K 1 A RP_RN T
+  K 1 A RPY_ML B
+:RPY_ME
+  !
+:RPY_4
   UI_W F RP_TS F K 146 M S  RP_TS F RP_TABY M  RP_PORTRAIT C R
 
 :RP_STATROW                         # (which --)
@@ -834,7 +866,7 @@
   ! ! R
 
 .align 8
-:RP_PAGES .quad RP_PYOU RP_PDNA RP_PBAG RP_PSKILL QU_PAGE RP_PSOON
+:RP_PAGES .quad RP_PYOU RP_PDNA RP_PBAG RP_PSKILL QU_PAGE PT_PAGE
           .quad CE_PAGE RP_PMAP RP_PSOON RP_PRECS RP_POPTS RP_PHELP RP_PGAME
 :RP_TABN  .quad RP_TN0 RP_TN1 RP_TN2 RP_TNS RP_TN3 RP_TN4
           .quad RP_TN5 RP_TN6 RP_TN7 RP_TN8 RP_TN9 RP_TN10 RP_TN11

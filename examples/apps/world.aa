@@ -74,10 +74,11 @@
 .include "school.inc"
 .include "cell.inc"
 .include "casino.inc"
+.include "quest.inc"
 :MAIN
   FA_ARGS C
   __TICKS F EPOCH A PL_SEED T
-  RP_START C IT_START C SC_START C CE_START C CA_START C
+  RP_START C IT_START C SC_START C CE_START C CA_START C QU_START C
   FA_ARG1 F FETCH8 N MA_MENU *
   FA_ARG1 F CHO WORD C !
   FA_ARG2 F CHO K 128 A WORD C  CHO K 192 A WORD C  CHO K 64 A WORD C !
@@ -245,9 +246,14 @@
   SC_SCHOOL C
   LEAVE F PY_E *
 :PY_L2
-  HOUSEON F N PY_L3 *
+  HOUSEON F N PY_L2A *
   K 0 HOUSEON T
   CA_HOUSE C
+  LEAVE F PY_E *
+:PY_L2A
+  TALKON F N PY_L3 *
+  K 0 TALKON T
+  QU_TALK C
   LEAVE F PY_E *
 :PY_L3
   K 12 PL_TICKS C D TOOK T
@@ -445,6 +451,7 @@
   TICKN F K 1 A TICKN T
   RP_PLAYED F K 1 A RP_PLAYED T
   CE_TICK C                         # your cell works while you walk
+  QU_TICK C                         # the day turns over, and the tally is kept
   AN_CLOCK F K 1 A AN_CLOCK T
   K 0 WHO C
   K 1 PL_WAY C K 7 PL_WAY C O  K 0 PL_WAY C K 5 PL_WAY C O S TURNS M RP_OTURN F M K 100 V
@@ -619,7 +626,7 @@
   PL_KEY C
   D K -1 E KE_E *
   D K 27 E KE_ESC *  D K 'Q' E KE_Q *
-  D K 9 E KE_T *  D K 'H' E KE_H *  D K 'F' E KE_F *  D K 'L' E KE_L *  D K 'G' E KE_G *
+  D K 9 E KE_T *  D K 'H' E KE_H *  D K 'F' E KE_F *  D K 'L' E KE_L *  D K 'G' E KE_G *  D K 'T' E KE_TALK *  D K 't' E KE_TALK *
   D RP_AKEY F E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *
   D K '+' E U K '=' E O U K 2002 E O KE_P *
   D K '-' E U K 2003 E O KE_M *
@@ -634,6 +641,8 @@
   K 1 SCHOOLON T R
 :KE_G ! CA_HERE C N KEYS *          # and a house to play in
   K 1 HOUSEON T R
+:KE_TALK ! QU_HERE C N KEYS *       # and somebody to talk to
+  K 1 TALKON T R
 :KE_C ! MAPON F N MAPON T KEYS B
 :KE_N ! IS_NIGHT F N IS_NIGHT T IS_SKY C SPRITES C IS_SKY C K -1 BARAT T KEYS B
 :KE_R ! RUNS F N RUNS T KEYS B
@@ -955,9 +964,16 @@
   WALKERS K 128 A W_MOOD A F K 3 < MOODS A F LAB C
 :BA_K
   IT_SHOPC F K 0 L BA_NS *
-  &"   L  the school   G  the house" K 0x40E8FF SAY C
+  &"   L  school   G  house   T  talk" K 0x40E8FF SAY C
 :BA_NS
+  QU_TIPNOW C D N BA_NT *
+  K 32 ROW C Z K 0x39FF8E SAY C
   K 41 ROW C
+  BA_NT2 B
+:BA_NT
+  !
+  K 41 ROW C
+:BA_NT2
   &"up down walk   left right turn   Shift run   + -  camera   M map   N night   F fight   Tab info   Q" K 0x8A93B8 SAY B
 :ROW                                # (dots down --)
   TS F M BY F A ROWY T  TS F K 8 M TX T R
@@ -1453,6 +1469,7 @@
 :BP     .quad 0
 :SCHOOLON .quad 0
 :HOUSEON  .quad 0
+:TALKON   .quad 0
 :BARAT  .quad -1
 :BY     .quad 0
 :TX     .quad 0

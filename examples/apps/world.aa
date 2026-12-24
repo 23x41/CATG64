@@ -75,10 +75,11 @@
 .include "cell.inc"
 .include "casino.inc"
 .include "quest.inc"
+.include "pets.inc"
 :MAIN
   FA_ARGS C
   __TICKS F EPOCH A PL_SEED T
-  RP_START C IT_START C SC_START C CE_START C CA_START C QU_START C
+  RP_START C IT_START C SC_START C CE_START C CA_START C QU_START C  PT_START C
   FA_ARG1 F FETCH8 N MA_MENU *
   FA_ARG1 F CHO WORD C !
   FA_ARG2 F CHO K 128 A WORD C  CHO K 192 A WORD C  CHO K 64 A WORD C !
@@ -451,7 +452,7 @@
   TICKN F K 1 A TICKN T
   RP_PLAYED F K 1 A RP_PLAYED T
   CE_TICK C                         # your cell works while you walk
-  QU_TICK C                         # the day turns over, and the tally is kept
+  QU_TICK C  PT_TICK C                         # the day turns over, and the tally is kept
   AN_CLOCK F K 1 A AN_CLOCK T
   K 0 WHO C
   K 1 PL_WAY C K 7 PL_WAY C O  K 0 PL_WAY C K 5 PL_WAY C O S TURNS M RP_OTURN F M K 100 V

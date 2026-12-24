@@ -479,6 +479,7 @@
   FG_PH F K 1 E N FG_BK_SKIP *
   D K 9 E FG_BK_INFO *
   D K 'I' E FG_BK_ITEM *
+  D K 'P' E U K 'p' E O FG_BK_TAME *
   D K 'R' E U K 27 E O FG_BK_RUN *  # Esc is a way out of a fight too: it tries to run
   D K '1' S K 4 ULT FG_BK_MOVE *
   ! FG_BKEYS B
@@ -523,6 +524,14 @@
   FG_WINNINGS C K 1 FG_OVER T K 9 FG_PH T R
 :FG_BK_I3
   R
+:FG_BK_TAME                         # P: try to keep it, and the try is your turn either way
+  ! PT_TAME C FG_BT_YES *
+  FG_W1P F FW_HP A F N FG_BT_WIN *
+  K 2 FG_PH T FG_WAITN C FG_PAUSE T R
+:FG_BT_YES                          # it comes with you, which is a fight won
+  FG_WINNINGS C K 1 FG_OVER T K 9 FG_PH T R
+:FG_BT_WIN
+  FG_WINNINGS C K 1 FG_OVER T K 9 FG_PH T R
 :FG_BK_RUN
   ! FG_TRYRUN C R
 :FG_BK_MOVE
@@ -540,10 +549,14 @@
   RP_RAN F K 1 A RP_RAN T
   K 9 FG_PH T R
 
-:FG_YOURS                           # (move --)  your turn, and then the enemy's
+:FG_YOURS                           # (move --)  your turn, then your pet's, then the enemy's
   FG_W0P F FG_W1P F @ FG_ACT C      # (att def move), with the move brought up from under them
   FG_W1P F FW_HP A F N FG_YO_WIN *
+  PT_HELP C                         # the one that walks with you strikes too
+  FG_OVER F FG_YO_R *               # and it may have been the blow that finished it
   K 2 FG_PH T FG_WAITN C FG_PAUSE T R
+:FG_YO_R
+  R
 :FG_YO_WIN
   FG_WINNINGS C K 1 FG_OVER T K 9 FG_PH T R
 

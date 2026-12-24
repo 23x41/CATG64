@@ -152,6 +152,7 @@
   RP_LEVEL F K 1 A RP_LEVEL T
   RP_POINTS F K 1 A RP_POINTS T
   SK_LEVEL C
+  MU_LEVEL C                        # and the gene itself may take a mutation
   RP_BASE C RP_APPLY C
   RP_MAXHP F RP_HP T                # a level makes you whole again
   K 1 RP_LEVELED T
@@ -371,6 +372,7 @@
          .quad SK_PT SC_MISSC SC_MISSW
          .quad CE_DIV CE_MADE CE_WHEN
          .quad QU_ST QU_SB QU_SEEN QU_DONE QU_ACHB QU_ACHN QU_TIPS QU_DAY QU_TALKED QU_WB
+         .quad PT_OUT PT_PICK PT_NTAME PT_NBORN PT_LAST MU_ON MU_LAST
          .quad 0
 
 :RP_LEVEL  .quad 1
@@ -443,6 +445,7 @@
             .quad SK_ON 144  SK_SLOT 32
             .quad SC_MISS 256  CE_LV 32
             .quad QU_JOBS 192
+            .quad PT_PETS 960  PT_GENES 3072  MU_WHERE 96
             .quad 0 0
 :RP_NOTEN   .quad 0
 :RP_CRY     .zero 192

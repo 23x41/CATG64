@@ -23,7 +23,7 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 48                          # entries in RP_VARS as this step leaves it
+NVARS = 55                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
@@ -119,7 +119,9 @@ class Game(Run):
             at = self.var("RP_ROW")
             if at == i: return self
             self.ikey(UP if at > i else DOWN)
-            if self.var("RP_ROW") == at: break          # it will not go there: the page is shorter
+            if self.var("RP_ROW") == at:
+                self.ikey(UP if at > i else DOWN)        # a key can fall in a redraw: ask once more
+                if self.var("RP_ROW") == at: break       # it will not go there: the page is shorter
         raise SystemExit(f"row {i} is not on tab {self.var('RP_TAB')} (the cursor stopped at {self.var('RP_ROW')})")
 
     def cry(self): return self.bytes("RP_CRY", 191).split(b"\0")[0].decode("latin-1")   # what the island itself says
@@ -353,7 +355,7 @@ def boot():
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
                                                    "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
                                                    "school.inc", "cell.inc", "casino.inc",
-                                                   "quest.inc"), video=(640, 480))
+                                                   "quest.inc", "pets.inc"), video=(640, 480))
 
 
 
@@ -1663,6 +1665,242 @@ def t_cell():
               f"a save holds the cell: {lv} and {g.var('CE_DIV')} division"))
     r.append(g.sane())
     g.shut(); g.quit(); return r
+
+
+# ---------------------------------------------------------------------
+# the ones that walk with you, their eggs, and the mutations a level brings
+_PETS = open(os.path.join(APPS, "pets.inc")).read()
+PT_N = int(re.search(r"\.const PT_N\s+(\d+)", _PETS)[1])
+PT_PSZ = int(re.search(r"\.const PT_PSZ\s+(\d+)", _PETS)[1])
+PT_GSZ = int(re.search(r"\.const PT_GSZ\s+(\d+)", _PETS)[1])
+PT_HATCH = int(re.search(r"\.const PT_HATCH\s+(\d+)", _PETS)[1])
+PP = {k: int(v) for k, v in re.findall(r"\.const PP_(\w+)\s+(\d+)", _PETS)}
+AN_GENB = int(re.search(r"\.const AN_GENB\s+(0x[0-9a-fA-F]+)",
+                        open(os.path.join(APPS, "fauna.inc")).read())[1], 16)
+T_PETS = TABS.index("Pets")
+
+
+class Pets(Battle):
+    """a game whose pets, eggs and mutations can be read"""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.set("RP_OPEACE", 1)
+
+    def pet(self, i, f): return C.s64(self.em.rd(self.at["PT_PETS"] + PT_PSZ * i + PP[f], 8))
+    def setpet(self, i, f, v): self.em.wr(self.at["PT_PETS"] + PT_PSZ * i + PP[f], 8, v & M64)
+    def pname(self, i):
+        return self.bytes(self.at["PT_PETS"] + PT_PSZ * i + PP["NAME"], 40).split(b"\0")[0].decode("latin-1")
+    def pgene(self, i, n=None):
+        n = PT_GSZ if n is None else n
+        a = self.at["PT_GENES"] + PT_GSZ * i
+        return bytes(self.em.mem[a:a + n])
+    def pstats(self, i):
+        return {f: self.pet(i, f) for f in ("MAX", "HP", "ARM", "POW", "SPD", "STING", "TYPE")}
+
+    def start(self):
+        """past the card the fight shows first, to your turn"""
+        self.bkey(" "); return self.onturn()
+
+    def tame(self, n=14, hp=1):
+        """P until it comes with you.  The creature is worn down again before each try: one
+        that can mend itself is strong again by its next turn, and a try costs you a turn."""
+        was = self.var("PT_NTAME")
+        for _ in range(n):
+            if self.var("PT_NTAME") > was or self.var("FG_ON") == 0 or self.var("FG_OVER"): break
+            self.setwho(1, "HP", hp)
+            self.bkey("P"); self.em.go(20_000_000); self.onturn()
+        return self
+
+    def keep(self, i, hp=1):
+        """creature i, worn right down, kept: the fight that follows is won by keeping it"""
+        self.alone(i); self.pick(i, seed=seed_that_hits()).start()
+        self.setwho(0, "MAX", 9999); self.setwho(0, "HP", 9999)      # nothing it does can finish us
+        self.tame(hp=hp); return self
+
+    def wake(self, i):
+        """creature i stands on the island again, however the last fight with it ended"""
+        self.setfoe(i, "LIVE", 1); self.setfoe(i, "WAIT", 0)
+        return self.frames(2)
+
+    def petstab(self):
+        self.info().goto(T_PETS); return self
+
+
+def _pets(g, r):
+    r.append((g.var("PT_OUT") == -1 and all(g.pet(i, "ON") == 0 for i in range(PT_N)),
+              "a new hero walks alone"))
+    # a creature at its full strength will not come with you
+    n = dayfoe(g); g.alone(n); g.pick(n, seed=seed_that_hits()).start()
+    g.setwho(0, "MAX", 9999); g.setwho(0, "HP", 9999)
+    g.press("P", lambda: "too strong" in " ".join(g.log()))
+    r.append(("too strong" in " ".join(g.log()),
+              f"a creature at full health is too strong to keep: {g.log()[-1]!r}"))
+    # worn down, it does come
+    kind = g.foe(n, "KIND"); lv = g.foe(n, "LV"); kname = g.kname(kind)
+    won = g.var("RP_WON")
+    g.tame()
+    r.append((g.var("PT_NTAME") == 1 and g.pet(0, "ON") == 2,
+              f"worn down to its last, it comes with you: {g.log()[-1]!r}"))
+    r.append((g.pname(0) == kname and g.pet(0, "LV") == lv and g.pet(0, "KIND") == kind,
+              f"it keeps its name and its level: {g.pname(0)!r}, level {g.pet(0, 'LV')}"))
+    r.append((g.var("PT_OUT") == 0, "the first one you keep walks with you"))
+    g.done()
+    r.append((g.var("RP_WON") == won + 1, f"keeping one is a fight won: {g.var('RP_WON')} of them now"))
+    # its bases are the kind's own, and its numbers follow from them
+    nc = g.pet(0, "NC")
+    bs = g.pgene(0, 3 * nc)
+    r.append((bs == g.kbases(kind, 3 * nc) and nc == min(g.kind(kind, "NC"), 170),
+              f"it is made of the same {nc} codons as its kind"))
+    aa = g.pet(0, "AA")
+    want = scaled(numbers(prot(bs)[:aa]), lv)
+    got = g.pstats(0)
+    r.append((all(got[k] == v for k, v in want.items()),
+              f"and its numbers are what Python makes of those bases: {got['MAX']} life, "
+              f"{got['POW']} power, {got['ARM']} armour"
+              + ("" if all(got[k] == v for k, v in want.items()) else f" -- Python wants {want}")))
+    # it fights beside you
+    g.wake(n); g.pick(n, seed=seed_that_hits()).start()
+    g.setwho(0, "MAX", 9999); g.setwho(0, "HP", 9999)
+    g.setwho(1, "HP", 4000); g.setwho(1, "MAX", 4000)
+    hurt = max(1, (g.pet(0, "POW") // 3 + 1) * 100 // (100 + g.who(1, "ARM")))
+    for _ in range(12):                            # a key can fall in a long battle redraw
+        if any("helps" in l for l in g.log()) or g.var("FG_OVER") or g.var("FG_ON") == 0: break
+        g.setwho(1, "HP", 4000); g.setwho(0, "HP", 9999)
+        g.move("1")
+    said = [l for l in g.log() if "helps" in l]
+    r.append((bool(said), f"the one that walks with you strikes too: {said[-1:] or g.log()}"))
+    r.append((bool(said) and f"{hurt} off it" in said[-1],
+              f"its blow is a third of its power, against the armour: {hurt}"))
+    g.done()
+
+    # a second one, of another kind, and the two of them leave an egg
+    other = next(i for i in range(g.var("FG_NF"))
+                 if i != n and not g.foe(i, "NIGHT") and not g.foe(i, "BOSS"))
+    g.wake(other); g.alone(other)
+    g.pick(other, seed=seed_that_hits()).start()
+    g.setwho(0, "MAX", 9999); g.setwho(0, "HP", 9999)
+    g.tame(); g.done()
+    r.append((g.var("PT_NTAME") == 2 and g.pet(1, "ON") == 2,
+              f"a second one comes with you: {g.pname(1)!r}"))
+    # the island may hold one kind only, and two of a kind have the same gene: so that the
+    # crossing can be seen at all, the second one is given the other base at every place
+    a0 = g.at["PT_GENES"] + PT_GSZ
+    for k in range(3 * g.pet(1, "NC")):
+        g.em.mem[a0 + k] = 3 - g.em.mem[a0 + k]
+    g.petstab()
+    g.row(0); g.ikey("B")
+    r.append(("ready" in g.cry() or "ready" in g.note(),
+              f"B marks the first one: {(g.cry() or g.note())!r}"))
+    g.row(1); g.ikey("B")
+    r.append((g.pet(2, "ON") == 1 and g.pet(2, "P1") == 1 and g.pet(2, "P2") == 2,
+              f"B on the second leaves an egg of the two of them: {g.pet(2, 'ON')}, "
+              f"of {g.pet(2, 'P1')} and {g.pet(2, 'P2')}"))
+    r.append((g.pet(2, "EGG") == PT_HATCH,
+              f"the egg has {g.pet(2, 'EGG')} steps to go"))
+    nc0, nc1, nce = g.pet(0, "NC"), g.pet(1, "NC"), g.pet(2, "NC")
+    a, b, e = g.pgene(0, 3 * nce), g.pgene(1, 3 * nce), g.pgene(2, 3 * nce)
+    cross = [k for k in range(nce + 1) if e == a[:3 * k] + b[3 * k:]]
+    r.append((nce == min(nc0, nc1, 170) and bool(cross),
+              f"its {nce} codons are the two of them crossed over at codon {cross[:1]}"
+              f" ({nc0} and {nc1} codons)"))
+    r.append((0 < cross[0] < nce if cross else False,
+              f"the crossing is inside the gene, not at either end: {cross[:1]}"))
+    n1, n2 = g.pname(0), g.pname(1)
+    th = len(n2) // 2
+    nm = n1[:max(1, min(8, len(n1) // 2))] + n2[th:th + max(1, min(12, len(n2) - th))]
+    r.append((g.pname(2) == nm,
+              f"and its name is the head of one and the tail of the other: {n1!r} + {n2!r} "
+              f"= {g.pname(2)!r}"))
+    # the Pets tab has a row for each place
+    high = 0
+    for _ in range(PT_N + 4):
+        g.ikey(DOWN); high = max(high, g.var("RP_ROW"))
+    r.append((high == PT_N - 1, f"the Pets tab has a row for every place: {high + 1}"))
+    g.shut()
+    # and the egg opens as you walk
+    g.setpet(2, "EGG", 2)
+    g.set("RP_STEPS", g.var("RP_STEPS") + 5); g.frames(4)
+    r.append((g.pet(2, "ON") == 2 and g.var("PT_NBORN") == 1,
+              f"five steps and the egg opens: {g.cry()!r}"))
+    lve = (g.pet(0, "LV") + g.pet(1, "LV")) // 2
+    want = scaled(numbers(prot(e)[:g.pet(2, "AA")]), lve)
+    got = g.pstats(2)
+    r.append((all(got[k] == v for k, v in want.items()) and g.pet(2, "LV") == lve,
+              f"the one that hatches has the numbers of its own crossed gene: {got['MAX']} life, "
+              f"{got['POW']} power, at level {g.pet(2, 'LV')}"
+              + ("" if all(got[k] == v for k, v in want.items()) else f" -- Python wants {want}")))
+    return kind, lv
+
+
+def _mutate(g, r):
+    """a level brings three real changes to one base of the hero's own gene"""
+    gene = AN_GENB                                          # animal 0: the hero
+    aa = g.var("RP_AA")
+    g.set("MU_ON", 0)                                       # the levels so far are put behind us
+    lv = g.var("RP_LEVEL")
+    g.set("RP_XP", need(lv) - 1)
+    third = next(i for i in range(g.var("FG_NF")) if not g.foe(i, "NIGHT") and not g.foe(i, "BOSS"))
+    g.wake(third); g.alone(third)
+    g.pick(third, seed=seed_that_hits()).start()
+    g.setwho(0, "MAX", 9999); g.setwho(0, "HP", 9999)
+    g.tame(); g.done()
+    r.append((g.var("MU_ON") == 1 and g.var("RP_LEVEL") > lv,
+              f"a level brings a mutation: level {lv} becomes {g.var('RP_LEVEL')}, "
+              f"MU_ON {g.var('MU_ON')}"))
+    three = [[C.s64(g.em.rd(g.at["MU_WHERE"] + 32 * i + 8 * k, 8)) for k in range(4)] for i in range(3)]
+    bad = []
+    for codon, place, base, made in three:
+        bs = bytes(g.em.mem[gene + 3 * codon:gene + 3 * codon + 3])
+        old = 16 * bs[0] + 4 * bs[1] + bs[2]
+        want = list(bs); want[place] = base
+        if not (0 < codon <= aa) or base == bs[place] or made != 16 * want[0] + 4 * want[1] + want[2]:
+            bad.append((codon, place, base, made, list(bs), old))
+    r.append((not bad, f"each of the three is one base of a real codon of yours, changed: "
+                       f"{[(c, p, b) for c, p, b, _ in three]} {bad[:1] or ''}"))
+    # the words it uses are the words for what the change does
+    g.info().goto(0)
+    rows = []
+    for i in range(3):
+        g.row(i if g.var("RP_POINTS") == 0 else 5 + i)
+        rows.append(g.var("RP_ROW"))
+    kinds = []
+    for codon, place, base, made in three:
+        bs = bytes(g.em.mem[gene + 3 * codon:gene + 3 * codon + 3])
+        was = aa_of("TCAG"[bs[0]] + "TCAG"[bs[1]] + "TCAG"[bs[2]])
+        now = BT.AA[made]
+        kinds.append("silent" if was == now else ("nonsense" if now == "*" else "missense"))
+    r.append((len(set(rows)) == 3, f"the three choices are three rows of the You tab: {rows}"))
+    # taking one changes the gene itself
+    which = 0
+    codon, place, base, made = three[which]
+    g.row(which if g.var("RP_POINTS") == 0 else 5 + which)
+    g.ikey("\r")
+    now = bytes(g.em.mem[gene + 3 * codon:gene + 3 * codon + 3])
+    r.append((now[place] == base and g.var("MU_ON") == 0,
+              f"Enter writes the base into the gene: codon {codon} is {[int(c) for c in now]} now "
+              f"({kinds[which]})"))
+    g.shut()
+    nc = aa + 1
+    p = prot(bytes(g.em.mem[gene:gene + 3 * nc]))[:aa]
+    want = numbers(p)
+    got = {"HP": g.var("RP_MAXHP"), "ARM": g.var("RP_ARM"), "POW": g.var("RP_POW"),
+           "SPD": g.var("RP_SPD"), "STING": g.var("RP_STING"), "TYPE": g.var("RP_TYPE")}
+    r.append((all(got[k] == v for k, v in want.items()),
+              f"and you are made of something a little different: {got['HP']} life, {got['POW']} power"
+              + ("" if all(got[k] == v for k, v in want.items()) else f" -- Python wants {want}")))
+    r.append((g.var("MU_LAST") == 1, f"the game remembers the change: {g.var('MU_LAST')} of them"))
+
+
+def t_pets():
+    """taming, the pet that fights beside you, and what it is made of"""
+    g = Pets(); r = []
+    try:
+        _pets(g, r)
+        _mutate(g, r)
+    except (SystemExit, StopIteration, KeyError, IndexError) as e:
+        r.append((False, f"stopped after {len(r)} checks: {e!r}"))
+    r.append(g.sane())
+    g.quit(); return r
 
 
 if __name__ == "__main__":

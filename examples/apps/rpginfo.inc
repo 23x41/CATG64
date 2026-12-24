@@ -14,6 +14,7 @@
 .const RP_TABS  13
 .const RP_TBAG  2                   # the tabs the code names, so a new one can be put
 .const RP_TSKIL 3                   # between them without hunting for numbers
+.const RP_TCELL 6                   # your cell
 .const RP_TOPT  10
 .const RP_TGAME 12
 .const RP_TABX  12                  # a tab: from there, so wide, so high, and so much lower
@@ -185,6 +186,7 @@
   RP_TAB F N RPW_YOU *
   RP_TAB F RP_TBAG E RPW_BAG *
   RP_TAB F RP_TSKIL E RPW_SKILL *
+  RP_TAB F RP_TCELL E RPW_CELL *
   RP_TAB F RP_TOPT E RPW_OPT *
   RP_TAB F RP_TGAME E RPW_GAME *
   K 0 R
@@ -197,6 +199,8 @@
   K 0 R
 :RPW_SKILL
   SK_N R
+:RPW_CELL
+  CE_ROWS B
 :RPW_OPT
   K 13 R
 :RPW_GAME
@@ -206,9 +210,12 @@
   RP_TAB F N RPD_YOU *
   RP_TAB F RP_TBAG E RPD_BAG *
   RP_TAB F RP_TSKIL E RPD_SKILL *
+  RP_TAB F RP_TCELL E RPD_CELL *
   RP_TAB F RP_TOPT E RPD_OPT *
   RP_TAB F RP_TGAME E RPD_GAME *
   R
+:RPD_CELL
+  CE_DOROW B
 :RPD_BAG
   RP_ROW F N RPD_MAKE *
   RP_ROW F K 1 S RP_BAGROW T        # the rows under the bench, from 0
@@ -819,7 +826,7 @@
 
 .align 8
 :RP_PAGES .quad RP_PYOU RP_PDNA RP_PBAG RP_PSKILL RP_PSOON RP_PSOON
-          .quad RP_PSOON RP_PMAP RP_PSOON RP_PRECS RP_POPTS RP_PHELP RP_PGAME
+          .quad CE_PAGE RP_PMAP RP_PSOON RP_PRECS RP_POPTS RP_PHELP RP_PGAME
 :RP_TABN  .quad RP_TN0 RP_TN1 RP_TN2 RP_TNS RP_TN3 RP_TN4
           .quad RP_TN5 RP_TN6 RP_TN7 RP_TN8 RP_TN9 RP_TN10 RP_TN11
 :RP_SOON  .quad RP_SO0 RP_SO0 RP_SO2 RP_SO0 RP_SO3 RP_SO4

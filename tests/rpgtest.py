@@ -23,7 +23,7 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 35                          # entries in RP_VARS as this step leaves it
+NVARS = 38                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
@@ -32,6 +32,7 @@ BLOBS = sum(int(n) for n in re.findall(r"\b[A-Z][A-Z_0-9]* (\d+)",
                                        re.search(r":RP_BLOBS\s+(.*?)\n\s*\.quad 0 0", _RPG, re.S)[1]))
 TABS = "You DNA Bag Skills Quests Pets Cell Map Book Records Options Help Game".split()
 T_BAG, T_SKILL, T_OPT, T_GAME = TABS.index("Bag"), TABS.index("Skills"), TABS.index("Options"), TABS.index("Game")
+T_CELL = TABS.index("Cell")
 # fauna.inc reads at most AN_REGS * AN_REGMAX + 2 codons of a gene
 CAP = 11 * 118 + 2
 
@@ -347,7 +348,7 @@ def boot():
     rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
                                                    "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
-                                                   "school.inc"), video=(640, 480))
+                                                   "school.inc", "cell.inc"), video=(640, 480))
 
 
 
@@ -1197,6 +1198,115 @@ def t_school():
     r.append((g.var("SC_ON") == 0, "and Esc leaves the school"))
     r.append(g.sane())
     g.quit(); return r
+
+
+
+# ---------------------------------------------------------------------
+# step 6: the cell that works while you walk
+_CELL = open(os.path.join(APPS, "cell.inc")).read()
+CE_BASE = [int(n) for n in re.search(r":CE_BASE\s+\.quad ([^\n]*)", _CELL)[1].split()]
+CE_DIVAT = int(re.search(r"\.const CE_DIVAT\s+(\d+)", _CELL)[1])
+MITO, RIBO, ENZ, NUC = range(4)
+
+
+def cost(part, level):
+    """what cell.inc's own rule says the next level costs"""
+    c = CE_BASE[part]
+    for _ in range(level): c = c * 5 // 4
+    return c
+
+
+def rate(mito, enz, div):
+    return mito * 20 * (10 + enz) // 10 * (2 + div) // 2
+
+
+def t_cell():
+    """the cell: what it makes, what it costs, what it does while you are away, and dividing"""
+    g = Game(); r = []
+    g.set("RP_OPEACE", 1)
+    r.append((all(g.var("CE_LV", i) == 0 for i in range(4)) and g.var("CE_DIV") == 0
+              and g.var("CE_MADE") == 0, "a new cell is empty and makes nothing"))
+
+    # growing a part
+    g.set("RP_ATP", 1000)
+    g.info().goto(T_CELL)
+    r.append((g.var("RP_TAB") == T_CELL, "the Cell tab is there"))
+    g.row(MITO); g.ikey("\r")
+    r.append((g.var("CE_LV", MITO) == 1 and g.var("RP_ATP") == 1000 - CE_BASE[MITO],
+              f"a mitochondrion costs {CE_BASE[MITO]} ATP: {g.var('RP_ATP')} left"))
+    r.append((f"{rate(1, 0, 0)} ATP a minute" in g.note(), f"and it says what the cell now makes: {g.note()!r}"))
+    atp = g.var("RP_ATP")
+    g.ikey("\r")
+    r.append((g.var("CE_LV", MITO) == 2 and g.var("RP_ATP") == atp - cost(MITO, 1),
+              f"the second costs a quarter more, {cost(MITO, 1)}: {g.var('RP_ATP')} left"))
+    g.row(ENZ); g.ikey("\r")
+    r.append((g.var("CE_LV", ENZ) == 1 and f"{rate(2, 1, 0)} ATP a minute" in g.note(),
+              f"an enzyme speeds the whole cell up: {g.note()!r}"))
+
+    # the nucleus is what lets a part grow further
+    g.set("CE_LV", 10, MITO); g.row(MITO); g.ikey("\r")
+    r.append((g.var("CE_LV", MITO) == 10 and "nucleus" in g.note(),
+              f"ten is as far as a part goes at first: {g.note()!r}"))
+    g.set("RP_ATP", 100000); g.row(NUC); g.ikey("\r")
+    g.row(MITO); g.ikey("\r")
+    r.append((g.var("CE_LV", NUC) == 1 and g.var("CE_LV", MITO) == 11,
+              "a bigger nucleus lets every part grow five further"))
+
+    # and what the parts do to the creature
+    g.set("CE_LV", 0, NUC); g.set("CE_LV", 0, RIBO)
+    g.row(ENZ); g.ikey("\r")                                    # any buy works the numbers out again
+    pow0, hp0 = g.var("RP_POW"), g.var("RP_MAXHP")
+    g.set("CE_LV", 8, RIBO); g.set("CE_LV", 3, NUC)
+    g.row(ENZ); g.ikey("\r")
+    r.append((g.var("RP_POW") == pow0 + 2 and g.var("RP_MAXHP") == hp0 + 6,
+              f"ribosomes are power and a nucleus is health: power {pow0} becomes "
+              f"{g.var('RP_POW')}, health {hp0} becomes {g.var('RP_MAXHP')}"))
+    g.shut()
+
+    # it works while you walk
+    g.set("CE_LV", 0, RIBO)                                      # no experience, so no level-up
+    made, atp = g.var("CE_MADE"), g.var("RP_ATP")
+    g.set("CE_ACC", 5990)
+    g.frames(2)
+    r.append((g.var("CE_MADE") > made and g.var("RP_ATP") > atp,
+              f"walking about, the cell made {g.var('CE_MADE') - made} ATP"))
+
+    # and while the game is not running at all
+    g.wait(lambda: g.var("CE_WHEN") > 0, chunk=400)
+    g.set("RP_ATP", 0); g.set("CE_SAID", 0)
+    g.set("CE_WHEN", g.var("CE_WHEN") - 3600)                    # an hour since the game was on
+    g.wait(lambda: g.var("CE_SAID") > 0, chunk=400)
+    per = rate(g.var("CE_LV", MITO), g.var("CE_LV", ENZ), 0)
+    want = per * 3600 // 60 // 2                                 # the clock runs on while we set it
+    r.append((want <= g.var("CE_SAID") <= want + per and g.var("RP_ATP") >= want,
+              f"an hour away is worth {g.var('CE_SAID')} ATP, half of what the cell makes awake, "
+              f"and Python says {want} for the hour itself"))
+
+    # dividing
+    g.info().goto(T_CELL); g.row(4)
+    for i in range(4): g.set("CE_LV", 1, i)
+    g.ikey("\r")
+    r.append((g.var("CE_DIV") == 0 and str(CE_DIVAT) in g.note(),
+              f"a small cell cannot divide: {g.note()!r}"))
+    for i in range(4): g.set("CE_LV", 5, i)
+    g.ikey("\r")
+    r.append((g.var("CE_DIV") == 1 and all(g.var("CE_LV", i) == 0 for i in range(4)),
+              f"a cell of {CE_DIVAT} levels divides, and begins again: {g.note()!r}"))
+    g.set("CE_LV", 1, MITO)
+    g.row(MITO); g.set("RP_ATP", 100000); g.ikey("\r")
+    r.append((f"{rate(2, 0, 1)} ATP a minute" in g.note(),
+              f"and a divided cell makes half again as much: {g.note()!r}"))
+
+    # the save holds it
+    g.goto(T_GAME); g.row(0); g.ikey("\r")
+    lv = [g.var("CE_LV", i) for i in range(4)]
+    for i in range(4): g.set("CE_LV", 0, i)
+    g.set("CE_DIV", 0)
+    g.goto(T_GAME); g.row(3); g.ikey("\r")
+    r.append(([g.var("CE_LV", i) for i in range(4)] == lv and g.var("CE_DIV") == 1,
+              f"a save holds the cell: {lv} and {g.var('CE_DIV')} division"))
+    r.append(g.sane())
+    g.shut(); g.quit(); return r
 
 
 if __name__ == "__main__":

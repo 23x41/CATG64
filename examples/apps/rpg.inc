@@ -127,7 +127,7 @@
   RP_POW F RP_ADD K 16 A F A RP_POW T
   RP_SPD F RP_ADD K 24 A F K 2 M A RP_SPD T
   RP_STING F RP_ADD K 32 A F A RP_STING T
-  SK_APPLY C
+  SK_APPLY C  CE_APPLY C
   RP_HP F RP_MAXHP F MIN RP_HP T R
 
 :RP_SPEND                           # (which 0..4 -- ok)
@@ -369,6 +369,7 @@
          .quad RP_OCAM RP_OTURN RP_OPLANT RP_OMAP RP_OCOL RP_QUIET
          .quad IT_CHN IT_OPENED IT_SHOPC
          .quad SK_PT SC_MISSC SC_MISSW
+         .quad CE_DIV CE_MADE CE_WHEN
          .quad 0
 
 :RP_LEVEL  .quad 1
@@ -439,7 +440,7 @@
 :RP_BN      .quad 0
 :RP_BLOBS   .quad IT_BAG 144  IT_WORN 40  IT_BASE 32  IT_CHEST 768
             .quad SK_ON 144  SK_SLOT 32
-            .quad SC_MISS 256
+            .quad SC_MISS 256  CE_LV 32
             .quad 0 0
 :RP_NOTEN   .quad 0
 :RP_CRY     .zero 192

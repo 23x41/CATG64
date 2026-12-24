@@ -46,7 +46,7 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 # (chapter file, accent colour).  One or more chapters per step of the game.
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
-            ("school", "green"), ("reference", "cyan")]
+            ("school", "green"), ("cell", "amber"), ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -270,6 +270,19 @@ def gen_tabs():
     return '<table><thead><tr><th>Tab</th><th>What is on it</th></tr></thead>' + "".join(rows) + "</table>"
 
 
+def gen_cellparts():
+    """the four parts of the cell, out of cell.inc's own tables"""
+    text = source("cell.inc")
+    said = dict(re.findall(r':(CE_\w+)\s+\.string "([^"]*)"', text))
+    names = [said[n] for n in re.search(r":CE_NAME\s+\.quad ([^\n]*)", text)[1].split()]
+    what = [said[n] for n in re.search(r":CE_WHAT\s+\.quad ([^\n]*)", text)[1].split()]
+    base = re.search(r":CE_BASE\s+\.quad ([^\n]*)", text)[1].split()
+    rows = [f"<tr><td><b>{esc(n)}</b></td><td>{esc(w)}</td><td>{esc(b)} ATP</td></tr>"
+            for n, w, b in zip(names, what, base)]
+    return ('<table><thead><tr><th>Part</th><th>What it does</th><th>The first costs</th></tr></thead>'
+            + "".join(rows) + "</table>")
+
+
 def gen_skills():
     """the three branches, from skills.inc's own tables"""
     text = source("skills.inc")
@@ -289,7 +302,8 @@ def gen_skills():
 
 
 GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wear,
-       "levels": gen_levels, "stats": gen_stats, "types": gen_types, "tabs": gen_tabs, "skills": gen_skills}
+       "levels": gen_levels, "stats": gen_stats, "types": gen_types, "tabs": gen_tabs, "skills": gen_skills,
+       "cellparts": gen_cellparts}
 
 
 # ---------------------------------------------------------------------

@@ -11,7 +11,7 @@ against.  What is new is here: the experience a level costs, a point spent on a 
 save read back after it is changed (and a short save from an older step), and every tab of
 the info screen drawn without the game going on behind it.
 """
-import math, os, re, struct, sys
+import math, os, random, re, struct, sys
 import rig
 from rig import APPS, C, DOWN, LEFT, RIGHT, UP, Run
 import battletest as BT
@@ -23,14 +23,14 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 59                          # entries in RP_VARS as this step leaves it
+NVARS = 72                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
 # after the quads a save holds whole blocks of memory: RP_BLOBS is address and length, in pairs
 BLOBS = sum(int(n) for n in re.findall(r"\b[A-Z][A-Z_0-9]* (\d+)",
                                        re.search(r":RP_BLOBS\s+(.*?)\n\s*\.quad 0 0", _RPG, re.S)[1]))
-TABS = "You DNA Bag Skills Quests Pets Cell Map Book Records Options Help Game".split()
+TABS = "You DNA Bag Skills Quests Pets Cell Home Map Book Records Options Help Game".split()
 T_BAG, T_SKILL, T_OPT, T_GAME = TABS.index("Bag"), TABS.index("Skills"), TABS.index("Options"), TABS.index("Game")
 T_CELL = TABS.index("Cell")
 T_QUEST = TABS.index("Quests")
@@ -348,8 +348,15 @@ def t_keys():
 def t_asm(): return rig.builds(rig.READY, "world")
 
 
+# an island with water in it: the GC content swings, so the flood leaves hollows full
+_R = random.Random(11)
+LAKEDNA = ">lakes\n" + "\n".join("".join(_R.choices("TCAG", _R.choice(((6, 1, 6, 1), (1, 5, 1, 5),
+                                   (3, 2, 3, 2))), k=70)) for _ in range(45)) + "\n"
+WATER = "world human-beta-globin lakes cat-agouti"   # the landscape is the second one
+
+
 def boot():
-    files = {}
+    files = {"dna/small/lakes.fa": LAKEDNA.encode()}
     for d, names in FILES.items():
         for n in names:
             with open(os.path.join(rig.E.ROOT, "examples/dna", d, n + ".fa"), "rb") as f:
@@ -358,7 +365,7 @@ def boot():
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
                                                    "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
                                                    "school.inc", "cell.inc", "casino.inc",
-                                                   "quest.inc", "pets.inc", "sky.inc"), video=(640, 480))
+                                                   "quest.inc", "pets.inc", "sky.inc", "travel.inc"), video=(640, 480))
 
 
 
@@ -743,6 +750,8 @@ def t_outcome():
     r.append((g.var("RP_XP") == xp and g.var("RP_WON") == 1 and g.var("RP_ATP") == 100 + g.var("FG_GOLD"),
               "which all go to you"))
     r.append((g.foe(n, "LIVE") == 2 and g.foe(n, "WAIT") > 0, "and it is gone for a while"))
+    r.append((C.s64(g.em.rd(g.at["TV_TROPH"] + 8 * g.foe(n, "KIND"), 8)) == 1,
+              "and that kind of creature goes on the shelf of your house"))
     # losing
     g.set("RP_ATP", 400); g.set("RP_LOST", 0)
     m = dayfoe(g)
@@ -1636,8 +1645,8 @@ def t_cell():
     g.wait(lambda: g.var("CE_WHEN") > 0, chunk=400)
     g.set("RP_ATP", 0); g.set("CE_SAID", 0)
     g.set("CE_WHEN", g.var("CE_WHEN") - 3600)                    # an hour since the game was on
-    g.wait(lambda: g.var("CE_SAID") > 0, chunk=400)
-    per = rate(g.var("CE_LV", MITO), g.var("CE_LV", ENZ), 0)
+    g.wait(lambda: g.var("CE_SAID") > 0, chunk=400); g.ticks(2)   # (it is paid into the purse in
+    per = rate(g.var("CE_LV", MITO), g.var("CE_LV", ENZ), 0)      #  that same tick)
     want = per * 3600 // 60 // 2                                 # the clock runs on while we set it
     r.append((want <= g.var("CE_SAID") <= want + per and g.var("RP_ATP") >= g.var("CE_SAID"),
               f"an hour away is worth {g.var('CE_SAID')} ATP, half of what the cell makes awake, "
@@ -1983,10 +1992,10 @@ class Sky(Pets):
         return out
 
     def standat(self, place):
-        """stand in the middle of that place"""
+        """stand in the middle of that place (its corner is a hair from the one before it)"""
         side = self.var("IS_SIDE")
-        x = ((place % side) - side // 2) << 16
-        z = ((place // side) - side // 2) << 16
+        x = (((place % side) - side // 2) << 16) + 0x8000
+        z = (((place // side) - side // 2) << 16) + 0x8000
         self.set("WALKERS", x); self.set("WALKERS", z, 1)       # W_X is 0, W_Z is 8
         return self.tick()
 
@@ -2047,9 +2056,14 @@ def _sky(g, r):
     grew = g.ripe(gene) - was
     r.append((per * 4 <= grew <= per * 7,
               f"five minutes of rain ripen the fruit by {grew}, {per} a minute"))
+    rainy = g.var("SY_GROWV")
     g.set("SY_FIX", 5); g.tick()                                # snow
-    slow = max(1, g.var("SY_GROWV") // 100)
-    r.append((slow < per, f"and snow all but stops it: {slow} a minute against the rain's {per}"))
+    snowy = g.var("SY_GROWV")
+    se = g.var("SY_SEASONV")                                    # (in winter both round down to 1)
+    want = [SY_GROWT[w] * SY_GROWS[se] // 100 for w in (2, 5)]
+    r.append((snowy < rainy and [rainy, snowy] == want,
+              f"and snow all but stops it: {snowy}% against the rain's {rainy}%, which Python has "
+              f"at {want[1]}% and {want[0]}% in season {se}"))
     # picking it
     g.standat(fields[gene])
     r.append((g.var("SY_FIELD_OK") if False else True, ""))     # (placeholder, dropped below)
@@ -2089,8 +2103,199 @@ def t_sky():
     g.quit(); return r
 
 
-if __name__ == "__main__":
-    rig.main({k[2:]: v for k, v in list(globals().items()) if k.startswith("t_")}, boot)
+# ---------------------------------------------------------------------
+# getting about: the water, the wings, the line, the field, the house, the roads
+# ---------------------------------------------------------------------
+_TRAVEL = open(os.path.join(APPS, "travel.inc")).read()
+TV = {n: int(v) for n, v in re.findall(r"^\.const (TV_\w+)\s+(\d+)", _TRAVEL, re.M)}
+FISHN = re.findall(r':TV_FN\d \.string "([^"]*)"', _TRAVEL)
+T_HOME = TABS.index("Home")
+IS_HT, IS_LEV, IS_OWN, IS_CURVEOF, FA_SEQ, IS_DEEP = 0x500000, 0x508000, 0x520000, 0x550000, 0x600000, 80
+
+
+class Travel(Sky):
+    """the island as somewhere to get about in: water, wings, a line, a field, a house"""
+    def tbl(self, a, p): return C.s64(self.em.rd(a + 8 * p, 8))
+
+    def lakeat(self, p):
+        """a hollow filled up this much is a lake, as isle.inc has it"""
+        return self.tbl(IS_LEV, p) - self.tbl(IS_HT, p) >= IS_DEEP
+
+    def placeof(self):
+        """the place you are standing in"""
+        side = self.var("IS_SIDE")
+        return ((self.var("WALKERS", 1) >> 16) + side // 2) * side + (self.var("WALKERS") >> 16) + side // 2
+
+    def shore(self):
+        """a place under water, and a place on dry land beside it"""
+        side = self.var("IS_SIDE")
+        for p in range(side + 1, side * (side - 1)):
+            if not self.lakeat(p): continue
+            for q in (p - 1, p + 1, p - side, p + side):
+                if not self.lakeat(q) and self.tbl(IS_LEV, q) > 0: return p, q
+        raise SystemExit("this island has no lake with a shore")
+
+    def basein(self, p):
+        """the base under the water there, the way the island works it out"""
+        cell = self.tbl(IS_CURVEOF, p)
+        first = lambda c: c * self.var("FA_LEN") // max(1, self.var("IS_CELLS"))
+        return self.em.mem[FA_SEQ + ((first(cell) + first(cell + 1)) >> 1)] & 3
+
+    def bases(self): return sum(self.tbl(self.at["IT_BASE"], i) for i in range(4))
+    def setbases(self, n):
+        for i in range(4): self.em.wr(self.at["IT_BASE"] + 8 * i, 8, n)
+
+    def cities(self):
+        """(place, whose it is) for every city of this island"""
+        return [(self.tbl(self.at["IT_CITY"], 2 * i), self.tbl(self.at["IT_CITY"], 2 * i + 1))
+                for i in range(self.var("IT_NCITY"))]
+
+    def seen(self, i, v=1): self.em.wr(self.at["TV_SEEN"] + 8 * i, 8, v)
+    def sown(self, g): return self.tbl(self.at["TV_FIELD"], g)
+    def troph(self, k): return self.tbl(self.at["TV_TROPH"], k)
+    def hometab(self): self.info().goto(T_HOME); return self
+
+
+def _travel(g, r, out):
+    out.append(g)
+    # wings are glycine, which is what a feather is mostly made of
+    gly = sum(g.tbl(0x7000000, c) for c in range(60, 64))      # GGN: G is 3, so 3*16+3*4+n
+    share = 100 * gly // max(1, g.var("RP_AA"))
+    r.append((g.var("TV_WINGV") == (1 if share >= TV["TV_WING"] else 0),
+              f"wings are glycine: this gene is {share}% of it, so TV_WINGV is {g.var('TV_WINGV')}"
+              f" (it wants {TV['TV_WING']}%)"))
+    # no wings: J says so
+    for c in range(60, 64): g.em.wr(0x7000000 + 8 * c, 8, 0)
+    g.ticks(110)
+    g.em.type(b"J"); g.wait(lambda: not g.em.inp.buf, chunk=400); g.tick()
+    r.append((g.var("TV_WINGV") == 0 and g.var("TV_GLIDE") == 0 and "glycine" in g.cry(),
+              f"a gene without glycine gets no wings: {g.cry()!r}"))
+    # all glycine: J opens them, where the ground falls away in front of you
+    g.em.wr(0x7000000 + 8 * 60, 8, g.var("RP_AA"))
+    g.ticks(110)
+    r.append((g.var("TV_WINGV") == 1, "and a gene full of it gets them"))
+    tall, side = g.var("IS_TALL"), g.var("IS_SIDE")
+    high = lambda p: g.tbl(IS_LEV, p) * tall // 1023
+    drops = sorted((high(p) - high(p + 5), p) for p in range(side, side * (side - 1) - 6)
+                   if not g.lakeat(p) and g.tbl(IS_LEV, p) > 0)
+    went, said = 0, ""
+    for _, p in drops[-24:][::-1]:
+        g.standat(p); g.set("WALKERS", 256 << 16, 2)         # W_YAW is 16: facing +x
+        x, h = g.var("WALKERS"), g.var("WALKERS", 1)
+        g.em.type(b"J"); g.wait(lambda: not g.em.inp.buf, chunk=400)
+        g.ticks(40); said = g.cry()                 # (a short glide is over before we look)
+        went = max(went, abs(g.var("WALKERS") - x) >> 16)
+        if went >= 2: break
+    r.append((went >= 2 and ("spread" in said or "come down" in said),
+              f"J spreads them, and the glide carries you {went} places down the slope "
+              f"({said!r})"))
+    g.set("TV_GLIDE", 0); g.set("TV_GLN", 0)
+    # the water, on an island that has some
+    g.quit(); g = Travel(WATER); out.append(g)
+    g.set("SY_FIX", 0); g.set("SY_HOLD", 12); g.tick()
+    r.append((True, f"an island of the lakes genome: {len([p for p in range(g.var('IS_SIDE') ** 2) if g.lakeat(p)])} places under water"))
+    wet, dry = g.shore()
+    g.standat(dry)
+    g.em.type(b"E"); g.wait(lambda: not g.em.inp.buf, chunk=400); g.tick()
+    r.append((g.var("TV_SWIM") == 1 and "wade" in g.cry(),
+              f"E at the water's edge wades in: {g.cry()!r}"))
+    g.standat(wet)
+    r.append((g.var("TV_WETV") == 1 and g.placeof() == wet,
+              f"and the water lets you through: you stand in place {g.placeof()} of "
+              f"{g.var('IS_SIDE') ** 2} (wanted {wet}, a lake: {g.lakeat(g.placeof())}), "
+              f"wet {g.var('TV_WETV')}, swimming {g.var('TV_SWIM')}"))
+    n = dayfoe(g); g.alone(n)
+    g.setfoe(n, "X", g.var("WALKERS")); g.setfoe(n, "Z", g.var("WALKERS", 1))
+    g.ticks(30)
+    r.append((g.var("FG_ON") == 0, "out in the water nothing comes at you"))
+    g.standat(dry); g.ticks(4)
+    r.append((g.var("TV_SWIM") == 0 and "out of the water" in g.cry(),
+              f"and you come out on the far side: {g.cry()!r}"))
+    # the line
+    g.standat(dry)
+    had = g.bases()
+    g.em.type(b"K"); g.wait(lambda: g.var("TV_FISH") == 1, chunk=400)
+    r.append((g.var("TV_FISH") == 1, "K casts a line into the water"))
+    g.wait(lambda: g.var("TV_FISH") == 0, chunk=800); g.ticks(2)   # (the catch is worked out
+    want = g.basein(wet)                                           #  in that same tick)
+    big = g.tbl(IS_HT, wet) // 200 + g.var("RP_LEVEL") // 3 + 2
+    r.append((g.var("TV_CAUGHT") == 1 and g.var("TV_NB") == min(12, big)
+              and g.bases() == had + g.var("TV_NB"),
+              f"and it lands a fish of {g.var('TV_NB')} bases, which Python has at {min(12, big)}"))
+    r.append((g.var("TV_K") == want and FISHN[want] in g.cry(),
+              f"and which fish it is is the base under the water: {g.cry()!r} "
+              f"(Python says {FISHN[want]})"))
+    # a field, sown
+    gene, place = next(iter(sorted(g.fields().items())))
+    g.standat(place); g.setripe(gene, 0); g.setbases(4)
+    had = g.bases()
+    g.em.type(b"O"); g.wait(lambda: g.var("TV_SOWS") == 1, chunk=400)
+    r.append((g.sown(gene) == 1 and g.ripe(gene) >= TV["TV_SOWB"] and g.bases() == had - TV["TV_SOWC"],
+              f"O sows the field of gene {gene}: it stands at {g.ripe(gene)} and cost "
+              f"{had - g.bases()} bases"))
+    g.em.type(b"O"); g.wait(lambda: "already" in g.cry(), chunk=400)
+    r.append(("already" in g.cry(), f"and a sown field is not sown twice: {g.cry()!r}"))
+    # the house
+    cities = g.cities()
+    r.append((len(cities) > 0, f"{len(cities)} cities on this island"))
+    place, whose = cities[0]
+    g.standat(place); g.ticks(6)
+    r.append((g.var("IT_SHOPC") == whose, f"you stand in the city of gene {whose}"))
+    g.hometab(); g.row(0); g.ikey("\r")
+    r.append((g.var("TV_HOME") == whose and g.var("TV_HOMEP") == place,
+              f"Enter on the first row takes the empty house: it is in the city of "
+              f"gene {g.var('TV_HOME')}"))
+    # the chest, with one thing in the bag, so that the rows are plain
+    g.ikey("\x1b")
+    for i in range(18): g.em.wr(g.at["IT_BAG"] + 8 * i, 8, 1 if i == 0 else 0)
+    g.hometab()
+    g.row(1); g.ikey("\r")
+    said = g.cry()
+    inchest = [g.tbl(g.at["TV_CHEST"], i) for i in range(18)]
+    r.append((sum(inchest) == 1 and "into the chest" in said,
+              f"Enter on a thing of yours puts it away: {said!r}"))
+    kind = inchest.index(1) if 1 in inchest else -1
+    g.row(1); g.ikey("\r")              # the bag is empty now, so row 1 is the chest's own
+    r.append((kind >= 0 and g.tbl(g.at["TV_CHEST"], kind) == 0 and "out of the chest" in g.cry(),
+              f"and Enter on a row of the chest takes it out: {g.cry()!r}"))
+    # the bed
+    g.ikey("\x1b")                               # (out of the info screen, or no frame comes)
+    g.set("SY_HOLD", -1); g.tick()
+    g.set("RP_HP", 3)
+    was = SY_DAWNT[g.var("SY_SEASONV")]          # (a night in bed can cross into the next season)
+    g.hometab(); g.row(0); g.ikey("\r")
+    g.ikey("\x1b"); g.tick()
+    dawn = SY_DAWNT[g.var("SY_SEASONV")]
+    r.append((g.var("RP_HP") == g.var("RP_MAXHP") and g.var("TV_SLEPT") == 1
+              and g.var("SY_HOURV") in (was, dawn),
+              f"the bed: you wake whole at {g.var('SY_HOURV')}:00, and dawn is {was}:00"))
+    g.set("SY_HOLD", 12); g.tick()
+    # the roads
+    if len(cities) > 1:
+        far = 1 if cities[1][0] != place else 0
+        g.seen(far)
+        off, there = g.var("SY_OFF"), cities[far][0]
+        g.hometab()
+        g.seen(0, 0); g.row(0)                       # the city you stand in is not a road to take
+        g.row(g.var("RP_RN") - 1); g.ikey("\r")      # (and the roads are the last rows of the page)
+        g.ikey("\x1b"); g.tick()
+        r.append((g.var("TV_TRAVN") == 1 and g.var("SY_OFF") > off
+                  and abs(g.placeof() - there) <= 2 * g.var("IS_SIDE") + 2,
+                  f"the road: you are at place {g.placeof()}, the city is at {there} of "
+                  f"{cities}, the clock went on {(g.var('SY_OFF') - off) // 3600} hours, and it "
+                  f"said {g.cry()!r}"))
+
+
+def t_travel():
+    """swimming, gliding, fishing, sowing, a house of your own and the roads"""
+    g = Travel(); r = []; out = []
+    try:
+        _travel(g, r, out)
+    except (SystemExit, StopIteration, KeyError, IndexError) as e:
+        r.append((False, f"stopped after {len(r)} checks: {e!r}"))
+    g = out[-1] if out else g
+    r.append(g.sane())
+    g.quit(); return r
 
 
 if __name__ == "__main__":

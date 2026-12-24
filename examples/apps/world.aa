@@ -77,10 +77,12 @@
 .include "quest.inc"
 .include "pets.inc"
 .include "sky.inc"
+.include "travel.inc"
 :MAIN
   FA_ARGS C
   __TICKS F EPOCH A PL_SEED T
   RP_START C IT_START C SC_START C CE_START C CA_START C QU_START C  PT_START C  SY_START C
+  TV_START C
   FA_ARG1 F FETCH8 N MA_MENU *
   FA_ARG1 F CHO WORD C !
   FA_ARG2 F CHO K 128 A WORD C  CHO K 192 A WORD C  CHO K 64 A WORD C !
@@ -432,7 +434,8 @@
 :FR_S
   K 1 A
 :FR_T
-  IS_LAKE C P FR_NO *                               # all three corners in a lake
+  IS_LAKE C P TV_SWIM F N P FR_NO *                 # all three corners in a lake,
+                                                    # and you are not swimming
 :FR_1
   SFX F K 32768 A K 16 SAR SII F A  SFZ F K 32768 A K 16 SAR SJJ F A        # the nearest place: a house?
   U U IS_INSIDE C N FR_2 *
@@ -453,7 +456,7 @@
   TICKN F K 1 A TICKN T
   RP_PLAYED F K 1 A RP_PLAYED T
   CE_TICK C                         # your cell works while you walk
-  QU_TICK C  PT_TICK C  SY_TICK C                         # the day turns over, and the tally is kept
+  QU_TICK C  PT_TICK C  SY_TICK C  TV_TICK C                         # the day turns over, and the tally is kept
   AN_CLOCK F K 1 A AN_CLOCK T
   K 0 WHO C
   K 1 PL_WAY C K 7 PL_WAY C O  K 0 PL_WAY C K 5 PL_WAY C O S TURNS M RP_OTURN F M K 100 V
@@ -466,6 +469,9 @@
   K 2 V                                             # back is slower
 :TI_2
   SK_WALK C                                         # long legs walk faster
+  TV_SWIM F N TI_3 *                                # and swimming is heavy going
+  K 2 V
+:TI_3
   WALK C
   WP F W_YAW A F CAMYAW F S K 0x2000000 A K 0x3FFFFFF P K 0x2000000 S      # the camera comes round
   K 14 V CAMYAW F A K 0x3FFFFFF P CAMYAW T
@@ -630,6 +636,7 @@
   D K 27 E KE_ESC *  D K 'Q' E KE_Q *
   D K 9 E KE_T *  D K 'H' E KE_H *  D K 'F' E KE_F *  D K 'L' E KE_L *  D K 'G' E KE_G *  D K 'T' E KE_TALK *  D K 't' E KE_TALK *
   D RP_AKEY F E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *  D K 'P' E KE_PICK *
+  D K 'E' E KE_SWIM *  D K 'J' E KE_GLIDE *  D K 'K' E KE_FISH *  D K 'O' E KE_SOW *
   D K '+' E U K '=' E O U K 2002 E O KE_P *
   D K '-' E U K 2003 E O KE_M *
   ! KEYS B
@@ -638,7 +645,9 @@
 :KE_Q ! RP_QUITASK C K 1 INFOON T R # Q asks whether to save first
 :KE_T ! K 1 INFOON T R
 :KE_H ! RP_QUIET F N RP_QUIET T K -1 BARAT T R
-:KE_F ! K 1 FIGHTON T R
+:KE_F ! TV_WETV F KE_FWET *
+  K 1 FIGHTON T R
+:KE_FWET &"not while you are out in the water" RP_TELL C KEYS B
 :KE_L ! SC_HERE C N KEYS *          # a school, if you are standing in a city
   K 1 SCHOOLON T R
 :KE_G ! CA_HERE C N KEYS *          # and a house to play in
@@ -648,6 +657,11 @@
 :KE_C ! MAPON F N MAPON T KEYS B
 :KE_N ! SY_SKIP C SPRITES C K -1 BARAT T KEYS B     # N turns the island's clock on three hours
 :KE_PICK ! SY_PICK C K -1 BARAT T KEYS B
+:KE_SWIM ! TV_SWIMKEY C K -1 BARAT T KEYS B         # E wades in and out of the water
+                                                    # (S walks backwards, and sells)
+:KE_GLIDE ! TV_GLIDEKEY C K -1 BARAT T KEYS B       # J opens your wings, if you have any
+:KE_FISH ! TV_FISHKEY C K -1 BARAT T KEYS B         # K casts a line
+:KE_SOW ! TV_SOWKEY C K -1 BARAT T KEYS B           # O sows the field you stand in
 :KE_R ! RUNS F N RUNS T KEYS B
 :KE_P ! DIST F K 7 M K 3 > K 45000 MAX DIST T KEYS B
 :KE_M ! DIST F K 9 M K 3 > K 330000 MIN DIST T KEYS B
@@ -970,6 +984,7 @@
   &"   L  school   G  house   T  talk" K 0x40E8FF SAY C
 :BA_NS
   &"   " LAB C SY_LINE C K 0x8ADCFF SAY C
+  TV_LINE C K 0x39FF8E SAY C
   QU_TIPNOW C D N BA_NT *
   K 32 ROW C Z K 0x39FF8E SAY C
   K 41 ROW C
@@ -978,7 +993,7 @@
   !
   K 41 ROW C
 :BA_NT2
-  &"up down walk   left right turn   Shift run   + -  camera   M map   N hours on   P pick   F fight   Tab info   Q" K 0x8A93B8 SAY B
+  &"up down walk   left right turn   Shift run   + -  camera   M map   N hours   P pick   E swim   J glide   K fish   O sow   F fight   Tab info   Q" K 0x8A93B8 SAY B
 :ROW                                # (dots down --)
   TS F M BY F A ROWY T  TS F K 8 M TX T R
 :LAB  K 0x8A93B8 SAY B

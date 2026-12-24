@@ -282,8 +282,11 @@
   D FG_FSZ M FG_FOE A FG_FP T
   FG_FP F FF_X A F WALKERS F S D G3_MUL C
   FG_FP F FF_Z A F WALKERS W_Z A F S D G3_MUL C A
+  TV_WETV F FG_TO_NO2 *                  # out in the water nothing comes at you
+                                        # (the tick works it out: this runs per creature)
   SY_NEARV F D G3_MUL C G N FG_TO_YES *  # fog keeps it off you; a storm makes it bold
                                         # (the tick works it out; this runs per creature)
+:FG_TO_NO2
   ! K 0 R
 :FG_TO_YES
   FG_FIGHT C K 1 R
@@ -723,6 +726,7 @@
   K 2 FG_FP F FF_LIVE A T
   FG_BACK FG_FP F FF_WAIT A T
   RP_WON F K 1 A RP_WON T
+  FG_FP F FF_KIND A F TV_WON C      # and that kind goes on the shelf at home
   FG_PRIZE F RP_GAIN C
   FG_GOLD F SK_ATP C RP_PAY C
   R

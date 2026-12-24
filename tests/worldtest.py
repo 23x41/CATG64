@@ -10,7 +10,7 @@ from.  What is new is here a second time: where the plants stand, which parts of
 together, every step of a walk with the houses, lakes and shores in its way, the other animal's
 moods, and the menus with the keyboard and the mouse.
 """
-import math, os, random, sys
+import math, os, random, re, sys
 import rig
 from rig import APPS, C, DOWN, LEFT, RIGHT, UP, Run
 import creaturestest as CT, gardentest as GT, landscapetest as LT
@@ -337,6 +337,10 @@ def box(slot): return (190 + 60, 92 + 60 * slot + 10) if slot < 4 else (190 + 21
 def row(slot, k): top = 92 + 60 * slot; return 190 + 60, (top + 28 if slot < 2 else top - 200) + 18 * k + 8
 
 
+T_GAME = int(re.search(r"\.const RP_TGAME\s+(\d+)",
+                            open(os.path.join(APPS, "rpginfo.inc")).read())[1])
+
+
 def t_menu():
     """by keyboard and by mouse"""
     g = World("world"); g.frames(3); r = []; S, L = "/dna/small/", "/dna/large/"
@@ -361,7 +365,7 @@ def t_menu():
     g.wait(lambda: g.var("RP_OPEN") == 1, chunk=400)                          # Tab opens it (rpgtest
     g.wait(lambda: g.var("RP_FRESH") == 0, chunk=400)                         # has the keys to it)
     r.append((g.var("RP_OPEN") == 1, "the info screen opens over the island"))
-    g.set("RP_TAB", 12); g.set("RP_ROW", 4)                                   # its Game tab, other DNA
+    g.set("RP_TAB", T_GAME); g.set("RP_ROW", 4)                               # its Game tab, other DNA
     g.press(b"\r", lambda: g.var("MODE") == 0); g.frames(2)
     r.append((g.files() == want, "Tab, then Game and other DNA: the menus again, as they were")); g.quit(); return r + [(True, "Q ends it")]
 
@@ -397,7 +401,7 @@ def boot():
             with open(os.path.join(rig.E.ROOT, "examples/dna", d, n + ".fa"), "rb") as f: files[f"dna/{d}/{n}.fa"] = f.read()
     for n, (title, seq) in MADE.items(): files[f"dna/small/{n}.fa"] = f"{title}\n{seq}\n".encode()
     files["dna/small/README.txt"] = b"not DNA\n"
-    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc", "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc", "school.inc", "cell.inc", "casino.inc", "quest.inc", "pets.inc", "sky.inc"), video=(640, 480))
+    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc", "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc", "school.inc", "cell.inc", "casino.inc", "quest.inc", "pets.inc", "sky.inc", "travel.inc"), video=(640, 480))
 
 
 if __name__ == "__main__":

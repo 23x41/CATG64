@@ -1,5 +1,5 @@
 # rpginfo.inc -- the info screen, which Tab opens while the game waits.  It comes after
-# rpg.inc and skills.inc.  Thirteen tabs; the ones whose step has not come yet say so.
+# rpg.inc and skills.inc.  Fourteen tabs; the ones whose step has not come yet say so.
 #
 #   RP_INFO  (-- 0 close | 1 quit | 2 other DNA)
 #
@@ -11,14 +11,15 @@
 # in order; they count the rows in RP_RN and remember where the first one is, so that a
 # click lands on the same row the keys do.
 
-.const RP_TABS  13
+.const RP_TABS  14
 .const RP_TBAG  2                   # the tabs the code names, so a new one can be put
 .const RP_TSKIL 3                   # between them without hunting for numbers
 .const RP_TQUEST 4                  # the jobs, the story and the tally
 .const RP_TPETS 5                   # the ones that walk with you
 .const RP_TCELL 6                   # your cell
-.const RP_TOPT  10
-.const RP_TGAME 12
+.const RP_THOME 7                   # your house, the roads, the water and the wings
+.const RP_TOPT  11
+.const RP_TGAME 13
 .const RP_TABX  12                  # a tab: from there, so wide, so high, and so much lower
 .const RP_TABW  148
 .const RP_TABH  21
@@ -197,6 +198,7 @@
   RP_TAB F RP_TCELL E RPW_CELL *
   RP_TAB F RP_TQUEST E RPW_QUEST *
   RP_TAB F RP_TPETS E RPW_PETS *
+  RP_TAB F RP_THOME E RPW_HOME *
   RP_TAB F RP_TOPT E RPW_OPT *
   RP_TAB F RP_TGAME E RPW_GAME *
   K 0 R
@@ -215,6 +217,8 @@
   QU_ROWS B
 :RPW_PETS
   PT_ROWS B
+:RPW_HOME
+  TV_ROWS B
 :RPW_OPT
   K 13 R
 :RPW_GAME
@@ -227,6 +231,7 @@
   RP_TAB F RP_TCELL E RPD_CELL *
   RP_TAB F RP_TQUEST E RPD_QUEST *
   RP_TAB F RP_TPETS E RPD_PETS *
+  RP_TAB F RP_THOME E RPD_HOME *
   RP_TAB F RP_TOPT E RPD_OPT *
   RP_TAB F RP_TGAME E RPD_GAME *
   R
@@ -236,6 +241,8 @@
   QU_DOROW B
 :RPD_PETS
   PT_DOROW B
+:RPD_HOME
+  TV_DOROW B
 :RPD_BAG
   RP_ROW F N RPD_MAKE *
   RP_ROW F K 1 S RP_BAGROW T        # the rows under the bench, from 0
@@ -659,7 +666,13 @@
   RP_NOTE2 K 0x6A7398 RP_OUTL C
   RP_NOTE2 UI_NEW C &"the island: day " UI_ADD C SY_DAYN C K 1 A UI_ADDN C &"  " UI_ADD C
     SY_LINE C UI_ADD C &"      fruit picked " UI_ADD C SY_PICKED F UI_ADDN C
-  RP_NOTE2 K 0x8ADCFF RP_OUTL C R
+  RP_NOTE2 K 0x8ADCFF RP_OUTL C
+  RP_NOTE2 UI_NEW C &"fish landed " UI_ADD C TV_CAUGHT F UI_ADDN C
+    &"      biggest " UI_ADD C TV_BIG F UI_ADDN C &" bases" UI_ADD C
+    &"      fields sown " UI_ADD C TV_SOWS F UI_ADDN C
+    &"      nights in your own bed " UI_ADD C TV_SLEPT F UI_ADDN C
+    &"      roads taken " UI_ADD C TV_TRAVN F UI_ADDN C
+  RP_NOTE2 K 0x39FF8E RP_OUTL C R
 
 :RP_POPTS
   &"Options" RP_HEAD C
@@ -871,11 +884,11 @@
 
 .align 8
 :RP_PAGES .quad RP_PYOU RP_PDNA RP_PBAG RP_PSKILL QU_PAGE PT_PAGE
-          .quad CE_PAGE RP_PMAP RP_PSOON RP_PRECS RP_POPTS RP_PHELP RP_PGAME
+          .quad CE_PAGE TV_PAGE RP_PMAP RP_PSOON RP_PRECS RP_POPTS RP_PHELP RP_PGAME
 :RP_TABN  .quad RP_TN0 RP_TN1 RP_TN2 RP_TNS RP_TN3 RP_TN4
-          .quad RP_TN5 RP_TN6 RP_TN7 RP_TN8 RP_TN9 RP_TN10 RP_TN11
+          .quad RP_TN5 RP_TNH RP_TN6 RP_TN7 RP_TN8 RP_TN9 RP_TN10 RP_TN11
 :RP_SOON  .quad RP_SO0 RP_SO0 RP_SO2 RP_SO0 RP_SO3 RP_SO4
-          .quad RP_SO5 RP_SO0 RP_SO7 RP_SO0 RP_SO0 RP_SO0 RP_SO0
+          .quad RP_SO5 RP_SOH RP_SO0 RP_SO7 RP_SO0 RP_SO0 RP_SO0 RP_SO0
 :RP_TSHAD .quad 0x140E28 0x4A2A6E
 :RP_SHAD2 .quad 0x8A93B8 0xFF2BD6
 :RP_TINK  .quad 0xA0A8C8 0xF0F6FF
@@ -893,7 +906,7 @@
 :RP_COLN  .quad RP_CL0 RP_CL1 RP_CL2 RP_CL3
 :RP_HELPT .quad RP_HP0 RP_HP1 RP_HP2 RP_HP3 RP_HP4
           .quad RP_HP5 RP_HP6 RP_HP7 RP_HP8 RP_HP9
-          .quad RP_HP10 RP_HP11 0
+          .quad RP_HP10 RP_HP11 RP_HP12 RP_HP13 0
 :RP_AKEY  .quad 77                  # the key for the map, which Options can change
 :RP_OUT   .quad 0
 :RP_OPEN  .quad 0                  # 1 while the info screen is up
@@ -932,6 +945,7 @@
 :RP_TN3 .string "Quests"
 :RP_TN4 .string "Pets"
 :RP_TN5 .string "Cell"
+:RP_TNH .string "Home"
 :RP_TN6 .string "Map"
 :RP_TN7 .string "Book"
 :RP_TN8 .string "Records"
@@ -945,6 +959,7 @@
 :RP_SO4 .string "the animals that walk with you"
 :RP_SO5 .string "the cell that makes ATP while you walk"
 :RP_SO7 .string "every creature, plant and thing you have met"
+:RP_SOH .string "your own house, and the roads between the cities"
 :RP_SN0 .string "health"
 :RP_SN1 .string "armour"
 :RP_SN2 .string "power"
@@ -1004,10 +1019,12 @@
 :RP_HP2 .string "Shift   run,  R   always run"
 :RP_HP3 .string "+ -   the camera nearer and farther"
 :RP_HP4 .string "M   the map in the corner"
-:RP_HP5 .string "N   night"
+:RP_HP5 .string "N   the island's clock three hours on,  P  pick the field you stand in"
 :RP_HP6 .string "H   hide the rows over the picture"
 :RP_HP7 .string "Tab   this screen,  [ ]  its tabs"
 :RP_HP8 .string "F   fight what you stand by"
 :RP_HP9 .string "in a fight: 1-4 a move,  I  a thing,  R  run"
 :RP_HP10 .string "in the Bag: S sells, in a city"
-:RP_HP11 .string "Q or Esc   quit"
+:RP_HP11 .string "E   wade into the water,  J  glide, if your gene has wings"
+:RP_HP12 .string "K   cast a line into the water,  O  sow the field you stand in"
+:RP_HP13 .string "Q or Esc   quit"

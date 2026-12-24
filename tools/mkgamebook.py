@@ -47,7 +47,7 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
             ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("quests", "violet"), ("pets", "green"),
-            ("sky", "amber"), ("reference", "cyan")]
+            ("sky", "amber"), ("travel", "blue"), ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -262,6 +262,8 @@ def gen_tabs():
             "Bag": "what you carry, what you wear, and the bench where you make things",
             "Quests": "jobs taken and done", "Pets": "the creatures that walk with you",
             "Cell": "the cell that makes ATP while you walk",
+            "Home": "your own house -- bed, chest, shelf and garden -- and the roads between "
+                    "the cities",
             "Map": "the whole island from above, with the cities and your own place on it",
             "Book": "every creature, plant and thing you have met",
             "Records": "steps walked, fights won and lost, time played",
@@ -307,6 +309,23 @@ def gen_eggs():
             ("Steps an egg waits", f"{num('PT_HATCH')}"),
             ("The blow it strikes beside you", "a third of its power, against the armour")]
     return ('<table><thead><tr><th>Of pets</th><th>How it stands</th></tr></thead>'
+            + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
+
+
+def gen_travel():
+    """what the water, the wings, the line and the field cost and give, out of travel.inc"""
+    text = source("travel.inc")
+    num = lambda n: int(re.search(rf"\.const {n}\s+(\d+)", text)[1])
+    rows = [("Wings", f"glycine is {num('TV_WING')} in a hundred of your protein or more"),
+            ("A glide", f"three places a tick, while the ground falls away {num('TV_DROP') // 1000}k "
+                        f"in front, for up to {num('TV_GLIDEN')} ticks"),
+            ("Swimming", "half the speed of walking, and nothing comes at you"),
+            ("A cast", f"{num('TV_CAST')} ticks, then the base under the water"),
+            ("Sowing", f"{num('TV_SOWC')} bases: {num('TV_SOWB')} ripeness at once, and "
+                       f"{num('TV_SOWM')} in a hundred growth after"),
+            ("A road", f"an island hour for every {num('TV_HOURS')} places, up to twelve"),
+            ("The bed", "your own city only: you wake whole at first light")]
+    return ('<table><thead><tr><th>Getting about</th><th>What it takes</th></tr></thead>'
             + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
 
 
@@ -396,7 +415,7 @@ GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wea
        "games": gen_games,
        "jobkinds": gen_jobkinds, "story": gen_story,
        "eggs": gen_eggs, "mutkinds": gen_mutkinds,
-       "weather": gen_weather, "seasons": gen_seasons}
+       "weather": gen_weather, "seasons": gen_seasons, "travel": gen_travel}
 
 
 # ---------------------------------------------------------------------

@@ -47,7 +47,7 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
             ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("quests", "violet"), ("pets", "green"),
-            ("reference", "cyan")]
+            ("sky", "amber"), ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -310,6 +310,31 @@ def gen_eggs():
             + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
 
 
+def gen_weather():
+    """the six skies and what each of them does, out of sky.inc"""
+    text = source("sky.inc")
+    row = lambda n: [int(v) for v in re.search(rf":{n}\s+\.quad ([0-9 ]+)", text)[1].split()]
+    sight, grow, near = row("SY_SIGHTT"), row("SY_GROWT"), row("SY_NEART")
+    names = ["clear", "cloud", "rain", "fog", "a storm", "snow"]
+    rows = [f"<tr><td><b>{esc(n)}</b></td><td>{s}%</td><td>{g}%</td><td>{k}%</td></tr>"
+            for n, s, g, k in zip(names, sight, grow, near)]
+    return ('<table><thead><tr><th>The sky</th><th>How far you see</th><th>How fast a plant grows</th>'
+            '<th>How near a creature comes</th></tr></thead>' + "".join(rows) + "</table>")
+
+
+def gen_seasons():
+    """the four seasons: when the light comes and goes, and what grows, out of sky.inc"""
+    text = source("sky.inc")
+    row = lambda n: [int(v) for v in re.search(rf":{n}\s+\.quad ([0-9 ]+)", text)[1].split()]
+    dawn, dusk, grow = row("SY_DAWNT"), row("SY_DUSKT"), row("SY_GROWS")
+    days = int(re.search(r"\.const SY_SEALEN\s+(\d+)", text)[1])
+    names = ["spring", "summer", "autumn", "winter"]
+    rows = [f"<tr><td><b>{esc(n)}</b></td><td>{a}:00</td><td>{b}:00</td><td>{g}%</td></tr>"
+            for n, a, b, g in zip(names, dawn, dusk, grow)]
+    return (f'<table><thead><tr><th>Season ({days} island days each)</th><th>Dawn</th><th>Dusk</th>'
+            '<th>How fast a plant grows</th></tr></thead>' + "".join(rows) + "</table>")
+
+
 def gen_mutkinds():
     """the three kinds of change, in the game's own words, out of pets.inc"""
     text = source("pets.inc")
@@ -370,7 +395,8 @@ GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wea
        "cellparts": gen_cellparts,
        "games": gen_games,
        "jobkinds": gen_jobkinds, "story": gen_story,
-       "eggs": gen_eggs, "mutkinds": gen_mutkinds}
+       "eggs": gen_eggs, "mutkinds": gen_mutkinds,
+       "weather": gen_weather, "seasons": gen_seasons}
 
 
 # ---------------------------------------------------------------------

@@ -48,6 +48,9 @@ class World(Run):
     def __init__(self, line, views=1, blind=True, size=(48, 36)):
         super().__init__(rig.READY, WORLD, line)
         self.wait(lambda: self.var("VIEWS") == 8 and self.var("SLOT") == 5); self.set("VIEWS", views)
+        self.set("SY_FIX", 0); self.set("SY_HOLD", 12)   # a clear noon from the very start, so that
+        # neither the weather nor the hour moves the colours under a test about something else --
+        # and the plant pictures are baked under the same sky the plants themselves are drawn in
         if blind:
             self.blind().em.blind[self.at["DRAW"]] = 0
             self.em.blind[self.at["RP_PORTRAIT"]] = 2; self.em.blind[self.at["RP_CHART"]] = 0
@@ -263,7 +266,9 @@ def t_legs():
     g.hold(3); g.ticks(60); s2 = C.s64(g.em.rd(base, 8)); g.ticks(40); r.append((C.s64(g.em.rd(base, 8)) < s2 and g.walker(0, V) < 0, "back: they go the other way, and slower"))
     g.hold(1); g.ticks(100); g.hold(); g.ticks(120); a, b = g.walker(0, YAW), g.var("CAMYAW"); r.append((abs((a - b + 0x2000000 & 0x3FFFFFF) - 0x2000000) < ONE * 2 and g.walker(0, V) == 0, "it stands still, and the camera is behind it"))
     d = g.var("DIST"); g.key("+"); r.append((g.var("DIST") < d, "+: nearer")); g.key("-"); g.key("-"); r.append((g.var("DIST") > d, "-: farther"))
-    g.key("m"); r.append((g.var("MAPON") == 0, "M: no map")); g.key("n"); r.append((g.var("IS_NIGHT") == 1 and g.var("G3_LOW") == 0x141C40, "N: night")); g.quit()
+    g.key("m"); r.append((g.var("MAPON") == 0, "M: no map")); g.set("SY_HOLD", -1); g.frames(2)
+    h = g.var("SY_HOURV"); g.key("n")       # (the hour is the clock's again for this one)
+    r.append((g.var("SY_HOURV") == (h + 3) % 24, f"N: three hours on, {h} becomes {g.var('SY_HOURV')}")); g.quit()
     return r + [("pictures in" in g.said(), "Q ends it")]
 
 
@@ -392,7 +397,7 @@ def boot():
             with open(os.path.join(rig.E.ROOT, "examples/dna", d, n + ".fa"), "rb") as f: files[f"dna/{d}/{n}.fa"] = f.read()
     for n, (title, seq) in MADE.items(): files[f"dna/small/{n}.fa"] = f"{title}\n{seq}\n".encode()
     files["dna/small/README.txt"] = b"not DNA\n"
-    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc", "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc", "school.inc", "cell.inc", "casino.inc", "quest.inc", "pets.inc"), video=(640, 480))
+    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc", "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc", "school.inc", "cell.inc", "casino.inc", "quest.inc", "pets.inc", "sky.inc"), video=(640, 480))
 
 
 if __name__ == "__main__":

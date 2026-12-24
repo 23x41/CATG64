@@ -76,10 +76,11 @@
 .include "casino.inc"
 .include "quest.inc"
 .include "pets.inc"
+.include "sky.inc"
 :MAIN
   FA_ARGS C
   __TICKS F EPOCH A PL_SEED T
-  RP_START C IT_START C SC_START C CE_START C CA_START C QU_START C  PT_START C
+  RP_START C IT_START C SC_START C CE_START C CA_START C QU_START C  PT_START C  SY_START C
   FA_ARG1 F FETCH8 N MA_MENU *
   FA_ARG1 F CHO WORD C !
   FA_ARG2 F CHO K 128 A WORD C  CHO K 192 A WORD C  CHO K 64 A WORD C !
@@ -219,7 +220,7 @@
   D PN_BUILD C D MEASURE C K 1 A PY_B B
 :PY_B1
   !
-  IS_SKY C SPRITES C
+  SY_SKY C SPRITES C
   VEGET C REGIONS C SETTLE C FG_SOW C IT_SOW C IT_CITYSEE C
   K 0 LEAVE T  K -1 BARAT T  K 0 INFOON T
   PL_CLEAR C  __TICKS F PL_LAST T
@@ -452,7 +453,7 @@
   TICKN F K 1 A TICKN T
   RP_PLAYED F K 1 A RP_PLAYED T
   CE_TICK C                         # your cell works while you walk
-  QU_TICK C  PT_TICK C                         # the day turns over, and the tally is kept
+  QU_TICK C  PT_TICK C  SY_TICK C                         # the day turns over, and the tally is kept
   AN_CLOCK F K 1 A AN_CLOCK T
   K 0 WHO C
   K 1 PL_WAY C K 7 PL_WAY C O  K 0 PL_WAY C K 5 PL_WAY C O S TURNS M RP_OTURN F M K 100 V
@@ -628,7 +629,7 @@
   D K -1 E KE_E *
   D K 27 E KE_ESC *  D K 'Q' E KE_Q *
   D K 9 E KE_T *  D K 'H' E KE_H *  D K 'F' E KE_F *  D K 'L' E KE_L *  D K 'G' E KE_G *  D K 'T' E KE_TALK *  D K 't' E KE_TALK *
-  D RP_AKEY F E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *
+  D RP_AKEY F E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *  D K 'P' E KE_PICK *
   D K '+' E U K '=' E O U K 2002 E O KE_P *
   D K '-' E U K 2003 E O KE_M *
   ! KEYS B
@@ -645,7 +646,8 @@
 :KE_TALK ! QU_HERE C N KEYS *       # and somebody to talk to
   K 1 TALKON T R
 :KE_C ! MAPON F N MAPON T KEYS B
-:KE_N ! IS_NIGHT F N IS_NIGHT T IS_SKY C SPRITES C IS_SKY C K -1 BARAT T KEYS B
+:KE_N ! SY_SKIP C SPRITES C K -1 BARAT T KEYS B     # N turns the island's clock on three hours
+:KE_PICK ! SY_PICK C K -1 BARAT T KEYS B
 :KE_R ! RUNS F N RUNS T KEYS B
 :KE_P ! DIST F K 7 M K 3 > K 45000 MAX DIST T KEYS B
 :KE_M ! DIST F K 9 M K 3 > K 330000 MIN DIST T KEYS B
@@ -967,6 +969,7 @@
   IT_SHOPC F K 0 L BA_NS *
   &"   L  school   G  house   T  talk" K 0x40E8FF SAY C
 :BA_NS
+  &"   " LAB C SY_LINE C K 0x8ADCFF SAY C
   QU_TIPNOW C D N BA_NT *
   K 32 ROW C Z K 0x39FF8E SAY C
   K 41 ROW C
@@ -975,7 +978,7 @@
   !
   K 41 ROW C
 :BA_NT2
-  &"up down walk   left right turn   Shift run   + -  camera   M map   N night   F fight   Tab info   Q" K 0x8A93B8 SAY B
+  &"up down walk   left right turn   Shift run   + -  camera   M map   N hours on   P pick   F fight   Tab info   Q" K 0x8A93B8 SAY B
 :ROW                                # (dots down --)
   TS F M BY F A ROWY T  TS F K 8 M TX T R
 :LAB  K 0x8A93B8 SAY B

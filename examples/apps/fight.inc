@@ -282,7 +282,8 @@
   D FG_FSZ M FG_FOE A FG_FP T
   FG_FP F FF_X A F WALKERS F S D G3_MUL C
   FG_FP F FF_Z A F WALKERS W_Z A F S D G3_MUL C A
-  FG_NEAR D G3_MUL C G N FG_TO_YES *
+  SY_NEARV F D G3_MUL C G N FG_TO_YES *  # fog keeps it off you; a storm makes it bold
+                                        # (the tick works it out; this runs per creature)
   ! K 0 R
 :FG_TO_YES
   FG_FIGHT C K 1 R

@@ -67,6 +67,7 @@
 .include "flora.inc"
 .include "fauna.inc"
 .include "rpg.inc"
+.include "skills.inc"
 .include "rpginfo.inc"
 .include "fight.inc"
 .include "items.inc"
@@ -441,6 +442,7 @@
   D K 0 L N TI_2 *
   K 2 V                                             # back is slower
 :TI_2
+  SK_WALK C                                         # long legs walk faster
   WALK C
   WP F W_YAW A F CAMYAW F S K 0x2000000 A K 0x3FFFFFF P K 0x2000000 S      # the camera comes round
   K 14 V CAMYAW F A K 0x3FFFFFF P CAMYAW T

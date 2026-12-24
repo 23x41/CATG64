@@ -45,7 +45,8 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 
 # (chapter file, accent colour).  One or more chapters per step of the game.
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
-            ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("reference", "cyan")]
+            ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
+            ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -248,8 +249,10 @@ def gen_types():
 def gen_tabs():
     """the info screen's tabs, from rpginfo.inc's own list"""
     text = source("rpginfo.inc")
-    m = re.search(r":RP_TABS?\b[^\n]*\n((?:\s+\.quad[^\n]*\n)+)", text)
-    names = re.findall(r":RP_TN\d+\s+\.string \"([^\"]*)\"", text)
+    m = re.search(r":RP_TABN\b[^\n]*\n?((?:\s+\.quad[^\n]*\n)*)", text)
+    order = re.findall(r"RP_TN\w*", (m[0] if m else "").replace("RP_TABN", "", 1))
+    said = dict(re.findall(r":(RP_TN\w*)\s+\.string \"([^\"]*)\"", text))
+    names = [said[k] for k in order if k in said]
     if not names: raise SystemExit("mkgamebook: cannot find the tab names in rpginfo.inc")
     what = {"You": "your creature turning in 3-D, and every number it has",
             "DNA": "the gene you are: its bases, codons and protein, and what it does in life",
@@ -260,13 +263,32 @@ def gen_tabs():
             "Book": "every creature, plant and thing you have met",
             "Records": "steps walked, fights won and lost, time played",
             "Options": "sound, difficulty, peaceful mode, the camera, the colours, your own keys",
-            "Help": "every key, on one page", "Game": "save, load, and leave"}
+            "Help": "every key, on one page", "Game": "save, load, and leave",
+            "Skills": "three branches of six, the points you have, and the keys your moves sit under"}
     rows = [f'<tr><td><b>{esc(n)}</b></td><td>{esc(what.get(n, ""))}</td></tr>' for n in names]
     return '<table><thead><tr><th>Tab</th><th>What is on it</th></tr></thead>' + "".join(rows) + "</table>"
 
 
+def gen_skills():
+    """the three branches, from skills.inc's own tables"""
+    text = source("skills.inc")
+    names = dict(re.findall(r":(SK_N\d+)\s+\.string \"([^\"]*)\"", text))
+    whats = dict(re.findall(r":(SK_W\d+)\s+\.string \"([^\"]*)\"", text))
+    brs = [v for _, v in sorted(re.findall(r":(SK_B\d)\s+\.string \"([^\"]*)\"", text))]
+    per = int(re.search(r"\.const SK_PER\s+(\d+)", text)[1])
+    n = int(re.search(r"\.const SK_N\s+(\d+)", text)[1])
+    rows = []
+    for i in range(n):
+        nm, wh = names.get(f"SK_N{i}", ""), whats.get(f"SK_W{i}", "")
+        if i % per == 0:
+            rows.append(f'<tr><td colspan="3" class="br"><b>{esc(brs[i // per])}</b></td></tr>')
+        rows.append(f'<tr><td>{i % per + 1}</td><td><b>{esc(nm)}</b></td><td>{esc(wh)}</td></tr>')
+    return ('<table><thead><tr><th>In its branch</th><th>Skill</th><th>What it does</th></tr></thead>'
+            + "".join(rows) + "</table>")
+
+
 GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wear,
-       "levels": gen_levels, "stats": gen_stats, "types": gen_types, "tabs": gen_tabs}
+       "levels": gen_levels, "stats": gen_stats, "types": gen_types, "tabs": gen_tabs, "skills": gen_skills}
 
 
 # ---------------------------------------------------------------------

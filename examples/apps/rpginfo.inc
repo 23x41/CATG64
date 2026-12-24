@@ -1,5 +1,5 @@
 # rpginfo.inc -- the info screen, which Tab opens while the game waits.  It comes after
-# rpg.inc.  Twelve tabs; the ones whose step has not come yet say so.
+# rpg.inc and skills.inc.  Thirteen tabs; the ones whose step has not come yet say so.
 #
 #   RP_INFO  (-- 0 close | 1 quit | 2 other DNA)
 #
@@ -11,7 +11,11 @@
 # in order; they count the rows in RP_RN and remember where the first one is, so that a
 # click lands on the same row the keys do.
 
-.const RP_TABS  12
+.const RP_TABS  13
+.const RP_TBAG  2                   # the tabs the code names, so a new one can be put
+.const RP_TSKIL 3                   # between them without hunting for numbers
+.const RP_TOPT  10
+.const RP_TGAME 12
 .const RP_TABX  12                  # a tab: from there, so wide, so high, and so much lower
 .const RP_TABW  148
 .const RP_TABH  21
@@ -107,9 +111,9 @@
 :RPI_N2
   R
 :RP_HASSET                          # (-- flag)  has the row under the cursor a setting?
-  RP_TAB F K 2 E  RP_ROW F N  P RPS_Y *
-  RP_TAB F K 9 E  RP_ROW F K 12 L  P RPS_Y *
-  RP_TAB F K 11 E  RP_ROW F K 3 E  P RPS_Y *
+  RP_TAB F RP_TBAG E  RP_ROW F N  P RPS_Y *
+  RP_TAB F RP_TOPT E  RP_ROW F K 12 L  P RPS_Y *
+  RP_TAB F RP_TGAME E  RP_ROW F K 3 E  P RPS_Y *
   K 0 R
 :RPS_Y
   K 1 R
@@ -179,9 +183,10 @@
 # ---------------------------------------------------------------------
 :RP_NROWS                           # (-- n)
   RP_TAB F N RPW_YOU *
-  RP_TAB F K 2 E RPW_BAG *
-  RP_TAB F K 9 E RPW_OPT *
-  RP_TAB F K 11 E RPW_GAME *
+  RP_TAB F RP_TBAG E RPW_BAG *
+  RP_TAB F RP_TSKIL E RPW_SKILL *
+  RP_TAB F RP_TOPT E RPW_OPT *
+  RP_TAB F RP_TGAME E RPW_GAME *
   K 0 R
 :RPW_BAG
   K 1 IT_SHOPROWS C A IT_NHELD C A IT_NWORNS C A R
@@ -190,6 +195,8 @@
   K 5 R                             # a point to spend: five numbers to put it on
 :RPW_0
   K 0 R
+:RPW_SKILL
+  SK_N R
 :RPW_OPT
   K 13 R
 :RPW_GAME
@@ -197,9 +204,10 @@
 
 :RP_DOROW                           # Enter on the row
   RP_TAB F N RPD_YOU *
-  RP_TAB F K 2 E RPD_BAG *
-  RP_TAB F K 9 E RPD_OPT *
-  RP_TAB F K 11 E RPD_GAME *
+  RP_TAB F RP_TBAG E RPD_BAG *
+  RP_TAB F RP_TSKIL E RPD_SKILL *
+  RP_TAB F RP_TOPT E RPD_OPT *
+  RP_TAB F RP_TGAME E RPD_GAME *
   R
 :RPD_BAG
   RP_ROW F N RPD_MAKE *
@@ -238,6 +246,22 @@
   RP_NOTE UI_NEW C &"a point on " UI_ADD C RP_ROW F K 3 < RP_STATN A F UI_ADD C
 :RPD_R
   R
+:RPD_SKILL
+  RP_ROW F D SK_HAS C RPD_SK1 *
+  D SK_LEARN C N RPD_SK0 *
+  RP_NOTE UI_NEW C &"you learn " UI_ADD C SK_NAME C UI_ADD C R
+:RPD_SK0
+  ! RP_NOTE UI_NEW C &"the one above it comes first, and it costs a point" UI_ADD C R
+:RPD_SK1
+  D SK_MOVE C N RPD_SK2 *
+  D SK_PUT C
+  RP_NOTE UI_NEW C &"its move is on key " UI_ADD C SK_MOVE C SK_MOVEIS C
+  D K 0 L RPD_SK3 *
+  K 1 A UI_ADDN C R
+:RPD_SK3
+  ! RP_NOTE UI_NEW C &"its move is on no key now" UI_ADD C R
+:RPD_SK2
+  ! RP_NOTE UI_NEW C &"you know that one already" UI_ADD C R
 :RPD_OPT
   RP_ROW F K 12 E RPD_KEYS *
   K 1 RP_TURN C R
@@ -264,11 +288,11 @@
   RP_NOTE UI_NEW C &"slot " UI_ADD C RP_SVSLOT F K 1 A UI_ADDN C &" has nothing in it" UI_ADD C R
 
 :RP_QUITASK                         # (--)  Q on the island: the Game tab, so nobody loses a hero
-  K 11 RP_TAB T  K 0 RP_ROW T
+  RP_TGAME RP_TAB T  K 0 RP_ROW T
   RP_NOTE UI_NEW C &"save before you go?  Enter on a slot saves it.  Q leaves, Tab stays" UI_ADD C R
 
 :RP_SELLROW                         # S on a thing you hold, while a city's shop is open
-  RP_TAB F K 2 E N RPS_R *
+  RP_TAB F RP_TBAG E N RPS_R *
   IT_SHOPROWS C N RPS_R *
   RP_ROW F N RPS_R *
   RP_ROW F K 1 S IT_SHOPROWS C S RP_BAGROW T
@@ -285,9 +309,9 @@
   R
 
 :RP_TURN                            # (-1|1 --)  left or right on a row that has a setting
-  RP_TAB F K 2 E RPT_BAG *
-  RP_TAB F K 9 E RPT_OPT *
-  RP_TAB F K 11 E RPT_GAME *
+  RP_TAB F RP_TBAG E RPT_BAG *
+  RP_TAB F RP_TOPT E RPT_OPT *
+  RP_TAB F RP_TGAME E RPT_GAME *
   ! R
 :RPT_BAG                            # left and right walk the codon you would make
   RP_ROW F N RPT_B1 *
@@ -385,6 +409,49 @@
 # ---------------------------------------------------------------------
 # the pages
 # ---------------------------------------------------------------------
+:RP_PSKILL
+  &"Skills" RP_HEAD C
+  &"points to spend" SK_PT F RP_PAIRN C
+  RP_NOTE3 UI_NEW C &"Enter learns the one under the cursor.  The one above it comes first."
+  UI_ADD C RP_NOTE3 K 0x8A93B8 RP_OUTL C
+  K 0 RP_RN T
+  K 0 RP_SKB T
+:RPSK_B                             # ( )  the three branches, one under the other
+  RP_SKB F SK_BRS L N RPSK_BE *
+  RP_GAP C
+  RP_SKB F SK_BRNAME C K 0xFFE45E RP_OUTL C
+  K 0 RP_SKI T
+:RPSK_L
+  RP_SKI F SK_PER L N RPSK_LE *
+  RP_ROWHERE C
+  RP_SKB F SK_PER M RP_SKI F A RP_SKILLINE C
+  RP_RN F K 1 A RP_RN T
+  RP_SKI F K 1 A RP_SKI T
+  RPSK_L B
+:RPSK_LE
+  RP_SKB F K 1 A RP_SKB T
+  RPSK_B B
+:RPSK_BE
+  R
+
+:RP_SKILLINE                        # (i --)  one skill, as it stands
+  D SK_HAS C RPSL_ON *
+  RP_NOTE2 UI_NEW C &"  -  " UI_ADD C
+  D SK_NAME C UI_ADD C &" -- " UI_ADD C SK_WHAT C UI_ADD C
+  RP_NOTE2 RP_ROWINK C RP_OUTL C R
+:RPSL_ON
+  RP_NOTE2 UI_NEW C &"  +  " UI_ADD C
+  D SK_NAME C UI_ADD C &" -- " UI_ADD C D SK_WHAT C UI_ADD C
+  SK_MOVE C D N RPSL_NM *
+  SK_MOVEIS C D K 0 L RPSL_OFF *
+  &"   (key " UI_ADD C K 1 A UI_ADDN C &")" UI_ADD C
+  RP_NOTE2 RP_ROWINK C RP_OUTL C R
+:RPSL_OFF
+  ! &"   (on no key)" UI_ADD C
+  RP_NOTE2 RP_ROWINK C RP_OUTL C R
+:RPSL_NM
+  ! RP_NOTE2 RP_ROWINK C RP_OUTL C R
+
 :RP_PYOU
   &"You" RP_HEAD C
   AN_PI F AN_I_NAME A K 0xFFE45E RP_OUTL C
@@ -751,12 +818,12 @@
   ! ! R
 
 .align 8
-:RP_PAGES .quad RP_PYOU RP_PDNA RP_PBAG RP_PSOON RP_PSOON RP_PSOON
-          .quad RP_PMAP RP_PSOON RP_PRECS RP_POPTS RP_PHELP RP_PGAME
-:RP_TABN  .quad RP_TN0 RP_TN1 RP_TN2 RP_TN3 RP_TN4 RP_TN5
-          .quad RP_TN6 RP_TN7 RP_TN8 RP_TN9 RP_TN10 RP_TN11
-:RP_SOON  .quad RP_SO0 RP_SO0 RP_SO2 RP_SO3 RP_SO4 RP_SO5
-          .quad RP_SO0 RP_SO7 RP_SO0 RP_SO0 RP_SO0 RP_SO0
+:RP_PAGES .quad RP_PYOU RP_PDNA RP_PBAG RP_PSKILL RP_PSOON RP_PSOON
+          .quad RP_PSOON RP_PMAP RP_PSOON RP_PRECS RP_POPTS RP_PHELP RP_PGAME
+:RP_TABN  .quad RP_TN0 RP_TN1 RP_TN2 RP_TNS RP_TN3 RP_TN4
+          .quad RP_TN5 RP_TN6 RP_TN7 RP_TN8 RP_TN9 RP_TN10 RP_TN11
+:RP_SOON  .quad RP_SO0 RP_SO0 RP_SO2 RP_SO0 RP_SO3 RP_SO4
+          .quad RP_SO5 RP_SO0 RP_SO7 RP_SO0 RP_SO0 RP_SO0 RP_SO0
 :RP_TSHAD .quad 0x140E28 0x4A2A6E
 :RP_SHAD2 .quad 0x8A93B8 0xFF2BD6
 :RP_TINK  .quad 0xA0A8C8 0xF0F6FF
@@ -798,6 +865,8 @@
 :RP_MY2   .quad 0
 :RP_MD    .quad 1
 :RP_BROW  .quad 0
+:RP_SKB   .quad 0
+:RP_SKI   .quad 0
 :RP_BAGROW .quad 0
 :RP_BI    .quad 0
 :RP_SLV   .zero 24
@@ -817,6 +886,7 @@
 :RP_TN9 .string "Options"
 :RP_TN10 .string "Help"
 :RP_TN11 .string "Game"
+:RP_TNS .string "Skills"
 :RP_SO0 .string "nothing here yet"
 :RP_SO2 .string "what you carry: it begins with the things there are to find"
 :RP_SO3 .string "what the creatures of the cities ask of you"

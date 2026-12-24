@@ -23,14 +23,15 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 32                          # entries in RP_VARS as this step leaves it
+NVARS = 33                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
 # after the quads a save holds whole blocks of memory: RP_BLOBS is address and length, in pairs
 BLOBS = sum(int(n) for n in re.findall(r"\b[A-Z][A-Z_0-9]* (\d+)",
                                        re.search(r":RP_BLOBS\s+(.*?)\n\s*\.quad 0 0", _RPG, re.S)[1]))
-TABS = "You DNA Bag Quests Pets Cell Map Book Records Options Help Game".split()
+TABS = "You DNA Bag Skills Quests Pets Cell Map Book Records Options Help Game".split()
+T_BAG, T_SKILL, T_OPT, T_GAME = TABS.index("Bag"), TABS.index("Skills"), TABS.index("Options"), TABS.index("Game")
 # fauna.inc reads at most AN_REGS * AN_REGMAX + 2 codons of a gene
 CAP = 11 * 118 + 2
 
@@ -107,6 +108,16 @@ class Game(Run):
         return self
 
     def note(self): return self.bytes("RP_NOTE", 127).split(b"\0")[0].decode("latin-1")
+
+    def row(self, i):
+        """move to row i of the page, from wherever the cursor is"""
+        for _ in range(60):
+            at = self.var("RP_ROW")
+            if at == i: return self
+            self.ikey(UP if at > i else DOWN)
+            if self.var("RP_ROW") == at: break          # it will not go there: the page is shorter
+        raise SystemExit(f"row {i} is not on tab {self.var('RP_TAB')} (the cursor stopped at {self.var('RP_ROW')})")
+
     def cry(self): return self.bytes("RP_CRY", 191).split(b"\0")[0].decode("latin-1")   # what the island itself says
     def save(self, path="/world1.rpg"): return C.FS2(bytes(self.em.ata.d)).read(path.lstrip("/"))
     def quit(self):
@@ -194,7 +205,7 @@ def t_curve():
     r.append((total == 186200, f"all fifty levels together: {total} experience"))
     g = Game()
     g.set("RP_XP", total); g.set("RP_LEVEL", 1); g.set("RP_POINTS", 0)
-    g.info().goto(11); g.ikey("1")                  # any key sends it round the loop; no level is given here
+    g.info().goto(T_GAME); g.ikey("1")                  # any key sends it round the loop; no level is given here
     g.shut()
     r.append((g.var("RP_LEVEL") == 1, "experience alone does not give a level: RP_GAIN does that"))
     r.append(g.sane())
@@ -206,7 +217,7 @@ def t_save():
     g = Game(); r = []
     g.set("RP_LEVEL", 7); g.set("RP_XP", 55); g.set("RP_ATP", 404); g.set("RP_WON", 3); g.set("RP_STEPS", 91)
     g.set("RP_OPEACE", 1)
-    g.info().goto(11)
+    g.info().goto(T_GAME)
     g.ikey("\r")                                   # row 0: save in slot 1
     r.append(("saved in slot 1" in g.note(), f"the Game tab saves: {g.note()!r}"))
     blob = g.save("/world1.rpg")
@@ -242,7 +253,7 @@ def t_oldsave():
     g.set("RP_LEVEL", 1); g.set("RP_XP", 0); g.set("RP_ATP", 0); g.set("RP_POINTS", 4)
     vest = next(i for i, (nm, *_) in enumerate(IROWS) if nm == "silk vest")
     g.set("IT_BAG", 3, vest)
-    g.info().goto(11)
+    g.info().goto(T_GAME)
     g.ikey(DOWN, 3); g.ikey(RIGHT)                      # the load row, and slot 2
     r.append((g.var("RP_SVSLOT") == 1, f"slot {g.var('RP_SVSLOT') + 1} is chosen"))
     g.ikey("\r")
@@ -287,8 +298,8 @@ def t_options():
     """the Options tab changes the game, and peaceful mode is one of them"""
     g = Game(); r = []
     g.info()
-    g.goto(9)
-    r.append((g.var("RP_TAB") == 9, "the Options tab"))
+    g.goto(T_OPT)
+    r.append((g.var("RP_TAB") == T_OPT, "the Options tab"))
     g.ikey(DOWN, 3)                                # peaceful
     r.append((g.var("RP_ROW") == 3, "the fourth row is peaceful"))
     g.ikey(RIGHT); r.append((g.var("RP_OPEACE") == 1, "right turns peaceful on"))
@@ -314,7 +325,7 @@ def t_keys():
     g.key("H", 2); r.append((g.var("RP_QUIET") == 0, "and shows them again"))
     g.key("M", 2); r.append((g.var("MAPON") == 0, "M puts the map away"))
     g.info()
-    g.goto(9)
+    g.goto(T_OPT)
     g.set("RP_ROW", 12); g.settle()
     g.ikey("\r"); r.append((g.var("RP_GRAB") == 1, "Options waits for a new key for the map"))
     g.ikey("P"); r.append((g.var("RP_AKEY") == ord("P") and g.var("RP_GRAB") == 0, "and takes P"))
@@ -335,7 +346,7 @@ def boot():
                 files[f"dna/{d}/{n}.fa"] = f.read()
     rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
-                                                   "rpg.inc", "rpginfo.inc", "fight.inc", "items.inc"), video=(640, 480))
+                                                   "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc"), video=(640, 480))
 
 
 
@@ -343,14 +354,16 @@ def boot():
 # ---------------------------------------------------------------------
 # step 2: the creatures of the island, and the turn-based fights
 # ---------------------------------------------------------------------
-KSZ, FSZ, WSZ = 128, 64, 128
+# a fighter's fields and their size, read out of fight.inc so that a new field cannot
+# quietly move them under the tests
+_FIGHT = open(os.path.join(APPS, "fight.inc")).read()
+FW = {k: int(v) for k, v in re.findall(r"\.const FW_(\w+)\s+(\d+)", _FIGHT) if k != "SZ"}
+KSZ, FSZ, WSZ = 128, 64, int(re.search(r"\.const FW_SZ\s+(\d+)", _FIGHT)[1])
 FG_LINES, FG_LOGW = 5, 128
 MOVENAME = {1: "Strike", 2: "its own move", 3: "Sting", 4: "Refold"}
 KBASE = 0x7010000
 FK = dict(NC=0, AA=8, HP=16, ARM=24, POW=32, SPD=40, STING=48, TYPE=56, GENE=64, SEEN=72)
 FF = dict(KIND=0, LV=8, X=16, Z=24, LIVE=32, WAIT=40, BOSS=48, NIGHT=56)
-FW = dict(MAX=0, HP=8, ARM=16, POW=24, SPD=32, STING=40, TYPE=48, POIS=56, DOSE=64,
-          BLIND=72, SKIP=80, USES=88, AA=96, LV=104)
 M64 = 2 ** 64 - 1
 
 
@@ -602,6 +615,100 @@ def t_moves():
     g.set("FG_SHUT", 1); g.done(); g.quit(); return r
 
 
+def t_skills():
+    """three branches of six: the order they come in, what they do to your numbers,
+    a new move under a key, the point every other level, and a save that holds them"""
+    g = Battle(); r = []
+    g.set("RP_OPEACE", 1)
+    r.append((g.var("SK_PT") == 0 and not any(g.var("SK_ON", i) for i in range(18)),
+              "a new hero has no skills and no points"))
+    r.append(([g.var("SK_SLOT", i) for i in range(4)] == [1, 2, 3, 4],
+              "and the four keys do the four moves they always did"))
+
+    # the tab, and the order within a branch
+    g.info().goto(T_SKILL)
+    r.append((g.var("RP_TAB") == T_SKILL, "the Skills tab is there"))
+    g.set("SK_PT", 1); g.row(1); g.ikey("\r")
+    r.append((g.var("SK_ON", 1) == 0 and g.var("SK_PT") == 1,
+              f"the second of a branch cannot be learned first: {g.note()!r}"))
+    g.set("RP_ADD1", 20)                               # points of armour, so a tenth of it shows
+    pow0, arm0 = g.var("RP_POW"), g.var("RP_ARM") + 20
+    g.row(0); g.ikey("\r")
+    r.append((g.var("SK_ON", 0) == 1 and g.var("SK_PT") == 0,
+              f"Enter on the first learns it and spends the point: {g.note()!r}"))
+    r.append((g.var("RP_POW") == pow0 * 11 // 10,
+              f"a strong arm: power {pow0} becomes {g.var('RP_POW')}"))
+    g.set("SK_PT", 1); g.row(1); g.ikey("\r")
+    r.append((g.var("SK_ON", 1) == 1 and g.var("RP_ARM") == min(60, arm0 * 11 // 10),
+              f"and now the second: armour {arm0} becomes {g.var('RP_ARM')}"))
+
+    # the move the sixth of a branch teaches, and the key it sits under
+    g.set("SK_PT", 4)
+    for i in (2, 3, 4, 5): g.row(i); g.ikey("\r")
+    r.append((g.var("SK_ON", 5) == 1 and g.var("SK_PT") == 0, "the whole Fighter branch costs six points"))
+    slots = []
+    for _ in range(4):
+        g.row(5); g.ikey("\r"); slots.append([g.var("SK_SLOT", i) for i in range(4)])
+    r.append((slots == [[1, 5, 3, 4], [1, 2, 5, 4], [1, 2, 3, 5], [1, 2, 3, 4]],
+              f"Enter on a learned move walks it along the keys and off again: {slots}"))
+    g.row(5); g.ikey("\r")                            # back under key 2
+    g.shut()
+
+    # in a fight that key does what the skill put there
+    n = dayfoe(g)
+    g.pick(n)
+    g.bkey("\r"); g.wait(lambda: g.var("FG_PH") == 1, chunk=400)
+    g.setwho(0, "SPD", 99); g.setwho(1, "POW", 1); g.setwho(0, "HP", 999)
+    g.move("2")
+    said = [ln for ln in g.log() if "Crush" in ln]
+    r.append((bool(said), f"key 2 is a Crush now: {(said or g.log())[0]!r}"))
+    g.set("FG_SHUT", 1); g.done()
+
+    # a scholar is paid more for the same fight, and an even level brings a point
+    g.info().goto(T_SKILL); g.set("SK_PT", 1); g.row(12); g.ikey("\r"); g.shut()
+    r.append((g.var("SK_ON", 12) == 1, "a scholar is learned, in another branch"))
+    g.set("RP_XP", 0); g.set("RP_LEVEL", 40); g.set("SK_PT", 0)
+    m = dayfoe(g)
+    g.pick(m, seed=seed_that_hits(5))
+    g.bkey("\r"); g.wait(lambda: g.var("FG_PH") == 1, chunk=400)
+    for _ in range(12):
+        if g.var("FG_OVER"): break
+        g.setwho(1, "HP", 1); g.setwho(1, "POW", 1); g.setwho(0, "POW", 90)
+        g.setwho(0, "SPD", 99); g.setwho(0, "HP", 999)
+        g.move("1")
+    prize = g.var("FG_PRIZE")
+    g.done()
+    r.append((g.var("RP_XP") == prize * 5 // 4,
+              f"a scholar turns {prize} experience into {g.var('RP_XP')}"))
+    g.set("RP_LEVEL", 3); g.set("RP_XP", need(3) - 1); g.set("SK_PT", 0)
+    k = dayfoe(g)
+    g.pick(k, seed=seed_that_hits(7))
+    g.bkey("\r"); g.wait(lambda: g.var("FG_PH") == 1, chunk=400)
+    for _ in range(12):
+        if g.var("FG_OVER"): break
+        g.setwho(1, "HP", 1); g.setwho(1, "POW", 1); g.setwho(0, "POW", 90)
+        g.setwho(0, "SPD", 99); g.setwho(0, "HP", 999)
+        g.move("1")
+    g.done()
+    r.append((g.var("RP_LEVEL") >= 4 and g.var("SK_PT") == 1,
+              f"level {g.var('RP_LEVEL')} brings {g.var('SK_PT')} skill point: one at every even level"))
+
+    # and a save holds all of it
+    g.set("SK_PT", 3)
+    g.info().goto(T_GAME); g.row(0); g.ikey("\r")
+    g.shut()
+    g.set("SK_PT", 0)
+    for i in range(18): g.set("SK_ON", 0, i)
+    g.set("SK_SLOT", 2, 1)
+    g.info().goto(T_GAME); g.row(3); g.ikey("\r"); g.shut()
+    r.append((g.var("SK_PT") == 3 and g.var("SK_ON", 0) == 1 and g.var("SK_ON", 12) == 1
+              and g.var("SK_SLOT", 1) == 5,
+              f"a save holds the skills, the points and the keys: {g.var('SK_PT')} points, "
+              f"key 2 does move {g.var('SK_SLOT', 1)}"))
+    r.append(g.sane())
+    g.quit(); return r
+
+
 def t_outcome():
     """winning, losing, and getting away"""
     g = Battle(); r = []
@@ -720,16 +827,7 @@ class Bag(Battle):
 
     def bagtab(self):
         """the info screen, on the Bag"""
-        self.info().goto(2); return self
-
-    def row(self, i):
-        """move to row i of the page, from wherever the cursor is"""
-        for _ in range(60):
-            at = self.var("RP_ROW")
-            if at == i: return self
-            self.ikey(UP if at > i else DOWN)
-            if self.var("RP_ROW") == at: break          # it will not go there: the page is shorter
-        raise SystemExit(f"row {i} is not on tab {self.var('RP_TAB')} (the cursor stopped at {self.var('RP_ROW')})")
+        self.info().goto(T_BAG); return self
 
 
 def t_things():
@@ -875,7 +973,7 @@ def t_fightitem():
     g.pick(m); g.bkey("\r"); g.wait(lambda: g.var("FG_PH") == 1, chunk=400)
     g.setwho(0, "HP", 20); g.setwho(0, "SPD", 99); g.setwho(1, "POW", 1)
     g.press("I", lambda: g.var("RP_OPEN") == 1); g.settle()
-    r.append((g.var("RP_OPEN") == 1 and g.var("RP_TAB") == 2, "I in a fight opens the Bag"))
+    r.append((g.var("RP_OPEN") == 1 and g.var("RP_TAB") == T_BAG, "I in a fight opens the Bag"))
     held = [i for i in range(len(IROWS)) if g.held(i)]
     g.row(1 + held.index(drink)); g.ikey("\r")
     g.wait(lambda: g.var("RP_OPEN") == 0, chunk=400)
@@ -898,10 +996,10 @@ def t_bagsave():
     vest = next(i for i, (nm, *_) in enumerate(IROWS) if nm == "silk vest")
     g.set("IT_BAG", 7, vest); g.setbases(t=3, c=4, a=5, g=6)
     g.bagtab(); g.row(1 + [i for i in range(len(IROWS)) if g.held(i)].index(vest)); g.ikey("\r")
-    g.goto(11); g.row(0); g.ikey("\r")
+    g.goto(T_GAME); g.row(0); g.ikey("\r")
     r.append(("saved" in g.note(), f"saved with things in the bag: {g.note()!r}"))
     g.set("IT_BAG", 0, vest); g.setbases(); g.set("IT_WORN", 0, 0)
-    g.goto(11); g.row(3); g.ikey("\r")
+    g.goto(T_GAME); g.row(3); g.ikey("\r")
     r.append((g.held(vest) == 6 and g.worn(0) == vest,
               f"and they come back: {g.held(vest)} vests in the bag, {g.worn(0)} worn"))
     r.append((g.bases() == [3, 4, 5, 6], f"the bases with them: {g.bases()}"))

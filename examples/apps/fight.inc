@@ -62,7 +62,9 @@
 .const FW_AA    96
 .const FW_LV    104
 .const FW_NAME  112
-.const FW_SZ    128
+.const FW_GUARD 120                 # turns of a Dodge left
+.const FW_CHARGE 128                # 1: the next blow counts double
+.const FW_SZ    144
 
 # ---------------------------------------------------------------------
 # the island's genes become the creatures that live on it
@@ -518,15 +520,16 @@
   FG_W1P F FW_HP A F N FG_BK_IWIN *
   K 2 FG_PH T FG_WAITN C FG_PAUSE T R
 :FG_BK_IWIN
-  K 1 FG_OVER T K 9 FG_PH T FG_WINNINGS C R
+  FG_WINNINGS C K 1 FG_OVER T K 9 FG_PH T R
 :FG_BK_I3
   R
 :FG_BK_RUN
   ! FG_TRYRUN C R
 :FG_BK_MOVE
-  K '1' S K 1 A FG_YOURS C R
+  K '1' S K 1 A SK_MOVEOF C FG_YOURS C R    # a skill can change what a key does
 
 :FG_TRYRUN
+  SK_RUNS C FG_TR_YES *
   K 100 PL_RND C
   FG_W0P F FW_SPD A F FG_W1P F FW_SPD A F S K 40 A K 10 MAX K 90 MIN L FG_TR_YES *
   FG_NEWLOG C &"You try to get away, and cannot." FG_SAY C
@@ -542,7 +545,7 @@
   FG_W1P F FW_HP A F N FG_YO_WIN *
   K 2 FG_PH T FG_WAITN C FG_PAUSE T R
 :FG_YO_WIN
-  K 1 FG_OVER T K 9 FG_PH T FG_WINNINGS C R
+  FG_WINNINGS C K 1 FG_OVER T K 9 FG_PH T R
 
 :FG_AFTER                           # the pause is over
   FG_PH F K 2 E N FG_AF_3 *
@@ -552,11 +555,12 @@
   K 3 FG_PH T FG_WAITN C FG_PAUSE T R
 :FG_AF_3
   FG_POISON C
+  FG_WEAROFF C
   FG_W0P F FW_HP A F N FG_AF_LOSE *
   FG_W1P F FW_HP A F N FG_AF_WIN *
   K 1 FG_PH T R
 :FG_AF_WIN
-  K 1 FG_OVER T K 9 FG_PH T FG_WINNINGS C R
+  FG_WINNINGS C K 1 FG_OVER T K 9 FG_PH T R
 :FG_AF_LOSE
   K 2 FG_OVER T K 9 FG_PH T R
 
@@ -585,7 +589,10 @@
   FG_MOVED F K 1 S K 3 < FG_MOVEN A F FG_SAY C &".  " FG_SAY C   # moves are 1 to 4, the names 0 to 3
   FG_MOVED F K 3 E FG_ATT F FW_STING A F K 4 L P FG_AC_FOLD *
   FG_MOVED F K 4 E FG_AC_OWN *
+  FG_MOVED F K 6 E FG_AC_DODGE *             # a dodge and a catalyst never miss
+  FG_MOVED F K 7 E FG_AC_CAT *
   FG_MISSES C FG_AC_MISS *
+  FG_MOVED F K 5 E FG_AC_CRUSH *
   FG_MOVED F K 2 E FG_AC_TYPE *
   FG_MOVED F K 3 E FG_AC_STING *
   FG_ATT F FW_POW A F K 100 FG_SOFTEN C FG_HURT C
@@ -607,6 +614,17 @@
   FG_ATT F FW_STING A F K 1 > K 2 A FG_DEF F FW_DOSE A T
   &"  It is poisoned." FG_SAY C
   K 0 K 60000 K 140 K 300 FG_SOUND C R
+:FG_AC_CRUSH                        # half the armour counts against it
+  FG_ATT F FW_POW A F K 3 M K 2 V K 50 FG_SOFTEN C FG_HURT C
+  K 6 K 24000 K 200 K 140 FG_SOUND C R
+:FG_AC_DODGE
+  K 2 FG_ATT F FW_GUARD A T
+  &"Ready for it." FG_SAY C
+  K 2 K 45000 K 120 K 200 FG_SOUND C R
+:FG_AC_CAT
+  K 1 FG_ATT F FW_CHARGE A T
+  &"The next blow will count double." FG_SAY C
+  K 1 K 40000 K 150 K 260 FG_SOUND C R
 :FG_AC_FOLD
   FG_ATT F FW_ARM A D F K 12 A K 60 MIN Z T
   &"Armour " FG_SAY C FG_ATT F FW_ARM A F FG_SAYN C &"." FG_SAY C
@@ -616,7 +634,7 @@
   &"Nothing is left of it." FG_SAY C R
 :FG_AC_O1
   FG_ATT F FW_USES A D F K 1 S Z T
-  FG_ATT F FW_MAX A F K 4 V FG_HEAL C
+  FG_ATT F FW_MAX A F K 4 V SK_REFOLD C FG_HEAL C
   &"It is whole again by " FG_SAY C FG_DONE F FG_SAYN C &"." FG_SAY C
   K 4 K 50000 K 160 K 400 FG_SOUND C R
 
@@ -638,6 +656,12 @@
 :FG_MI_YES
   K 1 R
 :FG_HURT                            # (damage --)
+  FG_ATT F FW_CHARGE A F N FG_HU_1 *
+  K 2 M  K 0 FG_ATT F FW_CHARGE A T
+:FG_HU_1
+  FG_DEF F FW_GUARD A F N FG_HU_2 *
+  K 1 A K 2 V
+:FG_HU_2
   K 31 PL_RND C K 85 A M K 100 V K 1 MAX
   FG_DEF F FW_HP A F MIN FG_DONE T
   FG_DEF F FW_HP A D F FG_DONE F S Z T
@@ -645,6 +669,10 @@
 :FG_HEAL                            # (n --)
   FG_ATT F FW_MAX A F FG_ATT F FW_HP A F S MIN FG_DONE T
   FG_ATT F FW_HP A D F FG_DONE F A Z T R
+
+:FG_WEAROFF                         # a dodge does not last for ever
+  FG_W0P F FW_GUARD A D F K 1 S K 0 MAX Z T
+  FG_W1P F FW_GUARD A D F K 1 S K 0 MAX Z T R
 
 :FG_POISON                          # at the end of a turn
   FG_W0P F FG_PO_ONE C
@@ -682,7 +710,7 @@
   FG_BACK FG_FP F FF_WAIT A T
   RP_WON F K 1 A RP_WON T
   FG_PRIZE F RP_GAIN C
-  FG_GOLD F RP_PAY C
+  FG_GOLD F SK_ATP C RP_PAY C
   R
 
 :FG_WINNINGS                        # (--)  what beating it is worth, known the moment it falls
@@ -815,9 +843,10 @@
   !
   &"a number is a move   I  your bag   R or Esc  run   Tab  the info screen"
     FG_TS F K 8 M  GHEIGHT FG_TS F K 13 M S  K 0x8A93B8 FG_PUT C R
-:FG_MYMOVE                          # (i -- text)  what move i+1 does for you
-  D K 2 E FG_MM_3 *
-  K 3 < FG_MOVEN A F R
+:FG_MYMOVE                          # (i -- text)  what the key i+1 does for you
+  K 1 A SK_MOVEOF C
+  D K 3 E FG_MM_3 *
+  K 1 S K 3 < FG_MOVEN A F R
 :FG_MM_3
   ! FG_W0P F FW_STING A F K 4 L FG_MM_FOLD *
   K 2 K 3 < FG_MOVEN A F R
@@ -854,8 +883,8 @@
   FG_OVER F K 2 E FG_EN_LOSE *
   &"You walk away." FG_TS F K 8 M FG_CY F K 0xFFE45E FG_PUT C FG_EN_R B
 :FG_EN_WIN
-  FG_NOTE UI_NEW C &"You win: " UI_ADD C FG_PRIZE F UI_ADDN C &" experience and " UI_ADD C
-  FG_GOLD F UI_ADDN C &" ATP." UI_ADD C
+  FG_NOTE UI_NEW C &"You win: " UI_ADD C FG_PRIZE F SK_XP C UI_ADDN C &" experience and " UI_ADD C
+  FG_GOLD F SK_ATP C UI_ADDN C &" ATP." UI_ADD C
   FG_NOTE FG_TS F K 8 M FG_CY F K 0x58D878 FG_PUT C FG_EN_R B
 :FG_EN_LOSE
   &"You are beaten, and wake where you began with half your ATP."
@@ -867,11 +896,14 @@
   K -1 FG_TS F GTEXTS R
 
 .align 8
-:FG_MOVEN .quad FG_M0 FG_M1 FG_M2 FG_M3
+:FG_MOVEN .quad FG_M0 FG_M1 FG_M2 FG_M3 FG_M4 FG_M5 FG_M6
 :FG_M0 .string "Strike"
 :FG_M1 .string "its own move"
 :FG_M2 .string "Sting"
 :FG_M3 .string "Refold"
+:FG_M4 .string "Crush"
+:FG_M5 .string "Dodge"
+:FG_M6 .string "Catalyse"
 :FG_SINK  .quad 0x40E8FF 0xFF8A5A
 :FG_WAITS .quad 180 90 40
 :FG_ON    .quad 0
@@ -911,6 +943,6 @@
 :FG_BW    .quad 0
 :FG_LOGN  .quad 0
 :FG_KEEP0 .quad 0
-:FG_WHO   .zero 256
+:FG_WHO   .zero 288
 :FG_NOTE  .zero 200
 :FG_LOGB  .zero 640

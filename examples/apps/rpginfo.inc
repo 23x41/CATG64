@@ -655,7 +655,11 @@
   RP_GAP C
   RP_NOTE2 UI_NEW C &"jobs done " UI_ADD C QU_DONE F UI_ADDN C
     &"      achievements " UI_ADD C QU_ACHN F UI_ADDN C &" of " UI_ADD C QU_HOWMANY C UI_ADDN C
-  RP_NOTE2 K 0x6A7398 RP_OUTL C R
+    &"      tamed " UI_ADD C PT_NTAME F UI_ADDN C &"      hatched " UI_ADD C PT_NBORN F UI_ADDN C
+  RP_NOTE2 K 0x6A7398 RP_OUTL C
+  RP_NOTE2 UI_NEW C &"the island: day " UI_ADD C SY_DAYN C K 1 A UI_ADDN C &"  " UI_ADD C
+    SY_LINE C UI_ADD C &"      fruit picked " UI_ADD C SY_PICKED F UI_ADDN C
+  RP_NOTE2 K 0x8ADCFF RP_OUTL C R
 
 :RP_POPTS
   &"Options" RP_HEAD C

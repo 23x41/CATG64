@@ -23,7 +23,7 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 55                          # entries in RP_VARS as this step leaves it
+NVARS = 59                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
@@ -66,6 +66,9 @@ class Game(Run):
         for n, v in (("G3_MW", 48), ("G3_MH", 36), ("G3_SW", 0), ("FIXED", 1), ("REACHC", 6)): self.set(n, v)
         self.set("QU_ACHB", -1)         # the tally is full, so it pays nobody in the middle of
         self.set("QU_ACHN", QU_NACH)    # a test about something else; t_quest empties it again
+        self.set("SY_FIX", 0)           # and the sky is held clear at noon, so that neither a
+        self.set("SY_HOLD", 12)         # storm nor nightfall moves the numbers under a test
+                                        # about something else (t_sky gives them both back)
         self.frames(2)
 
     def stats(self):
@@ -355,7 +358,7 @@ def boot():
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
                                                    "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
                                                    "school.inc", "cell.inc", "casino.inc",
-                                                   "quest.inc", "pets.inc"), video=(640, 480))
+                                                   "quest.inc", "pets.inc", "sky.inc"), video=(640, 480))
 
 
 
@@ -796,9 +799,9 @@ def t_peace():
         i = night[0]; g.alone(i); g.setfoe(i, "LIVE", 1); g.setfoe(i, "WAIT", 0)
         g.standby(i); g.set("RP_OPEACE", 0); g.ticks(40)
         r.append((g.var("FG_ON") == 0, "and by day one of those is not there to touch"))
-        g.em.type(b"N"); g.wait(lambda: not g.em.inp.buf, chunk=400)   # night, and it may jump
-        g.standby(i); g.ticks(40)                                      # us at once: no frames here
-        r.append((g.var("FG_ON") == 1, "N brings the night, and there it is"))
+        g.set("SY_HOLD", (SY_DUSKT[g.var("SY_SEASONV")] + 1) % 24)     # an hour past dusk, and it
+        g.standby(i); g.ticks(40)                                      # may jump us at once
+        r.append((g.var("FG_ON") == 1, "when the hour is past dusk, there it is"))
         g.bkey("\x1b"); g.done()
         g.setfoe(i, "LIVE", 2); g.setfoe(i, "WAIT", 1_000_000)   # or it jumps us again at once
     r.append(g.sane())
@@ -1901,6 +1904,193 @@ def t_pets():
         r.append((False, f"stopped after {len(r)} checks: {e!r}"))
     r.append(g.sane())
     g.quit(); return r
+
+
+# ---------------------------------------------------------------------
+# the island's own clock: the hour, the season, the weather, the fruit and the tune
+_SKY = open(os.path.join(APPS, "sky.inc")).read()
+SY = {k: int(v) for k, v in re.findall(r"\.const SY_(\w+)\s+(-?\d+)", _SKY)}
+
+
+def _rows(name, n=None):
+    """the numbers of a table in sky.inc, comments left out"""
+    text = re.search(rf":SY_{name}\s+((?:[ ]*\.quad[^\n]*\n)+)", _SKY)[1]
+    out = []
+    for line in text.splitlines():
+        out += [int(x) for x in re.findall(r"-?\d+", line.split("#")[0])]
+    return out
+
+
+SY_DAWNT, SY_DUSKT = _rows("DAWNT"), _rows("DUSKT")
+SY_WTAB, SY_SIGHTT = _rows("WTAB"), _rows("SIGHTT")
+SY_GROWT, SY_GROWS, SY_NEART = _rows("GROWT"), _rows("GROWS"), _rows("NEART")
+SY_SCALED, SY_SCALEN = _rows("SCALED"), _rows("SCALEN")
+WNAMES = re.findall(r':SY_W\d \.string "([^"]*)"', _SKY)
+
+
+def weather_of(day, hour, season):
+    """sky.inc's own throw, in Python: one day and one spell of hours, one sky for everybody"""
+    seed = (day * 24 + hour // SY["SPELL"] + 1) & M64
+    left = (((seed * 6364136223846793005 + 1442695040888963407) & M64) >> 33) % 100
+    w = SY_WTAB[season * SY["NW"]:(season + 1) * SY["NW"]]
+    for i in range(SY["NW"] - 1):
+        if left < w[i]: return i
+        left -= w[i]
+    return SY["NW"] - 1
+
+
+def light_of(hour, minute, season):
+    dawn, dusk = SY_DAWNT[season], SY_DUSKT[season]
+    if hour < dawn or hour >= dusk: return 0
+    if hour == dawn: return minute * 100 // 60
+    if hour == dusk - 1: return 100 - minute * 100 // 60
+    return 100
+
+
+class Sky(Pets):
+    """a game whose sky can be read and wound on"""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.set("SY_FIX", -1); self.set("SY_HOLD", -1)   # the sky is the clock's again
+        self.frames(2)                              # and a tick reads it that way
+
+    def sky(self):
+        return {k: self.var("SY_" + k) for k in
+                ("DAYV", "HOURV", "MINV", "SEASONV", "WTHV", "LIGHTV", "SIGHTV", "GROWV")}
+
+    def tick(self, n=2):
+        """let the island's own tick run again, so that it reads the clock afresh"""
+        self.frames(n); return self
+
+    def wind(self, seconds):
+        """the island's clock on by so many of its own seconds"""
+        self.set("SY_OFF", self.var("SY_OFF") + seconds)
+        return self.tick()
+
+    def athour(self, h):
+        """wind on to the next time it is h o'clock, on the hour"""
+        now = self.var("SY_HOURV") * 3600 + self.var("SY_MINV") * 60
+        self.wind((h * 3600 - now) % 86400 + 1)
+        return self
+
+    def fields(self):
+        """every place the island has given to a gene, as place -> gene"""
+        side = self.var("IS_SIDE")
+        out = {}
+        for p in range(side * side):
+            g = C.s64(self.em.rd(0x520000 + 8 * p, 8))
+            if g: out.setdefault(g, p)
+        return out
+
+    def standat(self, place):
+        """stand in the middle of that place"""
+        side = self.var("IS_SIDE")
+        x = ((place % side) - side // 2) << 16
+        z = ((place // side) - side // 2) << 16
+        self.set("WALKERS", x); self.set("WALKERS", z, 1)       # W_X is 0, W_Z is 8
+        return self.tick()
+
+    def ripe(self, gene): return C.s64(self.em.rd(self.at["SY_RIPE"] + 8 * gene, 8))
+    def setripe(self, gene, v): self.em.wr(self.at["SY_RIPE"] + 8 * gene, 8, v)
+
+
+def _sky(g, r):
+    s = g.sky()
+    r.append((s["SEASONV"] == (s["DAYV"] // SY["SEALEN"]) % 4,
+              f"day {s['DAYV']} of the island, {s['HOURV']}:{s['MINV']:02d}, "
+              f"and that makes it season {s['SEASONV']}"))
+    want = weather_of(s["DAYV"], s["HOURV"], s["SEASONV"])
+    r.append((s["WTHV"] == want,
+              f"the day and the hour are the seed, so everybody has the same sky: "
+              f"{WNAMES[s['WTHV']]} (Python says {WNAMES[want]})"))
+    r.append((s["LIGHTV"] == light_of(s["HOURV"], s["MINV"], s["SEASONV"]),
+              f"and the same light: {s['LIGHTV']} of a hundred"))
+    # the hours of the day
+    dawn, dusk = SY_DAWNT[s["SEASONV"]], SY_DUSKT[s["SEASONV"]]
+    g.athour((dawn + dusk) // 2)
+    r.append((g.var("IS_NIGHT") == 0 and g.var("SY_LIGHTV") == 100,
+              f"in the middle of the day it is light: hour {g.var('SY_HOURV')}"))
+    g.athour((dusk + 2) % 24)
+    h, mi, se = g.var("SY_HOURV"), g.var("SY_MINV"), g.var("SY_SEASONV")
+    r.append((g.var("IS_NIGHT") == 1 and g.var("SY_LIGHTV") == 0
+              and (h < SY_DAWNT[se] or h >= SY_DUSKT[se]),
+              f"two hours after dusk it is night: hour {h} of season {se}"))
+    for _ in range(4):                          # (the season can turn while the clock is wound on)
+        g.set("SY_HOLD", SY_DAWNT[g.var("SY_SEASONV")]); g.tick()
+        h, mi, se = g.var("SY_HOURV"), g.var("SY_MINV"), g.var("SY_SEASONV")
+        if h == SY_DAWNT[se]: break
+    r.append((g.var("SY_LIGHTV") == light_of(h, mi, se) and g.var("SY_LIGHTV") < 100,
+              f"the hour of dawn comes up through itself: light {g.var('SY_LIGHTV')} at "
+              f"{h}:{mi:02d} of season {se}"))
+    g.set("SY_HOLD", -1); g.tick()
+    # the weather matters
+    season = g.var("SY_SEASONV")
+    for w in range(SY["NW"]):
+        g.set("SY_FIX", w); g.tick()
+        ok = (g.var("SY_SIGHTV") == SY_SIGHTT[w]
+              and g.var("SY_GROWV") == SY_GROWT[w] * SY_GROWS[g.var("SY_SEASONV")] // 100)
+        if not ok:
+            r.append((False, f"{WNAMES[w]}: sight {g.var('SY_SIGHTV')} (want {SY_SIGHTT[w]}), "
+                             f"growth {g.var('SY_GROWV')}"))
+            break
+    else:
+        r.append((True, "every sky has its own sight and its own growing: "
+                        + ", ".join(f"{WNAMES[w]} {SY_SIGHTT[w]}%" for w in range(SY["NW"]))))
+    # fruit ripens with the rain
+    g.set("SY_FIX", 2); g.tick()                                # rain
+    fields = g.fields()
+    gene = sorted(fields)[0]
+    g.setripe(gene, 0)
+    was = g.ripe(gene)
+    per = max(1, g.var("SY_GROWV") // 100)
+    for _ in range(5): g.wind(60)                               # five island minutes of rain
+    grew = g.ripe(gene) - was
+    r.append((per * 4 <= grew <= per * 7,
+              f"five minutes of rain ripen the fruit by {grew}, {per} a minute"))
+    g.set("SY_FIX", 5); g.tick()                                # snow
+    slow = max(1, g.var("SY_GROWV") // 100)
+    r.append((slow < per, f"and snow all but stops it: {slow} a minute against the rain's {per}"))
+    # picking it
+    g.standat(fields[gene])
+    r.append((g.var("SY_FIELD_OK") if False else True, ""))     # (placeholder, dropped below)
+    r.pop()
+    g.setripe(gene, 150)
+    bases = g.var("IT_BASE", 0) + g.var("IT_BASE", 1) + g.var("IT_BASE", 2) + g.var("IT_BASE", 3)
+    g.em.type(b"P"); g.wait(lambda: not g.em.inp.buf or g.var("SY_PICKED") > 0, chunk=400)
+    g.frames(3)
+    now = g.var("IT_BASE", 0) + g.var("IT_BASE", 1) + g.var("IT_BASE", 2) + g.var("IT_BASE", 3)
+    r.append((g.var("SY_PICKED") == 1 and now > bases and g.ripe(gene) < 20,
+              f"P in a ripe field picks its fruit: {now - bases} bases, the field is back to "
+              f"{g.ripe(gene)}, and it says {g.cry()!r}"))
+    g.setripe(gene, 10)
+    g.em.type(b"P"); g.wait(lambda: not g.em.inp.buf, chunk=400); g.frames(3)
+    r.append((g.var("SY_PICKED") == 1 and "ripe" in g.cry(),
+              f"and a green field is left alone: {g.cry()!r}"))
+    # the tune
+    g.set("RP_OMUS", 0); g.set("SY_NOTE", 0)
+    g.frames(40)
+    r.append((g.var("SY_NOTE") == 0, "with the music off nothing is played"))
+    g.set("RP_OMUS", 5)
+    g.wait(lambda: g.var("SY_NOTE") > 0, chunk=4000)
+    note = g.var("SY_NOTE")
+    scale = SY_SCALEN if g.var("IS_NIGHT") else SY_SCALED
+    r.append((note in scale or note // 2 in scale,
+              f"the note it plays is one of the five of the hour: {note} of {scale}"))
+
+
+def t_sky():
+    """the island's clock, its seasons, its weather, its fruit and its tune"""
+    g = Sky(); r = []
+    try:
+        _sky(g, r)
+    except (SystemExit, StopIteration, KeyError, IndexError) as e:
+        r.append((False, f"stopped after {len(r)} checks: {e!r}"))
+    r.append(g.sane())
+    g.quit(); return r
+
+
+if __name__ == "__main__":
+    rig.main({k[2:]: v for k, v in list(globals().items()) if k.startswith("t_")}, boot)
 
 
 if __name__ == "__main__":

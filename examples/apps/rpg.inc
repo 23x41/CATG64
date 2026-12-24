@@ -373,6 +373,7 @@
          .quad CE_DIV CE_MADE CE_WHEN
          .quad QU_ST QU_SB QU_SEEN QU_DONE QU_ACHB QU_ACHN QU_TIPS QU_DAY QU_TALKED QU_WB
          .quad PT_OUT PT_PICK PT_NTAME PT_NBORN PT_LAST MU_ON MU_LAST
+         .quad SY_OFF SY_FIX SY_HOLD SY_PICKED
          .quad 0
 
 :RP_LEVEL  .quad 1
@@ -446,6 +447,7 @@
             .quad SC_MISS 256  CE_LV 32
             .quad QU_JOBS 192
             .quad PT_PETS 960  PT_GENES 3072  MU_WHERE 96
+            .quad SY_RIPE 800
             .quad 0 0
 :RP_NOTEN   .quad 0
 :RP_CRY     .zero 192

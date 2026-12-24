@@ -370,6 +370,7 @@
          .quad IT_CHN IT_OPENED IT_SHOPC
          .quad SK_PT SC_MISSC SC_MISSW
          .quad CE_DIV CE_MADE CE_WHEN
+         .quad QU_ST QU_SB QU_SEEN QU_DONE QU_ACHB QU_ACHN QU_TIPS QU_DAY QU_TALKED QU_WB
          .quad 0
 
 :RP_LEVEL  .quad 1
@@ -441,6 +442,7 @@
 :RP_BLOBS   .quad IT_BAG 144  IT_WORN 40  IT_BASE 32  IT_CHEST 768
             .quad SK_ON 144  SK_SLOT 32
             .quad SC_MISS 256  CE_LV 32
+            .quad QU_JOBS 192
             .quad 0 0
 :RP_NOTEN   .quad 0
 :RP_CRY     .zero 192

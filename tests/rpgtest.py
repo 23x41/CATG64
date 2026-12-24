@@ -23,7 +23,7 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 38                          # entries in RP_VARS as this step leaves it
+NVARS = 48                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
@@ -33,6 +33,7 @@ BLOBS = sum(int(n) for n in re.findall(r"\b[A-Z][A-Z_0-9]* (\d+)",
 TABS = "You DNA Bag Skills Quests Pets Cell Map Book Records Options Help Game".split()
 T_BAG, T_SKILL, T_OPT, T_GAME = TABS.index("Bag"), TABS.index("Skills"), TABS.index("Options"), TABS.index("Game")
 T_CELL = TABS.index("Cell")
+T_QUEST = TABS.index("Quests")
 # fauna.inc reads at most AN_REGS * AN_REGMAX + 2 codons of a gene
 CAP = 11 * 118 + 2
 
@@ -63,6 +64,8 @@ class Game(Run):
         self.em.blind[self.at["RP_CHART"]] = 0
         self.wait(lambda: self.var("MODE") == 1, 4_000_000_000)
         for n, v in (("G3_MW", 48), ("G3_MH", 36), ("G3_SW", 0), ("FIXED", 1), ("REACHC", 6)): self.set(n, v)
+        self.set("QU_ACHB", -1)         # the tally is full, so it pays nobody in the middle of
+        self.set("QU_ACHN", QU_NACH)    # a test about something else; t_quest empties it again
         self.frames(2)
 
     def stats(self):
@@ -216,6 +219,7 @@ def t_curve():
 def t_save():
     """a save written, read back, and an older and shorter one"""
     g = Game(); r = []
+    g.set("QU_ACHB", -1); g.set("QU_ACHN", QU_NACH)   # the tally is full, so none of it pays here
     g.set("RP_LEVEL", 7); g.set("RP_XP", 55); g.set("RP_ATP", 404); g.set("RP_WON", 3); g.set("RP_STEPS", 91)
     g.set("RP_OPEACE", 1)
     g.info().goto(T_GAME)
@@ -348,7 +352,8 @@ def boot():
     rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
                                                    "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
-                                                   "school.inc", "cell.inc", "casino.inc"), video=(640, 480))
+                                                   "school.inc", "cell.inc", "casino.inc",
+                                                   "quest.inc"), video=(640, 480))
 
 
 
@@ -1262,6 +1267,166 @@ CA_MASS = [int(x) for x in re.findall(r"\d+", re.search(
 CA_HOLD = int(re.search(r"\.const CA_HOLD\s+(\d+)", _CASINO)[1])
 
 
+class Person(Game):
+    """the person in a city, and the jobs they hand out"""
+    def enter(self):
+        self.set("TALKON", 1)
+        self.wait(lambda: self.var("QU_ON") == 1, chunk=400)
+        return self.settle_q()
+
+    def settle_q(self):
+        self.wait(lambda: not self.em.inp.buf
+                  and (self.var("QU_ON") == 0 or self.var("QU_FRESH") == 0), chunk=400)
+        return self
+
+    def qkey(self, k, f=None):
+        n = self.var("QU_KEYN")
+        self.em.type(k.encode("latin-1"))
+        self.wait(lambda: not self.em.inp.buf and (self.var("QU_KEYN") > n or self.var("QU_ON") == 0)
+                  and (f is None or f()), chunk=400)
+        return self.settle_q()
+
+    def job(self, i, f):
+        """a field of job i, the way quest.inc lays them out"""
+        return C.s64(self.em.rd(self.at["QU_JOBS"] + QU_JSZ * i + QJ[f], 8))
+
+    def setjob(self, i, f, v):
+        self.em.wr(self.at["QU_JOBS"] + QU_JSZ * i + QJ[f], 8, v & M64)
+
+    def give(self, kind, n):
+        """n of that thing into the bag, where items.inc keeps one quad a kind"""
+        self.em.wr(self.at["IT_BAG"] + 8 * kind, 8, n)
+        return self.frames(3)
+
+    def wins(self, n=1):
+        """n fights won: the tick counts them for the jobs, however they were won"""
+        self.set("RP_WON", self.var("RP_WON") + n)
+        return self.frames(3)
+
+    def stand_in(self, gene):
+        """you are in the city of that gene (items.inc counts them from 0)"""
+        self.set("IT_SHOPC", gene - 1)
+        return self.frames(3)
+
+    def rows(self, most=60):
+        """how many rows the tab you are on has, by walking the cursor down it"""
+        at = self.var("RP_ROW")
+        for _ in range(most):
+            self.ikey(DOWN)
+            if self.var("RP_ROW") == at: break
+            at = self.var("RP_ROW")
+        return at + 1
+
+
+_QUEST = open(os.path.join(APPS, "quest.inc")).read()
+QU_JSZ = int(re.search(r"\.const QU_JSZ\s+(\d+)", _QUEST)[1])
+QU_NJOB = int(re.search(r"\.const QU_NJOB\s+(\d+)", _QUEST)[1])
+QU_NACH = int(re.search(r"\.const QU_NACH\s+(\d+)", _QUEST)[1])
+QJ = {k: int(v) for k, v in re.findall(r"\.const QJ_(\w+)\s+(\d+)", _QUEST)}
+# the tally itself, read out of the game: name, which number it is over, how far, what it pays
+_ACH = re.search(r":QU_ACHT\n(.*?)\n:QU_A0", _QUEST, re.S)[1]
+ACH = [(n, int(k), int(nd), int(p)) for n, k, nd, p
+       in re.findall(r"\.quad (QU_A\d+)\s+(\d+)\s+(\d+)\s+(\d+)", _ACH)]
+
+
+def t_quest():
+    """the people, their jobs, the story of the virus and the thirty achievements"""
+    g = Person(); r = []
+    g.set("RP_OPEACE", 1)
+    g.set("QU_ACHB", 0); g.set("QU_ACHN", 0)        # this is the test the tally is for
+    r.append((len(ACH) == QU_NACH, f"the tally has {len(ACH)} achievements in it, and says {QU_NACH}"))
+    r.append((g.var("QU_ST") == 0 and g.var("QU_DONE") == 0 and g.var("QU_TALKED") == 0,
+              "a new hero knows nothing of the virus, and has done nothing"))
+    g.frames(2)
+    r.append((g.var("QU_DAY") > 19000 and all(g.job(i, "ON") == 1 for i in range(QU_NJOB)),
+              f"the first tick is a new day ({g.var('QU_DAY')}), and it brings "
+              f"{QU_NJOB} jobs"))
+    kinds = [g.job(i, "KIND") for i in range(QU_NJOB)]
+    r.append((all(0 <= k < 4 for k in kinds) and all(g.job(i, "PAY") > 0 for i in range(QU_NJOB)),
+              f"each is one of the four kinds {kinds}, and each pays"))
+
+    # the same day gives the same jobs, wherever it is played
+    want = []
+    for i in range(QU_NJOB):
+        d = Dice(g.var("QU_DAY") * 4 + i + 1)
+        want.append(d(4))
+    r.append((kinds == want, f"the day is the seed, so everyone has the same three: {want}"))
+
+    g.enter()
+    r.append((g.var("QU_ON") == 1 and g.var("QU_ST") == 1,
+              "T talks to the person here, and the first of them tells you of the virus"))
+    atp = g.var("RP_ATP")
+    g.qkey("1", lambda: g.job(0, "ON") != 1)
+    r.append((g.job(0, "ON") == 2, f"1 takes the first job on: it is yours now ({g.job(0, 'ON')})"))
+    g.qkey(chr(27))
+    g.wait(lambda: g.var("QU_ON") == 0, chunk=400)
+    r.append((g.var("QU_ON") == 0, "Esc walks you back out to the island"))
+
+    # a job of each kind, driven to its end
+    g.set("RP_ATP", 1000)
+    for i, kind in ((0, 2), (1, 0), (2, 1)):
+        g.setjob(i, "KIND", kind); g.setjob(i, "ON", 2); g.setjob(i, "GOT", 0)
+        g.setjob(i, "NEED", 2 if kind == 2 else 1); g.setjob(i, "PAY", 100); g.setjob(i, "XP", 5)
+        g.setjob(i, "WHAT", 3 if kind == 0 else 1)
+    done, atp = g.var("QU_DONE"), g.var("RP_ATP")
+    g.frames(3)
+    r.append((g.job(0, "GOT") == 0, "a beat job counts nothing until a fight is won"))
+    g.set("QU_ST", 9)                                   # the story is put aside for these
+    g.wins(2)
+    r.append((g.job(0, "ON") == 3 and g.var("RP_ATP") >= atp + 100,
+              f"two wins finish it, and it pays: {g.var('RP_ATP') - atp} ATP"))
+    g.give(3, 1)
+    r.append((g.job(1, "ON") == 3,
+              f"a bring job is done the moment the bag holds them: {g.job(1, 'GOT')} of "
+              f"{g.job(1, 'NEED')}"))
+    g.stand_in(1)
+    r.append((g.job(2, "ON") == 3, "and a find job is done by standing in the city it names"))
+    r.append((g.var("QU_DONE") == done + 3, f"three jobs done in all: {g.var('QU_DONE')}"))
+
+    # the tally
+    g.set("QU_ACHB", 0); g.set("QU_ACHN", 0)
+    g.set("RP_STEPS", 200); g.set("RP_WON", 1)
+    atp = g.var("RP_ATP")
+    g.frames(2)
+    first = [i for i, a in enumerate(ACH) if a[1] == 0 and a[2] == 200][0]
+    won = [i for i, a in enumerate(ACH) if a[1] == 1 and a[2] == 1][0]
+    r.append((g.var("QU_ACHB") >> first & 1 and g.var("QU_ACHB") >> won & 1,
+              f"two hundred steps and a fight won are two achievements: {g.var('QU_ACHN')} in all"))
+    r.append((g.var("RP_ATP") >= atp + ACH[first][3] + ACH[won][3],
+              f"and each of them pays: {g.var('RP_ATP') - atp} ATP"))
+    n = g.var("QU_ACHN")
+    g.frames(2)
+    r.append((g.var("QU_ACHN") == n, "an achievement is earned once and no more"))
+
+    # the story
+    g.set("QU_ST", 1); g.set("QU_SB", g.var("RP_WON"))
+    g.frames(2)
+    r.append((g.var("QU_ST") == 1, "stage one waits for three creatures to be beaten"))
+    g.wins(3)
+    r.append((g.var("QU_ST") == 2, f"three wins and it moves on: stage {g.var('QU_ST')}"))
+    g.give(3, 2)
+    r.append((g.var("QU_ST") == 3, f"two chaperones fold the cure: stage {g.var('QU_ST')}"))
+    g.set("QU_SEEN", 7)
+    g.frames(2)
+    r.append((g.var("QU_ST") == 4, f"three cities read: stage {g.var('QU_ST')}"))
+    g.set("QU_SB", g.var("RP_QUIZ")); g.set("RP_QUIZ", g.var("RP_QUIZ") + 5)
+    atp = g.var("RP_ATP")
+    g.frames(2)
+    cure = [i for i, a in enumerate(ACH) if a[1] == 10][0]
+    r.append((g.var("QU_ST") == 5 and g.var("QU_ACHB") >> cure & 1,
+              f"five right answers make the cure: stage {g.var('QU_ST')}, and the island is well"))
+    r.append((g.var("RP_ATP") > atp, f"which pays too: {g.var('RP_ATP') - atp} ATP"))
+
+    # the tab
+    g.info().goto(T_QUEST)
+    r.append((g.rows() == QU_NJOB + QU_NACH,
+              f"the Quests tab has a row for each job and each achievement: {g.rows()}"))
+    g.shut()
+    g.frames(2)
+    r.append(g.sane())
+    return r
+
+
 def t_casino():
     """the five games of the house: what they cost to play and what they pay"""
     g = House(); r = []
@@ -1469,9 +1634,9 @@ def t_cell():
     g.wait(lambda: g.var("CE_SAID") > 0, chunk=400)
     per = rate(g.var("CE_LV", MITO), g.var("CE_LV", ENZ), 0)
     want = per * 3600 // 60 // 2                                 # the clock runs on while we set it
-    r.append((want <= g.var("CE_SAID") <= want + per and g.var("RP_ATP") >= want,
+    r.append((want <= g.var("CE_SAID") <= want + per and g.var("RP_ATP") >= g.var("CE_SAID"),
               f"an hour away is worth {g.var('CE_SAID')} ATP, half of what the cell makes awake, "
-              f"and Python says {want} for the hour itself"))
+              f"and Python says {want} for the hour itself (the purse holds {g.var('RP_ATP')})"))
 
     # dividing
     g.info().goto(T_CELL); g.row(4)

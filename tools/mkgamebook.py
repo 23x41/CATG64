@@ -46,7 +46,7 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 # (chapter file, accent colour).  One or more chapters per step of the game.
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
-            ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("reference", "cyan")]
+            ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("quests", "violet"), ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -271,6 +271,30 @@ def gen_tabs():
     return '<table><thead><tr><th>Tab</th><th>What is on it</th></tr></thead>' + "".join(rows) + "</table>"
 
 
+def gen_jobkinds():
+    """the four kinds of job, and what each one is worth, out of quest.inc"""
+    rows = []
+    for kind, name, what in ((0, "bring", "so many of a thing, straight out of your bag"),
+                             (1, "find", "the city of a gene you have not stood in"),
+                             (2, "beat", "so many creatures, however you meet them"),
+                             (3, "deliver", "a parcel, carried to the city it names")):
+        rows.append(f"<tr><td><b>{name}</b></td><td>{esc(what)}</td></tr>")
+    return ('<table><thead><tr><th>Kind</th><th>What it asks</th></tr></thead>'
+            + "".join(rows) + "</table>")
+
+
+def gen_story():
+    """the stages of the cure, with what each one wants, out of quest.inc"""
+    text = source("quest.inc")
+    said = dict(re.findall(r':(QU_\w+)\s+\.string "([^"]*)"', text))
+    where = [said[n] for n in re.search(r":QU_STN\s+\.quad ([^\n]*)", text)[1].split()]
+    todo = [said[n] for n in re.search(r":QU_STDO\s+\.quad ([^\n]*)", text)[1].split()]
+    rows = [f"<tr><td><b>{i}</b></td><td>{esc(w)}</td><td>{esc(d)}</td></tr>"
+            for i, (w, d) in enumerate(zip(where, todo))]
+    return ('<table><thead><tr><th>Stage</th><th>Where the cure stands</th>'
+            '<th>What it wants of you</th></tr></thead>' + "".join(rows) + "</table>")
+
+
 def gen_games():
     """the five games of the house, and what each pays, out of casino.inc"""
     text = source("casino.inc")
@@ -317,7 +341,8 @@ def gen_skills():
 GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wear,
        "levels": gen_levels, "stats": gen_stats, "types": gen_types, "tabs": gen_tabs, "skills": gen_skills,
        "cellparts": gen_cellparts,
-       "games": gen_games}
+       "games": gen_games,
+       "jobkinds": gen_jobkinds, "story": gen_story}
 
 
 # ---------------------------------------------------------------------

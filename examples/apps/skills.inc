@@ -43,6 +43,17 @@
 :SKV_R
   R
 
+:SK_LEARNED                         # (-- how many you have learned)
+  K 0 K 0                           # ( n i )
+:SKL_L
+  D SK_N L N SKL_E *
+  D K 3 < SK_ON A F N SKL_N *
+  Z K 1 A Z
+:SKL_N
+  K 1 A SKL_L B
+:SKL_E
+  ! R
+
 :SK_HAS                             # (i -- flag)
   D K 0 L SKH_NO *
   D SK_N G SKH_NO *

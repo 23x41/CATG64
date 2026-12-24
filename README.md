@@ -12,6 +12,8 @@
 
 **[runtime.asm](MANUALS/CATG64-runtime-asm.pdf)** (PDF, 89 pages): the boot sector and 64-bit runtime, line by line. `python3 tools/mkruntimebook.py` rebuilds it from `tools/runtimebook/`.
 
+**[world: the game of DNA](MANUALS/world-game-manual.pdf)** (PDF): the player's manual for `world` — how to start it, the keys, where every number on your creature comes from, how a fight goes, and what each thing in your bag is for. Its tables are built from the game's own source and its screens from the game running in the emulator. `python3 tools/mkgamebook.py` rebuilds it from `tools/gamebook/`.
+
 **[CPU & System Opcodes](MANUALS/CATG64-system-opcodes.pdf)** (PDF, 121 pages): a book about the 14 opcodes that run the machine itself, START to CTXSW: interrupts, descriptor tables, control registers, MSRs, CPUID and context switching, each explained twice, technically and in plain words. It is written for anyone learning x86-64, and its examples were run on a real CPU. `python3 tools/mksystem.py` rebuilds it from `tools/sysbook/`.
 
 CATG64 is the successor of HolyGATC/GATC64. The language keeps the same feel:
@@ -996,9 +998,22 @@ donor DNA (HDR, which only reaches 12 bases). The protein is translated again an
 `world` puts three of these programs together: pick DNA for a creature, a landscape and a garden in drop-down menus of the
 `/dna` folders, and walk about as that creature (`creatures`) on the island its landscape makes (`landscape`), between
 plants grown from the garden's genes (`garden`). A second creature, if you pick one, wanders about and comes over to look
-at you. The arrows or `W A S D` walk and turn, Shift runs, `+` `-` move the camera, `M` is the map, `N` night, Tab goes back
-to the menus. `world human-insulin ebola-virus arabidopsis-leafy cat-agouti` (creature, landscape, garden, second
-creature) skips them. Its parts are `isle.inc`, `flora.inc` and `fauna.inc`, for programs of your own.
+at you. The arrows or `W A S D` walk and turn, Shift runs, `+` `-` move the camera, `M` is the map, `N` night, `F` fights
+what you stand by, Tab opens the info screen, `Q` offers to save before leaving and Esc leaves at once. `world human-insulin ebola-virus arabidopsis-leafy cat-agouti`
+(creature, landscape, garden, second creature) skips the menus. Its parts are `isle.inc`, `flora.inc` and `fauna.inc`,
+for programs of your own.
+
+**`world` is also a role-playing game.** Your creature's health, armour, power, speed, sting and type are counted out of
+its gene's protein by `battle`'s own rules; experience and fifty levels, a point to spend at each, and ATP for money;
+three save slots on the disk (`/world1.rpg`); and an info screen on Tab with twelve tabs — you, your DNA, your bag, the
+map, the book of what you have met, your records, and all the options (sound, difficulty, peaceful mode, text size,
+camera, colours for colour-blind players, your own key for the map). The creatures of the island are **the island's own
+genes**, so every landscape brings its own bestiary, with a keeper of the gene in each gene city and the other strand's
+genes out at night; fights are turn-based, with four moves and the type circle acid ▸ base ▸ oil ▸ water ▸ acid. Things
+to find, wear and make: chests by the houses and rivers, a shop in every city, and a bench where **three bases make a
+codon, and the codon's amino acid is the thing**. The game has a manual of its own,
+[`MANUALS/world-game-manual.pdf`](MANUALS/world-game-manual.pdf), built by `python3 tools/mkgamebook.py`; the RPG's
+parts are `rpg.inc`, `rpginfo.inc`, `fight.inc` and `items.inc`, and `tests/rpgtest.py` tests them.
 
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
@@ -1510,6 +1525,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `racertest` | `racer`: the track, every tick of the ride and every note against the same rules in Python; the road's colours in the picture; a bot that wins two races |
 | `battletest` | `battle`: the numbers of 64 fighters from their proteins, and whole matches with the same dice, turn by turn against the same rules in Python; how often a gene wins |
 | `crisprtest` | `crispr`: PAM sites, guides, off-target counting, the cut, NHEJ and HDR and the protein that comes out, against the same rules in Python; a bot that wins all four jobs |
+| `rpgtest` | the game in `world`: the hero's numbers from a real protein against `battletest`'s own Python rules, the experience curve, a point spent, the save read back (and a shorter one from an earlier step), every tab of the info screen, the island's genes as creatures, turn-based fights move by move, peaceful mode and the night, the bag, making things out of bases, wearing them, chests and shops |
 | `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |

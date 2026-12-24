@@ -178,6 +178,17 @@ jobs:
         run: python3 tests/crisprtest.py
       - name: "world: the island, plants and animals, every step of a walk, and the menus against the same rules in Python"
         run: python3 tests/worldtest.py
+  rpg:
+    name: the game in world
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: "world as a game: the hero out of a protein, levels, saves, the info screen, the island's genes as creatures, turn-based fights, the bag and what is made out of bases"
+        run: python3 tests/rpgtest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

@@ -6,7 +6,8 @@
 #
 #   up down (W S)     walk, and back         + - (the wheel)  the camera nearer, farther
 #   left right (A D)  turn                   M  the map       N  night
-#   Shift  run (R: always)                   Tab  the menus   Q or Esc  quit
+#   Shift  run (R: always)                   Tab  the menus
+#   F  fight what you stand by                Q  save and quit   Esc  quit at once
 #
 # Three files make the place, by the rules of three other programs:
 #
@@ -65,9 +66,14 @@
 .include "isle.inc"
 .include "flora.inc"
 .include "fauna.inc"
+.include "rpg.inc"
+.include "rpginfo.inc"
+.include "fight.inc"
+.include "items.inc"
 :MAIN
   FA_ARGS C
   __TICKS F EPOCH A PL_SEED T
+  RP_START C IT_START C
   FA_ARG1 F FETCH8 N MA_MENU *
   FA_ARG1 F CHO WORD C !
   FA_ARG2 F CHO K 128 A WORD C  CHO K 192 A WORD C  CHO K 64 A WORD C !
@@ -144,6 +150,7 @@
   K 0 ERR STORE8
   AN_ANIMALS K 2048 K 0 FILL
   K 0 K 0 BEAST C N LD_NO *
+  RP_STATS C
   CHO K 64 A FETCH8 N LD_1 *
   K 1 K 1 BEAST C N LD_NO *
 :LD_1
@@ -163,6 +170,7 @@
   FA_LEN F K 60 L LD_SHORT *
   TITLES K 80 A TITLE C
   IS_MITO C IS_ISLAND C IS_CODE0 C
+  FG_LEARN C
   IS_TALL F K 9 M K 4 > IS_TALL T                   # hills to walk on, not mountains to fly over
   K 1 R
 :LD_GENE
@@ -206,13 +214,28 @@
 :PY_B1
   !
   IS_SKY C SPRITES C
-  VEGET C REGIONS C SETTLE C
-  K 0 LEAVE T  K -1 BARAT T
+  VEGET C REGIONS C SETTLE C FG_SOW C IT_SOW C IT_CITYSEE C
+  K 0 LEAVE T  K -1 BARAT T  K 0 INFOON T
   PL_CLEAR C  __TICKS F PL_LAST T
+  RP_OPTIONS C
+  RP_OMAP F K 0 G MAPON T           # (only at the start: M has it after that)
   K 1 MODE T
 :PY_L
   KEYS C
   LEAVE F PY_E *
+  INFOON F N PY_L0 *
+  INFOSCREEN C
+  LEAVE F PY_E *
+:PY_L0
+  FIGHTON F N PY_L1 *
+  K 0 FIGHTON T
+  FG_NEARESTF C D K 0 L PY_NOF *
+  FG_FIGHT C
+  LEAVE F PY_E *
+  PY_L1 B
+:PY_NOF
+  !
+:PY_L1
   K 12 PL_TICKS C D TOOK T
 :PY_T
   D N PY_D *
@@ -406,9 +429,10 @@
 # ---------------------------------------------------------------------
 :TICK
   TICKN F K 1 A TICKN T
+  RP_PLAYED F K 1 A RP_PLAYED T
   AN_CLOCK F K 1 A AN_CLOCK T
   K 0 WHO C
-  K 1 PL_WAY C K 7 PL_WAY C O  K 0 PL_WAY C K 5 PL_WAY C O S TURNS M
+  K 1 PL_WAY C K 7 PL_WAY C O  K 0 PL_WAY C K 5 PL_WAY C O S TURNS M RP_OTURN F M K 100 V
   K 2 PL_WAY C K 4 PL_WAY C O  K 3 PL_WAY C K 6 PL_WAY C O S
   WP F W_WALK A F M                                 # ( turn go )
   D K 0 G FASTER C P N TI_1 *
@@ -420,10 +444,36 @@
   WALK C
   WP F W_YAW A F CAMYAW F S K 0x2000000 A K 0x3FFFFFF P K 0x2000000 S      # the camera comes round
   K 14 V CAMYAW F A K 0x3FFFFFF P CAMYAW T
+  WHEREAMI C
+  FG_TICK C IT_TICK C IT_WHERE C
   AN_ANIMALS K 1024 A AN_I_NC A F N TI_R *
   K 1 WHO C THINK C WALK C
 :TI_R
   R
+
+:WHEREAMI                           # a place walked onto is one more step
+  WALKERS F K 32768 A K 16 SAR IS_SIDE F K 1 > A
+  WALKERS W_Z A F K 32768 A K 16 SAR IS_SIDE F K 1 > A IS_SIDE F M A
+  D RP_LASTP F E WA_R *
+  RP_LASTP T  RP_STEPS F K 1 A RP_STEPS T R
+:WA_R
+  ! R
+
+:INFOSCREEN                         # Tab: the game waits while it is open
+  K 0 INFOON T
+  RP_INFO C
+  D N IF_BACK *
+  LEAVE T R
+:IF_BACK
+  !
+  PL_CLEAR C  __TICKS F PL_LAST T
+  RP_OPTIONS C
+  K -1 BARAT T  K 0 G3_NEW T R
+
+:RP_OPTIONS                         # what Options says, where the game keeps it
+  RP_OCAM F DIST T
+  RP_OPLANT F NEARBY T
+  RP_OSND F K 25 M SNDVOL R
 :FASTER                             # (-- flag)
   K 0x2A KEYDOWN K 0x36 KEYDOWN O RUNS F X R
 
@@ -552,15 +602,18 @@
 :KEYS
   PL_KEY C
   D K -1 E KE_E *
-  D K 27 E U K 'Q' E O KE_Q *
-  D K 9 E KE_T *
-  D K 'M' E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *
+  D K 27 E KE_ESC *  D K 'Q' E KE_Q *
+  D K 9 E KE_T *  D K 'H' E KE_H *  D K 'F' E KE_F *
+  D RP_AKEY F E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *
   D K '+' E U K '=' E O U K 2002 E O KE_P *
   D K '-' E U K 2003 E O KE_M *
   ! KEYS B
 :KE_E ! R
-:KE_Q ! K 1 LEAVE T R
-:KE_T ! K 2 LEAVE T R
+:KE_ESC ! K 1 LEAVE T R             # Esc leaves at once
+:KE_Q ! RP_QUITASK C K 1 INFOON T R # Q asks whether to save first
+:KE_T ! K 1 INFOON T R
+:KE_H ! RP_QUIET F N RP_QUIET T K -1 BARAT T R
+:KE_F ! K 1 FIGHTON T R
 :KE_C ! MAPON F N MAPON T KEYS B
 :KE_N ! IS_NIGHT F N IS_NIGHT T IS_SKY C SPRITES C IS_SKY C K -1 BARAT T KEYS B
 :KE_R ! RUNS F N RUNS T KEYS B
@@ -606,11 +659,13 @@
 :DR_J1
   IS_JJ F K 1 A IS_JJ T DR_J B
 :DR_E
+  FG_SHOW C
   K 0 ANIMAL C  K 1 ANIMAL C
   MAPON F N DR_M *
   IS_CHARTS C  OTHERDOT C
 :DR_M
   G3_SHOW C
+  RP_HUD C
   BARSUM C D BARAT F E N G3_NEW F O N DR_R *
   BARAT T BAR C K 0
 :DR_R
@@ -880,7 +935,7 @@
   WALKERS K 128 A W_MOOD A F K 3 < MOODS A F LAB C
 :BA_K
   K 41 ROW C
-  &"up down walk   left right turn   Shift run   + - camera   M map   N night   Tab other DNA   Q" K 0x8A93B8 SAY B
+  &"up down walk   left right turn   Shift run   + -  camera   M map   N night   F fight   Tab info   Q" K 0x8A93B8 SAY B
 :ROW                                # (dots down --)
   TS F M BY F A ROWY T  TS F K 8 M TX T R
 :LAB  K 0x8A93B8 SAY B
@@ -1294,6 +1349,9 @@
 :TICKN  .quad 0
 :FRAMES .quad 0
 :LEAVE  .quad 0
+:INFOON .quad 0
+:FIGHTON .quad 0
+:RP_LASTP .quad -1
 :TOOK   .quad 0
 :TS     .quad 1
 :NPL    .quad 0

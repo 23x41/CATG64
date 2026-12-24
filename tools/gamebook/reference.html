@@ -1,0 +1,112 @@
+kick: Chapter eight
+tag: ref
+title: Reference
+toc: Every key, every number, the type circle, the things, and the files the game keeps
+lede: Everything in the game on a few pages. The tables here are built from the game's own source when this book is printed, so they cannot drift away from what the program does.
+---
+
+<h2>Keys on the island</h2>
+
+<keys>
+up   W | walk forward
+down   S | walk backward
+left   A | turn left
+right   D | turn right
+Shift  | run while held
+R      | run always, on and off
++   = | camera nearer
+-      | camera back
+M      | the small map (your own key, if you chose one)
+N      | night and day
+F      | fight the creature beside you
+H      | hide the rows along the bottom
+Tab    | the info screen
+Q        | leave, with the chance to save first
+Esc      | leave at once
+</keys>
+
+<h2>Keys in the info screen</h2>
+
+<keys>
+left   right | change the setting on this row, or move to the next tab
+[   ] | the tab before, the tab after
+1 … 9 | straight to a tab
+up   down | move between the rows
+Enter   space | do what the row says
+Tab   Esc | close it
+</keys>
+
+<h2>Keys in a fight</h2>
+
+<keys>
+1 | Strike
+2 | its own move: your type against its type
+3 | Sting, or Fold if your sting is under 4
+4 | Refold: heal a quarter, while the refolds last
+I | the Bag: using something is your move
+R   Esc | run away: the faster you are, the better the chance
+Tab | the info screen
+</keys>
+
+<h2>Your numbers</h2>
+
+<gen name="stats"/>
+
+<p>A point at a level adds 6 health, 1 armour, 1 power, 2 speed or 1 sting. A level costs
+20L + 4L² experience and makes you whole again.</p>
+
+<h2>The type circle</h2>
+
+<gen name="types"/>
+
+<p>A typed move does half again as much against the type it beats, and a third less against the type
+that beats it. Armour softens every blow rather than stopping it: 20 armour takes nearly a third off,
+60 armour more than half.</p>
+
+<h2>What a fight pays</h2>
+
+<table class="num">
+<thead><tr><th></th><th>Experience</th><th>ATP</th></tr></thead>
+<tr><td>a creature of level L</td><td>5L + 10, and 1 for every 25 amino acids</td><td>3L + 6, and a little luck</td></tr>
+<tr><td>the keeper of a gene</td><td>three times that</td><td>four times that</td></tr>
+<tr><td>losing</td><td>nothing lost</td><td>half of what you carry</td></tr>
+<tr><td>running away</td><td>nothing either way</td><td>nothing either way</td></tr>
+</table>
+
+<h2>The things</h2>
+
+<gen name="items"/>
+
+<h2>Three bases make a thing</h2>
+
+<gen name="craft"/>
+
+<h2>The tabs of the info screen</h2>
+
+<gen name="tabs"/>
+
+<h2>Files the game keeps</h2>
+
+<table>
+<thead><tr><th>File</th><th>What it is</th></tr></thead>
+<tr><td><code>/world1.rpg</code></td><td>save slot 1: your numbers, your bag, your chests, and which DNA you live in</td></tr>
+<tr><td><code>/world2.rpg</code></td><td>save slot 2</td></tr>
+<tr><td><code>/world3.rpg</code></td><td>save slot 3</td></tr>
+<tr><td><code>/dna/small/*.fa</code></td><td>single genes: good creatures, and quick islands</td></tr>
+<tr><td><code>/dna/large/*.fa</code></td><td>whole genomes: big islands, and a long wait while one is built</td></tr>
+</table>
+
+<note kind="key">
+<p>A save holds a version number and a list of what it contains, and the game reads as much of it as
+it understands. A save written by an older version of the game still loads: whatever it does not
+mention keeps the value a new hero would have. So your hero survives the game growing around them.</p>
+</note>
+
+<h2>Where to look next</h2>
+
+<p><code>world</code> is one of more than thirty programs on the disk, and most of what it does came
+from one of them: <code>landscape</code> makes the island, <code>garden</code> the plants,
+<code>creatures</code> the animals, <code>battle</code> the numbers and the fighting rules, and
+<code>strand</code>, <code>ribosome</code>, <code>gel</code> and <code>fold</code> show the same DNA
+other ways. The <b>CATG64 manual</b> covers all of them, and the <b>coder's manual</b> explains how a
+program like this one is written in sixty-four codons.</p>

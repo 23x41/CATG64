@@ -1790,7 +1790,8 @@ class Emulator:
         self.raw_cr, self.trace = raw_cr, trace
         self.eof = False
         self.exit_reason = ""
-        self.warned_stack = False
+        self.warned_stack, self.underflows, self.underflow_at = False, 0, 0
+        self.underflow_log = []
         # boot info like the real loader leaves it
         self.mem[0x500] = 0x80
         e820 = [(0, 0x9FC00, 1), (0x9FC00, 0x400, 2), (0xF0000, 0x10000, 2), (0x100000, EMU_MEM - 0x100000, 1)]
@@ -1862,9 +1863,16 @@ class Emulator:
             self.warned_stack = True; warn("data stack overflow (below DSTACK_BASE)")
         self.wr(self.rbx, 8, v)
     def pop(self):
-        if DSTACK_TOP <= self.rbx < RSTACK_TOP and not self.warned_stack:
-            self.warned_stack = True; warn(f"data stack underflow at 0x{self.pc:X}")
+        if DSTACK_TOP <= self.rbx < RSTACK_TOP or APP_DSTACK_TOP <= self.rbx < APP_RSTACK_TOP: self.underflow()
         v = self.rd(self.rbx, 8); self.rbx = (self.rbx + 8) & M64; return v
+    def underflow(self):
+        """taken off an empty data stack: a routine is out of step with what its comment says"""
+        self.underflows += 1
+        if not self.warned_stack:
+            self.warned_stack, self.underflow_at = True, self.cur
+            warn(f"data stack underflow at 0x{self.cur:X}")
+        if len(self.underflow_log) < 24:
+            self.underflow_log.append((self.cur, self.ops.get(self.cur, ("?",))[0]))
     def push_r(self, v):
         self.rsp = (self.rsp - 8) & M64; self.wr(self.rsp, 8, v)
     def pop_r(self):
@@ -2000,7 +2008,9 @@ class Emulator:
     # --- the 64 opcodes ---
     def op_LIT(self, imm): self.push(imm)
     def op_DUP(self, _): v = self.rd(self.rbx, 8); self.push(v)
-    def op_DROP(self, _): self.rbx = (self.rbx + 8) & M64
+    def op_DROP(self, _):
+        if DSTACK_TOP <= self.rbx < RSTACK_TOP or APP_DSTACK_TOP <= self.rbx < APP_RSTACK_TOP: self.underflow()
+        self.rbx = (self.rbx + 8) & M64
     def op_SWAP(self, _):
         a, b = self.rd(self.rbx, 8), self.rd(self.rbx + 8, 8)
         self.wr(self.rbx, 8, b); self.wr(self.rbx + 8, 8, a)

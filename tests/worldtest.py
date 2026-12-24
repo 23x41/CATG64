@@ -48,13 +48,26 @@ class World(Run):
     def __init__(self, line, views=1, blind=True, size=(48, 36)):
         super().__init__(rig.READY, WORLD, line)
         self.wait(lambda: self.var("VIEWS") == 8 and self.var("SLOT") == 5); self.set("VIEWS", views)
-        if blind: self.blind().em.blind[self.at["DRAW"]] = 0
+        if blind:
+            self.blind().em.blind[self.at["DRAW"]] = 0
+            self.em.blind[self.at["RP_PORTRAIT"]] = 2; self.em.blind[self.at["RP_CHART"]] = 0
         self.small = size
         if len(line.split()) > 1: self.begun()
     def begun(self):
         self.wait(lambda: self.var("MODE"), 4_000_000_000)
-        for n, v in (("G3_MW", self.small[0]), ("G3_MH", self.small[1]), ("G3_SW", 0), ("FIXED", 1), ("REACHC", 6)): self.set(n, v)
-        self.frames(2)
+        for n, v in (("G3_MW", self.small[0]), ("G3_MH", self.small[1]), ("G3_SW", 0), ("FIXED", 1),
+                     ("REACHC", 6), ("RP_OPEACE", 1)): self.set(n, v)
+        self.frames(2)                  # peaceful: these tests are about the island, and a fight
+        # stops its clock (what the creatures do in a fight is rpgtest's business)
+    def press(self, k, f, n=8):
+        """type k until f holds: a keypress can be missed inside a long redraw"""
+        for _ in range(n):
+            if f(): return True
+            self.em.type(k)
+            try: self.wait(f, 200_000_000, chunk=400)
+            except SystemExit: continue
+            return True
+        return False
     def table(self, n, size, at=None): a = self.at.get(n, at); return [C.s64(self.em.rd((at or a) + 8 * i, 8)) for i in range(size)]
     def walker(self, n, at, v=None):
         a = self.at["WALKERS"] + 128 * n + at
@@ -73,7 +86,13 @@ class World(Run):
         self.wait(lambda: self.var("GOING") == 2, chunk=1000); self.kernel("__T_MOLD", 0)
     def text(self, name, at=0): a = self.at[name] + at; return bytes(self.em.mem[a:a + 200]).split(b"\0")[0].decode()
     def files(self): return [self.text("CHO", 64 * k) for k in range(4)]
-    def quit(self): self.em.type(b"q"); self.ended()
+    def quit(self):
+        """Q offers to save first (the Game tab opens), and a second Q leaves for good;
+        Esc leaves at once, but not from inside that screen"""
+        self.em.type(b"q"); self.wait(lambda: not self.em.inp.buf, chunk=400)
+        self.em.go(4_000_000)
+        if self.var("RP_OPEN"): self.em.type(b"q")
+        self.ended()
 
 
 VEG = dict(VEGK=0x5A0000, VEGX=0x5A8000, VEGZ=0x5B0000, VEGS=0x5B8000, VEGY=0x5C0000)
@@ -333,7 +352,13 @@ def t_menu():
     g.start(); g.wait(lambda: g.text("ERR"), chunk=20000); r.append(("viroid-pstvd.fa has no gene" in g.text("ERR") and not g.var("MODE"), g.text("ERR")))
     g.frames(2); g.click(*box(1)); g.key(LEFT, 3); g.click(*row(1, 0)); r.append((g.files()[1] == "" and not g.var("OPENED"), "or nobody"))
     g.key("\x1b[B"); want = g.files(); g.start(); g.begun(); r.append((g.var("MODE") == 1 and g.var("IS_SIDE") == 32 and g.var("NPL") == min(5, len(GT.genes(dna("cat-agouti")[1]))), "Start: there it is"))
-    g.key("\t", 0); g.wait(lambda: g.var("MODE") == 0); g.frames(2); r.append((g.files() == want, "Tab: the menus again, as they were")); g.quit(); return r + [(True, "Q ends it")]
+    g.set("INFOON", 1)                                                        # the info screen, as
+    g.wait(lambda: g.var("RP_OPEN") == 1, chunk=400)                          # Tab opens it (rpgtest
+    g.wait(lambda: g.var("RP_FRESH") == 0, chunk=400)                         # has the keys to it)
+    r.append((g.var("RP_OPEN") == 1, "the info screen opens over the island"))
+    g.set("RP_TAB", 11); g.set("RP_ROW", 4)                                   # its Game tab, other DNA
+    g.press(b"\r", lambda: g.var("MODE") == 0); g.frames(2)
+    r.append((g.files() == want, "Tab, then Game and other DNA: the menus again, as they were")); g.quit(); return r + [(True, "Q ends it")]
 
 
 def t_random():
@@ -367,7 +392,7 @@ def boot():
             with open(os.path.join(rig.E.ROOT, "examples/dna", d, n + ".fa"), "rb") as f: files[f"dna/{d}/{n}.fa"] = f.read()
     for n, (title, seq) in MADE.items(): files[f"dna/small/{n}.fa"] = f"{title}\n{seq}\n".encode()
     files["dna/small/README.txt"] = b"not DNA\n"
-    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc", "isle.inc", "flora.inc", "fauna.inc"), video=(640, 480))
+    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc", "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "rpginfo.inc", "fight.inc", "items.inc"), video=(640, 480))
 
 
 if __name__ == "__main__":

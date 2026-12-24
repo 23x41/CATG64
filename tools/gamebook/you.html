@@ -1,0 +1,74 @@
+kick: Chapter three
+tag: you
+title: Who you are, and where your numbers come from
+toc: Six numbers read out of a real protein, what each one does, and why your gene makes you the fighter you are
+lede: You are a gene. Not a character who happens to have a gene: the six numbers that decide everything you can do were counted out of the amino acids your creature's longest gene spells, and nothing else went into them.
+---
+
+<h2>From a file to a fighter</h2>
+
+<p>When the game starts it takes the creature file, finds its longest gene, and reads it the way a
+cell would: from the ATG that starts it, three bases at a time, until a stop codon. Each codon is an
+amino acid, and the string of amino acids is a protein. Then it counts.</p>
+
+<gen name="stats"/>
+
+<p>That is the whole of it. There is no hidden roll, no class to pick, no points to allocate at the
+start. A protein full of small amino acids makes a creature in good armour; a protein full of
+charged ones makes a hard hitter; a protein with cysteine in it can poison. The same rules are used
+by <code>battle</code>, the program that fights two genes against each other, so a gene makes the
+same fighter wherever you meet it.</p>
+
+
+<note kind="bio">
+<p>Why those amino acids and not others? <b>Glycine, alanine and serine</b> are the three smallest;
+proteins made mostly of them pack tightly and make tough, fibrous material — silk and collagen are
+exactly this, which is why spider silk comes out in heavy armour. <b>Aspartate, glutamate, lysine
+and arginine</b> carry an electric charge, and charge is what does work in a protein, so they make
+power. <b>Phenylalanine, tryptophan and tyrosine</b> are the big ring-shaped ones that stiffen a
+chain. <b>Cysteine</b> makes the cross-links that hold a venom in its shape, and venoms are
+cysteine-rich: that is the sting.</p>
+</note>
+
+<h2>Your type</h2>
+
+<p>Four types, from which group of amino acids your protein leans towards most:</p>
+
+<gen name="types"/>
+
+<p>Type decides nothing about walking and everything about fighting. Each type hits one other type
+half again as hard, and hits the type that beats it a third weaker. The circle is small enough to
+keep in your head: <b>acid beats base, base beats oil, oil beats water, water beats acid.</b></p>
+
+<note kind="key">
+<p>Your type is not a choice, and it does not change. It is the shape of the protein you are. If you
+want to play as a water type, choose a creature file whose gene is rich in serine, threonine,
+asparagine, glutamine, histidine and tyrosine — or simply look at the You tab of a few files until
+you find one you like.</p>
+</note>
+
+<h2>How long a gene counts for</h2>
+
+<p>Health goes up with the length of the protein and speed goes down with it, so a long gene is a
+slow, tough creature and a short one is quick and fragile. Both stop counting at 600 amino acids,
+and health never passes 120, so a whole virus genome does not make you unbeatable — it makes you
+slow.</p>
+
+<p>The creature is drawn from the gene as well: its body, legs, head and tail come from the same
+amino acids, so what you see turning in the You tab is the shape of the protein. A gene is cut off
+at 1300 codons for drawing, which is the most the creature-builder can use.</p>
+
+<h2>Reading your own DNA</h2>
+
+
+<p>The <b>DNA</b> tab shows the gene itself — the bases as they are in the file, in codon groups,
+with the amino acid each one spells underneath. Where the game knows the gene it says what it does
+in life: what protein it makes, what the protein is for, and what goes wrong when it is broken.</p>
+
+<p>It is worth a look even if you came for the fighting. The numbers in the last chapter stop being
+arbitrary once you can see the glycines they were counted from.</p>
+
+<note kind="tip">
+<p>Trying a few creature files before settling in is cheap: start the game, press Tab, read the You
+tab, and quit if you do not like what you see. Nothing is saved until you save it.</p>
+</note>

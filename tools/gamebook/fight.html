@@ -1,0 +1,97 @@
+kick: Chapter six
+tag: F
+title: The creatures, and how a fight goes
+toc: Where the animals come from, reading an enemy before you fight it, the four moves, poison, and what winning pays
+lede: The creatures of the island are the island's own genes. Each landscape therefore brings its own bestiary, nobody wrote it, and the thing you are about to fight is as strong as its gene is long.
+---
+
+<h2>Where they come from</h2>
+
+<p>When the island is built, the game reads every gene in the landscape file and turns the longest
+twelve of them into kinds of creature. Each kind gets its numbers from its own protein, by the same
+six rules your own numbers came from, and a name made of its type and its shape — an
+<em>oil spinner</em>, a <em>water nibbler</em>, an <em>acid lurker</em>.</p>
+
+<p>Forty of them walk about at a time. The further you are from where you began, the higher their
+level, so the island gets harder as you explore it rather than as you level up. In each gene city
+there is a <b>keeper of the gene</b>: a boss, as strong as that gene is long, worth three times the
+experience and four times the money.</p>
+
+<note kind="bio">
+<p>At night the genes of the <em>other strand</em> come out. A DNA sequence is read in both
+directions — the strand as written, and its reverse complement — and genes sit on both. So an island
+has a day bestiary and a night bestiary, and both of them were already in the file before anybody
+thought about creatures.</p>
+</note>
+
+<h2>Starting one</h2>
+
+<p>Walk into a creature and the fight starts by itself. Or stand next to one and press <b>F</b>,
+which is the only way to fight when <b>peaceful mode</b> is on.</p>
+
+<shot name="card" cap="The card the game shows before the first blow: what it is, its level, its type, and what beats it."/>
+
+<p>Before anything happens you are shown what you are facing: its kind, its level, whether it is the
+keeper of its gene, its type, the type that beats it, and how long its protein is. There is no
+penalty for reading it and no time limit — the game is waiting for you.</p>
+
+<note kind="tip">
+<p>"Its protein is 340 amino acids long" is the most useful line on the card. Long protein means
+high health and low speed: you will get the first move and will need several of them. A short
+protein will move first and fold quickly.</p>
+</note>
+
+<h2>Your turn</h2>
+
+<p>Fights are <b>turn-based</b>. The faster side moves first, then the other, and so on until one of
+them is out of health. On your turn you press a number:</p>
+
+<table>
+<thead><tr><th>Key</th><th>Move</th><th>What it does</th></tr></thead>
+<tr><td><code>1</code></td><td><b>Strike</b></td><td>plain damage from your power, less the other's armour</td></tr>
+<tr><td><code>2</code></td><td><b>Its own move</b></td><td>a typed attack: half again as much against the type you beat, a third less against the type that beats you</td></tr>
+<tr><td><code>3</code></td><td><b>Sting</b> or <b>Fold</b></td><td>with 4 or more sting, a weaker blow that also poisons; with less, it folds your protein tighter instead: +12 armour, up to 60</td></tr>
+<tr><td><code>4</code></td><td><b>Refold</b></td><td>heals a quarter of your health. There are only so many refolds in a protein</td></tr>
+<tr><td><code>R</code> or <code>Esc</code></td><td>run away</td><td>back to the island, nothing gained, nothing lost but the walk</td></tr>
+<tr><td><code>Tab</code></td><td>the info screen</td><td>including your bag, in the middle of the fight</td></tr>
+</table>
+
+<p>Damage is softened by armour rather than blocked by it: armour of 20 takes nearly a third off every
+blow, and armour of 60 more than half. A blow can also simply miss. <b>Poison</b> lasts four turns and
+takes a bite out of whoever has it at the end of every turn — half the sting that gave it, plus two — and
+a creature with 4 or more sting of its own will use it on you.</p>
+
+<note kind="key">
+<p><b>Speed decides who moves first, and that is the single most valuable number in a fight.</b>
+Against something of your own level, moving first is worth more than a few points of power — which
+is why a point of speed counts double when you spend one.</p>
+</note>
+
+<h2>Reading the log</h2>
+
+<shot name="battle" cap="A fight. The creature's numbers are on one side and yours on the other; the last five things that happened are along the bottom."/>
+
+<p>Every move writes a line: who moved, what they did, and how it went. <em>"That works well"</em>
+means your type beat theirs; <em>"That does little"</em> means the reverse. <em>"It is poisoned"</em>
+means a sting landed. <em>"Nothing is left of it"</em> means the other side has run out of refolds.
+The five most recent lines are kept on the screen.</p>
+
+<p>How long each turn is shown is a setting — <b>battle speed</b> in Options — from slow, which is
+good for learning, to quick, which is good once you know what the lines mean.</p>
+
+<h2>Winning, losing and running</h2>
+
+<ul>
+<li><b>Winning</b> pays experience (5 × level + 10, plus a point for every 25 amino acids) and ATP
+(3 × level + 6, plus a little luck). A keeper pays three and four times that. The creature comes
+back after a while, so a good hunting ground stays a good hunting ground.</li>
+<li><b>Losing</b> puts you back where you began with half your ATP and half your health. You keep
+everything else.</li>
+<li><b>Running</b> costs nothing at all except the walk back, and is counted in your records. There
+is no shame in it and no mechanical penalty.</li>
+</ul>
+
+<note kind="tip">
+<p>If a fight is going badly, run. Then come back with a level, a point in the right place, or the
+right thing in your bag. Nothing on the island is on a timer.</p>
+</note>

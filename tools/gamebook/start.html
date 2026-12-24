@@ -1,0 +1,96 @@
+kick: Chapter one
+tag: start
+title: Getting the game running
+toc: What you need, the three commands that build it, and how to choose the DNA you play as
+lede: world needs a graphics screen, a keyboard and about four megabytes of memory. It runs in a virtual machine on any computer, or on a real PC that can boot from a disk. This chapter gets you to the island.
+---
+
+<h2>What you need</h2>
+
+<p>CATG64 is an operating system of its own: it does not run inside Windows, macOS or Linux, it
+runs <em>instead of</em> them. The usual way to play is to give it a virtual machine of its own,
+which takes one command. You need <b>Python 3</b> and <b>VirtualBox</b>, and about 20 MB of disk.</p>
+
+<term lang="sh" title="from the project's folder">
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/apps/songs examples/orbit.aa -o apps.img
+python3 CATG64.py build examples/kernel.aa -o os.img
+python3 CATG64.py vbox os.img --disk apps.img --fresh
+</term>
+
+<p>The first line puts the programs and the DNA on a disk, the second builds the operating system,
+and the third starts a virtual machine named CATG64 and boots it. Leave out <code>--fresh</code>
+the next time, or the saves you made in the game are thrown away with the disk.</p>
+
+<p>When it has booted you are at a prompt:</p>
+
+<term lang="out">
+CATG64 OS
+catg&gt; _
+</term>
+
+<note kind="warn">
+<p><code>world</code> draws in pixels, so it needs a real screen. In a plain terminal
+(<code>CATG64.py run</code>) the island is there but you cannot see it. Use the virtual machine, or
+a real PC, for playing. A window of 1920 × 1080 is what the game is drawn for; smaller works and is
+faster.</p>
+</note>
+
+<h2>Starting it</h2>
+
+<p>Type <code>world</code> and press Enter. With nothing after it, the game asks which DNA to use
+and gives you drop-down menus of every sequence on the disk:</p>
+
+<shot name="walk" cap="The island, a few seconds after the game starts: hills made of GC content, a city in the middle of a gene, and the rows of numbers along the bottom."/>
+
+<p>You pick three files, and then a fourth if you want company:</p>
+
+<ul>
+<li><b>Creature</b> — its longest gene becomes the animal you play as. Every number you have is
+read out of that gene's protein.</li>
+<li><b>Landscape</b> — the whole sequence becomes the island you walk on. Its genes become the
+fields, its stop codons become springs, and its creatures come from its genes.</li>
+<li><b>Garden</b> — its five longest genes become five kinds of plant, which grow all over the
+island in the same places every time.</li>
+<li><b>Another creature</b> — somebody else, wandering about. It is not an enemy.</li>
+</ul>
+
+<p>You can also name them on the command line, which is quicker once you know what you like:</p>
+
+<term lang="sh">
+world human-beta-globin human-insulin cat-agouti
+world human-beta-globin ebola-virus arabidopsis-leafy cat-agouti
+</term>
+
+<p>A name with no folder in it is looked for in <code>/dna</code>, where every disk keeps real
+sequences from the NCBI databases. A path is taken as it is, so your own FASTA file works too.</p>
+
+<note kind="tip">
+<p>Start with a <b>small landscape</b>. A whole virus genome such as <code>ebola-virus</code> makes
+a big island that takes a while to build, and the first thing the game does is walk over all of it.
+A single human gene makes an island you can cross in a minute, which is a better first game.</p>
+</note>
+
+<h2>What the choice changes</h2>
+
+<p>Everything. The creature decides your health, armour, power, speed, sting and type; the
+landscape decides the shape of the ground, where the cities are, and <em>which creatures live
+there</em>, because the island's own genes are its animals; the garden decides what grows. Two
+players who choose differently are playing two different games, and the same three files always
+make the same world, so a game you liked can be played again exactly.</p>
+
+<note kind="bio">
+<p>The DNA is not decoration. <code>human-beta-globin</code> is the real gene for the beta chain of
+haemoglobin, the protein that carries oxygen in your blood; <code>spider-silk</code> is a real silk
+protein, which is why it makes such good armour; <code>cone-snail-conotoxin</code> is a real venom,
+which is why it stings. The game reads the same files a biologist would.</p>
+</note>
+
+<h2>Saving and leaving</h2>
+
+<p>Press <b>Tab</b>, go to the <b>Game</b> tab, and save in one of three slots. The game also
+offers to save when you quit. A save is a small file on the disk — <code>/world1.rpg</code>,
+<code>/world2.rpg</code> or <code>/world3.rpg</code> — and it remembers which DNA you were playing,
+so loading it puts you back on the same island.</p>
+
+<p><b>Q</b> opens the Game tab so you can save before you go; <b>Esc</b> leaves at once. Either way you come back to the <code>catg&gt;</code> prompt.
+If you started the VM without <code>--fresh</code>, your saves are still there next time.</p>

@@ -3,6 +3,7 @@
 #
 #   AN_READ   (name animal -- ok)   after FA_LOAD: the longest gene becomes animal 0 or 1; 0 if there is none
 #   AN_BUILD  (--)                  its numbers and colours
+#   AN_RAW    (bases codons animal --)  an animal from codons kept somewhere else, built at once
 #   AN_HERE   (animal --)           AN_PI is it now
 #   AN_SIZES  (--)                  AN_STRIDE and more of AN_PI
 #   AN_SHAPE  (animal --)           its parts, as it stands at AN_I_STEP (1024 is two steps)
@@ -72,6 +73,23 @@
   K 1 R
 :AN_RE_NO
   K 0 R
+:AN_RAW                             # (bases codons animal --)  an animal from codons kept elsewhere
+  AN_HERE C                         # ( bases codons )
+  AN_REGS AN_REGMAX M K 2 A MIN K 3 MAX
+  D AN_PI F AN_I_NC A T
+  K 3 M AN_GB F Z MOVE
+  K 0                               # the regions as equal as can be, as in AN_READ
+:AN_RW_L                            # ( r )
+  D AN_REGS L N AN_RW_E *
+  AN_PI F AN_I_NC A F K 2 S
+  U K 1 A U M AN_REGS V
+  K 2 ' K 2 ' M AN_REGS V S
+  K 2 ' K 3 < AN_I_REG A AN_PI F A T !
+  K 1 A AN_RW_L B
+:AN_RW_E
+  !
+  AN_BUILD B
+
 :AN_SAVED                           # (-- 0|1)  is it a file S has written?  Then all of it is the gene
   FA_TITLE &"creature " K 9
 :AN_SA_C                            # ( p q n )

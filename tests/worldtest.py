@@ -392,7 +392,7 @@ def boot():
             with open(os.path.join(rig.E.ROOT, "examples/dna", d, n + ".fa"), "rb") as f: files[f"dna/{d}/{n}.fa"] = f.read()
     for n, (title, seq) in MADE.items(): files[f"dna/small/{n}.fa"] = f"{title}\n{seq}\n".encode()
     files["dna/small/README.txt"] = b"not DNA\n"
-    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc", "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc", "school.inc", "cell.inc"), video=(640, 480))
+    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc", "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc", "school.inc", "cell.inc", "casino.inc"), video=(640, 480))
 
 
 if __name__ == "__main__":

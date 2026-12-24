@@ -348,7 +348,7 @@ def boot():
     rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
                                                    "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
-                                                   "school.inc", "cell.inc"), video=(640, 480))
+                                                   "school.inc", "cell.inc", "casino.inc"), video=(640, 480))
 
 
 
@@ -1218,6 +1218,197 @@ def cost(part, level):
 
 def rate(mito, enz, div):
     return mito * 20 * (10 + enz) // 10 * (2 + div) // 2
+
+
+class House(Game):
+    """the casino, driven by its own keys"""
+    def enter(self):
+        self.set("HOUSEON", 1)
+        self.wait(lambda: self.var("CA_ON") == 1, chunk=400)
+        return self.settle_h()
+
+    def settle_h(self):
+        self.wait(lambda: not self.em.inp.buf
+                  and (self.var("CA_ON") == 0 or self.var("CA_FRESH") == 0), chunk=400)
+        return self
+
+    def hkey(self, k, f=None):
+        """a key, and nothing read until the house has finished with it: CA_KEYN counts the
+        keys it has handled to the end, which neither the input buffer nor a redraw does"""
+        n = self.var("CA_KEYN")
+        self.em.type(k.encode("latin-1"))
+        self.wait(lambda: not self.em.inp.buf and (self.var("CA_KEYN") > n or self.var("CA_ON") == 0)
+                  and (f is None or f()), chunk=400)
+        return self.settle_h()
+
+    def play(self, seed=None):
+        """a round, with the dice set first, and the whole of it over by the end"""
+        if seed is not None: self.set("PL_SEED", seed)
+        n = self.var("CA_PLAYED")
+        return self.hkey("\r", lambda: self.var("CA_PLAYED") > n)
+
+    def msg(self): return self.bytes("CA_MSG", 191).split(b"\0")[0].decode("latin-1")
+
+    def hand(self, which):
+        """what a hand is worth, by the masses casino.inc deals it from"""
+        n = self.var("CA_NC", which)
+        base = "CA_YOU" if which == 0 else "CA_THEM"
+        return sum(CA_MASS[self.var(base, i)] // 15 for i in range(n))
+
+
+_CASINO = open(os.path.join(APPS, "casino.inc")).read()
+CA_MASS = [int(x) for x in re.findall(r"\d+", re.search(
+    r":CA_MASS\s+\.quad ([^\n]*)\n\s+\.quad ([^\n]*)", _CASINO).group(0).split("CA_MASS")[1])]
+CA_HOLD = int(re.search(r"\.const CA_HOLD\s+(\d+)", _CASINO)[1])
+
+
+def t_casino():
+    """the five games of the house: what they cost to play and what they pay"""
+    g = House(); r = []
+    try: _casino(g, r)
+    except SystemExit as e:                     # a wait that never came: say how far we got
+        r.append((False, f"the house stopped answering after {len(r)} checks: {e}"))
+    return r
+
+
+def _casino(g, r):
+    g.set("RP_OPEACE", 1)
+    r.append((g.var("CA_ON") == 0, "no house is open until you walk into one"))
+    g.enter()
+    r.append((g.var("CA_ON") == 1 and g.var("CA_GAME") == 0 and g.var("CA_BET") == 10,
+              f"G opens the house: the hall, and a stake of {g.var('CA_BET')} ATP"))
+
+    g.hkey("+"); g.hkey("+")
+    r.append((g.var("CA_BET") == 30, f"+ raises the stake to {g.var('CA_BET')}"))
+    for _ in range(30): g.hkey("+")
+    r.append((g.var("CA_BET") == 200, f"and the house limit stops it at {g.var('CA_BET')}"))
+    for _ in range(30): g.hkey("-")
+    r.append((g.var("CA_BET") == 10, f"- takes it back down to the floor of {g.var('CA_BET')}"))
+
+    # 1  the slots
+    g.hkey("1")
+    r.append((g.var("CA_GAME") == 1 and g.var("CA_PH") == 0,
+              "1 is the slots, and nothing has spun yet"))
+    g.set("RP_ATP", 5); g.hkey("\r")             # refused, so nothing is played and nothing is paid
+    r.append((g.var("CA_PH") == 0 and g.var("CA_PLAYED") == 0 and g.var("RP_ATP") == 5
+              and "not the ATP" in g.msg(),
+              f"with 5 ATP you cannot stake 10: {g.msg()!r}"))
+    g.set("RP_ATP", 1000); g.set("CA_BET", 100)
+    seed = next(s for s in range(1, 400000)
+                if (lambda d: (lambda a: a[0] == a[1] == a[2])([d(4), d(4), d(4)]))(Dice(s)))
+    g.play(seed)
+    r.append((g.var("CA_R0") == g.var("CA_R1") == g.var("CA_R2") and g.var("CA_WON") == 1000
+              and g.var("RP_ATP") == 1900,
+              f"three of a kind pays ten times the stake: {g.var('CA_WON')} ATP, 1000 - 100 + 1000 "
+              f"= {g.var('RP_ATP')}"))
+    g.set("RP_ATP", 1000)
+    seed = next(s for s in range(1, 400000)
+                if (lambda d: [d(4), d(4), d(4)] == [2, 0, 3])(Dice(s)))
+    g.play(seed)
+    r.append((g.var("CA_WON") == 2000 and "ATG" in g.msg(),
+              f"A T G, the start codon, pays twenty: {g.msg()!r}, {g.var('CA_WON')} ATP"))
+    g.set("RP_ATP", 1000)
+    seed = next(s for s in range(1, 400000)
+                if (lambda d: len(set([d(4), d(4), d(4)])) == 3)(Dice(s)))
+    g.play(seed)
+    r.append((g.var("CA_WON") == 0 and g.var("RP_ATP") == 900,
+              f"and three different bases pay nothing: {g.var('RP_ATP')} ATP left"))
+
+    # 2  blackjack
+    g.hkey(chr(27)); g.hkey("2")
+    r.append((g.var("CA_GAME") == 2 and g.var("CA_PH") == 0, "Esc goes back to the hall, and 2 is blackjack"))
+    val = lambda c: CA_MASS[c] // 15
+    seed = next(s for s in range(1, 400000)
+                if (lambda d: (lambda c: val(c[0]) + val(c[2]) == 21)([d(20) for _ in range(4)]))(Dice(s)))
+    g.set("RP_ATP", 1000); g.set("CA_BET", 100); g.play(seed)
+    d = Dice(seed); cards = [d(20) for _ in range(4)]
+    r.append((g.var("CA_WON") == 250 and g.var("CA_PH") == 3,
+              f"twenty-one dealt in two amino acids pays two and a half times: {g.var('CA_WON')} ATP"))
+    r.append((g.bytes("CA_YOU", 16) == bytes([cards[0]]) + b"\0" * 7 + bytes([cards[2]]) + b"\0" * 7,
+              f"the cards are dealt one each in turn: you hold {cards[0]} and {cards[2]}"))
+    # a hand drawn out until it busts, which the house keeps the stake for
+    g.set("RP_ATP", 1000); g.play(1)
+    for _ in range(8):
+        if g.var("CA_PH") != 1: break
+        g.hkey("h")
+    r.append((g.var("CA_PH") == 3 and g.var("CA_WON") == 0 and "bust" in g.msg(),
+              f"drawing card after card busts the hand, and the stake is gone: {g.msg()!r}"))
+    # and standing on a pair lets the house draw to seventeen
+    g.set("RP_ATP", 1000); g.play(2)
+    g.hkey("s", lambda: g.var("CA_PH") == 3)
+    r.append((g.var("CA_PH") == 3 and g.var("CA_NC", 1) >= 2
+              and (g.hand(1) >= 17 or g.hand(0) > 21 or g.var("CA_NC", 1) == CA_HOLD),
+              f"on S the house draws to seventeen: it holds {g.hand(1)} to your {g.hand(0)}, "
+              f"and {g.msg()!r}"))
+
+    # 3  the wheel
+    g.hkey(chr(27)); g.hkey("3")
+    r.append((g.var("CA_GAME") == 3 and g.var("CA_KIND") == 0 and g.var("CA_PICK") == 0,
+              "3 is the wheel of 64, and the cursor starts on the first codon"))
+    g.hkey(DOWN); g.hkey(DOWN)
+    r.append((g.var("CA_PICK") == 2, f"down moves the codon you are on: {g.var('CA_PICK')}"))
+    g.set("CA_PICK", 29); g.set("RP_ATP", 1000); g.set("CA_BET", 100)
+    seed = next(s for s in range(1, 400000) if Dice(s)(64) == 29)
+    g.play(seed)
+    r.append((g.var("CA_BALL") == 29 and g.var("CA_WON") == 5000,
+              f"the very codon pays fifty times the stake: {g.var('CA_WON')} ATP"))
+    g.hkey("2")
+    g.set("RP_ATP", 1000)
+    same = [c for c in range(64) if c != 29 and CODE3[c] == CODE3[29]]
+    seed = next(s for s in range(1, 400000) if Dice(s)(64) in same)
+    g.play(seed)
+    want = 100 * (240 // len(same + [29])) // 4
+    r.append((g.var("CA_WON") == want,
+              f"another codon for the same amino acid pays {g.var('CA_WON')}, and sixty over the "
+              f"{len(same) + 1} codons that make it is {want}"))
+    g.hkey("3")
+    g.set("RP_ATP", 1000)
+    seed = next(s for s in range(1, 400000) if Dice(s)(64) // 16 == 29 // 16 and Dice(s)(64) != 29)
+    g.play(seed)
+    r.append((g.var("CA_WON") == 375,
+              f"the first base alone pays three and three quarters: {g.var('CA_WON')} ATP"))
+
+    # 4  the races
+    g.hkey(chr(27)); g.hkey("4")
+    spd = [g.var("CA_SPD", i) for i in range(4)]
+    r.append((all(2 <= x <= 10 for x in spd) and g.var("CA_PICK") == 0,
+              f"4 is the races: four runners, at speeds {spd}"))
+    g.set("RP_ATP", 1000); g.set("CA_BET", 100)
+    tot = sum(spd)
+    seed = next(s for s in range(1, 400000) if Dice(s)(tot) < spd[0])
+    g.play(seed)
+    want = 100 * (376 * tot // spd[0]) // 4
+    r.append((g.var("CA_BALL") == 0 and g.var("CA_WON") == want,
+              f"the runner you picked comes home and pays {g.var('CA_WON')} ATP on a speed of "
+              f"{spd[0]} out of {tot}, where four times the field less the house's cut is {want}"))
+    g.set("RP_ATP", 1000)
+    seed = next(s for s in range(1, 400000) if Dice(s)(tot) >= spd[0])
+    g.play(seed)
+    r.append((g.var("CA_BALL") != 0 and g.var("CA_WON") == 0 and g.var("RP_ATP") == 900,
+              f"and another runner wins, which costs you the stake: {g.var('RP_ATP')} ATP left"))
+
+    # 5  higher or lower
+    g.hkey(chr(27)); g.hkey("5")
+    gc1 = g.var("CA_GC1")
+    r.append((0 <= gc1 <= 100 and g.var("CA_GAME") == 5,
+              f"5 is higher or lower, and this window of the gene is {gc1}% GC"))
+    g.set("RP_ATP", 1000); g.set("CA_BET", 100)
+    n = g.var("CA_PLAYED")
+    g.hkey("h", lambda: g.var("CA_PLAYED") > n)
+    gc2 = g.var("CA_GC2")
+    want = 375 if gc2 > gc1 else 100 if gc2 == gc1 else 0
+    r.append((g.var("CA_WON") == want,
+              f"you said higher: {gc1}% then {gc2}%, and it pays {g.var('CA_WON')}"))
+    r.append((g.var("CA_GC1") == gc2, "the window you were shown becomes the one to beat"))
+
+    # the house keeps its books
+    r.append((g.var("CA_DOWN") >= 1000 and g.var("CA_UP") > 0,
+              f"the house has taken {g.var('CA_DOWN')} ATP in stakes and paid out {g.var('CA_UP')}"))
+    g.hkey(chr(27)); g.hkey(chr(27))
+    g.wait(lambda: g.var("CA_ON") == 0, chunk=400)
+    r.append((g.var("CA_ON") == 0, "Esc from the hall walks you out of the house"))
+    g.frames(2)
+    r.append(g.sane())
 
 
 def t_cell():

@@ -42,6 +42,7 @@
   RP_ADD K 48 K 0 FILL
   RP_MAXHP F RP_HP T
   K 0 RP_TAB T  K 0 RP_ROW T  K 0 RP_SVSLOT T
+  SK_START C
   K 0 RP_NOTE STORE8 R
 
 :RP_STATS                           # (--)  what animal 0 is made of
@@ -126,6 +127,7 @@
   RP_POW F RP_ADD K 16 A F A RP_POW T
   RP_SPD F RP_ADD K 24 A F K 2 M A RP_SPD T
   RP_STING F RP_ADD K 32 A F A RP_STING T
+  SK_APPLY C
   RP_HP F RP_MAXHP F MIN RP_HP T R
 
 :RP_SPEND                           # (which 0..4 -- ok)
@@ -142,13 +144,14 @@
   D K 20 M Z D M K 4 M A R
 
 :RP_GAIN                            # (xp --)
-  K 0 MAX RP_XP F A RP_XP T
+  K 0 MAX SK_XP C RP_XP F A RP_XP T
 :RPG_L
   RP_LEVEL F RP_MAXLV G RPG_E *
   RP_XP F RP_LEVEL F RP_NEED C L RPG_E *
   RP_XP F RP_LEVEL F RP_NEED C S RP_XP T
   RP_LEVEL F K 1 A RP_LEVEL T
   RP_POINTS F K 1 A RP_POINTS T
+  SK_LEVEL C
   RP_BASE C RP_APPLY C
   RP_MAXHP F RP_HP T                # a level makes you whole again
   K 1 RP_LEVELED T
@@ -365,6 +368,7 @@
          .quad RP_OSND RP_OMUS RP_ODIFF RP_OPEACE RP_OSPEED RP_OTEXT
          .quad RP_OCAM RP_OTURN RP_OPLANT RP_OMAP RP_OCOL RP_QUIET
          .quad IT_CHN IT_OPENED IT_SHOPC
+         .quad SK_PT
          .quad 0
 
 :RP_LEVEL  .quad 1
@@ -434,6 +438,7 @@
 :RP_BP      .quad 0
 :RP_BN      .quad 0
 :RP_BLOBS   .quad IT_BAG 144  IT_WORN 40  IT_BASE 32  IT_CHEST 768
+            .quad SK_ON 144  SK_SLOT 32
             .quad 0 0
 :RP_NOTEN   .quad 0
 :RP_CRY     .zero 192

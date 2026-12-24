@@ -261,7 +261,7 @@
   D IT_SLOT C K 1 E N IT_US_NO *
   D IT_HAS C N IT_US_NO *
   D IT_TAKE C !
-  IT_AMOUNT C RP_MEND C K 1 R
+  IT_AMOUNT C SK_MEND C RP_MEND C K 1 R
 :IT_US_NO
   ! K 0 R
 
@@ -361,7 +361,7 @@
   IT_CHSZ M IT_CHEST A IT_CP T
   K 1 IT_CP F K 16 A T
   IT_OPENED F K 1 A IT_OPENED T
-  IT_CP F K 24 A F IT_CN T          # how many bases
+  IT_CP F K 24 A F SK_CHEST C K 2 M A IT_CN T   # how many bases, and more for a forager
   K 0
 :IT_OP_L
   D IT_CN F L N IT_OP_E *
@@ -441,7 +441,7 @@
 :IT_SHOPTYPE                        # (i -- type)
   K 0 MAX IT_SHOPN K 1 S MIN K 3 < IT_SHOP A F R
 :IT_BUY                             # (i -- ok)
-  IT_SHOPTYPE C D IT_PRICE C
+  IT_SHOPTYPE C D IT_PRICE C SK_PRICE C
   D RP_AFFORD C N IT_BY_NO *
   K 0 Z S RP_PAY C                  # the price comes OFF your ATP (RP_PAY hands you money)
   K 1 IT_GIVE C K 1 R
@@ -532,6 +532,9 @@
   IT_MAKE F K 3 P
   IT_CRAFT C
   D K 0 L IT_MK_NO *
+  K 15 SK_HAS C N IT_MK_1 *
+  K 5 RP_GAIN C                     # a chemist learns something by making it
+:IT_MK_1
   RP_SAYIT C &"you make a " RP_ADDIT C IT_NAME C RP_ADDIT C RP_SHOWIT C K 1 R
 :IT_MK_NO
   ! RP_SAYIT C &"you have not the bases for that" RP_ADDIT C RP_SHOWIT C K 0 R

@@ -368,7 +368,7 @@
          .quad RP_OSND RP_OMUS RP_ODIFF RP_OPEACE RP_OSPEED RP_OTEXT
          .quad RP_OCAM RP_OTURN RP_OPLANT RP_OMAP RP_OCOL RP_QUIET
          .quad IT_CHN IT_OPENED IT_SHOPC
-         .quad SK_PT
+         .quad SK_PT SC_MISSC SC_MISSW
          .quad 0
 
 :RP_LEVEL  .quad 1
@@ -439,6 +439,7 @@
 :RP_BN      .quad 0
 :RP_BLOBS   .quad IT_BAG 144  IT_WORN 40  IT_BASE 32  IT_CHEST 768
             .quad SK_ON 144  SK_SLOT 32
+            .quad SC_MISS 256
             .quad 0 0
 :RP_NOTEN   .quad 0
 :RP_CRY     .zero 192

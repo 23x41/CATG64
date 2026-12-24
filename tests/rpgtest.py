@@ -23,7 +23,7 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 33                          # entries in RP_VARS as this step leaves it
+NVARS = 35                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
@@ -346,7 +346,8 @@ def boot():
                 files[f"dna/{d}/{n}.fa"] = f.read()
     rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
-                                                   "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc"), video=(640, 480))
+                                                   "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
+                                                   "school.inc"), video=(640, 480))
 
 
 
@@ -1005,6 +1006,197 @@ def t_bagsave():
     r.append((g.bases() == [3, 4, 5, 6], f"the bases with them: {g.bases()}"))
     r.append(g.sane())
     g.shut(); g.quit(); return r
+
+
+
+# ---------------------------------------------------------------------
+# step 5: the schools of the gene cities
+_BIO = open(os.path.join(APPS, "games/bio.inc")).read()
+_SCH = open(os.path.join(APPS, "school.inc")).read()
+CODE3 = re.search(r':B_TABLE\s+\.string "([^"]*)"', _BIO)[1]       # the genetic code itself
+LETT = re.search(r':B_LETTERS\s+\.string "([^"]*)"', _BIO)[1]
+NAM3 = re.search(r':B_NAMES3\s+\.string "([^"]*)"', _BIO)[1]
+SAME = [(a, re.search(rf':SC_{a}\s+\.string "([^"]*)"', _SCH)[1] ==
+         re.search(rf':B_{a}\s+\.string "([^"]*)"', _BIO)[1])
+        for a in ("TABLE", "LETTERS", "NAMES3", "BASES")]
+BASES = "TCAG"
+SC_TIME = int(re.search(r"\.const SC_TIME\s+(\d+)", _SCH)[1])
+SC_OPTW = int(re.search(r"\.const SC_OPTW\s+(\d+)", _SCH)[1])
+
+
+def strings(text, label):
+    """a table of .quad names in school.inc, as the strings they point at"""
+    names = re.search(rf":{label}\s+\.quad ([^\n]*)", text)[1].split()
+    said = dict(re.findall(r':(SC_\w+)\s+\.string "([^"]*)"', text))
+    return [said[n] for n in names]
+
+
+def codon_of(three):
+    """the three letters as 0..63, the same way the game counts"""
+    return sum(BASES.index(c) * (16, 4, 1)[i] for i, c in enumerate(three))
+
+
+def aa3(three):
+    """the three-letter name of what that codon makes"""
+    return NAM3[3 * LETT.index(CODE3[codon_of(three)]):][:3]
+
+
+def seed_for(kind, n=6):
+    """a seed whose first roll picks that kind of question"""
+    for s in range(1, 400000):
+        if Dice(s)(n) == kind: return s
+    raise SystemExit(f"no seed rolls {kind}")
+
+
+class School(Game):
+    """the school, driven by its own keys"""
+    def enter(self):
+        self.set("SCHOOLON", 1)
+        self.wait(lambda: self.var("SC_ON") == 1 and self.var("SC_BUILT") > 0, chunk=400)
+        return self.settle_s()
+
+    def settle_s(self):
+        self.wait(lambda: not self.em.inp.buf
+                  and (self.var("SC_ON") == 0 or self.var("SC_FRESH") == 0), chunk=400)
+        return self
+
+    def skey(self, k, f=None):
+        """a key, and what it should bring about: SC_BUILT and SC_PH say when the school has
+        finished with it, which a redraw alone does not (the clock redraws on its own)"""
+        self.em.type(k.encode("latin-1"))
+        self.wait(lambda: not self.em.inp.buf and (f is None or f()), chunk=400)
+        return self.settle_s()
+
+    def ask(self, kind):
+        """the next question, of the kind we want: the dice are set, then Enter asks"""
+        self.set("SC_LEFT", 5)                      # the round never runs out while we look
+        self.set("SC_MISSC", 0); self.set("SC_MISSW", 0)    # the book is put aside, whole
+        self.set("PL_SEED", seed_for(kind))
+        n = self.var("SC_BUILT")
+        self.skey("\r", lambda: self.var("SC_BUILT") > n)
+        if self.var("SC_KIND") != kind:
+            raise SystemExit(f"the school asked kind {self.var('SC_KIND')}, not {kind}")
+        return self
+
+    def qt(self): return self.bytes("SC_QT", 191).split(b"\0")[0].decode("latin-1")
+    def qt2(self): return self.bytes("SC_QT2", 191).split(b"\0")[0].decode("latin-1")
+    def why(self): return self.bytes("SC_WHY", 255).split(b"\0")[0].decode("latin-1")
+    def opts(self):
+        b = self.bytes("SC_OPTB", SC_OPTW * 4)
+        return [b[SC_OPTW * i:SC_OPTW * (i + 1)].split(b"\0")[0].decode("latin-1")
+                for i in range(self.var("SC_NOPT"))]
+    def right(self): return self.opts()[self.var("SC_RIGHT")]
+    def answer(self, i):
+        return self.skey(str(i + 1), lambda: self.var("SC_PH") == 1)
+
+
+def t_school():
+    """the six kinds of question, what they pay, and the book of the ones you missed"""
+    g = School(); r = []
+    g.set("RP_OPEACE", 1)
+    r.append((all(ok for _, ok in SAME),
+              "the code the school marks by is the code in bio.inc: "
+              + ", ".join(n.lower() for n, ok in SAME if ok)))
+    r.append((g.var("SC_ON") == 0 and g.var("SC_MISSC") == 0, "no school is open, and the book is empty"))
+    g.enter()
+    r.append((g.var("SC_ON") == 1 and g.var("SC_PH") == 0 and g.var("SC_LEFT") == 5,
+              f"L opens the school: five questions, {g.var('SC_NOPT')} answers to the first"))
+    r.append((g.var("SC_CLOCK") == SC_TIME, f"and a clock of {g.var('SC_CLOCK')} ticks to answer"))
+
+    # 0  base pairs
+    g.answer(0); g.ask(0)
+    pair = dict(zip("ATCG", "TAGC"))
+    asked = re.search(r"pairs with (\w)", g.qt())[1]
+    r.append((g.right() == pair[asked] and sorted(g.opts()) == list("ACGT"),
+              f"base pairs: {g.qt()!r} -> {g.right()!r}"))
+
+    # 1  the genetic code
+    g.answer(g.var("SC_RIGHT")); g.ask(1)
+    cod = re.search(r"codon (\w\w\w)", g.qt())[1]
+    r.append((g.right() == aa3(cod) and len(set(g.opts())) == 4,
+              f"the code: {cod} makes {g.right()!r}, and Python says {aa3(cod)!r}"))
+
+    # 2  where a gene begins
+    g.answer(g.var("SC_RIGHT")); g.ask(2)
+    seq = g.qt2()
+    r.append((len(seq) == 24 and seq.count("ATG") == 1,
+              f"one ATG in {seq!r}, and nothing else looks like one"))
+    r.append((g.right() == f"base {seq.index('ATG') + 1}",
+              f"the gene begins at {g.right()!r} ({seq.index('ATG') + 1} by Python)"))
+
+    # 3  the mutation doctor
+    g.answer(g.var("SC_RIGHT")); g.ask(3)
+    was, now = re.search(r"codon (\w\w\w) becomes (\w\w\w)", g.qt()).groups()
+    kind = 0 if aa3(was) == aa3(now) else 2 if aa3(now) == "end" else 1
+    r.append((g.var("SC_RIGHT") == kind and len(g.opts()) == 3,
+              f"{was} -> {now} is {g.right()!r}, and Python agrees"))
+
+    # 4  which enzyme cuts
+    g.answer(g.var("SC_RIGHT")); g.ask(4)
+    cuts = dict(zip(strings(_SCH, "SC_ENZN"), strings(_SCH, "SC_ENZS")))
+    site = re.search(r"cuts (\w+)", g.qt())[1]
+    r.append((cuts[g.right()] == site and len(set(g.opts())) == 4,
+              f"{g.right()!r} cuts {site}, and the table says {cuts[g.right()]}"))
+
+    # 5  who am I
+    g.answer(g.var("SC_RIGHT")); g.ask(5)
+    whon, whoc, whof = (strings(_SCH, n) for n in ("SC_WHON", "SC_WHOC", "SC_WHOF"))
+    i = whoc.index(g.qt2())
+    r.append((g.right() == whon[i] and whof[i] in g.why(),
+              f"{g.qt2()!r} is {g.right()!r}, kept as {whof[i]}.fa"))
+
+    # what a right answer is worth, and what the clock takes off it
+    g.set("RP_LEVEL", 10); g.set("RP_XP", 0); g.set("RP_ATP", 0)
+    g.set("RP_QUIZ", 0); g.set("RP_QUIZN", 0)
+    g.set("SC_CLOCK", SC_TIME)
+    g.answer(g.var("SC_RIGHT"))
+    quick = g.var("RP_XP")
+    r.append((12 <= quick <= 16 and g.var("RP_ATP") == quick
+              and g.var("RP_QUIZ") == 1 and g.var("RP_QUIZN") == 1,
+              f"a right answer at level 10 pays {quick} experience and {g.var('RP_ATP')} ATP, "
+              f"of the 16 a whole clock is worth"))
+    r.append((g.var("SC_PH") == 1 and g.var("SC_LEFT") == 4,
+              "the answer goes up, and the round is one shorter"))
+    g.ask(0); g.set("SC_CLOCK", 400); g.set("RP_XP", 0)
+    g.answer(g.var("SC_RIGHT"))
+    late = g.var("RP_XP")
+    r.append((8 <= late < quick, f"and only {late} when the clock has nearly run down, never below "
+                                 f"the half of 16 that is 8"))
+
+    # a wrong answer, and the book
+    g.ask(1)
+    wrong = (g.var("SC_RIGHT") + 1) % g.var("SC_NOPT")
+    g.set("RP_XP", 0); g.set("RP_QUIZ", 0)
+    kind, seed = g.var("SC_KIND"), g.var("SC_SEED")
+    g.answer(wrong)
+    r.append((g.var("RP_XP") == 0 and g.var("RP_QUIZ") == 0 and g.var("SC_MISSC") == 1,
+              "a wrong answer pays nothing and goes in the book"))
+    r.append((aa3(re.search(r"codon (\w\w\w)", g.qt())[1]) in g.why(),
+              f"and the school says why: {g.why()!r}"))
+    g.set("SC_LEFT", 5); g.set("PL_SEED", seed_for(0, 3))   # one time in three it comes back
+    n = g.var("SC_BUILT"); g.skey("\r", lambda: g.var("SC_BUILT") > n)
+    r.append((g.var("SC_KIND") == kind and g.var("SC_SEED") == seed and g.var("SC_MISSC") == 0,
+              f"the one you missed comes back, and leaves the book: kind {g.var('SC_KIND')} "
+              f"(was {kind}), seed {g.var('SC_SEED')} (was {seed}), {g.var('SC_MISSC')} left"))
+
+    # the clock running out answers for you
+    g.answer(g.var("SC_RIGHT")); g.ask(2)
+    g.set("SC_CLOCK", 2)
+    g.wait(lambda: g.var("SC_PH") == 1, chunk=400)
+    r.append((g.var("SC_LATE") == 1 and g.var("SC_PICK") == -1 and g.var("SC_MISSC") == 1,
+              "the clock can run out, and that question goes in the book too"))
+
+    # the end of a round, and leaving
+    g.set("SC_LEFT", 0); g.skey("\r", lambda: g.var("SC_PH") == 2)
+    r.append((g.var("SC_PH") == 2, "after five questions the round is over"))
+    g.set("PL_SEED", seed_for(0))
+    n = g.var("SC_BUILT"); g.skey("\r", lambda: g.var("SC_BUILT") > n)
+    r.append((g.var("SC_PH") == 0 and g.var("SC_ASKED") == 0 and g.var("SC_XP") == 0,
+              "Enter begins another round"))
+    g.skey("\x1b", lambda: g.var("SC_ON") == 0)
+    r.append((g.var("SC_ON") == 0, "and Esc leaves the school"))
+    r.append(g.sane())
+    g.quit(); return r
 
 
 if __name__ == "__main__":

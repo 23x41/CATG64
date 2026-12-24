@@ -46,7 +46,7 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 # (chapter file, accent colour).  One or more chapters per step of the game.
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
-            ("reference", "cyan")]
+            ("school", "green"), ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -57,8 +57,9 @@ SIZE = (640, 480)
 # the screen as tools/gamebook/shots/NAME.png.
 RUNS = [
     (LINE, SIZE, [("ticks", 8), ("shot", "hud"), ("ticks", 40), ("shot", "walk")]),
-    (LINE, SIZE, [("peace", 1), ("fight", 0), ("shot", "card"),
-                  ("blow", 0), ("shot", "battle")]),
+    (LINE, SIZE, [("peace", 1), ("school", 0), ("shot", "school"),
+                  ("answer", 0), ("shot", "schoolans"), ("leave", 0),
+                  ("fight", 0), ("shot", "card"), ("blow", 0), ("shot", "battle")]),
 ]
 # Not the info screen: a page of it takes the emulator the best part of an hour to draw, where
 # the island takes a minute.  What its tabs hold is in the book as tables instead, and those are
@@ -354,10 +355,10 @@ def take_shots(only=None):
         def shut(self):
             self.em.type(b"\t"); self.wait(lambda: self.var("RP_OPEN") == 0, chunk=400); self.frames(2)
 
-        def drawn(self):
-            """wait for a redraw of the fight to finish: FRAMES counts one when the scene has
-            been drawn to the end, and while a fight is on the island's loop is not counting"""
-            was = self.var("FRAMES")
+        def drawn(self, was=None):
+            """wait for a redraw of a fight or a school to finish: FRAMES counts one when the
+            scene has been drawn to the end, and neither lets the island's loop count"""
+            if was is None: was = self.var("FRAMES")
             try: self.wait(lambda: self.var("FRAMES") > was, 2_000_000_000, chunk=4000)
             except SystemExit: pass
 
@@ -384,8 +385,9 @@ def take_shots(only=None):
         t0 = time.time()
         em = rig.ready([os.path.join(APPS, "world.aa")], files,
                        sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc",
-                                "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "rpginfo.inc",
-                                "fight.inc", "items.inc"), video=size)
+                                "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "skills.inc",
+                                "rpginfo.inc", "fight.inc", "items.inc",
+                                "school.inc"), video=size)
         g = Shot(line, em)
         print(f"  the island is up ({int(time.time() - t0)}s)", flush=True)
         for what, arg in script:
@@ -406,6 +408,17 @@ def take_shots(only=None):
                     g.standby(arg)
                     if g.press(b"F", lambda: g.var("FG_ON") == 1, 1): break
                 g.drawn()                                 # the card, drawn to the end
+            elif what == "school":
+                g.set("SCHOOLON", 1)
+                g.wait(lambda: g.var("SC_ON") == 1 and g.var("SC_BUILT") > 0, chunk=400)
+                g.drawn()                             # the school clears its flag before it
+                g.drawn()                             # draws, so wait for a frame of its own
+            elif what == "answer":
+                g.press(str(arg + 1).encode(), lambda: g.var("SC_PH") == 1)
+                g.drawn()
+            elif what == "leave":
+                g.press(b"\x1b", lambda: g.var("SC_ON") == 0)
+                g.frames(1)
             elif what == "blow":
                 g.press(b"\r", lambda: g.var("FG_PH") == 1); g.drawn()
                 g.press(b"1", lambda: g.var("FG_PH") != 1); g.drawn()

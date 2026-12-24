@@ -46,7 +46,7 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 # (chapter file, accent colour).  One or more chapters per step of the game.
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
-            ("school", "green"), ("cell", "amber"), ("reference", "cyan")]
+            ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -60,6 +60,7 @@ RUNS = [
     (LINE, SIZE, [("peace", 1), ("school", 0), ("shot", "school"),
                   ("answer", 0), ("shot", "schoolans"), ("leave", 0),
                   ("fight", 0), ("shot", "card"), ("blow", 0), ("shot", "battle")]),
+    (LINE, SIZE, [("peace", 1), ("house", 0), ("shot", "casino")]),
 ]
 # Not the info screen: a page of it takes the emulator the best part of an hour to draw, where
 # the island takes a minute.  What its tabs hold is in the book as tables instead, and those are
@@ -270,6 +271,18 @@ def gen_tabs():
     return '<table><thead><tr><th>Tab</th><th>What is on it</th></tr></thead>' + "".join(rows) + "</table>"
 
 
+def gen_games():
+    """the five games of the house, and what each pays, out of casino.inc"""
+    text = source("casino.inc")
+    said = dict(re.findall(r':(CA_\w+)\s+\.string "([^"]*)"', text))
+    names = [said[n] for n in re.search(r":CA_GNAME\s+\.quad ([^\n]*)", text)[1].split()]
+    odds = [said[n] for n in re.search(r":CA_GODDS\s+\.quad ([^\n]*)", text)[1].split()]
+    rows = [f"<tr><td><b>{i + 1}</b></td><td>{esc(n)}</td><td>{esc(o)}</td></tr>"
+            for i, (n, o) in enumerate(zip(names, odds))]
+    return ('<table><thead><tr><th>Key</th><th>Game</th><th>What it pays</th></tr></thead>'
+            + "".join(rows) + "</table>")
+
+
 def gen_cellparts():
     """the four parts of the cell, out of cell.inc's own tables"""
     text = source("cell.inc")
@@ -303,7 +316,8 @@ def gen_skills():
 
 GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wear,
        "levels": gen_levels, "stats": gen_stats, "types": gen_types, "tabs": gen_tabs, "skills": gen_skills,
-       "cellparts": gen_cellparts}
+       "cellparts": gen_cellparts,
+       "games": gen_games}
 
 
 # ---------------------------------------------------------------------
@@ -401,7 +415,7 @@ def take_shots(only=None):
                        sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc", "play.inc",
                                 "isle.inc", "flora.inc", "fauna.inc", "rpg.inc", "skills.inc",
                                 "rpginfo.inc", "fight.inc", "items.inc",
-                                "school.inc"), video=size)
+                                "school.inc", "cell.inc", "casino.inc"), video=size)
         g = Shot(line, em)
         print(f"  the island is up ({int(time.time() - t0)}s)", flush=True)
         for what, arg in script:
@@ -430,6 +444,16 @@ def take_shots(only=None):
             elif what == "answer":
                 g.press(str(arg + 1).encode(), lambda: g.var("SC_PH") == 1)
                 g.drawn()
+            elif what == "house":                     # the house counts a frame when its page
+                g.set("HOUSEON", 1)                   # is drawn to the end, so one is enough --
+                g.wait(lambda: g.var("CA_ON") == 1, chunk=400)   # and a second never comes, since
+                g.drawn(g.var("FRAMES"))              # it redraws only when a key lands.  The
+                                                      # count is taken once the house is up: the
+                                                      # island's own frames are not its
+            elif what == "ckey":
+                n = g.var("FRAMES")
+                g.press(arg.encode(), lambda: not g.em.inp.buf)
+                g.drawn(n)
             elif what == "leave":
                 g.press(b"\x1b", lambda: g.var("SC_ON") == 0)
                 g.frames(1)

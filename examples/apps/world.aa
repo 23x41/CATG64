@@ -73,10 +73,11 @@
 .include "items.inc"
 .include "school.inc"
 .include "cell.inc"
+.include "casino.inc"
 :MAIN
   FA_ARGS C
   __TICKS F EPOCH A PL_SEED T
-  RP_START C IT_START C SC_START C CE_START C
+  RP_START C IT_START C SC_START C CE_START C CA_START C
   FA_ARG1 F FETCH8 N MA_MENU *
   FA_ARG1 F CHO WORD C !
   FA_ARG2 F CHO K 128 A WORD C  CHO K 192 A WORD C  CHO K 64 A WORD C !
@@ -244,6 +245,11 @@
   SC_SCHOOL C
   LEAVE F PY_E *
 :PY_L2
+  HOUSEON F N PY_L3 *
+  K 0 HOUSEON T
+  CA_HOUSE C
+  LEAVE F PY_E *
+:PY_L3
   K 12 PL_TICKS C D TOOK T
 :PY_T
   D N PY_D *
@@ -613,7 +619,7 @@
   PL_KEY C
   D K -1 E KE_E *
   D K 27 E KE_ESC *  D K 'Q' E KE_Q *
-  D K 9 E KE_T *  D K 'H' E KE_H *  D K 'F' E KE_F *  D K 'L' E KE_L *
+  D K 9 E KE_T *  D K 'H' E KE_H *  D K 'F' E KE_F *  D K 'L' E KE_L *  D K 'G' E KE_G *
   D RP_AKEY F E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *
   D K '+' E U K '=' E O U K 2002 E O KE_P *
   D K '-' E U K 2003 E O KE_M *
@@ -626,6 +632,8 @@
 :KE_F ! K 1 FIGHTON T R
 :KE_L ! SC_HERE C N KEYS *          # a school, if you are standing in a city
   K 1 SCHOOLON T R
+:KE_G ! CA_HERE C N KEYS *          # and a house to play in
+  K 1 HOUSEON T R
 :KE_C ! MAPON F N MAPON T KEYS B
 :KE_N ! IS_NIGHT F N IS_NIGHT T IS_SKY C SPRITES C IS_SKY C K -1 BARAT T KEYS B
 :KE_R ! RUNS F N RUNS T KEYS B
@@ -947,7 +955,7 @@
   WALKERS K 128 A W_MOOD A F K 3 < MOODS A F LAB C
 :BA_K
   IT_SHOPC F K 0 L BA_NS *
-  &"   L  the school" K 0x40E8FF SAY C
+  &"   L  the school   G  the house" K 0x40E8FF SAY C
 :BA_NS
   K 41 ROW C
   &"up down walk   left right turn   Shift run   + -  camera   M map   N night   F fight   Tab info   Q" K 0x8A93B8 SAY B
@@ -1444,6 +1452,7 @@
 :PBEST  .quad 0
 :BP     .quad 0
 :SCHOOLON .quad 0
+:HOUSEON  .quad 0
 :BARAT  .quad -1
 :BY     .quad 0
 :TX     .quad 0

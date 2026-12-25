@@ -117,7 +117,8 @@
   R
 :RP_HASSET                          # (-- flag)  has the row under the cursor a setting?
   RP_TAB F RP_TBAG E  RP_ROW F N  P RPS_Y *
-  RP_TAB F RP_TOPT E  RP_ROW F K 12 L  P RPS_Y *
+  RP_TAB F RP_TOPT E  RP_ROW F K 12 L  P RPS_Y *      # (12 is the map key, which Enter
+  RP_TAB F RP_TOPT E  RP_ROW F K 13 E  P RPS_Y *      #  takes, and 13 is one life)
   RP_TAB F RP_TGAME E  RP_ROW F K 3 E  P RPS_Y *
   K 0 R
 :RPS_Y
@@ -220,9 +221,12 @@
 :RPW_HOME
   TV_ROWS B
 :RPW_OPT
-  K 13 R
+  K 14 R
 :RPW_GAME
-  K 6 R
+  K 6 RP_NGROWS C A R
+
+:RP_NGROWS                          # (-- 0|1)  the row for a new game, once it is won
+  RP_WONG F K 0 G N N R
 
 :RP_DOROW                           # Enter on the row
   RP_TAB F N RPD_YOU *
@@ -311,7 +315,10 @@
   RP_ROW F K 3 L RPD_SAVE *
   RP_ROW F K 3 E RPD_LOAD *
   RP_ROW F K 4 E RPD_DNA *
+  RP_ROW F K 5 E RP_NGROWS C P RPD_NEW *
   K 2 RP_OUT T R                    # quit
+:RPD_NEW
+  AR_NEWPLUS C  K 1 RP_OUT T R      # out of the screen: the island has been made again
 :RPD_DNA
   K 3 RP_OUT T R
 :RPD_SAVE
@@ -369,7 +376,10 @@
   RP_ROW F K 6 E RPT_CAM *   RP_ROW F K 7 E RPT_TRN *
   RP_ROW F K 8 E RPT_PLA *   RP_ROW F K 9 E RPT_MAP *
   RP_ROW F K 10 E RPT_COL *  RP_ROW F K 11 E RPT_QUI *
+  RP_ROW F K 13 E RPT_ONE *
   ! R
+:RPT_ONE
+  ! RP_OONE F N RP_OONE T R
 :RPT_SND
   RP_OSND F A K 0 MAX K 10 MIN RP_OSND T  RP_OSND F K 25 M SNDVOL R
 :RPT_MUS
@@ -674,13 +684,14 @@
     &"      roads taken " UI_ADD C TV_TRAVN F UI_ADDN C
     &"      crossings " UI_ADD C TV_SAILS F UI_ADDN C
   RP_NOTE2 K 0x39FF8E RP_OUTL C
-  CV_RECLINE C K 0xFF2BD6 RP_OUTL C R
+  CV_RECLINE C K 0xFF2BD6 RP_OUTL C
+  AR_RECLINE C K 0xFFC94D RP_OUTL C R
 
 :RP_POPTS
   &"Options" RP_HEAD C
   K 0
 :RPO_L                              # ( row )
-  D K 13 L N RPO_E *
+  D K 14 L N RPO_E *
   D RP_OPTROW C
   K 1 A RPO_L B
 :RPO_E
@@ -700,7 +711,9 @@
   D K 6 E RPQ_CAM *  D K 7 E RPQ_TRN *
   D K 8 E RPQ_PLA *  D K 9 E RPQ_MAP *
   D K 10 E RPQ_COL * D K 11 E RPQ_QUI *
+  D K 13 E RPQ_ONE *
   ! RP_AKEY F RP_KEYT B
+:RPQ_ONE ! RP_OONE F K 3 < RP_YESNO A F R
 :RPQ_SND ! RP_OSND F UI_NUM C R
 :RPQ_MUS ! RP_OMUS F UI_NUM C R
 :RPQ_DIF ! RP_ODIFF F K 3 < RP_DIFFN A F R
@@ -744,6 +757,9 @@
   RP_NOTE2 UI_NEW C &"load slot " UI_ADD C RP_SVSLOT F K 1 A UI_ADDN C
   RP_NOTE2 &"left and right pick the slot" RP_ROWPICK C
   &"other DNA" &"back to the three menus" RP_ROWPICK C
+  RP_NGROWS C N RPG_E2 *
+  AR_WONLINE C &"and the island is made again" RP_ROWPICK C
+:RPG_E2
   &"quit" &"leave the island" RP_ROWPICK C
   RP_GAP C
   &"a save keeps your level, money, points and records; the island is made again"
@@ -897,9 +913,9 @@
 :RP_STATN .quad RP_SN0 RP_SN1 RP_SN2 RP_SN3 RP_SN4
 :RP_STATW .quad RP_SW0 RP_SW1 RP_SW2 RP_SW3 RP_SW4
 :RP_OPTN  .quad RP_ON0 RP_ON1 RP_ON2 RP_ON3 RP_ON4 RP_ON5 RP_ON6
-          .quad RP_ON7 RP_ON8 RP_ON9 RP_ON10 RP_ON11 RP_ON12
+          .quad RP_ON7 RP_ON8 RP_ON9 RP_ON10 RP_ON11 RP_ON12 RP_ON13
 :RP_OPTH  .quad RP_OH0 RP_OH1 RP_OH2 RP_OH3 RP_OH4 RP_OH5 RP_OH6
-          .quad RP_OH7 RP_OH8 RP_OH9 RP_OH10 RP_OH11 RP_OH12
+          .quad RP_OH7 RP_OH8 RP_OH9 RP_OH10 RP_OH11 RP_OH12 RP_OH13
 :RP_YESNO .quad RP_NO1 RP_YES1
 :RP_DIFFN .quad RP_DF0 RP_DF1 RP_DF2
 :RP_SPEEDN .quad RP_SP0 RP_SP1 RP_SP2
@@ -985,6 +1001,7 @@
 :RP_ON10 .string "colours"
 :RP_ON11 .string "rows hidden"
 :RP_ON12 .string "the map key"
+:RP_ON13 .string "one life"
 :RP_OH0 .string "0 to 10"
 :RP_OH1 .string "0 to 10"
 :RP_OH2 .string "how hard the fights are"
@@ -998,6 +1015,7 @@
 :RP_OH10 .string "for colour-blind players"
 :RP_OH11 .string "no life or ATP over the picture"
 :RP_OH12 .string "Enter, then the key you want"
+:RP_OH13 .string "a fight you lose ends the game"
 :RP_NO1 .string "no"
 :RP_YES1 .string "yes"
 :RP_DF0 .string "gentle"
@@ -1029,5 +1047,5 @@
 :RP_HP10 .string "in the Bag: S sells, in a city"
 :RP_HP11 .string "E   wade into the water,  J  glide, if your gene has wings"
 :RP_HP12 .string "K   cast a line into the water,  O  sow the field you stand in"
-:RP_HP13 .string "C   down into the cave under the city you stand in"
+:RP_HP13 .string "C   down into the cave under the city,  B  into its arena"
 :RP_HP14 .string "Q or Esc   quit"

@@ -506,14 +506,7 @@
 :TV_SAIL                            # (i -- ok)  the boat puts out, and the island is another gene
   D TV_NBOAT C ULT N TVSA_NO *
   D TV_BOATAT C  CHO K 128 A  K 64 MOVE
-  CHO K 128 A FA_LOAD C N TVSA_BAD *
-  FA_LEN F K 60 L TVSA_BAD *
-  TITLES K 80 A TITLE C
-  IS_MITO C IS_ISLAND C IS_CODE0 C FG_LEARN C
-  IS_TALL F K 9 M K 4 > IS_TALL T
-  VEGET C REGIONS C SETTLE C FG_SOW C IT_SOW C IT_CITYSEE C
-  TV_NEWISLE C
-  SY_SKY C SPRITES C
+  TV_REMAKE C N TVSA_BAD *
   SY_OFF F SY_FAST TV_SAILH M K 3600 M A SY_OFF T      # the crossing takes six island hours
   SY_TICK C
   TV_SAILS F K 1 A TV_SAILS T
@@ -525,6 +518,19 @@
   K 0 R
 :TVSA_NO
   ! K 0 R
+
+:TV_REMAKE                          # (-- ok)  the island, made again out of the file in CHO
+  CHO K 128 A FA_LOAD C N TVRM_NO *   # (the arena's new game asks for this too)
+  FA_LEN F K 60 L TVRM_NO *
+  TITLES K 80 A TITLE C
+  IS_MITO C IS_ISLAND C IS_CODE0 C FG_LEARN C
+  IS_TALL F K 9 M K 4 > IS_TALL T
+  VEGET C REGIONS C SETTLE C FG_SOW C IT_SOW C IT_CITYSEE C
+  TV_NEWISLE C
+  SY_SKY C SPRITES C
+  K 1 R
+:TVRM_NO
+  K 0 R
 
 :TV_NEWISLE                         # (--)  what a new island does not remember
   K -1 TV_HOME T  K -1 TV_HOMEP T

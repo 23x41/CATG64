@@ -47,7 +47,7 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
             ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("quests", "violet"), ("pets", "green"),
-            ("sky", "amber"), ("travel", "blue"), ("cave", "violet"),
+            ("sky", "amber"), ("travel", "blue"), ("cave", "violet"), ("arena", "red"),
             ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
@@ -329,6 +329,25 @@ def gen_cave():
             + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
 
 
+def gen_arena():
+    """what a wave is worth and what the endgame costs, out of arena.inc"""
+    text = source("arena.inc")
+    num = lambda n: int(re.search(rf"\.const {n}\s+(\d+)", text)[1])
+    rows = [("Waves of the island's own", str(num("AR_WAVES"))),
+            ("What a wave pays", f"{num('AR_PAY')} ATP times the wave, so wave twelve pays "
+                                 f"{num('AR_PAY') * num('AR_WAVES')}"),
+            ("What a wave heals", f"a {num('AR_HEAL')}th of your health, between one wave and the next"),
+            ("The level of a wave", "your own, plus half again for the wave it is"),
+            ("Runs the table keeps", str(num("AR_BESTN"))),
+            ("The keeper of the genome", f"level {num('AR_TOP')}, and only to a hero who has cleared "
+                                         f"every cave of the island"),
+            ("What winning pays", f"{num('AR_TOP')} ATP for every level you have"),
+            ("A round of the new game", f"every creature {num('AR_NGUP')} levels harder than the "
+                                        f"round before, and the island made again")]
+    return ('<table><thead><tr><th>In the arena</th><th>What it is</th></tr></thead>'
+            + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
+
+
 def gen_travel():
     """what the water, the wings, the line and the field cost and give, out of travel.inc"""
     text = source("travel.inc")
@@ -432,7 +451,8 @@ GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wea
        "games": gen_games,
        "jobkinds": gen_jobkinds, "story": gen_story,
        "eggs": gen_eggs, "mutkinds": gen_mutkinds,
-       "weather": gen_weather, "seasons": gen_seasons, "travel": gen_travel, "cave": gen_cave}
+       "weather": gen_weather, "seasons": gen_seasons, "travel": gen_travel, "cave": gen_cave,
+       "arena": gen_arena}
 
 
 # ---------------------------------------------------------------------

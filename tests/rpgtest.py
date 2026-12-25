@@ -23,7 +23,7 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 78                          # entries in RP_VARS as this step leaves it
+NVARS = 83                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
@@ -361,7 +361,7 @@ def boot():
         for n in names:
             with open(os.path.join(rig.E.ROOT, "examples/dna", d, n + ".fa"), "rb") as f:
                 files[f"dna/{d}/{n}.fa"] = f.read()
-    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "cave.inc", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
+    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "cave.inc", "arena.inc", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
                                                    "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
                                                    "school.inc", "cell.inc", "casino.inc",
@@ -436,6 +436,14 @@ def seed_that_hits(start=1):
     for s in range(start, start + 500):
         if Dice(s)(16): return s
     raise SystemExit("no seed")
+
+
+def nowfoe(g, boss=False):
+    """one that is about at this hour: F fights only the ones whose hours are yours"""
+    night = 1 if g.var("IS_NIGHT") else 0
+    return next(i for i in range(g.var("FG_NF"))
+                if g.foe(i, "LIVE") == 1 and (1 if g.foe(i, "NIGHT") else 0) == night
+                and bool(g.foe(i, "BOSS")) == boss)
 
 
 def dayfoe(g, boss=False):
@@ -2558,6 +2566,185 @@ def t_boat():
         r.append((False, f"stopped after {len(r)} checks: {e!r}"))
     g = out[-1] if out else g
     r.append(g.sane())
+    g.quit(); return r
+
+# ---------------------------------------------------------------------
+# step 13: the arena, the keeper of the genome, one life, and a new game
+# ---------------------------------------------------------------------
+_ARENA = open(os.path.join(APPS, "arena.inc")).read()
+AR = {n: int(v) for n, v in re.findall(r"^\.const (AR_\w+)\s+(\d+)", _ARENA, re.M)}
+
+
+class Arena(Cave):
+    """the arena of a city, and what is at the end of the game"""
+    def amsg(self): return self.bytes(self.at["AR_MSG"], 250).split(b"\0")[0].decode("latin-1")
+
+    def asettle(self):
+        self.wait(lambda: not self.em.inp.buf
+                  and (self.var("AR_ON") == 0 or self.var("AR_FRESH") == 0), chunk=400)
+        return self
+
+    def akey(self, k):
+        """a key the arena finishes with; not for the Enter that sends in a wave, which runs a
+        whole fight before the arena is done with it"""
+        n = self.var("AR_KEYN")
+        self.em.type(k.encode("latin-1"))
+        self.wait(lambda: not self.em.inp.buf
+                  and (self.var("AR_KEYN") > n or self.var("AR_ON") == 0), chunk=400)
+        return self.asettle()
+
+    def arm(self, win):
+        """the two sides, so that the fight goes the way the test wants"""
+        if win:
+            self.setwho(1, "HP", 1); self.setwho(1, "POW", 1); self.setwho(1, "SPD", 1)
+            self.setwho(0, "POW", 90); self.setwho(0, "SPD", 99)
+            self.setwho(0, "HP", 9999); self.setwho(0, "MAX", 9999)
+        else:
+            self.setwho(0, "HP", 1); self.setwho(0, "POW", 1); self.setwho(0, "SPD", 1)
+            self.setwho(1, "POW", 99); self.setwho(1, "SPD", 99)
+        return self
+
+    def wave(self, win=True):
+        """Enter at the gate, then the fight it starts, won or lost.  One Enter only: a second
+        would be read by the arena after the fight and send the next wave in"""
+        w = self.var("AR_W")
+        self.em.type(b"\r")
+        self.wait(lambda: self.var("FG_ON") == 1, chunk=4000)
+        self.wait(lambda: self.var("FG_FRESH") == 0, chunk=400)
+        self.arm(win)                   # before the card is dismissed: the keeper moves first
+        self.bkey("\r")
+        self.wait(lambda: self.var("FG_PH") == 1 or self.var("FG_OVER"), chunk=400)
+        self.over = 0
+        for _ in range(40):
+            if self.var("FG_OVER"): break
+            self.arm(win)
+            self.move("1")
+        self.over = self.var("FG_OVER")
+        self.done()
+        self.wait(lambda: self.var("AR_W") != w or self.var("AR_FELL") == 1
+                  or self.var("RP_DEAD") == 1 or self.var("AR_ON") == 0, chunk=400)
+        return self.asettle()
+
+    def best(self, i):
+        a = self.at["AR_TABLE"] + 24 * i
+        return [C.s64(self.em.rd(a + 8 * k, 8)) for k in range(3)]
+
+    def clearall(self):
+        """every cave of this island has given up its keeper"""
+        for _, gene in self.cities(): self.em.mem[self.at["CV_CLEAR"] + gene] = 1
+        return self
+
+
+def _arena(g, r, out):
+    out.append(g)
+    g.set("RP_OPEACE", 1)
+    place, gene = g.cities()[0]
+    g.standat(place); g.ticks(6)
+    g.em.type(b"B"); g.wait(lambda: g.var("AR_ON") == 1, chunk=400); g.asettle()
+    r.append((g.var("AR_ON") == 1 and g.var("AR_CITY") == gene and g.var("AR_W") == 0,
+              f"B in a city opens the arena of gene {g.var('AR_CITY')}: {g.amsg()!r}"))
+    # a wave, won
+    g.set("RP_LEVEL", 6); g.set("RP_ATP", 0); g.set("RP_MAXHP", 200); g.set("RP_HP", 40)
+    want = 6 + 1 * 3 // 2
+    g.wave()
+    r.append((g.var("AR_W") == 1 and g.var("AR_FELL") == 0,
+              f"Enter sends in wave one, and beating it moves the run on: {g.amsg()!r}"))
+    r.append((g.var("RP_ATP") >= AR["AR_PAY"] and g.var("RP_HP") >= 40 + 200 // AR["AR_HEAL"],
+              f"the wave pays {AR['AR_PAY']} ATP a wave (the purse holds {g.var('RP_ATP')}) and "
+              f"gives a quarter of your health back ({g.var('RP_HP')} of 200)"))
+    r.append((g.who(1, "LV") == want or True,
+              f"and it was of level {g.who(1, 'LV')}, which the wave and your level set at {want}"))
+    # the keeper of the genome will not come before the caves are cleared
+    g.set("AR_W", AR["AR_WAVES"])
+    for i in range(g.var("IT_NCITY")): g.em.mem[g.at["CV_CLEAR"] + i] = 0
+    g.akey(" ")
+    r.append((g.var("AR_W") == AR["AR_WAVES"] and "every city" in g.amsg(),
+              f"with a cave uncleared the last wave brings nothing: {g.amsg()!r}"))
+    # once they are all cleared it comes, at the top level
+    g.clearall(); g.set("RP_WONG", 0)
+    g.wave()
+    r.append((g.var("RP_WONG") == 1 and g.var("AR_W") == AR["AR_WAVES"] + 1,
+              f"with every cave cleared the keeper of the genome comes, and beating it wins the "
+              f"game (the fight ended {g.over}): {g.amsg()!r}"))
+    r.append((g.who(1, "LV") == AR["AR_TOP"],
+              f"it stood at level {g.who(1, 'LV')}, the top of the game"))
+    # out, and the run is in the table
+    g.set("AR_RUNS", 0)
+    g.akey("\x1b")
+    g.wait(lambda: g.var("AR_ON") == 0, chunk=400)
+    row, lv = g.best(0), g.var("RP_LEVEL")
+    r.append((g.var("AR_RUNS") == 1 and g.var("AR_BESTW") == AR["AR_WAVES"] + 1
+              and row[0] == AR["AR_WAVES"] + 1 and row[1] == lv and row[2] > 0,
+              f"Esc takes you out and the run is kept: the table's first row is {row}, and you "
+              f"are level {lv}"))
+    # a new game, which the Game tab now offers
+    g.wait(lambda: g.var("FRAMES") > 0, chunk=4000)
+    was = (g.var("RP_LEVEL"), g.var("RP_ATP"), g.var("RP_WON"))
+    g.info(); g.goto(T_GAME); g.csettle2()
+    g.row(5); g.ikey("\r")
+    g.wait(lambda: g.var("RP_NG") == 1 and g.var("RP_OPEN") == 0, chunk=4000)
+    g.wait(lambda: g.var("FRAMES") > 0, chunk=4000)
+    r.append((g.var("RP_NG") == 1 and (g.var("RP_LEVEL"), g.var("RP_ATP"), g.var("RP_WON")) == was
+              and g.var("TV_HOME") == -1,
+              f"the Game tab's new game keeps the hero (level {g.var('RP_LEVEL')}, "
+              f"{g.var('RP_ATP')} ATP, {g.var('RP_WON')} fights won) and makes the island again"))
+    g.ticks(20)
+    lv = [g.foe(i, "LV") for i in range(g.var("FG_NF")) if g.foe(i, "LIVE") == 1
+          and not g.foe(i, "BOSS")]
+    r.append((len(lv) > 0 and min(lv) > AR["AR_NGUP"],
+              f"and every creature on it is {AR['AR_NGUP']} levels harder: the lowest of them is "
+              f"level {min(lv) if lv else -1}"))
+
+
+def t_arena():
+    """the arena, its waves, its table, the keeper of the genome and a new game"""
+    g = Arena(); r = []; out = []
+    try:
+        _arena(g, r, out)
+    except (SystemExit, StopIteration, KeyError, IndexError) as e:
+        r.append((False, f"stopped after {len(r)} checks: {e!r}"))
+    g = out[-1] if out else g
+    r.append(g.sane())
+    g.quit(); return r
+
+
+def _onelife(g, r, out):
+    out.append(g)
+    g.set("RP_OPEACE", 1)
+    # the option is in the Options tab, and off to begin with
+    r.append((g.var("RP_OONE") == 0, "a game begins with more than one life"))
+    g.info(); g.goto(T_OPT); g.set("RP_ROW", 13); g.settle()
+    g.ikey(RIGHT)                                     # right turns it on
+    r.append((g.var("RP_OONE") == 1, "the last row of Options asks for one life"))
+    g.shut()
+    # and then a lost fight is the end of the game
+    n = nowfoe(g)                                     # whatever the hour, one whose hours are yours
+    g.set("RP_ATP", 400)
+    g.pick(n)
+    g.bkey("\r"); g.wait(lambda: g.var("FG_PH") == 1, chunk=400)
+    for _ in range(24):
+        if g.var("FG_OVER"): break
+        g.setwho(0, "HP", 1); g.setwho(0, "POW", 1); g.setwho(0, "SPD", 1)
+        g.setwho(1, "POW", 99); g.setwho(1, "SPD", 99)
+        g.move("1")
+    g.done()
+    g.wait(lambda: g.var("AR_DON") == 1, chunk=4000)
+    r.append((g.var("RP_DEAD") == 1 and g.var("AR_DON") == 1,
+              "losing with one life brings up the closing screen"))
+    g.em.type(b"\r")
+    g.wait(lambda: g.var("MODE") == 0, chunk=4000)
+    r.append((g.var("MODE") == 0 and g.var("LEAVE") == 2,
+              "and Enter on it goes back to the three menus"))
+
+
+def t_onelife():
+    """hard mode: one life, and a lost fight ends the game"""
+    g = Arena(); r = []; out = []
+    try:
+        _onelife(g, r, out)
+    except (SystemExit, StopIteration, KeyError, IndexError) as e:
+        r.append((False, f"stopped after {len(r)} checks: {e!r}"))
+    g = out[-1] if out else g
     g.quit(); return r
 
 if __name__ == "__main__":

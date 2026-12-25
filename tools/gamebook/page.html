@@ -1,0 +1,57 @@
+kick: Chapter eighteen
+tag: page
+title: Playing it in a web page
+toc: The playground's Screen tab boots the whole OS in a browser tab and plays world out of three genomes you pick -- what that costs, what it is good for, and what it is not
+lede: There is a version of this game that needs nothing installed at all: a web page. The CATG64 playground runs the real compiler and the real emulator in your browser, and its Screen tab will boot the whole operating system, build an island out of three genomes you choose and let you walk about on it. Everything you see there is the same code that runs on a machine -- which is also why it is slow, and why this chapter is honest about it.
+---
+
+<h2>Opening it</h2>
+
+<p>Go to <code>23x41.github.io/CATG64</code>, open the <b>Screen</b> tab, and look at the second bar:
+<i>Or play world</i>. Pick a <b>creature</b>, a <b>landscape</b> and a <b>garden</b> from the
+sixty-four real genes the page carries, pick how big a picture you want, and press <b>Play
+world</b>. The page fetches half a megabyte of the game's own source, compiles it, builds a disk
+with the game and your three genomes on it, boots the operating system, and types
+<code>world creature landscape garden</code> at its shell for you.</p>
+
+<gen name="page"/>
+
+<p>Then it is the game. Click the picture and the keys are the game's own: WASD or the arrows to
+walk, <kbd>Tab</kbd> for your pages, <kbd>F</kbd> to fight, <kbd>Esc</kbd> to leave. Everything in
+this book works there -- the school, the cave, the arena, the boats -- because it is the same
+program.</p>
+
+<h2>What it costs</h2>
+
+<p>Nothing is cheated in the page. There is no second drawing routine written in JavaScript: the
+emulator runs every machine step of the ray caster, in Python, compiled to WebAssembly. Measured
+in Chromium on an ordinary laptop, that is about a quarter of a million machine steps a second,
+and the game asks for a great many of them.</p>
+
+<note kind="key">
+<p>Booting the OS is about 16 million steps; building the island out of the genomes is another 44
+million. That is four minutes before the first frame, and the page says which of the two it is
+doing. After that, with the small picture, it draws about two frames a second.</p>
+</note>
+
+<p>The <b>picture</b> choice is the one lever that matters. The game normally casts a ray for every
+few pixels of the screen; the page can make that grid smaller, and the cost falls with it. Small
+is 48 by 36 rays blown up to fill the canvas -- blocky, but it moves. Full is the game's own grid,
+and a frame then takes about a minute.</p>
+
+<h2>What it is for</h2>
+
+<p>It is a demonstration, not a way to play. What it demonstrates is worth something: that the
+whole system -- compiler, kernel, file system, graphics, the game and the genomes it is made of --
+is small enough and honest enough to carry into a browser tab with nothing left out. You can show
+somebody the island in a link.</p>
+
+<p>To actually play, run the OS on a machine or in a virtual one, where the same code draws a
+hundred frames a second instead of two. The README's first lines say how, in three commands.</p>
+
+<note kind="bio">
+<p>There is a pleasing symmetry in the page. The game turns DNA into a world; the page turns the
+game back into a genome -- the <b>As DNA</b> tab will show you <code>world</code> itself written
+as codons, the whole island generator as a sequence you could in principle synthesise. The island
+in the canvas was built by reading a gene; the program that read it is a gene as well.</p>
+</note>

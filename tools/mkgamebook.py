@@ -48,7 +48,7 @@ CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", 
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
             ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("quests", "violet"), ("pets", "green"),
             ("sky", "amber"), ("travel", "blue"), ("cave", "violet"), ("arena", "red"),
-            ("reference", "cyan")]
+            ("page", "cyan"), ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -348,6 +348,19 @@ def gen_arena():
             + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
 
 
+def gen_page():
+    """what the page costs, measured, out of the numbers this book is built with"""
+    rows = [("Booting the OS in the page", "about 16 million machine steps"),
+            ("Building the island", "about 44 million more"),
+            ("Before the first frame", "about four minutes, both of those together"),
+            ("A frame, small picture (48 x 36 rays)", "about half a second: two frames a second"),
+            ("A frame, full picture", "about a minute"),
+            ("What the page fetches for it", "about half a megabyte of the game's own source"),
+            ("What it runs on", "the real compiler and the real emulator, in Python, in your browser")]
+    return ('<table><thead><tr><th>In a browser tab</th><th>What it takes</th></tr></thead>'
+            + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
+
+
 def gen_travel():
     """what the water, the wings, the line and the field cost and give, out of travel.inc"""
     text = source("travel.inc")
@@ -452,7 +465,7 @@ GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wea
        "jobkinds": gen_jobkinds, "story": gen_story,
        "eggs": gen_eggs, "mutkinds": gen_mutkinds,
        "weather": gen_weather, "seasons": gen_seasons, "travel": gen_travel, "cave": gen_cave,
-       "arena": gen_arena}
+       "arena": gen_arena, "page": gen_page}
 
 
 # ---------------------------------------------------------------------

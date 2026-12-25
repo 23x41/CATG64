@@ -23,7 +23,7 @@ FILES = {"small": ["human-beta-globin", "cat-agouti", "human-insulin", "spider-s
          "large": ["ebola-virus"]}
 # the four files world is started with: creature, nobody, landscape, garden
 LINE = "world human-beta-globin human-insulin cat-agouti"   # a small landscape: the island is quick to make
-NVARS = 72                          # entries in RP_VARS as this step leaves it
+NVARS = 78                          # entries in RP_VARS as this step leaves it
 HEAD = 320                          # bytes before the quads
 _RPG = open(os.path.join(APPS, "rpg.inc")).read()
 VER = int(re.search(r"\.const RP_VER\s+(\d+)", _RPG)[1])          # the save's version, from the game itself
@@ -361,7 +361,7 @@ def boot():
         for n in names:
             with open(os.path.join(rig.E.ROOT, "examples/dna", d, n + ".fa"), "rb") as f:
                 files[f"dna/{d}/{n}.fa"] = f.read()
-    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
+    rig.READY = rig.ready([WORLD], files, sources=("world.aa", "cave.inc", "fasta.inc", "dna.inc", "g3d.inc", "ui.inc",
                                                    "play.inc", "isle.inc", "flora.inc", "fauna.inc",
                                                    "rpg.inc", "skills.inc", "rpginfo.inc", "fight.inc", "items.inc",
                                                    "school.inc", "cell.inc", "casino.inc",
@@ -777,7 +777,7 @@ def t_outcome():
     m = dayfoe(g)
     seed = next(s for s in range(1, 900) if Dice(s)(100) < 50)
     g.pick(m); g.bkey("\r"); g.wait(lambda: g.var("FG_PH") == 1, chunk=400)
-    for _ in range(12):
+    for _ in range(24):                 # (a run can still be refused: keep at it)
         if g.var("FG_OVER"): break
         g.setwho(0, "SPD", 99); g.setwho(0, "HP", 999); g.setwho(1, "SPD", 1); g.setwho(1, "POW", 1)
         g.set("PL_SEED", seed)
@@ -2155,6 +2155,15 @@ class Travel(Sky):
     def troph(self, k): return self.tbl(self.at["TV_TROPH"], k)
     def hometab(self): self.info().goto(T_HOME); return self
 
+    def csettle2(self):
+        """the info page is drawn from the top down, and RP_RN counts the rows as it goes, so
+        a page is finished only when the count stops growing"""
+        for _ in range(40):
+            was = self.var("RP_RN")
+            self.em.go(4_000_000)
+            if self.var("RP_RN") == was and was > 0: return self
+        return self
+
 
 def _travel(g, r, out):
     out.append(g)
@@ -2277,7 +2286,8 @@ def _travel(g, r, out):
         off, there = g.var("SY_OFF"), cities[far][0]
         g.hometab()
         g.seen(0, 0); g.row(0)                       # the city you stand in is not a road to take
-        g.row(g.var("RP_RN") - 1); g.ikey("\r")      # (and the roads are the last rows of the page)
+        g.csettle2()                                 # (the roads are the rows before the boats)
+        g.row(g.var("RP_RN") - 1 - max(0, g.var("TV_FLN"))); g.ikey("\r")
         g.ikey("\x1b"); g.tick()
         r.append((g.var("TV_TRAVN") == 1 and g.var("SY_OFF") > off
                   and abs(g.placeof() - there) <= 2 * g.var("IS_SIDE") + 2,
@@ -2297,6 +2307,258 @@ def t_travel():
     r.append(g.sane())
     g.quit(); return r
 
+
+# ---------------------------------------------------------------------
+# step 12: the cave under a gene city, and the boats to the other islands
+# ---------------------------------------------------------------------
+_CAVE = open(os.path.join(APPS, "cave.inc")).read()
+CV = {n: int(v) for n, v in re.findall(r"^\.const (CV_\w+)\s+(\d+)", _CAVE, re.M)}
+ROCK, EMPTY, PITR, GOLDR, STAIR = (CV[k] for k in ("CV_ROCK", "CV_EMPTY", "CV_PITR",
+                                                   "CV_GOLDR", "CV_STAIR"))
+GLYPH = "#.!$v"
+
+
+class Cave(Travel):
+    """the cave under a city, whose rooms are the gene's own codons"""
+    def kindof(self, gene):
+        return next((k for k in range(self.var("FG_NK")) if self.kind(k, "GENE") == gene), -1)
+
+    def room(self, k, floor, i):
+        """what cave.inc makes of that codon, worked out here as well"""
+        if i == 0: return EMPTY
+        nc = max(1, self.kind(k, "NC"))
+        b = self.kbases(k, 3 * nc + 3)[3 * ((floor * CV["CV_ROOMS"] + i) % nc):][:3]
+        b = (b + b"\0\0\0")[:3]
+        gc = (b[0] & 1) + (b[1] & 1) + (b[2] & 1)            # C is 1 and G is 3: the odd ones
+        if gc == 3: return ROCK
+        if gc == 0: return PITR
+        aa = BT.AA[16 * b[0] + 4 * b[1] + b[2]]
+        if aa in "*P": return STAIR if floor < CV["CV_FLOORS"] - 1 else EMPTY
+        return GOLDR if aa in "DEKRH" else EMPTY
+
+    def floorof(self, k, floor): return [self.room(k, floor, i) for i in range(CV["CV_ROOMS"])]
+
+    def bossat(self, k):
+        """the deepest open room of the lowest floor"""
+        f = CV["CV_FLOORS"] - 1
+        return next(i for i in range(CV["CV_ROOMS"] - 1, -1, -1) if self.room(k, f, i) != ROCK)
+
+    def findroom(self, k, want, floors=None):
+        """(floor, room) of the first room of that kind, with somewhere to come in from"""
+        for f in (range(CV["CV_FLOORS"]) if floors is None else floors):
+            for i in range(1, CV["CV_ROOMS"]):
+                if self.room(k, f, i) == want: return f, i
+        return None
+
+    def cmsg(self): return self.bytes(self.at["CV_MSG"], 190).split(b"\0")[0].decode("latin-1")
+
+    def csettle(self):
+        self.wait(lambda: not self.em.inp.buf
+                  and (self.var("CV_ON") == 0 or self.var("CV_FRESH") == 0), chunk=400)
+        return self
+
+    def ckey(self, k):
+        """a key, and nothing read until the cave has finished with it: CV_KEYN counts the keys
+        it has handled to the end, which neither the input buffer nor a redraw does"""
+        n = self.var("CV_KEYN")
+        self.em.type(k.encode("latin-1"))
+        self.wait(lambda: not self.em.inp.buf
+                  and (self.var("CV_KEYN") > n or self.var("CV_ON") == 0), chunk=400)
+        return self.csettle()
+
+    def goroom(self, floor, i):
+        """stand in the room next door and step into room i, by the key for that way"""
+        side = CV["CV_SIDE"]
+        x, y = i % side, i // side
+        for dx, dy, key in ((-1, 0, "d"), (1, 0, "a"), (0, -1, "s"), (0, 1, "w")):
+            nx, ny = x + dx, y + dy
+            if not (0 <= nx < side and 0 <= ny < side): continue
+            self.set("CV_FL", floor); self.set("CV_AT", ny * side + nx)
+            return self.ckey(key)
+        raise SystemExit(f"room {i} has nowhere to come into it from")
+
+    def took(self, gene, floor, i):
+        return self.em.mem[self.at["CV_TOOK"]
+                           + (gene * CV["CV_FLOORS"] + floor) * CV["CV_ROOMS"] + i]
+
+    def cleared(self, gene): return self.em.mem[self.at["CV_CLEAR"] + gene]
+
+
+def _cave(g, r, out):
+    out.append(g)
+    g.set("RP_OPEACE", 1)                        # a peaceful game: nothing wakes in the dark
+    cities = g.cities()
+    place, gene = cities[0]
+    g.standat(place); g.ticks(6)
+    k = g.kindof(gene)
+    r.append((len(cities) > 0 and k >= 0 and g.var("IT_SHOPC") == gene,
+              f"{len(cities)} cities, and under the first of them the gene of {g.kname(k)}"))
+    g.em.type(b"C"); g.wait(lambda: g.var("CV_ON") == 1, chunk=400); g.csettle()
+    r.append((g.var("CV_ON") == 1 and g.var("CV_GENE") == gene and g.var("CV_K") == k
+              and g.var("CV_FL") == 0 and g.var("CV_AT") == 0 and g.var("CV_WENT") == 1,
+              f"C climbs down, on to the landing of floor one: {g.cmsg()!r}"))
+    for f in range(CV["CV_FLOORS"]):
+        rooms = g.floorof(k, f)
+        r.append((True, f"floor {f + 1} out of the gene: "
+                  + " ".join("".join(GLYPH[x] for x in rooms[y * 5:y * 5 + 5]) for y in range(5))))
+    # the rock three bonds hold
+    rock = g.findroom(k, ROCK, (0,)) or g.findroom(k, ROCK)
+    if rock:
+        f, i = rock
+        g.goroom(f, i)
+        r.append((g.var("CV_AT") != i and "solid rock" in g.cmsg(),
+                  f"room {i} is three-bond rock, and will not be walked into: {g.cmsg()!r}"))
+    else:
+        r.append((True, "this gene has no all-GC codon, so no solid rock"))
+    # a pit
+    pit = g.findroom(k, PITR)
+    if pit:
+        f, i = pit
+        g.set("RP_HP", g.var("RP_MAXHP")); g.set("CV_PITS", 0)
+        g.goroom(f, i)
+        lost = g.var("RP_MAXHP") - g.var("RP_HP")
+        want = max(1, max(1, g.var("RP_LEVEL") * CV["CV_PIT"] // 10)
+                   * (100 - min(80, g.var("RP_ARM"))) // 100)
+        r.append((g.var("CV_AT") == i and g.var("CV_PITS") == 1 and lost == want,
+                  f"the pit in room {i} of floor {f + 1} costs {lost} health, and Python says "
+                  f"{want}: {g.cmsg()!r}"))
+    else:
+        r.append((True, "this gene has no codon without G or C, so no pits"))
+    # a find
+    find = g.findroom(k, GOLDR)
+    if find:
+        f, i = find
+        g.setbases(0); g.set("RP_ATP", 0); g.set("CV_FINDS", 0)
+        g.goroom(f, i)
+        want = (CV["CV_FLOORS"] - f) * CV["CV_FIND"] + g.var("RP_LEVEL") // 2
+        r.append((g.bases() == want and g.var("RP_ATP") == 2 * want and g.var("CV_FINDS") == 1
+                  and g.took(gene, f, i) == 1,
+                  f"the find in room {i} of floor {f + 1} is {g.bases()} bases and "
+                  f"{g.var('RP_ATP')} ATP, and Python says {want} and {2 * want}: {g.cmsg()!r}"))
+        g.setbases(0)
+        g.goroom(f, i)
+        r.append((g.bases() == 0 and "already in your purse" in g.cmsg(),
+                  f"and it is not there twice: {g.cmsg()!r}"))
+    else:
+        r.append((True, "this gene has no charged codon, so nothing was drawn into it"))
+    # the stair
+    stair = g.findroom(k, STAIR, range(CV["CV_FLOORS"] - 1))
+    if stair:
+        f, i = stair
+        g.set("CV_DEEP", 0)
+        g.goroom(f, i)
+        was = g.var("CV_FL")
+        g.ckey("\r")
+        r.append((g.var("CV_FL") == was + 1 and g.var("CV_AT") == 0
+                  and g.var("CV_DEEP") == was + 1,
+                  f"Enter on the stair of room {i} goes down to floor {g.var('CV_FL') + 1}: "
+                  f"{g.cmsg()!r}"))
+    else:
+        r.append((True, "this gene has no stop or proline codon in its first floors, so no stair"))
+    # the keeper of the gene
+    boss = g.bossat(k)
+    g.goroom(CV["CV_FLOORS"] - 1, boss)
+    r.append((g.var("CV_AT") == boss and "keeper of the gene" in g.cmsg(),
+              f"the keeper is in room {boss}, the deepest open room of floor three: {g.cmsg()!r}"))
+    g.set("RP_ATP", 0); g.set("RP_LEVEL", 5); g.set("CV_KEEPS", 0)
+    nf = g.var("FG_NF")
+    g.em.type(b"\r")                     # (not ckey: the fight runs inside the key, and the
+    g.wait(lambda: g.var("FG_ON") == 1, chunk=400)   # cave finishes with it only once it is over)
+    g.wait(lambda: g.var("FG_FRESH") == 0, chunk=400)
+    r.append((g.var("FG_ON") == 1 and g.who(1, "LV") == 5 + CV["CV_BOSSUP"],
+              f"Enter fights it, and it is of level {g.who(1, 'LV')}, four above yours"))
+    g.bkey("\r"); g.wait(lambda: g.var("FG_PH") == 1, chunk=400)
+    for _ in range(12):
+        if g.var("FG_OVER"): break
+        g.setwho(1, "HP", 1); g.setwho(1, "POW", 1); g.setwho(0, "POW", 90)
+        g.setwho(0, "SPD", 99); g.setwho(0, "HP", 999)
+        g.move("1")
+    g.done(); g.csettle()
+    r.append((g.cleared(gene) == 1 and g.var("CV_KEEPS") == 1
+              and g.var("RP_ATP") >= 5 * CV["CV_GOLD"],
+              f"beaten, the cave is yours and it pays {g.var('RP_ATP')} ATP "
+              f"(level five, so {5 * CV['CV_GOLD']} of it out of the dark): {g.cmsg()!r}"))
+    r.append((g.var("FG_NF") <= nf + 1, "and the island's list of creatures has not run away "
+                                        f"with itself: {nf} became {g.var('FG_NF')}"))
+    g.goroom(CV["CV_FLOORS"] - 1, boss)
+    r.append(("now quiet" in g.cmsg() or "is dead" in g.cmsg(),
+              f"the keeper's room is quiet after that: {g.cmsg()!r}"))
+    # out again
+    f = g.var("FRAMES")
+    g.em.type(b"\x1b"); g.wait(lambda: g.var("CV_ON") == 0, chunk=400)
+    g.wait(lambda: g.var("FRAMES") > f, chunk=400)
+    r.append((g.var("CV_ON") == 0 and g.var("MODE") == 1,
+              "Esc climbs out, and the island is drawing again"))
+
+
+def t_cave():
+    """the cave under a city: its rooms, its pits, its finds, its stair and its keeper"""
+    g = Cave(); r = []; out = []
+    try:
+        _cave(g, r, out)
+    except (SystemExit, StopIteration, KeyError, IndexError) as e:
+        r.append((False, f"stopped after {len(r)} checks: {e!r}"))
+    g = out[-1] if out else g
+    r.append(g.sane())
+    g.quit(); return r
+
+
+def _boat(g, r, out):
+    out.append(g)
+    g.set("RP_OPEACE", 1)
+    place, gene = g.cities()[0]
+    g.standat(place); g.ticks(6)
+    g.wait(lambda: g.var("CE_WHEN") > 0, chunk=400)   # (the cell only ticks out on the island)
+    day = g.var("CE_WHEN") // 86400                   # the machine's own day, as cell.inc reads it
+    g.hometab()
+    g.wait(lambda: g.var("TV_FLN") >= 0, chunk=4000)  # the first draw reads the disk: that is slow
+    g.csettle2()
+    n = g.var("TV_FLN")
+    boats = [g.bytes(g.at["TV_BOATS"] + 64 * i, 64).split(b"\0")[0].decode() for i in range(n)]
+    here = g.bytes(g.at["CHO"] + 128, 64).split(b"\0")[0].decode()
+    want = {f"/dna/{d}/{x}.fa" for d, names in FILES.items() for x in names} | {"/dna/small/lakes.fa"}
+    r.append((set(boats) == want - {here} and here not in boats,
+              f"the harbour has every landscape on the disk ({len(want)} of them) but the one you "
+              f"are on ({here}): {boats}"))
+    r.append((g.var("TV_TODAYV") == day % max(1, n) and 0 <= g.var("TV_TODAYV") < n,
+              f"and the island of the day is number {g.var('TV_TODAYV')} of {n}, which the date "
+              f"({day}) picks"))
+    # sail
+    g.set("RP_LEVEL", 7); g.set("RP_ATP", 500); g.set("TV_HOME", gene); g.set("TV_SAILS", 0)
+    was = (g.var("FA_LEN"), g.var("IS_NGENE"), g.tbl(IS_HT, 400))
+    i = boats.index(sorted(boats)[0])
+    row = g.var("RP_RN") - n + i                         # the boats are the last rows of the page
+    g.row(row)
+    f = g.var("FRAMES")
+    g.ikey("\r")
+    g.wait(lambda: g.var("TV_SAILS") == 1 and g.var("RP_OPEN") == 0, chunk=4000)
+    g.wait(lambda: g.var("FRAMES") > f, chunk=4000)
+    now = (g.var("FA_LEN"), g.var("IS_NGENE"), g.tbl(IS_HT, 400))
+    r.append((g.var("TV_SAILS") == 1 and now != was,
+              f"Enter on the boat to {boats[i]} makes the island again from it: the landscape "
+              f"was {was} and is {now}"))
+    r.append((g.var("RP_LEVEL") == 7 and g.var("RP_ATP") == 500,
+              "you keep your level and your purse"))
+    r.append((g.var("TV_HOME") == -1 and g.var("MODE") == 1,
+              "but not your house: a new island has its own cities"))
+    r.append((g.bytes(g.at["CHO"] + 128, 64).split(b"\0")[0].decode() == boats[i],
+              "and the landscape it was made from is the file you sailed to"))
+    g.ticks(20)
+    r.append((g.var("IT_NCITY") > 0 and g.var("FG_NK") > 0 and g.var("FG_NF") > 0,
+              f"the new island has {g.var('IT_NCITY')} cities, {g.var('FG_NK')} kinds of "
+              f"creature and {g.var('FG_NF')} of them walking about"))
+
+
+def t_boat():
+    """the boats: every landscape on the disk is an island to sail to"""
+    g = Travel(); r = []; out = []
+    try:
+        _boat(g, r, out)
+    except (SystemExit, StopIteration, KeyError, IndexError) as e:
+        r.append((False, f"stopped after {len(r)} checks: {e!r}"))
+    g = out[-1] if out else g
+    r.append(g.sane())
+    g.quit(); return r
 
 if __name__ == "__main__":
     rig.main({k[2:]: v for k, v in list(globals().items()) if k.startswith("t_")}, boot)

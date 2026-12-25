@@ -47,7 +47,8 @@ NEON = {"cyan": "#00f0ff", "pink": "#ff2bd6", "violet": "#a07bff", "green": "#39
 CHAPTERS = [("start", "cyan"), ("island", "green"), ("you", "violet"), ("info", "amber"),
             ("levels", "pink"), ("fight", "red"), ("items", "blue"), ("skills", "violet"),
             ("school", "green"), ("cell", "amber"), ("casino", "pink"), ("quests", "violet"), ("pets", "green"),
-            ("sky", "amber"), ("travel", "blue"), ("reference", "cyan")]
+            ("sky", "amber"), ("travel", "blue"), ("cave", "violet"),
+            ("reference", "cyan")]
 
 # How each screenshot is taken: name -> (the command line, what to do, the size).
 # `g` is a rig.Game of world.aa that draws for real; see shot() below.
@@ -312,6 +313,22 @@ def gen_eggs():
             + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
 
 
+def gen_cave():
+    """what a codon makes of the room it is, out of cave.inc"""
+    rows = [("three G or C", "solid rock: three hydrogen bonds hold it, and no room is cut"),
+            ("no G or C at all", "a pit, where the weakest rock has fallen away"),
+            ("a stop codon, or a proline", "the stair down: the chain of the protein ends, or kinks"),
+            ("a charged amino acid (D E K R H)", "a find, drawn to the charge and kept"),
+            ("anything else", "an empty room, cut out of the gene")]
+    text = source("cave.inc")
+    num = lambda n: int(re.search(rf"\.const {n}\s+(\d+)", text)[1])
+    rows += [("the deepest open room of floor "
+              + str(num("CV_FLOORS")), f"the keeper of the gene: its own creature, "
+              f"{num('CV_BOSSUP')} levels above you")]
+    return ('<table><thead><tr><th>The codon of the room</th><th>What the room is</th></tr></thead>'
+            + "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in rows) + "</table>")
+
+
 def gen_travel():
     """what the water, the wings, the line and the field cost and give, out of travel.inc"""
     text = source("travel.inc")
@@ -415,7 +432,7 @@ GEN = {"items": gen_items, "craft": gen_craft, "uses": gen_uses, "wear": gen_wea
        "games": gen_games,
        "jobkinds": gen_jobkinds, "story": gen_story,
        "eggs": gen_eggs, "mutkinds": gen_mutkinds,
-       "weather": gen_weather, "seasons": gen_seasons, "travel": gen_travel}
+       "weather": gen_weather, "seasons": gen_seasons, "travel": gen_travel, "cave": gen_cave}
 
 
 # ---------------------------------------------------------------------

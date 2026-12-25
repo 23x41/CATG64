@@ -2,7 +2,44 @@
 
 **64 codons → 64 opcodes → real x86-64 machine code → boots in VirtualBox.**
 
-[Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
+## Start here
+
+**In your browser, nothing to install:** open the
+[playground](https://23x41.github.io/CATG64/) — write, run and step through
+programs, and in its **Screen** tab give one a screen of its own. The same tab
+will boot the whole OS and play **`world`**, the DNA role-playing game, out of
+three genomes you pick: about four minutes to build the island and then a couple
+of frames a second, because every pixel is drawn by the emulator in Python. It
+is a curiosity; to really play, run it on a machine.
+
+**On your own machine** you need Python 3 and VirtualBox. From the project's
+folder:
+
+```sh
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/apps/songs examples/orbit.aa -o apps.img
+python3 CATG64.py build examples/kernel.aa -o os.img
+python3 CATG64.py vbox os.img --disk apps.img --fresh
+```
+
+The first line makes a disk of programs, the second the OS, the third starts
+them in a VM named "CATG64". Without VirtualBox, in the terminal:
+
+```sh
+python3 CATG64.py run examples/kernel.aa --timer 5000 --disk apps.img
+```
+
+At the `catg>` prompt, `help` lists the commands, `gui` opens the desktop, and
+
+```
+world human-beta-globin human-insulin cat-agouti
+```
+
+starts the game: the first genome is the creature you play, the second is the
+island, the third its garden. WASD or the arrow keys walk, `Tab` opens your
+pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
+**[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
+system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
+
 
 **[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (175 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
@@ -67,23 +104,10 @@ Everything in the OS is CATG64 code, apart from the boot sector and runtime and 
 
 ## Quick start
 
-You need Python 3 and VirtualBox. From the project's folder:
-
-```sh
-python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/apps/songs examples/orbit.aa -o apps.img
-python3 CATG64.py build examples/kernel.aa -o os.img
-python3 CATG64.py vbox os.img --disk apps.img --fresh
-```
-
-The first line makes a disk of programs, the second the OS, and the third
-starts them in a VM named "CATG64". `--fresh` starts with a new disk: leave it
-out later to keep the files you saved in the OS.
-
-Without VirtualBox, run it in the terminal:
-
-```sh
-python3 CATG64.py run examples/kernel.aa --timer 5000 --disk apps.img
-```
+The three commands are at the [top of this file](#start-here). `--fresh` starts
+the VM with a new disk: leave it out later to keep the files you saved in the
+OS. Without VirtualBox, `python3 CATG64.py run examples/kernel.aa --timer 5000
+--disk apps.img` runs the same system in the terminal.
 
 At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `calc 2+3*(10-4)`, `date`, `guess`, `orbit`, `fault`, and thirteen games

@@ -33,7 +33,8 @@ def main():
     shutil.copy(os.path.join(PG, "crispr.js"), OUT)
     shutil.copy(os.path.join(PG, "ncbi.js"), OUT)
     shutil.copy(os.path.join(ROOT, "CATG64.py"), OUT)
-    libs = sorted(f for f in os.listdir(C.LIB_DIR) if f.endswith((".aa", ".bin")))
+    libs = sorted(f for f in os.listdir(C.LIB_DIR) if f.endswith((".aa", ".bin", ".js")))   # .js:
+                                                           # lib/js.aa has .incbin of the three
     for f in libs: shutil.copy(os.path.join(C.LIB_DIR, f), os.path.join(OUT, "lib", f))
 
     examples = []
@@ -80,7 +81,20 @@ def main():
 
     examples.append({"id": "paste", "title": "Your own DNA: paste a sequence", "mode": "dna", "src": "", "input": ""})
 
-    manifest = {"files": ["CATG64.py", "pg.py", "machine.py", "debug.py"] + [f"lib/{f}" for f in libs], "examples": examples}
+    # the game: world.aa, everything it includes and the kernel it runs on.  Fetched only
+    # when somebody asks to play it (half a megabyte of source), and compiled in the page.
+    world = ["examples/kernel.aa", "examples/apps/world.aa"]
+    world += [f"examples/apps/{f}" for f in sorted(os.listdir(os.path.join(ROOT, "examples", "apps")))
+              if f.endswith(".inc")]
+    for rel in world:
+        dest = os.path.join(OUT, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, rel), dest)
+    genomes = [{"id": e["id"], "title": e["title"], "name": e["id"].split("/")[-1], "src": e["src"]}
+               for e in examples if e.get("group") and e["id"].startswith("small/") and e.get("src")]
+
+    manifest = {"files": ["CATG64.py", "pg.py", "machine.py", "debug.py"] + [f"lib/{f}" for f in libs],
+                "world": world, "genomes": genomes, "examples": examples}
     json.dump(manifest, open(os.path.join(OUT, "manifest.json"), "w"), indent=0)
     size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)
     print(f"wrote {OUT}: {len(manifest['files'])} files, {len(examples)} examples, {size // 1024} KB")

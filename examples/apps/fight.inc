@@ -248,7 +248,8 @@
   D PLACEX C FG_HX F S K 16 SAR
   Z PLACEZ C FG_HZ F S K 16 SAR
   D M Z D M A UI_SQRT C                            # places away
-  K 4 V K 1 A  K 3 PL_RND C A  K 1 MAX K 48 MIN R
+  K 4 V K 1 A  K 3 PL_RND C A  AR_HARDER C  K 1 MAX K 48 MIN R   # (and the rounds of
+                                                   #  a new game, if any have been taken)
 
 # ---------------------------------------------------------------------
 # a tick
@@ -736,6 +737,9 @@
   FG_ATPOF C FG_GOLD T R
 :FG_FN_LOSE
   RP_LOST F K 1 A RP_LOST T
+  RP_OONE F N FG_FL_1 *             # one life, and it is spent: the game ends with this fight
+  K 1 RP_DEAD T
+:FG_FL_1
   RP_ATP F K 2 V RP_ATP T
   RP_MAXHP F K 2 V K 1 MAX RP_HP T
   FG_HOME C R

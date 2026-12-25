@@ -377,6 +377,7 @@
          .quad TV_SWIM TV_GLIDE TV_GLN TV_FISH TV_FISHN TV_HOME TV_HOMEP
          .quad TV_CAUGHT TV_BIG TV_BIGK TV_SOWS TV_SLEPT TV_TRAVN TV_SAILS
          .quad CV_WENT CV_PITS CV_FINDS CV_DEEP CV_KEEPS
+         .quad AR_RUNS AR_BESTW RP_NG RP_WONG RP_OONE
          .quad 0
 
 :RP_LEVEL  .quad 1
@@ -452,7 +453,7 @@
             .quad PT_PETS 960  PT_GENES 3072  MU_WHERE 96
             .quad SY_RIPE 800
             .quad TV_TROPH 800  TV_FIELD 800  TV_CHEST 160  TV_SEEN 128
-            .quad CV_CLEAR 16  CV_TOOK 1200
+            .quad CV_CLEAR 16  CV_TOOK 1200  AR_TABLE 120
             .quad 0 0
 :RP_NOTEN   .quad 0
 :RP_CRY     .zero 192

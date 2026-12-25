@@ -79,11 +79,12 @@
 .include "sky.inc"
 .include "travel.inc"
 .include "cave.inc"
+.include "arena.inc"
 :MAIN
   FA_ARGS C
   __TICKS F EPOCH A PL_SEED T
   RP_START C IT_START C SC_START C CE_START C CA_START C QU_START C  PT_START C  SY_START C
-  CV_START C
+  CV_START C  AR_START C
   TV_START C
   FA_ARG1 F FETCH8 N MA_MENU *
   FA_ARG1 F CHO WORD C !
@@ -262,6 +263,15 @@
   CV_CAVE C
   LEAVE F PY_E *
 :PY_L2B
+  ARENAON F N PY_L2C *
+  K 0 ARENAON T
+  AR_ARENA C
+  LEAVE F PY_E *
+:PY_L2C
+  RP_DEAD F N PY_L2D *              # one life, and it is spent
+  AR_DEADEND C
+  LEAVE F PY_E *
+:PY_L2D
   TALKON F N PY_L3 *
   K 0 TALKON T
   QU_TALK C
@@ -644,6 +654,7 @@
   D K 9 E KE_T *  D K 'H' E KE_H *  D K 'F' E KE_F *  D K 'L' E KE_L *  D K 'G' E KE_G *  D K 'T' E KE_TALK *  D K 't' E KE_TALK *
   D RP_AKEY F E KE_C *  D K 'N' E KE_N *  D K 'R' E KE_R *  D K 'P' E KE_PICK *
   D K 'C' E KE_CAVE *  D K 'c' E KE_CAVE *
+  D K 'B' E KE_ARENA *  D K 'b' E KE_ARENA *
   D K 'E' E KE_SWIM *  D K 'J' E KE_GLIDE *  D K 'K' E KE_FISH *  D K 'O' E KE_SOW *
   D K '+' E U K '=' E O U K 2002 E O KE_P *
   D K '-' E U K 2003 E O KE_M *
@@ -664,6 +675,8 @@
   K 1 TALKON T R
 :KE_CAVE ! CV_HERE C N KEYS *       # and a cave under the city, cut out of its gene
   K 1 CAVEON T R
+:KE_ARENA ! AR_HERE C N KEYS *      # and an arena to take the waves in
+  K 1 ARENAON T R
 :KE_C ! MAPON F N MAPON T KEYS B
 :KE_N ! SY_SKIP C SPRITES C K -1 BARAT T KEYS B     # N turns the island's clock on three hours
 :KE_PICK ! SY_PICK C K -1 BARAT T KEYS B
@@ -1003,7 +1016,7 @@
   !
   K 41 ROW C
 :BA_NT2
-  &"up down walk   left right turn   Shift run   + -  camera   M map   N hours   P pick   E swim   J glide   K fish   O sow   F fight   C cave   Tab info   Q" K 0x8A93B8 SAY B
+  &"up down walk   left right turn   Shift run   + -  camera   M map   N hours   P pick   E swim   J glide   K fish   O sow   F fight   C cave   B arena   Tab info   Q" K 0x8A93B8 SAY B
 :ROW                                # (dots down --)
   TS F M BY F A ROWY T  TS F K 8 M TX T R
 :LAB  K 0x8A93B8 SAY B
@@ -1499,6 +1512,7 @@
 :SCHOOLON .quad 0
 :HOUSEON  .quad 0
 :CAVEON   .quad 0
+:ARENAON  .quad 0
 :TALKON   .quad 0
 :BARAT  .quad -1
 :BY     .quad 0

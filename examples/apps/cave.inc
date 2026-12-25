@@ -17,6 +17,8 @@
 #   CV_CAVE     (--)              the cave, until you climb out of it
 #   CV_CLEARED  (gene -- flag)    its keeper has fallen
 #   CV_NEWISLE  (--)              you have sailed away: these caves are not yours
+#   CV_PUTFOE   (kind lv boss -- n) a creature of the island, here and ready to fight
+#   CV_ALLCLEAR (-- flag)         every cave of this island is cleared
 #   CV_ROOM     (floor i -- kind) what that room is, out of the gene
 #   CV_RECLINE  (-- text)        the line the Records page keeps
 #
@@ -286,9 +288,9 @@
 :CVKP_NO
   R
 
-:CV_FIGHTIT                         # (kind level boss --)
-  CV_B T CV_LV T CV_KK T
-  CV_SLOT C D K 0 L CVF_NO *                        # ( n )
+:CV_PUTFOE                          # (kind level boss -- n | -1)  one of them, here and ready
+  CV_B T CV_LV T CV_KK T              # (the arena puts its waves in with this too)
+  CV_SLOT C D K 0 L CVPF_NO *                       # ( n )
   D FG_FSZ M FG_FOE A CV_FP T                       # ( n )
   CV_KK F CV_FP F FF_KIND A T
   WALKERS F CV_FP F FF_X A T
@@ -298,12 +300,33 @@
   CV_B F CV_FP F FF_BOSS A T
   K 0 CV_FP F FF_NIGHT A T
   CV_LV F CV_FP F FF_LV A T
-  D FG_FIGHT C                                      # ( n )
-  FG_FSZ M FG_FOE A FF_LIVE A F K 1 E N CVF_WON *   # a beaten one is 2, and gone for a while
+:CVPF_NO
+  R
+
+:CV_ALLCLEAR                        # (-- flag)  every city of this island has given up its keeper
+  IT_NCITY F N CVAC_NO *
+  K 0
+:CVAC_L                             # ( i )
+  D IT_NCITY F L N CVAC_Y *
+  D K 4 < IT_CITY A K 8 A F CV_CLEARED C N CVAC_N *
+  K 1 A CVAC_L B
+:CVAC_Y
+  ! K 1 R
+:CVAC_N
+  ! K 0 R
+:CVAC_NO
+  K 0 R
+
+:CV_FIGHTIT                         # (kind level boss --)
+  D CV_BB T
+  CV_PUTFOE C D K 0 L CVF_NO *                      # ( n )
+  FG_FIGHT C
+  FG_OVER F K 1 E CVF_WON *           # the fight's own word for it: a creature's slot is not to
+                                      # be trusted, since any redraw re-points FG_FP
   &"you are back in the dark of the cave" CV_SAY C
   K 1 CV_FRESH T R
 :CVF_WON
-  CV_B F N CVF_W1 *
+  CV_BB F N CVF_W1 *
   K 1 CV_GENE F K 0 MAX CV_GENES K 1 S MIN CV_CLEAR A STORE8
   CV_KEEPS F K 1 A CV_KEEPS T
   RP_ATP F RP_LEVEL F CV_GOLD M A RP_ATP T
@@ -534,6 +557,7 @@
 :CV_SN    .quad 0
 :CV_SD    .quad 0
 :CV_SP    .quad 0
+:CV_BB    .quad 0
 :CV_MX    .quad 0
 :CV_MY    .quad 0
 :CV_N2    .quad 0

@@ -828,6 +828,128 @@ def x86_image_items(items, kind="source", stdin="", max_steps=3_000_000, labels=
             "names": {d[2]: d[1] for d in C.OPDEF}}
 
 
+# ---------------------------------------------------------------------
+# the screen: a program with a framebuffer, run a slice at a time
+# ---------------------------------------------------------------------
+# The page gives the machine a framebuffer, as the boot loader does after
+# `.video W H`, runs it in slices so the browser stays awake, and paints
+# every frame on a canvas.  Keys go in the way the tests send them: as the
+# bytes COM1 carries, escape sequences and all.  The pointer is moved the
+# way tests/guitest.py moves it, by setting the mouse driver's own position.
+SCREEN_MAX = (1920, 1200)         # no bigger, whatever is asked for
+SCREEN_DEF = (640, 480)           # when the program does not say
+
+
+class Keys:
+    """COM1 for the page: what has been typed, handed over as the machine asks"""
+    def __init__(self, text=b""): self.buf = bytes(text)
+    def waiting(self, emu): return bool(self.buf)
+    def read(self, n=1):
+        b, self.buf = self.buf[:n], self.buf[n:]
+        return b
+
+
+_screen = None
+
+
+def _screen_load(src, mode):
+    """(items, labels, (w, h) it asks for)"""
+    if mode in ("aa", "source"):
+        if "__TERM_INIT" not in src:      # the machine has a framebuffer here, so the console
+            src = "  __TERM_INIT C\n" + src   # takes it, as it does when the OS boots
+        prog = C.assemble(src, "playground.aa")
+        return prog.items, prog.labels, prog.video
+    items, labels, _kind, _dna = _load(src, mode)
+    return items, labels, (0, 0)
+
+
+def _need_screen():
+    if _screen is None: raise C.CATGError("no program is on the screen: start one first")
+    return _screen
+
+
+def screen_start(src, mode="aa", w=0, h=0, stdin=""):
+    """a program with a framebuffer, ready to be run a slice at a time"""
+    global _screen
+    items, labels, video = _screen_load(src, mode)
+    if not w or not h: w, h = video if video[0] and video[1] else SCREEN_DEF
+    w = max(64, min(int(w), SCREEN_MAX[0]))
+    h = max(64, min(int(h), SCREEN_MAX[1]))
+    out, keys = io.BytesIO(), Keys(stdin.encode("latin-1", "replace"))
+    emu = C.Emulator(items, out=out, inp=keys, timer=TIMER_STEPS, video=(w, h))
+    _screen = {"emu": emu, "keys": keys, "out": out, "w": w, "h": h, "why": None,
+               "labels": {n: emu.addrs[i] for n, i in labels.items()},
+               "said": 0, "ms": 0, "slices": 0, "asked": video}
+    return screen_state()
+
+
+def screen_state():
+    """what the page shows beside the picture"""
+    s = _need_screen()
+    text = s["out"].getvalue()[s["said"]:]
+    s["said"] += len(text)
+    return {"w": s["w"], "h": s["h"], "steps": s["emu"].steps, "ms": s["ms"], "slices": s["slices"],
+            "running": s["why"] is None, "why": s["why"], "out": text.decode("latin-1"),
+            "keys": len(s["keys"].buf)}
+
+
+def screen_step(steps=4_000_000):
+    """run one slice; the page then asks for the frame.  -> screen_state()"""
+    import time
+    s = _need_screen()
+    if s["why"] is None:
+        t0 = time.time()
+        try:
+            why = s["emu"].run(s["emu"].steps + max(1, int(steps)))
+        except C.CATGError as e:
+            why = str(e)
+        except C.Stop as e:
+            why = str(e) or type(e).__name__
+        s["ms"] = int((time.time() - t0) * 1000)
+        s["slices"] += 1
+        if not why.startswith("step limit"): s["why"] = why
+    return screen_state()
+
+
+def screen_frame():
+    """the framebuffer as RGBA bytes, ready for a canvas.  Not JSON: the page
+    is given the bytes themselves, which is a megabyte a frame at 640x480"""
+    if _screen is None: return b""
+    w, h, px = _screen["emu"].framebuffer()
+    out = bytearray(px)
+    out[0::4] = px[2::4]               # 0x00RRGGBB, little end first, is B G R 0
+    out[2::4] = px[0::4]
+    out[3::4] = b"\xFF" * (w * h)
+    return bytes(out)
+
+
+def screen_key(text):
+    """keys from the page, as the bytes COM1 carries: "W", "\r", "\x1b[A" for up"""
+    s = _need_screen()
+    s["keys"].buf += text.encode("latin-1", "replace") if isinstance(text, str) else bytes(text)
+    return screen_state()
+
+
+def screen_mouse(x, y, down=None):
+    """the pointer where the page has it, and a button pressed or let go, set
+    in the mouse driver's own variables (there is no PS/2 mouse to emulate)"""
+    s = _need_screen(); emu, lab = s["emu"], s["labels"]
+    def put(n, v):
+        if n in lab: emu.wr(lab[n], 8, v & C.M64)
+    put("__T_MX", max(0, min(int(x), s["w"] - 1)))
+    put("__T_MY", max(0, min(int(y), s["h"] - 1)))
+    if down is not None: put("__T_MOLD", 1 if down else 0)
+    return screen_state()
+
+
+def screen_stop():
+    """let the program and its megabytes go"""
+    global _screen
+    was = _screen is not None
+    _screen = None
+    return {"stopped": was}
+
+
 def opcode_table():
     return [{"codon": d[4], "op": d[1], "sym": d[0], "effect": d[5], "imm": d[3],
              "hex": C.TEMPLATES[d[1]].hex(" "), "size": C.OP_SIZE[d[1]]} for d in C.OPDEF]

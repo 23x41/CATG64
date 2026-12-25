@@ -27,7 +27,7 @@
   K 0 CA_WON T  K 0 CA_UP T  K 0 CA_DOWN T  K 0 CA_PLAYED T R
 
 :CA_HERE                            # (-- flag)  a city has a house as well as a school
-  IT_SHOPC F K 0 G N N R
+  IT_SHOPC F K 0 L N R   # (>= 0: the city of gene 0 is a city too)
 
 # ---------------------------------------------------------------------
 # the room

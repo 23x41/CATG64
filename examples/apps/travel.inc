@@ -25,7 +25,9 @@
 .const TV_SOWB   40                 # and the ripeness it puts into the field
 .const TV_SOWM   150                # a sown field grows this much in a hundred
 .const TV_MAXT   100                # kinds the trophy shelf keeps
-.const TV_HOURS  12                 # places of road an island hour carries you
+.const TV_HOURS  12
+.const TV_MAXB   8                  # boats moored at a city
+.const TV_SAILH  6                  # island hours a crossing takes                 # places of road an island hour carries you
 
 # ---------------------------------------------------------------------
 # a new game
@@ -444,6 +446,112 @@
   &"you come out of the water" RP_TELL C
   TVT_1 B
 
+# ---------------------------------------------------------------------
+# the boats: every landscape on the disk is an island somebody can sail to,
+# and the date picks the one the sea is kindest to today
+# ---------------------------------------------------------------------
+:TV_FLEET                           # (--)  what the harbour has, read off the disk once
+  TV_FLN F K 0 G TVFL_R *
+  K 0 TV_NB2 T
+  FINDDIRS C
+  K 1 TV_FD T                         # the folders are numbered from one, as the menu numbers them
+:TVFL_L
+  TV_FD F NDIRS F G TVFL_E *
+  TV_FD F READDIR C
+  K 0 TV_FI T
+:TVFL_R2
+  TV_FI F NLIST F L N TVFL_N *
+  TV_NB2 F TV_MAXB L N TVFL_N *
+  TV_PATH UI_NEW C &"/dna/" UI_ADD C TV_FD F DIRNAME C UI_ADD C &"/" UI_ADD C
+    TV_FI F NAMEAT C UI_ADD C
+  TV_PATH CHO K 128 A STREQ TVFL_SAME *
+  TV_PATH TV_NB2 F K 6 < TV_BOATS A K 64 MOVE
+  TV_NB2 F K 1 A TV_NB2 T
+:TVFL_SAME
+  TV_FI F K 1 A TV_FI T
+  TVFL_R2 B
+:TVFL_N
+  TV_FD F K 1 A TV_FD T
+  TVFL_L B
+:TVFL_E
+  TV_NB2 F TV_FLN T
+:TVFL_R
+  R
+
+:TV_NBOAT                           # (-- how many boats)
+  TV_FLEET C  TV_FLN F K 0 MAX R
+
+:TV_BOATAT                          # (i -- path)
+  K 6 < TV_BOATS A R
+
+:TV_BOATNAME                        # (i -- name)  the file alone, without its folder
+  TV_BOATAT C TV_BN T                 # (it has its own counter: the rows are drawn in a loop
+  TV_BN F STRLEN TV_BI T              #  that keeps its place in TV_I)
+:TVBN_L
+  TV_BI F K 0 G N TVBN_E *
+  TV_BN F TV_BI F A FETCH8 K 47 E TVBN_Y *
+  TV_BI F K 1 S TV_BI T
+  TVBN_L B
+:TVBN_Y
+  TV_BN F TV_BI F A K 1 A R
+:TVBN_E
+  TV_BN F R
+
+:TV_TODAY                           # (-- i | -1)  the island of the day, by the date
+  TV_NBOAT C D K 0 G N TVTD_NO *
+  EPOCH K 86400 V Z % R
+:TVTD_NO
+  ! K -1 R
+
+:TV_SAIL                            # (i -- ok)  the boat puts out, and the island is another gene
+  D TV_NBOAT C ULT N TVSA_NO *
+  D TV_BOATAT C  CHO K 128 A  K 64 MOVE
+  CHO K 128 A FA_LOAD C N TVSA_BAD *
+  FA_LEN F K 60 L TVSA_BAD *
+  TITLES K 80 A TITLE C
+  IS_MITO C IS_ISLAND C IS_CODE0 C FG_LEARN C
+  IS_TALL F K 9 M K 4 > IS_TALL T
+  VEGET C REGIONS C SETTLE C FG_SOW C IT_SOW C IT_CITYSEE C
+  TV_NEWISLE C
+  SY_SKY C SPRITES C
+  SY_OFF F SY_FAST TV_SAILH M K 3600 M A SY_OFF T      # the crossing takes six island hours
+  SY_TICK C
+  TV_SAILS F K 1 A TV_SAILS T
+  RP_SAYIT C &"the boat puts out, and you come ashore on " RP_ADDIT C
+    TV_BOATNAME C RP_ADDIT C RP_SHOWIT C
+  K 1 R
+:TVSA_BAD
+  ! &"that file is no island: the sea gives it back" RP_TELL C
+  K 0 R
+:TVSA_NO
+  ! K 0 R
+
+:TV_NEWISLE                         # (--)  what a new island does not remember
+  K -1 TV_HOME T  K -1 TV_HOMEP T
+  TV_SEEN K 128 K 0 FILL
+  TV_FIELD K 800 K 0 FILL
+  SY_RIPE SY_MAXG K 3 < K 0 FILL
+  CV_NEWISLE C                        # (and the caves of the island you have left: the OS
+                                      #  assembler will not take a .const a file before it used)
+  K 0 TV_SWIM T  K 0 TV_INW T  K 0 TV_GLIDE T  K 0 TV_FISH T
+  K -1 TV_FLN T R                     # the harbour is read again: this island is not on its list
+
+:TV_BOATROWS                        # (--)  the boats, and which one today belongs to
+  K 0 TV_I T
+:TVBR2_L
+  TV_I F TV_NBOAT C L N TVBR2_E *
+  RP_ROWHERE C
+  TV_SAID2 UI_NEW C &"sail to " UI_ADD C TV_I F TV_BOATNAME C UI_ADD C
+  TV_TODAY C D TV_TODAYV T  TV_I F E N TVBR2_1 *
+  &"   -- the island of the day" UI_ADD C
+:TVBR2_1
+  TV_SAID2 RP_ROWINK C RP_OUTL C
+  RP_RN F K 1 A RP_RN T
+  TV_I F K 1 A TV_I T
+  TVBR2_L B
+:TVBR2_E
+  R
+
 :TV_LINE                            # (-- text)  swimming, gliding, or a line in the water
   TV_SAID UI_NEW C
   TV_GLIDE F N TVL_2 *
@@ -462,8 +570,8 @@
 # ---------------------------------------------------------------------
 # the Home tab
 # ---------------------------------------------------------------------
-:TV_ROWS                            # (-- n)  the house, your things, the chest, the roads
-  K 1 IT_NHELD C A TV_CHKINDS C A TV_SEENN C A R
+:TV_ROWS                            # (-- n)  the house, the things, the chest, the roads, the boats
+  K 1 IT_NHELD C A TV_CHKINDS C A TV_SEENN C A TV_NBOAT C A R
 
 :TV_DOROW                           # (--)  Enter on a row
   RP_ROW F N TVD_HOUSE *
@@ -473,6 +581,8 @@
   TV_R F TV_CHKINDS C L TVD_OUT *
   TV_R F TV_CHKINDS C S TV_R T
   TV_R F TV_SEENN C L TVD_GO *
+  TV_R F TV_SEENN C S TV_R T
+  TV_R F TV_NBOAT C L TVD_SAIL *
   R
 :TVD_HOUSE
   TV_HOME F K 0 L TVD_TAKE *
@@ -488,6 +598,9 @@
 :TVD_GO
   TV_R F TV_SEENAT C D K 0 L TVD_NO *
   TV_GOCITY B
+:TVD_SAIL
+  TV_R F TV_SAIL C !                  # the island is another one now, so the screen must go
+  K 1 RP_OUT T  K 0 INFOON T  K 1 STALE T R
 :TVD_NO
   ! R
 
@@ -513,6 +626,7 @@
   TV_BAGROWS C
   TV_CHROWS C
   TV_ROADROWS C
+  TV_BOATROWS C
   RP_GAP C
   TV_SHELF C
   TV_GARDEN C R
@@ -651,6 +765,16 @@
 :TV_H      .quad 0
 :TV_R      .quad 0
 :TV_T      .quad 0
+:TV_SAILS  .quad 0
+:TV_FLN    .quad -1
+:TV_NB2    .quad 0
+:TV_FD     .quad 0
+:TV_FI     .quad 0
+:TV_BN     .quad 0
+:TV_BI     .quad 0
+:TV_TODAYV .quad -1
+:TV_PATH   .zero 96
+:TV_BOATS  .zero 512
 :TV_SAID   .zero 128
 :TV_SAID2  .zero 256
 :TV_TROPH  .zero 800                # TV_MAXT kinds

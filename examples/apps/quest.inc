@@ -49,7 +49,7 @@
   K 6 < QU_JOBS A R
 
 :QU_HERE                            # (-- flag)  a city has somebody in it
-  IT_SHOPC F K 0 G N N R
+  IT_SHOPC F K 0 L N R   # (>= 0: the city of gene 0 is a city too)
 
 # ---------------------------------------------------------------------
 # the day, and the three jobs it brings

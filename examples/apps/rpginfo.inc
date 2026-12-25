@@ -672,7 +672,9 @@
     &"      fields sown " UI_ADD C TV_SOWS F UI_ADDN C
     &"      nights in your own bed " UI_ADD C TV_SLEPT F UI_ADDN C
     &"      roads taken " UI_ADD C TV_TRAVN F UI_ADDN C
-  RP_NOTE2 K 0x39FF8E RP_OUTL C R
+    &"      crossings " UI_ADD C TV_SAILS F UI_ADDN C
+  RP_NOTE2 K 0x39FF8E RP_OUTL C
+  CV_RECLINE C K 0xFF2BD6 RP_OUTL C R
 
 :RP_POPTS
   &"Options" RP_HEAD C
@@ -906,7 +908,7 @@
 :RP_COLN  .quad RP_CL0 RP_CL1 RP_CL2 RP_CL3
 :RP_HELPT .quad RP_HP0 RP_HP1 RP_HP2 RP_HP3 RP_HP4
           .quad RP_HP5 RP_HP6 RP_HP7 RP_HP8 RP_HP9
-          .quad RP_HP10 RP_HP11 RP_HP12 RP_HP13 0
+          .quad RP_HP10 RP_HP11 RP_HP12 RP_HP13 RP_HP14 0
 :RP_AKEY  .quad 77                  # the key for the map, which Options can change
 :RP_OUT   .quad 0
 :RP_OPEN  .quad 0                  # 1 while the info screen is up
@@ -1027,4 +1029,5 @@
 :RP_HP10 .string "in the Bag: S sells, in a city"
 :RP_HP11 .string "E   wade into the water,  J  glide, if your gene has wings"
 :RP_HP12 .string "K   cast a line into the water,  O  sow the field you stand in"
-:RP_HP13 .string "Q or Esc   quit"
+:RP_HP13 .string "C   down into the cave under the city you stand in"
+:RP_HP14 .string "Q or Esc   quit"

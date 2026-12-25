@@ -31,7 +31,7 @@
   SC_MISS SC_MISSN K 4 < K 0 FILL R
 
 :SC_HERE                            # (-- flag)  a city you are standing in has one
-  IT_SHOPC F K 0 G N N R
+  IT_SHOPC F K 0 L N R   # (>= 0: the city of gene 0 is a city too)
 
 # ---------------------------------------------------------------------
 # the school itself

@@ -28,6 +28,7 @@ the 96 real genes in three groups, <b>Load from NCBI</b> and <b>Your own DNA</b>
 <thead><tr><th>tab</th><th>shows</th></tr></thead>
 <tbody>
 <tr><td><b>Output</b></td><td>what the program printed, then <i>What happened</i>: how it ended, opcodes run (yours vs the library), the stacks at the end, library routines called, your busiest opcodes, and for DNA how far along the gene it got</td></tr>
+<tr><td><b>Screen</b></td><td>a program with a framebuffer of its own, painted in the page: pixels, keys and the pointer. See <a href="#the-screen-tab">The Screen tab</a></td></tr>
 <tr><td><b>Biology</b></td><td>the DNA read as a gene: composition, ORFs, proteins, codon usage, mutations. See <a href="@dna#the-biology-tab">the Biology tab</a></td></tr>
 <tr><td><b>Compare</b></td><td>the DNA against another sequence: proteins aligned, or whole DNA. See <a href="@dna#compare">Compare</a></td></tr>
 <tr><td><b>Steps</b></td><td>the run, step by step: play, scrub, step; the stack before and after, registers, call stack, output so far, and each step's line or base</td></tr>
@@ -41,6 +42,29 @@ the 96 real genes in three groups, <b>Load from NCBI</b> and <b>Your own DNA</b>
 <shot name="pg-trace"><b>Steps</b> on the Countdown example. The current step: <code>AAA LIT 5</code>, pushed 5, line 3. Below it are the registers (RIP, RBX, RSP, RFLAGS, CR2, CR3), the call stack and the step table with what each opcode did.</shot>
 <shot name="pg-list"><b>Code</b>: each opcode's address, codon and the exact x86-64 bytes it compiled to.</shot>
 <shot name="pg-mem"><b>Memory</b>: the program's variables, each write to them during the run, and the raw bytes.</shot>
+
+<h2>The Screen tab</h2>
+<p>A program that asks for pixels with <code>.video W H</code> gets them here. The page gives the
+machine a framebuffer, exactly as the boot loader leaves one for the OS, runs the program a slice
+of steps at a time so the browser stays awake, and paints every frame on a canvas. Press
+<b>Run it on a screen</b>; the size comes from the program's own <code>.video</code>, or you can
+ask for 320 x 240 or 640 x 480 instead.</p>
+<p>Click the picture and your keys go to the program as the bytes a terminal line carries: letters
+and digits as themselves, <kbd>Enter</kbd> as 13, <kbd>Esc</kbd> as 27, and an arrow key as the
+three bytes <code>ESC [ A</code> to <code>D</code>, which the console turns into its own codes
+1001 to 1004 once it has all three. The browser's own shortcuts (anything with Ctrl, Alt or
+Command) are left alone. Moving the mouse over the picture puts the pointer where the mouse
+driver keeps it, and a click is seen as its button.</p>
+<p>A program that wants pixels asks the console for the framebuffer first with
+<code>__TERM_INIT C</code>, as the kernel does at boot; the page adds that call for you if the
+program has not made it. <code>GBEGIN</code> then takes the pixels from the console, and
+<code>GEND</code> hands them back.</p>
+<p>Be honest with yourself about speed: every pixel is drawn by the emulator, in Python, in your
+browser. Painting a whole 320 x 240 screen costs about a million machine steps. A program that
+paints only what moves -- the <b>Pixels</b> example is written that way on purpose -- keeps up
+with your keys; one that repaints everything every frame will crawl, and the tab says so when it
+falls below a frame and a half a second. The real OS, running on a real machine or in a virtual
+one, draws at the speed of the machine instead.</p>
 
 <h2>The CRISPR tab</h2>
 <p>The <b>DNA</b> tab writes your program as a genome. The <b>CRISPR</b> tab asks the next

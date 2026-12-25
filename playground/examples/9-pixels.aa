@@ -1,0 +1,54 @@
+# Pixels: a screen of its own, and keys that move something on it.
+#   .video asks the machine for a framebuffer, as the boot loader gives the
+#   OS one.  FILLRECT paints a rectangle, GTEXT writes on it, and POLLC
+#   reads a key without waiting for one (-1 when none is waiting).  A key
+#   is one byte on this line, so WASD is what this reads; an arrow key is
+#   three bytes, ESC [ A to D, and the console turns those into codes of
+#   its own (1001 up to 1004) when it gets all three, which is what a
+#   program under the OS reads with EVENT.  Both are taken here.
+#   Run it in the Screen tab: the picture is painted in the page.
+#   Only what moves is painted again -- painting a whole screen costs a
+#   million machine steps, and the emulator is doing every one of them.
+.video 320 240
+.const BG 0x0B0510
+  __TERM_INIT C               # the console takes the framebuffer, as the OS does at boot
+  POLLC !                     # and clears it on the library's first call, before we draw
+  GBEGIN                      # and this program takes the pixels from the console
+  K 0 K 0 GWIDTH GHEIGHT K BG FILLRECT
+  &"WASD moves it, Q quits" K 8 K 8 K 0x6A7398 K -1 GTEXT
+  K 142 PX T  K 102 PY T
+  CODON C
+:FRAME
+  POLLC D K 0 L FR_NONE *                  # nothing waiting: round again, and the page
+  EV T                                     # gives it another slice of steps meanwhile
+:FR_GO
+  PX F PY F K 36 K 36 K BG FILLRECT        # over where it stood
+  EV F K 'W' E  EV F K 'w' E O  EV F K 1001 E O  KE_UP *
+  EV F K 'S' E  EV F K 's' E O  EV F K 1002 E O  KE_DOWN *
+  EV F K 'A' E  EV F K 'a' E O  EV F K 1004 E O  KE_LEFT *
+  EV F K 'D' E  EV F K 'd' E O  EV F K 1003 E O  KE_RIGHT *
+  EV F K 'Q' E  EV F K 'q' E O  KE_QUIT *
+:FR_DRAW
+  CODON C
+  FRAME B
+:FR_NONE
+  ! FRAME B
+:KE_UP
+  PY F K 8 S K 24 MAX PY T  FR_DRAW B
+:KE_DOWN
+  PY F K 8 A GHEIGHT K 40 S MIN PY T  FR_DRAW B
+:KE_LEFT
+  PX F K 8 S K 0 MAX PX T  FR_DRAW B
+:KE_RIGHT
+  PX F K 8 A GWIDTH K 40 S MIN PX T  FR_DRAW B
+:KE_QUIT
+  GEND H
+
+:CODON                                     # (--) three bases deep, where it stands now
+  PX F PY F K 36 K 36 K 0x00F0FF FILLRECT
+  PX F K 4 A PY F K 4 A K 28 K 28 K 0xFF2BD6 FILLRECT
+  PX F K 12 A PY F K 12 A K 12 K 12 K 0x39FF8E FILLRECT R
+
+:PX .quad 0
+:PY .quad 0
+:EV .quad 0

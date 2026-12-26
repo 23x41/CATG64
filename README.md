@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (189 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (191 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -191,6 +191,12 @@ programs. Pointing at a tile on the desktop gives the keys back to the
 desktop, so `d`, `e` and Enter work on it even while a program waits. With less RAM the desktop runs
 one program at a time, as before. Esc leaves the desktop once every window is
 closed.
+
+**How it looks** comes from the machine's settings (`/catg.cfg`, `lib/conf.aa`): one of four sets of colours (neon, lab, amber, ice),
+the wallpaper (the two helices, a plain lab, or any DNA file read as the chaos game), the volume, whether the desktop makes its own
+sounds, and a 12- or 24-hour clock with the hours from UTC. The `settings` program on the disk edits them, `lens` sets the wallpaper
+to the gene it is showing with `W`, and the desktop reads the file again whenever a program has ended, so a change shows as soon as
+the window is closed.
 
 `tests/guitest.py` drives the desktop on the emulator with keys and the mouse,
 `tests/multiwintest.py` several windows at once, and `tests/tasktest.py` the
@@ -1086,6 +1092,15 @@ parent remembered, so the tree on the right grows a branch. A host that has been
 four codons of it can touch them -- so a virus that drifts far enough slips past, and the later waves are made of the deeper branches. `V`
 vaccinates, `M` is distancing, `I` brings a case in from outside, and `W` saves the commonest strain as `epidemic.fa`.
 
+`settings` is where the machine is set up: the desktop's colours (**neon**, **lab**, **amber**, **ice**), its wallpaper (the two
+helices, a plain lab, or a DNA file read as the chaos game), the volume, the desktop's own sounds, a 12- or 24-hour clock, the hours
+from UTC, and a **start-up program** the kernel runs before the first prompt (`gui`, say, so the machine comes up on the desktop).
+Arrows pick a setting and change it, Enter types the two that are text, `S` writes them, `R` reads the file again. They live in
+`/catg.cfg`, lines of `name=value` that a person can edit by hand; `lib/conf.aa` is the store in the kernel that reads and writes
+them, and a disk program reaches it with `CONFGET`, `CONFSET`, `CONFSAVE` and `CONFLOAD`. The desktop reads the file when it starts
+and again whenever a program has ended, so closing the window is enough for the change to show. `lens` has a key of its own, `W`,
+which makes the DNA file it is showing the wallpaper: the chaos game of a whole genome, behind the tiles.
+
 `world` puts three of these programs together: pick DNA for a creature, a landscape and a garden in drop-down menus of the
 `/dna` folders, and walk about as that creature (`creatures`) on the island its landscape makes (`landscape`), between
 plants grown from the garden's genes (`garden`). A second creature, if you pick one, wanders about and comes over to look
@@ -1124,7 +1139,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1625,6 +1640,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `epidemictest` | `epidemic`: the whole epidemic kept a second time in Python -- every host and what it is, which strain it has and how long it has had it, what it remembers being ill with, the codons and parent of every strain, and the dice behind every infection, mutation and death -- compared tick by tick over whole epidemics; the escape rule, the vaccine and the distancing keys, the file it saves, the picture, and the OS's own build of it |
 | `rpgtest` | the game in `world`: the hero's numbers from a real protein against `battletest`'s own Python rules, the experience curve, a point spent, the save read back (and a shorter one from an earlier step), every tab of the info screen, the island's genes as creatures, turn-based fights move by move, peaceful mode and the night, the bag, making things out of bases, wearing them, chests and shops |
 | `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
+| `settingstest` | the settings: the file read with comments, odd spaces, a negative number and a name the OS does not know; the file written and read back; every setting changed by its own step and stopped at its limits; typing the text ones; the desktop's colours, wallpaper, volume, sounds, clock and tz taken from it; the wallpaper drawn from a gene, every dot of the chaos game against Python; the start-up command the kernel runs; `W` in `lens`; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

@@ -1,0 +1,822 @@
+# codonfall.aa -- bases fall into a well; three in a line make a codon, and the codon runs
+#   catg> codonfall                       (the bases come from dice)
+#   catg> codonfall /dna/small/human-insulin.fa    (they come from the gene, in order)
+#
+# One base falls at a time.  When it lands, the well is read for three bases in a line, left
+# to right or top to bottom: that is a codon, and every one of the 64 is an opcode of this
+# machine.  What happens next is what the opcode is:
+#
+#   runs    the 29 stack opcodes -- LIT DUP DROP SWAP OVER ROT PICK TOR RFROM, the arithmetic,
+#           the bits, the comparisons and START -- really run, on the little stack drawn beside
+#           the well.  The three bases clear, what is above them falls, and you score 10 a
+#           chain, plus the last digit of what the stack is left holding.  A stack too short for the opcode is a stall: the
+#           bases still clear, but there is no bonus
+#   scars   the other 32 -- the jumps, the calls, memory, the ports and the CPU's own -- cannot
+#           run in a game: those three bases harden into grey scar, which never clears and never
+#           makes a codon again
+#   stops   TAA, TAG and TGA, the three stop codons of real biology, are HALT, RET and WAIT
+#           here.  The gene stops: the whole row (a codon read across) or the whole column
+#           (one read down) empties, scar and all, and each cell is worth 5
+#
+# The well fills when nothing can be cleared, so stop codons are how it is emptied again.
+# Every ten codons run is a level, and the fall quickens.
+#
+#   left right (or A D)  move      down (or S)  a row at a time
+#   space  drop it now   P pause   Q or Esc  quit
+#
+# The names and the codons come from CODON_TO_OP in CATG64.py; tests/codonfalltest.py holds
+# this file's tables equal to them, so the game cannot drift from the assembler.
+# CF_HOLD 1 holds the clock still, so that nothing falls on its own: that is how the tests
+# drop a base exactly where they mean to.
+
+.const CF_W     12                  # the well, in cells
+.const CF_H     18
+.const CF_CELLS 0xA00000            # CF_W * CF_H bytes: 0 empty, base + 1 (T C A G), 9 scar
+.const CF_SCAR  9
+.const CF_TSMAX 16                  # the little stack
+.const CF_NEXTN 6                   # bases shown ahead
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+.include "play.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N CF_DICE *
+  FA_ARG1 F FA_LOAD C N CF_END *
+  FA_LEN F K 3 L CF_SHORT *
+  K 1 CF_GENE T
+  CF_WELL B
+:CF_DICE
+  K 0 CF_GENE T
+  __TICKS F PL_SEED T
+:CF_WELL
+  UI_OPEN C N CF_NOFB *
+  CF_SETUP C
+:CF_LOOP
+  CF_KEYS C
+  CF_QUITS F CF_BYE *
+  UI_SIZED C N CF_L1 *
+  UI_FIT C K 1 CF_STALE T
+:CF_L1
+  CF_TICK C
+  CF_STALE F N CF_L2 *
+  K 0 CF_STALE T CF_DRAW C
+:CF_L2
+  FRAMES F K 1 A FRAMES T
+  TICKN F K 1 A TICKN T
+  WAIT CF_LOOP B
+:CF_BYE
+  SNDOFF GEND
+  "codonfall: score " SCORE F PUTN ", level " CF_LEVEL F PUTN ", codons run " CF_RUN F PUTN CR
+:CF_END
+  R
+:CF_SHORT
+  "codonfall: " FA_ARG1 F PUTS " has fewer than three bases" CR R
+:CF_NOFB
+  "codonfall draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# a game
+# ---------------------------------------------------------------------
+:CF_SETUP                           # (--)  an empty well and the first base
+  CF_CELLS CF_W CF_H M K 0 FILL
+  K 0 SCORE T  K 0 CF_RUN T  K 1 CF_LEVEL T  K 0 CF_CHAIN T
+  K 0 CF_TSN T  K 0 CF_RSN T  K 0 CF_GI T
+  CF_FILLQ C
+  K 0 CF_LAST T  K -1 CF_LASTC T  K 0 CF_FIZZ T  K 0 CF_BONUS T  K 0 CF_SWEPT T
+  K 0 MODE T  K 28 CF_GRAV T
+  __TICKS F CF_STEP T
+  CF_SPAWN C
+  K 1 CF_STALE T R
+
+:CF_AT                              # (row col -- address)
+  Z CF_W M A CF_CELLS A R
+:CF_GET                             # (row col -- v)
+  CF_AT C FETCH8 R
+:CF_PUT                             # (v row col --)
+  CF_AT C STORE8 R
+
+:CF_RAW                             # (-- base)  the next base of the gene, or a die
+  CF_GENE F N CF_RW_R *
+  CF_GI F FA_LEN F GE CF_RW_W *
+:CF_RW_G
+  CF_GI F FA_SEQ A FETCH8
+  CF_GI F K 1 A CF_GI T R
+:CF_RW_W
+  K 0 CF_GI T CF_RW_G B
+:CF_RW_R
+  K 4 PL_RND C R
+
+:CF_FILLQ                           # (--)  the bases waiting, at the start of a game
+  K 0 CF_QI T
+:CF_FQ_L
+  CF_QI F CF_NEXTN GE CF_FQ_E *
+  CF_RAW C CF_QI F CF_Q A STORE8
+  CF_QI F K 1 A CF_QI T CF_FQ_L B
+:CF_FQ_E
+  R
+
+:CF_NEXTB                           # (-- base)  the front of the queue; another joins the back
+  CF_Q FETCH8
+  CF_Q K 1 A CF_Q CF_NEXTN K 1 S MOVE
+  CF_RAW C CF_NEXTN K 1 S CF_Q A STORE8 R
+
+:CF_AHEAD                           # (k -- base)  one of the bases waiting
+  CF_Q A FETCH8 R
+
+:CF_SPAWN                           # (--)  a base starts at the top, in the middle
+  CF_NEXTB C CF_PB T
+  CF_W K 2 V CF_PX T
+  K 0 CF_PY T
+  K 0 CF_PX F CF_GET C N CF_SP_OK *
+  K 2 MODE T                        # nowhere to put it: the game is over
+  K 3 K 18000 K 220 K 900 SOUND K 4000 BEND
+  K 1 CF_STALE T R
+:CF_SP_OK
+  K 1 CF_STALE T R
+
+:CF_MOVEBY                          # (d --)
+  CF_PX F A
+  D K 0 L CF_MB_NO *
+  D CF_W GE CF_MB_NO *
+  D CF_PY F Z CF_GET C N CF_MB_YES *
+:CF_MB_NO
+  ! R
+:CF_MB_YES
+  CF_PX T  K 1 CF_STALE T R
+
+:CF_CANFALL                         # (-- flag)
+  CF_PY F K 1 A
+  D CF_H GE CF_CAN_NO *
+  CF_PX F CF_GET C N R
+:CF_CAN_NO
+  ! K 0 R
+
+:CF_FALL1                           # (--)
+  CF_PY F K 1 A CF_PY T K 1 CF_STALE T R
+
+:CF_DROPNOW                         # (--)  all the way down, then it sticks
+  CF_CANFALL C N CF_LAND *
+  CF_FALL1 C CF_DROPNOW B
+
+:CF_LAND                            # (--)  the base sticks, the well settles, the next comes
+  CF_PB F K 1 A  CF_PY F CF_PX F CF_PUT C
+  __TICKS F CF_STEP T
+  CF_SETTLE C
+  MODE F K 2 E CF_LA_R *
+  CF_SPAWN C
+:CF_LA_R
+  K 1 CF_STALE T R
+
+:CF_SETTLE                          # (--)  one codon at a time, until none is left
+  K 0 CF_CHAIN T
+:CF_SE_L
+  CF_FIND C N CF_SE_E *
+  CF_CHAIN F K 1 A CF_CHAIN T
+  CF_RESOLVE C
+  CF_SE_L B
+:CF_SE_E
+  R
+
+# ---------------------------------------------------------------------
+# finding a codon: across first, reading left to right, then down
+# ---------------------------------------------------------------------
+:CF_TRIPLE                          # (row col dir -- flag)  three bases?  then CF_COD is the codon
+  CF_TD T  CF_TC T  CF_TR T
+  K 0 CF_COD T  K 0 CF_TK T
+:CF_TP_L
+  CF_TK F K 3 GE CF_TP_Y *
+  CF_TR F  CF_TD F CF_TK F M A                    # the row, down for a vertical one
+  CF_TC F  CF_TD F N CF_TK F M A                  # the column, along for one across
+  CF_GET C
+  D N CF_TP_N *
+  D CF_SCAR E CF_TP_N *
+  K 1 S CF_ALPHA A FETCH8                         # the base, in alphabetical order
+  CF_COD F K 2 < A CF_COD T
+  CF_TK F K 1 A CF_TK T CF_TP_L B
+:CF_TP_N
+  ! K 0 R
+:CF_TP_Y
+  K 1 R
+
+:CF_FIND                            # (-- flag)  CF_FR CF_FC CF_FD and CF_COD say which
+  K 0 CF_D T
+:CF_FD_D
+  CF_H CF_D F K 2 M S CF_RL T                     # rows a triple can begin in
+  CF_W CF_D F N K 2 M S CF_CL T                   # and columns
+  K 0 CF_R T
+:CF_FD_R
+  CF_R F CF_RL F GE CF_FD_DN *
+  K 0 CF_C T
+:CF_FD_C
+  CF_C F CF_CL F GE CF_FD_RN *
+  CF_R F CF_C F CF_D F CF_TRIPLE C CF_FD_GOT *
+  CF_C F K 1 A CF_C T CF_FD_C B
+:CF_FD_RN
+  CF_R F K 1 A CF_R T CF_FD_R B
+:CF_FD_DN
+  CF_D F N CF_FD_V *
+  K 0 R
+:CF_FD_V
+  K 1 CF_D T CF_FD_D B
+:CF_FD_GOT
+  CF_R F CF_FR T  CF_C F CF_FC T  CF_D F CF_FD T
+  K 1 R
+
+# ---------------------------------------------------------------------
+# what the codon does
+# ---------------------------------------------------------------------
+:CF_RESOLVE                         # (--)
+  CF_COD F CF_LASTC T
+  CF_COD F CF_KINDS A FETCH8 CF_LAST T
+  K 0 CF_SWEPT T
+  CF_LAST F K 1 E CF_RE_SCAR *
+  CF_LAST F K 2 E CF_RE_STOP *
+  CF_RUNCODON C
+  CF_CLEAR3 C
+  CF_GRAVITY C
+  SCORE F K 10 CF_CHAIN F M A
+  CF_FIZZ F CF_RE_NB *
+  CF_BONUS F A
+:CF_RE_NB
+  SCORE T
+  CF_RUN F K 1 A CF_RUN T
+  CF_LEVELUP C
+  CF_NOTE C R
+:CF_RE_SCAR
+  CF_SCARIFY C
+  K 6 K 12000 K 150 K 180 SOUND ! R
+:CF_RE_STOP
+  CF_SWEEP C
+  CF_RUN F K 1 A CF_RUN T
+  CF_LEVELUP C
+  K 5 K 26163 K 170 K 260 SOUND !  K 5 K 39200 K 170 K 420 SOUND ! R
+
+:CF_CLEAR3                          # (--)  the three cells empty
+  K 0 CF_K T
+:CF_C3_L
+  CF_K F K 3 GE CF_C3_E *
+  K 0  CF_FR F CF_FD F CF_K F M A   CF_FC F CF_FD F N CF_K F M A   CF_PUT C
+  CF_K F K 1 A CF_K T CF_C3_L B
+:CF_C3_E
+  R
+
+:CF_SCARIFY                         # (--)  and here they harden
+  K 0 CF_K T
+:CF_SC_L
+  CF_K F K 3 GE CF_SC_E *
+  CF_SCAR  CF_FR F CF_FD F CF_K F M A   CF_FC F CF_FD F N CF_K F M A   CF_PUT C
+  CF_K F K 1 A CF_K T CF_SC_L B
+:CF_SC_E
+  R
+
+:CF_SWEEP                           # (--)  a stop codon: its whole row, or its whole column
+  K 0 CF_SWEPT T  K 0 CF_K T
+  CF_FD F CF_H CF_W CF_PICK2 C CF_SWL T
+:CF_SW_L
+  CF_K F CF_SWL F GE CF_SW_E *
+  CF_FD F CF_K F M  CF_FD F N CF_FR F M A         # the row
+  CF_FD F CF_FC F M  CF_FD F N CF_K F M A         # the column
+  U U CF_GET C N CF_SW_N *                        # ( row col )  already empty
+  CF_SWEPT F K 1 A CF_SWEPT T
+  K 0 @ @ CF_PUT C                                # ( row col ) -> ( 0 row col )
+  CF_SW_NK B
+:CF_SW_N
+  ! !
+:CF_SW_NK
+  CF_K F K 1 A CF_K T CF_SW_L B
+:CF_SW_E
+  SCORE F  CF_SWEPT F K 5 M CF_CHAIN F M  A SCORE T
+  CF_GRAVITY C R
+
+:CF_GRAVITY                         # (--)  everything falls into the gaps
+  K 0 CF_GC T
+:CF_GR_C
+  CF_GC F CF_W GE CF_GR_E *
+  CF_H K 1 S CF_GW T
+  CF_H K 1 S CF_GR T
+:CF_GR_R
+  CF_GR F K 0 L CF_GR_CN *
+  CF_GR F CF_GC F CF_GET C
+  D N CF_GR_RN *
+  CF_GW F CF_GC F CF_PUT C
+  CF_GW F K 1 S CF_GW T
+:CF_GR_RN2
+  CF_GR F K 1 S CF_GR T CF_GR_R B
+:CF_GR_RN
+  ! CF_GR_RN2 B
+:CF_GR_CN
+  CF_CLEARTOP C
+  CF_GC F K 1 A CF_GC T CF_GR_C B
+:CF_GR_E
+  R
+
+:CF_CLEARTOP                        # (--)  rows 0 to CF_GW of column CF_GC are empty now
+  K 0 CF_CT T
+:CF_CT_L
+  CF_CT F CF_GW F G CF_CT_E *
+  K 0 CF_CT F CF_GC F CF_PUT C
+  CF_CT F K 1 A CF_CT T CF_CT_L B
+:CF_CT_E
+  R
+
+:CF_LEVELUP                         # (--)
+  CF_RUN F K 10 V K 1 A CF_LEVEL T
+  K 28 CF_LEVEL F K 1 S K 2 M S K 5 MAX CF_GRAV T R
+
+:CF_NOTE                            # (--)  a note for the codon that ran
+  K 4 CF_COD F K 400 M K 22000 A K 150 K 140 SOUND ! R
+
+# ---------------------------------------------------------------------
+# the little stack, and the 29 opcodes that really run on it
+# ---------------------------------------------------------------------
+:CF_PUSH                            # (v --)
+  CF_TSN F CF_TSMAX GE CF_PU_F *
+  CF_TSN F K 3 < CF_TS A T
+  CF_TSN F K 1 A CF_TSN T R
+:CF_PU_F
+  ! K 1 CF_FIZZ T R
+:CF_POP                             # (-- v)
+  CF_TSN F N CF_PO_E *
+  CF_TSN F K 1 S D CF_TSN T K 3 < CF_TS A F R
+:CF_PO_E
+  K 1 CF_FIZZ T K 0 R
+:CF_TAT                             # (i -- v)
+  K 3 < CF_TS A F R
+:CF_TPUT                            # (v i --)
+  K 3 < CF_TS A T R
+
+:CF_RUNCODON                        # (--)  sets CF_FIZZ and CF_BONUS
+  K 0 CF_FIZZ T  K 0 CF_BONUS T
+  CF_COD F CF_NEEDS A FETCH8 CF_TSN F G CF_RU_F *
+  CF_COD F K 3 < CF_ACTS A F C
+  CF_FIZZ F CF_RU_E *
+  CF_TSN F N CF_RU_E *
+  CF_TSN F K 1 S CF_TAT C ABS K 10 % CF_BONUS T
+:CF_RU_E
+  R
+:CF_RU_F
+  K 1 CF_FIZZ T R
+
+:CF_NONE                            # (--)  nothing of this game's doing
+  R
+:CF_LIT                             # its number is the next codon waiting, as a gene keeps it
+  K 0 CF_QI T  K 0 CF_LV T
+:CF_LI_L
+  CF_QI F K 3 GE CF_LI_E *
+  CF_QI F CF_Q A FETCH8 CF_ALPHA A FETCH8
+  CF_LV F K 2 < A CF_LV T
+  CF_QI F K 1 A CF_QI T CF_LI_L B
+:CF_LI_E
+  CF_LV F CF_PUSH C R
+:CF_DUP
+  CF_TSN F K 1 S CF_TAT C CF_PUSH C R
+:CF_DROP
+  CF_TSN F K 1 S CF_TSN T R
+:CF_OVER
+  CF_TSN F K 2 S CF_TAT C CF_PUSH C R
+:CF_SWAP
+  CF_TSN F K 1 S CF_TI T  CF_TI F K 1 S CF_TJ T
+  CF_TI F CF_TAT C  CF_TJ F CF_TAT C
+  CF_TI F CF_TPUT C  CF_TJ F CF_TPUT C R
+:CF_ROT
+  CF_TSN F K 1 S CF_TI T  CF_TI F K 1 S CF_TJ T  CF_TJ F K 1 S CF_TM T
+  CF_TI F CF_TAT C  CF_TJ F CF_TAT C  CF_TM F CF_TAT C
+  CF_TI F CF_TPUT C  CF_TM F CF_TPUT C  CF_TJ F CF_TPUT C R
+:CF_PICK
+  CF_POP C
+  D K 0 L CF_PI_F *
+  D CF_TSN F GE CF_PI_F *
+  CF_TSN F K 1 S Z S CF_TAT C CF_PUSH C R
+:CF_PI_F
+  ! K 1 CF_FIZZ T R
+:CF_TOR
+  CF_RSN F K 8 GE CF_TR_F *
+  CF_POP C  CF_RSN F K 3 < CF_RS A T
+  CF_RSN F K 1 A CF_RSN T R
+:CF_TR_F
+  K 1 CF_FIZZ T R
+:CF_RFROM
+  CF_RSN F N CF_RF_F *
+  CF_RSN F K 1 S D CF_RSN T K 3 < CF_RS A F CF_PUSH C R
+:CF_RF_F
+  K 1 CF_FIZZ T R
+:CF_ADD
+  CF_POP C CF_POP C A CF_PUSH C R
+:CF_SUB
+  CF_POP C CF_POP C Z S CF_PUSH C R
+:CF_MUL
+  CF_POP C CF_POP C M CF_PUSH C R
+:CF_DIV
+  CF_POP C CF_POP C Z
+  D N CF_DV_Z *
+  V CF_PUSH C R
+:CF_DV_Z
+  ! ! K 0 CF_PUSH C R
+:CF_MOD
+  CF_POP C CF_POP C Z
+  D N CF_MD_Z *
+  % CF_PUSH C R
+:CF_MD_Z
+  ! ! K 0 CF_PUSH C R
+:CF_UDIVMOD
+  CF_POP C CF_POP C Z
+  D N CF_UD_Z *
+  UDIVMOD Z CF_PUSH C CF_PUSH C R
+:CF_UD_Z
+  ! ! K 0 CF_PUSH C K 0 CF_PUSH C R
+:CF_NEG
+  CF_POP C NEG CF_PUSH C R
+:CF_AND
+  CF_POP C CF_POP C P CF_PUSH C R
+:CF_OR
+  CF_POP C CF_POP C O CF_PUSH C R
+:CF_XOR
+  CF_POP C CF_POP C XOR CF_PUSH C R
+:CF_INV
+  CF_POP C INV CF_PUSH C R
+:CF_SHL
+  CF_POP C K 63 P CF_POP C Z < CF_PUSH C R
+:CF_SHR
+  CF_POP C K 63 P CF_POP C Z SHR CF_PUSH C R
+:CF_SAR
+  CF_POP C K 63 P CF_POP C Z SAR CF_PUSH C R
+:CF_EQ
+  CF_POP C CF_POP C E CF_PUSH C R
+:CF_LT
+  CF_POP C CF_POP C Z L CF_PUSH C R
+:CF_GT
+  CF_POP C CF_POP C Z G CF_PUSH C R
+:CF_ULT
+  CF_POP C CF_POP C Z ULT CF_PUSH C R
+:CF_NOT
+  CF_POP C N CF_PUSH C R
+:CF_START
+  R
+
+:CF_PICK2                           # (flag a b -- a if flag else b)
+  @ CF_P2_A *
+  Z ! R
+:CF_P2_A
+  ! R
+
+# ---------------------------------------------------------------------
+# the clock and the keys
+# ---------------------------------------------------------------------
+:CF_TICK                            # (--)  the base falls on its own
+  CF_HOLD F CF_TI_R *
+  MODE F CF_TI_R *
+  __TICKS F CF_STEP F S CF_GRAV F GE CF_TI_F *
+  R
+:CF_TI_F
+  __TICKS F CF_STEP T
+  CF_CANFALL C N CF_TI_L *
+  CF_FALL1 C R
+:CF_TI_L
+  CF_LAND C R
+:CF_TI_R
+  R
+
+:CF_KEYS
+  UI_KEY C CF_KEY T
+  CF_KEY F K -1 E CF_KE_R *
+  CF_KEY F K 2000 E CF_KE_R *
+  CF_KEY F K 27 E  CF_KEY F K 'Q' E  O CF_KE_Q *
+  MODE F K 2 E CF_KE_OVER *
+  CF_KEY F K 'P' E CF_KE_P *
+  MODE F CF_KE_N *
+  CF_KEY F K 1004 E  CF_KEY F K 'A' E  O CF_KE_L *
+  CF_KEY F K 1003 E  CF_KEY F K 'D' E  O CF_KE_RT *
+  CF_KEY F K 1002 E  CF_KEY F K 'S' E  O CF_KE_DN *
+  CF_KEY F K 32 E CF_KE_SP *
+:CF_KE_N
+  CF_KEYN F K 1 A CF_KEYN T
+:CF_KE_R
+  R
+:CF_KE_Q
+  K 1 CF_QUITS T R
+:CF_KE_P
+  MODE F N CF_KE_P1 *
+  K 0 MODE T  __TICKS F CF_STEP T  K 1 CF_STALE T CF_KE_N B
+:CF_KE_P1
+  K 1 MODE T  K 1 CF_STALE T CF_KE_N B
+:CF_KE_L
+  K -1 CF_MOVEBY C CF_KE_N B
+:CF_KE_RT
+  K 1 CF_MOVEBY C CF_KE_N B
+:CF_KE_DN
+  __TICKS F CF_STEP T
+  CF_CANFALL C N CF_KE_DL *
+  CF_FALL1 C CF_KE_N B
+:CF_KE_DL
+  CF_LAND C CF_KE_N B
+:CF_KE_SP
+  CF_DROPNOW C CF_KE_N B
+:CF_KE_OVER                         # a key begins again
+  CF_KEY F K 999 G CF_KE_R *
+  CF_SETUP C CF_KE_N B
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:CF_DRAW
+  K 0 K 0 UI_W F UI_AH F K 0x080412 FILLRECT
+  CF_SIZE C
+  CF_FRAME C
+  CF_CELLSDRAW C
+  CF_PIECE C
+  CF_PANEL C
+  MODE F K 3 < CF_SAYS A F UI_BAR C
+  CF_LINE UI_NEW C &"score " UI_ADD C SCORE F UI_ADDN C
+  &"   level " UI_ADD C CF_LEVEL F UI_ADDN C
+  &"   codons " UI_ADD C CF_RUN F UI_ADDN C
+  CF_GENE F N CF_DR_1 *
+  &"   " UI_ADD C FA_TITLE K 28 CF_SHORTEN C
+:CF_DR_1
+  CF_LINE K 0xA9B8D0 UI_SAY B
+
+:CF_SIZE                            # (--)  how big a cell is, and where the well sits
+  UI_AH F UI_TS F K 24 M S CF_H V
+  UI_W F K 2 V CF_W V
+  MIN K 3 MAX CF_CS T
+  UI_W F  CF_W CF_CS F M  UI_TS F K 8 M K 38 M  A  S K 2 V  UI_TS F K 8 M MAX  CF_X0 T
+  UI_TS F K 20 M CF_Y0 T R
+
+:CF_FRAME                           # (--)  the well's wall
+  CF_X0 F K 2 S  CF_Y0 F K 2 S
+  CF_W CF_CS F M K 4 A  CF_H CF_CS F M K 4 A  K 0x2B3350 FILLRECT
+  CF_X0 F CF_Y0 F  CF_W CF_CS F M  CF_H CF_CS F M  K 0x0E1024 FILLRECT R
+
+:CF_CELLSDRAW                       # (--)  every cell that holds something
+  K 0 CF_DR T
+:CF_CD_R
+  CF_DR F CF_H GE CF_CD_E *
+  K 0 CF_DC T
+:CF_CD_C
+  CF_DC F CF_W GE CF_CD_RN *
+  CF_DR F CF_DC F CF_GET C
+  D N CF_CD_CN *
+  CF_DR F CF_DC F CF_ONE C
+  CF_CD_CN2 B
+:CF_CD_CN
+  !
+:CF_CD_CN2
+  CF_DC F K 1 A CF_DC T CF_CD_C B
+:CF_CD_RN
+  CF_DR F K 1 A CF_DR T CF_CD_R B
+:CF_CD_E
+  R
+
+:CF_ONE                             # (v row col --)  one cell, with its letter
+  CF_EC T  CF_ER T  CF_EV T
+  CF_EC F CF_CS F M CF_X0 F A CF_EX T
+  CF_ER F CF_CS F M CF_Y0 F A CF_EY T
+  CF_EX F K 1 A  CF_EY F K 1 A  CF_CS F K 2 S  CF_CS F K 2 S
+  CF_EV F CF_COLOUR C FILLRECT
+  CF_CS F K 16 V CF_LS T                          # the letter, as big as the cell can hold
+  CF_LS F N CF_ON_R *
+  CF_EV F CF_SCAR E CF_ON_R *
+  CF_EV F K 1 S CF_LETTER C
+  CF_EX F CF_CS F CF_LS F K 8 M S K 2 V A
+  CF_EY F CF_CS F CF_LS F K 16 M S K 2 V A
+  K 0x0E1024 K -1 CF_LS F GTEXTS
+:CF_ON_R
+  R
+
+:CF_PIECE                           # (--)  the base that is falling
+  MODE F K 2 E CF_PC_R *
+  CF_PB F K 1 A  CF_PY F CF_PX F CF_ONE C
+  CF_PX F CF_CS F M CF_X0 F A  CF_PY F CF_CS F M CF_Y0 F A
+  CF_CS F  K 2 UI_TS F M  K 0xF0F6FF FILLRECT
+:CF_PC_R
+  R
+
+:CF_LETTER                          # (base -- text)  one letter of it
+  &"TCAG" A FETCH8 CF_LETB STORE8
+  K 0 CF_LETB K 1 A STORE8
+  CF_LETB R
+
+:CF_COLOUR                          # (v -- rgb)
+  D CF_SCAR E CF_CO_S *
+  K 1 S K 3 < CF_COLS A F R
+:CF_CO_S
+  ! K 0x55607A R
+
+:CF_PANEL                           # (--)  what the last codon was, the stack, and what comes
+  CF_X0 F CF_W CF_CS F M A UI_TS F K 12 M A CF_PX0 T
+  CF_Y0 F CF_PY0 T
+  CF_LINE UI_NEW C &"next  " UI_ADD C
+  K 0 CF_PI T
+:CF_PA_N
+  CF_PI F CF_NEXTN GE CF_PA_NE *
+  CF_PI F CF_AHEAD C
+  &"TCAG" A FETCH8 UI_ADDC C
+  K 32 UI_ADDC C
+  CF_PI F K 1 A CF_PI T CF_PA_N B
+:CF_PA_NE
+  CF_LINE CF_PX0 F CF_PY0 F K 0xF0F6FF UI_PUT C
+  CF_PY0 F UI_TS F K 28 M A CF_PY0 T
+  CF_LASTC F K 0 L CF_PA_S *
+  CF_LINE UI_NEW C CF_LASTC F CF_CODON C
+  &"  " UI_ADD C CF_LASTC F CF_OPNAME C
+  CF_LINE CF_PX0 F CF_PY0 F  CF_LAST F K 3 < CF_KCOLS A F  UI_PUT C
+  CF_PY0 F UI_TS F K 18 M A CF_PY0 T
+  CF_LINE UI_NEW C
+  CF_LAST F N CF_PA_RUN *
+  CF_LAST F K 3 < CF_KSAYS A F UI_ADD C
+  CF_PA_K B
+:CF_PA_RUN
+  CF_FIZZ F N CF_PA_F *
+  &"too few on the stack for it" UI_ADD C
+  CF_PA_K B
+:CF_PA_F
+  &"it runs, and leaves " UI_ADD C CF_TSN F UI_ADDN C &" on the stack  + " UI_ADD C CF_BONUS F UI_ADDN C
+:CF_PA_K
+  CF_LAST F K 2 E N CF_PA_K2 *
+  &" " UI_ADD C CF_SWEPT F UI_ADDN C &" cells" UI_ADD C
+:CF_PA_K2
+  CF_LINE CF_PX0 F CF_PY0 F K 0xA9B8D0 UI_PUT C
+  CF_PY0 F UI_TS F K 28 M A CF_PY0 T
+:CF_PA_S
+  CF_LINE UI_NEW C &"stack " UI_ADD C CF_TSN F UI_ADDN C
+  CF_LINE CF_PX0 F CF_PY0 F K 0x5A8AA8 UI_PUT C
+  CF_PY0 F UI_TS F K 18 M A CF_PY0 T
+  CF_TSN F K 1 S CF_PI T
+:CF_PA_T
+  CF_PI F K 0 L CF_PA_TE *
+  CF_TSN F CF_PI F S K 6 G CF_PA_TE *
+  CF_LINE UI_NEW C CF_PI F CF_TAT C UI_ADDN C
+  CF_LINE CF_PX0 F UI_TS F K 8 M A  CF_PY0 F  CF_PI F CF_TSN F K 1 S E K 0xFFE45E K 0xF0F6FF CF_PICK2 C  UI_PUT C
+  CF_PY0 F UI_TS F K 18 M A CF_PY0 T
+  CF_PI F K 1 S CF_PI T CF_PA_T B
+:CF_PA_TE
+  CF_RSN F N CF_PA_R *
+  CF_LINE UI_NEW C &"held " UI_ADD C CF_RSN F UI_ADDN C
+  CF_LINE CF_PX0 F CF_PY0 F K 0x5A8AA8 UI_PUT C
+:CF_PA_R
+  MODE F K 1 E N CF_PA_R2 *
+  &"paused" CF_PX0 F CF_Y0 F CF_H CF_CS F M A UI_TS F K 8 M A K 0xFFE45E UI_PUT C
+:CF_PA_R2
+  MODE F K 2 E N CF_PA_R3 *
+  &"the well is full" CF_PX0 F CF_Y0 F CF_H CF_CS F M A UI_TS F K 8 M A K 0xFF4060 UI_PUT C
+:CF_PA_R3
+  R
+
+:CF_CODON                           # (i --)  its three letters, into the line being built
+  D K 4 V K 4 V CF_C1 C
+  D K 4 V CF_C1 C
+  CF_C1 B
+:CF_C1                              # (i --)  one letter of a codon, by its alphabetical place
+  K 3 P &"ACGT" A FETCH8 UI_ADDC B
+
+:CF_OPNAME                          # (i --)  the opcode's name
+  K 3 < CF_NAMES A CF_ON_P T
+  K 0 CF_ON_K T
+:CF_ON_L
+  CF_ON_K F K 8 GE CF_ON_E *
+  CF_ON_P F CF_ON_K F A FETCH8
+  D K 33 L CF_ON_D *
+  UI_ADDC C
+  CF_ON_K F K 1 A CF_ON_K T CF_ON_L B
+:CF_ON_D
+  !
+:CF_ON_E
+  R
+
+:CF_SHORTEN                         # (addr n --)  n letters of it at most
+  CF_SHN T CF_SHA T  K 0 CF_SHI T
+:CF_SH_L
+  CF_SHI F CF_SHN F GE CF_SH_E *
+  CF_SHI F CF_SHA F A FETCH8
+  D N CF_SH_D *
+  UI_ADDC C
+  CF_SHI F K 1 A CF_SHI T CF_SH_L B
+:CF_SH_D
+  !
+:CF_SH_E
+  R
+
+.align 8
+# the colours of a base: T C A G, as fasta.inc codes them
+:CF_COLS .quad 0x4FC3F7 0xFFD54F 0x66BB6A 0xEF5350
+:CF_KCOLS .quad 0x39FF14 0x55607A 0xFFE45E
+:CF_KSAYS .quad CF_KS_0 CF_KS_1 CF_KS_2
+:CF_KS_0 .string ""
+:CF_KS_1 .string "no game can run this one: scar"
+:CF_KS_2 .string "a stop codon: the gene ends here, and"
+:CF_SAYS .quad CF_SY_0 CF_SY_1 CF_SY_2
+:CF_SY_0 .string "left right move   down a row   space drop   P pause   Q quit"
+:CF_SY_1 .string "paused.  P plays on,  Q quits"
+:CF_SY_2 .string "the well is full.  A key begins again,  Q quits"
+# a base as fasta.inc codes it (T C A G), in alphabetical order (A C G T)
+:CF_ALPHA .byte 3 1 0 2
+.align 8
+:CF_NAMES .string "LIT     EQ      ADD     NOT     INT     STI     LIDT    CLI     OUTL    DIV     PICK    DUP     MUL     SAR     START   ULT     GETREG  SHR     SETREG  SHL     DROP    NEG     RDMSR   MOD     ROT     JNZ     LGDT    LTR     XOR     OVER    SWAP    STORE   FETCH16 STORE8  STORE16 FETCH8  STORE32 FETCH32 MOVE    INV     INW     OUTB    OUTW    INB     TOR     INL     RFROM   FILL    HALT    CTXSW   RET     UDIVMOD JZ      CPUID   WRMSR   SUB     WAIT    OR      AND     CALL    JMP     LT      GT      FETCH   "
+.align 8
+# what the codon does here: 0 runs on the little stack, 1 scars, 2 is a stop codon
+:CF_KINDS
+.byte 0 0 0 0 1 1 1 1 1 0 0 0 0 0 0 0     # AAA ACA AGA ATA ...
+.byte 1 0 1 0 0 0 1 0 0 1 1 1 0 0 0 1     # CAA CCA CGA CTA ...
+.byte 1 1 1 1 1 1 1 0 1 1 1 1 0 1 0 1     # GAA GCA GGA GTA ...
+.byte 2 1 2 0 1 1 1 0 2 0 0 1 1 0 0 1     # TAA TCA TGA TTA ...
+.align 8
+# how many the opcode needs on the stack
+:CF_NEEDS
+.byte 0 2 2 1 0 0 0 0 0 2 1 1 2 2 0 2
+.byte 0 2 0 2 1 1 0 2 3 0 0 0 2 2 2 0
+.byte 0 0 0 0 0 0 0 1 0 0 0 0 1 0 0 0
+.byte 0 0 0 2 0 0 0 2 0 2 2 0 0 2 2 0
+.align 8
+# the word that runs it
+:CF_ACTS
+.quad CF_LIT CF_EQ CF_ADD CF_NOT   # AAA LIT AAC EQ AAG ADD AAT NOT
+.quad CF_NONE CF_NONE CF_NONE CF_NONE   # ACA INT ACC STI ACG LIDT ACT CLI
+.quad CF_NONE CF_DIV CF_PICK CF_DUP   # AGA OUTL AGC DIV AGG PICK AGT DUP
+.quad CF_MUL CF_SAR CF_START CF_ULT   # ATA MUL ATC SAR ATG START ATT ULT
+.quad CF_NONE CF_SHR CF_NONE CF_SHL   # CAA GETREG CAC SHR CAG SETREG CAT SHL
+.quad CF_DROP CF_NEG CF_NONE CF_MOD   # CCA DROP CCC NEG CCG RDMSR CCT MOD
+.quad CF_ROT CF_NONE CF_NONE CF_NONE   # CGA ROT CGC JNZ CGG LGDT CGT LTR
+.quad CF_XOR CF_OVER CF_SWAP CF_NONE   # CTA XOR CTC OVER CTG SWAP CTT STORE
+.quad CF_NONE CF_NONE CF_NONE CF_NONE   # GAA FETCH16 GAC STORE8 GAG STORE16 GAT FETCH8
+.quad CF_NONE CF_NONE CF_NONE CF_INV   # GCA STORE32 GCC FETCH32 GCG MOVE GCT INV
+.quad CF_NONE CF_NONE CF_NONE CF_NONE   # GGA INW GGC OUTB GGG OUTW GGT INB
+.quad CF_TOR CF_NONE CF_RFROM CF_NONE   # GTA TOR GTC INL GTG RFROM GTT FILL
+.quad CF_NONE CF_NONE CF_NONE CF_UDIVMOD   # TAA HALT TAC CTXSW TAG RET TAT UDIVMOD
+.quad CF_NONE CF_NONE CF_NONE CF_SUB   # TCA JZ TCC CPUID TCG WRMSR TCT SUB
+.quad CF_NONE CF_OR CF_AND CF_NONE   # TGA WAIT TGC OR TGG AND TGT CALL
+.quad CF_NONE CF_LT CF_GT CF_NONE   # TTA JMP TTC LT TTG GT TTT FETCH
+.align 8
+:CF_GENE   .quad 0
+:CF_HOLD   .quad 0
+:CF_GI     .quad 0
+:MODE      .quad 0
+:SCORE     .quad 0
+:CF_LEVEL  .quad 1
+:CF_RUN    .quad 0
+:CF_CHAIN  .quad 0
+:CF_GRAV   .quad 28
+:CF_STEP   .quad 0
+:CF_STALE  .quad 1
+:CF_QUITS  .quad 0
+:FRAMES    .quad 0
+:TICKN     .quad 0
+:CF_KEY    .quad 0
+:CF_KEYN   .quad 0
+:CF_PX     .quad 0
+:CF_PY     .quad 0
+:CF_PB     .quad 0
+:CF_TR     .quad 0
+:CF_TC     .quad 0
+:CF_TD     .quad 0
+:CF_TK     .quad 0
+:CF_COD    .quad 0
+:CF_D      .quad 0
+:CF_R      .quad 0
+:CF_C      .quad 0
+:CF_RL     .quad 0
+:CF_CL     .quad 0
+:CF_FR     .quad 0
+:CF_FC     .quad 0
+:CF_FD     .quad 0
+:CF_K      .quad 0
+:CF_SWL    .quad 0
+:CF_SWEPT  .quad 0
+:CF_GC     .quad 0
+:CF_GR     .quad 0
+:CF_GW     .quad 0
+:CF_CT     .quad 0
+:CF_LAST   .quad 0
+:CF_LASTC  .quad -1
+:CF_FIZZ   .quad 0
+:CF_BONUS  .quad 0
+:CF_TSN    .quad 0
+:CF_RSN    .quad 0
+:CF_TI     .quad 0
+:CF_TJ     .quad 0
+:CF_TM     .quad 0
+:CF_CS     .quad 8
+:CF_LS     .quad 0
+:CF_X0     .quad 0
+:CF_Y0     .quad 0
+:CF_PX0    .quad 0
+:CF_PY0    .quad 0
+:CF_DR     .quad 0
+:CF_DC     .quad 0
+:CF_EV     .quad 0
+:CF_ER     .quad 0
+:CF_EC     .quad 0
+:CF_EX     .quad 0
+:CF_EY     .quad 0
+:CF_PI     .quad 0
+:CF_QI     .quad 0
+:CF_LV     .quad 0
+:CF_ON_P   .quad 0
+:CF_ON_K   .quad 0
+:CF_SHA    .quad 0
+:CF_SHN    .quad 0
+:CF_SHI    .quad 0
+:CF_TS     .zero 128
+:CF_RS     .zero 64
+:CF_Q      .zero 8
+:CF_LETB   .zero 8
+:CF_LINE   .zero 200

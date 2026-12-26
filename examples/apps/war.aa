@@ -1,0 +1,675 @@
+# war.aa -- the core war: two genomes in one memory, and only one of them walks away
+#   catg> war                      dwarf against scanner
+#   catg> war mice dwarf           any two of the four that are built in
+#   catg> war mine.fa gemini       or a genome of your own off the disk
+#
+# One arena of 512 cells, every cell a codon, every codon an opcode of this machine.  Two
+# warriors are written into it far apart and each is given one process; a tick gives each
+# warrior one codon, whatever its processes are doing, so eight processes think eight
+# times as slowly as one.  A process dies when it runs TAA -- HALT, a stop codon -- and a
+# warrior that has no processes left has lost.  Nothing else ends a war but the clock.
+#
+# The 34 codons that are only arithmetic, stack and jumps run as they always do
+# (soup.inc), and a jump can land anywhere in the arena, which is how a warrior is killed:
+# make it run a cell you have written.  The rest mean this in here:
+#
+#   GAT FETCH8 (at -- codon)      read a cell, anywhere in the arena
+#   GAC STORE8 (codon at --)      write one.  The cell becomes yours
+#   GCG MOVE   (src dst --)       copy one cell to another: a warrior copies itself so
+#   GAA FETCH16(at -- whose)      0 nobody, 1 mine, 2 the other one's.  A scanner's eye
+#   GTT FILL   (at --)            SPLIT: another process of mine starts there, up to 8
+#   TAA HALT   (--)               this process is dead
+#   GGT INB    (what -- v)        SENSE  0 where I am now  1 the arena's size  2 how many
+#                                 processes I have  3 a die, 0..63  4 the tick, 0..63
+#                                 5 the cells I have written  6 how many the other has
+#   the rest -- the ports, the CPU's own, the registers' neighbours -- do nothing
+#
+# A warrior does not know where it was loaded until it asks: `LIT 0 INB LIT 3 SUB` leaves
+# the cell it begins at, and every address it uses is counted from there.  The four built
+# in are written that way, and they are printed in the source below, codon by codon:
+#
+#   dwarf     stands still and drops a stop codon every five cells, round and round
+#   gemini    copies all of itself 384 cells on and jumps into the copy
+#   mice      the same, but it leaves a process behind in the old house: it multiplies
+#   scanner   walks the arena looking at who owns each cell, and bombs what it finds
+#
+#   space pause   A red's warrior   B blue's   R another round   F faster   S slower   Q quit
+#
+# WR_HOLD 1 stops the clock and the war runs only as far as tick WR_UPTO: that is how
+# tests/wartest.py drives it, a tick at a time, against the same war written in Python.
+
+.const WR_CELLS 512                 # the arena
+.const WR_PMAX  8                   # processes a warrior
+.const WR_GMAX  96                  # the longest genome a file may hold
+.const WR_TMAX  6000                # after this the war is a draw
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+.include "play.inc"
+.include "soup.inc"
+:MAIN
+  FA_ARGS C
+  WR_MEM SO_MEMA T
+  K 0 SO_ORG T  WR_CELLS SO_LEN T
+  FA_ARG1 F FETCH8 N WR_GO *
+  K 0 FA_ARG1 F WR_PICK C N WR_END *
+  FA_ARG2 F FETCH8 N WR_GO *
+  K 1 FA_ARG2 F WR_PICK C N WR_END *
+:WR_GO
+  UI_OPEN C N WR_NOFB *
+  K 0 WR_WINS T  K 0 WR_WINS K 8 A T  K 0 WR_DRAWS T
+  WR_SETUP C
+:WR_LOOP
+  WR_KEYS C
+  WR_QUITS F WR_BYE *
+  UI_SIZED C N WR_L1 *
+  UI_FIT C K 1 WR_STALE T
+:WR_L1
+  WR_CLOCK C
+  WR_STALE F N WR_L2 *
+  K 0 WR_STALE T DRAW C
+:WR_L2
+  FRAMES F K 1 A FRAMES T
+  WAIT WR_LOOP B
+:WR_BYE
+  GEND
+  "war: " WR_WINS F PUTN " to " WR_WINS K 8 A F PUTN ", " WR_DRAWS F PUTN " drawn" CR
+:WR_END
+  R
+:WR_NOFB
+  "war draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+:WR_PICK                            # (w name -- ok)  one of the four, or a file of codons
+  WR_PN T  WR_PW T
+  K 0 WR_K T
+:WR_PK_L
+  WR_K F K 4 GE WR_PK_F *
+  WR_PN F  WR_K F K 3 < WR_NAMES A F  WR_SAME C WR_PK_Y *
+  WR_K F K 1 A WR_K T WR_PK_L B
+:WR_PK_Y
+  WR_K F WR_WHO WR_PW F K 3 < A T
+  K 1 R
+:WR_PK_F                            # not a name: a file, then
+  WR_PN F FA_LOAD C N WR_PK_NO *
+  FA_LEN F K 3 V K 1 MAX WR_GMAX MIN WR_FL T
+  WR_FL F K 4 L WR_PK_SHORT *
+  K 0 WR_K T
+:WR_PK_CL
+  WR_K F WR_FL F GE WR_PK_CE *
+  WR_K F K 3 M FA_SEQ A FA_CODON C WR_CODON C
+  WR_K F  WR_PW F K 6 < WR_FILE A  A STORE8
+  WR_K F K 1 A WR_K T WR_PK_CL B
+:WR_PK_CE
+  K 4 WR_PW F A WR_WHO WR_PW F K 3 < A T       # 4 and 5: the two files
+  WR_FL F WR_FLEN WR_PW F K 3 < A T
+  K 1 R
+:WR_PK_SHORT
+  "war: " WR_PN F PUTS " holds fewer than four codons" CR K 0 R
+:WR_PK_NO
+  K 0 R
+
+:WR_SAME                            # (a b -- flag)  (WR_SK of its own: its caller counts in WR_K)
+  WR_SB T WR_SA T  K 0 WR_SK T
+:WR_SM_L
+  WR_SK F WR_SA F A FETCH8  WR_SK F WR_SB F A FETCH8  E N WR_SM_N *
+  WR_SK F WR_SA F A FETCH8 N WR_SM_Y *
+  WR_SK F K 1 A WR_SK T WR_SM_L B
+:WR_SM_Y
+  K 1 R
+:WR_SM_N
+  K 0 R
+
+:WR_CODON                           # (i -- i')  a codon of fasta.inc's, in alphabetical order
+  WR_CV T
+  WR_CV F K 16 V K 3 P WR_ALPHA A FETCH8 K 4 M
+  WR_CV F K 4 V K 3 P WR_ALPHA A FETCH8 A K 4 M
+  WR_CV F K 3 P WR_ALPHA A FETCH8 A R
+
+# ---------------------------------------------------------------------
+# an arena
+# ---------------------------------------------------------------------
+:WR_SETUP                           # (--)  empty, both warriors in, one process each
+  WR_MEM WR_CELLS K 14 FILL         # START everywhere: a quiet cell
+  WR_OWN WR_CELLS K 0 FILL
+  K 0 TICKN T  K 0 WR_NOW T  K -1 WR_WINNER T  K 0 MODE T
+  K 1 SO_SEED T
+  K 0 WR_W T
+:WR_SU_L
+  WR_W F K 2 GE WR_SU_E *
+  WR_W F WR_PUT C
+  WR_W F K 1 A WR_W T WR_SU_L B
+:WR_SU_E
+  __TICKS F WR_STEPT T
+  K 1 WR_STALE T R
+
+:WR_PUT                             # (w --)  warrior w, written in, with one process
+  WR_W T
+  K 0 WR_PROCS WR_W F K 3 < A T
+  K 0 WR_TURN WR_W F K 3 < A T
+  K 0 WR_WROTE WR_W F K 3 < A T
+  WR_W F WR_GENE C WR_GA T          # where its codons are
+  WR_W F WR_GLEN C WR_GL T
+  WR_W F K 3 < WR_ORGS A F WR_ORG T
+  K 0 WR_K T
+:WR_PT_L
+  WR_K F WR_GL F GE WR_PT_E *
+  WR_K F WR_GA F A FETCH8  WR_K F WR_ORG F A WR_CELLS % WR_MEM A STORE8
+  WR_W F K 1 A  WR_K F WR_ORG F A WR_CELLS % WR_OWN A STORE8
+  WR_K F K 1 A WR_K T WR_PT_L B
+:WR_PT_E
+  WR_ORG F WR_W F WR_NEWP C R
+
+:WR_GENE                            # (w -- addr)  the codons of the warrior it has chosen
+  WR_WHO Z K 3 < A F
+  D K 4 L WR_GE_B *
+  K 4 S K 6 < WR_FILE A R
+:WR_GE_B
+  K 3 < WR_CODES A F R
+:WR_GLEN                            # (w -- n)
+  WR_WHO Z K 3 < A F
+  D K 4 L WR_GL_B *
+  K 4 S K 3 < WR_FLEN A F R
+:WR_GL_B
+  K 3 < WR_LENS A F R
+
+:WR_NEWP                            # (at w --)  another process of warrior w, at that cell
+  WR_W T  WR_AT T
+  WR_PROCS WR_W F K 3 < A F WR_PMAX GE WR_NP_F *
+  WR_W F K 3 < WR_PROCS WR_W F K 3 < A F A WR_NPI T    # w * 8 + n.  Not WR_PI: the
+  WR_AT F WR_CELLS % WR_IP WR_NPI F K 3 < A T          # process that split is still running
+  K 0 WR_SN WR_NPI F K 3 < A T
+  K 0 WR_RN WR_NPI F K 3 < A T
+  WR_STK WR_NPI F K 7 < A K 128 K 0 FILL
+  WR_RS  WR_NPI F K 6 < A K 64 K 0 FILL
+  WR_REG WR_NPI F K 6 < A K 64 K 0 FILL
+  WR_PROCS WR_W F K 3 < A D F K 1 A Z T R
+:WR_NP_F
+  K 1 SO_STALL T R
+
+:WR_DROP                            # (k w --)  process k of warrior w is gone; the rest close up
+  WR_W T  WR_DK T
+:WR_DR_L
+  WR_DK F K 1 A  WR_PROCS WR_W F K 3 < A F GE WR_DR_E *
+  WR_W F K 3 < WR_DK F A WR_PI T                      # the one to overwrite
+  WR_PI F K 1 A WR_PJ T
+  WR_IP WR_PJ F K 3 < A F  WR_IP WR_PI F K 3 < A T
+  WR_SN WR_PJ F K 3 < A F  WR_SN WR_PI F K 3 < A T
+  WR_RN WR_PJ F K 3 < A F  WR_RN WR_PI F K 3 < A T
+  WR_STK WR_PJ F K 7 < A  WR_STK WR_PI F K 7 < A  K 128 MOVE
+  WR_RS  WR_PJ F K 6 < A  WR_RS  WR_PI F K 6 < A  K 64 MOVE
+  WR_REG WR_PJ F K 6 < A  WR_REG WR_PI F K 6 < A  K 64 MOVE
+  WR_DK F K 1 A WR_DK T WR_DR_L B
+:WR_DR_E
+  WR_PROCS WR_W F K 3 < A D F K 1 S Z T R
+
+# ---------------------------------------------------------------------
+# one process, one codon
+# ---------------------------------------------------------------------
+:WR_LOAD                            # (--)  process WR_PI into soup.inc's registers
+  WR_IP WR_PI F K 3 < A F SO_IP T
+  WR_SN WR_PI F K 3 < A F SO_SN T
+  WR_RN WR_PI F K 3 < A F SO_RN T
+  WR_STK WR_PI F K 7 < A SO_ST T
+  WR_RS  WR_PI F K 6 < A SO_RSA T
+  K 0 SO_ORG T  WR_CELLS SO_LEN T  WR_MEM SO_MEMA T R
+:WR_BACK                            # (--)
+  SO_IP F WR_IP WR_PI F K 3 < A T
+  SO_SN F WR_SN WR_PI F K 3 < A T
+  SO_RN F WR_RN WR_PI F K 3 < A T R
+
+:WR_STEP                            # (k w -- alive)  one codon of process k of warrior w
+  WR_W T  WR_K2 T
+  WR_W F K 3 < WR_K2 F A WR_PI T
+  K 1 WR_LIVES T
+  WR_LOAD C
+  SO_NEXT C WR_C T
+  WR_C F SO_RUN C
+  SO_HANDLED F WR_ST_1 *
+  WR_C F K 3 < WR_ACTS A F C
+:WR_ST_1
+  WR_BACK C
+  WR_LIVES F R
+
+:WR_DUD
+  R
+:WR_FETCH                           # (reg -- v)
+  SO_POP C K 7 P K 3 < WR_REG WR_PI F K 6 < A A F SO_PUSH B
+:WR_STORE                           # (v reg --)
+  SO_POP C K 7 P K 3 < WR_REG WR_PI F K 6 < A A
+  SO_POP C Z T R
+:WR_FETCH8                          # (at -- codon)
+  SO_POP C WR_CELLS WR_MODP C WR_MEM A FETCH8 SO_PUSH B
+:WR_STORE8                          # (codon at --)
+  SO_POP C WR_CELLS WR_MODP C WR_AT T
+  SO_POP C K 63 P WR_AT F WR_MEM A STORE8
+  WR_W F K 1 A WR_AT F WR_OWN A STORE8
+  WR_WROTE WR_W F K 3 < A D F K 1 A Z T R
+:WR_FETCH16                         # (at -- 0 nobody, 1 mine, 2 the other one's)
+  SO_POP C WR_CELLS WR_MODP C WR_OWN A FETCH8 WR_V T
+  WR_V F N WR_F16_0 *
+  WR_V F WR_W F K 1 A E WR_F16_1 *
+  K 2 SO_PUSH B
+:WR_F16_0
+  K 0 SO_PUSH B
+:WR_F16_1
+  K 1 SO_PUSH B
+:WR_MOVE                            # (src dst --)
+  SO_POP C WR_CELLS WR_MODP C WR_D T
+  SO_POP C WR_CELLS WR_MODP C WR_S T
+  WR_S F WR_MEM A FETCH8  WR_D F WR_MEM A STORE8
+  WR_W F K 1 A WR_D F WR_OWN A STORE8
+  WR_WROTE WR_W F K 3 < A D F K 1 A Z T R
+:WR_FILL                            # SPLIT (at --)
+  SO_POP C WR_CELLS WR_MODP C WR_W F WR_NEWP B
+:WR_HALT                            # (--)  this process is over
+  K 0 WR_LIVES T R
+:WR_INB                             # SENSE (what -- v)
+  SO_POP C K 7 P K 3 < WR_SENSES A F C SO_PUSH B
+:WR_SE_IP
+  SO_IP F R
+:WR_SE_SIZE
+  WR_CELLS R
+:WR_SE_MINE
+  WR_PROCS WR_W F K 3 < A F R
+:WR_SE_RND
+  K 64 SO_RND B
+:WR_SE_TICK
+  WR_NOW F K 63 P R
+:WR_SE_WROTE
+  WR_WROTE WR_W F K 3 < A F R
+:WR_SE_THEIRS
+  WR_PROCS K 1 WR_W F S K 3 < A F R
+:WR_SE_ZERO
+  K 0 R
+
+:WR_MODP                            # (a n -- r)  0 <= r < n
+  WR_MN T WR_MA T
+  WR_MA F WR_MN F % WR_MN F A WR_MN F % R
+
+# ---------------------------------------------------------------------
+# a tick: one codon to each warrior
+# ---------------------------------------------------------------------
+:WR_TICK                            # (--)
+  WR_WINNER F K 0 GE WR_TK_R *
+  TICKN F K 1 A WR_NOW T
+  K 0 WR_W T
+:WR_TK_L
+  WR_W F K 2 GE WR_TK_E *
+  WR_PROCS WR_W F K 3 < A F N WR_TK_N *
+  WR_TURN WR_W F K 3 < A F  WR_PROCS WR_W F K 3 < A F  WR_MODP C
+  D WR_TURN WR_W F K 3 < A T
+  WR_W F WR_STEP C N WR_TK_D *
+  WR_TURN WR_W F K 3 < A F K 1 A
+  WR_PROCS WR_W F K 3 < A F K 1 MAX WR_MODP C
+  WR_TURN WR_W F K 3 < A T
+  WR_TK_N B
+:WR_TK_D
+  WR_TURN WR_W F K 3 < A F WR_W F WR_DROP C
+:WR_TK_N
+  WR_W F K 1 A WR_W T WR_TK_L B
+:WR_TK_E
+  WR_NOW F TICKN T
+  WR_JUDGE C
+  K 1 WR_STALE T
+:WR_TK_R
+  R
+
+:WR_JUDGE                           # (--)  is it over?
+  WR_WINNER F K 0 GE WR_JU_R *
+  WR_PROCS F N WR_JU_A *
+  WR_PROCS K 8 A F N WR_JU_B *
+  TICKN F WR_TMAX GE WR_JU_T *
+  R
+:WR_JU_A                            # red has none left
+  WR_PROCS K 8 A F N WR_JU_BOTH *
+  K 1 WR_WINNER T  WR_WINS K 8 A D F K 1 A Z T  WR_END2 B
+:WR_JU_B
+  K 0 WR_WINNER T  WR_WINS D F K 1 A Z T  WR_END2 B
+:WR_JU_BOTH
+  K 2 WR_WINNER T  WR_DRAWS D F K 1 A Z T  WR_END2 B
+:WR_JU_T
+  K 3 WR_WINNER T  WR_DRAWS D F K 1 A Z T  WR_END2 B
+:WR_END2
+  K 3 K 14000 K 300 K 700 SOUND !
+:WR_JU_R
+  R
+
+:WR_CLOCK                           # (--)
+  WR_HOLD F WR_CK_H *
+  MODE F WR_CK_R *
+  WR_WINNER F K 0 GE WR_CK_R *
+  __TICKS F WR_STEPT F S K 2 GE WR_CK_G *
+  R
+:WR_CK_G
+  __TICKS F WR_STEPT T
+  K 0 WR_SP T
+:WR_CK_L
+  WR_SP F WR_SPEED F GE WR_CK_R *
+  WR_TICK C
+  WR_SP F K 1 A WR_SP T WR_CK_L B
+:WR_CK_H                            # held: no further than tick WR_UPTO
+  K 0 WR_SP T
+:WR_CK_HL
+  WR_SP F K 8 GE WR_CK_R *
+  TICKN F WR_UPTO F GE WR_CK_R *
+  WR_TICK C
+  WR_SP F K 1 A WR_SP T WR_CK_HL B
+:WR_CK_R
+  R
+
+# ---------------------------------------------------------------------
+# the keys
+# ---------------------------------------------------------------------
+:WR_KEYS
+  UI_KEY C WR_KEY T
+  WR_KEY F K -1 E WR_KE_R *
+  WR_KEY F K 2000 E WR_KE_R *
+  WR_KEY F K 27 E  WR_KEY F K 'Q' E  O WR_KE_Q *
+  WR_KEY F K 32 E WR_KE_P *
+  WR_KEY F K 'A' E WR_KE_A *
+  WR_KEY F K 'B' E WR_KE_B *
+  WR_KEY F K 'R' E WR_KE_N *
+  WR_KEY F K 'F' E WR_KE_F *
+  WR_KEY F K 'S' E WR_KE_S *
+:WR_KE_R
+  R
+:WR_KE_Q
+  K 1 WR_QUITS T R
+:WR_KE_P
+  MODE F N WR_KE_P1 *
+  K 0 MODE T  __TICKS F WR_STEPT T  K 1 WR_STALE T R
+:WR_KE_P1
+  K 1 MODE T  K 1 WR_STALE T R
+:WR_KE_A
+  K 0 WR_CYCLE C R
+:WR_KE_B
+  K 1 WR_CYCLE C R
+:WR_KE_N
+  WR_SETUP C R
+:WR_KE_F
+  WR_SPEED F K 2 M K 64 MIN WR_SPEED T K 1 WR_STALE T R
+:WR_KE_S
+  WR_SPEED F K 2 V K 1 MAX WR_SPEED T K 1 WR_STALE T R
+
+:WR_CYCLE                           # (w --)  the next of the four, and the tally begins again
+  WR_W T
+  WR_WHO WR_W F K 3 < A F K 1 A K 4 % WR_WHO WR_W F K 3 < A T
+  K 0 WR_WINS T  K 0 WR_WINS K 8 A T  K 0 WR_DRAWS T
+  WR_SETUP C R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:DRAW                               # (--)
+  K 0 K 0 UI_W F UI_AH F K 0x05060E FILLRECT
+  WR_SIZE C
+  WR_ARENA C
+  WR_PANEL C
+  MODE F WR_DR_P *
+  &"space pause   A red's warrior   B blue's   R another round   F faster   S slower   Q quit" UI_BAR C
+  WR_DR_1 B
+:WR_DR_P
+  &"paused.  space plays on,  A and B change the warriors,  R is another round,  Q quits" UI_BAR C
+:WR_DR_1
+  WR_LINE UI_NEW C
+  &"tick " UI_ADD C TICKN F UI_ADDN C
+  &"   processes " UI_ADD C WR_PROCS F UI_ADDN C &" to " UI_ADD C WR_PROCS K 8 A F UI_ADDN C
+  &"   rounds " UI_ADD C WR_WINS F UI_ADDN C &" to " UI_ADD C WR_WINS K 8 A F UI_ADDN C
+  &", " UI_ADD C WR_DRAWS F UI_ADDN C &" drawn" UI_ADD C
+  WR_LINE K 0xA9B8D0 UI_SAY B
+
+:WR_SIZE                            # (--)  how big a cell is
+  UI_AH F UI_TS F K 22 M S K 16 V
+  UI_W F K 5 M K 8 V UI_TS F K 46 M S K 32 V
+  MIN K 2 MAX WR_CS T
+  UI_TS F K 8 M WR_X0 T
+  UI_TS F K 18 M WR_Y0 T R
+
+:WR_ARENA                           # (--)  the 512 cells, 32 to a row
+  WR_X0 F K 2 S WR_Y0 F K 2 S
+  K 32 WR_CS F M K 4 A  K 16 WR_CS F M K 4 A  K 0x2B3350 FILLRECT
+  WR_X0 F WR_Y0 F K 32 WR_CS F M K 16 WR_CS F M K 0x12141E FILLRECT
+  K 0 WR_K T
+:WR_AR_L
+  WR_K F WR_CELLS GE WR_AR_E *
+  WR_K F WR_OWN A FETCH8 N WR_AR_N *
+  WR_K F K 32 % WR_CS F M WR_X0 F A
+  WR_K F K 32 V WR_CS F M WR_Y0 F A
+  WR_CS F WR_CS F
+  WR_K F WR_CELLCOL C FILLRECT
+:WR_AR_N
+  WR_K F K 1 A WR_K T WR_AR_L B
+:WR_AR_E
+  K 0 WR_W T                        # and where every process is reading
+:WR_AR_P
+  WR_W F K 2 GE WR_AR_PE *
+  K 0 WR_K2 T
+:WR_AR_PL
+  WR_K2 F WR_PROCS WR_W F K 3 < A F GE WR_AR_PN *
+  WR_IP WR_W F K 3 < WR_K2 F A K 3 < A F WR_K T
+  WR_K F K 32 % WR_CS F M WR_X0 F A
+  WR_K F K 32 V WR_CS F M WR_Y0 F A
+  WR_CS F WR_CS F K 0xF4F8FF FILLRECT
+  WR_K2 F K 1 A WR_K2 T WR_AR_PL B
+:WR_AR_PN
+  WR_W F K 1 A WR_W T WR_AR_P B
+:WR_AR_PE
+  R
+
+:WR_CELLCOL                         # (cell -- rgb)  whose it is, and whether it is a bomb
+  WR_CC T
+  WR_CC F WR_OWN A FETCH8 K 1 S K 3 < WR_PAL A F WR_CV2 T
+  WR_CC F WR_MEM A FETCH8 K 48 E N WR_CL_P *
+  WR_CV2 F K 0x12141E K 150 UI_MIX B             # a stop codon lying in wait
+:WR_CL_P
+  WR_CV2 F R
+
+:WR_PANEL                           # (--)
+  WR_X0 F K 32 WR_CS F M A UI_TS F K 12 M A WR_PX T
+  WR_Y0 F WR_PY T
+  K 0 WR_W T
+:WR_PA_W
+  WR_W F K 2 GE WR_PA_E *
+  WR_LINE UI_NEW C
+  WR_W F N WR_PA_R *
+  &"blue  " UI_ADD C WR_PA_R2 B
+:WR_PA_R
+  &"red   " UI_ADD C
+:WR_PA_R2
+  WR_W F WR_NAMEOF C UI_ADD C
+  WR_LINE WR_PX F WR_PY F  WR_W F K 3 < WR_PAL A F  UI_PUT C  WR_NEXTLINE C
+  WR_LINE UI_NEW C
+  &"   processes " UI_ADD C WR_PROCS WR_W F K 3 < A F UI_ADDN C
+  &"   cells " UI_ADD C WR_W F WR_COUNT C UI_ADDN C
+  &"   written " UI_ADD C WR_WROTE WR_W F K 3 < A F UI_ADDN C
+  WR_LINE WR_PX F WR_PY F K 0xA9B8D0 UI_PUT C  WR_NEXTLINE C
+  WR_LINE UI_NEW C &"   at " UI_ADD C
+  K 0 WR_K2 T
+:WR_PA_P
+  WR_K2 F WR_PROCS WR_W F K 3 < A F GE WR_PA_PE *
+  WR_K2 F K 4 GE WR_PA_PE *
+  WR_IP WR_W F K 3 < WR_K2 F A K 3 < A F UI_ADDN C
+  &" " UI_ADD C
+  WR_IP WR_W F K 3 < WR_K2 F A K 3 < A F WR_MEM A FETCH8 WR_OPNAME C
+  &"  " UI_ADD C
+  WR_K2 F K 1 A WR_K2 T WR_PA_P B
+:WR_PA_PE
+  WR_LINE WR_PX F WR_PY F K 0x5A8AA8 UI_PUT C  WR_NEXTLINE C  WR_NEXTLINE C
+  WR_W F K 1 A WR_W T WR_PA_W B
+:WR_PA_E
+  WR_WINNER F K 0 L WR_PA_R3 *
+  WR_LINE UI_NEW C WR_WINNER F K 3 < WR_SAYS A F UI_ADD C
+  &"   R for another round" UI_ADD C
+  WR_LINE WR_PX F WR_PY F K 0x39FF14 UI_PUT C
+:WR_PA_R3
+  R
+
+:WR_NAMEOF                          # (w -- text)
+  WR_WHO Z K 3 < A F
+  D K 4 L WR_NO_B *
+  ! &"a genome off the disk" R
+:WR_NO_B
+  K 3 < WR_NAMES A F R
+
+:WR_OPNAME                          # (codon --)  its name, into the line being built
+  SO_NAME C WR_ON_P T  K 0 WR_ON_K T
+:WR_ON_L
+  WR_ON_K F K 8 GE WR_ON_E *
+  WR_ON_P F WR_ON_K F A FETCH8
+  D K 33 L WR_ON_D *
+  UI_ADDC C
+  WR_ON_K F K 1 A WR_ON_K T WR_ON_L B
+:WR_ON_D
+  !
+:WR_ON_E
+  R
+
+:WR_COUNT                           # (w -- cells)
+  K 1 A WR_CW T  K 0 WR_K T  K 0 WR_CN T
+:WR_CO_L
+  WR_K F WR_CELLS GE WR_CO_E *
+  WR_K F WR_OWN A FETCH8 WR_CW F E N WR_CO_N *
+  WR_CN F K 1 A WR_CN T
+:WR_CO_N
+  WR_K F K 1 A WR_K T WR_CO_L B
+:WR_CO_E
+  WR_CN F R
+
+:WR_NEXTLINE                        # (--)
+  WR_PY F UI_TS F K 18 M A WR_PY T R
+
+.align 8
+:WR_PAL .quad 0xEF5350 0x4FC3F7
+:WR_SAYS .quad WR_SY_0 WR_SY_1 WR_SY_2 WR_SY_3
+:WR_SY_0 .string "red wins: blue has no processes left."
+:WR_SY_1 .string "blue wins: red has no processes left."
+:WR_SY_2 .string "both died in the same tick: a draw."
+:WR_SY_3 .string "the clock has run out: a draw."
+:WR_SENSES .quad WR_SE_IP WR_SE_SIZE WR_SE_MINE WR_SE_RND WR_SE_TICK WR_SE_WROTE WR_SE_THEIRS WR_SE_ZERO
+:WR_ACTS
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # AAA AAC AAG AAT   (the core's own)
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # ACA INT  ACC STI  ACG LIDT  ACT CLI
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # AGA OUTL  AGC AGG AGT
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # ATA ATC ATG ATT
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # CAA GETREG  CAC  CAG SETREG  CAT
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # CCA CCC  CCG RDMSR  CCT
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # CGA CGC  CGG LGDT  CGT LTR
+.quad WR_DUD     WR_DUD     WR_DUD     WR_STORE    # CTA CTC CTG  CTT STORE
+.quad WR_FETCH16 WR_STORE8  WR_DUD     WR_FETCH8   # GAA FETCH16  GAC STORE8  GAG STORE16  GAT FETCH8
+.quad WR_DUD     WR_DUD     WR_MOVE    WR_DUD      # GCA STORE32  GCC FETCH32  GCG MOVE  GCT
+.quad WR_DUD     WR_DUD     WR_DUD     WR_INB      # GGA INW  GGC OUTB  GGG OUTW  GGT INB
+.quad WR_DUD     WR_DUD     WR_DUD     WR_FILL     # GTA  GTC INL  GTG  GTT FILL
+.quad WR_HALT    WR_DUD     WR_DUD     WR_DUD      # TAA HALT  TAC CTXSW  TAG  TAT
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # TCA  TCC CPUID  TCG WRMSR  TCT
+.quad WR_DUD     WR_DUD     WR_DUD     WR_DUD      # TGA WAIT  TGC TGG TGT
+.quad WR_DUD     WR_DUD     WR_DUD     WR_FETCH    # TTA TTC TTG  TTT FETCH
+.align 8
+:WR_NAMES .quad WR_N0 WR_N1 WR_N2 WR_N3
+:WR_N0 .string "dwarf"
+:WR_N1 .string "gemini"
+:WR_N2 .string "mice"
+:WR_N3 .string "scanner"
+.align 8
+:WR_CODES .quad WR_DWAR WR_GEMI WR_MICE WR_SCAN
+:WR_LENS  .quad 48 64 75 56
+:WR_ORGS  .quad 16 272
+.align 8
+# a base as fasta.inc codes it (T C A G), in alphabetical order (A C G T)
+:WR_ALPHA .byte 3 1 0 2
+.align 8
+# dwarf: it stands where it was put and drops a stop codon every five cells
+#   LIT 0 INB LIT 3 SUB LIT 0 STORE     r0 = the cell I begin at
+#   loop: r0 + 64 + r1 ; HALT SWAP STORE8 ; r1 = (r1 + 5) mod 400 ; jump loop
+:WR_DWAR
+.byte  0  0 43  0  3 55  0  0 31  0  0 63  0 32  0  1
+.byte 19  2  0  1 63  2  0 48 30 33  0  1 63  0  5  2
+.byte  0 50  0  3 19 23  0  1 31  0  9  0  0 63  2 60
+.align 8
+# gemini: it copies all of itself 384 cells on, then jumps into the copy
+:WR_GEMI
+.byte  0  0 43  0  3 55  0  0 31  0  0  0  1 31  0  0
+.byte 63  0  1 63  2 11  0 48  0  3 19  2 38  0  1 63
+.byte  0  1  2  0  1 31  0  1 63  0 40  0  1 19 61  0
+.byte 14  0  0 63  2 25  0  0 63  0 48  0  3 19  2 60
+.align 8
+# mice: the same copy, but it leaves a process behind and moves house: it multiplies
+:WR_MICE
+.byte  0  0 43  0  3 55  0  0 31  0  0  0  1 31  0  0
+.byte 63  0  1 63  2 11  0 48  0  3 19  2 38  0  1 63
+.byte  0  1  2  0  1 31  0  1 63  0 40  0  1 19 61  0
+.byte 14  0  0 63  2 25  0  0 63  0 48  0  3 19  2 11
+.byte 47  0  0 31  0  9  0  0 63  2 60
+.align 8
+# scanner: it walks the arena asking who owns each cell, and bombs what it finds
+:WR_SCAN
+.byte  0  0 43  0  3 55  0  0 31  0  1 63  0  5  2  0
+.byte  1 31  0  0 63  0  1 63  2 11 32  0  2  1  0 45
+.byte  0  0 63  2 25 20  0  9  0  0 63  2 60  0 48 30
+.byte 33  0  9  0  0 63  2 60
+.align 8
+:WR_WHO     .quad 0 3                # red is the dwarf, blue the scanner
+:WR_FLEN    .quad 0 0
+:WR_SPEED   .quad 8
+:WR_HOLD    .quad 0
+:WR_UPTO    .quad 0
+:WR_STALE   .quad 1
+:WR_QUITS   .quad 0
+:MODE       .quad 0
+:FRAMES     .quad 0
+:TICKN      .quad 0
+:WR_NOW     .quad 0
+:WR_STEPT   .quad 0
+:WR_WINNER  .quad -1
+:WR_DRAWS   .quad 0
+:WR_W       .quad 0
+:WR_PI      .quad 0
+:WR_NPI     .quad 0
+:WR_PJ      .quad 0
+:WR_K       .quad 0
+:WR_K2      .quad 0
+:WR_DK      .quad 0
+:WR_AT      .quad 0
+:WR_S       .quad 0
+:WR_D       .quad 0
+:WR_V       .quad 0
+:WR_C       .quad 0
+:WR_CV      .quad 0
+:WR_CV2     .quad 0
+:WR_CC      .quad 0
+:WR_CW      .quad 0
+:WR_CN      .quad 0
+:WR_LIVES   .quad 1
+:WR_MA      .quad 0
+:WR_MN      .quad 0
+:WR_SP      .quad 0
+:WR_SA      .quad 0
+:WR_SB      .quad 0
+:WR_SK      .quad 0
+:WR_PN      .quad 0
+:WR_PW      .quad 0
+:WR_FL      .quad 0
+:WR_GA      .quad 0
+:WR_GL      .quad 0
+:WR_ORG     .quad 0
+:WR_ON_P    .quad 0
+:WR_ON_K    .quad 0
+:WR_KEY     .quad 0
+:WR_CS      .quad 6
+:WR_X0      .quad 0
+:WR_Y0      .quad 0
+:WR_PX      .quad 0
+:WR_PY      .quad 0
+:WR_WINS    .quad 0 0
+:WR_PROCS   .quad 0 0
+:WR_TURN    .quad 0 0
+:WR_WROTE   .quad 0 0
+:WR_IP      .zero 128
+:WR_SN      .zero 128
+:WR_RN      .zero 128
+:WR_STK     .zero 2048
+:WR_RS      .zero 1024
+:WR_REG     .zero 1024
+:WR_MEM     .zero 512
+:WR_OWN     .zero 512
+:WR_FILE    .zero 128
+:WR_LINE    .zero 256

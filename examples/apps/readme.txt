@@ -62,6 +62,7 @@ DNA (try the genes in /dna: ls dna/small):
   codonfall [FILE]   falling bases: finish a codon and its opcode runs on a little stack
   arcade [FILE]      three games on one sprite library: 1 wall  2 rocks  3 climb
   tank [FILE]        genomes that copy themselves, with mistakes, in a soup too small
+  war [A B]          the core war: two genomes fight in one memory (dwarf gemini mice scanner)
   world              pick DNA for a creature, a landscape and a garden, and walk about in it
                      (or: world human-insulin ebola-virus arabidopsis-leafy cat-agouti)
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4

@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (180 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (182 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -1034,6 +1034,18 @@ three, three bases read make a codon, and its amino acid is shown while you play
 the game goes on. The library underneath is small on purpose: a field measured in field pixels that is stretched to any
 screen, sprites as bytes with a palette, boxes, lines, a quarter turn of a sine and one box-against-box test.
 
+`tank` is an evolution tank. A thousand cells of soup hold up to 48 creatures, and a creature is nothing but a genome: a row of
+codons, every one of them an opcode of this machine. Each has an instruction pointer, a stack, eight registers and a ration of
+energy, and six of its codons run every tick &mdash; in an interpreter of its own (`soup.inc`), because a genome loose in memory
+must never reach the kernel. The 34 codons that are only arithmetic, stack and jumps run as they do anywhere; the rest mean what
+the tank makes of them: `INB` senses, `FILL` asks for a child's cells, `MOVE` copies one codon into it, `HALT` divides. The
+ancestor is forty codons written by hand: it asks how long it is, takes a child that size, copies itself into it one codon at a
+time, and divides. Energy comes in by the length of the genome, so a genome under four codons starves, and when the soup is full
+the oldest creature is reaped for its cells. One copy in 64 comes out as any of the 64 codons instead of the one asked for, and
+that is the whole of the variation &mdash; no fitness function and no goal. Lengths drift, strains appear and are drawn each in
+its own colour, and what lives is whatever copies itself best. `W` saves the commonest genome as `tank.fa`, and `tank tank.fa`
+starts a new soup from it.
+
 `world` puts three of these programs together: pick DNA for a creature, a landscape and a garden in drop-down menus of the
 `/dna` folders, and walk about as that creature (`creatures`) on the island its landscape makes (`landscape`), between
 plants grown from the garden's genes (`garden`). A second creature, if you pick one, wanders about and comes over to look
@@ -1072,7 +1084,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `world` (walk about in a place made of three files), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `world` (walk about in a place made of three files), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1566,6 +1578,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `crisprtest` | `crispr`: PAM sites, guides, off-target counting, the cut, NHEJ and HDR and the protein that comes out, against the same rules in Python; a bot that wins all four jobs |
 | `codonfalltest` | `codonfall`: the well, where a base lands, all 64 codons and every opcode on its little stack, scars, stop codons, chains and the score, against the same rules in Python; 240 drops compared one by one; the OS's own build of it |
 | `arcadetest` | `arcade`, `spr.inc`: all three games played tick by tick against the same rules in Python -- the ball and the wall of bases to the 256th of a pixel, the rings that split, the climber on platforms made out of a gene -- and the library's sine table, boxes and sprites against the dots they put on the screen; the OS's own build of it |
+| `tanktest` | `tank`, `soup.inc`: the whole soup kept a second time in Python -- every cell, who owns it, each creature's pointer, stack, registers, energy, age and child buffer, and the dice behind its mutations -- compared after every tick, hundreds of ticks with mutation and hundreds without; all 64 codons on a genome written around each; the tables held equal to `OPDEF` in `CATG64.py`; the OS's own build of it |
 | `rpgtest` | the game in `world`: the hero's numbers from a real protein against `battletest`'s own Python rules, the experience curve, a point spent, the save read back (and a shorter one from an earlier step), every tab of the info screen, the island's genes as creatures, turn-based fights move by move, peaceful mode and the night, the bag, making things out of bases, wearing them, chests and shops |
 | `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |

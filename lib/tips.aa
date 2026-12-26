@@ -391,6 +391,7 @@
 .string "medium/" .string "Middle-sized sequences, 2,000 to 10,000 bases."
 .string "large/" .string "Long sequences, 10,000 to 60,000 bases: viruses, mitochondria, giant genes."
 .string "examples/" .string "64 small programs in source, one for each opcode."
+.string "arcade" .string "Three small games on one sprite library: a wall of bases, rings that split, a climb."
 .string "badge" .string "A file's own icon and jingle, made from its bytes. Needs a file or a folder."
 .string "battle" .string "Genes fight each other in turns: silk is armour, conotoxin is poison."
 .string "calc" .string "A calculator for whole numbers. Right click and type a sum, like 2+3*(10-4)."

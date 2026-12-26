@@ -1,0 +1,1224 @@
+# arcade.aa -- three small games on one sprite library (spr.inc)
+#   catg> arcade                                   (the bases are dice)
+#   catg> arcade /dna/small/human-insulin.fa       (they come from the gene, in order)
+#
+# The menu offers:
+#
+#   1 wall    a wall of bases, a paddle and a ball.  Every brick broken is a base read, and
+#             the ball comes back faster each level
+#   2 rocks   plasmids drift about and split when they are shot.  Turn, thrust and fire;
+#             the smallest ring is worth the most
+#   3 climb   platforms made out of a gene -- a tile for each base, in its colour, and a gap
+#             wherever a T comes.  Climb to the top row, taking the bases lying on the way,
+#             and keep away from the enzymes
+#
+# All three are drawn on the same field of 320 x 192 field pixels, with the same sprites,
+# boxes, lines and angles out of spr.inc, and all three read the same gene: the bricks, the
+# rings and the platforms are its bases in order, so a file always plays the same game.
+# Three bases read make a codon, and its amino acid is shown in the bar -- the gene is
+# being translated as you play.
+#
+#   left right (or A D)  move or turn     up (or W)  thrust, serve or jump
+#   space  fire, serve or jump            P pause    Q or Esc  quit
+#
+# AR_HOLD 1 holds the clock still, and then the game is stepped on only as far as tick
+# AR_UPTO: that is how the tests play a game move by move.  (A test asks for ticks by a
+# number the program never writes to, so that setting it can never be lost mid-loop.)
+
+.const AR_FW   320                  # the field, in field pixels
+.const AR_FH   192
+.const AR_SHOT 4                    # shots in the air at once
+.const AR_ROCK 16                   # rings at once
+.const WA_COLS 10                   # wall: the bricks
+.const WA_ROWS 6
+.const WA_BW   30
+.const WA_BH   10
+.const WA_X0   10
+.const WA_Y0   24
+.const WA_PW   40                   # the paddle
+.const WA_PH   5
+.const WA_PY   182
+.const WA_BALL 4                    # the ball is a square
+.const CL_TW   20                   # climb: the tiles
+.const CL_TH   12
+.const CL_TS   16
+.const CL_PW   10                   # the climber
+.const CL_PH   14
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+.include "play.inc"
+.include "spr.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N AR_DICE *
+  FA_ARG1 F FA_LOAD C N AR_END *
+  FA_LEN F K 3 L AR_SHORT *
+  K 1 AR_GENE T
+  AR_GO B
+:AR_DICE
+  K 0 AR_GENE T
+  __TICKS F PL_SEED T
+:AR_GO
+  UI_OPEN C N AR_NOFB *
+  UI_FIT C
+  AR_FW AR_FH SP_FIELD C
+  K 0 MODE T  K 0 GAME T
+:AR_LOOP
+  AR_KEYS C
+  AR_QUITS F AR_BYE *
+  UI_SIZED C N AR_L1 *
+  UI_FIT C  AR_FW AR_FH SP_FIELD C  K 1 AR_STALE T
+:AR_L1
+  K 8 PL_TICKS C
+  AR_HOLD F N AR_L2 *
+  ! AR_UPTO F TICKN F S K 0 MAX     # held: only as far as the tick a test asks for
+:AR_L2
+  MODE F K 1 E N AR_L4 *
+:AR_L3                              # ( n )  the ticks that have gone by
+  D N AR_L4 *
+  AR_STEP C
+  K 1 S
+  MODE F K 1 E N AR_L4 *
+  AR_L3 B
+:AR_L4
+  !
+  AR_STALE F N AR_L5 *              # the picture is drawn again only when something moved
+  K 0 AR_STALE T DRAW C
+:AR_L5
+  FRAMES F K 1 A FRAMES T
+  AR_LOOP B
+:AR_BYE
+  SNDOFF GEND
+  "arcade: score " SCORE F PUTN ", level " LEVEL F PUTN
+  AR_CODN F N AR_BY_1 *
+  ", codons read " AR_CODN F PUTN
+:AR_BY_1
+  CR
+:AR_END
+  R
+:AR_SHORT
+  "arcade: " FA_ARG1 F PUTS " has fewer than three bases" CR R
+:AR_NOFB
+  "arcade draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# keys that are pressed (the ones that are held are read a tick at a time)
+# ---------------------------------------------------------------------
+:AR_KEYS
+  PL_KEY C AR_KEY T
+  AR_KEY F K -1 E AR_KE_R *
+  AR_KEY F K 2000 E AR_KE_R *
+  AR_KEY F K 27 E  AR_KEY F K 'Q' E  O AR_KE_Q *
+  MODE F N AR_KE_M *
+  MODE F K 3 E AR_KE_O *
+  AR_KEY F K 'P' E AR_KE_P *
+  AR_KE_N B
+:AR_KE_R
+  R
+:AR_KE_Q
+  MODE F AR_KE_Q2 *                 # out of a game, back to the menu; out of the menu, away
+  K 1 AR_QUITS T R
+:AR_KE_Q2
+  K 0 MODE T  K 0 GAME T  AR_KE_N B
+:AR_KE_M                            # the menu
+  AR_KEY F K '1' E AR_KE_M1 *
+  AR_KEY F K '2' E AR_KE_M2 *
+  AR_KEY F K '3' E AR_KE_M3 *
+  AR_KE_N B
+:AR_KE_M1
+  K 1 AR_START C AR_KE_N B
+:AR_KE_M2
+  K 2 AR_START C AR_KE_N B
+:AR_KE_M3
+  K 3 AR_START C AR_KE_N B
+:AR_KE_O                            # the game is over: a key brings the menu back
+  K 0 MODE T  K 0 GAME T  AR_KE_N B
+:AR_KE_P
+  MODE F K 1 E N AR_KE_P2 *
+  K 2 MODE T  AR_KE_N B
+:AR_KE_P2
+  K 1 MODE T  AR_KE_N B
+:AR_KE_N
+  K 1 AR_STALE T
+  AR_KEYN F K 1 A AR_KEYN T R
+
+# ---------------------------------------------------------------------
+# what every game shares: the gene, the bases read, lives, a tick
+# ---------------------------------------------------------------------
+:AR_START                           # (game --)  a new game of it
+  GAME T
+  K 0 SCORE T  K 3 LIVES T  K 1 LEVEL T  K 0 TICKN T  K 0 AR_GI T
+  K 0 AR_RN T  K 0 AR_CODN T  K -1 AR_COD T  K 32 AR_AA T
+  PL_CLEAR C
+  GAME F K 1 E AR_SA_1 *
+  GAME F K 2 E AR_SA_2 *
+  CL_NEW C  AR_SA_E B
+:AR_SA_1
+  WA_START C  AR_SA_E B
+:AR_SA_2
+  RK_START C
+:AR_SA_E
+  K 1 MODE T R
+
+:AR_STEP                            # (--)  one tick of the game that is on
+  GAME F N AR_ST_R *
+  GAME F K 1 S K 3 < AR_STEPS A F C
+:AR_ST_R
+  K 1 AR_STALE T
+  TICKN F K 1 A TICKN T R            # counted when it is done, so a test can wait for it
+
+:AR_BASE                            # (-- base)  the next base of the gene, or a die
+  AR_GENE F N AR_BA_R *
+  AR_GI F FA_LEN F GE AR_BA_W *
+:AR_BA_G
+  AR_GI F FA_SEQ A FETCH8
+  AR_GI F K 1 A AR_GI T R
+:AR_BA_W
+  K 0 AR_GI T AR_BA_G B
+:AR_BA_R
+  K 4 PL_RND C R
+
+:AR_READ1                           # (base --)  a base read; three of them make a codon
+  AR_RBUF AR_RN F A STORE8
+  AR_RN F K 1 A AR_RN T
+  AR_RN F K 3 L AR_RE_R *
+  K 0 AR_RN T
+  AR_RBUF FETCH8 K 4 M AR_RBUF K 1 A FETCH8 A
+  K 4 M AR_RBUF K 2 A FETCH8 A AR_COD T
+  AR_COD F FA_CODE A FETCH8 AR_AA T
+  AR_CODN F K 1 A AR_CODN T
+  SCORE F K 50 A SCORE T
+  K 5 K 33000 K 150 K 160 SOUND ! K 4 K 44000 K 150 K 220 SOUND !
+:AR_RE_R
+  R
+
+:AR_LOSE                            # (-- flag)  a life gone; 1 if it was the last
+  LIVES F K 1 S K 0 MAX LIVES T
+  K 6 K 9000 K 200 K 300 SOUND !
+  LIVES F N AR_LO_O *
+  K 0 R
+:AR_LO_O
+  K 3 MODE T
+  K 3 K 14000 K 200 K 800 SOUND K 3000 Z BEND
+  K 1 R
+
+:AR_BCOL                            # (base -- rgb)  T C A G, as fasta.inc codes them
+  K 4 A K 3 < SP_COLS A F R
+
+:AR_PING                            # (pitch --)
+  K 4 Z K 140 K 90 SOUND ! R
+
+# ---------------------------------------------------------------------
+# 1  wall: a wall of bases, a paddle and a ball
+# ---------------------------------------------------------------------
+:WA_START                           # (--)
+  AR_FW WA_PW S K 2 V SP_FINE M WA_PX T
+  WA_NEW C R
+
+:WA_NEW                             # (--)  the bricks of this level, from the gene
+  K 0 WA_K T  K 0 WA_LEFT T
+:WA_NE_L
+  WA_K F WA_COLS WA_ROWS M GE WA_NE_E *
+  AR_BASE C K 1 A  WA_BR WA_K F A STORE8
+  WA_LEFT F K 1 A WA_LEFT T
+  WA_K F K 1 A WA_K T WA_NE_L B
+:WA_NE_E
+  K 384 LEVEL F K 1 S K 24 M A WA_SPD T
+  WA_SERVE C R
+
+:WA_SERVE                           # (--)  the ball waits on the paddle
+  K 1 WA_WAIT T  K 0 WA_VX T  K 0 WA_VY T
+  WA_SIT C R
+
+:WA_SIT                             # (--)  where the waiting ball sits
+  WA_PX F  WA_PW WA_BALL S SP_FINE M K 2 V  A WA_BX T
+  WA_PY WA_BALL S SP_FINE M WA_BY T R
+
+:WA_STEP                            # (--)  one tick
+  WA_PAD C
+  WA_WAIT F WA_ST_W *
+  WA_MOVEX C
+  WA_MOVEY C
+  WA_PADHIT C
+  WA_GONE C
+  MODE F K 1 E N WA_ST_R *
+  WA_LEFT F N WA_ST_C *
+:WA_ST_R
+  R
+:WA_ST_W                            # waiting: space, up or W serves
+  WA_SIT C
+  K 8 PL_WAY C  K 2 PL_WAY C O  K 4 PL_WAY C O  N WA_ST_R *
+  K 0 WA_WAIT T
+  WA_SPD F K 5 M K 8 V WA_VX T
+  WA_SPD F ~ WA_VY T
+  K 30000 AR_PING C R
+:WA_ST_C                            # the wall is down
+  LEVEL F K 1 A LEVEL T
+  SCORE F K 100 A SCORE T
+  K 4 K 52000 K 170 K 300 SOUND ! K 4 K 66000 K 170 K 400 SOUND !
+  WA_NEW C R
+
+:WA_PAD                             # (--)  the paddle follows the keys
+  K 1 PL_WAY C  K 7 PL_WAY C O   K 0 PL_WAY C  K 5 PL_WAY C O  S
+  K 768 M WA_PX F A
+  K 0 MAX  AR_FW WA_PW S SP_FINE M MIN  WA_PX T R
+
+:WA_MOVEX                           # (--)
+  WA_BX F WA_VX F A WA_BX T
+  WA_BX F K 0 L WA_MX_L *
+  WA_BX F AR_FW WA_BALL S SP_FINE M G WA_MX_R *
+  WA_MX_B B
+:WA_MX_L
+  K 0 WA_BX T  WA_VX F ~ WA_VX T  WA_MX_B B
+:WA_MX_R
+  AR_FW WA_BALL S SP_FINE M WA_BX T  WA_VX F ~ WA_VX T
+:WA_MX_B
+  WA_BRICK C N WA_MX_E *
+  WA_BX F WA_VX F S WA_BX T
+  WA_VX F ~ WA_VX T
+:WA_MX_E
+  R
+
+:WA_MOVEY                           # (--)
+  WA_BY F WA_VY F A WA_BY T
+  WA_BY F K 0 L WA_MY_T *
+  WA_MY_B B
+:WA_MY_T
+  K 0 WA_BY T  WA_VY F ~ WA_VY T
+:WA_MY_B
+  WA_BRICK C N WA_MY_E *
+  WA_BY F WA_VY F S WA_BY T
+  WA_VY F ~ WA_VY T
+:WA_MY_E
+  R
+
+:WA_BRICK                           # (-- flag)  the first brick the ball is in breaks
+  WA_BX F K 8 SAR WA_HX T  WA_BY F K 8 SAR WA_HY T
+  K 0 WA_K T
+:WA_BR_L
+  WA_K F WA_COLS WA_ROWS M GE WA_BR_N *
+  WA_BR WA_K F A FETCH8 N WA_BR_NX *
+  WA_K F WA_COLS % WA_BW M WA_X0 A WA_BRX T
+  WA_K F WA_COLS V WA_BH M WA_Y0 A WA_BRY T
+  WA_HX F WA_HY F WA_BALL WA_BALL
+  WA_BRX F WA_BRY F WA_BW WA_BH SP_HIT C N WA_BR_NX *
+  WA_K F WA_BREAK C
+  K 1 R
+:WA_BR_NX
+  WA_K F K 1 A WA_K T WA_BR_L B
+:WA_BR_N
+  K 0 R
+
+:WA_BREAK                           # (k --)  that brick goes
+  WA_J T
+  WA_BR WA_J F A FETCH8 K 1 S WA_B T
+  K 0 WA_BR WA_J F A STORE8
+  WA_LEFT F K 1 S WA_LEFT T
+  SCORE F K 10 A SCORE T
+  WA_B F AR_READ1 C
+  K 26000 WA_J F WA_COLS V K 1800 M A AR_PING C R
+
+:WA_PADHIT                          # (--)
+  WA_VY F K 0 L WA_PH_R *
+  WA_BX F K 8 SAR  WA_BY F K 8 SAR  WA_BALL WA_BALL
+  WA_PX F K 8 SAR  WA_PY  WA_PW WA_PH  SP_HIT C N WA_PH_R *
+  WA_PY WA_BALL S SP_FINE M WA_BY T
+  WA_SPD F ~ WA_VY T
+  WA_BX F WA_BALL SP_FINE M K 2 V A
+  WA_PX F WA_PW SP_FINE M K 2 V A  S
+  WA_SPD F M  WA_PW K 2 V SP_FINE M V  WA_VX T
+  WA_VX F N WA_PH_M *
+:WA_PH_1
+  K 38000 AR_PING C
+:WA_PH_R
+  R
+:WA_PH_M
+  WA_SPD F K 8 V WA_VX T WA_PH_1 B
+
+:WA_GONE                            # (--)  the ball is past the paddle
+  WA_BY F AR_FH SP_FINE M L WA_GO_R *
+  AR_LOSE C WA_GO_R *
+  WA_SERVE C
+:WA_GO_R
+  R
+
+# ---------------------------------------------------------------------
+# 2  rocks: plasmid rings that split when they are shot
+# ---------------------------------------------------------------------
+:RK_START                           # (--)
+  RK_SZ AR_ROCK K 3 < K 0 FILL
+  RK_SL AR_SHOT K 3 < K 0 FILL
+  RK_MID C
+  K 0 RK_WASF T
+  RK_WAVE C R
+
+:RK_MID                             # (--)  the ship, in the middle and still
+  AR_FW SP_FINE M K 2 V RK_PX T
+  AR_FH SP_FINE M K 2 V RK_PY T
+  K 0 RK_PVX T  K 0 RK_PVY T  K 0 RK_PA T  K 100 RK_SAFE T R
+
+:RK_WAVE                            # (--)  a wave of big rings
+  K 0 RK_K T
+:RK_WA_L
+  RK_K F  LEVEL F K 2 A K 8 MIN  GE RK_WA_E *
+  RK_K F RK_NEW C
+  RK_K F K 1 A RK_K T RK_WA_L B
+:RK_WA_E
+  R
+
+:RK_NEW                             # (i --)  a big ring, away from the middle
+  RK_I T
+  AR_FW PL_RND C SP_FINE M RK_QX T
+  AR_FH PL_RND C SP_FINE M RK_QY T
+  RK_QX F K 8 SAR AR_FW K 2 V S ABS K 56 L
+  RK_QY F K 8 SAR AR_FH K 2 V S ABS K 56 L  P N RK_NE_1 *
+  RK_QX F AR_FW K 3 V SP_FINE M A  AR_FW SP_FINE M SP_WRAP C RK_QX T
+:RK_NE_1
+  RK_QX F RK_X RK_I F K 3 < A T
+  RK_QY F RK_Y RK_I F K 3 < A T
+  K 257 PL_RND C K 128 S RK_QX T
+  K 257 PL_RND C K 128 S RK_QY T
+  RK_QX F N RK_QY F N P N RK_NE_2 *
+  K 96 RK_QX T
+:RK_NE_2
+  RK_QX F RK_VX RK_I F K 3 < A T
+  RK_QY F RK_VY RK_I F K 3 < A T
+  K 3 RK_SZ RK_I F K 3 < A T
+  AR_BASE C RK_B RK_I F K 3 < A T
+  K 1024 PL_RND C RK_A RK_I F K 3 < A T
+  K 9 PL_RND C K 4 S RK_SPIN RK_I F K 3 < A T R
+
+:RK_STEP                            # (--)  one tick
+  RK_TURN C
+  RK_FLY C
+  RK_SHOTS C
+  RK_MOVE C
+  RK_HITS C
+  RK_BUMP C
+  MODE F K 1 E N RK_ST_R *
+  RK_LIVE C N RK_ST_W *
+:RK_ST_R
+  R
+:RK_ST_W                            # the field is clear
+  LEVEL F K 1 A LEVEL T
+  SCORE F K 100 A SCORE T
+  K 4 K 52000 K 170 K 300 SOUND ! K 4 K 78000 K 170 K 400 SOUND !
+  RK_WAVE C R
+
+:RK_LIVE                            # (-- n)  how many rings are left
+  K 0 RK_K T  K 0
+:RK_LV_L
+  RK_K F AR_ROCK GE RK_LV_E *
+  RK_SZ RK_K F K 3 < A F N RK_LV_N *
+  K 1 A
+:RK_LV_N
+  RK_K F K 1 A RK_K T RK_LV_L B
+:RK_LV_E
+  R
+
+:RK_TURN                            # (--)  the keys
+  K 1 PL_WAY C  K 7 PL_WAY C O   K 0 PL_WAY C  K 5 PL_WAY C O  S
+  K 16 M RK_PA F A K 1023 P RK_PA T
+  K 2 PL_WAY C  K 4 PL_WAY C O  N RK_TU_1 *
+  RK_PA F SP_SIN C K 20 M K 256 V  RK_PVX F A RK_PVX T
+  RK_PA F SP_COS C K 20 M K 256 V ~  RK_PVY F A RK_PVY T
+:RK_TU_1
+  K 8 PL_WAY C  D RK_WASF F N P RK_TU_F *
+  RK_WASF T R
+:RK_TU_F
+  RK_WASF T
+  RK_FIRE C R
+
+:RK_FLY                             # (--)  the ship drifts on
+  RK_PVX F D K 64 V S K -1024 MAX K 1024 MIN RK_PVX T
+  RK_PVY F D K 64 V S K -1024 MAX K 1024 MIN RK_PVY T
+  RK_PX F RK_PVX F A AR_FW SP_FINE M SP_WRAP C RK_PX T
+  RK_PY F RK_PVY F A AR_FH SP_FINE M SP_WRAP C RK_PY T
+  RK_SAFE F K 1 S K 0 MAX RK_SAFE T R
+
+:RK_FIRE                            # (--)  one shot, if there is room for it
+  K 0 RK_K T
+:RK_FI_L
+  RK_K F AR_SHOT GE RK_FI_E *
+  RK_SL RK_K F K 3 < A F N RK_FI_G *
+  RK_K F K 1 A RK_K T RK_FI_L B
+:RK_FI_G
+  RK_PX F  RK_SX RK_K F K 3 < A T
+  RK_PY F  RK_SY RK_K F K 3 < A T
+  RK_PA F SP_SIN C      RK_SVX RK_K F K 3 < A T
+  RK_PA F SP_COS C ~    RK_SVY RK_K F K 3 < A T
+  K 44 RK_SL RK_K F K 3 < A T
+  K 24000 AR_PING C
+:RK_FI_E
+  R
+
+:RK_SHOTS                           # (--)  the shots fly and fade
+  K 0 RK_K T
+:RK_SH_L
+  RK_K F AR_SHOT GE RK_SH_E *
+  RK_SL RK_K F K 3 < A F N RK_SH_N *
+  RK_SX RK_K F K 3 < A F  RK_SVX RK_K F K 3 < A F A  AR_FW SP_FINE M SP_WRAP C  RK_SX RK_K F K 3 < A T
+  RK_SY RK_K F K 3 < A F  RK_SVY RK_K F K 3 < A F A  AR_FH SP_FINE M SP_WRAP C  RK_SY RK_K F K 3 < A T
+  RK_SL RK_K F K 3 < A F K 1 S  RK_SL RK_K F K 3 < A T
+:RK_SH_N
+  RK_K F K 1 A RK_K T RK_SH_L B
+:RK_SH_E
+  R
+
+:RK_MOVE                            # (--)  the rings drift and turn
+  K 0 RK_K T
+:RK_MO_L
+  RK_K F AR_ROCK GE RK_MO_E *
+  RK_SZ RK_K F K 3 < A F N RK_MO_N *
+  RK_X RK_K F K 3 < A F  RK_VX RK_K F K 3 < A F A  AR_FW SP_FINE M SP_WRAP C  RK_X RK_K F K 3 < A T
+  RK_Y RK_K F K 3 < A F  RK_VY RK_K F K 3 < A F A  AR_FH SP_FINE M SP_WRAP C  RK_Y RK_K F K 3 < A T
+  RK_A RK_K F K 3 < A F  RK_SPIN RK_K F K 3 < A F A K 1023 P  RK_A RK_K F K 3 < A T
+:RK_MO_N
+  RK_K F K 1 A RK_K T RK_MO_L B
+:RK_MO_E
+  R
+
+:RK_RAD                            # (size -- r)  how wide a ring of that size is
+  K 3 < RK_RADS A F R
+
+:RK_HITS                            # (--)  shots against rings
+  K 0 RK_K T
+:RK_HI_L
+  RK_K F AR_SHOT GE RK_HI_E *
+  RK_SL RK_K F K 3 < A F N RK_HI_N *
+  K 0 RK_J T
+:RK_HI_R
+  RK_J F AR_ROCK GE RK_HI_N *
+  RK_SZ RK_J F K 3 < A F N RK_HI_RN *
+  RK_SX RK_K F K 3 < A F K 8 SAR  RK_X RK_J F K 3 < A F K 8 SAR S RK_DX T
+  RK_SY RK_K F K 3 < A F K 8 SAR  RK_Y RK_J F K 3 < A F K 8 SAR S RK_DY T
+  RK_DX F D M RK_DY F D M A
+  RK_SZ RK_J F K 3 < A F RK_RAD C K 1 A D M GT RK_HI_RN *
+  K 0 RK_SL RK_K F K 3 < A T
+  RK_J F RK_SPLIT C
+  RK_HI_N B
+:RK_HI_RN
+  RK_J F K 1 A RK_J T RK_HI_R B
+:RK_HI_N
+  RK_K F K 1 A RK_K T RK_HI_L B
+:RK_HI_E
+  R
+
+:RK_SPLIT                           # (i --)  the ring is hit: it breaks in two, or it goes
+  RK_I T
+  RK_SZ RK_I F K 3 < A F RK_S T
+  SCORE F  RK_S F K 3 < RK_SCORES A F  A SCORE T
+  RK_B RK_I F K 3 < A F AR_READ1 C
+  K 6 K 11000 RK_S F K 2000 M A K 190 K 220 SOUND !
+  RK_S F K 1 E RK_SP_1 *
+  RK_FREE C RK_J T                  # where the second half will go, if there is room
+  RK_I F RK_CHILD C                 # the first takes the broken ring's place
+  RK_J F K 0 L RK_SP_R *
+  RK_X RK_I F K 3 < A F  RK_X RK_J F K 3 < A T
+  RK_Y RK_I F K 3 < A F  RK_Y RK_J F K 3 < A T
+  RK_J F RK_CHILD C
+:RK_SP_R
+  R
+:RK_SP_1
+  K 0 RK_SZ RK_I F K 3 < A T R
+
+:RK_CHILD                           # (i --)  a ring just split: it leaves in its own direction
+  RK_I T
+  RK_S F K 1 S RK_SZ RK_I F K 3 < A T
+  K 1024 PL_RND C RK_QA T
+  K 192 PL_RND C K 128 A RK_QR T
+  RK_QA F SP_SIN C RK_QR F M K 1024 V  RK_VX RK_I F K 3 < A T
+  RK_QA F SP_COS C RK_QR F M K 1024 V ~  RK_VY RK_I F K 3 < A T
+  AR_BASE C RK_B RK_I F K 3 < A T
+  K 1024 PL_RND C RK_A RK_I F K 3 < A T
+  K 9 PL_RND C K 4 S RK_SPIN RK_I F K 3 < A T R
+
+:RK_FREE                            # (-- i | -1)  a slot with no ring in it
+  K 0 RK_M T
+:RK_FR_L
+  RK_M F AR_ROCK GE RK_FR_N *
+  RK_SZ RK_M F K 3 < A F N RK_FR_G *
+  RK_M F K 1 A RK_M T RK_FR_L B
+:RK_FR_G
+  RK_M F R
+:RK_FR_N
+  K -1 R
+
+:RK_BUMP                            # (--)  the ship against a ring
+  RK_SAFE F RK_BU_R *
+  K 0 RK_J T
+:RK_BU_L
+  RK_J F AR_ROCK GE RK_BU_R *
+  RK_SZ RK_J F K 3 < A F N RK_BU_N *
+  RK_PX F K 8 SAR  RK_X RK_J F K 3 < A F K 8 SAR S RK_DX T
+  RK_PY F K 8 SAR  RK_Y RK_J F K 3 < A F K 8 SAR S RK_DY T
+  RK_DX F D M RK_DY F D M A
+  RK_SZ RK_J F K 3 < A F RK_RAD C K 5 A D M GT RK_BU_N *
+  AR_LOSE C RK_BU_R *
+  RK_MID C
+  R
+:RK_BU_N
+  RK_J F K 1 A RK_J T RK_BU_L B
+:RK_BU_R
+  R
+
+# ---------------------------------------------------------------------
+# 3  climb: platforms out of a gene, with a gap wherever a T comes
+# ---------------------------------------------------------------------
+:CL_NEW                             # (--)  a map, the climber at the bottom
+  CL_T CL_TW CL_TH M K 0 FILL
+  K 0 CL_R T
+:CL_NE_R
+  CL_R F CL_TH GE CL_NE_E *
+  CL_R F K 2 % N CL_NE_RN *         # rows 1 3 5 7 9 are platforms
+  CL_R F CL_TH K 2 S GE CL_NE_RN *
+  CL_R F CL_ROW C
+:CL_NE_RN
+  CL_R F K 1 A CL_R T CL_NE_R B
+:CL_NE_E
+  K 0 CL_C T
+:CL_NE_F                            # the floor
+  CL_C F CL_TW GE CL_NE_FE *
+  K 1  CL_T CL_TH K 1 S CL_TW M A CL_C F A  STORE8
+  CL_C F K 1 A CL_C T CL_NE_F B
+:CL_NE_FE
+  CL_TOKENS C
+  CL_ENZYMES C
+  CL_HOME C R
+
+:CL_ROW                             # (r --)  one platform row: a base a tile, T is a gap
+  CL_R2 T  K 0 CL_C T  K 0 CL_N T
+:CL_RO_L
+  CL_C F CL_TW GE CL_RO_E *
+  AR_BASE C CL_B T
+  CL_B F N CL_RO_N *
+  CL_B F K 1 A  CL_T CL_R2 F CL_TW M A CL_C F A  STORE8
+  CL_N F K 1 A CL_N T
+:CL_RO_N
+  CL_C F K 1 A CL_C T CL_RO_L B
+:CL_RO_E
+  CL_N F K 3 GE CL_RO_R *           # too few to stand on: three are put back
+  K 0 CL_C T
+:CL_RO_P
+  CL_C F K 3 GE CL_RO_R *
+  K 1  CL_T CL_R2 F CL_TW M A  CL_R2 F K 7 M CL_C F K 5 M A CL_TW % A  STORE8
+  CL_C F K 1 A CL_C T CL_RO_P B
+:CL_RO_R
+  R
+
+:CL_SOLID                           # (r c -- flag)
+  D K 0 L CL_SO_N *
+  D CL_TW GE CL_SO_N *
+  Z CL_TW M A CL_T A FETCH8 R
+:CL_SO_N
+  ! ! K 0 R
+
+:CL_TOKENS                          # (--)  one base to take on each platform row
+  K 0 CL_K T
+:CL_TO_L
+  CL_K F K 5 GE CL_TO_E *
+  K 0  CL_TT CL_K F K 3 < A T
+  AR_BASE C CL_B T
+  CL_B F  CL_TB CL_K F K 3 < A T
+  CL_K F K 2 M K 1 A CL_R2 T        # the row this one is on
+  AR_BASE C K 4 M AR_BASE C A K 4 M AR_BASE C A CL_TW % CL_C T
+  K 0 CL_N T
+:CL_TO_S                            # the first tile at or after it that can hold a token
+  CL_N F CL_TW GE CL_TO_N *
+  CL_R2 F CL_C F CL_SOLID C CL_TO_G *
+  CL_C F K 1 A CL_TW % CL_C T
+  CL_N F K 1 A CL_N T CL_TO_S B
+:CL_TO_G
+  K 1 CL_TT CL_K F K 3 < A T
+:CL_TO_N
+  CL_C F  CL_TC CL_K F K 3 < A T
+  CL_K F K 1 A CL_K T CL_TO_L B
+:CL_TO_E
+  R
+
+:CL_ENZYMES                         # (--)  one enzyme on each platform row but the top one
+  K 0 CL_K T
+:CL_EN_L
+  CL_K F K 5 GE CL_EN_E *
+  K 0  CL_ED CL_K F K 3 < A T
+  K 0 CL_C T
+  CL_K F N CL_EN_N *                # the top row is left clear
+  CL_K F K 2 M K 1 A CL_R2 T
+  AR_BASE C K 4 M AR_BASE C A K 4 M AR_BASE C A CL_TW % CL_C T
+  K 0 CL_N T
+:CL_EN_S
+  CL_N F CL_TW GE CL_EN_N *
+  CL_R2 F CL_C F CL_SOLID C CL_EN_G *
+  CL_C F K 1 A CL_TW % CL_C T
+  CL_N F K 1 A CL_N T CL_EN_S B
+:CL_EN_G
+  K 1 CL_ED CL_K F K 3 < A T
+:CL_EN_N
+  CL_C F CL_TS M SP_FINE M  CL_EX CL_K F K 3 < A T
+  CL_K F K 1 A CL_K T CL_EN_L B
+:CL_EN_E
+  R
+
+:CL_HOME                            # (--)  the climber, on the floor at the left
+  CL_TS SP_FINE M CL_X T
+  CL_TH K 1 S CL_TS M CL_PH S SP_FINE M CL_Y T
+  K 0 CL_VX T  K 0 CL_VY T  K 1 CL_ON T  K 0 CL_FACE T  K 0 CL_WASJ T R
+
+:CL_STEP                            # (--)  one tick
+  CL_KEYS C
+  CL_MOVEX C
+  CL_MOVEY C
+  CL_TAKE C
+  CL_WALK C
+  CL_TOUCH C
+  MODE F K 1 E N CL_ST_R *
+  CL_Y F CL_PH SP_FINE M A  CL_TS SP_FINE M LE CL_ST_T *
+:CL_ST_R
+  R
+:CL_ST_T                            # the top row: the level is climbed
+  LEVEL F K 1 A LEVEL T
+  SCORE F K 200 A SCORE T
+  K 4 K 52000 K 170 K 260 SOUND ! K 4 K 78000 K 170 K 340 SOUND !
+  CL_NEW C R
+
+:CL_KEYS                            # (--)
+  K 1 PL_WAY C  K 7 PL_WAY C O   K 0 PL_WAY C  K 5 PL_WAY C O  S
+  D N CL_KE_1 *
+  D CL_FACE T
+:CL_KE_1
+  K 512 M CL_VX T
+  K 8 PL_WAY C  K 2 PL_WAY C O  K 4 PL_WAY C O
+  D CL_WASJ F N P CL_KE_J *
+  CL_WASJ T R
+:CL_KE_J
+  CL_WASJ T
+  CL_ON F N CL_KE_R *
+  K -960 CL_VY T  K 0 CL_ON T
+  K 20000 AR_PING C
+:CL_KE_R
+  R
+
+:CL_MOVEX                           # (--)
+  CL_X F CL_VX F A
+  K 0 MAX  AR_FW CL_PW S SP_FINE M MIN  CL_X T R
+
+:CL_MOVEY                           # (--)  gravity, and the platforms one stands on
+  CL_VY F K 44 A K 960 MIN CL_VY T
+  CL_Y F CL_VY F A CL_NY T
+  CL_VY F K 0 G N CL_MY_UP *
+  K 1 CL_R2 T                       # falling: did the feet cross a platform's top?
+:CL_MY_L
+  CL_R2 F CL_TH GE CL_MY_F *
+  CL_R2 F CL_TS M SP_FINE M CL_TOP T
+  CL_Y F CL_PH SP_FINE M A  CL_TOP F LE
+  CL_NY F CL_PH SP_FINE M A  CL_TOP F GE  P N CL_MY_N *
+  CL_R2 F CL_UNDER C CL_MY_HIT *
+:CL_MY_N
+  CL_R2 F K 1 A CL_R2 T CL_MY_L B
+:CL_MY_F
+  CL_NY F CL_Y T  K 0 CL_ON T R
+:CL_MY_HIT
+  CL_TOP F CL_PH SP_FINE M S CL_Y T
+  K 0 CL_VY T  K 1 CL_ON T R
+:CL_MY_UP
+  CL_NY F K 0 MAX CL_Y T  K 0 CL_ON T R
+
+:CL_UNDER                           # (r -- flag)  is there a tile under the climber there?
+  CL_R3 T
+  CL_X F K 8 SAR CL_TS V CL_C2 T
+  CL_X F K 8 SAR CL_PW A K 1 S CL_TS V CL_C3 T
+:CL_UN_L
+  CL_C2 F CL_C3 F G CL_UN_N *
+  CL_R3 F CL_C2 F CL_SOLID C CL_UN_Y *
+  CL_C2 F K 1 A CL_C2 T CL_UN_L B
+:CL_UN_Y
+  K 1 R
+:CL_UN_N
+  K 0 R
+
+:CL_TAKE                            # (--)  the bases on the way
+  K 0 CL_K T
+:CL_TA_L
+  CL_K F K 5 GE CL_TA_E *
+  CL_TT CL_K F K 3 < A F N CL_TA_N *
+  CL_X F K 8 SAR  CL_Y F K 8 SAR  CL_PW CL_PH
+  CL_K F CL_TX C  CL_K F CL_TY C  K 6 K 6  SP_HIT C N CL_TA_N *
+  K 0 CL_TT CL_K F K 3 < A T
+  SCORE F K 10 A SCORE T
+  CL_TB CL_K F K 3 < A F AR_READ1 C
+  K 40000 AR_PING C
+:CL_TA_N
+  CL_K F K 1 A CL_K T CL_TA_L B
+:CL_TA_E
+  R
+
+:CL_TX                              # (k -- x)  where a token sits
+  K 3 < CL_TC A F CL_TS M K 5 A R
+:CL_TY                              # (k -- y)
+  K 2 M K 1 A CL_TS M K 7 S R
+
+:CL_WALK                            # (--)  the enzymes walk, and turn at a gap
+  K 0 CL_K T
+:CL_WA_L
+  CL_K F K 5 GE CL_WA_E *
+  CL_ED CL_K F K 3 < A F N CL_WA_N *
+  CL_K F K 2 M K 1 A CL_R2 T
+  CL_EX CL_K F K 3 < A F  CL_ED CL_K F K 3 < A F SP_FINE M A CL_NX T
+  CL_NX F K 8 SAR  CL_ED CL_K F K 3 < A F K 0 G K 9 M A  CL_TS V CL_C T
+  CL_NX F K 0 L  CL_NX F AR_FW CL_PW S SP_FINE M G  O
+  CL_R2 F CL_C F CL_SOLID C N  O  CL_WA_T *
+  CL_NX F  CL_EX CL_K F K 3 < A T
+  CL_WA_N B
+:CL_WA_T
+  CL_ED CL_K F K 3 < A F ~  CL_ED CL_K F K 3 < A T
+:CL_WA_N
+  CL_K F K 1 A CL_K T CL_WA_L B
+:CL_WA_E
+  R
+
+:CL_TOUCH                           # (--)  an enzyme caught the climber
+  K 0 CL_K T
+:CL_TC_L
+  CL_K F K 5 GE CL_TC_E *
+  CL_ED CL_K F K 3 < A F N CL_TC_N *
+  CL_X F K 8 SAR  CL_Y F K 8 SAR  CL_PW CL_PH
+  CL_EX CL_K F K 3 < A F K 8 SAR
+  CL_K F K 2 M K 1 A CL_TS M K 6 S
+  K 10 K 6  SP_HIT C N CL_TC_N *
+  AR_LOSE C CL_TC_E *
+  CL_HOME C R
+:CL_TC_N
+  CL_K F K 1 A CL_K T CL_TC_L B
+:CL_TC_E
+  R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:DRAW
+  K 0 K 0 UI_W F UI_AH F K 0x080412 FILLRECT
+  AR_FRAME C
+  MODE F N DR_MENU *
+  GAME F K 1 E DR_1 *
+  GAME F K 2 E DR_2 *
+  CL_DRAW C DR_BAR B
+:DR_1
+  WA_DRAW C DR_BAR B
+:DR_2
+  RK_DRAW C DR_BAR B
+:DR_MENU
+  AR_MENU C
+:DR_BAR
+  AR_BAR C
+  MODE F K 2 E N DR_B1 *
+  &"paused" AR_SAYMID C
+:DR_B1
+  MODE F K 3 E N DR_B2 *
+  &"the game is over -- a key brings the menu back" AR_SAYMID C
+:DR_B2
+  R
+
+:AR_FRAME                           # (--)  the field's wall
+  SP_X0 F K 2 S  SP_Y0 F K 2 S
+  SP_FW F SP_SC F M K 4 A  SP_FH F SP_SC F M K 4 A  K 0x2B3350 FILLRECT
+  K 0x0E1024 SP_CLS C R
+
+:AR_SAYMID                          # (text --)
+  SP_X0 F  SP_FW F SP_SC F M K 2 V A  UI_TS F K 4 M S
+  SP_Y0 F  SP_FH F SP_SC F M K 2 V A
+  K 0xFFE45E UI_PUT C R
+
+:AR_BAR                             # (--)  the two rows under the field
+  MODE F N AR_BA_M *
+  GAME F K 1 S K 3 < AR_HELPS A F UI_BAR C
+  AR_BA_1 B
+:AR_BA_M
+  &"1 wall   2 rocks   3 climb   Q quits" UI_BAR C
+:AR_BA_1
+  AR_LINE UI_NEW C
+  &"score " UI_ADD C SCORE F UI_ADDN C
+  GAME F N AR_BA_2 *
+  &"   lives " UI_ADD C LIVES F UI_ADDN C
+  &"   level " UI_ADD C LEVEL F UI_ADDN C
+:AR_BA_2
+  AR_CODN F N AR_BA_3 *
+  &"   codons " UI_ADD C AR_CODN F UI_ADDN C
+  &" " UI_ADD C AR_COD F AR_CODON C
+  &" " UI_ADD C AR_AA F UI_ADDC C
+:AR_BA_3
+  AR_RN F N AR_BA_4 *
+  &"   reading " UI_ADD C
+  K 0 AR_K T
+:AR_BA_RL
+  AR_K F AR_RN F GE AR_BA_4 *
+  AR_RBUF AR_K F A FETCH8 &"TCAG" A FETCH8 UI_ADDC C
+  AR_K F K 1 A AR_K T AR_BA_RL B
+:AR_BA_4
+  AR_GENE F N AR_BA_5 *
+  &"   " UI_ADD C FA_TITLE K 24 AR_SHORTEN C
+:AR_BA_5
+  AR_LINE K 0xA9B8D0 UI_SAY B
+
+:AR_CODON                           # (i --)  the codon's three letters, into the line
+  D K 4 V K 4 V AR_C1 C
+  D K 4 V AR_C1 C
+  AR_C1 B
+:AR_C1
+  K 3 P &"TCAG" A FETCH8 UI_ADDC B
+
+:AR_SHORTEN                         # (addr n --)  n letters of it at most
+  AR_SHN T AR_SHA T  K 0 AR_SHI T
+:AR_SH_L
+  AR_SHI F AR_SHN F GE AR_SH_E *
+  AR_SHI F AR_SHA F A FETCH8
+  D N AR_SH_D *
+  UI_ADDC C
+  AR_SHI F K 1 A AR_SHI T AR_SH_L B
+:AR_SH_D
+  !
+:AR_SH_E
+  R
+
+:AR_MENU                            # (--)  the three games
+  &"ARCADE" SP_X0 F UI_TS F K 90 M A  SP_Y0 F UI_TS F K 30 M A  K 0xFF2BD6 UI_PUT C
+  K 0 AR_K T
+:AR_ME_L
+  AR_K F K 3 GE AR_ME_E *
+  AR_K F K 3 < AR_MENUS A F
+  SP_X0 F UI_TS F K 40 M A
+  SP_Y0 F UI_TS F K 70 M A  AR_K F UI_TS F K 22 M M A
+  K 0xF0F6FF UI_PUT C
+  AR_K F K 1 A AR_K T AR_ME_L B
+:AR_ME_E
+  AR_BALL  SP_FW F K 4 V  SP_FH F K 3 V K 2 M  K 0 SP_PUT C
+  AR_WALKER  SP_FW F K 2 V  SP_FH F K 3 V K 2 M K 10 S  K 0 SP_PUT C
+  AR_ENZYME  SP_FW F K 4 V K 3 M  SP_FH F K 3 V K 2 M  K 0 SP_PUT C
+  R
+
+# --- 1 wall ---
+:WA_DRAW                            # (--)
+  K 0 WA_K T
+:WA_DR_L
+  WA_K F WA_COLS WA_ROWS M GE WA_DR_E *
+  WA_BR WA_K F A FETCH8 D N WA_DR_N *
+  K 1 S WA_B T
+  WA_K F WA_COLS % WA_BW M WA_X0 A  WA_K F WA_COLS V WA_BH M WA_Y0 A
+  WA_BW K 1 S  WA_BH K 1 S  WA_B F AR_BCOL C  SP_BOX C
+  WA_K F WA_COLS % WA_BW M WA_X0 A K 1 A  WA_K F WA_COLS V WA_BH M WA_Y0 A K 1 A
+  WA_BW K 3 S  K 2  WA_B F AR_BCOL C K 0x0E1024 K 150 UI_MIX C  SP_BOX C
+  WA_DR_N2 B
+:WA_DR_N
+  !
+:WA_DR_N2
+  WA_K F K 1 A WA_K T WA_DR_L B
+:WA_DR_E
+  WA_PX F K 8 SAR  WA_PY  WA_PW WA_PH  K 0x39FF14 SP_BOX C
+  WA_PX F K 8 SAR K 2 A  WA_PY K 1 A  WA_PW K 4 S  K 2  K 0xF0F6FF SP_BOX C
+  AR_BALL  WA_BX F K 8 SAR  WA_BY F K 8 SAR  K 0 SP_PUT C R
+
+# --- 2 rocks ---
+:RK_DRAW                            # (--)
+  K 0 RK_K T
+:RK_DR_L
+  RK_K F AR_SHOT GE RK_DR_E *
+  RK_SL RK_K F K 3 < A F N RK_DR_N *
+  RK_SX RK_K F K 3 < A F K 8 SAR  RK_SY RK_K F K 3 < A F K 8 SAR  K 2 K 2  K 0xFFE45E SP_BOX C
+:RK_DR_N
+  RK_K F K 1 A RK_K T RK_DR_L B
+:RK_DR_E
+  K 0 RK_K T
+:RK_DR_R
+  RK_K F AR_ROCK GE RK_DR_RE *
+  RK_SZ RK_K F K 3 < A F N RK_DR_RN *
+  RK_K F RK_RING C
+:RK_DR_RN
+  RK_K F K 1 A RK_K T RK_DR_R B
+:RK_DR_RE
+  RK_SAFE F N  RK_SAFE F K 4 % K 2 GE  O  N RK_DR_S *
+  RK_SHIP C
+:RK_DR_S
+  R
+
+:RK_RING                            # (i --)  one plasmid ring, and its copies over the edges
+  RK_I T
+  K -1 RK_OX T
+:RK_RI_X
+  RK_OX F K 2 GE RK_RI_E *
+  K -1 RK_OY T
+:RK_RI_Y
+  RK_OY F K 2 GE RK_RI_XN *
+  RK_X RK_I F K 3 < A F K 8 SAR  RK_OX F AR_FW M A RK_CX T
+  RK_Y RK_I F K 3 < A F K 8 SAR  RK_OY F AR_FH M A RK_CY T
+  RK_SZ RK_I F K 3 < A F RK_RAD C RK_QR2 T
+  RK_CX F RK_QR2 F A K 0 L  RK_CX F RK_QR2 F S AR_FW GE  O
+  RK_CY F RK_QR2 F A K 0 L  O  RK_CY F RK_QR2 F S AR_FH GE  O  RK_RI_YN *
+  RK_RING1 C
+:RK_RI_YN
+  RK_OY F K 1 A RK_OY T RK_RI_Y B
+:RK_RI_XN
+  RK_OX F K 1 A RK_OX T RK_RI_X B
+:RK_RI_E
+  R
+
+:RK_RING1                           # (--)  the ring at RK_CX RK_CY, eight corners round
+  RK_B RK_I F K 3 < A F AR_BCOL C RK_QC T
+  K 0 RK_M T
+:RK_R1_L
+  RK_M F K 9 GE RK_R1_E *
+  RK_A RK_I F K 3 < A F  RK_M F K 8 % K 128 M A  RK_QA T
+  RK_QR2 F  K 11  RK_B RK_I F K 3 < A F K 3 M RK_M F K 8 % K 5 M A K 6 %  A  M K 14 V RK_QR T
+  RK_CX F  RK_QA F SP_SIN C RK_QR F M K 1024 V  A RK_QX T
+  RK_CY F  RK_QA F SP_COS C RK_QR F M K 1024 V  S RK_QY T
+  RK_M F N RK_R1_1 *
+  RK_PRX F RK_PRY F RK_QX F RK_QY F RK_QC F SP_LINE C
+:RK_R1_1
+  RK_QX F RK_PRX T  RK_QY F RK_PRY T
+  RK_M F K 1 A RK_M T RK_R1_L B
+:RK_R1_E
+  R
+
+:RK_SHIP                            # (--)  the ship, and its copies over the edges
+  K -1 RK_OX T
+:RK_SH_X
+  RK_OX F K 2 GE RK_SH_SE *
+  K -1 RK_OY T
+:RK_SH_Y
+  RK_OY F K 2 GE RK_SH_XN *
+  RK_PX F K 8 SAR  RK_OX F AR_FW M A RK_CX T
+  RK_PY F K 8 SAR  RK_OY F AR_FH M A RK_CY T
+  RK_CX F K 12 A K 0 L  RK_CX F K 12 S AR_FW GE  O
+  RK_CY F K 12 A K 0 L  O  RK_CY F K 12 S AR_FH GE  O  RK_SH_YN *
+  RK_SHIP1 C
+:RK_SH_YN
+  RK_OY F K 1 A RK_OY T RK_SH_Y B
+:RK_SH_XN
+  RK_OX F K 1 A RK_OX T RK_SH_X B
+:RK_SH_SE
+  R
+
+:RK_SHIP1                           # (--)  three lines at RK_CX RK_CY
+  RK_PA F K 10 RK_PT C  RK_QX F RK_NX T  RK_QY F RK_NY T
+  RK_PA F K 384 A K 8 RK_PT C  RK_QX F RK_AX T  RK_QY F RK_AY T
+  RK_PA F K 640 A K 8 RK_PT C  RK_QX F RK_BX2 T  RK_QY F RK_BY2 T
+  RK_NX F RK_NY F RK_AX F RK_AY F K 0xF0F6FF SP_LINE C
+  RK_NX F RK_NY F RK_BX2 F RK_BY2 F K 0xF0F6FF SP_LINE C
+  RK_AX F RK_AY F RK_BX2 F RK_BY2 F K 0x5A8AA8 SP_LINE C
+  RK_PVX F ABS RK_PVY F ABS A K 120 L RK_SH_1 *
+  RK_PA F K 512 A K 11 RK_PT C
+  RK_CX F RK_CY F RK_QX F RK_QY F K 0xFF8A3D SP_LINE C
+:RK_SH_1
+  R
+
+:RK_PT                              # (ang r --)  a place that far from RK_CX RK_CY
+  RK_QR T RK_QA T
+  RK_CX F  RK_QA F SP_SIN C RK_QR F M K 1024 V  A RK_QX T
+  RK_CY F  RK_QA F SP_COS C RK_QR F M K 1024 V  S RK_QY T R
+
+# --- 3 climb ---
+:CL_DRAW                            # (--)
+  K 0 CL_R T
+:CL_DR_R
+  CL_R F CL_TH GE CL_DR_E *
+  K 0 CL_C T
+:CL_DR_C
+  CL_C F CL_TW GE CL_DR_RN *
+  CL_R F CL_C F CL_SOLID C D N CL_DR_CD *
+  K 1 S CL_B T                      # the base this tile is made of
+  CL_C F CL_TS M  CL_R F CL_TS M  CL_TS  K 2  CL_B F AR_BCOL C  SP_BOX C
+  CL_C F CL_TS M  CL_R F CL_TS M K 2 A  CL_TS  CL_TS K 2 S
+  CL_B F AR_BCOL C K 0x0E1024 K 165 UI_MIX C  SP_BOX C
+  CL_DR_CN B
+:CL_DR_CD
+  !
+:CL_DR_CN
+  CL_C F K 1 A CL_C T CL_DR_C B
+:CL_DR_RN
+  CL_R F K 1 A CL_R T CL_DR_R B
+:CL_DR_E
+  K 0 CL_K T
+:CL_DR_T
+  CL_K F K 5 GE CL_DR_TE *
+  CL_TT CL_K F K 3 < A F N CL_DR_TN *
+  CL_TB CL_K F K 3 < A F AR_BCOL C K 2 SP_SETC C
+  AR_TOKEN  CL_K F CL_TX C  CL_K F CL_TY C  K 0 SP_PUT C
+:CL_DR_TN
+  CL_K F K 1 A CL_K T CL_DR_T B
+:CL_DR_TE
+  K 0 CL_K T
+:CL_DR_W
+  CL_K F K 5 GE CL_DR_WE *
+  CL_ED CL_K F K 3 < A F N CL_DR_WN *
+  AR_ENZYME  CL_EX CL_K F K 3 < A F K 8 SAR
+  CL_K F K 2 M K 1 A CL_TS M K 6 S
+  CL_ED CL_K F K 3 < A F K 0 L  SP_PUT C
+:CL_DR_WN
+  CL_K F K 1 A CL_K T CL_DR_W B
+:CL_DR_WE
+  AR_WALKER  CL_X F K 8 SAR  CL_Y F K 8 SAR  CL_FACE F K 0 L  SP_PUT C R
+
+.align 8
+:AR_STEPS .quad WA_STEP RK_STEP CL_STEP
+:AR_HELPS .quad AR_HE_1 AR_HE_2 AR_HE_3
+:AR_HE_1 .string "left right the paddle   space serves   P pause   Q the menu"
+:AR_HE_2 .string "left right turn   up thrusts   space fires   P pause   Q the menu"
+:AR_HE_3 .string "left right walk   space or up jumps   P pause   Q the menu"
+:AR_MENUS .quad AR_MN_1 AR_MN_2 AR_MN_3
+:AR_MN_1 .string "1  wall    a wall of bases: every brick is one read"
+:AR_MN_2 .string "2  rocks   plasmid rings that split when they are shot"
+:AR_MN_3 .string "3  climb   platforms out of the gene, with a gap at every T"
+.align 8
+:RK_RADS  .quad 0 5 9 16           # how wide a ring of each size is
+:RK_SCORES .quad 0 100 50 20       # and what it is worth
+.align 8
+# the sprites: .byte w h, then a colour for each dot, a row after the other
+:AR_BALL .byte 4 4
+.byte 0 1 1 0
+.byte 1 9 9 1
+.byte 1 9 9 1
+.byte 0 1 1 0
+.align 8
+:AR_WALKER .byte 10 14
+.byte 0 0 0 6 6 6 6 0 0 0
+.byte 0 0 6 9 9 9 9 6 0 0
+.byte 0 0 6 9 15 9 15 6 0 0
+.byte 0 0 6 9 9 9 9 6 0 0
+.byte 0 0 0 6 6 6 6 0 0 0
+.byte 0 0 11 11 11 11 11 11 0 0
+.byte 0 11 11 11 11 11 11 11 11 0
+.byte 0 11 11 11 4 4 11 11 11 0
+.byte 0 11 11 11 11 11 11 11 11 0
+.byte 0 0 11 11 11 11 11 11 0 0
+.byte 0 0 11 11 0 0 11 11 0 0
+.byte 0 0 11 11 0 0 11 11 0 0
+.byte 0 0 11 11 0 0 11 11 0 0
+.byte 0 1 1 1 0 0 1 1 1 0
+.align 8
+:AR_ENZYME .byte 10 6
+.byte 0 10 10 0 0 0 0 10 10 0
+.byte 10 10 10 10 10 10 10 10 10 10
+.byte 10 15 10 10 10 10 10 10 15 10
+.byte 10 10 10 10 10 10 10 10 10 10
+.byte 0 10 0 10 0 0 10 0 10 0
+.byte 0 10 0 10 0 0 10 0 10 0
+.align 8
+:AR_TOKEN .byte 6 6
+.byte 0 1 1 1 1 0
+.byte 1 2 2 2 2 1
+.byte 1 2 1 1 2 1
+.byte 1 2 1 1 2 1
+.byte 1 2 2 2 2 1
+.byte 0 1 1 1 1 0
+.align 8
+:AR_GENE  .quad 0
+:AR_GI    .quad 0
+:AR_HOLD  .quad 0
+:AR_UPTO  .quad 0
+:AR_STALE .quad 1
+:AR_QUITS .quad 0
+:AR_KEY   .quad 0
+:AR_KEYN  .quad 0
+:AR_K     .quad 0
+:AR_RN    .quad 0
+:AR_COD   .quad -1
+:AR_CODN  .quad 0
+:AR_AA    .quad 32
+:AR_SHA   .quad 0
+:AR_SHN   .quad 0
+:AR_SHI   .quad 0
+:MODE     .quad 0
+:GAME     .quad 0
+:SCORE    .quad 0
+:LIVES    .quad 3
+:LEVEL    .quad 1
+:FRAMES   .quad 0
+:TICKN    .quad 0
+:WA_PX    .quad 0
+:WA_BX    .quad 0
+:WA_BY    .quad 0
+:WA_VX    .quad 0
+:WA_VY    .quad 0
+:WA_SPD   .quad 384
+:WA_WAIT  .quad 1
+:WA_LEFT  .quad 0
+:WA_K     .quad 0
+:WA_J     .quad 0
+:WA_B     .quad 0
+:WA_HX    .quad 0
+:WA_HY    .quad 0
+:WA_BRX   .quad 0
+:WA_BRY   .quad 0
+:RK_PX    .quad 0
+:RK_PY    .quad 0
+:RK_PVX   .quad 0
+:RK_PVY   .quad 0
+:RK_PA    .quad 0
+:RK_SAFE  .quad 0
+:RK_WASF  .quad 0
+:RK_I     .quad 0
+:RK_J     .quad 0
+:RK_K     .quad 0
+:RK_M     .quad 0
+:RK_S     .quad 0
+:RK_DX    .quad 0
+:RK_DY    .quad 0
+:RK_QX    .quad 0
+:RK_QY    .quad 0
+:RK_QA    .quad 0
+:RK_QR    .quad 0
+:RK_QR2   .quad 0
+:RK_QC    .quad 0
+:RK_CX    .quad 0
+:RK_CY    .quad 0
+:RK_OX    .quad 0
+:RK_OY    .quad 0
+:RK_PRX   .quad 0
+:RK_PRY   .quad 0
+:RK_NX    .quad 0
+:RK_NY    .quad 0
+:RK_AX    .quad 0
+:RK_AY    .quad 0
+:RK_BX2   .quad 0
+:RK_BY2   .quad 0
+:CL_X     .quad 0
+:CL_Y     .quad 0
+:CL_VX    .quad 0
+:CL_VY    .quad 0
+:CL_NX    .quad 0
+:CL_NY    .quad 0
+:CL_ON    .quad 0
+:CL_FACE  .quad 0
+:CL_WASJ  .quad 0
+:CL_TOP   .quad 0
+:CL_R     .quad 0
+:CL_R2    .quad 0
+:CL_R3    .quad 0
+:CL_C     .quad 0
+:CL_C2    .quad 0
+:CL_C3    .quad 0
+:CL_K     .quad 0
+:CL_N     .quad 0
+:CL_B     .quad 0
+.align 8
+:AR_RBUF  .zero 8
+:AR_LINE  .zero 200
+:WA_BR    .zero 64
+:RK_X     .zero 128
+:RK_Y     .zero 128
+:RK_VX    .zero 128
+:RK_VY    .zero 128
+:RK_SZ    .zero 128
+:RK_B     .zero 128
+:RK_A     .zero 128
+:RK_SPIN  .zero 128
+:RK_SX    .zero 32
+:RK_SY    .zero 32
+:RK_SVX   .zero 32
+:RK_SVY   .zero 32
+:RK_SL    .zero 32
+:CL_T     .zero 256
+:CL_TC    .zero 40
+:CL_TB    .zero 40
+:CL_TT    .zero 40
+:CL_EX    .zero 40
+:CL_ED    .zero 40

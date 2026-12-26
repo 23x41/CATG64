@@ -90,7 +90,10 @@ check(FOOD in raw, "it puts food on the board")
 check(raw.count(HEAD) > 12, f"the snake keeps moving ({raw.count(HEAD)} head draws)")
 check(raw.count(BODY) > 11, f"the body follows the head ({raw.count(BODY)} body draws)")
 check("[paused]" in text, "p pauses")
-check(lines(text, "games/snake").endswith("snake: stopped - score 0"), "q leaves, with the score")
+# what it scores is the food's lottery -- where the food lands moves with the clock -- so the
+# check is that it says a score at all, not which
+check(bool(re.search(r"snake: stopped - score \d+$", lines(text, "games/snake"))),
+      f"q leaves, with the score ({lines(text, 'games/snake')[-24:]!r})")
 check(raw.rindex("\x1b[?1049l") > raw.rindex(HEAD), "it gives the screen back when it goes")
 check("snake: game over" not in text, "nothing killed it in that time")
 

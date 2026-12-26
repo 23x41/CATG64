@@ -21,6 +21,9 @@
 #   left right (or A D)  move or turn     up (or W)  thrust, serve or jump
 #   space  fire, serve or jump            P pause    Q or Esc  quit
 #
+# Each of the three keeps its own best scores on the disk, in /arcade-wall.hi and its two
+# fellows (hiscore.inc); the menu shows what they stand at.
+#
 # AR_HOLD 1 holds the clock still, and then the game is stepped on only as far as tick
 # AR_UPTO: that is how the tests play a game move by move.  (A test asks for ticks by a
 # number the program never writes to, so that setting it can never be lost mid-loop.)
@@ -49,6 +52,7 @@
 .include "ui.inc"
 .include "play.inc"
 .include "spr.inc"
+.include "hiscore.inc"
 :MAIN
   FA_ARGS C
   FA_ARG1 F FETCH8 N AR_DICE *
@@ -63,6 +67,7 @@
   UI_OPEN C N AR_NOFB *
   UI_FIT C
   AR_FW AR_FH SP_FIELD C
+  AR_READBEST C
   K 0 MODE T  K 0 GAME T
 :AR_LOOP
   AR_KEYS C
@@ -148,6 +153,7 @@
 # ---------------------------------------------------------------------
 :AR_START                           # (game --)  a new game of it
   GAME T
+  K 0 AR_RANK T
   K 0 SCORE T  K 3 LIVES T  K 1 LEVEL T  K 0 TICKN T  K 0 AR_GI T
   K 0 AR_RN T  K 0 AR_CODN T  K -1 AR_COD T  K 32 AR_AA T
   PL_CLEAR C
@@ -200,8 +206,32 @@
   K 0 R
 :AR_LO_O
   K 3 MODE T
+  AR_RECORD C
   K 3 K 14000 K 200 K 800 SOUND K 3000 Z BEND
   K 1 R
+
+:AR_READBEST                        # (--)  what each of the three stands at
+  K 0
+:AR_RB_L                            # ( i )
+  D K 3 GE AR_RB_E *
+  D K 3 < AR_GNAMES A F HS_GAME C
+  HS_BEST C U K 3 < AR_BEST A T
+  K 1 A AR_RB_L B
+:AR_RB_E
+  ! R
+
+:AR_RECORD                          # (--)  the score of this game into its own table
+  GAME F N AR_RC_R *
+  GAME F K 1 S K 3 < AR_GNAMES A F HS_GAME C
+  AR_NOTEB UI_NEW C
+  &"level " UI_ADD C LEVEL F UI_ADDN C
+  AR_CODN F N AR_RC_1 *
+  &", " UI_ADD C AR_CODN F UI_ADDN C &" codons" UI_ADD C
+:AR_RC_1
+  SCORE F AR_NOTEB HS_ADD C AR_RANK T
+  HS_BEST C GAME F K 1 S K 3 < AR_BEST A T
+:AR_RC_R
+  R
 
 :AR_BCOL                            # (base -- rgb)  T C A G, as fasta.inc codes them
   K 4 A K 3 < SP_COLS A F R
@@ -837,10 +867,23 @@
   &"1 wall   2 rocks   3 climb   Q quits" UI_BAR C
 :AR_BA_1
   AR_LINE UI_NEW C
+  GAME F N AR_BA_B *
   &"score " UI_ADD C SCORE F UI_ADDN C
-  GAME F N AR_BA_2 *
   &"   lives " UI_ADD C LIVES F UI_ADDN C
   &"   level " UI_ADD C LEVEL F UI_ADDN C
+  &"   best " UI_ADD C GAME F K 1 S K 3 < AR_BEST A F UI_ADDN C
+  MODE F K 3 E N AR_BA_2 *
+  AR_RANK F N AR_BA_2 *
+  &"   number " UI_ADD C AR_RANK F UI_ADDN C &" of the best" UI_ADD C
+  AR_BA_2 B
+:AR_BA_B                            # out of a game: what the three stand at
+  &"best" UI_ADD C
+  K 0 AR_K T
+:AR_BA_BL
+  AR_K F K 3 GE AR_BA_2 *
+  &"   " UI_ADD C  AR_K F K 3 < AR_SHORTN A F UI_ADD C  &" " UI_ADD C
+  AR_K F K 3 < AR_BEST A F UI_ADDN C
+  AR_K F K 1 A AR_K T AR_BA_BL B
 :AR_BA_2
   AR_CODN F N AR_BA_3 *
   &"   codons " UI_ADD C AR_CODN F UI_ADDN C
@@ -1064,6 +1107,14 @@
 :AR_HE_2 .string "left right turn   up thrusts   space fires   P pause   Q the menu"
 :AR_HE_3 .string "left right walk   space or up jumps   P pause   Q the menu"
 :AR_MENUS .quad AR_MN_1 AR_MN_2 AR_MN_3
+:AR_GNAMES .quad AR_GN_1 AR_GN_2 AR_GN_3
+:AR_GN_1  .string "arcade-wall"
+:AR_GN_2  .string "arcade-rocks"
+:AR_GN_3  .string "arcade-climb"
+:AR_SHORTN .quad AR_SN_1 AR_SN_2 AR_SN_3
+:AR_SN_1  .string "wall"
+:AR_SN_2  .string "rocks"
+:AR_SN_3  .string "climb"
 :AR_MN_1 .string "1  wall    a wall of bases: every brick is one read"
 :AR_MN_2 .string "2  rocks   plasmid rings that split when they are shot"
 :AR_MN_3 .string "3  climb   platforms out of the gene, with a gap at every T"
@@ -1129,6 +1180,9 @@
 :MODE     .quad 0
 :GAME     .quad 0
 :SCORE    .quad 0
+:AR_RANK  .quad 0
+:AR_BEST  .quad 0 0 0
+:AR_NOTEB .zero 64
 :LIVES    .quad 3
 :LEVEL    .quad 1
 :FRAMES   .quad 0

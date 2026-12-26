@@ -32,6 +32,15 @@ In three dimensions (needs a graphics screen, better with sound)
                      Three levels; "helix 2" starts on the second
   helix FILE         three levels made of a gene: its length sets the
                      size, G+C the walls, stop codons the doors
+  helix easy|normal|hard   how hard it is (or press 1, 2 or 3 on the
+                     title screen).  It sets the health and antibodies
+                     you begin with, how fast and how hard a virus is,
+                     how many hits it takes, and what the game counts
+                     for: easy once, normal twice, hard four times.
+                     S on the pause screen puts the game on the disk
+                     and stops; R on the title screen takes it up
+                     again.  The best scores are kept too: see the
+                     scores program, or read /helix.hi yourself
 
 Words and numbers
   hangman            a word out of this machine and its biology
@@ -42,6 +51,12 @@ What they share
 ---------------
   games.inc          the screen, a line of input, numbers and words
                      read out of it, and the small formatting bits
+  hiscore.inc        the best scores as a text file on the disk, and
+                     one game put by to finish later.  A game says its
+                     name and gets /NAME.hi and /NAME.sav.  The same
+                     file lies in examples/apps, because a program's
+                     includes are copied to the disk from its own
+                     folder (tests/scoretest.py keeps the two equal)
   bio.inc            the standard genetic code: codon -> amino acid,
                      its letter and its three-letter name
   ops.inc            this machine's 64 codons and their opcode names
@@ -83,6 +98,10 @@ back when you leave.
 There is no floating point here - 64 opcodes and not one of them
 touches an FPU - so mandel scales every number by 2^24 and shifts a
 product back down with SAR.  That is the whole of its arithmetic.
+
+tests/scoretest.py gives hiscore.inc hundreds of scores and checks
+the table against the same rules in Python, reads a table written by
+hand, and puts a game of helix by on the disk and takes it up again.
 
 tests/helixtest.py checks helix's walls against a raycaster in Python
 and has a bot play its levels to the end.  genemap.inc makes a level

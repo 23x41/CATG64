@@ -115,6 +115,7 @@ R
 <tr><td class="m">codonfall [FILE]</td><td>falling bases; finish a codon and its opcode runs: see <a href="#codonfall">below</a></td></tr>
 <tr><td class="m">arcade [FILE]</td><td>three small games on one sprite library: see <a href="#arcade">below</a></td></tr>
 <tr><td class="m">tank [FILE]</td><td>genomes that copy themselves, with mistakes, and compete for a soup: see <a href="#tank">below</a></td></tr>
+<tr><td class="m">war [A B]</td><td>the core war: two genomes fighting in one memory: see <a href="#war">below</a></td></tr>
 <tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
@@ -653,6 +654,42 @@ and are drawn each in its own colour, and what lives is whatever copies itself b
 <p><code>tests/tanktest.py</code> keeps the whole soup a second time in Python &mdash; every cell, who owns it, every creature's pointer, stack, registers, energy and child buffer,
 and the dice that decide its mutations &mdash; and compares the two after every tick, for hundreds of ticks with mutation and hundreds without. Each of the 64 codons is also run on
 a genome written around it, and the tables in <code>soup.inc</code> are held equal to <code>OPDEF</code> in <code>CATG64.py</code>.</p>
+
+<h3 id="war">Two genomes in one memory: war</h3>
+<shot name="war"><code>war scanner mice</code> at tick 1200. Red is the scanner, walking the arena and asking who owns each cell; blue is mice, which has copied itself
+twice already. The dark cells inside each are stop codons that have been dropped there, and the white cell is the one each process is about to run.</shot>
+<p><code>war</code> is Core War played with codons. One arena of 512 cells, every cell a codon and every codon an opcode of this machine; two warriors are written into it far
+apart and each is given one process. A tick gives each <i>warrior</i> one codon, whatever its processes are doing, so eight processes think eight times as slowly as one. A process
+dies when it runs TAA &mdash; HALT, a stop codon &mdash; and a warrior with no processes left has lost. Nothing else ends a war but the clock, which calls it a draw at 6000 ticks.</p>
+<p>The 34 codons that are only arithmetic, stack and jumps run as they always do (<code>soup.inc</code>), and a jump can land anywhere in the arena: that is how a warrior is
+killed &mdash; make it run a cell you have written. The rest mean this in here:</p>
+<div class="tbl"><table>
+<thead><tr><th>codon</th><th>opcode</th><th>in the arena</th></tr></thead>
+<tbody>
+<tr><td class="m">GAT GAC</td><td class="m">FETCH8 STORE8</td><td>read a cell anywhere; write one, which makes the cell yours</td></tr>
+<tr><td class="m">GCG</td><td class="m">MOVE</td><td><code>(src dst --)</code> copy one cell to another: this is how a warrior copies itself</td></tr>
+<tr><td class="m">GAA</td><td class="m">FETCH16</td><td><code>(at -- whose)</code> 0 nobody, 1 mine, 2 the other one's: a scanner's eye</td></tr>
+<tr><td class="m">GTT</td><td class="m">FILL</td><td>SPLIT <code>(at --)</code> another process of mine starts there, up to eight</td></tr>
+<tr><td class="m">TAA</td><td class="m">HALT</td><td>this process is dead</td></tr>
+<tr><td class="m">GGT</td><td class="m">INB</td><td>SENSE: 0 where I am now, 1 the arena's size, 2 my processes, 3 a die, 4 the tick, 5 the cells I have written, 6 the other one's processes</td></tr>
+</tbody></table></div>
+<p>A warrior does not know where it was loaded until it asks. <code>LIT 0 INB LIT 3 SUB</code> leaves the cell it begins at, and every address it uses is counted from there, which
+is why a jump in these genomes is five codons rather than two: push the offset, add the place it began at, jump. The four warriors built in are written that way, and the source
+prints each of them codon by codon:</p>
+<div class="tbl"><table>
+<thead><tr><th>warrior</th><th>codons</th><th>what it does</th></tr></thead>
+<tbody>
+<tr><td class="m">dwarf</td><td>48</td><td>stands still and drops a stop codon every five cells, round and round the arena, never bombing the ground it stands on</td></tr>
+<tr><td class="m">gemini</td><td>64</td><td>copies all of itself 384 cells on and jumps into the copy: a moving target</td></tr>
+<tr><td class="m">mice</td><td>75</td><td>the same copy, but it leaves a process behind in the old house and moves on: it multiplies</td></tr>
+<tr><td class="m">scanner</td><td>56</td><td>walks the arena asking who owns each cell, and drops a stop codon on whatever it finds of the other one's</td></tr>
+</tbody></table></div>
+<p><code>war mice dwarf</code> sets any two of them against each other, <b>A</b> and <b>B</b> change red's and blue's warrior while it runs, and <b>R</b> starts another round and
+keeps the tally. A genome of your own goes in just as well: <code>war mine.fa scanner</code> reads a FASTA file and takes its first 96 codons, which is also how a genome saved
+from <a href="#tank">tank</a> can be put in the ring.</p>
+<p><code>tests/wartest.py</code> keeps the whole arena a second time in Python &mdash; all 512 cells, who owns each one, and every process with its pointer, stack, return stack and
+registers &mdash; and compares the two after every tick of whole battles, until one warrior has no processes left. The four genomes are assembled there from opcode names and held
+equal to the tables in <code>war.aa</code>, so a warrior cannot drift from what the manual says it is.</p>
 
 <h3 id="world">A place to walk about in: world</h3>
 <shot name="world"><code>world cat-agouti sars-cov-2 human-tp53 jellyfish-gfp</code>: the cat's agouti gene, on the coronavirus, between plants of p53. The green animal, a jellyfish's gene, has come to look.</shot>

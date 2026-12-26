@@ -1,0 +1,84 @@
+# scores.aa -- the best scores of every game that keeps any
+#   catg> scores                 every table there is
+#   catg> scores helix           one of them
+#   catg> scores clear helix     empty that one
+#
+# A game's table is the file /NAME.hi, written by hiscore.inc: text, a line to a score.
+# This program knows the games that keep one, and reads any other name it is given, so a
+# game written tomorrow needs nothing changed here:  scores mygame.
+  MAIN B
+.const SC_COUNT 5                              # the games below
+.include "hiscore.inc"
+:MAIN
+  ARGV SC_WORD C SC_A1 T                       # the first word, and SC_REST is the rest
+  SC_A1 F FETCH8 N SC_ALL *
+  SC_A1 F &"clear" STREQ SC_CLEAR *
+  SC_A1 F SC_ONE B
+:SC_ALL
+  K 0
+:SC_L                                          # ( i )
+  D SC_COUNT GE SC_LE *
+  D K 3 < SC_GAMES A F SC_ONE C
+  K 1 A SC_L B
+:SC_LE
+  ! R
+:SC_CLEAR
+  SC_REST F FETCH8 N SC_CL_NO *
+  SC_REST F SC_WORD C SC_NAME T
+  SC_NAME F HS_GAME C
+  HS_WIPE C
+  "the table of " SC_NAME F PUTS " is empty now" CR R
+:SC_CL_NO
+  "scores clear NAME -- which game?" CR R
+
+:SC_ONE                                        # (name --)
+  SC_NAME T
+  SC_NAME F HS_GAME C
+  "\e[1m" SC_NAME F PUTS "\e[0m" CR
+  HS_N C N SC_NONE *
+  K 0
+:SC_O_L                                        # ( i )
+  D HS_N C GE SC_O_E *
+  "  " D HS_ROW C PUTS CR
+  K 1 A SC_O_L B
+:SC_O_E
+  ! CR R
+:SC_NONE
+  "  nothing yet" CR CR R
+
+# the first word of a line, in a buffer of its own; SC_REST is what follows it
+:SC_WORD                                       # (addr -- addr)
+  SC_P T  SC_BUF SC_Q T
+:SW_SP
+  SC_P F FETCH8 K 32 E N SW_W *
+  SC_P F K 1 A SC_P T SW_SP B
+:SW_W
+  SC_P F FETCH8 D N SW_E *
+  K 32 E SW_E2 *
+  SC_P F FETCH8 SC_Q F STORE8
+  SC_Q F K 1 A SC_Q T
+  SC_P F K 1 A SC_P T SW_W B
+:SW_E
+  !
+:SW_E2
+  K 0 SC_Q F STORE8
+:SW_SP2                                        # past the spaces after it
+  SC_P F FETCH8 K 32 E N SW_R *
+  SC_P F K 1 A SC_P T SW_SP2 B
+:SW_R
+  SC_P F SC_REST T
+  SC_BUF R
+
+.align 8
+:SC_A1    .quad 0
+:SC_NAME  .quad 0
+:SC_REST  .quad 0
+:SC_P     .quad 0
+:SC_Q     .quad 0
+:SC_GAMES .quad SC_G1 SC_G2 SC_G3 SC_G4 SC_G5
+:SC_G1    .string "helix"
+:SC_G2    .string "codonfall"
+:SC_G3    .string "arcade-wall"
+:SC_G4    .string "arcade-rocks"
+:SC_G5    .string "arcade-climb"
+:SC_BUF   .zero 104

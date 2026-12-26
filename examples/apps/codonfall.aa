@@ -24,6 +24,9 @@
 #   left right (or A D)  move      down (or S)  a row at a time
 #   space  drop it now   P pause   Q or Esc  quit
 #
+# What you score is kept on the disk, in /codonfall.hi (hiscore.inc), and the bar says what
+# the best game so far came to.
+#
 # The names and the codons come from CODON_TO_OP in CATG64.py; tests/codonfalltest.py holds
 # this file's tables equal to them, so the game cannot drift from the assembler.
 # CF_HOLD 1 holds the clock still, so that nothing falls on its own: that is how the tests
@@ -39,6 +42,7 @@
 .include "fasta.inc"
 .include "ui.inc"
 .include "play.inc"
+.include "hiscore.inc"
 :MAIN
   FA_ARGS C
   FA_ARG1 F FETCH8 N CF_DICE *
@@ -51,6 +55,7 @@
   __TICKS F PL_SEED T
 :CF_WELL
   UI_OPEN C N CF_NOFB *
+  &"codonfall" HS_GAME C
   CF_SETUP C
 :CF_LOOP
   CF_KEYS C
@@ -84,10 +89,19 @@
   K 0 CF_TSN T  K 0 CF_RSN T  K 0 CF_GI T
   CF_FILLQ C
   K 0 CF_LAST T  K -1 CF_LASTC T  K 0 CF_FIZZ T  K 0 CF_BONUS T  K 0 CF_SWEPT T
-  K 0 MODE T  K 28 CF_GRAV T
+  K 0 MODE T  K 28 CF_GRAV T  K 0 CF_RANK T
   __TICKS F CF_STEP T
   CF_SPAWN C
   K 1 CF_STALE T R
+
+:CF_RECORD                          # (--)  the score of this game into the table
+  CF_NOTEB UI_NEW C
+  &"level " UI_ADD C CF_LEVEL F UI_ADDN C
+  &", " UI_ADD C CF_RUN F UI_ADDN C &" codons" UI_ADD C
+  CF_GENE F N CF_RC_1 *
+  &", a gene" UI_ADD C
+:CF_RC_1
+  SCORE F CF_NOTEB HS_ADD C CF_RANK T R
 
 :CF_AT                              # (row col -- address)
   Z CF_W M A CF_CELLS A R
@@ -130,6 +144,7 @@
   K 0 CF_PY T
   K 0 CF_PX F CF_GET C N CF_SP_OK *
   K 2 MODE T                        # nowhere to put it: the game is over
+  CF_RECORD C
   K 3 K 18000 K 220 K 900 SOUND K 4000 BEND
   K 1 CF_STALE T R
 :CF_SP_OK
@@ -530,6 +545,10 @@
   CF_LINE UI_NEW C &"score " UI_ADD C SCORE F UI_ADDN C
   &"   level " UI_ADD C CF_LEVEL F UI_ADDN C
   &"   codons " UI_ADD C CF_RUN F UI_ADDN C
+  &"   best " UI_ADD C HS_BEST C UI_ADDN C
+  CF_RANK F N CF_DR_0 *
+  &"   number " UI_ADD C CF_RANK F UI_ADDN C &" of the best" UI_ADD C
+:CF_DR_0
   CF_GENE F N CF_DR_1 *
   &"   " UI_ADD C FA_TITLE K 28 CF_SHORTEN C
 :CF_DR_1
@@ -751,6 +770,8 @@
 :CF_GI     .quad 0
 :MODE      .quad 0
 :SCORE     .quad 0
+:CF_RANK   .quad 0
+:CF_NOTEB  .zero 64
 :CF_LEVEL  .quad 1
 :CF_RUN    .quad 0
 :CF_CHAIN  .quad 0

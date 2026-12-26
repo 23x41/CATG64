@@ -715,7 +715,7 @@ def t_asm(): return rig.builds(rig.READY, "codonfall")
 def boot():
     files = {"dna/small/" + GENE: open(os.path.join(SMALL, GENE), "rb").read()}
     rig.READY = rig.ready([CODONFALL], files, video=(640, 480),
-                          sources=("codonfall.aa", "fasta.inc", "ui.inc", "play.inc"))
+                          sources=("codonfall.aa", "fasta.inc", "ui.inc", "play.inc", "hiscore.inc"))
 
 
 if __name__ == "__main__":

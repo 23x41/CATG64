@@ -48,7 +48,8 @@ file on the disk, a <code>.aa</code> source (assembled and run) or DNA (run as a
 <h2 id="desktop">The desktop</h2>
 <shot name="os-desktop" class="os">The desktop. A file's tile has its <a href="@disks#badge">own icon</a>, worked out from its bytes; <kbd>j</kbd> plays its jingle.</shot>
 <p><code>gui</code> opens the desktop (<code>lib/gui.aa</code>). Every program, folder, <code>.aa</code> source, DNA and text file in the current folder is a tile; at <code>/</code> the programs built into the kernel are tiles too, and so is <b>edit</b>, <a href="#editor">the editor</a>.
-The taskbar along the bottom has the start menu, the program in the window, the folder, the free disk space, the volume and a clock.</p>
+The taskbar along the bottom has the start menu, the program in the window, the folder, the free disk space, the volume and a clock. Its colours, its wallpaper and the way the clock
+reads all come from <a href="#settings">the settings</a>.</p>
 <div class="tbl"><table>
 <thead><tr><th>to</th><th>mouse</th><th>keys</th></tr></thead>
 <tbody>
@@ -72,6 +73,25 @@ So the × stops a program that is waiting for a key, and the shell's own way of 
 When it ends its window stays, with what it printed, until it is closed.</p>
 <p>When the pointer rests on a tile for half a second a box says what it is, with its kind and size (<code>lib/tips.aa</code>). A DNA file shows its title line, an <code>.aa</code> file the comment it begins with, a text file its first sentence. The programs and folders that come with CATG64 are in a list at the end of <code>lib/tips.aa</code>; for a program of your own, keep its source beside it and the box shows that source's first comment.</p>
 <p>With a sound card the desktop makes small sounds of its own: two notes up when a window opens, two down when it closes, and a low growl when a program crashes or there is no room for another window. The volume in the taskbar is for everything that plays, songs and games too, and it stays as you set it until the machine is switched off. A program's own <code>SNDVOL</code> works within it.</p>
+<h3 id="settings">What the machine remembers: /catg.cfg</h3>
+<p>The kernel keeps eight settings (<code>lib/conf.aa</code>), read from <code>/catg.cfg</code> when it boots and written back by the <a href="@disks#settings"><code>settings</code></a> program:</p>
+<div class="tbl"><table>
+<thead><tr><th>setting</th><th>what it is</th><th>at the start</th></tr></thead>
+<tbody>
+<tr><td class="m">theme</td><td>the desktop's colours: 0 neon, 1 lab, 2 amber, 3 ice</td><td class="m">0</td></tr>
+<tr><td class="m">wall</td><td>the wallpaper: 0 the helices, 1 plain, 2 a gene read as a fractal</td><td class="m">0</td></tr>
+<tr><td class="m">gene</td><td>the DNA file for <code>wall=2</code></td><td>nothing</td></tr>
+<tr><td class="m">volume</td><td>how loud everything plays, 0 to 255</td><td class="m">255</td></tr>
+<tr><td class="m">sounds</td><td>the desktop's own small sounds, 0 or 1</td><td class="m">1</td></tr>
+<tr><td class="m">clock</td><td>the taskbar clock, 12 hours or 24</td><td class="m">24</td></tr>
+<tr><td class="m">tz</td><td>hours from UTC, &minus;12 to 14 (the clock in the chip keeps UTC)</td><td class="m">0</td></tr>
+<tr><td class="m">boot</td><td>a command the shell runs when the machine starts</td><td>nothing</td></tr>
+</tbody></table></div>
+<p>The file is text, one <code>name=value</code> to a line, with <code>#</code> for a comment: spaces around either side are ignored, and a name this OS knows nothing about is
+passed over, so a newer <code>/catg.cfg</code> does no harm on an older kernel. Any program can read and write the settings &mdash; <code>CONFGET</code> and <code>CONFSET</code> take
+the name, <code>CONFSAVE</code> writes the file, <code>CONFLOAD</code> reads it again &mdash; which is how <a href="@disks#lens"><code>lens</code></a> makes the gene on its screen
+the wallpaper with <kbd>w</kbd>. The desktop reads them when it opens and again whenever a program's window closes, so a change made in <code>settings</code> is on the screen as
+soon as you close it.</p>
 <p>The desktop is drawn into a buffer in memory and copied to the screen around the window in one go, so it doesn't flicker; the pointer keeps a copy of the pixels
 under it and puts them back before anything is drawn there. The desktop writes what it does to COM1 as <code>gui: ...</code> lines, which is how <code>tests/guitest.py</code>
 follows it on the emulator.</p>

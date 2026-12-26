@@ -1,0 +1,417 @@
+# settings.aa -- how this machine looks, sounds and starts
+#   catg> settings
+#
+#   up down     a setting            left right  change it
+#   Enter       type a text one (Enter again ends it, Esc leaves it as it was)
+#   S           save it to /catg.cfg       R  read the file again
+#   Q or Esc    quit (it asks once if something is not saved)
+#   A click picks a setting; a click on the right of it changes it.
+#
+# The settings live in /catg.cfg, which lib/conf.aa reads and writes.  The
+# desktop reads them when it starts and whenever a program has ended, so
+# closing this window is enough for the colours, the wallpaper, the volume
+# and the clock to change.  The kernel reads them at boot, and runs `boot`
+# as if it had been typed at the shell.
+#
+#   theme   the desktop's colours: neon, lab, amber, ice
+#   wall    the wallpaper: the two helices, nothing, or a DNA file read as
+#           the chaos game (`lens` 1).  `lens` has a key that sets both
+#           this and gene to the file it is showing
+#   gene    that DNA file
+#   volume  0 to 255, as the loudspeaker on the taskbar sets it
+#   sounds  the desktop's own sounds, as a window opens and closes
+#   clock   12 or 24 hours        tz  hours from UTC
+#   boot    a command to run when the machine starts, "gui" for instance
+#
+# The colours here are the same four sets as lib/gui.aa (GUI_THEMES), so
+# the panel on the right shows what the desktop will look like.
+
+.const RSZ    56                    # a setting: name, kind, low, high, step, words, help
+.const NROWS  8
+.const K_WORD 0                     # kinds: one of a few words
+.const K_NUM  1                     #        a number between low and high
+.const K_TEXT 2                     #        text, typed
+.const K_CLK  3                     #        12 or 24
+  MAIN B
+.include "ui.inc"
+:MAIN
+  UI_OPEN C N NOFB *
+  K 1 UI_CASE T                     # paths are typed here, so small letters stay small
+  CONFLOAD !                        # the file as it is now (the kernel read it at boot)
+  K 0 DIRTY T  K 0 SEL T  K 0 EDITING T
+  NOTE UI_NEW C &"the desktop takes these when this window closes" UI_ADD C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C
+:LO_1
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  GEND R
+:NOFB
+  "settings draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# the settings themselves
+# ---------------------------------------------------------------------
+:ROW      RSZ M SETS A R            # (i -- its record)
+:NAMEOF   ROW C F R                 # (i -- its name)
+:KINDOF   ROW C K 8 A F R
+:LOOF     ROW C K 16 A F R
+:HIOF     ROW C K 24 A F R
+:STEPOF   ROW C K 32 A F R
+:WORDSOF  ROW C K 40 A F R
+:HELPOF   ROW C K 48 A F R
+
+:GETV                               # (i -- value)  a number, or the address of a text one
+  NAMEOF C CONFGET R
+:SETN                               # (i value --)
+  Z NAMEOF C Z CONFSET R
+
+:PUTNS                              # (n x y rgb --)  a number, with a minus if it is below zero
+  PS_C T PS_Y T PS_X T PS_N T
+  PSB UI_NEW C
+  PS_N F K 0 L N PS_POS *
+  &"-" UI_ADD C  K 0 PS_N F S PS_N T
+:PS_POS
+  PS_N F UI_ADDN C
+  PSB PS_X F PS_Y F PS_C F UI_PUT C R
+
+:WORDOF                             # (i -- text)  what its value is called
+  D KINDOF C K_CLK E WO_CLK *
+  D GETV C U LOOF C S K 3 < Z WORDSOF C A F R
+:WO_CLK
+  D GETV C K 12 E N WO_24 *
+  WORDSOF C F R
+:WO_24
+  WORDSOF C K 8 A F R
+
+:CHANGE                             # (i d --)  one step up or down
+  CH_D T CH_I T
+  CH_I F KINDOF C D K_TEXT E CH_NO *
+  D K_CLK E CH_CLK *
+  !
+  CH_I F GETV C  CH_D F CH_I F STEPOF C M A
+  CH_I F LOOF C MAX  CH_I F HIOF C MIN
+  CH_I F Z SETN C  K 1 DIRTY T R
+:CH_CLK                             # 12 and 24 are the only two
+  ! K 36 CH_I F GETV C S  CH_I F Z SETN C  K 1 DIRTY T R
+:CH_NO
+  ! R
+
+# ---------------------------------------------------------------------
+# typing a text setting
+# ---------------------------------------------------------------------
+:TYPEIT                             # (--)  Enter on gene or boot
+  SEL F KINDOF C K_TEXT E N TY_NO *
+  SEL F GETV C COPYIN C
+  K 1 EDITING T
+:TY_NO
+  R
+
+:COPYIN                             # (src --)  into EDB
+  D STRLEN K 63 MIN EDN T
+  EDB EDN F MOVE
+  K 0 EDB EDN F A STORE8 R
+
+:EDKEY                              # (key --)  while a text setting is being typed
+  D K 27 E ED_ESC *
+  D K 10 E U K 13 E O ED_OK *
+  D K 8 E U K 127 E O ED_BS *
+  D K 32 L ED_X *
+  D K 126 G ED_X *
+  EDN F K 63 G ED_X *
+  EDB EDN F A STORE8
+  EDN F K 1 A EDN T  K 0 EDB EDN F A STORE8 R
+:ED_X    ! R
+:ED_BS   ! EDN F N ED_R *
+  EDN F K 1 S EDN T  K 0 EDB EDN F A STORE8 R
+:ED_R    R
+:ED_OK   ! SEL F EDB SETN C  K 0 EDITING T  K 1 DIRTY T
+  NOTE UI_NEW C SEL F NAMEOF C UI_ADD C &" is now " UI_ADD C EDB UI_ADD C R
+:ED_ESC  ! K 0 EDITING T R
+
+# ---------------------------------------------------------------------
+# the file
+# ---------------------------------------------------------------------
+:SAVE                               # (--)
+  CONFSAVE D N SV_OK *
+  NOTE UI_NEW C &"could not write /catg.cfg: error " UI_ADD C UI_ADDN C R
+:SV_OK
+  ! K 0 DIRTY T
+  NOTE UI_NEW C &"saved to /catg.cfg -- the desktop takes them when this window closes" UI_ADD C R
+
+:REREAD                             # (--)  what is on the disk, as it is
+  CONFLOAD N RR_NO *
+  K 0 DIRTY T  K 0 EDITING T
+  NOTE UI_NEW C &"read /catg.cfg again" UI_ADD C R
+:RR_NO
+  NOTE UI_NEW C &"there is no /catg.cfg yet: S writes it" UI_ADD C R
+
+# ---------------------------------------------------------------------
+# keys and the mouse
+# ---------------------------------------------------------------------
+:KEYS
+:KE_L
+  UI_KEY C D K -1 E KE_E *
+  EDITING F N KE_NOED *
+  EDKEY C KE_L B
+:KE_NOED
+  D K 1001 E KE_UP *
+  D K 1002 E KE_DN *
+  D K 1003 E KE_RT *
+  D K 1004 E KE_LF *
+  D K 10 E U K 13 E O KE_ENT *
+  D K 2000 E KE_CLICK *
+  D K 'S' E U K 's' E O KE_SAVE *
+  D K 'R' E U K 'r' E O KE_RR *
+  D K 27 E U K 'Q' E O U K 'q' E O KE_Q *
+  ! KE_L B
+:KE_E    ! R
+:KE_UP   ! SEL F NROWS A K 1 S NROWS % SEL T KE_NOTE B
+:KE_DN   ! SEL F K 1 A NROWS % SEL T KE_NOTE B
+:KE_RT   ! SEL F K 1 CHANGE C KE_L B
+:KE_LF   ! SEL F K -1 CHANGE C KE_L B
+:KE_ENT  ! TYPEIT C KE_L B
+:KE_SAVE ! SAVE C KE_L B
+:KE_RR   ! REREAD C KE_L B
+:KE_NOTE                            # a new row: what it is for
+  NOTE UI_NEW C SEL F HELPOF C UI_ADD C KE_L B
+:KE_Q
+  ! DIRTY F N KE_BYE *
+  SURE F KE_BYE *
+  K 1 SURE T
+  NOTE UI_NEW C &"not saved!  S saves, Esc or Q again leaves it as the file has it" UI_ADD C KE_L B
+:KE_BYE
+  K 1 QUITS T R
+
+:KE_CLICK                           # a row, and its right-hand half changes it
+  !
+  K 0
+:CK_L                               # ( i )
+  D NROWS L N CK_E *
+  D ROWY C CKY T
+  K 0 CKY F UI_W F PANW C S ROWH C UI_IN C CK_HIT *
+  K 1 A CK_L B
+:CK_E
+  ! KE_L B
+:CK_HIT                             # ( i )
+  D SEL T
+  NOTE UI_NEW C D HELPOF C UI_ADD C
+  UI_MX F VALX C G N CK_SEL *
+  D KINDOF C K_TEXT E CK_TYPE *
+  K 1 CHANGE C KE_L B
+:CK_TYPE
+  ! TYPEIT C KE_L B
+:CK_SEL
+  ! KE_L B
+
+# ---------------------------------------------------------------------
+# the screen
+# ---------------------------------------------------------------------
+:ROWH     UI_TS F K 30 M R          # (-- height of a row)
+:ROWY     ROWH C M UI_TS F K 96 M A R    # (i -- its top)
+:VALX     UI_TS F K 200 M R         # (-- where the values begin)
+:PANW     UI_TS F K 300 M R         # (-- the panel on the right)
+
+:DRAW
+  K 0 K 0 UI_W F UI_AH F UI_BACK F FILLRECT
+  &"SETTINGS" UI_TS F K 24 M UI_TS F K 24 M K 0xFF2BD6 K -1 UI_TS F K 2 M GTEXTS
+  &"/catg.cfg" UI_TS F K 24 M K 24 A UI_TS F K 64 M K 0x5A6488 UI_PUT C
+  DIRTY F N DR_CLEAN *
+  &"not saved" UI_W F PANW C S UI_TS F K 110 M S UI_TS F K 64 M K 0xFFE45E UI_PUT C
+:DR_CLEAN
+  K 0
+:DR_L                               # ( i )
+  D NROWS L N DR_E *
+  D DRAWROW C
+  K 1 A DR_L B
+:DR_E
+  !
+  PANEL C
+  EDITING F N DR_BAR *
+  BARB UI_NEW C &"typing " UI_ADD C SEL F NAMEOF C UI_ADD C &":  Enter ends it, Esc leaves it as it was" UI_ADD C
+  BARB UI_BAR C  NOTE K 0xA9B8D0 UI_SAY C R
+:DR_BAR
+  &"arrows: pick and change \xC2\xB7 Enter: type \xC2\xB7 S: save \xC2\xB7 R: read again \xC2\xB7 Q: quit" UI_BAR C
+  NOTE K 0xA9B8D0 UI_SAY C R
+
+:DRAWROW                            # (i --)
+  D ROWY C RY T
+  D SEL F E D ROWSEL T N DW_NOSEL *
+  UI_TS F K 16 M RY F UI_W F PANW C S UI_TS F K 36 M S ROWH C UI_TS F K 6 M S K 0x2A0F45 FILLRECT
+  UI_TS F K 16 M RY F K 3 ROWH C UI_TS F K 6 M S K 0xFF2BD6 FILLRECT
+:DW_NOSEL
+  D NAMEOF C UI_TS F K 32 M RY F UI_TS F K 6 M A
+  K 0xF0F6FF K 0xA9B8D0 ROWSEL F  CHOOSE C UI_PUT C
+  D KINDOF C D K_TEXT E DW_TEXT *
+  D K_NUM E DW_NUM *
+  ! D WORDOF C VALX C RY F UI_TS F K 6 M A K 0x00F0FF UI_PUT C
+  DW_EXTRA B
+:DW_NUM
+  ! D GETV C VALX C RY F UI_TS F K 6 M A K 0x39FF14 PUTNS C
+  DW_EXTRA B
+:DW_TEXT
+  !
+  D SEL F E EDITING F P DW_TYPING *
+  D GETV C D FETCH8 N DW_EMPTY *
+  VALX C RY F UI_TS F K 6 M A K 0xFFE45E UI_PUT C
+  DW_EXTRA B
+:DW_EMPTY
+  ! &"(none)" VALX C RY F UI_TS F K 6 M A K 0x5A6488 UI_PUT C
+  DW_EXTRA B
+:DW_TYPING
+  EDB VALX C RY F UI_TS F K 6 M A K 0xF0F6FF UI_PUT C
+  &"_" VALX C EDB STRLEN K 3 < UI_TS F M A RY F UI_TS F K 6 M A K 0xFF2BD6 UI_PUT C
+:DW_EXTRA                           # ( i )  the volume, as a bar
+  D NAMEOF C &"volume" STREQ N DW_E *
+  D GETV C RY F VBAR C
+:DW_E
+  ! R
+
+:VBAR                               # (volume y --)
+  VY T
+  VALX C UI_TS F K 60 M A VY F UI_TS F K 8 M A UI_TS F K 104 M UI_TS F K 10 M K 0x3A2A5A FILLRECT
+  VALX C UI_TS F K 60 M A VY F UI_TS F K 8 M A
+  K 2 ' UI_TS F K 104 M M K 255 V  UI_TS F K 10 M K 0x00F0FF FILLRECT ! R
+
+:CHOOSE                               # (a b flag -- a | b)
+  CH_A * Z ! R
+:CH_A
+  ! R
+
+# ---------------------------------------------------------------------
+# the panel: what the desktop will look like
+# ---------------------------------------------------------------------
+:PANEL
+  UI_W F PANW C S PX T
+  THEMEOF C TH T                     # the five colours we draw with
+  UI_TS F K 56 M PY T                # where the little desktop begins
+  PANW C UI_TS F K 24 M S PW T
+  &"PREVIEW" PX F UI_TS F K 24 M K 0xA9B8D0 UI_PUT C
+  PX F PY F PW F UI_TS F K 150 M TH F K 16 A F FILLRECT                            # the desktop
+  PX F PY F PW F UI_TS F K 2 M TH F F FILLRECT
+  PX F UI_TS F K 20 M A  PY F UI_TS F K 20 M A  UI_TS F K 90 M UI_TS F K 74 M TH F K 24 A F FILLRECT   # a tile
+  PX F UI_TS F K 20 M A  PY F UI_TS F K 20 M A  UI_TS F K 90 M UI_TS F K 2 M TH F F FILLRECT
+  &"app" PX F UI_TS F K 44 M A  PY F UI_TS F K 48 M A  TH F K 8 A F UI_PUT C
+  PX F  PY F UI_TS F K 114 M A  PW F UI_TS F K 36 M TH F K 32 A F FILLRECT         # the taskbar
+  &"\xE2\x97\x88 CATG64" PX F UI_TS F K 8 M A  PY F UI_TS F K 122 M A  TH F F UI_PUT C
+  CLOCKTEXT C  PX F PW F A UI_TS F K 84 M S  PY F UI_TS F K 122 M A  K 0xF0F6FF UI_PUT C
+  &"wallpaper: " PX F  PY F UI_TS F K 176 M A  K 0x5A6488 UI_PUT C
+  K 1 WORDOF C PX F UI_TS F K 130 M A  PY F UI_TS F K 176 M A  K 0x00F0FF UI_PUT C
+  K 1 GETV C K 2 E N PA_R *
+  K 2 GETV C D FETCH8 N PA_NOGENE *
+  PX F  PY F UI_TS F K 202 M A  K 0xFFE45E UI_PUT C R
+:PA_NOGENE
+  ! &"(no gene: the helices instead)" PX F  PY F UI_TS F K 202 M A  K 0xE0245E UI_PUT C
+:PA_R
+  R
+
+:THEMEOF                            # (-- the five colours of the chosen theme)
+  K 0 GETV C K 0 MAX K 3 MIN K 40 M THEMES A R
+
+:CLOCKTEXT                          # (-- text)  the time as the settings will show it
+  EPOCH K 6 GETV C K 3600 M A K 86400 % K 86400 A K 86400 % CT T
+  CLKB UI_NEW C
+  CT F K 3600 V HOUR12 C TWO C UI_ADD C &":" UI_ADD C
+  CT F K 3600 % K 60 V TWO C UI_ADD C
+  K 5 GETV C K 12 E N CT_24 *
+  &" am" &" pm" CT F K 3600 V K 12 L  CHOOSE C UI_ADD C
+:CT_24
+  CLKB R
+:HOUR12                             # (hour -- hour)
+  K 5 GETV C K 12 E N H12_R *
+  K 12 % D N H12_Z *
+  R
+:H12_Z   ! K 12 R
+:H12_R   R
+:TWO                                # (n -- text)  two digits
+  D K 10 V K 48 A TWOB STORE8  K 10 % K 48 A TWOB K 1 A STORE8
+  K 0 TWOB K 2 A STORE8  TWOB R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:SETS                               # name, kind, low, high, step, words, help
+.quad N_THEME K_WORD 0   3   1  W_THEME H_THEME
+.quad N_WALL  K_WORD 0   2   1  W_WALL  H_WALL
+.quad N_GENE  K_TEXT 0   0   0  0       H_GENE
+.quad N_VOL   K_NUM  0   255 15 0       H_VOL
+.quad N_SND   K_WORD 0   1   1  W_ONOFF H_SND
+.quad N_CLOCK K_CLK  0   0   0  W_CLOCK H_CLOCK
+.quad N_TZ    K_NUM  -12 14  1  0       H_TZ
+.quad N_BOOT  K_TEXT 0   0   0  0       H_BOOT
+
+:N_THEME .string "theme"
+:N_WALL  .string "wall"
+:N_GENE  .string "gene"
+:N_VOL   .string "volume"
+:N_SND   .string "sounds"
+:N_CLOCK .string "clock"
+:N_TZ    .string "tz"
+:N_BOOT  .string "boot"
+.align 8
+:W_THEME .quad TH_0 TH_1 TH_2 TH_3
+:W_WALL  .quad WA_0 WA_1 WA_2
+:W_ONOFF .quad OF_0 OF_1
+:W_CLOCK .quad CL_12 CL_24
+:TH_0 .string "neon"
+:TH_1 .string "lab"
+:TH_2 .string "amber"
+:TH_3 .string "ice"
+:WA_0 .string "two helices"
+:WA_1 .string "plain"
+:WA_2 .string "a gene"
+:OF_0 .string "off"
+:OF_1 .string "on"
+:CL_12 .string "12-hour"
+:CL_24 .string "24-hour"
+:H_THEME .string "theme: the colours of the desktop, its windows and its taskbar"
+:H_WALL  .string "wall: the two helices, a plain lab, or a DNA file as the chaos game"
+:H_GENE  .string "gene: the DNA file for wall=a gene.  Enter types it; `lens` can set it"
+:H_VOL   .string "volume: 0 to 255, the same the loudspeaker on the taskbar sets"
+:H_SND   .string "sounds: the desktop's own sounds, as a window opens and closes"
+:H_CLOCK .string "clock: 12 or 24 hours on the taskbar"
+:H_TZ    .string "tz: hours from UTC, so the clock says the time where you are"
+:H_BOOT  .string "boot: a command the machine runs when it starts, `gui` for instance"
+.align 8
+# the same four sets as GUI_THEMES in lib/gui.aa: accent, second, tile,
+# tile lit, taskbar
+:THEMES
+.quad 0xFF2BD6 0x00F0FF 0x120A24 0x2A0F45 0x0D0818
+.quad 0x39FF14 0xB7FF8A 0x071408 0x0F2A12 0x050C06
+.quad 0xFFB000 0xFFE45E 0x1A1203 0x3A2A08 0x120C02
+.quad 0x4FC3FF 0xA8E8FF 0x0A1420 0x14283F 0x060D16
+.align 8
+:SEL     .quad 0
+:DIRTY   .quad 0
+:SURE    .quad 0
+:QUITS   .quad 0
+:FRAMES  .quad 0
+:EDITING .quad 0
+:EDN     .quad 0
+:RY      .quad 0
+:ROWSEL  .quad 0
+:CKY     .quad 0
+:VY      .quad 0
+:PX      .quad 0
+:PY      .quad 0
+:PW      .quad 0
+:TH      .quad 0
+:CT      .quad 0
+:CH_I    .quad 0
+:CH_D    .quad 0
+:PS_N    .quad 0
+:PS_X    .quad 0
+:PS_Y    .quad 0
+:PS_C    .quad 0
+:PSB     .zero 32
+:EDB     .zero 72
+:NOTE    .zero 128
+:CLKB    .zero 24
+:BARB    .zero 128
+:TWOB    .zero 8

@@ -105,6 +105,7 @@
   __GFX_BEGIN C
   K 1 __G_FULL T  K 1 __T_NOMP T  __GU_PHIDE __T_PHOOK T
   __GU_OOPS __APP_BADHOOK T  K 0 __GU_VDR T
+  __GU_CONF C
   __GU_WALL C
   __GU_SCAN C
   __GU_RAWM C __GU_PB T __GU_PY T __GU_PX T
@@ -169,6 +170,7 @@
   __GU_NZ F N __GU_LV_GO *
   K 0 __GU_QUIT T  &"gui: windows open\n" __GU_SER C  __GU_LOOP B
 :__GU_LV_GO
+  __GU_VKEEP C
   __GU_UNDO C
   __GFX_END C CLS
   &"gui: bye\n" __GU_SER C
@@ -306,6 +308,9 @@
   K 48 A __GUW_GH B
 :__GUW_GHE
   !
+  __GU_WMODE F K 1 E __GUW_PLAIN *               # the settings say what goes on top of it
+  __GU_WMODE F K 2 E __GUW_FROMGENE *
+:__GUW_HELIXES
   __GU_W F K 40 V __GUV_K T
 :__GUW_RN                      # streams of bases, brightest at the bottom
   __GUV_K F N __GUW_RNE *
@@ -328,15 +333,131 @@
 :__GUW_RLE
   __GUV_K F K 1 S __GUV_K T __GUW_RN B
 :__GUW_RNE
-  __GU_W F K 160 V __GUV_K T                                     # a watermark, under the helices
-  &"CATG64" __GU_W F __GUV_K F K 48 M S K 24 S  __GU_H F __GUV_K F K 4 < S K 76 S  K 0x0A2A34 K -1 __GUV_K F __GFX_TEXTS C
+  __GUW_MARK C                                                   # a watermark, under the helices
   K -40 __GU_H F K 40 M K 100 V  __GU_W F K 40 A  __GU_H F K 20 M K 100 V    # a thin one, far away
   __GU_H F K 26 V  __GU_W F K 9 M K 100 V  K 1 __GUW_HELIX C
   K -40 __GU_H F K 84 M K 100 V  __GU_W F K 40 A  __GU_H F K 46 M K 100 V    # a big one, near
   __GU_H F K 6 V  __GU_W F K 24 M K 100 V  K 0 __GUW_HELIX C
-  &"5'-ATG GCC ATT GTA ATG GGC CGC TGA AAG GGT GCC CGA TAG-3'"
-  __GU_W F K 456 S  __GU_H F K 68 S  K 0x1C6A70 K -1 __GFX_TEXT C
+  __GUW_SEQ C
   K 0 __GFX_TARGET C R
+
+:__GUW_MARK                    # the big CATG64 behind everything
+  __GU_W F K 160 V __GUV_K T
+  &"CATG64" __GU_W F __GUV_K F K 48 M S K 24 S  __GU_H F __GUV_K F K 4 < S K 76 S  K 0x0A2A34 K -1 __GUV_K F __GFX_TEXTS C R
+:__GUW_SEQ                     # a line of sequence, down in the corner
+  &"5'-ATG GCC ATT GTA ATG GGC CGC TGA AAG GGT GCC CGA TAG-3'"
+  __GU_W F K 456 S  __GU_H F K 68 S  K 0x1C6A70 K -1 __GFX_TEXT C R
+
+:__GUW_PLAIN                   # wall=1: the lab, and nothing on it
+  __GUW_MARK C __GUW_SEQ C
+  K 0 __GFX_TARGET C R
+
+:__GUW_FROMGENE                # wall=2: a DNA file, read as the chaos game, over the watermark
+  __GUW_MARK C __GUW_SEQ C
+  __GUW_GENE C __GUW_HELIXES J                   # no file, or too little of one: the helices after all
+  &"gui: wallpaper from " __GU_SER C  &"gene" __CONF_GET C __GU_SER C  &"\n" __GU_SER C
+  K 0 __GFX_TARGET C R
+
+# The chaos game (Jeffrey 1990), the same reading as `lens` 1: start in the
+# middle of a square, and for each base go half of the way to its corner --
+# A top left, C top right, G bottom left, T bottom right.  Where the dots
+# gather is what runs of bases the genome likes, so every species makes a
+# pattern of its own.  At most GUI_GDOTS of them, so a long genome does not
+# hold the desktop up.
+.const GUI_GDOTS 40000
+:__GUW_GENE                    # (-- ok)
+  &"gene" __CONF_GET C __GU_GP T
+  __GU_GP F FETCH8 N __GUW_GNO *
+  __GU_GP F __FS_FIND C __GU_GID T
+  __GU_GID F N __GUW_GNO *
+  __GU_GID F __FS_SIZE C __GU_GSZ T
+  __GU_GSZ F K 64 L __GUW_GNO *
+  __GU_W F  __GU_H F GUI_TB S  __MIN C K 9 M K 10 V __GU_GS T
+  __GU_W F __GU_GS F S K 1 > __GU_GX T
+  __GU_H F GUI_TB S __GU_GS F S K 1 > __GU_GY T
+  __GU_GS F K 8 < K 1 > D __GU_GPX T __GU_GPY T
+  K 0 __GU_GN T  K 0 __GU_GPOS T  K 1 __GU_GBOL T  K 0 __GU_GSKIP T
+:__GUW_GCH                     # the file, 4 KB at a time
+  __GU_GPOS F __GU_GSZ F L N __GUW_GEND *
+  __GU_GN F GUI_GDOTS G __GUW_GEND *
+  __GU_GID F __GU_GPOS F GUI_GBUF K 4096 __FS_READ C __GU_GCNT T
+  __GU_GCNT F K 0 G N __GUW_GEND *
+  __GU_GPOS F __GU_GCNT F A __GU_GPOS T
+  K 0 __GU_GI T
+:__GUW_GBL                     # a byte at a time
+  __GU_GI F __GU_GCNT F L N __GUW_GCH *
+  GUI_GBUF __GU_GI F A FETCH8 __GU_GB T
+  __GU_GI F K 1 A __GU_GI T
+  __GU_GB F K 10 E __GU_GB F K 13 E O __GUW_GNL *
+  __GU_GSKIP F __GUW_GBL *
+  __GU_GBOL F N __GUW_GBASE *
+  K 0 __GU_GBOL T
+  __GU_GB F K 62 E __GU_GB F K 59 E O __GUW_GSK *        # a > or ; line is not sequence
+:__GUW_GBASE
+  __GU_GB F __GUW_BASE C D K 0 L __GUW_GSKIPB *
+  __GU_GCODE T
+  __GUW_DOT C
+  __GU_GN F K 1 A __GU_GN T
+  __GUW_GBL B
+:__GUW_GSKIPB
+  ! __GUW_GBL B
+:__GUW_GSK
+  K 1 __GU_GSKIP T __GUW_GBL B
+:__GUW_GNL
+  K 1 __GU_GBOL T  K 0 __GU_GSKIP T  __GUW_GBL B
+:__GUW_GEND
+  __GU_GN F K 64 G R
+
+:__GUW_BASE                    # (byte -- 0 A, 1 C, 2 G, 3 T | -1)
+  D K 96 G  U K 123 L  P  N __GUW_BUC *
+  K 32 S
+:__GUW_BUC
+  D K 65 E __GUW_ISA *
+  D K 67 E __GUW_ISC *
+  D K 71 E __GUW_ISG *
+  D K 84 E __GUW_IST *
+  D K 85 E __GUW_IST *                                    # U reads as T
+  ! K -1 R
+:__GUW_ISA  ! K 0 R
+:__GUW_ISC  ! K 1 R
+:__GUW_ISG  ! K 2 R
+:__GUW_IST  ! K 3 R
+
+:__GUW_DOT                     # (--)  half of the way to the corner of __GU_GCODE, and a dot there
+  __GU_GPX F  __GU_GCODE F K 1 P __GU_GS F K 8 < M  A K 1 > __GU_GPX T
+  __GU_GPY F  __GU_GCODE F K 1 > K 1 P __GU_GS F K 8 < M  A K 1 > __GU_GPY T
+  __GU_GN F K 16 L __GUW_DNO *                           # the first few land anywhere
+  __GU_GX F __GU_GPX F K 8 > A __GU_GDX T
+  __GU_GY F __GU_GPY F K 8 > A __GU_GDY T
+  __GU_GDX F __GU_GDY F __GFX_PGET C  GUI_GCOL __GU_GCODE F K 3 < A F  K 1 K 3 __GU_MIX C __GU_GC2 T
+  __GU_GDX F __GU_GDY F K 2 K 2 __GU_GC2 F __GFX_RECT C R
+:__GUW_DNO
+  R
+
+:__GUW_GNO
+  K 0 R
+.align 8
+:GUI_GCOL    .quad 0x00F0FF 0xFF2BD6 0x39FF14 0xFFC400       # A C G T
+:__GU_GP     .quad 0
+:__GU_GID    .quad 0
+:__GU_GSZ    .quad 0
+:__GU_GS     .quad 0
+:__GU_GX     .quad 0
+:__GU_GY     .quad 0
+:__GU_GPX    .quad 0
+:__GU_GPY    .quad 0
+:__GU_GDX    .quad 0
+:__GU_GDY    .quad 0
+:__GU_GN     .quad 0
+:__GU_GPOS   .quad 0
+:__GU_GCNT   .quad 0
+:__GU_GI     .quad 0
+:__GU_GB     .quad 0
+:__GU_GCODE  .quad 0
+:__GU_GC2    .quad 0
+:__GU_GBOL   .quad 0
+:__GU_GSKIP  .quad 0
+:GUI_GBUF    .zero 4096
 
 # a double helix from (x0,y0) to (x1,y1): radius amp, a turn every per
 # pixels, ten base pairs a turn, the second strand 150 degrees behind the
@@ -463,9 +584,9 @@
   __GU_PSHOW C R
 
 :__GU_HEAD
-  &"\xE2\x97\x88 CATG64" GUI_X0 K 3 A K 27 GC_SHADE K -1 K 2 __GFX_TEXTS C
-  &"\xE2\x97\x88 CATG64" GUI_X0 K 24 GC_PINK K -1 K 2 __GFX_TEXTS C
-  &"// desktop" GUI_X0 K 160 A K 40 GC_CYAN K -1 __GFX_TEXT C
+  &"\xE2\x97\x88 CATG64" GUI_X0 K 3 A K 27 __GU_SHADE F K -1 K 2 __GFX_TEXTS C
+  &"\xE2\x97\x88 CATG64" GUI_X0 K 24 __GU_PINK F K -1 K 2 __GFX_TEXTS C
+  &"// desktop" GUI_X0 K 160 A K 40 __GU_CYAN F K -1 __GFX_TEXT C
   &"click: run \xC2\xB7 right click or Shift+Enter: arguments \xC2\xB7 e: edit \xC2\xB7 d: to DNA \xC2\xB7 j: jingle \xC2\xB7 arrows + Enter \xC2\xB7 Backspace: up \xC2\xB7 Tab: menu \xC2\xB7 Esc: shell"
   GUI_X0 K 64 GC_DIM K -1 __GFX_TEXT C R
 
@@ -488,13 +609,13 @@
   D __GU_TI T
   U __GU_SLOTXY C __GU_TY T __GU_TX T
   __GU_TI F __GU_SEL F E __GU_TSEL *
-  __GU_TX F __GU_TY F GUI_TW GUI_TH GC_EDGE __GFX_RECT C
-  __GU_TX F K 1 A __GU_TY F K 1 A GUI_TW K 2 S GUI_TH K 2 S GC_TILE __GFX_RECT C
+  __GU_TX F __GU_TY F GUI_TW GUI_TH __GU_EDGE F __GFX_RECT C
+  __GU_TX F K 1 A __GU_TY F K 1 A GUI_TW K 2 S GUI_TH K 2 S __GU_TILEC F __GFX_RECT C
   GC_TEXT __GU_TLC T  __GU_TICON B
 :__GU_TSEL                     # the selected one glows
-  __GU_TX F K 3 S __GU_TY F K 3 S GUI_TW K 6 A GUI_TH K 6 A GC_SHADE __GFX_RECT C
-  __GU_TX F __GU_TY F GUI_TW GUI_TH GC_PINK __GFX_RECT C
-  __GU_TX F K 2 A __GU_TY F K 2 A GUI_TW K 4 S GUI_TH K 4 S GC_TILEH __GFX_RECT C
+  __GU_TX F K 3 S __GU_TY F K 3 S GUI_TW K 6 A GUI_TH K 6 A __GU_SHADE F __GFX_RECT C
+  __GU_TX F __GU_TY F GUI_TW GUI_TH __GU_PINK F __GFX_RECT C
+  __GU_TX F K 2 A __GU_TY F K 2 A GUI_TW K 4 S GUI_TH K 4 S __GU_TILEHC F __GFX_RECT C
   GC_WHITE __GU_TLC T
 :__GU_TICON
   __GU_TI F __GU_KIND C __GU_TK T
@@ -509,16 +630,16 @@
   __GU_TK F GK_WEB E __GU_TCW *
   GC_AMBER &"dna" __GU_TBIG B
 :__GU_TCT  GC_WHITE &"txt" __GU_TBIG B
-:__GU_TCP  GC_CYAN &"app" __GU_TBIG B
-:__GU_TCS  GC_PINK &"sys" __GU_TBIG B
-:__GU_TCW  GC_CYAN &"web" __GU_TBIG B
-:__GU_TCA  GC_GREEN &".aa" __GU_TBIG B
+:__GU_TCP  __GU_CYAN F &"app" __GU_TBIG B
+:__GU_TCS  __GU_PINK F &"sys" __GU_TBIG B
+:__GU_TCW  __GU_CYAN F &"web" __GU_TBIG B
+:__GU_TCA  __GU_GRN F &".aa" __GU_TBIG B
 :__GU_TBIG                     # ( colour badge )  a big letter with a shadow, a badge in the corner
   Z __GU_TCOL T
   __GU_TX F GUI_TW A K 30 S __GU_TY F K 6 A GC_DIM K -1 __GFX_TEXT C
   __GU_TI F __GU_BADGE C D __GU_TBADGE *         # a file has an icon of its own,
   !                                              # what is in the kernel a big letter
-  __GU_LETTER __GU_TX F GUI_TW K 1 > A K 16 S K 3 A  __GU_TY F K 14 A  GC_SHADE K -1 K 4 __GFX_TEXTS C
+  __GU_LETTER __GU_TX F GUI_TW K 1 > A K 16 S K 3 A  __GU_TY F K 14 A  __GU_SHADE F K -1 K 4 __GFX_TEXTS C
   __GU_LETTER __GU_TX F GUI_TW K 1 > A K 16 S  __GU_TY F K 11 A  __GU_TCOL F K -1 K 4 __GFX_TEXTS C
   __GU_TLABEL B
 :__GU_TBADGE                   # ( number )
@@ -547,47 +668,60 @@
 # ---------------------------------------------------------------------
 :__GU_BAR
   __GU_H F GUI_TB S __GU_BY T
-  K 0 __GU_BY F __GU_W F GUI_TB GC_BAR __GFX_RECT C
-  K 0 __GU_BY F __GU_W F K 2 GC_PINK __GFX_RECT C
+  K 0 __GU_BY F __GU_W F GUI_TB __GU_BARC F __GFX_RECT C
+  K 0 __GU_BY F __GU_W F K 2 __GU_PINK F __GFX_RECT C
   __GU_MENU F __GU_BSTARTON *
-  K 0 __GU_BY F K 2 A K 132 GUI_TB K 2 S GC_TILEH __GFX_RECT C
-  &" \xE2\x97\x88 CATG64 " K 10 __GU_BY F K 13 A GC_PINK K -1 __GFX_TEXT C  __GU_BPATH B
+  K 0 __GU_BY F K 2 A K 132 GUI_TB K 2 S __GU_TILEHC F __GFX_RECT C
+  &" \xE2\x97\x88 CATG64 " K 10 __GU_BY F K 13 A __GU_PINK F K -1 __GFX_TEXT C  __GU_BPATH B
 :__GU_BSTARTON
-  K 0 __GU_BY F K 2 A K 132 GUI_TB K 2 S GC_PINK __GFX_RECT C
+  K 0 __GU_BY F K 2 A K 132 GUI_TB K 2 S __GU_PINK F __GFX_RECT C
   &" \xE2\x97\x88 CATG64 " K 10 __GU_BY F K 13 A GC_NIGHT K -1 __GFX_TEXT C
 :__GU_BPATH
   K 152 __GU_TXX T  __GU_BY F K 13 A __GU_TXY T
   __GU_WOPEN F N __GU_BP_NOW *                   # the window's program
-  K 140 __GU_BY F K 7 A K 260 K 28 GC_TILEH __GFX_RECT C
-  K 140 __GU_BY F K 7 A K 3 K 28 GC_GREEN GC_DIM __GU_WRUN F __GU_PICK C __GFX_RECT C
+  K 140 __GU_BY F K 7 A K 260 K 28 __GU_TILEHC F __GFX_RECT C
+  K 140 __GU_BY F K 7 A K 3 K 28 __GU_GRN F GC_DIM __GU_WRUN F __GU_PICK C __GFX_RECT C
   K 154 __GU_TXX T
-  &"\xE2\x96\xB6 " GC_GREEN GC_DIM __GU_WRUN F __GU_PICK C __GU_TXT C
+  &"\xE2\x96\xB6 " __GU_GRN F GC_DIM __GU_WRUN F __GU_PICK C __GU_TXT C
   GUI_RUNNAME GC_WHITE __GU_TXT C
   K 416 __GU_TXX T
 :__GU_BP_NOW
   __FS_READY C __GU_BP_FS *
   &"no disk" GC_DIM __GU_TXT C __GU_BPN B
 :__GU_BP_FS
-  __FS_CWD GC_CYAN __GU_TXT C
+  __FS_CWD __GU_CYAN F __GU_TXT C
 :__GU_BPN
   &"   " GC_DIM __GU_TXT C  __GU_N F __GU_NUM C GC_TEXT __GU_TXT C  &" items" GC_DIM __GU_TXT C
   __GU_PAGES C K 2 L __GU_BP_CLK *
   &"     " GC_DIM __GU_TXT C
   __GU_TXX F __GU_PGX T
-  &"\xE2\x97\x80 " GC_PINK __GU_TXT C
+  &"\xE2\x97\x80 " __GU_PINK F __GU_TXT C
   &"page " GC_DIM __GU_TXT C  __GU_PAGE F K 1 A __GU_NUM C GC_WHITE __GU_TXT C
   &" of " GC_DIM __GU_TXT C  __GU_PAGES C __GU_NUM C GC_WHITE __GU_TXT C
-  &" \xE2\x96\xB6" GC_PINK __GU_TXT C
+  &" \xE2\x96\xB6" __GU_PINK F __GU_TXT C
 :__GU_BP_CLK                   # the right end: free disk, then the clock
   __GU_VDRAW C
   __GU_W F K 280 S  __SND_CARD C K 24 M S __GU_TXX T
   __FS_READY C N __GU_BP_TIME *
   __FS_FREE C K 20 > __GU_NUM C GC_TEXT __GU_TXT C  &" MB free" GC_DIM __GU_TXT C
-:__GU_BP_TIME
-  __GU_W F K 96 S __GU_TXX T
-  __EPOCH C K 86400 % D K 3600 V __GU_TWO C GC_WHITE __GU_TXT C &":" GC_PINK __GU_TXT C
-  D K 3600 % K 60 V __GU_TWO C GC_WHITE __GU_TXT C &":" GC_PINK __GU_TXT C
-  K 60 % __GU_TWO C GC_WHITE __GU_TXT C R
+:__GU_BP_TIME                  # the clock, as the settings want it: 12 or 24 hours, and tz from UTC
+  __EPOCH C __GU_TZ F K 3600 M A K 86400 % K 86400 A K 86400 % __GU_TSEC T
+  __GU_W F K 96 S __GU_C12 F K 32 M S __GU_TXX T
+  __GU_TSEC F K 3600 V __GU_HR12 C __GU_TWO C GC_WHITE __GU_TXT C &":" __GU_PINK F __GU_TXT C
+  __GU_TSEC F K 3600 % K 60 V __GU_TWO C GC_WHITE __GU_TXT C &":" __GU_PINK F __GU_TXT C
+  __GU_TSEC F K 60 % __GU_TWO C GC_WHITE __GU_TXT C
+  __GU_C12 F N __GU_BPT_R *
+  &" am" &" pm" __GU_TSEC F K 3600 V K 12 L __GU_PICK C GC_TEXT __GU_TXT C
+:__GU_BPT_R
+  R
+:__GU_HR12                     # (hour -- hour)  12 of the clock, if that is the setting
+  __GU_C12 F N __GU_H12_R *
+  K 12 % D N __GU_H12_Z *
+  R
+:__GU_H12_Z
+  ! K 12
+:__GU_H12_R
+  R
 
 # ---------------------------------------------------------------------
 # the volume on the taskbar, and the desktop's own sounds.  Without a
@@ -596,7 +730,7 @@
 :__GU_VX  __GU_W F K 188 S R   # (-- x)  the loudspeaker; its volume begins 22 further on
 :__GU_VDRAW
   __SND_CARD C N __GU_V_R *
-  GC_CYAN GC_DIM __SND_USER F __GU_PICK C __GU_VC T
+  __GU_CYAN F GC_DIM __SND_USER F __GU_PICK C __GU_VC T
   __GU_VX C        __GU_BY F K 17 A  K 4 K 8  __GU_VC F __GFX_RECT C
   __GU_VX C K 4 A  __GU_BY F K 14 A  K 3 K 14 __GU_VC F __GFX_RECT C
   __GU_VX C K 7 A  __GU_BY F K 11 A  K 3 K 20 __GU_VC F __GFX_RECT C
@@ -604,10 +738,10 @@
   __GU_VX C K 13 A __GU_BY F K 16 A  K 2 K 10 __GU_VC F __GFX_RECT C
   __GU_V_BAR B
 :__GU_V_OFF                    # silent: a stroke through it
-  __GU_VX C __GU_BY F K 32 A __GU_VX C K 14 A __GU_BY F K 9 A GC_PINK __GFX_LINE C
-  __GU_VX C K 1 A __GU_BY F K 32 A __GU_VX C K 15 A __GU_BY F K 9 A GC_PINK __GFX_LINE C
+  __GU_VX C __GU_BY F K 32 A __GU_VX C K 14 A __GU_BY F K 9 A __GU_PINK F __GFX_LINE C
+  __GU_VX C K 1 A __GU_BY F K 32 A __GU_VX C K 15 A __GU_BY F K 9 A __GU_PINK F __GFX_LINE C
 :__GU_V_BAR
-  __GU_VX C K 22 A __GU_BY F K 18 A K 52 K 6 GC_EDGE __GFX_RECT C
+  __GU_VX C K 22 A __GU_BY F K 18 A K 52 K 6 __GU_EDGE F __GFX_RECT C
   __GU_VX C K 22 A __GU_BY F K 18 A __GU_VOL F K 52 M K 255 V K 6 __GU_VC F __GFX_RECT B
 :__GU_V_R
   R
@@ -644,15 +778,78 @@
 
 :__GU_OOPS  K 2                # (--)  something went wrong: a program crashed, or no window is free
 :__GU_SFX                      # (which --)  0 a window opens  1 closes  2 wrong  3 a tick
+  __GU_SFXON F N __GU_SFX_OFF *
   K 40 M __GU_SFXT A __GU_VC T
   __GU_VC F F  __GU_VC F K 8 A F  __GU_VC F K 24 A F  __GU_VC F K 32 A F  __SND_SOUND C
   __GU_VC F K 16 A F Z __SND_BEND C R
 .align 8
 :__GU_SFXT                     # wave, pitch, pitch at the end, volume, ms
 .quad 2 52325 78399 90 110   2 65926 39200 90 110   0 11654 8731 90 260   4 88000 88000 70 50
+:__GU_SFX_OFF
+  ! R
 :__GU_VC   .quad 0
 :__GU_VOL  .quad 255
 :__GU_VDR  .quad 0
+
+# ---------------------------------------------------------------------
+# the settings (lib/conf.aa, /catg.cfg): colours, wallpaper, volume,
+# sounds and the clock.  They are read when the desktop starts and again
+# whenever a program has ended, so `settings` takes effect as soon as it
+# is closed.
+# ---------------------------------------------------------------------
+:__GU_CONF                     # (--)
+  __CONF_LOAD C !
+  &"theme" __CONF_GET C K 0 __MAX C K 3 __MIN C __GU_THEME C
+  &"wall" __CONF_GET C K 0 __MAX C K 2 __MIN C __GU_WMODE T
+  &"clock" __CONF_GET C K 12 E __GU_C12 T
+  &"tz" __CONF_GET C K -12 __MAX C K 14 __MIN C __GU_TZ T
+  &"sounds" __CONF_GET C __GU_SFXON T
+  &"volume" __CONF_GET C K 0 __MAX C K 255 __MIN C __GU_VAPPLY B
+
+:__GU_VAPPLY                   # (volume --)  no line in the log, no new taskbar
+  D __GU_VOL T  D N N Z K 1 A M __SND_USER T R
+
+:__GU_VKEEP                    # (--)  leaving: the volume the pointer set is kept for next time
+  &"volume" __CONF_GET C __GU_VOL F E __GU_VK_R *
+  &"volume" __GU_VOL F __CONF_SET C
+  __CONF_SAVE C D N __GU_VK_OK *
+  ! &"gui: settings not saved\n" __GU_SER C R
+:__GU_VK_OK
+  ! &"gui: volume kept\n" __GU_SER C
+:__GU_VK_R
+  R
+
+:__GU_THEME                    # (i -- )  one of the four sets of colours
+  K 6 < GUI_THEMES A __GU_THP T
+  __GU_THP F F __GU_PINK T
+  __GU_THP F K 8 A F __GU_CYAN T
+  __GU_THP F K 16 A F __GU_GRN T
+  __GU_THP F K 24 A F __GU_TILEC T
+  __GU_THP F K 32 A F __GU_TILEHC T
+  __GU_THP F K 40 A F __GU_EDGE T
+  __GU_THP F K 48 A F __GU_BARC T
+  __GU_THP F K 56 A F __GU_SHADE T R
+
+.align 8                       # accent, second, third, tile, tile lit, edge, taskbar, shadow
+:GUI_THEMES
+.quad 0xFF2BD6 0x00F0FF 0x39FF14 0x120A24 0x2A0F45 0x3A2A5A 0x0D0818 0x3A0F50   # 0 neon
+.quad 0x39FF14 0xB7FF8A 0xFFE45E 0x071408 0x0F2A12 0x1F4A22 0x050C06 0x113A16   # 1 lab
+.quad 0xFFB000 0xFFE45E 0xFF7A3D 0x1A1203 0x3A2A08 0x5A4420 0x120C02 0x4A3408   # 2 amber
+.quad 0x4FC3FF 0xA8E8FF 0x6EF2C0 0x0A1420 0x14283F 0x2A4A6A 0x060D16 0x1C3A5A   # 3 ice
+:__GU_PINK   .quad 0xFF2BD6    # the colours in use: theme 0 until the file says otherwise
+:__GU_CYAN   .quad 0x00F0FF
+:__GU_GRN    .quad 0x39FF14
+:__GU_TILEC  .quad 0x120A24
+:__GU_TILEHC .quad 0x2A0F45
+:__GU_EDGE   .quad 0x3A2A5A
+:__GU_BARC   .quad 0x0D0818
+:__GU_SHADE  .quad 0x3A0F50
+:__GU_THP    .quad 0
+:__GU_WMODE  .quad 0           # 0 helix  1 plain  2 a gene
+:__GU_C12    .quad 0           # a 12-hour clock
+:__GU_TZ     .quad 0           # hours from UTC
+:__GU_TSEC   .quad 0
+:__GU_SFXON  .quad 1           # the desktop's own sounds
 
 :__GU_PAGES                    # (-- pages)
   __GU_N F __GU_PER F A K 1 S __GU_PER F V K 1 __MAX C R
@@ -661,13 +858,13 @@
   __GU_H F GUI_TB S K 4 GUI_MIH M S K 12 S R
 
 :__GU_MENUDRAW
-  K 0 __GU_MENUY C GUI_MW K 4 GUI_MIH M K 12 A GC_PINK __GFX_RECT C
-  K 2 __GU_MENUY C K 2 A GUI_MW K 4 S K 4 GUI_MIH M K 8 A GC_TILE __GFX_RECT C
+  K 0 __GU_MENUY C GUI_MW K 4 GUI_MIH M K 12 A __GU_PINK F __GFX_RECT C
+  K 2 __GU_MENUY C K 2 A GUI_MW K 4 S K 4 GUI_MIH M K 8 A __GU_TILEC F __GFX_RECT C
   K 0
 :__GU_MDL                      # ( i )
   D K 4 L N __GU_MDE *
   D __GU_MHOV F E N __GU_MDN *
-  K 4 __GU_MENUY C K 6 A K 2 ' GUI_MIH M A GUI_MW K 8 S GUI_MIH GC_TILEH __GFX_RECT C
+  K 4 __GU_MENUY C K 6 A K 2 ' GUI_MIH M A GUI_MW K 8 S GUI_MIH __GU_TILEHC F __GFX_RECT C
 :__GU_MDN
   D K 3 < GUI_MENUS A F  K 18  __GU_MENUY C K 13 A K 3 ' GUI_MIH M A
   GC_WHITE GC_TEXT K 5 ' __GU_MHOV F E __GU_PICK C  K -1 __GFX_TEXT C
@@ -683,12 +880,12 @@
 :__GU_ABOUTDRAW
   __GU_W F GUI_AW S K 1 > __GU_AX T  __GU_H F GUI_AH S K 1 > __GU_AY T
   __GU_AX F K 6 A __GU_AY F K 6 A GUI_AW GUI_AH K 0x05030C __GFX_RECT C          # shadow
-  __GU_AX F __GU_AY F GUI_AW GUI_AH GC_CYAN __GFX_RECT C
-  __GU_AX F K 2 A __GU_AY F K 2 A GUI_AW K 4 S GUI_AH K 4 S GC_TILE __GFX_RECT C
-  __GU_AX F K 2 A __GU_AY F K 2 A GUI_AW K 4 S K 30 GC_PINK __GFX_RECT C
+  __GU_AX F __GU_AY F GUI_AW GUI_AH __GU_CYAN F __GFX_RECT C
+  __GU_AX F K 2 A __GU_AY F K 2 A GUI_AW K 4 S GUI_AH K 4 S __GU_TILEC F __GFX_RECT C
+  __GU_AX F K 2 A __GU_AY F K 2 A GUI_AW K 4 S K 30 __GU_PINK F __GFX_RECT C
   &"ABOUT THIS MACHINE" __GU_AX F K 14 A __GU_AY F K 9 A GC_NIGHT K -1 __GFX_TEXT C
   __GU_AX F K 24 A __GU_TXX T  __GU_AY F K 48 A __GU_TXY T
-  &"CATG64 OS" GC_PINK __GU_TXT C &"  64 codons, 64 opcodes, x86-64 long mode" GC_TEXT __GU_TXT C  __GU_ANL C
+  &"CATG64 OS" __GU_PINK F __GU_TXT C &"  64 codons, 64 opcodes, x86-64 long mode" GC_TEXT __GU_TXT C  __GU_ANL C
   __GU_ANL C
   &"screen    " GC_DIM __GU_TXT C  __GU_W F __GU_NUM C GC_WHITE __GU_TXT C  &" x " GC_DIM __GU_TXT C
   __GU_H F __GU_NUM C GC_WHITE __GU_TXT C  &", 32-bit colour" GC_TEXT __GU_TXT C  __GU_ANL C
@@ -1056,6 +1253,7 @@
 :__GU_RN_MAIN
   "\e[0m\e[?25l\e[?1000l\e[?1002l\e[?1003l\e[?1006l"
   K 0 __GU_WRUN T
+  __GU_CONF C                                    # `settings` may have changed them
   __GU_WALL C                                    # the program may have used that memory
   __GU_DRAIN C
   __GU_RAWM C __GU_PB T ! !
@@ -1115,9 +1313,9 @@
 
 :__GU_WFRAME                   # the title bar and the border, on the screen
   K 0 __GFX_TARGET C
-  __GU_WX F __GU_WY F __GU_WW F GUI_TT GC_TILEH __GFX_RECT C
-  __GU_WX F __GU_WY F GUI_TT A K 2 S __GU_WW F K 2 GC_SHADE __GFX_RECT C
-  GC_PINK GC_EDGE __GU_WRUN F __GU_PICK C __GU_T1 T            # pink while it runs
+  __GU_WX F __GU_WY F __GU_WW F GUI_TT __GU_TILEHC F __GFX_RECT C
+  __GU_WX F __GU_WY F GUI_TT A K 2 S __GU_WW F K 2 __GU_SHADE F __GFX_RECT C
+  __GU_PINK F __GU_EDGE F __GU_WRUN F __GU_PICK C __GU_T1 T            # pink while it runs
   __GU_WX F __GU_WY F __GU_WW F K 2 __GU_T1 F __GFX_RECT C
   __GU_WX F __GU_WY F GUI_BD __GU_WH F __GU_T1 F __GFX_RECT C
   __GU_WX F __GU_WW F A GUI_BD S __GU_WY F GUI_BD __GU_WH F __GU_T1 F __GFX_RECT C
@@ -1128,22 +1326,22 @@
   __GU_WX F GUI_BD A __GU_WY F GUI_TT A GUI_PAD __GU_WH F GUI_TT S GUI_BD S __GU_T1 F __GFX_RECT C
   __GU_WX F __GU_WW F A GUI_BD S GUI_PAD S __GU_WY F GUI_TT A GUI_PAD __GU_WH F GUI_TT S GUI_BD S __GU_T1 F __GFX_RECT C
   __GU_WX F K 12 A __GU_TXX T  __GU_WY F K 8 A __GU_TXY T
-  &"\xE2\x97\x88 " GC_PINK __GU_TXT C  GUI_RUNNAME GC_WHITE __GU_TXT C
+  &"\xE2\x97\x88 " __GU_PINK F __GU_TXT C  GUI_RUNNAME GC_WHITE __GU_TXT C
   GUI_ARGS FETCH8 N __GU_WF_NA *
   &" " GC_TEXT __GU_TXT C  GUI_ARGS GC_TEXT __GU_TXT C
 :__GU_WF_NA
   &"   " GC_DIM __GU_TXT C
   __GU_WRUN F N __GU_WF_FIN *
-  &"running" GC_GREEN __GU_TXT C __GU_WF_BT B
+  &"running" __GU_GRN F __GU_TXT C __GU_WF_BT B
 :__GU_WF_FIN
   &"finished \xC2\xB7 Esc closes" GC_DIM __GU_TXT C
 :__GU_WF_BT                    # the buttons
-  __GU_BMX C __GU_WY F K 4 A GUI_BTW K 22 GC_EDGE __GFX_RECT C
+  __GU_BMX C __GU_WY F K 4 A GUI_BTW K 22 __GU_EDGE F __GFX_RECT C
   __GU_WMAX F __GU_WF_RESTORE *
   __GU_BMX C K 11 A __GU_WY F K 9 A K 12 K 11 GC_WHITE __GU_BOX C  __GU_WF_X B
 :__GU_WF_RESTORE               # two windows: make it smaller
   __GU_BMX C K 15 A __GU_WY F K 7 A K 10 K 9 GC_WHITE __GU_BOX C
-  __GU_BMX C K 10 A __GU_WY F K 11 A K 10 K 9 GC_EDGE __GFX_RECT C
+  __GU_BMX C K 10 A __GU_WY F K 11 A K 10 K 9 __GU_EDGE F __GFX_RECT C
   __GU_BMX C K 10 A __GU_WY F K 11 A K 10 K 9 GC_WHITE __GU_BOX C
 :__GU_WF_X
   __GU_BCX C __GU_WY F K 4 A GUI_BTW K 22 GC_RED __GFX_RECT C

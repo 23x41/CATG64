@@ -9,8 +9,9 @@
 #   UI_BAR   (text --)       clear the two rows at the bottom; text goes in the first one
 #   UI_SAY   (text rgb --)   on the second row, and move along      UI_SAYN (n rgb --)
 #   UI_PUT   (text x y rgb --)      text anywhere                   UI_PUTN (n x y rgb --)
-#   UI_KEY   (-- key | -1)   a key, small letters as capitals; 2000 when the left button goes
-#                            down.  UI_MX UI_MY is the pointer, UI_HELD 1 while it is down
+#   UI_KEY   (-- key | -1)   a key, small letters as capitals (UI_CASE 1 keeps them as
+#                            they are, for a program that types text); 2000 when the left
+#                            button goes down.  UI_MX UI_MY is the pointer, UI_HELD 1 while it is down
 #   UI_IN    (x y w h -- flag)      is the pointer in there?
 #   UI_NEW   (buffer --)     begin a text there;  UI_ADD (text --)  UI_ADDN (n --)
 #                            UI_ADDC (byte --)  add to it
@@ -54,6 +55,7 @@
   EVENT D K -1 E UIK_M *
   K 0xFFFF P
   D K 2000 E U K 2001 E O UIK_X *      # (the button is looked at below)
+  UI_CASE F UIK_R *
   D K 97 L U K 122 G O UIK_R *
   K 32 S
 :UIK_R
@@ -127,6 +129,7 @@
 :UI_MX   .quad 0
 :UI_MY   .quad 0
 :UI_HELD .quad 0
+:UI_CASE .quad 0
 :UI_SP   .quad 0
 :UI_TW   .quad 0
 :UI_TH   .quad 0

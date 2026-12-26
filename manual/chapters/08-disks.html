@@ -120,6 +120,7 @@ R
 <tr><td class="m">breeder [GOAL]</td><td>evolving a program towards a goal, and keeping the winner as DNA: see <a href="#breeder">below</a></td></tr>
 <tr><td class="m">epidemic [N]</td><td>a virus spreading and mutating on a map, and the family tree of its strains: see <a href="#epidemic">below</a></td></tr>
 <tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
+<tr><td class="m">settings</td><td>the colours, the wallpaper, the volume, the clock and the start-up command: see <a href="#settings">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -299,9 +300,30 @@ holds how near the nearest thing so far is, so things may be drawn in any order 
 across a triangle, so the next pixel's depth is one addition away. A triangle that reaches behind the camera is cut first. Light and fog are worked out
 once a triangle. <code>tests/g3dtest.py</code> compares whole pictures with a ray caster written in Python, colour and depth of every pixel.</p>
 
+<h3 id="settings">The machine as you like it: settings</h3>
+<shot name="settings"><code>settings</code>, on the <code>gene</code> row: the panel on the right is the desktop as these settings would draw it &mdash; the colours of the
+chosen theme, the wallpaper, and the clock reading the way it would read.</shot>
+<p><code>settings</code> edits the eight things <a href="@os#settings">the kernel remembers</a> in <code>/catg.cfg</code>. The arrows choose a row and change it,
+<kbd>Enter</kbd> on <code>gene</code> or <code>boot</code> types a line of text, <b>S</b> writes the file, <b>R</b> reads it again, and <b>Q</b> leaves &mdash; asking first
+if something has not been saved. The mouse does the same: click a row to choose it, click the value to change it.</p>
+<p>Nothing is applied until it is saved, and the desktop takes it up when the window closes, so the usual way round is to open <code>settings</code> from the desktop,
+press <b>S</b>, and close the window to see it. Three of the settings are worth a word:</p>
+<ul>
+<li><b>theme</b> colours the whole desktop &mdash; the tiles, the taskbar, the windows and the box that names a tile. <b>neon</b> is the pink and cyan it has always had,
+<b>lab</b> is green on black, <b>amber</b> an old monitor, <b>ice</b> a cold blue.</li>
+<li><b>wall</b> and <b>gene</b> make the wallpaper. <b>helix</b> is the raining letters and the two double helices; <b>plain</b> is the dark lab without them, which is
+quicker; <b>gene</b> reads a DNA file as <a href="#lens">the chaos game</a> and draws it, in the colours of the four bases, across the whole screen. <code>lens</code>'s
+<b>W</b> sets both at once, so any gene you are looking at can become the wallpaper.</li>
+<li><b>boot</b> is a command the shell runs as the machine comes up, before the first prompt: <code>gui</code> for a machine that starts on the desktop, or
+<code>world cat-agouti sars-cov-2 human-tp53</code> for one that starts somewhere else entirely.</li>
+</ul>
+<p><code>tests/settingstest.py</code> writes <code>/catg.cfg</code> by hand and checks the kernel reads it, drives the program key by key, and reads the pixels of the
+desktop afterwards &mdash; the theme's colours in the taskbar, and every dot of the gene wallpaper against the same chaos game worked out in Python.</p>
+
 <h3 id="lens">Four pictures of a gene: lens</h3>
 <shot name="lens"><code>lens</code>, keys 1 to 4: phage lambda as a fractal, as a walk and as stained glass; and, at the bottom left, the human mitochondrion against the mouse's.</shot>
-<p><code>lens FILE [FILE2]</code> draws the same DNA in four ways. The number keys switch, <b>+</b> and <b>-</b> change K in the first and the third, <b>Q</b> quits.</p>
+<p><code>lens FILE [FILE2]</code> draws the same DNA in four ways. The number keys switch, <b>+</b> and <b>-</b> change K in the first and the third,
+<b>W</b> makes the gene on the screen <a href="@os#settings">the desktop's wallpaper</a>, and <b>Q</b> quits.</p>
 <ul>
 <li><b>1, fractal.</b> The chaos game: start in the middle and go half of the way to the corner of each base in turn. After K bases you are in a square that only
 that run of K bases leads to, so the picture is a count of every run at once. Bright squares are common runs, dark ones are runs this genome avoids.</li>

@@ -11,7 +11,8 @@
 #                     other strand.  Slanted lines are what they share, or repeats
 #   4  stained glass  the longest gene from the middle out, a pane for each codon, in the
 #                     colour of its amino acid's chemistry
-#   + -  K, in 1 and 3        Q or Esc  quit
+#   + -  K, in 1 and 3        W  this file becomes the desktop's wallpaper
+#   Q or Esc  quit
 #
 # 1, 2 and 3 are methods of real sequence analysis (Jeffrey 1990, Gates 1986,
 # Gibbs and McIntyre 1970).  4 is only for the eye.
@@ -108,6 +109,7 @@
   D K '1' S K 4 ULT KE_V *
   D K '+' E U K '=' E O KE_P *
   D K '-' E KE_M *
+  D K 'W' E U K 'w' E O KE_W *
   ! KE_L B
 :KE_E
   ! R
@@ -115,6 +117,8 @@
   ! K 1 QUITS T K 0 CMD T R
 :KE_V
   K '1' S WHICH T K 1 CMD T KE_L B
+:KE_W
+  ! WALLSET C K 1 CMD T KE_L B
 :KE_P
   ! K 1 KE_K B
 :KE_M
@@ -145,7 +149,43 @@
   FA_TITLE FETCH8 FA_ARG1 F FA_TITLE PICK2 C
   TS F K 8 M  AH F TS F K 3 M A  K 0xF0F6FF K -1 TS F GTEXTS
   TS F K 8 M TX T
-  WHICH F K 3 < ABOUTS A F K 0x8A93B8 SAY C R
+  WHICH F K 3 < ABOUTS A F K 0x8A93B8 SAY C
+  WNOTE F N LO_NN *
+  &"  " K 0x8A93B8 SAY C  WNOTE F K 0x39FF14 SAY C
+:LO_NN
+  R
+
+# W: the desktop reads this gene as its wallpaper (lib/conf.aa, lib/gui.aa).
+# The path is made absolute, since the desktop may be in another folder.
+:WALLSET                            # (--)
+  K 0 WP_N T  K 0 WPATH STORE8
+  FA_ARG1 F FETCH8 K 47 E WS_ABS *
+  CWD WP_ADD C
+  WPATH WP_N F K 1 S A FETCH8 K 47 E WS_SLASH *
+  &"/" WP_ADD C
+:WS_SLASH
+:WS_ABS
+  FA_ARG1 F WP_ADD C
+  &"gene" WPATH CONFSET
+  &"wall" K 2 CONFSET
+  CONFSAVE D N WS_OK *
+  ! WS_BAD WNOTE T R
+:WS_OK
+  ! WS_DONE WNOTE T R
+
+:WP_ADD                             # (text --)  onto WPATH
+  D STRLEN WP_L T
+  WPATH WP_N F A WP_L F MOVE
+  WP_N F WP_L F A WP_N T
+  K 0 WPATH WP_N F A STORE8 R
+
+:WS_DONE .string "W: the desktop draws this gene as its wallpaper"
+:WS_BAD  .string "W: could not write /catg.cfg"
+.align 8
+:WNOTE   .quad 0
+:WP_N    .quad 0
+:WP_L    .quad 0
+:WPATH   .zero 256
 :PICK2                              # (flag a b -- b | a)
   @ P2_B *
   ! R

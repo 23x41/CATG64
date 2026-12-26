@@ -222,6 +222,9 @@ MACROS = {
     # songs in the background (lib/music.aa), and saving a file (lib/asm.aa)
     "SONG": "__MUS_PLAY C", "SONGOFF": "__MUS_OFF C", "SONGAT": "__MUS_POS C", "FSSAVE": "__FS_SAVE C",
     "FSLIST": "__FS_DIR C", "FSREAD": "__FS_READ C",
+    # the folder we are in (lib/fs.aa) and the settings (lib/conf.aa)
+    "CWD": "__FS_HERE C", "CONFLOAD": "__CONF_LOAD C", "CONFSAVE": "__CONF_SAVE C",
+    "CONFGET": "__CONF_GET C", "CONFSET": "__CONF_SET C", "CONFENT": "__CONF_ENT C",
     # a file's own icon and jingle (lib/badge.aa)
     "BADGE": "__BADGE_OF C", "BADGEDRAW": "__BADGE_DRAW C", "JINGLE": "__BADGE_SONG C",
 }
@@ -261,6 +264,8 @@ API_NAMES = [
     "__BADGE_OF", "__BADGE_DRAW", "__BADGE_SONG",
     # a part of a file (lib/fs.aa); long sounds, and what is heard (lib/sound.aa)
     "__FS_READ", "__SND_STREAM", "__SND_FEED", "__SND_HEARD",
+    # the folder we are in (lib/fs.aa), and the settings (lib/conf.aa)
+    "__FS_HERE", "__CONF_LOAD", "__CONF_SAVE", "__CONF_GET", "__CONF_SET", "__CONF_ENT",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -858,7 +863,7 @@ def resolve(prog: Program):
     return missing
 
 LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "music.aa", "badge.aa", "task.aa", "edit.aa",
-             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsrx.aa", "jsdom.aa", "img.aa", "browse.aa", "brform.aa", "brimg.aa", "gui.aa", "tips.aa", "hv.aa"]   # auto-included, in this order
+             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsrx.aa", "jsdom.aa", "img.aa", "browse.aa", "brform.aa", "brimg.aa", "conf.aa", "gui.aa", "tips.aa", "hv.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):

@@ -1,0 +1,254 @@
+# =====================================================================
+# conf.aa  --  the machine's settings, kept in /catg.cfg
+#
+#   __CONF_LOAD (-- ok)        read /catg.cfg; 0 if there is none (the
+#                              settings then stay as they are)
+#   __CONF_SAVE (-- errno)     write them all back
+#   __CONF_GET  (name -- v)    a number setting's value, or the address
+#                              of a text one's text; 0 for an unknown name
+#   __CONF_SET  (name v --)    set it, in memory (CONF_SAVE writes it out)
+#   __CONF_ENT  (i -- entry)   setting i, so a program can walk them:
+#                              name at +0, 0 number or 1 text at +8,
+#                              the number at +16, the text at +24
+#   __CONF_N    (-- n)         how many there are
+#
+# The file is lines of  name=value, with # for a comment, which a person
+# can edit by hand; `settings` is the program that writes it, the desktop
+# (lib/gui.aa) reads it, and the kernel runs `boot` when the machine
+# starts.  A disk program reaches all of this through the API table
+# (CONFLOAD, CONFSAVE, CONFGET, CONFSET, CONFENT).
+#
+# An unknown name in the file is passed over rather than kept, so a file
+# written by a newer OS still reads, and settings this OS knows nothing
+# about are lost on the next save.
+# =====================================================================
+
+.const CF_ESZ 32               # a setting: name, type, number, text
+.const CF_RAWMAX 2047          # of the file we read
+.const CF_TXTMAX 63            # a text setting
+
+:__CONF_N   K 8 R              # (-- n)
+:__CONF_ENT                    # (i -- entry)
+  CF_ESZ M __CF_TAB A R
+
+:__CONF_FIND                   # (name -- entry | 0)
+  __CF_NAM T
+  K 0 __CF_I T
+:__CF_FL
+  __CF_I F __CONF_N C L N __CF_FNO *
+  __CF_I F __CONF_ENT C D F __CF_NAM F __STREQ C __CF_FY *
+  ! __CF_I F K 1 A __CF_I T __CF_FL B
+:__CF_FY
+  R
+:__CF_FNO
+  K 0 R
+
+:__CONF_GET                    # (name -- value)
+  __CONF_FIND C D N __CF_G0 *
+  D K 8 A F __CF_GT *
+  K 16 A F R
+:__CF_GT
+  K 24 A F R
+:__CF_G0
+  R
+
+:__CONF_SET                    # (name value --)
+  __CF_V T
+  __CONF_FIND C D N __CF_S0 *
+  D K 8 A F __CF_ST *
+  K 16 A __CF_V F Z T R
+:__CF_ST
+  K 24 A F __CF_V F Z __CF_SCPY C R
+:__CF_S0
+  ! R
+
+:__CF_SCPY                     # (src dst --)  CF_TXTMAX bytes at most, 0 after them
+  __CF_D T __CF_S T K 0 __CF_I T
+:__CF_SCL
+  __CF_I F CF_TXTMAX G __CF_SCE *
+  __CF_S F __CF_I F A FETCH8 D N __CF_SCZ *
+  __CF_D F __CF_I F A STORE8
+  __CF_I F K 1 A __CF_I T __CF_SCL B
+:__CF_SCZ
+  !
+:__CF_SCE
+  K 0 __CF_D F __CF_I F A STORE8 R
+
+# ---------------------------------------------------------------------
+# reading the file
+# ---------------------------------------------------------------------
+:__CONF_LOAD                   # (-- ok)
+  __FS_READY C N __CF_LNO *
+  &"/catg.cfg" __FS_FIND C __CF_ID T
+  __CF_ID F N __CF_LNO *
+  __CF_ID F __FS_SIZE C D K 0 L __CF_LBAD *
+  CF_RAWMAX __MIN C __CF_LEN T
+  __CF_ID F K 0 __CF_RAW __CF_LEN F __FS_READ C !
+  K 0 __CF_RAW __CF_LEN F A STORE8
+  __CF_RAW __CF_P T
+:__CF_PL
+  __CF_AT C N __CF_PE *
+  __CF_LINE C __CF_PL B
+:__CF_PE
+  K 1 R
+:__CF_LBAD
+  !
+:__CF_LNO
+  K 0 R
+
+:__CF_AT    __CF_P F FETCH8 R  # (-- byte)  where we are in the file
+:__CF_STEP  __CF_P F K 1 A __CF_P T R
+:__CF_EOL                      # (-- flag)  the line, or the whole file, ends here
+  __CF_AT C N  __CF_AT C K 10 E O  __CF_AT C K 13 E O R
+
+:__CF_LINE                     # (--)  one line:  name=value
+:__CF_LSP
+  __CF_AT C K 32 E __CF_LSP2 *
+  __CF_AT C K 9 E N __CF_LCOM *
+:__CF_LSP2
+  __CF_STEP C __CF_LSP B
+:__CF_LCOM
+  __CF_AT C K 35 E __CF_LSKIP *                # a comment
+  __CF_EOL C __CF_LSKIP *                      # nothing on it
+  K 0 __CF_I T
+:__CF_LNL                                      # the name
+  __CF_EOL C __CF_LNE *
+  __CF_AT C K 61 E __CF_LNE *
+  __CF_I F K 15 L N __CF_LN2 *
+  __CF_AT C __CF_KEY __CF_I F A STORE8
+  __CF_I F K 1 A __CF_I T
+:__CF_LN2
+  __CF_STEP C __CF_LNL B
+:__CF_LNE
+  K 0 __CF_KEY __CF_I F A STORE8
+  __CF_KEY __CF_TRIM C                         # name = value, with spaces, reads too
+  __CF_AT C K 61 E N __CF_LSKIP *              # no = on the line
+  __CF_STEP C
+:__CF_LVS                                      # spaces before the value
+  __CF_AT C K 32 E N __CF_LV0 *
+  __CF_STEP C __CF_LVS B
+:__CF_LV0
+  K 0 __CF_I T
+:__CF_LVL                                      # the value, to the end of the line
+  __CF_EOL C __CF_LVE *
+  __CF_I F CF_TXTMAX L N __CF_LV2 *
+  __CF_AT C __CF_VAL __CF_I F A STORE8
+  __CF_I F K 1 A __CF_I T
+:__CF_LV2
+  __CF_STEP C __CF_LVL B
+:__CF_LVE
+  K 0 __CF_VAL __CF_I F A STORE8
+  __CF_VAL __CF_TRIM C
+  __CF_KEY __CONF_FIND C D N __CF_LD *
+  D K 8 A F __CF_LT *
+  K 16 A __CF_VAL __ATOI C Z T __CF_LSKIP B
+:__CF_LT
+  K 24 A F __CF_VAL Z __CF_SCPY C __CF_LSKIP B
+:__CF_LD
+  !
+:__CF_LSKIP                                    # on to the next line
+  __CF_AT C N __CF_LSE *
+  __CF_AT C K 10 E __CF_LSN *
+  __CF_STEP C __CF_LSKIP B
+:__CF_LSN
+  __CF_STEP C
+:__CF_LSE
+  R
+
+:__CF_TRIM                     # (addr --)  spaces and tabs off the end
+  __CF_D T
+:__CF_TRL
+  __CF_D F __STRLEN C D N __CF_TRE *
+  K 1 S __CF_D F A                             # ( addr of the last byte )
+  D FETCH8 D K 32 E Z K 9 E O N __CF_TRE2 *
+  K 0 Z STORE8 __CF_TRL B
+:__CF_TRE2
+  ! R
+:__CF_TRE
+  ! R
+
+# ---------------------------------------------------------------------
+# writing it
+# ---------------------------------------------------------------------
+:__CONF_SAVE                   # (-- errno)
+  __CF_OUT __CF_W T
+  &"# CATG64 settings.  The `settings` program writes this file, the\n" __CF_PUT C
+  &"# desktop reads it, and the kernel runs `boot` when it starts.\n" __CF_PUT C
+  &"#   theme 0 neon  1 lab  2 amber  3 ice        wall 0 helix  1 plain  2 gene\n" __CF_PUT C
+  &"#   gene: a DNA file for wall=2    clock 12 or 24    tz hours from UTC\n" __CF_PUT C
+  &"#   volume 0..255   sounds 0 or 1   boot: a command to run at the start\n" __CF_PUT C
+  K 0 __CF_I T
+:__CF_SVL
+  __CF_I F __CONF_N C L N __CF_SVE *
+  __CF_I F __CONF_ENT C D F __CF_PUT C
+  &"=" __CF_PUT C
+  D K 8 A F __CF_SVT *
+  K 16 A F __CF_PUTN C __CF_SVN B
+:__CF_SVT
+  K 24 A F __CF_PUT C
+:__CF_SVN
+  &"\n" __CF_PUT C
+  __CF_I F K 1 A __CF_I T __CF_SVL B
+:__CF_SVE
+  &"/catg.cfg" __CF_OUT __CF_W F __CF_OUT S K 0 __FS_SAVE C R
+
+:__CF_PUT                      # (addr --)  the text, at __CF_W
+  D FETCH8 D N __CF_PTE *
+  __CF_W F STORE8  __CF_W F K 1 A __CF_W T
+  K 1 A __CF_PUT B
+:__CF_PTE
+  ! ! K 0 __CF_W F STORE8 R
+
+:__CF_PUTN                     # (n --)  as decimal
+  D K 0 L N __CF_PNP *
+  K 45 __CF_W F STORE8  __CF_W F K 1 A __CF_W T  ~
+:__CF_PNP                      # ( n >= 0 )
+  D K 10 V D N __CF_PND *
+  __CF_PUTN C __CF_PND2 B
+:__CF_PND
+  !
+:__CF_PND2
+  K 10 % K 48 A __CF_W F STORE8
+  __CF_W F K 1 A __CF_W T  K 0 __CF_W F STORE8 R
+
+# ---------------------------------------------------------------------
+# the settings themselves, with what they are until the file says
+# otherwise.  Append only: a name here is part of the interface.
+# ---------------------------------------------------------------------
+.align 8
+:__CF_TAB                      # name, 0 number / 1 text, the number, the text
+.quad __CF_NTHEME 0 0   0
+.quad __CF_NWALL  0 0   0
+.quad __CF_NGENE  1 0   __CF_TGENE
+.quad __CF_NVOL   0 255 0
+.quad __CF_NSND   0 1   0
+.quad __CF_NCLK   0 24  0
+.quad __CF_NTZ    0 0   0
+.quad __CF_NBOOT  1 0   __CF_TBOOT
+
+:__CF_NTHEME .string "theme"
+:__CF_NWALL  .string "wall"
+:__CF_NGENE  .string "gene"
+:__CF_NVOL   .string "volume"
+:__CF_NSND   .string "sounds"
+:__CF_NCLK   .string "clock"
+:__CF_NTZ    .string "tz"
+:__CF_NBOOT  .string "boot"
+
+.align 8
+:__CF_TGENE  .zero 64
+:__CF_TBOOT  .zero 64
+:__CF_KEY    .zero 16
+:__CF_VAL    .zero 64
+:__CF_OUT    .zero 1024
+:__CF_RAW    .zero 2048
+.align 8
+:__CF_NAM    .quad 0
+:__CF_I      .quad 0
+:__CF_V      .quad 0
+:__CF_S      .quad 0
+:__CF_D      .quad 0
+:__CF_ID     .quad 0
+:__CF_LEN    .quad 0
+:__CF_P      .quad 0
+:__CF_W      .quad 0

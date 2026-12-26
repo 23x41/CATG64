@@ -314,7 +314,7 @@
 
 :__TIP_DRAW
   __TIP_X F K 5 A __TIP_Y F K 5 A __TIP_W F __TIP_H F K 0x05030C __GFX_RECT C      # shadow
-  __TIP_X F __TIP_Y F __TIP_W F __TIP_H F GC_CYAN __GFX_RECT C
+  __TIP_X F __TIP_Y F __TIP_W F __TIP_H F __GU_CYAN F __GFX_RECT C
   __TIP_X F K 1 A __TIP_Y F K 1 A __TIP_W F K 2 S __TIP_H F K 2 S GC_NIGHT __GFX_RECT C
   __TIP_NAME F __TIP_X F K 12 A __TIP_Y F K 9 A GC_WHITE K -1 __GFX_TEXT C
   K 0
@@ -324,7 +324,7 @@
   K 1 A __TIP_DR_L B
 :__TIP_DR_E
   !
-  __TIP_LAST __TIP_X F K 12 A  __TIP_Y F __TIP_H F A K 24 S  GC_CYAN K -1 __GFX_TEXT C R
+  __TIP_LAST __TIP_X F K 12 A  __TIP_Y F __TIP_H F A K 24 S  __GU_CYAN F K -1 __GFX_TEXT C R
 
 # ---------------------------------------------------------------------
 # data
@@ -396,6 +396,7 @@
 .string "war" .string "The core war: two genomes fight in one memory until one of them has no processes left."
 .string "breeder" .string "Evolving a program towards a goal, out of noise, and keeping the winner as DNA."
 .string "epidemic" .string "A virus spreads and mutates on a map of hosts, and its strains form a live family tree."
+.string "settings" .string "How this machine looks, sounds and starts: colours, wallpaper, volume, clock, start-up program."
 .string "scores" .string "The best scores every game keeps on the disk. scores clear NAME empties one."
 .string "badge" .string "A file's own icon and jingle, made from its bytes. Needs a file or a folder."
 .string "battle" .string "Genes fight each other in turns: silk is armour, conotoxin is poison."

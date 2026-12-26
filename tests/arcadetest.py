@@ -804,7 +804,7 @@ def t_asm(): return rig.builds(rig.READY, "arcade")
 def boot():
     files = {"dna/small/" + n: open(os.path.join(SMALL, n), "rb").read() for n in (GENE, GENE2)}
     rig.READY = rig.ready([ARCADE], files, video=(640, 480),
-                          sources=("arcade.aa", "fasta.inc", "ui.inc", "play.inc", "spr.inc"))
+                          sources=("arcade.aa", "fasta.inc", "ui.inc", "play.inc", "spr.inc", "hiscore.inc"))
 
 
 if __name__ == "__main__":

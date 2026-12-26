@@ -196,6 +196,8 @@ jobs:
         run: python3 tests/epidemictest.py
       - name: "world: the island, plants and animals, every step of a walk, and the menus against the same rules in Python"
         run: python3 tests/worldtest.py
+      - name: "scores: the best scores and the game put by on the disk, and helix on easy, normal and hard"
+        run: python3 tests/scoretest.py
   rpg:
     name: the game in world
     runs-on: ubuntu-latest

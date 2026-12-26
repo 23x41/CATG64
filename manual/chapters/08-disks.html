@@ -110,6 +110,7 @@ R
 <tr><td class="m">wav FILE, scope</td><td>play sound files, and see any sound: <a href="#wav">below</a></td></tr>
 <tr><td class="m">phage [DROP]</td><td>a 3-D space shooter, and you are the virus: see <a href="#phage">below</a></td></tr>
 <tr><td class="m">racer [FILE]</td><td>a race through a double helix made of any gene: see <a href="#racer">below</a></td></tr>
+<tr><td class="m">scores [NAME]</td><td>the best scores the games keep on the disk; <code>scores clear NAME</code> empties one: see <a href="#hiscore">below</a></td></tr>
 <tr><td class="m">battle [FOLDER]</td><td>a fight between genes: see <a href="#battle">below</a></td></tr>
 <tr><td class="m">crispr [JOB]</td><td>a CRISPR surgeon on real genes: see <a href="#crispr">below</a></td></tr>
 <tr><td class="m">codonfall [FILE]</td><td>falling bases; finish a codon and its opcode runs: see <a href="#codonfall">below</a></td></tr>
@@ -175,7 +176,7 @@ below. <code>maze</code> cuts a perfect maze with a recursive backtracker over a
 fixed point, <i>q</i>=24, since there is no FPU opcode in the instruction set and none is wanted.</td></tr>
 <tr><td class="m">hangman bulls dice</td><td>words and numbers</td><td>a word list, bulls-and-cows scoring, and push-your-luck against a machine that holds at
 20. The small ones, and the place to start if you want to write your own.</td></tr>
-<tr><td class="m">helix</td><td>a first-person shooter inside a cell</td><td>a raycaster in fixed point, three levels, sound and music: see <a href="#helix">below</a>.</td></tr>
+<tr><td class="m">helix</td><td>a first-person shooter inside a cell</td><td>a raycaster in fixed point, three levels, sound and music, easy to hard, and the best scores kept on the disk: see <a href="#helix">below</a>.</td></tr>
 </tbody></table></div>
 <p>What most of them share is <code>games.inc</code>: clearing the screen, placing the cursor, a line of input with numbers and words read out of it, padded numbers,
 <code>RAND</code> that never repeats itself twice running, and the two routines that wait for a key. An <code>.inc</code> file is included at the <i>top</i>, behind a
@@ -234,6 +235,47 @@ The same gene always gives the same levels.</p>
 </table>
 <p>The nucleus is the room at the end of the longest way. <code>examples/apps/games/genemap.inc</code> does it. The test has the same rules in Python: it compares real
 and made-up genes cell for cell, shows for 1500 made-up ones that every level can be won, and has the bot play three levels made of insulin genes.</p>
+
+<h4 id="hiscore">How hard it is, the best scores, and a game put by</h4>
+<shot name="helix-hard,helix-dead">The title screen, where <b>1</b>, <b>2</b> and <b>3</b> say how hard the game is and <b>R</b> takes up the one on the disk; and the end of a game on <i>hard</i>, where 325 points counted four times came third of all time.</shot>
+<p><code>games/helix easy</code>, <code>games/helix normal</code> and <code>games/helix hard</code> &mdash; or <b>1</b>, <b>2</b> and <b>3</b> on the title screen &mdash;
+say how hard it is. It is one number to each thing: the health and the antibodies you begin with, a hundredth part for a virus's speed and its bite, one hit more or
+less before it bursts, and what the whole game counts for.</p>
+<div class="tbl"><table>
+<thead><tr><th></th><th>health</th><th>antibodies</th><th>a virus</th><th>hits it takes</th><th>the game counts</th></tr></thead>
+<tbody>
+<tr><td>easy</td><td>150</td><td>50</td><td>three quarters the speed and the bite</td><td>one fewer</td><td>once</td></tr>
+<tr><td>normal</td><td>100</td><td>30</td><td>as it is written</td><td>as it is written</td><td>twice</td></tr>
+<tr><td>hard</td><td>70</td><td>20</td><td>half as fast again, and the bite with it</td><td>one more</td><td>four times</td></tr>
+</tbody></table></div>
+<p>Points come in as the game goes: ten a virus, twenty-five a base and fifty for the fourth, five for antibodies or health picked up, a hundred for a nucleus reached
+and five hundred for the third. At the end they are multiplied and the game goes in a table of the eight best, which the title screen and the last screen both show.</p>
+<p><b>S</b> on the pause screen writes the game to the disk and stops; <b>R</b> on the title screen takes it up again, at the start of the level it had reached, and the
+disk does not keep it twice. A saved game is 160 bytes &mdash; eight numbers and the name of the gene its levels were made of, if there was one &mdash; so
+<code>helix dna/large/phage-lambda.fa</code> comes back as itself.</p>
+<p>None of that is helix's own. <code>examples/apps/hiscore.inc</code> keeps a table and one saved game for any program that wants them:</p>
+<div class="tbl"><table>
+<thead><tr><th>word</th><th>what it does</th></tr></thead>
+<tbody>
+<tr><td class="m">HS_GAME <code>(name --)</code></td><td>which game this is: its table is <code>/NAME.hi</code>, its saved game <code>/NAME.sav</code>. It reads the table</td></tr>
+<tr><td class="m">HS_ADD <code>(score note -- rank)</code></td><td>put a score in, with a line of your own beside it, and write the file. 1 is the best ever, 0 did not make the table</td></tr>
+<tr><td class="m">HS_N, HS_SCORE, HS_NOTE, HS_BEST, HS_ROW</td><td>the rows, the best first; <code>HS_ROW</code> gives "2. 1200&nbsp; hard, level 3" ready to draw</td></tr>
+<tr><td class="m">HS_PUT <code>(addr n -- ok)</code>, HS_GET, HS_HAS, HS_DROP</td><td>the game put by: whatever bytes the program likes, and they are its own business</td></tr>
+</tbody></table></div>
+<p>A table is text, and that is the point of it:</p>
+<term lang="text" lab="/helix.hi">
+# CATG64 best scores: helix
+  1840  hard, level 3
+  1200  hard, level 2
+   760  normal, level 3
+</term>
+<p>Any line that begins with a number is a score, and the rest of the line is its note, so a table written by hand in the editor is read exactly as it is meant, and
+<code>cat helix.hi</code> is all it takes to see one. <code>scores</code> prints every table there is, <code>scores NAME</code> one of them &mdash; any name, whether
+this machine has heard of that game or not &mdash; and <code>scores clear NAME</code> empties it. <code>codonfall</code> and all three games of <code>arcade</code> keep
+their own tables the same way, and the arcade's menu shows what each of the three stands at.</p>
+<p><code>tests/scoretest.py</code> writes the rules out again in Python &mdash; where a score goes, what it pushes out, what rank comes back &mdash; and gives a small
+program built on the include hundreds of scores to see that it agrees, score for score and note for note. Then it reads a hand-written table, puts a game of helix by
+and takes it up again, and ends a game of codonfall and one of the arcade to see their tables written.</p>
 
 <h3 id="solid">Solid 3-D: g3d.inc and strand</h3>
 <shot name="strand"><code>strand dna/small/human-beta-globin.fa</code>: one strand is blue, the other pink, and the letters below are the bases around the middle.</shot>

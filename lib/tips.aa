@@ -397,6 +397,7 @@
 .string "breeder" .string "Evolving a program towards a goal, out of noise, and keeping the winner as DNA."
 .string "epidemic" .string "A virus spreads and mutates on a map of hosts, and its strains form a live family tree."
 .string "settings" .string "How this machine looks, sounds and starts: colours, wallpaper, volume, clock, start-up program."
+.string "scores" .string "The best scores every game keeps on the disk. scores clear NAME empties one."
 .string "badge" .string "A file's own icon and jingle, made from its bytes. Needs a file or a folder."
 .string "battle" .string "Genes fight each other in turns: silk is armour, conotoxin is poison."
 .string "calc" .string "A calculator for whole numbers. Right click and type a sum, like 2+3*(10-4)."

@@ -1,5 +1,6 @@
 # helix.aa -- a first-person 3-D shooter inside an infected cell
 #   catg> games/helix          (games/helix 2 starts on level 2)
+#   catg> games/helix hard     (easy, normal or hard; or press 1, 2 or 3 on the title screen)
 #   catg> games/helix dna/small/human-insulin.fa      three levels out of that gene (genemap.inc)
 #
 # You are an immune cell.  Shoot the viruses, collect A, C, G and T: all
@@ -8,6 +9,12 @@
 #   W S / up down     walk            space  shoot an antibody
 #   left right        turn            E      open a door
 #   A D               step sideways   M map   P pause   Q or Esc quit
+#
+# What you score is kept on the disk, in /helix.hi (hiscore.inc), and so is a game put by:
+# S on the pause screen writes /helix.sav and stops, and R on the title screen goes on with
+# it, from the start of the level it had reached.  How hard it is changes what you begin
+# with, how fast and how hard the viruses are, how many hits they take -- and what a kill is
+# worth: easy counts once, normal twice, hard four times.
 #
 # How it draws.  One ray goes out for every column of a small picture
 # (VIEWMAX across at most) and steps from cell to cell of the map until it
@@ -48,9 +55,12 @@
 # states of a virus: 0 waiting 1 hunting 2 hit 3 bursting
 
 .include "genemap.inc"
+.include "hiscore.inc"
 :MAIN
   GWIDTH N NOFB *
+  &"helix" HS_GAME C
   ARGV ATOI K 1 MAX K 3 MIN LEVEL T
+  ARGV HOWHARD C MA_GO *                       # easy, normal or hard: that, and no file
   ARGV FETCH8 D N Z K 48 S K 10 ULT O MA_GO *  # nothing, or a number: that level
   GM_OPEN C D GENE T N MA_NO *
   K 1 LEVEL T
@@ -58,29 +68,56 @@
   SINES C PALETTE C PICTURES C
   GBEGIN
   LAYOUT C
+:MA_TITLE
   TITLE SCREEN C  QUITS F BYE *
+  SCKEY F K 32 O                               # ( key )  1 2 3 how hard, R go on with the save
+  D K 114 E MA_RES *
+  D K 48 S D K 1 GE Z K 3 LE P MA_HARD *
+  !
 :NEWGAME
-  K 100 HP T  K 30 AMMO T  K 0 KILLS T
+  DHP DIFF F K 3 < A F D MAXHP T HP T
+  DAMMO DIFF F K 3 < A F AMMO T
+  K 0 KILLS T  K 0 SCORE T  K 0 RANK T
 :NEWLEVEL
   LOADMAP C
   PLAY C
   QUITS F BYE *
   ENDED F K 1 E LOST *
   LEVEL F K 3 E WON *                          # through the nucleus
+  K 100 WORTH C
   CLEARED SCREEN C  QUITS F BYE *
   LEVEL F K 1 A LEVEL T  NEWLEVEL B
+:MA_HARD                                       # ( key )  how hard, and the title again
+  K 48 S K 1 S DIFF T  MA_TITLE B
+:MA_RES                                        # ( key )  the game that was put by
+  ! RESUME C N MA_TITLE *
+  NEWLEVEL B
 :LOST
   SNDOFF  DIES C
+  RECORD C
   DEADSC SCREEN C  QUITS F BYE *
   NEWGAME B                                    # the same level again
 :WON
+  K 500 WORTH C
+  RECORD C
   WINSC SCREEN C
   K 1 LEVEL T
   QUITS F N NEWGAME *
 :BYE
   SNDOFF GEND
+  SAVEDQ F N BY_S *
+  "helix: the game is on the disk, R on the title screen goes on with it" CR
+:BY_S
   "helix: level " LEVEL F PUTN ", " KILLS F PUTN " viruses, "
-  FRAMES F PUTN " frames in " DRAWT F PUTN " ticks (100 a second)" CR R
+  FRAMES F PUTN " frames in " DRAWT F PUTN " ticks (100 a second)" CR
+  SCORE F N BY_R *
+  "helix: " DNAMES DIFF F K 3 < A F PUTS ", score " FINAL C PUTN
+  RANK F N BY_NR *
+  " -- number " RANK F PUTN " of the best"
+:BY_NR
+  CR
+:BY_R
+  R
 :MA_NO
   R
 :NOFB
@@ -127,7 +164,15 @@
 :PAUSE
   K 0 PAUSED T
   PAUSESC SCREEN C
+  SCKEY F K 32 O K 115 E PA_SAVE *
+:PA_ON
   __TICKS F LAST T  WIPE C R
+:PA_SAVE                           # S: the game goes on the disk, and stops here
+  SAVEGAME C N PA_BAD *
+  K 1 SAVEDQ T  K 1 QUITS T R
+:PA_BAD
+  &"the disk would not take the game" SAY C
+  PA_ON B
 
 # ---------------------------------------------------------------------
 # keys
@@ -342,6 +387,7 @@
   SHT F K 24 A D F K 1 S U T F K 0 G SH_HURT *
   K 3 SHT F K 32 A T  K 24 SHT F K 40 A T      # it bursts
   KILLS F K 1 A KILLS T  LKILLS F K 1 A LKILLS T
+  K 10 WORTH C
   K 7 K 30000 K 150 K 350 SOUND K 4000 Z BEND
   K 6 K 250000 K 120 K 300 SOUND K 20000 Z BEND R
 :SH_HURT
@@ -391,18 +437,21 @@
   D K 1 Z < BASES F O BASES T
   K 3 < BNOTE A F D K 4 Z K 150 K 260 SOUND !
   K 2 M K 4 Z K 130 K 500 SOUND !
+  K 25 WORTH C
   BASES F K 15 E IT_ALL *
   &"One base more" SAY C  IT_GONE B
 :IT_ALL
+  K 50 WORTH C
   &"A, C, G and T: the purple door opens now" SAY C  IT_GONE B
 :IT_AMMO
-  ! AMMO F K 12 A K 99 MIN AMMO T
+  ! K 5 WORTH C  AMMO F K 12 A K 99 MIN AMMO T
   K 1 K 66000 K 110 K 120 SOUND ! IT_GONE B
 :IT_HP
-  ! HP F K 100 L IT_HEAL *
+  ! HP F MAXHP F L IT_HEAL *
   R
 :IT_HEAL
-  HP F K 25 A K 100 MIN HP T
+  K 5 WORTH C
+  HP F K 25 A MAXHP F MIN HP T
   K 2 K 52000 K 180 K 260 SOUND K 78000 Z BEND
 :IT_GONE
   K 0 TI F T  K 1 BARNEW T R
@@ -444,13 +493,13 @@
   SEES C N VI_MOVE *                           # close enough to touch
   TI F K 48 A F VI_R *
   K 45 TI F K 48 A T
-  TI F F K 3 < BITE A F HURT B
+  TI F F K 3 < BITE A F  DPCT DIFF F K 3 < A F  HARDER C  HURT B
 :VI_MOVE                           # toward where it last saw you
   TI F K 56 A F TI F K 8 A F S VDX T
   TI F K 64 A F TI F K 16 A F S VDY T
   VDX F ABS VDY F ABS U U MAX @ @ MIN K 1 SAR A VDL T
   VDL F K 9000 L VI_LOSE *
-  TI F F K 3 < PACE A F VSP T
+  TI F F K 3 < PACE A F  DPCT DIFF F K 3 < A F  HARDER C  VSP T
   VDX F VSP F M VDL F V VDX T
   VDY F VSP F M VDL F V VDY T
   TI F K 8 A F VDX F A NX T  TI F K 16 A F NY T
@@ -902,6 +951,8 @@
   !
   &"  L" K 0x8A93B8 BTEXT C
   LEVEL F K 0xF0F6FF BNUM C
+  &"  " K 0 BTEXT C
+  SCORE F HS_NUM C K 0xFFE45E BTEXT C
   MSG F N BA_R *
   &"  " K 0 BTEXT C
   MSG F K 0xFFE45E BTEXT C
@@ -938,11 +989,11 @@
   D K 32 O K 113 E SC_Q *
   D K 2000 L N SC_SKIP *                       # the mouse
   __TICKS F SCT F K 50 A L SC_SKIP *           # still held from the game
-  ! K 0 AWAY T R
+  SCKEY T  K 0 AWAY T R
 :SC_SKIP
   ! SC_K B
 :SC_Q
-  ! K 1 QUITS T K 0 AWAY T R
+  SCKEY T  K 1 QUITS T K 0 AWAY T R
 :SC_W
   ! WAIT
   GWIDTH SW F E GHEIGHT SH F E P N SC_D *
@@ -968,22 +1019,45 @@
 
 :TITLE
   K 0xFF2BD6 BLANK C
-  &"HELIX" K 3 K 0x00F0FF BIG C LINE C
-  &"You are an immune cell in an infected cell." K 10 K 0xF0F6FF TS F LINE C
-  &"Collect A, C, G and T. They open the nucleus." K 12 K 0xF0F6FF TS F LINE C
-  &"W S or up down   walk" K 15 K 0xA9B8D0 TS F LINE C
-  &"left right   turn      A D   sideways" K 17 K 0xA9B8D0 TS F LINE C
-  &"space   shoot      E   open a door" K 19 K 0xA9B8D0 TS F LINE C
-  &"M map   P pause   Q quit" K 21 K 0xA9B8D0 TS F LINE C
-  GENE F N TI_KEY *
-  GM_NAME K 28 K 0x39FF14 TS F LINE C
+  &"HELIX" K 2 K 0x00F0FF BIG C LINE C
+  GENE F N TI_G *
+  GM_NAME K 6 K 0x39FF14 TS F LINE C
+:TI_G
+  &"You are an immune cell in an infected cell." K 9 K 0xF0F6FF TS F LINE C
+  &"Collect A, C, G and T. They open the nucleus." K 11 K 0xF0F6FF TS F LINE C
+  &"W S or up down   walk" K 14 K 0xA9B8D0 TS F LINE C
+  &"left right   turn      A D   sideways" K 16 K 0xA9B8D0 TS F LINE C
+  &"space   shoot      E   open a door" K 18 K 0xA9B8D0 TS F LINE C
+  &"M map   P pause   Q quit" K 20 K 0xA9B8D0 TS F LINE C
+  HARDLINE C  NOTEB K 23 K 0x00F0FF TS F LINE C
+  HS_N C N TI_KEY *
+  BESTLINE C  NOTEB K 25 K 0xFFE45E TS F LINE C
 :TI_KEY
-  &"press a key" K 25 K 0xFFE45E MID C LINE B
+  HS_HAS C N TI_K2 *
+  &"R goes on with the game you put by" K 27 K 0x39FF14 TS F LINE C
+:TI_K2
+  &"press a key" K 29 K 0xFFE45E MID C LINE B
+
+:HARDLINE                          # (--)  the three ways to play, and which it is now
+  NOTEB HS_NEW C
+  &"1 easy  2 normal  3 hard   -- now: " HS_ADDT C
+  DNAMES DIFF F K 3 < A F HS_ADDT C R
+:BESTLINE                          # (--)  the best there has been
+  NOTEB HS_NEW C
+  &"best " HS_ADDT C  K 0 HS_SCORE C HS_ADDN C
+  &"   " HS_ADDT C  K 0 HS_NOTE C HS_ADDT C R
+:SCORELINE                         # (row --)  what this game was worth, and where it came
+  NOTEB HS_NEW C
+  &"score " HS_ADDT C  FINAL C HS_ADDN C
+  RANK F N SL_P *
+  &"   number " HS_ADDT C  RANK F HS_ADDN C  &" of the best" HS_ADDT C
+:SL_P
+  NOTEB Z K 0xFFE45E TS F LINE B
 
 :PAUSESC
   K 0x3D5AFE BLANK C
   &"PAUSED" K 10 K 0x00F0FF BIG C LINE C
-  &"a key goes on, Q quits" K 20 K 0xA9B8D0 TS F LINE B
+  &"a key goes on, S puts the game on the disk, Q quits" K 20 K 0xA9B8D0 TS F LINE B
 
 :CLEARED
   K 0x39FF14 BLANK C
@@ -994,15 +1068,31 @@
 :DEADSC
   K 0xFF3048 BLANK C
   &"INFECTED" K 8 K 0xFF3048 TS F K 4 M LINE C
-  K 15 TALLY C
-  &"press a key to try this level again" K 22 K 0xFFE45E TS F LINE B
+  K 14 TALLY C
+  K 17 SCORELINE C
+  K 19 TOP3 C
+  &"press a key to try this level again" K 29 K 0xFFE45E TS F LINE B
 
 :WINSC
   K 0xFFE45E BLANK C
-  &"THE CELL IS SAVED" K 8 K 0xFFE45E TS F K 3 M LINE C
-  &"All three nuclei are clean." K 14 K 0xF0F6FF TS F LINE C
-  K 17 TALLY C
-  &"press a key to play again, Q quits" K 23 K 0xA9B8D0 TS F LINE B
+  &"THE CELL IS SAVED" K 6 K 0xFFE45E TS F K 3 M LINE C
+  &"All three nuclei are clean." K 11 K 0xF0F6FF TS F LINE C
+  K 14 TALLY C
+  K 17 SCORELINE C
+  K 19 TOP3 C
+  &"press a key to play again, Q quits" K 29 K 0xA9B8D0 TS F LINE B
+
+:TOP3                              # (row --)  the three best there have been
+  TOPR T
+  K 0
+:TP_L                              # ( i )
+  D HS_N C GE TP_E *
+  D K 3 GE TP_E *
+  D K 2 M TOPR F A                 # ( i row )
+  U HS_ROW C  Z  K 0xA9B8D0 TS F LINE C
+  K 1 A TP_L B
+:TP_E
+  ! R
 
 :TALLY                             # (row --)  how many viruses of this level are gone
   &"viruses destroyed: " TLB K 19 MOVE
@@ -1018,6 +1108,92 @@
 :DIES                              # the sound of losing
   K 3 K 30000 K 150 K 900 SOUND K 3000 Z BEND
   K 4 K 22000 K 150 K 1200 SOUND K 5000 Z BEND R
+
+# ---------------------------------------------------------------------
+# how hard it is, what it is worth, and the game put by on the disk
+# ---------------------------------------------------------------------
+:HOWHARD                           # (text -- flag)  easy, normal or hard on the command line
+  K 0
+:HH_L                              # ( text i )
+  D K 3 GE HH_NO *
+  U U K 3 < DNAMES A F STREQ HH_GOT *
+  K 1 A HH_L B
+:HH_GOT                            # ( text i )
+  DIFF T ! K 1 R
+:HH_NO
+  ! ! K 0 R
+
+:HARDER                            # (n percent -- n)  at least 1
+  M K 100 V K 1 MAX R
+:TOUGHER                           # (hits -- hits)  0 is not a virus and stays 0
+  D N TG_R *
+  DTGH DIFF F K 3 < A F A K 1 MAX
+:TG_R
+  R
+:WORTH                             # (n --)  points, as the game goes
+  SCORE F A SCORE T  K 1 BARNEW T R
+:FINAL                             # (-- score)  what it is worth, how hard it was counted
+  SCORE F DMULT DIFF F K 3 < A F M R
+
+:NOTE                              # (--)  "hard, level 2", for the table and the screens
+  NOTEB HS_NEW C
+  DNAMES DIFF F K 3 < A F HS_ADDT C
+  &", level " HS_ADDT C  LEVEL F HS_ADDN C R
+
+:RECORD                            # (--)  the score goes in the table; RANK says where it came
+  NOTE C
+  FINAL C NOTEB HS_ADD C RANK T R
+
+:SAVEGAME                          # (-- ok)  the game as 160 bytes on the disk
+  &"CATGHLX1" SVB K 8 MOVE
+  DIFF F SVB K 8 A T
+  LEVEL F SVB K 16 A T
+  HP F SVB K 24 A T
+  MAXHP F SVB K 32 A T
+  AMMO F SVB K 40 A T
+  KILLS F SVB K 48 A T
+  SCORE F SVB K 56 A T
+  K 0 SVB K 64 A T                             # 1: the levels come out of a gene
+  GENE F N SV_N *
+  GM_NAME SVB K 72 A K 88 MOVE
+  K 1 SVB K 64 A T
+:SV_N
+  SVB K 160 HS_PUT B
+
+:RESUME                            # (-- ok)  and it is taken off the disk: it is played now
+  SVB K 160 HS_GET C D K 160 L RE_NO *
+  !
+  SVB &"CATGHLX1" K 8 SAME C N RE_NO2 *
+  SVB K 8 A F K 0 MAX K 2 MIN DIFF T
+  SVB K 16 A F K 1 MAX K 3 MIN LEVEL T
+  SVB K 32 A F K 1 MAX MAXHP T
+  SVB K 24 A F K 1 MAX MAXHP F MIN HP T
+  SVB K 40 A F K 0 MAX AMMO T
+  SVB K 48 A F K 0 MAX KILLS T
+  SVB K 56 A F K 0 MAX SCORE T
+  K 0 RANK T  K 0 SAVEDQ T
+  SVB K 64 A F N RE_OK *
+  SVB K 72 A GM_OPENF C N RE_NO2 *
+  K 1 GENE T
+:RE_OK
+  HS_DROP C
+  K 1 R
+:RE_NO
+  !
+:RE_NO2
+  K 0 R
+
+:SAME                              # (a b n -- flag)  n bytes alike?
+  SMN T SMB T SMA T
+  K 0
+:SM_L                              # ( i )
+  D SMN F GE SM_YES *
+  D SMA F A FETCH8  U SMB F A FETCH8  E N SM_NO *
+  K 1 A SM_L B
+:SM_YES
+  ! K 1 R
+:SM_NO
+  ! K 0 R
 
 # ---------------------------------------------------------------------
 # a level
@@ -1064,7 +1240,7 @@
   D K 9 L LC_YOU *
   K 8 S                                        # ( kind )
   D THEND F T
-  D K 3 < TOUGH A F THEND F K 24 A T
+  D K 3 < TOUGH A F  TOUGHER C  THEND F K 24 A T
   K 4 L LVIR F A LVIR T
   LDX F K 16 < K 32768 O THEND F K 8 A T
   LDY F K 16 < K 32768 O THEND F K 16 A T
@@ -1279,6 +1455,16 @@
 :SJUMPS .quad SW_1 SW_2 SW_3 SW_4 SW_5 SW_6
 :LEVELS .quad MAP1 MAP2 MAP3
 :LNAMES .quad NAME1 NAME2 NAME3
+:DHP    .quad 150 100 70           # easy, normal, hard: the health you begin with,
+:DAMMO  .quad 50 30 20             # the antibodies,
+:DPCT   .quad 75 100 140           # how fast and how hard a virus is, in percent,
+:DTGH   .quad -1 0 1               # how many hits more it takes,
+:DMULT  .quad 1 2 4                # and what the whole game is worth
+:DNAMES .quad DNAME0 DNAME1 DNAME2
+:DNAME0 .string "easy"
+:DNAME1 .string "normal"
+:DNAME2 .string "hard"
+.align 8
 :PACE   .quad 0 1500 3300 2000                 # by kind: how far in two ticks,
 :BITE   .quad 0 9 6 17                         # what a touch costs,
 :TOUGH  .quad 0 2 1 5 0 0 0 0 0 0 0            # how many hits it takes,
@@ -1384,6 +1570,18 @@
 
 .align 8
 :LEVEL   .quad 1
+:DIFF    .quad 1                   # 0 easy  1 normal  2 hard
+:SCORE   .quad 0
+:RANK    .quad 0                   # where the last game came in the table, 0: nowhere
+:MAXHP   .quad 100
+:SAVEDQ  .quad 0                   # the game was put by on the disk
+:SCKEY   .quad 0                   # the key that let the last screen go
+:TOPR    .quad 0
+:SMA     .quad 0
+:SMB     .quad 0
+:SMN     .quad 0
+:NOTEB   .zero 64
+:SVB     .zero 168
 :GENE    .quad 0                   # the levels come from a file
 :LDROW   .quad 0
 :HP      .quad 0

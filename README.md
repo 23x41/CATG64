@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (189 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (191 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -112,7 +112,8 @@ At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `calc 2+3*(10-4)`, `date`, `guess`, `orbit`, `fault`, and thirteen games
 (`ls games`: `games/tictactoe`, `games/reversi`, `games/maze`, `games/mandel`,
 `games/snake`, `games/nim`, `games/codon`, `games/protein`, `games/mutate`,
-`games/hangman`, `games/bulls`, `games/dice`, `games/helix`). See
+`games/hangman`, `games/bulls`, `games/dice`, `games/helix`), and `scores`, which
+prints the best any of them has kept. See
 [Disk and programs](#disk-and-programs).
 
 **`games/helix`** is a first-person 3-D shooter inside an infected cell: textured
@@ -130,6 +131,13 @@ left, dig the way through. G+C sets the look: membranes under 42 %, mitochondria
 decide which viruses and supplies a room has. Level 2 is the other strand, level 3
 starts in the middle. Every room can be reached, whatever the gene
 (`examples/apps/games/genemap.inc`).
+
+`games/helix easy`, `games/helix hard` (or 1, 2 and 3 on the title screen) say how hard it
+is: the health and antibodies you begin with, how fast and how hard a virus is, how many
+hits it takes, and what the whole game counts for &mdash; easy once, normal twice, hard four
+times. **S** on the pause screen puts the game on the disk and stops; **R** on the title
+screen takes it up again, at the start of the level it had reached. What you scored goes in
+a table of the eight best, which the title screen and the screen you die on both show.
 
 Every disk also has `/dna` (192 real genes) and `/examples` (one program per opcode).
 
@@ -1031,6 +1039,15 @@ three stop codons &mdash; TAA, TAG and TGA, which here are HALT, RET and WAIT &m
 only way to clear it. `codonfall FILE` takes the bases from a real gene in its own order, so a file always plays the same game; with no file they
 are dice. Left and right move, down drops a row, space drops it at once, P pauses, Q quits.
 
+`scores` prints the best scores every game keeps, and `scores clear NAME` empties one table.
+A table is a text file of its own on the disk &mdash; `/helix.hi`, `/codonfall.hi`,
+`/arcade-wall.hi` and its two fellows &mdash; one line to a score: the number, then whatever
+the game wanted to say beside it ("hard, level 3", "level 7, 21 codons"). Any line that
+begins with a number is read back, so a table written by hand in the editor is taken as it is
+meant, and a game written tomorrow needs nothing changed in `scores`: `scores mygame`. It is
+all `examples/apps/hiscore.inc`, 300 lines shared by the games, which also keeps the one game
+a program may put by (`/NAME.sav`) &mdash; the bytes are the game's own business.
+
 `arcade` is three small games on one sprite library (`spr.inc`), and all three are made out of the gene you give it.
 **1 wall** is a wall of sixty bases with a paddle and a ball: every brick broken is a base read, and the ball comes back
 faster at each level. **2 rocks** are plasmid rings that drift, wrap round the field and break in two when they are shot,
@@ -1122,7 +1139,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `world` (walk about in a place made of three files), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1592,6 +1609,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `fstest` `edittest` `pulltest` `montest` | the file system, the editor, copying files out, the monitor |
 | `apptest` `gametest` `biokittest` | calc, date and snake; twelve of the games; the DNA programs |
 | `helixtest` | the 3-D game: its walls against a raycaster in Python, a bot that plays every level to its end, `KEYDOWN`, and levels out of genes, cell for cell against the same rules in Python |
+| `scoretest` | the best scores on the disk (`hiscore.inc`): hundreds of scores through a program built on it against the same rules in Python, a table written by hand read as it is meant, the bytes a game puts by and takes up again; helix on easy, normal and hard, a game of it saved and resumed, the score it records when you die; codonfall and the arcade ending a game and writing their own tables; the OS's own build of `scores` |
 | `g3dtest` | the 3-D library, pixel by pixel against a ray caster in Python; `strand`, and the OS's own assembler building it |
 | `gardentest` | `garden`: every part of nine plants against the same rules in Python, and the plants after mutations |
 | `creaturestest` | `creatures`: every number and part of the animals of ten genes against the same rules in Python; children, mutants, and saved ones read again |

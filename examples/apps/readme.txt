@@ -61,6 +61,7 @@ DNA (try the genes in /dna: ls dna/small):
   crispr [JOB]       a CRISPR surgeon: find the guide, cut, and mend the gene (1 to 4)
   codonfall [FILE]   falling bases: finish a codon and its opcode runs on a little stack
   arcade [FILE]      three games on one sprite library: 1 wall  2 rocks  3 climb
+                     (both keep their best scores on the disk: see scores, below)
   tank [FILE]        genomes that copy themselves, with mistakes, in a soup too small
   war [A B]          the core war: two genomes fight in one memory (dwarf gemini mice scanner)
   breeder [GOAL]     evolve a program towards a goal: number, count, shape, tune
@@ -70,6 +71,7 @@ DNA (try the genes in /dna: ls dna/small):
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
   settings           colours, wallpaper, volume, clock and the start-up program
                      (kept in /catg.cfg; the desktop reads it when a window closes)
+  scores [NAME]      the best scores every game keeps; scores clear NAME empties one
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 
 Type a program's name to run it, or: run NAME ARGS

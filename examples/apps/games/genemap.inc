@@ -2,6 +2,7 @@
 #   MAIN B  .include "genemap.inc"  :MAIN
 #
 #   GM_OPEN  (-- ok)          load the DNA that ARGV names; not ok: it has said why. GM_NAME is its name
+#   GM_OPENF (name -- ok)     the same, for a name the program has itself (a saved game's)
 #   GM_BUILD (level --)       level 1, 2 or 3 as a map at GM_MAP: rows of characters, each
 #                             ends with a 0, and an empty row after the last one
 #
@@ -34,7 +35,9 @@
 .const GM_STR  33
 
 :GM_OPEN
-  ARGV GM_NAME ARGV STRLEN K 80 MIN MOVE  GM_NAME
+  ARGV GM_OPENF B
+:GM_OPENF                           # (name -- ok)
+  D GM_NAME Z STRLEN K 80 MIN K 1 A MOVE  GM_NAME      # the name, with the 0 at its end
 :GO_W                               # the name ends at a space
   D FETCH8 K 32 G N GO_W1 *
   K 1 A GO_W B

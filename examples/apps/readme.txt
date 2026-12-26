@@ -68,6 +68,8 @@ DNA (try the genes in /dna: ls dna/small):
   world              pick DNA for a creature, a landscape and a garden, and walk about in it
                      (or: world human-insulin ebola-virus arabidopsis-leafy cat-agouti)
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
+  settings           colours, wallpaper, volume, clock and the start-up program
+                     (kept in /catg.cfg; the desktop reads it when a window closes)
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 
 Type a program's name to run it, or: run NAME ARGS

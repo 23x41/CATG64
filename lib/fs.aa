@@ -23,7 +23,8 @@
 #   __FS_MKNOD (type kind mode -- id | -errno)   in __FX_RPAR, named __FX_NAME
 #   __FS_REMOVE (id --)          __FS_EMPTY (id -- flag)  a folder with nothing in it
 #   __FS_LIST (dir-id buf max -- n)  ids of the entries of a folder
-#   __FS_CHDIR (path -- errno)   __FS_CWD (-- addr)   __FS_SYNC (-- ok)
+#   __FS_CHDIR (path -- errno)   __FS_HERE (-- addr)  the folder we are in,
+#                                as text (__FS_CWD)   __FS_SYNC (-- ok)
 #   __FS_FREE (-- bytes)  __FS_TOTAL (-- bytes)
 # =====================================================================
 
@@ -611,6 +612,7 @@
   __FX_RID F __FS_GETE C __FS_E K 40 A FETCH8 K 2 E N __FXCD_NOTDIR *
   __FX_PN __STRLEN C K 1000 G __FXCD_LONG *
   __FX_PN __FS_CWD __FX_SCPY C K 0 R
+:__FS_HERE      __FS_CWD R     # (-- addr)  the folder we are in, as text
 :__FXCD_NOENT   K 2 R
 :__FXCD_NOTDIR  K 20 R
 :__FXCD_LONG    K 36 R

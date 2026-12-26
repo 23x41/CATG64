@@ -60,17 +60,25 @@
 :BOOT_NOFS
   WARN C "no CATG64FS disk  (CATG64.py vbox os.img --disk apps.img)" CR
 :BOOT_DONE
-  "\n  \e[38;2;255;43;214m\xC2\xBB \e[38;2;240;246;255mtype \e[38;2;0;240;255mhelp\e[38;2;240;246;255m for commands, \e[38;2;0;240;255mgui\e[38;2;240;246;255m for the desktop\e[0m\n"
+  CONFLOAD BOOT_NOCFG J           # the machine's settings, from /catg.cfg (lib/conf.aa)
+  OK C "settings: /catg.cfg read" CR
+:BOOT_NOCFG
+  "\n  \e[38;2;255;43;214m\xC2\xBB \e[38;2;240;246;255mtype \e[38;2;0;240;255mhelp\e[38;2;240;246;255m for commands, \e[38;2;0;240;255mgui\e[38;2;240;246;255m for the desktop, \e[38;2;0;240;255msettings\e[38;2;240;246;255m to set it up\e[0m\n"
+  BOOT_START C                    # boot=... in the settings: run it before the first prompt
 
 # ---------------------------------------------------------------------
 # shell
 # ---------------------------------------------------------------------
 :SHELL
   __GFX_END C                     # a program that drew pixels gives the screen back (lib/gfx.aa)
+  BOOT_PEND F SH_ASK J            # a start-up command is waiting: run that, and do not ask
+  K 0 BOOT_PEND T  SH_GO B
+:SH_ASK
   "\n\e[38;2;255;43;214m\xE2\x97\x88 \e[38;2;0;240;255m" CMD_PWD C       # the prompt: ◈ /folder catg>
   " \e[38;2;57;255;20mcatg\e[38;2;255;43;214m> \e[38;2;240;246;255m"
   LINE K 78 READLINE !
   "\e[0m"
+:SH_GO
   LINE SPLIT C
   LINE FETCH8 SHELL J             # empty line
   CMDTAB
@@ -88,6 +96,17 @@
   "\e[38;2;255;51;102m\xC3\x97 unknown command: " LINE PUTS "\e[38;2;90;100;140m  (try help)\e[0m" SHELL B
 :SH_PROG
   ARGS F __ARGS T  LINE RUNPROG C SHELL B
+
+:BOOT_START                       # (--)  boot=COMMAND in the settings: put it where the shell looks
+  &"boot" CONFGET D FETCH8 N BS_NONE *
+  D STRLEN K 1 A K 79 MIN BOOT_N T
+  LINE BOOT_N F MOVE
+  K 1 BOOT_PEND T
+  "  \e[38;2;90;100;140mstart-up: \e[38;2;0;240;255m" LINE PUTS "\e[0m\n" R
+:BS_NONE
+  ! R
+:BOOT_PEND .quad 0
+:BOOT_N    .quad 0
 
 :SPLIT                            # ( addr -- )  first word | ARGS
   D FETCH8 D SP_END J

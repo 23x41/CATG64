@@ -1,0 +1,730 @@
+# epidemic.aa -- a virus spreading and mutating on a map, and the family tree of its strains
+#   catg> epidemic            forty-eight by thirty-six hosts, and one of them ill
+#   catg> epidemic 70         a thinner crowd: seventy hosts in a hundred places
+#
+# A strain is twelve codons, and the codons are what it is:
+#
+#   the first three    how catching it is:  2 + their sum / 8  in a hundred, a neighbour a tick
+#   the next three     how deadly it is:    their sum / 8      in a hundred, at the end of it
+#   the next three     how long it lasts:   3 + their sum / 24 ticks
+#   the last three     nothing at all -- a quiet part of the genome, and so a mark of family
+#
+# Each time it is passed on there is a chance of 8 in 100 that one codon is copied wrongly.
+# If that changed virus takes hold in the next host it becomes a strain of its own, with its
+# parent remembered, and the tree on the right grows a branch.  A host that has been ill
+# remembers the strain that made it ill: for seventy ticks nothing closer than four codons
+# of difference can touch it -- so a virus that drifts far enough slips past, which is why
+# the later waves are made of the deeper branches.
+#
+# Nothing is steering this.  Catching strains spread, deadly ones kill the hosts they need,
+# and what is left after a hundred ticks is whatever was best at being passed on.
+#
+#   space pause   V vaccinate   M distancing   I bring a case in   R begin again
+#   F faster   S slower   W save the commonest strain   Q quit
+#
+# EP_HOLD 1 stops the clock and it runs only as far as tick EP_UPTO: that is how
+# tests/epidemictest.py drives it, against the same epidemic written in Python.
+
+.const EP_W     48                  # the map
+.const EP_H     36
+.const EP_N     1728
+.const EP_GLEN  12                  # codons in a strain
+.const EP_SMAX  480                 # strains the table holds
+.const EP_WANE  70                  # ticks before being ill is forgotten
+.const EP_ESC   4                   # codons of difference that slip past that memory
+.const EP_MUT   8                   # the chance in a hundred of a slip, each time it spreads
+.const EP_EMPTY 0
+.const EP_WELL  1
+.const EP_ILL   2
+.const EP_OVER  3
+.const EP_DEAD  4
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+.include "play.inc"
+:MAIN
+  FA_ARGS C
+  FA_ARG1 F FETCH8 N EP_GO *
+  FA_ARG1 F EP_NUM C K 1 MAX K 100 MIN EP_DENSE T
+:EP_GO
+  UI_OPEN C N EP_NOFB *
+  EP_SETUP C
+:EP_LOOP
+  EP_KEYS C
+  EP_QUITS F EP_BYE *
+  UI_SIZED C N EP_L1 *
+  UI_FIT C K 1 EP_STALE T
+:EP_L1
+  EP_CLOCK C
+  EP_STALE F N EP_L2 *
+  K 0 EP_STALE T DRAW C
+:EP_L2
+  FRAMES F K 1 A FRAMES T
+  WAIT EP_LOOP B
+:EP_BYE
+  GEND
+  "epidemic: tick " TICKN F PUTN ", " EP_SICK F PUTN " still ill, " EP_DEAD F PUTN " dead, "
+  EP_NS F PUTN " strains" CR
+  R
+:EP_NOFB
+  "epidemic draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+:EP_NUM                             # (text -- n)
+  EP_SA T  K 0 EP_V T  K 0 EP_K T
+:EP_NU_L
+  EP_K F EP_SA F A FETCH8 EP_V2 T
+  EP_V2 F K '0' L EP_NU_E *
+  EP_V2 F K '9' G EP_NU_E *
+  EP_V F K 10 M EP_V2 F K '0' S A EP_V T
+  EP_K F K 1 A EP_K T EP_NU_L B
+:EP_NU_E
+  EP_V F R
+
+# ---------------------------------------------------------------------
+# a map, and the first case
+# ---------------------------------------------------------------------
+:EP_SETUP                           # (--)
+  K 0 TICKN T  K 0 EP_NOW T  K 0 MODE T  K 0 EP_OVERT T  K 0 EP_DISTN T
+  EP_SEED F PL_SEED T
+  EP_STATE EP_N K 0 FILL
+  EP_SR EP_N K 0 FILL
+  EP_AGE EP_N K 0 FILL
+  EP_IMM EP_N K 0 FILL
+  EP_IMMT EP_N K 3 < K 0 FILL
+  EP_HIST K 1024 K 0 FILL
+  EP_PEAK K 0 Z T  K 0 EP_PEAKT T
+  K 0 EP_K T
+:EP_SU_L
+  EP_K F EP_N GE EP_SU_E *
+  K 100 PL_RND C EP_DENSE F L EP_SU_N *
+  EP_K F K 1 A EP_K T EP_SU_L B
+:EP_SU_N
+  EP_WELL EP_K F EP_STATE A STORE8
+  EP_K F K 1 A EP_K T EP_SU_L B
+:EP_SU_E
+  K 1 EP_NS T                       # the first strain, and the first case
+  K 0 EP_K T
+:EP_SU_G
+  EP_K F EP_GLEN GE EP_SU_GE *
+  EP_K F EP_ANC A FETCH8  EP_K F EP_GEN A STORE8
+  EP_K F K 1 A EP_K T EP_SU_G B
+:EP_SU_GE
+  K -1 EP_PAR T  K 0 EP_BORN T  K 1 EP_CASES T  K 0 EP_DEP STORE8
+  EP_H K 2 V EP_W M EP_W K 2 V A EP_C0 T
+  EP_ILL EP_C0 F EP_STATE A STORE8
+  K 0 EP_C0 F EP_SR A STORE8
+  K 0 EP_C0 F EP_AGE A STORE8
+  EP_COUNT C
+  __TICKS F EP_STEPT T
+  K 1 EP_STALE T R
+
+:EP_TRAITS                          # (strain --)  EP_TR EP_VI EP_DU
+  K 12 M EP_GEN A EP_G T
+  K 0 EP_G F A FETCH8  K 1 EP_G F A FETCH8 A  K 2 EP_G F A FETCH8 A
+  K 8 V K 2 A EP_TR T
+  K 3 EP_G F A FETCH8  K 4 EP_G F A FETCH8 A  K 5 EP_G F A FETCH8 A
+  K 8 V EP_VI T
+  K 6 EP_G F A FETCH8  K 7 EP_G F A FETCH8 A  K 8 EP_G F A FETCH8 A
+  K 24 V K 3 A EP_DU T R
+
+:EP_DIFF                            # (strain genome -- codons that differ)
+  EP_DB T  K 12 M EP_GEN A EP_DA T
+  K 0 EP_V T  K 0 EP_K T
+:EP_DF_L
+  EP_K F EP_GLEN GE EP_DF_E *
+  EP_K F EP_DA F A FETCH8  EP_K F EP_DB F A FETCH8  E N EP_DF_N *
+  EP_K F K 1 A EP_K T EP_DF_L B
+:EP_DF_N
+  EP_V F K 1 A EP_V T
+  EP_K F K 1 A EP_K T EP_DF_L B
+:EP_DF_E
+  EP_V F R
+
+:EP_TAKES                           # (cell genome -- flag)  can this virus get in?
+  EP_TB T EP_TC T
+  EP_TC F EP_STATE A FETCH8 EP_TS T
+  EP_TS F EP_WELL E  EP_TS F EP_OVER E  O N EP_TK_N *
+  EP_TC F EP_IMM A FETCH8 EP_TI T
+  EP_TI F N EP_TK_Y *                               # it has never been ill
+  EP_TI F K 1 S EP_TI T                             # the strain it remembers
+  EP_NOW F EP_TC F K 3 < EP_IMMT A F S EP_WANE GE EP_TK_Y *
+  EP_TI F EP_TB F EP_DIFF C EP_ESC GE EP_TK_Y *
+  K 0 R
+:EP_TK_Y
+  K 1 R
+:EP_TK_N
+  K 0 R
+
+:EP_PASSED                          # (strain --)  the genome it passes on, into EP_TMP
+  EP_PS T  K 0 EP_CHG T
+  EP_PS F K 12 M EP_GEN A EP_TMP EP_GLEN MOVE
+  K 100 PL_RND C EP_MUT GE EP_PS_R *
+  EP_GLEN PL_RND C EP_PK T
+  K 64 PL_RND C EP_PK F EP_TMP A STORE8
+  K 1 EP_CHG T
+:EP_PS_R
+  R
+
+:EP_REG                             # (parent -- strain)  a changed virus that took hold
+  EP_RP T
+  EP_NS F EP_SMAX GE EP_RG_F *
+  EP_TMP EP_NS F K 12 M EP_GEN A EP_GLEN MOVE
+  EP_RP F EP_NS F K 3 < EP_PAR A T
+  EP_NOW F EP_NS F K 3 < EP_BORN A T
+  K 0 EP_NS F K 3 < EP_CASES A T
+  EP_RP F EP_DEP A FETCH8 K 1 A  EP_NS F EP_DEP A STORE8
+  EP_NS F  EP_NS F K 1 A EP_NS T  R
+:EP_RG_F
+  EP_RP F R                         # the table is full: it passes as its parent
+
+:EP_STEP                            # (--)  one tick
+  TICKN F K 1 A EP_NOW T
+  EP_NEW EP_N K 255 FILL
+  K 0 EP_C T
+:EP_SP_I                            # who gives it to whom
+  EP_C F EP_N GE EP_SP_IE *
+  EP_C F EP_STATE A FETCH8 EP_ILL E N EP_SP_IN *
+  EP_C F EP_SR A FETCH8 EP_TRAITS C
+  EP_DISTN F N EP_SP_D *
+  EP_TR F K 2 V EP_TR T
+:EP_SP_D
+  EP_C F EP_W % EP_X T  EP_C F EP_W V EP_Y T
+  K 0 EP_D T
+:EP_SP_N                            # north, east, south, west
+  EP_D F K 4 GE EP_SP_NE *
+  EP_X F EP_D F K 3 < EP_DX A F A EP_NX T
+  EP_Y F EP_D F K 3 < EP_DY A F A EP_NY T
+  EP_NX F K 0 L EP_SP_NN *
+  EP_NY F K 0 L EP_SP_NN *
+  EP_NX F EP_W GE EP_SP_NN *
+  EP_NY F EP_H GE EP_SP_NN *
+  EP_NY F EP_W M EP_NX F A EP_NC T
+  K 100 PL_RND C EP_TR F GE EP_SP_NN *
+  EP_NC F EP_NEW A FETCH8 K 255 E N EP_SP_NN *
+  EP_C F EP_SR A FETCH8 EP_PASSED C
+  EP_NC F EP_TMP EP_TAKES C N EP_SP_NN *
+  EP_CHG F N EP_SP_S *
+  EP_C F EP_SR A FETCH8 EP_REG C EP_NC F EP_NEW A STORE8
+  EP_SP_NN B
+:EP_SP_S
+  EP_C F EP_SR A FETCH8 EP_NC F EP_NEW A STORE8
+:EP_SP_NN
+  EP_D F K 1 A EP_D T EP_SP_N B
+:EP_SP_NE
+:EP_SP_IN
+  EP_C F K 1 A EP_C T EP_SP_I B
+:EP_SP_IE
+  K 0 EP_C T
+:EP_SP_P                            # the illness runs its course
+  EP_C F EP_N GE EP_SP_PE *
+  EP_C F EP_STATE A FETCH8 EP_ILL E N EP_SP_PN *
+  EP_C F EP_SR A FETCH8 EP_TRAITS C
+  EP_C F EP_AGE A FETCH8 K 1 A D EP_C F EP_AGE A STORE8
+  EP_DU F GE N EP_SP_PN *
+  EP_C F EP_SR A FETCH8 K 1 A EP_C F EP_IMM A STORE8
+  EP_NOW F EP_C F K 3 < EP_IMMT A T
+  K 100 PL_RND C EP_VI F L EP_SP_PD *
+  EP_OVER EP_C F EP_STATE A STORE8
+  EP_SP_PN B
+:EP_SP_PD
+  EP_DEAD EP_C F EP_STATE A STORE8
+:EP_SP_PN
+  EP_C F K 1 A EP_C T EP_SP_P B
+:EP_SP_PE
+  K 0 EP_C T
+:EP_SP_W                            # memory fades, and the new cases begin
+  EP_C F EP_N GE EP_SP_WE *
+  EP_C F EP_STATE A FETCH8 EP_OVER E N EP_SP_W1 *
+  EP_NOW F EP_C F K 3 < EP_IMMT A F S EP_WANE GE N EP_SP_W1 *
+  EP_WELL EP_C F EP_STATE A STORE8
+:EP_SP_W1
+  EP_C F EP_NEW A FETCH8 D K 255 E EP_SP_WN *
+  EP_NV T
+  EP_C F EP_STATE A FETCH8 EP_TS T
+  EP_TS F EP_WELL E  EP_TS F EP_OVER E  O N EP_SP_W2 *
+  EP_ILL EP_C F EP_STATE A STORE8
+  EP_NV F EP_C F EP_SR A STORE8
+  K 0 EP_C F EP_AGE A STORE8
+  EP_NV F K 3 < EP_CASES A D F K 1 A Z T
+:EP_SP_W2
+  EP_SP_W3 B
+:EP_SP_WN
+  !
+:EP_SP_W3
+  EP_C F K 1 A EP_C T EP_SP_W B
+:EP_SP_WE
+  EP_COUNT C
+  EP_NOW F TICKN T                  # counted at the end: a test may read whenever it likes
+  K 1 EP_STALE T R
+
+:EP_COUNT                           # (--)
+  EP_ACT EP_SMAX K 3 < K 0 FILL
+  K 0 EP_WELLN T  K 0 EP_SICK T  K 0 EP_OVERN T  K 0 EP_DEADN T
+  K 0 EP_C T
+:EP_CO_L
+  EP_C F EP_N GE EP_CO_E *
+  EP_C F EP_STATE A FETCH8 EP_V T
+  EP_V F EP_WELL E EP_CO_W *
+  EP_V F EP_ILL E EP_CO_I *
+  EP_V F EP_OVER E EP_CO_O *
+  EP_V F EP_DEAD E EP_CO_D *
+  EP_CO_N B
+:EP_CO_W
+  EP_WELLN F K 1 A EP_WELLN T EP_CO_N B
+:EP_CO_I
+  EP_SICK F K 1 A EP_SICK T
+  EP_C F EP_SR A FETCH8 K 3 < EP_ACT A D F K 1 A Z T
+  EP_CO_N B
+:EP_CO_O
+  EP_OVERN F K 1 A EP_OVERN T EP_CO_N B
+:EP_CO_D
+  EP_DEADN F K 1 A EP_DEADN T
+:EP_CO_N
+  EP_C F K 1 A EP_C T EP_CO_L B
+:EP_CO_E
+  K 0 EP_TOP T  K 0 EP_K T          # the commonest strain, the first of equals
+:EP_CO_T
+  EP_K F EP_NS F GE EP_CO_TE *
+  EP_K F K 3 < EP_ACT A F  EP_TOP F K 3 < EP_ACT A F  G N EP_CO_TN *
+  EP_K F EP_TOP T
+:EP_CO_TN
+  EP_K F K 1 A EP_K T EP_CO_T B
+:EP_CO_TE
+  K 0 EP_LIVE T  K 0 EP_K T
+:EP_CO_V
+  EP_K F EP_NS F GE EP_CO_VE *
+  EP_K F K 3 < EP_ACT A F N EP_CO_VN *
+  EP_LIVE F K 1 A EP_LIVE T
+:EP_CO_VN
+  EP_K F K 1 A EP_K T EP_CO_V B
+:EP_CO_VE
+  EP_SICK F EP_PEAK F GE N EP_CO_P *
+  EP_SICK F EP_PEAK T  EP_NOW F EP_PEAKT T
+:EP_CO_P
+  EP_NOW F K 127 P K 3 < EP_HIST A  EP_SICK F Z T
+  EP_SICK F EP_CO_R *               # still ill: it is not over
+  EP_OVERT F EP_CO_R *
+  EP_NOW F EP_OVERT T               # the epidemic is over
+  K 5 K 19600 K 400 K 500 SOUND !
+:EP_CO_R
+  R
+
+:EP_VAX                             # (--)  V: twenty in a hundred are given the dominant strain
+  K 0 EP_C T
+:EP_VX_L
+  EP_C F EP_N GE EP_VX_E *
+  EP_C F EP_STATE A FETCH8 EP_WELL E N EP_VX_N *
+  K 100 PL_RND C K 20 GE EP_VX_N *
+  EP_TOP F K 1 A EP_C F EP_IMM A STORE8
+  TICKN F EP_C F K 3 < EP_IMMT A T
+:EP_VX_N
+  EP_C F K 1 A EP_C T EP_VX_L B
+:EP_VX_E
+  K 1 EP_STALE T R
+
+:EP_IMPORT                          # (--)  I: one case, brought in from outside
+  K 0 EP_K T
+:EP_IM_L
+  EP_K F K 200 GE EP_IM_E *
+  EP_N PL_RND C EP_C T
+  EP_C F EP_STATE A FETCH8 EP_WELL E EP_IM_Y *
+  EP_K F K 1 A EP_K T EP_IM_L B
+:EP_IM_Y
+  EP_ILL EP_C F EP_STATE A STORE8
+  EP_TOP F EP_C F EP_SR A STORE8
+  K 0 EP_C F EP_AGE A STORE8
+  EP_TOP F K 3 < EP_CASES A D F K 1 A Z T
+  K 0 EP_OVERT T
+  TICKN F EP_NOW T
+  EP_COUNT C
+:EP_IM_E
+  K 1 EP_STALE T R
+
+:EP_CLOCK                           # (--)
+  EP_HOLD F EP_CK_H *
+  MODE F EP_CK_R *
+  EP_SICK F N EP_CK_R *
+  __TICKS F EP_STEPT F S K 2 GE EP_CK_G *
+  R
+:EP_CK_G
+  __TICKS F EP_STEPT T
+  K 0 EP_SP T
+:EP_CK_L
+  EP_SP F EP_SPEED F GE EP_CK_R *
+  EP_SICK F N EP_CK_R *
+  EP_STEP C
+  EP_SP F K 1 A EP_SP T EP_CK_L B
+:EP_CK_H                            # held: no further than tick EP_UPTO
+  TICKN F EP_UPTO F GE EP_CK_R *
+  EP_SICK F N EP_CK_R *
+  EP_STEP C R
+:EP_CK_R
+  R
+
+# ---------------------------------------------------------------------
+# saving the commonest strain
+# ---------------------------------------------------------------------
+:EP_SAVE                            # (--)
+  EP_FILEB EP_GP T
+  &">epidemic strain " EP_PUTB C  EP_TOP F EP_NUMB C
+  &", born at tick " EP_PUTB C  EP_TOP F K 3 < EP_BORN A F EP_NUMB C
+  &", " EP_PUTB C  EP_TOP F K 3 < EP_CASES A F EP_NUMB C  &" cases, catching " EP_PUTB C
+  EP_TOP F EP_TRAITS C
+  EP_TR F EP_NUMB C  &", deadly " EP_PUTB C  EP_VI F EP_NUMB C
+  &", lasting " EP_PUTB C  EP_DU F EP_NUMB C  &" ticks" EP_PUTB C
+  K 10 EP_BYTE C
+  K 0 EP_K T
+:EP_SV_L
+  EP_K F EP_GLEN GE EP_SV_E *
+  EP_K F EP_TOP F K 12 M A EP_GEN A FETCH8 EP_V T
+  EP_V F K 4 > K 3 P EP_LET C EP_BYTE C
+  EP_V F K 2 > K 3 P EP_LET C EP_BYTE C
+  EP_V F K 3 P EP_LET C EP_BYTE C
+  EP_K F K 1 A EP_K T EP_SV_L B
+:EP_SV_E
+  K 10 EP_BYTE C
+  &"epidemic.fa" EP_FILEB EP_GP F EP_FILEB S K 0 FSSAVE
+  D N EP_SV_OK *
+  EP_MSG UI_NEW C &"not saved, error " UI_ADD C UI_ADDN C R
+:EP_SV_OK
+  ! EP_MSG UI_NEW C &"the commonest strain is saved as epidemic.fa" UI_ADD C R
+
+:EP_LET                             # (0..3 -- letter)
+  EP_BASES A FETCH8 R
+:EP_BYTE                            # (ch --)
+  EP_GP F STORE8 EP_GP F K 1 A EP_GP T R
+:EP_PUTB                            # (text --)
+  EP_PB T  K 0 EP_PK T
+:EP_PB_L
+  EP_PK F EP_PB F A FETCH8
+  D N EP_PB_E *
+  EP_BYTE C
+  EP_PK F K 1 A EP_PK T EP_PB_L B
+:EP_PB_E
+  ! R
+:EP_NUMB                            # (n --)
+  UI_NUM C EP_PUTB B
+
+# ---------------------------------------------------------------------
+# the keys
+# ---------------------------------------------------------------------
+:EP_KEYS
+  UI_KEY C EP_KEY T
+  EP_KEY F K -1 E EP_KE_R *
+  EP_KEY F K 2000 E EP_KE_R *
+  EP_KEY F K 27 E  EP_KEY F K 'Q' E  O EP_KE_Q *
+  EP_KEY F K 32 E EP_KE_P *
+  EP_KEY F K 'V' E EP_KE_V *
+  EP_KEY F K 'M' E EP_KE_M *
+  EP_KEY F K 'I' E EP_KE_I *
+  EP_KEY F K 'R' E EP_KE_N *
+  EP_KEY F K 'W' E EP_KE_W *
+  EP_KEY F K 'F' E EP_KE_F *
+  EP_KEY F K 'S' E EP_KE_S *
+:EP_KE_R
+  R
+:EP_KE_Q
+  K 1 EP_QUITS T R
+:EP_KE_P
+  MODE F N EP_KE_P1 *
+  K 0 MODE T  __TICKS F EP_STEPT T  K 1 EP_STALE T R
+:EP_KE_P1
+  K 1 MODE T  K 1 EP_STALE T R
+:EP_KE_V
+  EP_VAX C R
+:EP_KE_M
+  EP_DISTN F N EP_KE_M1 *
+  K 0 EP_DISTN T K 1 EP_STALE T R
+:EP_KE_M1
+  K 1 EP_DISTN T K 1 EP_STALE T R
+:EP_KE_I
+  EP_IMPORT C R
+:EP_KE_N
+  EP_SEED F K 1 A EP_SEED T
+  EP_SETUP C R
+:EP_KE_W
+  EP_SAVE C K 1 EP_STALE T R
+:EP_KE_F
+  EP_SPEED F K 2 M K 16 MIN EP_SPEED T K 1 EP_STALE T R
+:EP_KE_S
+  EP_SPEED F K 2 V K 1 MAX EP_SPEED T K 1 EP_STALE T R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:DRAW                               # (--)
+  K 0 K 0 UI_W F UI_AH F K 0x05060E FILLRECT
+  EP_SIZE C
+  EP_MAP C
+  EP_PANEL C
+  MODE F EP_DR_P *
+  EP_OVERT F N EP_DR_B *
+  &"the epidemic is over.  R begins again,  I brings a case in from outside,  Q quits" UI_BAR C
+  EP_DR_1 B
+:EP_DR_B
+  &"space pause   V vaccinate   M distancing   I bring a case in   R again   F S speed   W save   Q quit" UI_BAR C
+  EP_DR_1 B
+:EP_DR_P
+  &"paused.  space runs on,  V vaccinates,  M is distancing,  I brings a case in,  R begins again" UI_BAR C
+:EP_DR_1
+  EP_LINE UI_NEW C
+  &"tick " UI_ADD C TICKN F UI_ADDN C
+  &"   ill " UI_ADD C EP_SICK F UI_ADDN C
+  &"   well " UI_ADD C EP_WELLN F UI_ADDN C
+  &"   over it " UI_ADD C EP_OVERN F UI_ADDN C
+  &"   dead " UI_ADD C EP_DEADN F UI_ADDN C
+  &"   strains " UI_ADD C EP_LIVE F UI_ADDN C &" of " UI_ADD C EP_NS F UI_ADDN C
+  EP_DISTN F N EP_DR_2 *
+  &"   distancing" UI_ADD C
+:EP_DR_2
+  EP_LINE K 0xA9B8D0 UI_SAY B
+
+:EP_SIZE                            # (--)
+  UI_AH F UI_TS F K 24 M S EP_H V
+  UI_W F K 3 M K 5 V EP_W V
+  MIN UI_TS F K 8 M MIN K 2 MAX EP_CS T          # small enough to leave room for the words
+  UI_TS F K 8 M EP_X0 T
+  UI_TS F K 8 M EP_Y0 T
+  EP_X0 F EP_W EP_CS F M A UI_TS F K 8 M A EP_PX T
+  EP_Y0 F EP_PY T R
+
+:EP_MAP                             # (--)  a dot a host, coloured by what it is
+  EP_X0 F K 2 S EP_Y0 F K 2 S  EP_W EP_CS F M K 4 A  EP_H EP_CS F M K 4 A  K 0x2B3350 FILLRECT
+  EP_X0 F EP_Y0 F EP_W EP_CS F M EP_H EP_CS F M K 0x0A0C18 FILLRECT
+  K 0 EP_C T
+:EP_MP_L
+  EP_C F EP_N GE EP_MP_E *
+  EP_C F EP_STATE A FETCH8 EP_V T
+  EP_V F N EP_MP_N *
+  EP_C F EP_W % EP_CS F M EP_X0 F A
+  EP_C F EP_W V EP_CS F M EP_Y0 F A
+  EP_CS F K 1 S EP_CS F K 1 S
+  EP_V F EP_ILL E EP_MP_I *
+  EP_V F K 3 < EP_SPAL A F
+  FILLRECT
+  EP_MP_N B
+:EP_MP_I
+  EP_C F EP_SR A FETCH8 K 15 P K 3 < EP_PAL A F
+  FILLRECT
+:EP_MP_N
+  EP_C F K 1 A EP_C T EP_MP_L B
+:EP_MP_E
+  R
+
+:EP_PANEL                           # (--)
+  EP_LINE UI_NEW C &"the commonest strain now:" UI_ADD C
+  EP_LINE EP_PX F EP_PY F K 0x9AA7BD UI_PUT C  EP_NEXTLINE C
+  EP_LINE UI_NEW C
+  K 0 EP_K T
+:EP_PA_G
+  EP_K F EP_GLEN GE EP_PA_GE *
+  EP_K F EP_TOP F K 12 M A EP_GEN A FETCH8 EP_V T
+  EP_V F K 4 > K 3 P EP_LET C UI_ADDC C
+  EP_V F K 2 > K 3 P EP_LET C UI_ADDC C
+  EP_V F K 3 P EP_LET C UI_ADDC C
+  EP_K F K 1 A EP_K T EP_PA_G B
+:EP_PA_GE
+  EP_LINE EP_PX F EP_PY F  EP_TOP F K 15 P K 3 < EP_PAL A F  UI_PUT C  EP_NEXTLINE C
+  EP_TOP F EP_TRAITS C
+  EP_LINE UI_NEW C
+  &"catching " UI_ADD C EP_TR F UI_ADDN C &" in a hundred, deadly " UI_ADD C EP_VI F UI_ADDN C
+  EP_LINE EP_PX F EP_PY F K 0xF0F6FF UI_PUT C  EP_NEXTLINE C
+  EP_LINE UI_NEW C &"and lasting " UI_ADD C EP_DU F UI_ADDN C &" ticks" UI_ADD C
+  EP_LINE EP_PX F EP_PY F K 0xF0F6FF UI_PUT C  EP_NEXTLINE C
+  EP_LINE UI_NEW C
+  &"born at tick " UI_ADD C EP_TOP F K 3 < EP_BORN A F UI_ADDN C
+  &", " UI_ADD C EP_TOP F K 3 < EP_CASES A F UI_ADDN C &" cases, " UI_ADD C
+  EP_TOP F K 3 < EP_ACT A F UI_ADDN C &" now" UI_ADD C
+  EP_LINE EP_PX F EP_PY F K 0x9AA7BD UI_PUT C  EP_NEXTLINE C
+  EP_TOP F EP_DEP A FETCH8 N EP_PA_A *
+  EP_LINE UI_NEW C EP_TOP F EP_DEP A FETCH8 UI_ADDN C
+  &" changes from the first virus" UI_ADD C
+  EP_LINE EP_PX F EP_PY F K 0x9AA7BD UI_PUT C  EP_NEXTLINE C
+:EP_PA_A
+  EP_NEXTLINE C
+  EP_TREE C
+  EP_GRAPH C
+  EP_MSG FETCH8 N EP_PA_R *
+  EP_MSG EP_PX F EP_PY F K 0x39FF14 UI_PUT C
+:EP_PA_R
+  R
+
+:EP_TREE                            # (--)  every strain a dot, joined to the one it came from
+  EP_LINE UI_NEW C &"the family of the strains" UI_ADD C
+  EP_LINE EP_PX F EP_PY F K 0x5A8AA8 UI_PUT C  EP_NEXTLINE C
+  UI_W F EP_PX F S UI_TS F K 8 M S EP_TW T
+  UI_TS F K 110 M EP_TH T
+  EP_PX F EP_PY F EP_TW F EP_TH F K 0x0A0C18 FILLRECT
+  K 1 EP_MD T  K 0 EP_K T           # how deep the tree has gone
+:EP_TR_D
+  EP_K F EP_NS F GE EP_TR_DE *
+  EP_K F EP_DEP A FETCH8 EP_MD F GE N EP_TR_DN *
+  EP_K F EP_DEP A FETCH8 EP_MD T
+:EP_TR_DN
+  EP_K F K 1 A EP_K T EP_TR_D B
+:EP_TR_DE
+  EP_TH F EP_MD F K 1 A V EP_RH T
+  TICKN F K 1 MAX EP_MT T
+  K 0 EP_K T
+:EP_TR_L
+  EP_K F EP_NS F GE EP_TR_E *
+  EP_K F K 3 < EP_CASES A F K 3 L EP_TR_N *                 # only the ones that took hold
+  EP_K F EP_TPOS C
+  EP_K F K 3 < EP_PAR A F D K 0 L EP_TR_P *
+  EP_TPOS C                                                 # a line back to its parent
+  EP_TX2 F EP_TY2 F EP_TX F EP_TY F  EP_K F K 15 P K 3 < EP_PAL A F  DRAWLINE
+  EP_TR_N2 B
+:EP_TR_P
+  !
+:EP_TR_N2
+  EP_K F EP_TPOS C
+  EP_TX F K 1 S EP_TY F K 1 S UI_TS F K 2 M UI_TS F K 2 M
+  EP_K F K 15 P K 3 < EP_PAL A F FILLRECT
+  EP_K F EP_TOP F E N EP_TR_N *
+  EP_TX F K 3 S EP_TY F K 3 S UI_TS F K 6 M UI_TS F K 6 M K 0xFFE45E FILLRECT
+  EP_TX F K 1 S EP_TY F K 1 S UI_TS F K 2 M UI_TS F K 2 M
+  EP_K F K 15 P K 3 < EP_PAL A F FILLRECT
+:EP_TR_N
+  EP_K F K 1 A EP_K T EP_TR_L B
+:EP_TR_E
+  EP_PY F EP_TH F A UI_TS F K 10 M A EP_PY T R
+
+:EP_TPOS                            # (strain --)  EP_TX2 EP_TY2 <- EP_TX EP_TY <- where it sits
+  EP_TX F EP_TX2 T  EP_TY F EP_TY2 T
+  EP_TP T
+  EP_TP F K 3 < EP_BORN A F EP_TW F UI_TS F K 8 M S M EP_MT F V EP_PX F A UI_TS F K 4 M A EP_TX T
+  EP_TP F EP_DEP A FETCH8 EP_RH F M EP_PY F A EP_RH F K 2 V A
+  EP_TP F K 3 P UI_TS F K 3 M M A EP_TY T R
+
+:EP_GRAPH                           # (--)  how many were ill, tick by tick
+  EP_LINE UI_NEW C &"how many were ill, tick by tick" UI_ADD C
+  EP_LINE EP_PX F EP_PY F K 0x5A8AA8 UI_PUT C  EP_NEXTLINE C
+  UI_TS F K 50 M EP_GH T
+  EP_PX F EP_PY F UI_TS F K 256 M EP_GH F K 0x0A0C18 FILLRECT
+  EP_PEAK F K 1 MAX EP_PM T
+  K 0 EP_K T
+:EP_GR_L
+  EP_K F K 128 GE EP_GR_E *
+  EP_K F K 3 < EP_HIST A F EP_V T
+  EP_V F N EP_GR_N *
+  EP_PX F EP_K F UI_TS F K 2 M M A
+  EP_PY F EP_GH F A  EP_V F EP_GH F M EP_PM F V S
+  UI_TS F K 2 M K 1 S
+  EP_V F EP_GH F M EP_PM F V K 1 MAX
+  K 0xFF6E6E FILLRECT
+:EP_GR_N
+  EP_K F K 1 A EP_K T EP_GR_L B
+:EP_GR_E
+  EP_PY F EP_GH F A UI_TS F K 4 M A EP_PY T
+  EP_LINE UI_NEW C &"the worst was " UI_ADD C EP_PEAK F UI_ADDN C
+  &" ill at once, at tick " UI_ADD C EP_PEAKT F UI_ADDN C
+  EP_LINE EP_PX F EP_PY F K 0x9AA7BD UI_PUT C  EP_NEXTLINE C
+  EP_OVERT F N EP_GR_R *
+  EP_LINE UI_NEW C &"it was over at tick " UI_ADD C EP_OVERT F UI_ADDN C
+  EP_LINE EP_PX F EP_PY F K 0x39FF14 UI_PUT C  EP_NEXTLINE C
+:EP_GR_R
+  R
+
+:EP_NEXTLINE                        # (--)
+  EP_PY F UI_TS F K 18 M A EP_PY T R
+
+.align 8
+:EP_BASES .string "ACGT"
+.align 8
+:EP_ANC .byte 32 32 32 24 24 24 32 32 32 16 16 16   # the virus it begins with
+.align 8
+:EP_DX .quad 0 1 0 -1                               # north, east, south, west
+:EP_DY .quad -1 0 1 0
+:EP_SPAL .quad 0x05060E 0x1E8E52 0x000000 0x2F4A7A 0x15161C   # empty, well, (ill), over it, dead
+:EP_PAL                                             # the strains, by family
+.quad 0xFF4D4D 0xFFB300 0xFFE45E 0x9CCC65 0x39FF14 0x26C6DA 0x4FC3F7 0x5C6BC0
+.quad 0xAB47BC 0xEC407A 0xFF7043 0xD4E157 0x66BB6A 0x29B6F6 0xBA68C8 0xF06292
+.align 8
+:EP_DENSE   .quad 92
+:EP_SEED    .quad 1
+:EP_SPEED   .quad 1
+:EP_HOLD    .quad 0
+:EP_UPTO    .quad 0
+:EP_STALE   .quad 1
+:EP_QUITS   .quad 0
+:MODE       .quad 0
+:FRAMES     .quad 0
+:TICKN      .quad 0
+:EP_NOW     .quad 0
+:EP_STEPT   .quad 0
+:EP_NS      .quad 1
+:EP_TOP     .quad 0
+:EP_LIVE    .quad 0
+:EP_SICK    .quad 0
+:EP_WELLN   .quad 0
+:EP_OVERN   .quad 0
+:EP_DEADN   .quad 0
+:EP_PEAK    .quad 0
+:EP_PEAKT   .quad 0
+:EP_OVERT   .quad 0
+:EP_DISTN   .quad 0
+:EP_TR      .quad 0
+:EP_VI      .quad 0
+:EP_DU      .quad 0
+:EP_G       .quad 0
+:EP_DA      .quad 0
+:EP_DB      .quad 0
+:EP_TB      .quad 0
+:EP_TC      .quad 0
+:EP_TI      .quad 0
+:EP_TS      .quad 0
+:EP_PS      .quad 0
+:EP_PK      .quad 0
+:EP_CHG     .quad 0
+:EP_RP      .quad 0
+:EP_C       .quad 0
+:EP_C0      .quad 0
+:EP_D       .quad 0
+:EP_X       .quad 0
+:EP_Y       .quad 0
+:EP_NX      .quad 0
+:EP_NY      .quad 0
+:EP_NC      .quad 0
+:EP_NV      .quad 0
+:EP_K       .quad 0
+:EP_V       .quad 0
+:EP_V2      .quad 0
+:EP_SA      .quad 0
+:EP_SP      .quad 0
+:EP_GP      .quad 0
+:EP_PB      .quad 0
+:EP_KEY     .quad 0
+:EP_CS      .quad 8
+:EP_X0      .quad 0
+:EP_Y0      .quad 0
+:EP_PX      .quad 0
+:EP_PY      .quad 0
+:EP_TW      .quad 0
+:EP_TH      .quad 0
+:EP_RH      .quad 1
+:EP_MD      .quad 1
+:EP_MT      .quad 1
+:EP_TP      .quad 0
+:EP_TX      .quad 0
+:EP_TY      .quad 0
+:EP_TX2     .quad 0
+:EP_TY2     .quad 0
+:EP_GH      .quad 0
+:EP_PM      .quad 1
+:EP_TMP     .zero 16
+:EP_GEN     .zero 5760
+:EP_PAR     .zero 3840
+:EP_BORN    .zero 3840
+:EP_CASES   .zero 3840
+:EP_ACT     .zero 3840
+:EP_DEP     .zero 480
+:EP_STATE   .zero 1728
+:EP_SR      .zero 1728
+:EP_AGE     .zero 1728
+:EP_IMM     .zero 1728
+:EP_NEW     .zero 1728
+:EP_IMMT    .zero 13824
+:EP_HIST    .zero 1024
+:EP_LINE    .zero 256
+:EP_MSG     .zero 128
+:EP_FILEB   .zero 512

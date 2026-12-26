@@ -429,6 +429,7 @@
 .string "tune" .string "Plays the Minuet in G on the sound card."
 .string "vault" .string "Keeps any file as DNA, with error correction, and reads it back."
 .string "wav" .string "Plays a sound file and shows it. Needs a .wav file."
+.string "world" .string "Be a gene on an island of DNA: fight, level up, collect. Tab for everything."
 .string "bulls" .string "Bulls and cows: find four different digits in ten guesses."
 .string "codon" .string "A quiz: ten questions on the genetic code."
 .string "dice" .string "Push your luck to 100: a 1 loses the turn."

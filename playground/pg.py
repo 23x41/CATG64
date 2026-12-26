@@ -828,6 +828,234 @@ def x86_image_items(items, kind="source", stdin="", max_steps=3_000_000, labels=
             "names": {d[2]: d[1] for d in C.OPDEF}}
 
 
+# ---------------------------------------------------------------------
+# the screen: a program with a framebuffer, run a slice at a time
+# ---------------------------------------------------------------------
+# The page gives the machine a framebuffer, as the boot loader does after
+# `.video W H`, runs it in slices so the browser stays awake, and paints
+# every frame on a canvas.  Keys go in the way the tests send them: as the
+# bytes COM1 carries, escape sequences and all.  The pointer is moved the
+# way tests/guitest.py moves it, by setting the mouse driver's own position.
+SCREEN_MAX = (1920, 1200)         # no bigger, whatever is asked for
+SCREEN_DEF = (640, 480)           # when the program does not say
+
+
+ANSI = __import__("re").compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-B]|\x1b[=>]")
+
+
+class Keys:
+    """COM1 for the page: what has been typed, handed over as the machine asks"""
+    def __init__(self, text=b""): self.buf = bytes(text)
+    def waiting(self, emu): return bool(self.buf)
+    def read(self, n=1):
+        b, self.buf = self.buf[:n], self.buf[n:]
+        return b
+
+
+_screen = None
+
+
+def _screen_load(src, mode):
+    """(items, labels, (w, h) it asks for)"""
+    if mode in ("aa", "source"):
+        if "__TERM_INIT" not in src:      # the machine has a framebuffer here, so the console
+            src = "  __TERM_INIT C\n" + src   # takes it, as it does when the OS boots
+        prog = C.assemble(src, "playground.aa")
+        return prog.items, prog.labels, prog.video
+    items, labels, _kind, _dna = _load(src, mode)
+    return items, labels, (0, 0)
+
+
+def _need_screen():
+    if _screen is None: raise C.CATGError("no program is on the screen: start one first")
+    return _screen
+
+
+def screen_start(src, mode="aa", w=0, h=0, stdin=""):
+    """a program with a framebuffer, ready to be run a slice at a time"""
+    global _screen
+    items, labels, video = _screen_load(src, mode)
+    if not w or not h: w, h = video if video[0] and video[1] else SCREEN_DEF
+    w = max(64, min(int(w), SCREEN_MAX[0]))
+    h = max(64, min(int(h), SCREEN_MAX[1]))
+    out, keys = io.BytesIO(), Keys(stdin.encode("latin-1", "replace"))
+    emu = C.Emulator(items, out=out, inp=keys, timer=TIMER_STEPS, video=(w, h))
+    _screen = {"emu": emu, "keys": keys, "out": out, "w": w, "h": h, "why": None,
+               "labels": {n: emu.addrs[i] for n, i in labels.items()},
+               "said": 0, "ms": 0, "slices": 0, "asked": video}
+    return screen_state()
+
+
+def screen_state():
+    """what the page shows beside the picture"""
+    s = _need_screen()
+    text = s["out"].getvalue()[s["said"]:]
+    s["said"] += len(text)
+    out = {"w": s["w"], "h": s["h"], "steps": s["emu"].steps, "ms": s["ms"], "slices": s["slices"],
+           "running": s["why"] is None, "why": s["why"], "out": text.decode("latin-1"),
+           "keys": len(s["keys"].buf)}
+    if s.get("stage") is not None:
+        out["stage"] = s["stage"]
+        out["stages"] = WORLD_STAGES
+        out["frames"] = _world_var(s, "FRAMES")
+    return out
+
+
+def screen_step(steps=4_000_000):
+    """run one slice; the page then asks for the frame.  -> screen_state()"""
+    import time
+    s = _need_screen()
+    if s["why"] is None:
+        t0 = time.time()
+        try:
+            why = s["emu"].run(s["emu"].steps + max(1, int(steps)))
+        except C.CATGError as e:
+            why = str(e)
+        except C.Stop as e:
+            why = str(e) or type(e).__name__
+        s["ms"] = int((time.time() - t0) * 1000)
+        s["slices"] += 1
+        if not why.startswith("step limit"): s["why"] = why
+        if s.get("stage") is not None: _world_stage(s)
+    return screen_state()
+
+
+def screen_frame():
+    """the framebuffer as RGBA bytes, ready for a canvas.  Not JSON: the page
+    is given the bytes themselves, which is a megabyte a frame at 640x480"""
+    if _screen is None: return b""
+    w, h, px = _screen["emu"].framebuffer()
+    out = bytearray(px)
+    out[0::4] = px[2::4]               # 0x00RRGGBB, little end first, is B G R 0
+    out[2::4] = px[0::4]
+    out[3::4] = b"\xFF" * (w * h)
+    return bytes(out)
+
+
+def screen_key(text):
+    """keys from the page, as the bytes COM1 carries: "W", "\r", "\x1b[A" for up"""
+    s = _need_screen()
+    s["keys"].buf += text.encode("latin-1", "replace") if isinstance(text, str) else bytes(text)
+    return screen_state()
+
+
+def screen_mouse(x, y, down=None):
+    """the pointer where the page has it, and a button pressed or let go, set
+    in the mouse driver's own variables (there is no PS/2 mouse to emulate)"""
+    s = _need_screen(); emu, lab = s["emu"], s["labels"]
+    def put(n, v):
+        if n in lab: emu.wr(lab[n], 8, v & C.M64)
+    put("__T_MX", max(0, min(int(x), s["w"] - 1)))
+    put("__T_MY", max(0, min(int(y), s["h"] - 1)))
+    if down is not None: put("__T_MOLD", 1 if down else 0)
+    return screen_state()
+
+
+# ---------------------------------------------------------------------
+# the whole OS on the screen, with world on its disk
+# ---------------------------------------------------------------------
+# The same machine the tests boot: the kernel from examples/kernel.aa, a
+# CATG64FS disk holding the world program and the genomes the page was given,
+# and the command typed at the shell.  Then it is an ordinary screen session:
+# the page runs it a slice at a time and paints every frame.
+#
+# Be honest about what this costs.  Measured on this machine, in CPython and
+# in Chromium alike (Pyodide is CPython), the emulator runs about 450,000
+# machine steps a second, and world asks for:
+#   booting the OS                 13.5 million steps
+#   building the island            42.6 million steps
+#   one frame at 640x480, full     26.8 million steps  (a minute a frame)
+#   one frame of a 48x36 picture    about 1.5 million  (three seconds)
+# So the page offers a small picture by default and says what it is doing.
+def _repo(*parts):
+    """a file of the repository, wherever this is run from: beside pg.py (in the
+    page, where the files are fetched into /catg) or a folder up (the repository)"""
+    for base in (HERE, os.path.dirname(HERE)):
+        p = os.path.join(base, *parts)
+        if os.path.exists(p): return p
+    return os.path.join(HERE, *parts)
+
+
+def KERNEL(): return _repo("examples", "kernel.aa")
+def WORLD(): return _repo("examples", "apps", "world.aa")
+WORLD_STAGES = ["booting the OS", "building the island", "playing"]
+WORLD_PICTURE = {"small": (48, 36), "middling": (96, 72), "full": (0, 0)}
+_world_at = {}
+
+
+def world_labels():
+    """where world.aa's own variables sit once the OS has loaded it"""
+    global _world_at
+    if not _world_at:
+        path = WORLD()
+        prog = C.assemble(open(path, encoding="utf-8").read(), path, app=True)
+        _code, addrs = C.codegen(prog.items, C.APP_BASE)
+        _world_at = {n: addrs[i] for n, i in prog.labels.items()}
+    return _world_at
+
+
+def _world_var(s, name, i=0):
+    at = s.get("at") or {}
+    if name not in at: return 0
+    return C.s64(s["emu"].rd(at[name] + 8 * i, 8))
+
+
+def _world_set(s, name, v):
+    at = s.get("at") or {}
+    if name in at: s["emu"].wr(at[name], 8, v & C.M64)
+
+
+def _world_stage(s):
+    """the boot, moved on by whatever the machine has got to"""
+    if s["stage"] == 0:
+        if "catg> " in ANSI.sub("", s["out"].getvalue().decode("latin-1")):   # the prompt is
+                                                                             # coloured: ANSI and all
+            s["keys"].buf += s["line"].encode() + b"\n"
+            s["stage"] = 1
+    elif s["stage"] == 1 and _world_var(s, "MODE") == 1:
+        w, h = WORLD_PICTURE.get(s.get("picture", "small"), (48, 36))
+        if w:                                  # a smaller picture, or the frames take a minute
+            _world_set(s, "G3_MW", w); _world_set(s, "G3_MH", h)
+        s["stage"] = 2
+
+
+def world_start(dna, line, w=640, h=480, picture="small"):
+    """the OS booted with world and these genomes ({name: FASTA text}) on its
+    disk, and `line` typed at its shell.  The page drives it with screen_step"""
+    global _screen
+    if not isinstance(dna, dict) or not dna:
+        raise C.CATGError("world: name the genomes to put on the disk")
+    w = max(320, min(int(w), SCREEN_MAX[0]))
+    h = max(240, min(int(h), SCREEN_MAX[1]))
+    fs = C.FS2(C.make_disk([WORLD()], dna=False)[0])
+    folder = fs.add(fs.add(fs.root, "dna", C.FS_DIR), "small", C.FS_DIR)
+    for name, text in dna.items():
+        name = os.path.basename(str(name))
+        if not name.endswith(C.DNA_EXT): name += ".fa"
+        fs.add(folder, name, C.FS_FILE, str(text).encode("latin-1", "replace"))
+    text = open(KERNEL(), encoding="utf-8").read()
+    text = "\n".join(l for l in text.splitlines() if not l.strip().startswith(".builtin"))
+    kernel = C.assemble(text, KERNEL())         # without the GATC programs built into the image:
+                                              # 800 KB of source the page would have to fetch and
+                                              # compile for programs this game never calls
+    out, keys = io.BytesIO(), Keys()
+    emu = C.Emulator(kernel.items, out=out, inp=keys, timer=5000, disk=fs.to_bytes(),
+                     bundle=C.build_bundle(kernel.builtins), video=(w, h))
+    _screen = {"emu": emu, "keys": keys, "out": out, "w": w, "h": h, "why": None,
+               "labels": {n: emu.addrs[i] for n, i in kernel.labels.items()},
+               "said": 0, "ms": 0, "slices": 0, "asked": (w, h),
+               "stage": 0, "line": str(line), "picture": picture, "at": world_labels()}
+    return screen_state()
+
+
+def screen_stop():
+    """let the program and its megabytes go"""
+    global _screen
+    was = _screen is not None
+    _screen = None
+    return {"stopped": was}
+
+
 def opcode_table():
     return [{"codon": d[4], "op": d[1], "sym": d[0], "effect": d[5], "imm": d[3],
              "hex": C.TEMPLATES[d[1]].hex(" "), "size": C.OP_SIZE[d[1]]} for d in C.OPDEF]

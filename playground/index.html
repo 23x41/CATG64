@@ -351,6 +351,15 @@ table.gds tbody tr{cursor:pointer}
 .enz span{font:600 12px Archivo;border:1px solid var(--line);border-radius:99px;padding:2px 9px;color:var(--mute)}
 .enz span.cut1{border-color:var(--A);color:var(--ink)}
 .enz span.many{border-color:var(--T)}
+
+/* the Screen tab: a program with a framebuffer, painted here */
+.scrbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+.scrbar .mute{color:var(--mute);font-size:13px}
+.scrwrap{display:flex;justify-content:center;padding:10px;background:#07040e}
+#scrCanvas{image-rendering:pixelated;width:100%;max-width:960px;height:auto;background:#000;border:1px solid var(--line);border-radius:4px;outline:none}
+#scrCanvas:focus{box-shadow:0 0 0 2px var(--acc)}
+#scrNote{color:var(--mute);font-size:13px;padding:0 10px 10px}
+#scrOut{margin:0 10px 10px;max-height:120px;overflow:auto}
 </style>
 </head>
 <body>
@@ -402,6 +411,7 @@ table.gds tbody tr{cursor:pointer}
     <div class="bar">
       <div class="tabs" role="tablist" id="tabs">
         <button role="tab" aria-selected="true" data-p="pOut">Output</button>
+        <button role="tab" aria-selected="false" data-p="pScr" title="A screen of its own">Screen</button>
         <button role="tab" aria-selected="false" data-p="pBio">Biology</button>
         <button role="tab" aria-selected="false" data-p="pCmp">Compare</button>
         <button role="tab" aria-selected="false" data-p="pTrace" title="Step through"><span class="l">Step through</span><span class="s">Steps</span></button>
@@ -414,6 +424,34 @@ table.gds tbody tr{cursor:pointer}
       </div>
     </div>
     <div class="pane" id="pOut"><div class="load" id="load"><p id="loadMsg">Starting Python in your browser…</p><progress id="loadBar" max="1"></progress></div><pre id="out" hidden></pre><div id="report"></div></div>
+    <div class="pane" id="pScr" hidden>
+      <div class="scrbar">
+        <button class="run" id="scrRun">Run it on a screen</button>
+        <button id="scrStop" hidden>Stop</button>
+        <label>size <select id="scrSize">
+          <option value="">as the program asks</option>
+          <option value="320x240">320 x 240</option>
+          <option value="640x480">640 x 480</option>
+        </select></label>
+        <span class="mute" id="scrStat">A program with <code>.video W H</code> is given a framebuffer, as the OS is when it boots.</span>
+      </div>
+      <div class="scrbar" id="scrPlay">
+        <b>Or play <i>world</i>:</b>
+        <label>creature <select id="wCre"></select></label>
+        <label>landscape <select id="wLand"></select></label>
+        <label>garden <select id="wGard"></select></label>
+        <label>picture <select id="wPic">
+          <option value="small">small (fastest)</option>
+          <option value="middling">middling</option>
+          <option value="full">full (a minute a frame)</option>
+        </select></label>
+        <button id="wPlay">Play world</button>
+      </div>
+      <div class="scrwrap"><canvas id="scrCanvas" width="320" height="240" tabindex="0" aria-label="The program's screen"></canvas></div>
+      <p id="scrNote">Click the picture and the keys go to the program, arrow keys included; the pointer goes to it too. The emulator runs every machine step of the drawing in Python, so a whole 320 x 240 screen costs about a million steps: programs that paint only what moves (like the <b>Pixels</b> example) keep up, and ones that repaint everything will crawl.
+      <br><b>Playing <i>world</i> here is a curiosity, not a way to play it.</b> The page boots the whole OS, builds an island out of the three genomes you pick and then draws it, all in the emulator: about four minutes before the first frame, and then a frame every few seconds with the small picture (a minute a frame with the full one). The keys are the game's own — WASD or the arrows to walk, <kbd>Tab</kbd> for the info screen, <kbd>F</kbd> to fight, <kbd>Esc</kbd> to leave. To actually play it, run the OS on a machine or in a virtual one: the README says how, and the game manual is in <code>MANUALS/</code>.</p>
+      <pre id="scrOut" hidden></pre>
+    </div>
     <div class="pane" id="pTrace" hidden><p class="load">Run a program to step through it.</p></div>
     <div class="pane" id="pBio" hidden><p class="load">Load a gene to see its biology.</p></div>
     <div class="pane" id="pCmp" hidden><p class="load">Load a gene to compare it with another.</p></div>
@@ -496,19 +534,46 @@ function geneText(c) {
 }
 
 const WORKER_SRC = `
-let api = null;
+let api = null, mod = null, py = null;
 self.onmessage = async (e) => {
   const m = e.data;
   if (m.t === "init") {
     try {
       importScripts(m.url + "pyodide.js");
-      const py = await loadPyodide({ indexURL: m.url });
+      py = await loadPyodide({ indexURL: m.url });
       py.FS.mkdirTree("/catg/lib");
-      for (const [p, buf] of m.files) py.FS.writeFile("/catg/" + p, new Uint8Array(buf));
+      for (const [p, buf] of m.files) {
+        const d = p.lastIndexOf("/");
+        if (d > 0) py.FS.mkdirTree("/catg/" + p.slice(0, d));
+        py.FS.writeFile("/catg/" + p, new Uint8Array(buf));
+      }
       py.runPython("import sys, os; sys.path.insert(0, '/catg'); os.chdir('/catg'); import pg");
-      api = py.pyimport("pg").api;
+      mod = py.pyimport("pg");
+      api = mod.api;
       self.postMessage({ t: "ready", table: api("opcode_table") });
     } catch (err) { self.postMessage({ t: "fatal", error: String(err) }); }
+    return;
+  }
+  if (m.t === "files") {                      // more of the repository, fetched when it is wanted
+    try {
+      for (const [p, buf] of m.files) {
+        const d = p.lastIndexOf("/");
+        if (d > 0) py.FS.mkdirTree("/catg/" + p.slice(0, d));
+        py.FS.writeFile("/catg/" + p, new Uint8Array(buf));
+      }
+      self.postMessage({ t: "result", id: m.id, json: JSON.stringify({ ok: true, v: m.files.length }) });
+    } catch (err) { self.postMessage({ t: "result", id: m.id, json: JSON.stringify({ ok: false, error: String(err) }) }); }
+    return;
+  }
+  if (m.t === "frame") {                      // the framebuffer itself, not JSON: a megabyte a frame
+    let fb = null, error = null;
+    try {
+      const r = mod.screen_frame();
+      fb = (r && r.toJs) ? r.toJs() : r;
+      if (r && r.destroy) r.destroy();
+    } catch (err) { error = String(err); }
+    if (fb && fb.buffer) self.postMessage({ t: "frame", id: m.id, fb }, [fb.buffer]);
+    else self.postMessage({ t: "frame", id: m.id, error: error || "no screen" });
     return;
   }
   let json;
@@ -519,6 +584,7 @@ self.onmessage = async (e) => {
 
 let worker = null, files = null, ready = false, nextId = 1, waiting = new Map();
 let examples = [], table = [], tableBy = {}, compiled = null, result = null, labelAt = {};
+let world = { files: [], genomes: [], got: false };
 let stepIdx = 0, playTimer = 0, selCodon = "ATG", compileTimer = 0, running = false;
 
 function startWorker() {
@@ -529,15 +595,20 @@ function startWorker() {
     if (m.t === "ready") { ready = true; onReady(JSON.parse(m.table).v); }
     else if (m.t === "fatal") { $("loadMsg").textContent = "Python could not start: " + m.error; $("loadBar").hidden = true; }
     else if (m.t === "result") { const r = waiting.get(m.id); waiting.delete(m.id); r && r(JSON.parse(m.json)); }
+    else if (m.t === "frame") { const r = waiting.get(m.id); waiting.delete(m.id); r && r(m.fb || null); }
   };
   worker.postMessage({ t: "init", url: PYODIDE, files: files.map(f => [f.path, f.buf]) });
 }
 const call = (fn, ...args) => new Promise(res => { const id = nextId++; waiting.set(id, res); worker.postMessage({ t: "call", id, fn, args }); });
+const frameCall = () => new Promise(res => { const id = nextId++; waiting.set(id, res); worker.postMessage({ t: "frame", id }); });
+const filesCall = files => new Promise(res => { const id = nextId++; waiting.set(id, res); worker.postMessage({ t: "files", id, files }); });
 
 async function boot() {
   try {
     const man = await (await fetch("manifest.json", { cache: "no-cache" })).json();
     examples = man.examples;
+    world = { files: man.world || [], genomes: man.genomes || [], got: false };
+    drawGenomes();
     try { for (const r of JSON.parse(localStorage.getItem("catg64ncbi") || "[]")) ncbiEntry(r, false); } catch (e) {}
     drawExamples();
     let saved = null;
@@ -712,6 +783,7 @@ async function recompile() {
 
 async function runIt(keepTab = false) {
   if (!ready || running) return;
+  if (scr.on) scrStop("stopped: the program was run again");
   if (dbg.on) { dbg.on = false; dbg.st = null; }
   if (dbgx.w) { dbgx.w.terminate(); dbgx.w = null; } dbgx.on = false; dbgx.st = null;
   running = true; $("run").disabled = $("debug").disabled = true; $("stop").hidden = false;
@@ -771,13 +843,14 @@ function selectTab(id) {
   if (b && b.offsetLeft < t.scrollLeft + 24) t.scrollLeft = b.offsetLeft - 32;
   else if (b && b.offsetLeft + b.offsetWidth > t.scrollLeft + t.clientWidth - 24) t.scrollLeft = b.offsetLeft + b.offsetWidth - t.clientWidth + 32;
   tabEdges();
-  for (const p of ["pOut", "pBio", "pCmp", "pTrace", "pDbg", "pMem", "pMach", "pList", "pDna", "pCris"]) $(p).hidden = p !== id;
+  for (const p of ["pOut", "pScr", "pBio", "pCmp", "pTrace", "pDbg", "pMem", "pMach", "pList", "pDna", "pCris"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
   if (id === "pDbg") drawDbg();
   if (id === "pMach") drawMach();
   if (id === "pCmp") drawCompare();
   if (id === "pBio") drawBio();
   if (id === "pCris") drawCrispr();
+  if (id !== "pScr" && scr.on) scrStop("stopped: another tab");
   else { if (playTimer) { clearInterval(playTimer); playTimer = 0; } document.querySelectorAll(".cell.now").forEach(c => c.classList.remove("now")); gutter(); }
 }
 
@@ -3045,6 +3118,154 @@ $("src").addEventListener("keydown", e => {
 });
 $("stdin").addEventListener("input", save);
 document.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runIt(); } });
+// ---- the Screen tab: a program with a framebuffer of its own, painted here ----
+const SCR_KEYS = { ArrowUp: "\x1b[A", ArrowDown: "\x1b[B", ArrowRight: "\x1b[C", ArrowLeft: "\x1b[D",
+  Enter: "\r", Tab: "\t", Escape: "\x1b", Backspace: "\b", Delete: "\x7f", " ": " " };
+let scr = { on: false, w: 0, h: 0, img: null, ctx: null, steps: 600000, frames: 0, t0: 0, busy: false, mouse: 0 };
+
+function scrSay(html) { $("scrStat").innerHTML = html; }
+
+function scrSize() {
+  const v = $("scrSize").value;
+  if (!v) return [0, 0];
+  const [w, h] = v.split("x").map(Number);
+  return [w, h];
+}
+
+function scrPaint(fb) {
+  const c = $("scrCanvas");
+  const ctx = scr.ctx || (scr.ctx = c.getContext("2d", { alpha: false }));
+  if (!scr.img || scr.img.width !== c.width || scr.img.height !== c.height) scr.img = ctx.createImageData(c.width, c.height);
+  const n = Math.min(fb.length, scr.img.data.length);
+  scr.img.data.set(fb.subarray(0, n));
+  ctx.putImageData(scr.img, 0, 0);
+}
+
+async function scrStart() {
+  if (!ready || running || scr.on) return;
+  const [w, h] = scrSize();
+  let input = $("stdin").value; if (input && !input.endsWith("\n")) input += "\n";
+  $("scrRun").disabled = true;
+  scrSay("Starting…");
+  const r = await call("screen_start", $("src").value, mode(), w, h, input);
+  $("scrRun").disabled = false;
+  if (!r.ok) { scrSay(`<span class="err">${esc(r.error)}</span>`); return; }
+  const c = $("scrCanvas");
+  scr.on = true; scr.w = c.width = r.v.w; scr.h = c.height = r.v.h; scr.img = null;
+  scr.frames = 0; scr.steps = 600000; scr.t0 = performance.now();
+  $("scrRun").hidden = true; $("scrStop").hidden = false; $("scrOut").hidden = true; $("scrOut").textContent = "";
+  c.focus();
+  scrLoop();
+}
+
+function scrStop(why) {
+  if (!scr.on) return;
+  scr.on = false;
+  $("scrRun").hidden = false; $("scrStop").hidden = true;
+  if (why) scrSay(esc(why));
+  call("screen_stop");
+}
+
+async function scrLoop() {
+  while (scr.on) {
+    const r = await call("screen_step", scr.steps);
+    if (!scr.on) break;
+    if (!r.ok) { scrSay(`<span class="err">${esc(r.error)}</span>`); scrStop(); return; }
+    const v = r.v;
+    const fb = await frameCall();
+    if (fb) { scrPaint(fb); scr.frames++; }
+    if (v.out) { $("scrOut").hidden = false; $("scrOut").textContent += v.out; $("scrOut").scrollTop = $("scrOut").scrollHeight; }
+    const secs = (performance.now() - scr.t0) / 1000;
+    const fps = secs > 0 ? scr.frames / secs : 0;
+    if (v.stages && v.stage < 2)
+      scrSay(`${esc(v.stages[v.stage])}… <b>${fmt(v.steps)}</b> machine steps, ${Math.round(secs)} seconds`
+        + " · the OS boots and the island is built out of the DNA before the first frame");
+    else
+      scrSay(`${v.w} x ${v.h} · <b>${fmt(v.steps)}</b> machine steps · ${fps.toFixed(1)} frames a second`
+        + (fps < 1.5 ? ' · <span class="no">slow: every pixel is drawn by the emulator, in Python</span>' : ""));
+    if (v.ms > 0) scr.steps = Math.max(100000, Math.min(20000000, Math.round(scr.steps * 120 / v.ms)));
+    if (!v.running) { scrStop(`the program stopped: ${v.why}`); return; }
+    await new Promise(res => setTimeout(res, 0));          // let the page draw and take your keys
+  }
+}
+
+function scrKey(e) {
+  if (!scr.on) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;          // the browser's own keys are left alone
+  let k = SCR_KEYS[e.key];
+  if (!k && e.key.length === 1) k = e.key;
+  if (!k) return;
+  e.preventDefault();
+  call("screen_key", k);
+}
+
+function scrAt(e) {
+  const c = $("scrCanvas"), b = c.getBoundingClientRect();
+  return [Math.round((e.clientX - b.left) * c.width / b.width), Math.round((e.clientY - b.top) * c.height / b.height)];
+}
+
+async function scrMouse(e, down) {
+  if (!scr.on || scr.busy) return;
+  const [x, y] = scrAt(e);
+  scr.busy = true;
+  await call("screen_mouse", x, y, down);
+  scr.busy = false;
+}
+
+$("scrRun").addEventListener("click", scrStart);
+$("scrStop").addEventListener("click", () => scrStop("stopped"));
+$("scrCanvas").addEventListener("keydown", scrKey);
+$("scrCanvas").addEventListener("mousemove", e => scrMouse(e, null));
+$("scrCanvas").addEventListener("mousedown", e => { $("scrCanvas").focus(); scrMouse(e, true); });
+$("scrCanvas").addEventListener("mouseup", e => scrMouse(e, false));
+
+
+// ---- world itself: the whole OS, booted in the page with the game on its disk ----
+const W_PICK = { wCre: "human-beta-globin", wLand: "human-insulin", wGard: "cat-agouti" };
+
+function drawGenomes() {
+  for (const id of ["wCre", "wLand", "wGard"]) {
+    const sel = $(id);
+    if (!sel || !world.genomes.length) continue;
+    sel.innerHTML = world.genomes.map(g => `<option value="${esc(g.name)}">${esc(g.title)}</option>`).join("");
+    if (world.genomes.some(g => g.name === W_PICK[id])) sel.value = W_PICK[id];
+  }
+}
+
+const genomeOf = name => world.genomes.find(g => g.name === name);
+
+async function worldPlay() {
+  if (!ready || running || scr.on) return;
+  $("wPlay").disabled = true;
+  try {
+    if (!world.got) {
+      scrSay("Fetching the game: half a megabyte of DNA source…");
+      const files = [];
+      for (const p of world.files) files.push([p, await (await fetch(p, { cache: "force-cache" })).arrayBuffer()]);
+      const r = await filesCall(files);
+      if (!r.ok) { scrSay(`<span class="err">${esc(r.error)}</span>`); return; }
+      world.got = true;
+    }
+    const dna = {}, names = [];
+    for (const id of ["wCre", "wLand", "wGard"]) {
+      const g = genomeOf($(id).value);
+      if (!g) { scrSay('<span class="err">pick three genomes</span>'); return; }
+      dna[g.name] = g.src; names.push(g.name);
+    }
+    scrSay("Compiling the OS and the game, then booting…");
+    const r = await call("world_start", dna, "world " + names.join(" "), 640, 480, $("wPic").value);
+    if (!r.ok) { scrSay(`<span class="err">${esc(r.error)}</span>`); return; }
+    const c = $("scrCanvas");
+    scr.on = true; scr.w = c.width = r.v.w; scr.h = c.height = r.v.h; scr.img = null;
+    scr.frames = 0; scr.steps = 4000000; scr.t0 = performance.now();
+    $("scrRun").hidden = true; $("scrStop").hidden = false; $("scrOut").hidden = true; $("scrOut").textContent = "";
+    c.focus();
+    scrLoop();
+  } finally { $("wPlay").disabled = false; }
+}
+
+$("wPlay").addEventListener("click", worldPlay);
+
 $("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) selectTab(b.dataset.p); });
 $("tabs").addEventListener("scroll", tabEdges, { passive: true });
 new ResizeObserver(tabEdges).observe($("tabs"));

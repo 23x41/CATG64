@@ -79,6 +79,11 @@ class Run:
         self.prompts = em.said().count("catg> "); em.calls = []
         em.type(line.encode() + b"\n"); em.until(lambda: not em.inp.buf, chunk=5000)
 
+    def sane(self):
+        """nothing has taken more off the data stack than it put on"""
+        n = self.em.underflows
+        return (n == 0, "the data stack never ran dry" if not n else
+                f"{n} pops from an empty data stack: a routine is out of step with what it says it takes")
     def var(self, n, i=0): return C.s64(self.em.rd(self.at[n] + 8 * i, 8))
     def set(self, n, v, i=0): self.em.wr(self.at[n] + 8 * i, 8, v)
     def bytes(self, a, n): a = self.at.get(a, a); return bytes(self.em.mem[a:a + n])

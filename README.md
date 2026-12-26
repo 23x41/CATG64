@@ -2,7 +2,43 @@
 
 **64 codons → 64 opcodes → real x86-64 machine code → boots in VirtualBox.**
 
-[Try it in your browser](https://23x41.github.io/CATG64/): write, run and step through programs, no install.
+## Start here
+
+**In your browser, nothing to install:** open the
+[playground](https://23x41.github.io/CATG64/) — write, run and step through
+programs, and in its **Screen** tab give one a screen of its own. The same tab
+will boot the whole OS and play **`world`**, the DNA role-playing game, out of
+three genomes you pick: about four minutes to build the island and then a couple
+of frames a second, because every pixel is drawn by the emulator in Python. It
+is a curiosity; to really play, run it on a machine.
+
+**On your own machine** you need Python 3 and VirtualBox. From the project's
+folder:
+
+```sh
+python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/apps/songs examples/orbit.aa -o apps.img
+python3 CATG64.py build examples/kernel.aa -o os.img
+python3 CATG64.py vbox os.img --disk apps.img --fresh
+```
+
+The first line makes a disk of programs, the second the OS, the third starts
+them in a VM named "CATG64". Without VirtualBox, in the terminal:
+
+```sh
+python3 CATG64.py run examples/kernel.aa --timer 5000 --disk apps.img
+```
+
+At the `catg>` prompt, `help` lists the commands, `gui` opens the desktop, and
+
+```
+world human-beta-globin human-insulin cat-agouti
+```
+
+starts the game: the first genome is the creature you play, the second is the
+island, the third its garden. WASD or the arrow keys walk, `Tab` opens your
+pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
+**[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
+system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
 **[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (175 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
@@ -11,6 +47,8 @@
 **[The compiler](MANUALS/CATG64-compiler.pdf)** (PDF, 114 pages): `CATG64.py` explained from zero, with every line of the compiler shown and explained: tokenizer, assembler, libraries, code generation, the bootable image and DNA. `python3 tools/mkcompilerbook.py` rebuilds it from `tools/compilerbook/`.
 
 **[runtime.asm](MANUALS/CATG64-runtime-asm.pdf)** (PDF, 89 pages): the boot sector and 64-bit runtime, line by line. `python3 tools/mkruntimebook.py` rebuilds it from `tools/runtimebook/`.
+
+**[world: the game of DNA](MANUALS/world-game-manual.pdf)** (PDF): the player's manual for `world` — how to start it, the keys, where every number on your creature comes from, how a fight goes, and what each thing in your bag is for. Its tables are built from the game's own source and its screens from the game running in the emulator. `python3 tools/mkgamebook.py` rebuilds it from `tools/gamebook/`.
 
 **[CPU & System Opcodes](MANUALS/CATG64-system-opcodes.pdf)** (PDF, 121 pages): a book about the 14 opcodes that run the machine itself, START to CTXSW: interrupts, descriptor tables, control registers, MSRs, CPUID and context switching, each explained twice, technically and in plain words. It is written for anyone learning x86-64, and its examples were run on a real CPU. `python3 tools/mksystem.py` rebuilds it from `tools/sysbook/`.
 
@@ -65,23 +103,10 @@ Everything in the OS is CATG64 code, apart from the boot sector and runtime and 
 
 ## Quick start
 
-You need Python 3 and VirtualBox. From the project's folder:
-
-```sh
-python3 CATG64.py disk examples/apps/*.aa examples/apps/readme.txt examples/apps/games examples/apps/songs examples/orbit.aa -o apps.img
-python3 CATG64.py build examples/kernel.aa -o os.img
-python3 CATG64.py vbox os.img --disk apps.img --fresh
-```
-
-The first line makes a disk of programs, the second the OS, and the third
-starts them in a VM named "CATG64". `--fresh` starts with a new disk: leave it
-out later to keep the files you saved in the OS.
-
-Without VirtualBox, run it in the terminal:
-
-```sh
-python3 CATG64.py run examples/kernel.aa --timer 5000 --disk apps.img
-```
+The three commands are at the [top of this file](#start-here). `--fresh` starts
+the VM with a new disk: leave it out later to keep the files you saved in the
+OS. Without VirtualBox, `python3 CATG64.py run examples/kernel.aa --timer 5000
+--disk apps.img` runs the same system in the terminal.
 
 At the `catg>` prompt type `ls`, `cat readme.txt`, `hello a b c`, `primes 100`,
 `calc 2+3*(10-4)`, `date`, `guess`, `orbit`, `fault`, and thirteen games
@@ -1000,6 +1025,26 @@ three stop codons &mdash; TAA, TAG and TGA, which here are HALT, RET and WAIT &m
 only way to clear it. `codonfall FILE` takes the bases from a real gene in its own order, so a file always plays the same game; with no file they
 are dice. Left and right move, down drops a row, space drops it at once, P pauses, Q quits.
 
+`world` puts three of these programs together: pick DNA for a creature, a landscape and a garden in drop-down menus of the
+`/dna` folders, and walk about as that creature (`creatures`) on the island its landscape makes (`landscape`), between
+plants grown from the garden's genes (`garden`). A second creature, if you pick one, wanders about and comes over to look
+at you. The arrows or `W A S D` walk and turn, Shift runs, `+` `-` move the camera, `M` is the map, `N` night, `F` fights
+what you stand by, Tab opens the info screen, `Q` offers to save before leaving and Esc leaves at once. `world human-insulin ebola-virus arabidopsis-leafy cat-agouti`
+(creature, landscape, garden, second creature) skips the menus. Its parts are `isle.inc`, `flora.inc` and `fauna.inc`,
+for programs of your own.
+
+**`world` is also a role-playing game.** Your creature's health, armour, power, speed, sting and type are counted out of
+its gene's protein by `battle`'s own rules; experience and fifty levels, a point to spend at each, and ATP for money;
+three save slots on the disk (`/world1.rpg`); and an info screen on Tab with twelve tabs — you, your DNA, your bag, the
+map, the book of what you have met, your records, and all the options (sound, difficulty, peaceful mode, text size,
+camera, colours for colour-blind players, your own key for the map). The creatures of the island are **the island's own
+genes**, so every landscape brings its own bestiary, with a keeper of the gene in each gene city and the other strand's
+genes out at night; fights are turn-based, with four moves and the type circle acid ▸ base ▸ oil ▸ water ▸ acid. Things
+to find, wear and make: chests by the houses and rivers, a shop in every city, and a bench where **three bases make a
+codon, and the codon's amino acid is the thing**. The game has a manual of its own,
+[`MANUALS/world-game-manual.pdf`](MANUALS/world-game-manual.pdf), built by `python3 tools/mkgamebook.py`; the RPG's
+parts are `rpg.inc`, `rpginfo.inc`, `fight.inc` and `items.inc`, and `tests/rpgtest.py` tests them.
+
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
 It is all fixed point, and its words are at the top of the file.
@@ -1018,7 +1063,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `world` (walk about in a place made of three files), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1511,6 +1556,8 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `battletest` | `battle`: the numbers of 64 fighters from their proteins, and whole matches with the same dice, turn by turn against the same rules in Python; how often a gene wins |
 | `crisprtest` | `crispr`: PAM sites, guides, off-target counting, the cut, NHEJ and HDR and the protein that comes out, against the same rules in Python; a bot that wins all four jobs |
 | `codonfalltest` | `codonfall`: the well, where a base lands, all 64 codons and every opcode on its little stack, scars, stop codons, chains and the score, against the same rules in Python; 240 drops compared one by one; the OS's own build of it |
+| `rpgtest` | the game in `world`: the hero's numbers from a real protein against `battletest`'s own Python rules, the experience curve, a point spent, the save read back (and a shorter one from an earlier step), every tab of the info screen, the island's genes as creatures, turn-based fights move by move, peaceful mode and the night, the bag, making things out of bases, wearing them, chests and shops |
+| `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

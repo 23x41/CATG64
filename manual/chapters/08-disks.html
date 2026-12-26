@@ -114,6 +114,7 @@ R
 <tr><td class="m">crispr [JOB]</td><td>a CRISPR surgeon on real genes: see <a href="#crispr">below</a></td></tr>
 <tr><td class="m">codonfall [FILE]</td><td>falling bases; finish a codon and its opcode runs: see <a href="#codonfall">below</a></td></tr>
 <tr><td class="m">arcade [FILE]</td><td>three small games on one sprite library: see <a href="#arcade">below</a></td></tr>
+<tr><td class="m">tank [FILE]</td><td>genomes that copy themselves, with mistakes, and compete for a soup: see <a href="#tank">below</a></td></tr>
 <tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
@@ -619,6 +620,39 @@ the screen or the window is: <code>SP_FIELD</code> works out how many screen dot
 <p><code>tests/arcadetest.py</code> plays all three games a tick at a time, in the emulator and in Python at once, with the same keys held, and compares every number after each
 tick: where the ball is to the 256th of a field pixel, which brick broke, every ring's place, speed and base, every tile, token and enzyme, the bases read and the score. It checks
 the library on its own too &mdash; its quarter of a sine against <code>math.sin</code>, and its sprites against the dots they really put on the screen.</p>
+
+<h3 id="tank">Life in a thousand cells: tank</h3>
+<shot name="tank"><code>tank</code> at tick 700 with mutation at one copy in 32. The soup is drawn 32 cells to a row; each creature's cells are its strain's colour, the dim
+patch after it is the child it is writing, and the white cell is the codon it is about to run. Five of the ancestor are still alive, and six strains that are not quite it.</shot>
+<p><code>tank</code> is a soup of a thousand cells, and in it live up to 48 creatures. A creature is nothing but a genome: a row of codons, and every codon of this machine is an
+opcode. Each one has an instruction pointer, a stack sixteen deep, a return stack, eight registers and a ration of energy, and six of its codons are run every tick.</p>
+<p>A genome loose in memory must never reach the kernel, so it runs in an interpreter of its own, <code>examples/apps/soup.inc</code>. The thirty-four codons that are only
+arithmetic, stack work and jumps run there exactly as they do anywhere else &mdash; a jump can only land inside the genome itself &mdash; and the other thirty mean what the tank
+makes of them:</p>
+<div class="tbl"><table>
+<thead><tr><th>codon</th><th>opcode</th><th>in the tank</th></tr></thead>
+<tbody>
+<tr><td class="m">GGT</td><td class="m">INB</td><td>SENSE <code>(what -- v)</code>: 0 energy, 1 its own length, 2 how many are alive, 3 a die of 64, 4 age, 5 free cells, 6 generation, 7 codons copied</td></tr>
+<tr><td class="m">GTT</td><td class="m">FILL</td><td>ALLOC <code>(n --)</code>: ask the soup for a child of n cells, 4 to 64. It costs n energy, and the cells arrive as START</td></tr>
+<tr><td class="m">GCG</td><td class="m">MOVE</td><td>COPY <code>(src dst --)</code>: one of my codons into the child, at a cost of 2. This is where mutation happens</td></tr>
+<tr><td class="m">TAA</td><td class="m">HALT</td><td>DIVIDE: the child draws breath, once as many codons have been copied as it has cells. It costs 30 energy and half of what is left, which the child takes with it</td></tr>
+<tr><td class="m">TTT CTT</td><td class="m">FETCH STORE</td><td>its eight registers</td></tr>
+<tr><td class="m">GAT GAC</td><td class="m">FETCH8 STORE8</td><td>its own genome, so a creature can read and rewrite itself</td></tr>
+<tr><td class="m">GAA GAG</td><td class="m">FETCH16 STORE16</td><td>the child's cells</td></tr>
+<tr><td class="m">TGA</td><td class="m">WAIT</td><td>rest: no more codons this tick</td></tr>
+<tr><td>the other eighteen</td><td>the ports, the CPU's own</td><td>nothing at all, at the cost of the codon</td></tr>
+</tbody></table></div>
+<p>The ancestor is forty codons, written by hand and printed in the source: it asks how long it is (<code>SENSE 1</code>), takes a child that size, copies itself into it one codon
+at a time, and divides. Nothing else is given. Energy comes in every tick, a quarter of the genome's length, so a long genome gathers more and a genome under four codons starves;
+a creature dies when its energy runs out or it turns 4000 ticks old, and when there is nowhere to put a child the oldest creature in the soup is reaped for its cells.</p>
+<p>One copy in <code>TK_MUT</code> &mdash; one in 64 to begin with, and <b>M</b> goes round 16, 32, 64, 128, 256 and none &mdash; comes out as any of the 64 codons instead of the one
+that was asked for. That is the whole of the variation: no fitness function, no goal, nothing but copying with mistakes in a soup that is too small. Lengths drift, strains appear
+and are drawn each in its own colour, and what lives is whatever copies itself best. The panel counts the strains and shows the commonest genome; <b>W</b> saves that genome as
+<code>tank.fa</code>, and <code>tank tank.fa</code> starts a new soup from it, so an hour's evolution can be kept and run again.</p>
+<p><b>space</b> pauses, <b>F</b> and <b>S</b> change how many ticks a frame, <b>R</b> starts a new soup, <b>Q</b> leaves.</p>
+<p><code>tests/tanktest.py</code> keeps the whole soup a second time in Python &mdash; every cell, who owns it, every creature's pointer, stack, registers, energy and child buffer,
+and the dice that decide its mutations &mdash; and compares the two after every tick, for hundreds of ticks with mutation and hundreds without. Each of the 64 codons is also run on
+a genome written around it, and the tables in <code>soup.inc</code> are held equal to <code>OPDEF</code> in <code>CATG64.py</code>.</p>
 
 <h3 id="world">A place to walk about in: world</h3>
 <shot name="world"><code>world cat-agouti sars-cov-2 human-tp53 jellyfish-gfp</code>: the cat's agouti gene, on the coronavirus, between plants of p53. The green animal, a jellyfish's gene, has come to look.</shot>

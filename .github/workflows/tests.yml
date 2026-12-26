@@ -184,6 +184,8 @@ jobs:
         run: python3 tests/codonfalltest.py
       - name: "arcade: the wall, the rings and the climb tick by tick against the same rules in Python, and spr.inc"
         run: python3 tests/arcadetest.py
+      - name: "tank: a soup of self-copying genomes, tick by tick against the same rules in Python, and soup.inc"
+        run: python3 tests/tanktest.py
       - name: "world: the island, plants and animals, every step of a walk, and the menus against the same rules in Python"
         run: python3 tests/worldtest.py
   rpg:

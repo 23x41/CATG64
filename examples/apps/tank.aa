@@ -1,0 +1,866 @@
+# tank.aa -- the evolution tank: small genomes that copy themselves, with mistakes
+#   catg> tank                 the ancestor, 40 codons, written by hand
+#   catg> tank tank.fa         a genome off the disk instead (4 to 64 codons)
+#
+# A thousand cells of soup.  In it live up to 48 creatures, and a creature is nothing but
+# a genome: a row of codons, every one of them an opcode of this machine.  Each creature
+# has an instruction pointer of its own, a stack sixteen deep, eight registers, and a
+# ration of energy; six codons of each run every tick.  The thirty-four that are only
+# arithmetic, stack and jumps run as they do anywhere (soup.inc); the rest mean what they
+# mean in here, because a genome loose in memory must never reach the kernel:
+#
+#   GGT INB    SENSE  (what -- v)   0 energy  1 own length  2 how many are alive
+#                                   3 a die, 0..63  4 age  5 free cells  6 generation
+#                                   7 codons copied so far
+#   GTT FILL   ALLOC  (n --)        ask the soup for a child that long, 4 to 64 cells.
+#                                   It costs n energy, and the cells come back as START
+#   GCG MOVE   COPY   (src dst --)  one codon of mine into the child, at a cost of 2.
+#                                   This is where mutation happens: one copy in TK_MUT
+#                                   comes out as any of the 64 codons
+#   TAA HALT   DIVIDE (--)          the child becomes a creature of its own, once as many
+#                                   codons have been copied as it has cells.  It costs 30
+#                                   energy and half of what is left, which the child takes
+#   TTT FETCH  (reg -- v)           eight registers      CTT STORE  (v reg --)
+#   GAT FETCH8 (off -- codon)       my own genome        GAC STORE8 (codon off --)
+#   GAA FETCH16(off -- codon)       the child's cells    GAG STORE16(codon off --)
+#   TGA WAIT   (--)                 rest: no more codons this tick
+#   the other eighteen -- the ports, the CPU's own -- cost their codon and do nothing
+#
+# Energy comes in every tick, a quarter of the genome's length: a long genome gathers
+# more, a genome under four codons starves, and in between there is a living to be made.
+# A creature dies when its energy runs out or it turns 4000 ticks old, and when the soup
+# has nowhere to put a child the oldest creature is reaped for its cells.
+#
+# So: no fitness function, no goal, nothing but copying with mistakes and a soup that is
+# too small.  Lengths drift, strains appear (each is drawn in its own colour), and what
+# survives is whatever copies itself best.  W saves the commonest genome to /tank.fa, and
+# `tank /tank.fa` starts a new soup from it.
+#
+#   space pause   M mutation rate   F faster   S slower   R a new soup   W save   Q quit
+#
+# TK_HOLD 1 stops the clock and the tank runs only as far as tick TK_UPTO: that is how
+# tests/tanktest.py drives it, a tick at a time, against the same tank written in Python.
+
+.const TK_CELLS  1024               # cells of soup
+.const TK_MAX    48                 # creatures at once
+.const TK_GMAX   64                 # the longest genome
+.const TK_GMIN   4                  # and the shortest
+.const TK_SLICE  6                  # codons a creature a tick
+.const TK_EMAX   500                # energy it can hold
+.const TK_DIVC   30                 # what dividing costs
+.const TK_AGEMAX 4000               # how long it may live
+.const TK_FREE   255                # nobody owns this cell
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+.include "play.inc"
+.include "soup.inc"
+:MAIN
+  FA_ARGS C
+  TK_MEM SO_MEMA T
+  FA_ARG1 F FETCH8 N TK_GO *
+  FA_ARG1 F FA_LOAD C N TK_END *
+  FA_LEN F K 3 V K 1 MAX TK_GMAX MIN TK_AN T
+  FA_LEN F K 3 V TK_GMIN L TK_SHORT *
+  TK_FROMFA C
+:TK_GO
+  UI_OPEN C N TK_NOFB *
+  TK_SETUP C
+:TK_LOOP
+  TK_KEYS C
+  TK_QUITS F TK_BYE *
+  UI_SIZED C N TK_L1 *
+  UI_FIT C K 1 TK_STALE T
+:TK_L1
+  TK_CLOCK C
+  TK_STALE F N TK_L2 *
+  K 0 TK_STALE T DRAW C
+:TK_L2
+  FRAMES F K 1 A FRAMES T
+  WAIT TK_LOOP B
+:TK_BYE
+  GEND
+  "tank: " TICKN F PUTN " ticks, " TK_BIRTHS F PUTN " born, " TK_DEATHS F PUTN " dead, "
+  TK_MUTS F PUTN " mutations, " TK_POP F PUTN " alive" CR
+:TK_END
+  R
+:TK_SHORT
+  "tank: " FA_ARG1 F PUTS " holds fewer than 4 codons" CR R
+:TK_NOFB
+  "tank draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+:TK_FROMFA                          # (--)  the file's bases, three at a time, as the ancestor
+  K 0 TK_FI T
+:TK_FF_L
+  TK_FI F TK_AN F GE TK_FF_E *
+  TK_FI F K 3 M FA_SEQ A FA_CODON C TK_CODON C
+  TK_FI F TK_ANC A STORE8
+  TK_FI F K 1 A TK_FI T TK_FF_L B
+:TK_FF_E
+  R
+
+:TK_CODON                           # (i -- i')  a codon as fasta.inc counts it (T C A G),
+  TK_CV2 T                                    # in the alphabetical order soup.inc uses
+  TK_CV2 F K 16 V K 3 P TK_ALPHA A FETCH8 K 4 M
+  TK_CV2 F K 4 V K 3 P TK_ALPHA A FETCH8 A K 4 M
+  TK_CV2 F K 3 P TK_ALPHA A FETCH8 A R
+
+# ---------------------------------------------------------------------
+# a soup
+# ---------------------------------------------------------------------
+:TK_SETUP                           # (--)  empty it, and put the ancestor in twice
+  TK_MEM TK_CELLS K 0 FILL
+  TK_OWN TK_CELLS TK_FREE FILL
+  TK_ORG TK_MAX K 8 M K 0 FILL
+  TK_ALIVE TK_MAX K 8 M K 0 FILL
+  K 0 TK_POP T  K 0 TK_BIRTHS T  K 0 TK_DEATHS T  K 0 TK_MUTS T
+  K 0 TICKN T  K 0 TK_NOW T  K 0 TK_NEXT T  K 0 MODE T
+  K 1 SO_SEED T
+  K 0 TK_PLACEAT T  TK_PLACE C
+  TK_CELLS K 2 V TK_PLACEAT T  TK_PLACE C
+  __TICKS F TK_STEPT T
+  K 1 TK_STALE T R
+
+:TK_PLACE                           # (--)  the ancestor at TK_PLACEAT, as a new creature
+  K -1 TK_FREESLOT C TK_PI T
+  K 0 TK_K T
+:TK_PL_L
+  TK_K F TK_AN F GE TK_PL_E *
+  TK_K F TK_ANC A FETCH8  TK_K F TK_PLACEAT F A TK_MEM A STORE8
+  TK_PI F  TK_K F TK_PLACEAT F A TK_OWN A STORE8
+  TK_K F K 1 A TK_K T TK_PL_L B
+:TK_PL_E
+  TK_PLACEAT F  TK_ORG TK_PI F K 3 < A T
+  TK_AN F        TK_LEN TK_PI F K 3 < A T
+  TK_EMAX        TK_EN  TK_PI F K 3 < A T
+  TK_BORNNOW C
+  TK_PI F TK_HASHOF C  TK_STR TK_PI F K 3 < A T
+  R
+
+:TK_BORNNOW                         # (--)  the rest of creature TK_PI's fields, newly alive
+  K 0 TK_IP    TK_PI F K 3 < A T
+  K 0 TK_AGE   TK_PI F K 3 < A T
+  K -1 TK_CORG TK_PI F K 3 < A T
+  K 0 TK_CLEN  TK_PI F K 3 < A T
+  K 0 TK_COPD  TK_PI F K 3 < A T
+  K 0 TK_SN    TK_PI F K 3 < A T
+  K 0 TK_RN    TK_PI F K 3 < A T
+  K 0 TK_STALLS TK_PI F K 3 < A T
+  TK_NOW F TK_BORN TK_PI F K 3 < A T
+  K 1 TK_ALIVE TK_PI F K 3 < A T
+  TK_POP F K 1 A TK_POP T
+  TK_STK TK_PI F K 7 < A  K 128 K 0 FILL
+  TK_RS  TK_PI F K 6 < A  K 64 K 0 FILL
+  TK_REG TK_PI F K 6 < A  K 64 K 0 FILL R
+
+:TK_HASHOF                          # (i -- h)
+  D TK_LEN Z K 3 < A F Z
+  TK_ORG Z K 3 < A F Z SO_HASH B
+
+:TK_FREESLOT                        # (but -- i)  a slot for a new creature
+  TK_BUT T  K 0 TK_K T
+:TK_FS_L
+  TK_K F TK_MAX GE TK_FS_E *
+  TK_ALIVE TK_K F K 3 < A F N TK_FS_GOT *
+  TK_K F K 1 A TK_K T TK_FS_L B
+:TK_FS_GOT
+  TK_K F R
+:TK_FS_E
+  TK_BUT F TK_REAP C R
+
+:TK_REAP                            # (but -- i)  the oldest goes, and its cells are free
+  TK_BUT T
+  K -1 TK_BEST T  K -1 TK_BAGE T  K 0 TK_K T
+:TK_RP_L
+  TK_K F TK_MAX GE TK_RP_E *
+  TK_ALIVE TK_K F K 3 < A F N TK_RP_N *
+  TK_K F TK_BUT F E TK_RP_N *
+  TK_AGE TK_K F K 3 < A F TK_BAGE F G N TK_RP_N *
+  TK_K F TK_BEST T  TK_AGE TK_K F K 3 < A F TK_BAGE T
+:TK_RP_N
+  TK_K F K 1 A TK_K T TK_RP_L B
+:TK_RP_E
+  TK_BEST F K 0 L TK_RP_NO *
+  TK_BEST F TK_KILL C
+:TK_RP_NO
+  TK_BEST F R
+
+:TK_KILL                            # (i --)
+  TK_KI T
+  TK_ALIVE TK_KI F K 3 < A F N TK_KL_R *
+  K 0 TK_ALIVE TK_KI F K 3 < A T
+  TK_POP F K 1 S TK_POP T
+  TK_DEATHS F K 1 A TK_DEATHS T
+  K 0 TK_K T
+:TK_KL_L
+  TK_K F TK_CELLS GE TK_KL_R *
+  TK_K F TK_OWN A FETCH8 TK_KI F E N TK_KL_N *
+  TK_FREE TK_K F TK_OWN A STORE8
+:TK_KL_N
+  TK_K F K 1 A TK_K T TK_KL_L B
+:TK_KL_R
+  R
+
+:TK_ALLOC                           # (n -- at | -1)  a free run of cells for creature TK_I
+  TK_GMIN MAX TK_GMAX MIN TK_AN2 T
+  K 0 TK_TRY T
+:TK_AL_T
+  TK_TRY F K 5 GE TK_AL_NO *
+  K 0 TK_S T
+:TK_AL_S
+  TK_S F TK_CELLS GE TK_AL_RP *
+  TK_NEXT F TK_S F A TK_CELLS % TK_AT T
+  TK_AT F TK_AN2 F A TK_CELLS G TK_AL_SN *
+  TK_AT F TK_AN2 F TK_FITS C N TK_AL_SN *
+  TK_AT F TK_AN2 F A TK_CELLS % TK_NEXT T
+  K 0 TK_K T
+:TK_AL_F
+  TK_K F TK_AN2 F GE TK_AL_FE *
+  TK_I F  TK_K F TK_AT F A TK_OWN A STORE8
+  K 14   TK_K F TK_AT F A TK_MEM A STORE8       # START fills what has not been copied yet
+  TK_K F K 1 A TK_K T TK_AL_F B
+:TK_AL_FE
+  TK_AT F R
+:TK_AL_SN
+  TK_S F K 1 A TK_S T TK_AL_S B
+:TK_AL_RP
+  TK_I F TK_REAP C K 0 L TK_AL_NO *
+  TK_TRY F K 1 A TK_TRY T TK_AL_T B
+:TK_AL_NO
+  K -1 R
+
+:TK_FITS                            # (at n -- flag)  are those cells all free?
+  TK_FN T TK_FA T  K 0 TK_K T
+:TK_FI_L
+  TK_K F TK_FN F GE TK_FI_Y *
+  TK_K F TK_FA F A TK_OWN A FETCH8 TK_FREE E N TK_FI_N *
+  TK_K F K 1 A TK_K T TK_FI_L B
+:TK_FI_Y
+  K 1 R
+:TK_FI_N
+  K 0 R
+
+# ---------------------------------------------------------------------
+# one creature, one codon
+# ---------------------------------------------------------------------
+:TK_LOAD                            # (--)  creature TK_I into soup.inc's registers
+  TK_ORG TK_I F K 3 < A F SO_ORG T
+  TK_LEN TK_I F K 3 < A F SO_LEN T
+  TK_IP  TK_I F K 3 < A F SO_IP T
+  TK_SN  TK_I F K 3 < A F SO_SN T
+  TK_RN  TK_I F K 3 < A F SO_RN T
+  TK_STK TK_I F K 7 < A SO_ST T
+  TK_RS  TK_I F K 6 < A SO_RSA T R
+:TK_STORE_BACK                      # (--)
+  SO_IP F TK_IP TK_I F K 3 < A T
+  SO_SN F TK_SN TK_I F K 3 < A T
+  SO_RN F TK_RN TK_I F K 3 < A T R
+
+:TK_STEP                            # (-- going)  one codon of creature TK_I
+  TK_LOAD C
+  K 1 TK_COST T  K 0 TK_YIELD T
+  SO_NEXT C TK_C T
+  TK_C F SO_RUN C
+  SO_HANDLED F TK_SP_1 *
+  TK_C F K 3 < TK_ACTS A F C
+:TK_SP_1
+  SO_STALL F N TK_SP_2 *
+  TK_STALLS TK_I F K 3 < A D F K 1 A Z T
+:TK_SP_2
+  TK_STORE_BACK C
+  TK_EN TK_I F K 3 < A D F TK_COST F S Z T
+  TK_EN TK_I F K 3 < A F K 0 G TK_SP_3 *
+  TK_I F TK_KILL C K 0 R
+:TK_SP_3
+  TK_YIELD F N R
+
+# the thirty the core leaves to the tank
+:TK_DUD                             # a port, or the CPU's own: it costs its codon, and that is all
+  R
+:TK_FETCH                           # (reg -- v)
+  SO_POP C K 7 P K 3 < TK_REG TK_I F K 6 < A A F SO_PUSH B
+:TK_STORE                           # (v reg --)
+  SO_POP C K 7 P K 3 < TK_REG TK_I F K 6 < A A
+  SO_POP C Z T R
+:TK_FETCH8                          # (off -- codon)  my own genome
+  SO_POP C SO_CELL C SO_PUSH B
+:TK_STORE8                          # (codon off --)
+  K 2 TK_COST T
+  SO_POP C TK_O T
+  SO_POP C K 63 P TK_O F SO_SETC B
+:TK_FETCH16                         # (off -- codon)  the child's cells
+  SO_POP C TK_O T
+  TK_CORG TK_I F K 3 < A F K 0 L TK_F16_N *
+  TK_O F TK_CLEN TK_I F K 3 < A F TK_MODP C
+  TK_CORG TK_I F K 3 < A F A TK_MEM A FETCH8 SO_PUSH B
+:TK_F16_N
+  K 0 SO_PUSH B
+:TK_STORE16                         # (codon off --)
+  K 2 TK_COST T
+  SO_POP C TK_O T  SO_POP C K 63 P TK_V T
+  TK_CORG TK_I F K 3 < A F K 0 L TK_S16_N *
+  TK_V F
+  TK_O F TK_CLEN TK_I F K 3 < A F TK_MODP C
+  TK_CORG TK_I F K 3 < A F A TK_MEM A STORE8 R
+:TK_S16_N
+  R
+:TK_INB                             # SENSE (what -- v)
+  SO_POP C K 7 P K 3 < TK_SENSES A F C SO_PUSH B
+:TK_SE_EN
+  TK_EN TK_I F K 3 < A F R
+:TK_SE_LEN
+  TK_LEN TK_I F K 3 < A F R
+:TK_SE_POP
+  TK_POP F R
+:TK_SE_RND
+  K 64 SO_RND B
+:TK_SE_AGE
+  TK_AGE TK_I F K 3 < A F R
+:TK_SE_FREE
+  K 0 TK_K T  K 0 TK_NF T
+:TK_SE_FL
+  TK_K F TK_CELLS GE TK_SE_FE *
+  TK_K F TK_OWN A FETCH8 TK_FREE E N TK_SE_FN *
+  TK_NF F K 1 A TK_NF T
+:TK_SE_FN
+  TK_K F K 1 A TK_K T TK_SE_FL B
+:TK_SE_FE
+  TK_NF F R
+:TK_SE_GEN
+  TK_GEN TK_I F K 3 < A F R
+:TK_SE_COPD
+  TK_COPD TK_I F K 3 < A F R
+
+:TK_MOVE                            # COPY (src dst --)  one codon into the child
+  K 2 TK_COST T
+  SO_POP C TK_D T  SO_POP C TK_S T
+  TK_CORG TK_I F K 3 < A F K 0 L TK_MV_S *
+  TK_S F SO_CELL C TK_V T
+  TK_MUT F N TK_MV_P *
+  TK_MUT F SO_RND C TK_MV_P *       # one roll in TK_MUT comes up zero: that one mutates
+  K 64 SO_RND C TK_V T
+  TK_MUTS F K 1 A TK_MUTS T
+:TK_MV_P
+  TK_V F
+  TK_D F TK_CLEN TK_I F K 3 < A F TK_MODP C
+  TK_CORG TK_I F K 3 < A F A TK_MEM A STORE8
+  TK_COPD TK_I F K 3 < A D F K 1 A Z T R
+:TK_MV_S
+  K 1 SO_STALL T R
+
+:TK_FILL                            # ALLOC (n --)  cells for a child
+  SO_POP C TK_GMIN MAX TK_GMAX MIN TK_N T
+  TK_N F TK_EN TK_I F K 3 < A F GE TK_FL_S *
+  TK_CORG TK_I F K 3 < A F K 0 GE TK_FL_D *
+:TK_FL_A
+  TK_N F TK_ALLOC C TK_AT T
+  TK_AT F K 0 L TK_FL_S *
+  TK_AT F TK_CORG TK_I F K 3 < A T
+  TK_N F  TK_CLEN TK_I F K 3 < A T
+  K 0    TK_COPD TK_I F K 3 < A T
+  TK_N F TK_COST T R
+:TK_FL_D                            # a child it had before is given up
+  K 0 TK_K T
+:TK_FL_DL
+  TK_K F TK_CLEN TK_I F K 3 < A F GE TK_FL_DE *
+  TK_FREE  TK_K F TK_CORG TK_I F K 3 < A F A TK_OWN A STORE8
+  TK_K F K 1 A TK_K T TK_FL_DL B
+:TK_FL_DE
+  K -1 TK_CORG TK_I F K 3 < A T  K 0 TK_CLEN TK_I F K 3 < A T
+  TK_FL_A B
+:TK_FL_S
+  K 1 SO_STALL T R
+
+:TK_HALT                            # DIVIDE (--)  the child draws breath
+  TK_CORG TK_I F K 3 < A F K 0 L TK_HA_S *
+  TK_COPD TK_I F K 3 < A F  TK_CLEN TK_I F K 3 < A F L TK_HA_S *
+  TK_EN TK_I F K 3 < A F TK_DIVC K 2 M L TK_HA_S *
+  TK_I F TK_FREESLOT C TK_PI T
+  K 0 TK_K T
+:TK_HA_L
+  TK_K F TK_CLEN TK_I F K 3 < A F GE TK_HA_E *
+  TK_PI F  TK_K F TK_CORG TK_I F K 3 < A F A TK_OWN A STORE8
+  TK_K F K 1 A TK_K T TK_HA_L B
+:TK_HA_E
+  TK_CORG TK_I F K 3 < A F  TK_ORG TK_PI F K 3 < A T
+  TK_CLEN TK_I F K 3 < A F  TK_LEN TK_PI F K 3 < A T
+  TK_GEN TK_I F K 3 < A F K 1 A  TK_GEN TK_PI F K 3 < A T
+  TK_EN TK_I F K 3 < A F TK_DIVC S K 2 V TK_V T
+  TK_V F  TK_EN TK_PI F K 3 < A T
+  TK_BORNNOW C
+  TK_PI F TK_HASHOF C  TK_STR TK_PI F K 3 < A T
+  TK_BIRTHS F K 1 A TK_BIRTHS T
+  K -1 TK_CORG TK_I F K 3 < A T
+  K 0 TK_CLEN TK_I F K 3 < A T
+  K 0 TK_COPD TK_I F K 3 < A T
+  TK_DIVC TK_V F A TK_COST T R
+:TK_HA_S
+  K 1 SO_STALL T R
+
+:TK_WAIT                            # (--)  it rests for the remainder of the tick
+  K 1 TK_YIELD T R
+
+:TK_MODP                            # (a n -- r)  0 <= r < n, however a falls
+  TK_MN T TK_MA T
+  TK_MA F TK_MN F % TK_MN F A TK_MN F % R
+
+# ---------------------------------------------------------------------
+# a tick of the whole soup
+# ---------------------------------------------------------------------
+:TK_TICK                            # (--)
+  TICKN F K 1 A TK_NOW T
+  K 0 TK_I T
+:TK_TK_L
+  TK_I F TK_MAX GE TK_TK_E *
+  TK_ALIVE TK_I F K 3 < A F N TK_TK_N *
+  TK_BORN TK_I F K 3 < A F TK_NOW F E TK_TK_N *
+  TK_EN TK_I F K 3 < A F  TK_LEN TK_I F K 3 < A F K 4 V  A  TK_EMAX MIN
+  TK_EN TK_I F K 3 < A T
+  TK_AGE TK_I F K 3 < A D F K 1 A Z T
+  TK_AGE TK_I F K 3 < A F TK_AGEMAX G N TK_TK_R *
+  TK_I F TK_KILL C TK_TK_N B
+:TK_TK_R
+  K 0 TK_SL T
+:TK_TK_S
+  TK_SL F TK_SLICE GE TK_TK_N *
+  TK_ALIVE TK_I F K 3 < A F N TK_TK_N *
+  TK_STEP C N TK_TK_N *
+  TK_SL F K 1 A TK_SL T TK_TK_S B
+:TK_TK_N
+  TK_I F K 1 A TK_I T TK_TK_L B
+:TK_TK_E
+  TK_NOW F TICKN T
+  K 1 TK_STALE T R
+
+:TK_CLOCK                           # (--)
+  TK_HOLD F TK_CK_H *
+  MODE F TK_CK_R *
+  __TICKS F TK_STEPT F S K 2 GE TK_CK_G *
+  R
+:TK_CK_G
+  __TICKS F TK_STEPT T
+  K 0 TK_SP T
+:TK_CK_L
+  TK_SP F TK_SPEED F GE TK_CK_R *
+  TK_TICK C
+  TK_SP F K 1 A TK_SP T TK_CK_L B
+:TK_CK_H                            # held: no further than tick TK_UPTO
+  TICKN F TK_UPTO F GE TK_CK_R *
+  TK_TICK C R
+:TK_CK_R
+  R
+
+# ---------------------------------------------------------------------
+# who is in the soup: the strains, counted afresh for the panel
+# ---------------------------------------------------------------------
+:TK_CENSUS                          # (--)
+  K 0 TK_NS T  K 0 TK_MAXGEN T  K 0 TK_I T
+:TK_CE_L
+  TK_I F TK_MAX GE TK_CE_E *
+  TK_ALIVE TK_I F K 3 < A F N TK_CE_N *
+  TK_GEN TK_I F K 3 < A F TK_MAXGEN F G N TK_CE_G *
+  TK_GEN TK_I F K 3 < A F TK_MAXGEN T
+:TK_CE_G
+  TK_STR TK_I F K 3 < A F TK_FINDS C
+  D K 0 GE TK_CE_H *
+  !                                 # a strain not seen yet
+  TK_NS F TK_MAX GE TK_CE_N *
+  TK_STR TK_I F K 3 < A F  TK_SH TK_NS F K 3 < A T
+  TK_LEN TK_I F K 3 < A F  TK_SL2 TK_NS F K 3 < A T
+  TK_ORG TK_I F K 3 < A F  TK_SO TK_NS F K 3 < A T
+  K 1  TK_SC TK_NS F K 3 < A T
+  TK_NS F K 1 A TK_NS T TK_CE_N B
+:TK_CE_H
+  TK_SC Z K 3 < A D F K 1 A Z T
+:TK_CE_N
+  TK_I F K 1 A TK_I T TK_CE_L B
+:TK_CE_E
+  TK_BESTS C R
+
+:TK_FINDS                           # (hash -- k | -1)
+  TK_FH T  K 0 TK_K T
+:TK_FD_L
+  TK_K F TK_NS F GE TK_FD_E *
+  TK_SH TK_K F K 3 < A F TK_FH F E TK_FD_Y *
+  TK_K F K 1 A TK_K T TK_FD_L B
+:TK_FD_Y
+  TK_K F R
+:TK_FD_E
+  K -1 R
+
+:TK_BESTS                           # (--)  the commonest strain
+  K -1 TK_BEST T  K 0 TK_BAGE T  K 0 TK_K T
+:TK_BS_L
+  TK_K F TK_NS F GE TK_BS_E *
+  TK_SC TK_K F K 3 < A F TK_BAGE F G N TK_BS_N *
+  TK_SC TK_K F K 3 < A F TK_BAGE T
+  TK_K F TK_BEST T
+:TK_BS_N
+  TK_K F K 1 A TK_K T TK_BS_L B
+:TK_BS_E
+  R
+
+:TK_SAVEGENE                        # (--)  the commonest genome, as a FASTA file
+  TK_CENSUS C
+  TK_BEST F K 0 L TK_SV_NO *
+  TK_FILEB TK_GP T
+  &">tank strain " TK_PUTB C
+  TK_SH TK_BEST F K 3 < A F TK_HEXB C
+  &", " TK_PUTB C
+  TK_SL2 TK_BEST F K 3 < A F TK_NUMB C
+  &" codons, tick " TK_PUTB C
+  TICKN F TK_NUMB C
+  K 10 TK_BYTE C
+  K 0 TK_K T                        # (TK_PUTB has been using it for its own count)
+:TK_SV_L
+  TK_K F TK_SL2 TK_BEST F K 3 < A F GE TK_SV_E *
+  TK_K F TK_SO TK_BEST F K 3 < A F A TK_MEM A FETCH8 TK_V T
+  K 0 TK_J2 T
+:TK_SV_C
+  TK_J2 F K 3 GE TK_SV_CE *
+  TK_V F TK_J2 F SO_LET C TK_BYTE C
+  TK_J2 F K 1 A TK_J2 T TK_SV_C B
+:TK_SV_CE
+  TK_K F K 1 A TK_K T
+  TK_K F K 20 % N TK_SV_NL *
+  TK_SV_L B
+:TK_SV_NL
+  K 10 TK_BYTE C TK_SV_L B
+:TK_SV_E
+  K 10 TK_BYTE C
+  &"tank.fa" TK_FILEB TK_GP F TK_FILEB S K 0 FSSAVE
+  D N TK_SV_OK *
+  TK_MSG UI_NEW C &"not saved, error " UI_ADD C UI_ADDN C R
+:TK_SV_OK
+  ! TK_MSG UI_NEW C &"the commonest genome is saved as tank.fa" UI_ADD C R
+:TK_SV_NO
+  TK_MSG UI_NEW C &"nothing alive to save" UI_ADD C R
+
+:TK_BYTE                            # (ch --)  one letter into the file being built
+  TK_GP F STORE8 TK_GP F K 1 A TK_GP T R
+:TK_PUTB                            # (text --)
+  TK_PB T  K 0 TK_K T
+:TK_PB_L
+  TK_K F TK_PB F A FETCH8
+  D N TK_PB_E *
+  TK_BYTE C
+  TK_K F K 1 A TK_K T TK_PB_L B
+:TK_PB_E
+  ! R
+:TK_NUMB                            # (n --)
+  UI_NUM C TK_PUTB B
+:TK_HEXB                            # (n --)  four hexadecimal figures
+  TK_HV T  K 12 TK_HS T
+:TK_HX_L
+  TK_HS F K 0 L TK_HX_E *
+  TK_HV F TK_HS F SHR K 15 P &"0123456789abcdef" A FETCH8 TK_BYTE C
+  TK_HS F K 4 S TK_HS T TK_HX_L B
+:TK_HX_E
+  R
+
+# ---------------------------------------------------------------------
+# the keys
+# ---------------------------------------------------------------------
+:TK_KEYS                            # (--)
+  UI_KEY C TK_KEY T
+  TK_KEY F K -1 E TK_KE_R *
+  TK_KEY F K 2000 E TK_KE_R *
+  TK_KEY F K 27 E  TK_KEY F K 'Q' E  O TK_KE_Q *
+  TK_KEY F K 32 E TK_KE_P *
+  TK_KEY F K 'M' E TK_KE_M *
+  TK_KEY F K 'F' E TK_KE_F *
+  TK_KEY F K 'S' E TK_KE_S *
+  TK_KEY F K 'R' E TK_KE_N *
+  TK_KEY F K 'W' E TK_KE_W *
+:TK_KE_R
+  R
+:TK_KE_Q
+  K 1 TK_QUITS T R
+:TK_KE_P
+  MODE F N TK_KE_P1 *
+  K 0 MODE T  __TICKS F TK_STEPT T  K 1 TK_STALE T R
+:TK_KE_P1
+  K 1 MODE T  K 1 TK_STALE T R
+:TK_KE_M
+  TK_MI F K 1 A K 6 % TK_MI T
+  TK_MI F K 3 < TK_MUTS2 A F TK_MUT T
+  K 1 TK_STALE T R
+:TK_KE_F
+  TK_SPEED F K 2 M K 64 MIN TK_SPEED T K 1 TK_STALE T R
+:TK_KE_S
+  TK_SPEED F K 2 V K 1 MAX TK_SPEED T K 1 TK_STALE T R
+:TK_KE_N
+  TK_SETUP C R
+:TK_KE_W
+  TK_SAVEGENE C K 1 TK_STALE T R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:DRAW                               # (--)
+  K 0 K 0 UI_W F UI_AH F K 0x05060E FILLRECT
+  TK_CENSUS C
+  TK_SIZE C
+  TK_SOUP C
+  TK_PANEL C
+  MODE F TK_DR_P *
+  &"space pause   M mutation   F faster   S slower   R new soup   W save   Q quit" UI_BAR C
+  TK_DR_1 B
+:TK_DR_P
+  &"paused.  space plays on,  R a new soup,  W saves the commonest genome,  Q quits" UI_BAR C
+:TK_DR_1
+  TK_LINE UI_NEW C
+  &"tick " UI_ADD C TICKN F UI_ADDN C
+  &"   alive " UI_ADD C TK_POP F UI_ADDN C
+  &"   born " UI_ADD C TK_BIRTHS F UI_ADDN C
+  &"   dead " UI_ADD C TK_DEATHS F UI_ADDN C
+  &"   mutations " UI_ADD C TK_MUTS F UI_ADDN C
+  &"   strains " UI_ADD C TK_NS F UI_ADDN C
+  TK_LINE K 0xA9B8D0 UI_SAY B
+
+:TK_SIZE                            # (--)  how big a cell of soup is drawn
+  UI_AH F UI_TS F K 22 M S K 32 V
+  UI_W F K 2 V UI_TS F K 46 M S K 32 V
+  MIN K 2 MAX TK_CS T
+  UI_TS F K 8 M TK_X0 T
+  UI_TS F K 18 M TK_Y0 T R
+
+:TK_SOUP                            # (--)  the thousand cells, 32 to a row
+  TK_X0 F K 2 S TK_Y0 F K 2 S
+  K 32 TK_CS F M K 4 A  K 32 TK_CS F M K 4 A  K 0x1B2038 FILLRECT
+  TK_X0 F TK_Y0 F K 32 TK_CS F M K 32 TK_CS F M K 0x0A0C18 FILLRECT
+  K 0 TK_K T
+:TK_SO_L
+  TK_K F TK_CELLS GE TK_SO_E *
+  TK_K F TK_OWN A FETCH8 TK_O T
+  TK_O F TK_FREE E TK_SO_N *
+  TK_K F K 32 % TK_CS F M TK_X0 F A
+  TK_K F K 32 V TK_CS F M TK_Y0 F A
+  TK_CS F TK_CS F
+  TK_K F TK_CELLCOL C FILLRECT
+:TK_SO_N
+  TK_K F K 1 A TK_K T TK_SO_L B
+:TK_SO_E
+  K 0 TK_I T                        # and the cell each creature is reading
+:TK_SO_P
+  TK_I F TK_MAX GE TK_SO_PE *
+  TK_ALIVE TK_I F K 3 < A F N TK_SO_PN *
+  TK_ORG TK_I F K 3 < A F TK_IP TK_I F K 3 < A F A TK_K T
+  TK_K F K 32 % TK_CS F M TK_X0 F A
+  TK_K F K 32 V TK_CS F M TK_Y0 F A
+  TK_CS F TK_CS F K 0xF4F8FF FILLRECT
+:TK_SO_PN
+  TK_I F K 1 A TK_I T TK_SO_P B
+:TK_SO_PE
+  R
+
+:TK_CELLCOL                         # (cell -- rgb)  whose it is, and whether it is a child
+  TK_CC T
+  TK_CC F TK_OWN A FETCH8 TK_CO T
+  TK_STR TK_CO F K 3 < A F K 12 % K 3 < TK_PAL A F TK_CV T
+  TK_CORG TK_CO F K 3 < A F K 0 L TK_CL_P *
+  TK_CC F TK_CORG TK_CO F K 3 < A F L TK_CL_P *
+  TK_CC F  TK_CORG TK_CO F K 3 < A F TK_CLEN TK_CO F K 3 < A F A  GE TK_CL_P *
+  TK_CV F K 0x0A0C18 K 150 UI_MIX B           # a child's cells, still being written
+:TK_CL_P
+  TK_CV F R
+
+:TK_PANEL                           # (--)  the numbers, and who is winning
+  TK_X0 F K 32 TK_CS F M A UI_TS F K 12 M A TK_PX T
+  TK_Y0 F TK_PY T
+  TK_LINE UI_NEW C &"mutation  " UI_ADD C
+  TK_MUT F N TK_PA_M0 *
+  &"1 in " UI_ADD C TK_MUT F UI_ADDN C
+  TK_PA_M1 B
+:TK_PA_M0
+  &"none" UI_ADD C
+:TK_PA_M1
+  TK_LINE TK_PX F TK_PY F K 0xFFD54F UI_PUT C  TK_NEXTLINE C
+  TK_LINE UI_NEW C &"speed  " UI_ADD C TK_SPEED F UI_ADDN C &" ticks a frame" UI_ADD C
+  TK_LINE TK_PX F TK_PY F K 0x5A8AA8 UI_PUT C  TK_NEXTLINE C
+  TK_LINE UI_NEW C &"oldest line  generation " UI_ADD C TK_MAXGEN F UI_ADDN C
+  TK_LINE TK_PX F TK_PY F K 0x5A8AA8 UI_PUT C  TK_NEXTLINE C  TK_NEXTLINE C
+  TK_BEST F K 0 L TK_PA_E *
+  TK_LINE UI_NEW C &"the commonest genome: " UI_ADD C
+  TK_SL2 TK_BEST F K 3 < A F UI_ADDN C &" codons, " UI_ADD C
+  TK_SC TK_BEST F K 3 < A F UI_ADDN C &" of them" UI_ADD C
+  TK_LINE TK_PX F TK_PY F K 0xF0F6FF UI_PUT C  TK_NEXTLINE C
+  TK_BESTGENE C
+  TK_NEXTLINE C
+  TK_LINE UI_NEW C &"the strains alive, and the hash of each:" UI_ADD C
+  TK_LINE TK_PX F TK_PY F K 0x5A8AA8 UI_PUT C  TK_NEXTLINE C
+  K 0 TK_K T
+:TK_PA_SL                           # every strain, biggest first is not sorted: as they are
+  TK_K F TK_NS F GE TK_PA_E *
+  TK_K F K 8 GE TK_PA_E *
+  TK_LINE UI_NEW C
+  TK_SC TK_K F K 3 < A F UI_ADDN C
+  &" x " UI_ADD C
+  TK_SL2 TK_K F K 3 < A F UI_ADDN C
+  &" codons  " UI_ADD C
+  TK_SH TK_K F K 3 < A F UI_ADDN C
+  TK_LINE TK_PX F TK_PY F  TK_SH TK_K F K 3 < A F K 12 % K 3 < TK_PAL A F  UI_PUT C
+  TK_NEXTLINE C
+  TK_K F K 1 A TK_K T TK_PA_SL B
+:TK_PA_E
+  TK_MSG FETCH8 N TK_PA_R *
+  TK_NEXTLINE C
+  TK_MSG TK_PX F TK_PY F K 0x39FF14 UI_PUT C
+:TK_PA_R
+  R
+
+:TK_NEXTLINE                        # (--)
+  TK_PY F UI_TS F K 18 M A TK_PY T R
+
+:TK_BESTGENE                        # (--)  the winning genome, letter by letter, 16 codons a line
+  K 0 TK_K T
+:TK_BG_L
+  TK_K F TK_SL2 TK_BEST F K 3 < A F GE TK_BG_E *
+  TK_LINE UI_NEW C
+  K 0 TK_J2 T
+:TK_BG_C
+  TK_J2 F K 16 GE TK_BG_CE *
+  TK_K F TK_J2 F A TK_SL2 TK_BEST F K 3 < A F GE TK_BG_CE *
+  TK_K F TK_J2 F A TK_SO TK_BEST F K 3 < A F A TK_MEM A FETCH8 TK_V T
+  TK_V F K 0 SO_LET C UI_ADDC C
+  TK_V F K 1 SO_LET C UI_ADDC C
+  TK_V F K 2 SO_LET C UI_ADDC C
+  TK_J2 F K 1 A TK_J2 T TK_BG_C B
+:TK_BG_CE
+  TK_LINE TK_PX F TK_PY F K 0x66BB6A UI_PUT C  TK_NEXTLINE C
+  TK_K F K 16 A TK_K T TK_BG_L B
+:TK_BG_E
+  R
+
+.align 8
+:TK_PAL .quad 0x4FC3F7 0xFFD54F 0x66BB6A 0xEF5350 0xBA68C8 0x4DD0E1 0xFF8A65 0xAED581 0xF06292 0x9575CD 0x81C784 0xFFB74D
+:TK_MUTS2 .quad 64 32 16 0 256 128
+:TK_SENSES .quad TK_SE_EN TK_SE_LEN TK_SE_POP TK_SE_RND TK_SE_AGE TK_SE_FREE TK_SE_GEN TK_SE_COPD
+:TK_ACTS
+.quad TK_DUD     TK_DUD     TK_DUD     TK_DUD      # AAA AAC AAG AAT   (the core's)
+.quad TK_DUD     TK_DUD     TK_DUD     TK_DUD      # ACA INT  ACC STI  ACG LIDT  ACT CLI
+.quad TK_DUD     TK_DUD     TK_DUD     TK_DUD      # AGA OUTL  AGC AGG AGT
+.quad TK_DUD     TK_DUD     TK_DUD     TK_DUD      # ATA ATC ATG ATT
+.quad TK_DUD     TK_DUD     TK_DUD     TK_DUD      # CAA GETREG  CAC  CAG SETREG  CAT
+.quad TK_DUD     TK_DUD     TK_DUD     TK_DUD      # CCA CCC  CCG RDMSR  CCT
+.quad TK_DUD     TK_DUD     TK_DUD     TK_DUD      # CGA CGC  CGG LGDT  CGT LTR
+.quad TK_DUD     TK_DUD     TK_DUD     TK_STORE    # CTA CTC CTG  CTT STORE
+.quad TK_FETCH16 TK_STORE8  TK_STORE16 TK_FETCH8   # GAA FETCH16  GAC STORE8  GAG STORE16  GAT FETCH8
+.quad TK_DUD     TK_DUD     TK_MOVE    TK_DUD      # GCA STORE32  GCC FETCH32  GCG MOVE  GCT
+.quad TK_DUD     TK_DUD     TK_DUD     TK_INB      # GGA INW  GGC OUTB  GGG OUTW  GGT INB
+.quad TK_DUD     TK_DUD     TK_DUD     TK_FILL     # GTA  GTC INL  GTG  GTT FILL
+.quad TK_HALT    TK_DUD     TK_DUD     TK_DUD      # TAA HALT  TAC CTXSW  TAG  TAT
+.quad TK_DUD     TK_DUD     TK_DUD     TK_DUD      # TCA  TCC CPUID  TCG WRMSR  TCT
+.quad TK_WAIT    TK_DUD     TK_DUD     TK_DUD      # TGA WAIT  TGC TGG TGT
+.quad TK_DUD     TK_DUD     TK_DUD     TK_FETCH    # TTA TTC TTG  TTT FETCH
+.align 8
+# a base as fasta.inc codes it (T C A G), in alphabetical order (A C G T)
+:TK_ALPHA .byte 3 1 0 2
+.align 8
+# the ancestor: it asks how long it is, takes cells for a child that size, copies itself
+# into them one codon at a time, and divides.  40 codons, and every one is an opcode.
+#   LIT 1 SENSE  LIT 0 STORE          r0 = my length
+#   LIT 0 FETCH  ALLOC                a child that long
+#   LIT 0 LIT 1 STORE                 r1 = 0
+#   LIT 1 FETCH DUP COPY              copy codon r1 to the same place in the child
+#   LIT 1 FETCH LIT 1 ADD LIT 1 STORE r1 = r1 + 1
+#   LIT 1 FETCH LIT 0 FETCH LT  LIT 15 JNZ   not done?  round again
+#   DIVIDE
+:TK_ANC
+.byte 0 1 43 0 0 31      0 0 63 47      0 0 0 1 31
+.byte 0 1 63 11 38
+.byte 0 1 63 0 1 2 0 1 31
+.byte 0 1 63 0 0 63 61 0 15 25
+.byte 48
+.zero 24
+.align 8
+:TK_AN      .quad 40
+:TK_MUT     .quad 64
+:TK_MI      .quad 0
+:TK_SPEED   .quad 4
+:TK_HOLD    .quad 0
+:TK_UPTO    .quad 0
+:TK_STALE   .quad 1
+:TK_QUITS   .quad 0
+:MODE       .quad 0
+:FRAMES     .quad 0
+:TICKN      .quad 0
+:TK_NOW     .quad 0
+:TK_STEPT   .quad 0
+:TK_POP     .quad 0
+:TK_BIRTHS  .quad 0
+:TK_DEATHS  .quad 0
+:TK_MUTS    .quad 0
+:TK_NEXT    .quad 0
+:TK_MAXGEN  .quad 0
+:TK_NS      .quad 0
+:TK_BEST    .quad -1
+:TK_BAGE    .quad 0
+:TK_I       .quad 0
+:TK_PI      .quad 0
+:TK_KI      .quad 0
+:TK_K       .quad 0
+:TK_J2      .quad 0
+:TK_S       .quad 0
+:TK_D       .quad 0
+:TK_V       .quad 0
+:TK_O       .quad 0
+:TK_N       .quad 0
+:TK_AN2     .quad 0
+:TK_AT      .quad 0
+:TK_TRY     .quad 0
+:TK_FA      .quad 0
+:TK_FN      .quad 0
+:TK_FH      .quad 0
+:TK_BUT     .quad 0
+:TK_NF      .quad 0
+:TK_SL      .quad 0
+:TK_SP      .quad 0
+:TK_C       .quad 0
+:TK_COST    .quad 1
+:TK_YIELD   .quad 0
+:TK_MA      .quad 0
+:TK_MN      .quad 0
+:TK_PLACEAT .quad 0
+:TK_FI      .quad 0
+:TK_CS      .quad 6
+:TK_X0      .quad 0
+:TK_Y0      .quad 0
+:TK_PX      .quad 0
+:TK_PY      .quad 0
+:TK_CC      .quad 0
+:TK_CO      .quad 0
+:TK_CV      .quad 0
+:TK_CV2     .quad 0
+:TK_GP      .quad 0
+:TK_PB      .quad 0
+:TK_HV      .quad 0
+:TK_HS      .quad 0
+:TK_KEY     .quad 0
+:TK_ORG     .zero 384
+:TK_LEN     .zero 384
+:TK_IP      .zero 384
+:TK_EN      .zero 384
+:TK_AGE     .zero 384
+:TK_GEN     .zero 384
+:TK_STR     .zero 384
+:TK_CORG    .zero 384
+:TK_CLEN    .zero 384
+:TK_COPD    .zero 384
+:TK_SN      .zero 384
+:TK_RN      .zero 384
+:TK_BORN    .zero 384
+:TK_ALIVE   .zero 384
+:TK_STALLS  .zero 384
+:TK_SH      .zero 384
+:TK_SC      .zero 384
+:TK_SL2     .zero 384
+:TK_SO      .zero 384
+:TK_STK     .zero 6144
+:TK_RS      .zero 3072
+:TK_REG     .zero 3072
+:TK_MEM     .zero 1024
+:TK_OWN     .zero 1024
+:TK_LINE    .zero 256
+:TK_MSG     .zero 128
+:TK_FILEB   .zero 1024

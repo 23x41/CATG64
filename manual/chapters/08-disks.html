@@ -113,6 +113,7 @@ R
 <tr><td class="m">battle [FOLDER]</td><td>a fight between genes: see <a href="#battle">below</a></td></tr>
 <tr><td class="m">crispr [JOB]</td><td>a CRISPR surgeon on real genes: see <a href="#crispr">below</a></td></tr>
 <tr><td class="m">codonfall [FILE]</td><td>falling bases; finish a codon and its opcode runs: see <a href="#codonfall">below</a></td></tr>
+<tr><td class="m">arcade [FILE]</td><td>three small games on one sprite library: see <a href="#arcade">below</a></td></tr>
 <tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
@@ -593,6 +594,32 @@ column if it was read downwards, empties, scar and all, and every cell in it is 
 nowhere to start. <b>Left</b> and <b>right</b> (or <b>A</b> and <b>D</b>) move, <b>down</b> drops a row, <b>space</b> drops it at once, <b>P</b> pauses, <b>Q</b> quits.</p>
 <p>The 64 codons and their opcodes are read from <code>CODON_TO_OP</code> in <code>CATG64.py</code>, the same table the assembler uses, and <code>tests/codonfalltest.py</code> holds the
 program's own tables equal to it, so the game and the compiler cannot drift apart. That test also plays the whole game in Python, drop by drop, and compares every number.</p>
+<h3 id="arcade">Three games on one library: arcade</h3>
+<shot name="arcade,arcade-climb"><code>arcade /dna/small/human-insulin.fa</code>: <b>wall</b>, with its sixty bricks coloured by the bases they were made of and a codon already read (<code>GAT D</code>), and <b>climb</b>, where the platforms are the gene itself, one tile for each base in the colour of that base and a gap wherever a T comes. The small squares are bases to pick up and the pink things are enzymes on patrol.</shot>
+<p><code>arcade</code> is three small games in one program, built on one small sprite library, <code>examples/apps/spr.inc</code>. The menu offers them by number, and all three are made
+out of the file given to it, so a gene always plays the same game; with no file the bases are dice.</p>
+<div class="tbl"><table>
+<thead><tr><th>key</th><th>the game</th><th>how it goes</th></tr></thead>
+<tbody>
+<tr><td class="m">1</td><td>wall</td><td>a wall of sixty bases, a paddle and a ball. Every brick broken is one base read, and where the ball strikes the paddle decides which way it
+leaves. When the wall is down the next one is built out of the bases that follow, and the ball is faster</td></tr>
+<tr><td class="m">2</td><td>rocks</td><td>plasmid rings drift across the field and wrap round its edges. Turn, thrust and fire: a big ring breaks into two middle ones, a middle one into two
+small, and a small one bursts. The smallest is worth the most (100), the biggest the least (20)</td></tr>
+<tr><td class="m">3</td><td>climb</td><td>five rows of platforms made out of the gene, a tile for each base and in its colour, with a gap wherever a T comes. Jump from row to row, take the base lying on each
+one, and keep away from the enzymes walking them. The top row is the way out, and the next map is the next piece of the gene</td></tr>
+</tbody></table></div>
+<p>Three bases read &mdash; a brick broken, a ring burst, a base picked up &mdash; make a codon, and its amino acid appears in the bar under the field: the gene is translated as
+the game is played, and a codon is worth 50 on its own. Three lives are given; <b>P</b> pauses, <b>Q</b> goes back to the menu and <b>Q</b> again leaves.</p>
+<p>The library is the point of the step. A game says once how big its field is &mdash; all three use 320 x 192 <i>field pixels</i> &mdash; and then works in those, however large
+the screen or the window is: <code>SP_FIELD</code> works out how many screen dots one field pixel is and where the field sits, and <code>SP_BOX</code>, <code>SP_LINE</code> and
+<code>SP_PUT</code> draw into it. Inside a game, places are kept finer still, 256 to the field pixel, so a ball can move at a third of a pixel a tick without drifting. A sprite is
+<code>.byte</code> its width and height and then one byte a dot, 0 for see-through and 1 to 15 for the sixteen colours of <code>SP_COLS</code>, which a game sets as it likes;
+<code>SP_TINT</code> draws the whole of one in a single colour, so one shape serves all four bases. The rest is <code>SP_HIT</code> (do two boxes meet?), <code>SP_SIN</code> and
+<code>SP_COS</code> (1024 steps to a turn, and 1024 is one) and <code>SP_WRAP</code>, which brings a ring that has left the field back on the other side.</p>
+<p><code>tests/arcadetest.py</code> plays all three games a tick at a time, in the emulator and in Python at once, with the same keys held, and compares every number after each
+tick: where the ball is to the 256th of a field pixel, which brick broke, every ring's place, speed and base, every tile, token and enzyme, the bases read and the score. It checks
+the library on its own too &mdash; its quarter of a sine against <code>math.sin</code>, and its sprites against the dots they really put on the screen.</p>
+
 <h3 id="world">A place to walk about in: world</h3>
 <shot name="world"><code>world cat-agouti sars-cov-2 human-tp53 jellyfish-gfp</code>: the cat's agouti gene, on the coronavirus, between plants of p53. The green animal, a jellyfish's gene, has come to look.</shot>
 <p><code>world</code> makes a place out of three files and puts you in it. Three other programs supply the rules:</p>

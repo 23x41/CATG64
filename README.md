@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (178 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (180 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -1025,6 +1025,15 @@ three stop codons &mdash; TAA, TAG and TGA, which here are HALT, RET and WAIT &m
 only way to clear it. `codonfall FILE` takes the bases from a real gene in its own order, so a file always plays the same game; with no file they
 are dice. Left and right move, down drops a row, space drops it at once, P pauses, Q quits.
 
+`arcade` is three small games on one sprite library (`spr.inc`), and all three are made out of the gene you give it.
+**1 wall** is a wall of sixty bases with a paddle and a ball: every brick broken is a base read, and the ball comes back
+faster at each level. **2 rocks** are plasmid rings that drift, wrap round the field and break in two when they are shot,
+down to the smallest, which is worth the most. **3 climb** builds platforms out of the gene, a tile for each base in its own colour and a gap wherever a T
+comes: climb to the top row, take the bases lying on the way and keep away from the enzymes that patrol them. In all
+three, three bases read make a codon, and its amino acid is shown while you play &mdash; the gene is being translated as
+the game goes on. The library underneath is small on purpose: a field measured in field pixels that is stretched to any
+screen, sprites as bytes with a palette, boxes, lines, a quarter turn of a sine and one box-against-box test.
+
 `world` puts three of these programs together: pick DNA for a creature, a landscape and a garden in drop-down menus of the
 `/dna` folders, and walk about as that creature (`creatures`) on the island its landscape makes (`landscape`), between
 plants grown from the garden's genes (`garden`). A second creature, if you pick one, wanders about and comes over to look
@@ -1063,7 +1072,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `world` (walk about in a place made of three files), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `world` (walk about in a place made of three files), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1556,6 +1565,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `battletest` | `battle`: the numbers of 64 fighters from their proteins, and whole matches with the same dice, turn by turn against the same rules in Python; how often a gene wins |
 | `crisprtest` | `crispr`: PAM sites, guides, off-target counting, the cut, NHEJ and HDR and the protein that comes out, against the same rules in Python; a bot that wins all four jobs |
 | `codonfalltest` | `codonfall`: the well, where a base lands, all 64 codons and every opcode on its little stack, scars, stop codons, chains and the score, against the same rules in Python; 240 drops compared one by one; the OS's own build of it |
+| `arcadetest` | `arcade`, `spr.inc`: all three games played tick by tick against the same rules in Python -- the ball and the wall of bases to the 256th of a pixel, the rings that split, the climber on platforms made out of a gene -- and the library's sine table, boxes and sprites against the dots they put on the screen; the OS's own build of it |
 | `rpgtest` | the game in `world`: the hero's numbers from a real protein against `battletest`'s own Python rules, the experience curve, a point spent, the save read back (and a shorter one from an earlier step), every tab of the info screen, the island's genes as creatures, turn-based fights move by move, peaceful mode and the night, the bag, making things out of bases, wearing them, chests and shops |
 | `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |

@@ -1,0 +1,777 @@
+# breeder.aa -- evolving a program towards a goal, and keeping the winner as DNA
+#   catg> breeder                  the first goal: leave 42 where it can be seen
+#   catg> breeder number 1234      any number you like
+#   catg> breeder count            0 to 7, in order
+#   catg> breeder shape            the eight cells of a diagonal, on an 8 x 8 grid
+#   catg> breeder tune             eight notes climbing: 0 2 4 6 8 10 12 14
+#
+# Thirty-two genomes, 4 to 32 codons each, begin as noise.  Every generation each of them
+# is run in the sandbox of soup.inc -- 150 codons at most, a stack of its own, eight
+# registers, and no way out of its own genome -- and whatever it emits is judged against
+# the goal.  GGC OUTB is the only opening in the sandbox:
+#
+#   GGC OUTB   EMIT (v --)      one number into this run's answer; eight at most, and then
+#                               the run is over.  With nothing on the stack it emits nothing
+#   TTT CTT    FETCH STORE      eight registers
+#   GAT FETCH8 (off -- codon)   its own codons, to read as data
+#   GGT INB    SENSE (what -- v)   0 its length  1 how many it has emitted  2 a die, 0..63
+#   TAA HALT                    the run ends here
+#   everything else that is not arithmetic, stack or a jump does nothing
+#
+# A run is worth up to 1000.  For `number` that is 1000 less how far out it is, counted as
+# a part of the number asked for, so 1048576 is close to a million and 3 is not; for the
+# other three the eight answers are compared with the eight wanted, and
+# each is worth 125 less 15 for every step it is out -- so a near miss is worth something,
+# which is what gives evolution a slope to climb.
+#
+# Then: the best four live on untouched, twenty-six children are bred from tournaments of
+# three (one in four of them a crossover of two parents, cut at a random codon), each
+# child mutated -- a codon in ten replaced, one in ten genomes gaining a codon and one in
+# ten losing one -- and two strangers are made out of noise, to keep the pot stirred.
+#
+# W saves the best genome of the moment as breeder.fa.  It is a program: `dnasong` will
+# play it, `tank tank.fa`-fashion it can be dropped in the tank, and the assembler will
+# tell you what its codons mean.
+#
+#   space pause   G the next goal   R begin again   F faster   S slower   W save   Q quit
+#
+# BR_HOLD 1 stops the clock and it breeds only as far as generation BR_UPTO: that is how
+# tests/breedertest.py drives it, against the same breeder written in Python.
+
+.const BR_POP   32                  # genomes at once
+.const BR_GMAX  32                  # the longest genome
+.const BR_GMIN  4                   # and the shortest
+.const BR_STEPS 150                 # codons a run
+.const BR_OUTN  8                   # answers a run
+.const BR_KEEP  4                   # the best, kept as they are
+.const BR_NEW   2                   # strangers each generation
+.const BR_MUT   10                  # a codon in ten
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+.include "play.inc"
+.include "soup.inc"
+:MAIN
+  FA_ARGS C
+  BR_GEN SO_MEMA T
+  FA_ARG1 F FETCH8 N BR_GO *
+  FA_ARG1 F BR_WHICH C
+  D K 0 L BR_BADGOAL *
+  BR_GOAL T
+  FA_ARG2 F FETCH8 N BR_GO *
+  FA_ARG2 F BR_NUM C K 1000000000000 MIN BR_TARGET T
+:BR_GO
+  UI_OPEN C N BR_NOFB *
+  BR_SETUP C
+:BR_LOOP
+  BR_KEYS C
+  BR_QUITS F BR_BYE *
+  UI_SIZED C N BR_L1 *
+  UI_FIT C K 1 BR_STALE T
+:BR_L1
+  BR_CLOCK C
+  BR_STALE F N BR_L2 *
+  K 0 BR_STALE T DRAW C
+:BR_L2
+  FRAMES F K 1 A FRAMES T
+  WAIT BR_LOOP B
+:BR_BYE
+  GEND
+  "breeder: generation " TICKN F PUTN ", best " BR_BEST F PUTN " of 1000" CR
+:BR_END
+  R
+:BR_BADGOAL
+  ! "breeder: the goals are number, count, shape and tune" CR R
+:BR_NOFB
+  "breeder draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+:BR_WHICH                           # (name -- goal | -1)
+  BR_WN T  K 0 BR_WK T
+:BR_WH_L
+  BR_WK F K 4 GE BR_WH_N *
+  BR_WN F  BR_WK F K 3 < BR_GNAMES A F  BR_SAME C BR_WH_Y *
+  BR_WK F K 1 A BR_WK T BR_WH_L B
+:BR_WH_Y
+  BR_WK F R
+:BR_WH_N
+  K -1 R
+
+:BR_SAME                            # (a b -- flag)
+  BR_SB T BR_SA T  K 0 BR_SK T
+:BR_SM_L
+  BR_SK F BR_SA F A FETCH8  BR_SK F BR_SB F A FETCH8  E N BR_SM_N *
+  BR_SK F BR_SA F A FETCH8 N BR_SM_Y *
+  BR_SK F K 1 A BR_SK T BR_SM_L B
+:BR_SM_Y
+  K 1 R
+:BR_SM_N
+  K 0 R
+
+:BR_NUM                             # (text -- n)
+  BR_SA T  K 0 BR_V T  K 0 BR_SK T
+:BR_NU_L
+  BR_SK F BR_SA F A FETCH8 BR_V2 T
+  BR_V2 F K '0' L BR_NU_E *
+  BR_V2 F K '9' G BR_NU_E *
+  BR_V F K 10 M BR_V2 F K '0' S A BR_V T
+  BR_SK F K 1 A BR_SK T BR_NU_L B
+:BR_NU_E
+  BR_V F R
+
+# ---------------------------------------------------------------------
+# a population
+# ---------------------------------------------------------------------
+:BR_SETUP                           # (--)  thirty-two genomes of noise, and their scores
+  K 0 TICKN T  K 0 BR_NOW T  K -1 BR_SOLVED T  K 0 MODE T
+  BR_SEED F SO_SEED T
+  BR_HIST K 512 K 0 FILL
+  K 0 BR_I T
+:BR_SU_L
+  BR_I F BR_POP GE BR_SU_E *
+  BR_I F BR_RANDG C
+  BR_I F K 1 A BR_I T BR_SU_L B
+:BR_SU_E
+  BR_JUDGE C
+  __TICKS F BR_STEPT T
+  K 1 BR_STALE T R
+
+:BR_RANDG                           # (i --)  noise, 4 to 32 codons, into BR_GEN
+  BR_I2 T
+  BR_GMAX BR_GMIN S K 1 A SO_RND C BR_GMIN A BR_LEN BR_I2 F K 3 < A T
+  K 0 BR_K T
+:BR_RG_L
+  BR_K F BR_LEN BR_I2 F K 3 < A F GE BR_RG_E *
+  K 64 SO_RND C  BR_K F BR_I2 F K 5 < A BR_GEN A STORE8
+  BR_K F K 1 A BR_K T BR_RG_L B
+:BR_RG_E
+  R
+
+:BR_JUDGE                           # (--)  run every genome and score it
+  K 0 BR_I T
+:BR_JU_L
+  BR_I F BR_POP GE BR_JU_E *
+  BR_I F BR_EVAL C
+  BR_I F BR_FIT C  BR_SC BR_I F K 3 < A T
+  BR_I F K 1 A BR_I T BR_JU_L B
+:BR_JU_E
+  K 0 BR_BI T  K -1 BR_BEST T  K 0 BR_TOT T  K 0 BR_K T
+:BR_JU_B
+  BR_K F BR_POP GE BR_JU_BE *
+  BR_TOT F BR_SC BR_K F K 3 < A F A BR_TOT T
+  BR_SC BR_K F K 3 < A F BR_BEST F G N BR_JU_BN *
+  BR_SC BR_K F K 3 < A F BR_BEST T  BR_K F BR_BI T
+:BR_JU_BN
+  BR_K F K 1 A BR_K T BR_JU_B B
+:BR_JU_BE
+  BR_TOT F BR_POP V BR_AVG T
+  BR_NOW F K 63 P K 3 < BR_HIST A  BR_BEST F Z T
+  BR_BEST F K 1000 L BR_JU_R *
+  BR_SOLVED F K 0 GE BR_JU_R *
+  BR_NOW F BR_SOLVED T
+  K 5 K 26163 K 300 K 400 SOUND !  K 5 K 39200 K 300 K 700 SOUND !
+:BR_JU_R
+  R
+
+:BR_EVAL                            # (i --)  run genome i; its answers land in BR_OUT
+  BR_I2 T
+  BR_GEN SO_MEMA T
+  BR_I2 F K 5 < SO_ORG T
+  BR_LEN BR_I2 F K 3 < A F SO_LEN T
+  K 0 SO_IP T  K 0 SO_SN T  K 0 SO_RN T
+  BR_ST SO_ST T  BR_RS SO_RSA T
+  BR_REG K 64 K 0 FILL
+  K 0 BR_ON BR_I2 F K 3 < A T
+  K 0 BR_DONE T  K 0 BR_STEP T
+  SO_SEED F BR_SAVES T                        # the run has dice of its own, and gives
+  BR_SAVES F BR_I2 F K 1 A XOR SO_SEED T      # them back untouched when it is done
+:BR_EV_L
+  BR_STEP F BR_STEPS GE BR_EV_E *
+  BR_STEP F K 1 A BR_STEP T
+  SO_NEXT C BR_C T
+  BR_C F SO_RUN C
+  SO_HANDLED F BR_EV_1 *
+  BR_C F K 3 < BR_ACTS A F C
+:BR_EV_1
+  BR_DONE F BR_EV_E *
+  BR_EV_L B
+:BR_EV_E
+  BR_SAVES F SO_SEED T R
+
+:BR_FIT                             # (i -- score)
+  BR_I2 T
+  BR_GOAL F N BR_FI_NUM *
+  K 0 BR_V T  K 0 BR_K T
+:BR_FI_L
+  BR_K F K 8 GE BR_FI_E *
+  BR_K F BR_ON BR_I2 F K 3 < A F GE BR_FI_E *
+  BR_K F BR_I2 F K 3 < A K 3 < BR_OUT A F
+  BR_GOAL F K 1 S K 6 < BR_TARGS A BR_K F K 3 < A F
+  S ABS K 15 M K 125 Z S K 0 MAX
+  BR_V F A BR_V T
+  BR_K F K 1 A BR_K T BR_FI_L B
+:BR_FI_E
+  BR_V F R
+:BR_FI_NUM                          # how far out it is, as a part of the number asked for
+  BR_ON BR_I2 F K 3 < A F N BR_FI_Z *
+  BR_TARGET F ABS K 1 MAX BR_TT T
+  BR_I2 F K 6 < BR_OUT A F BR_TARGET F S ABS BR_TT F MIN
+  K 1000 M BR_TT F V K 1000 Z S R
+:BR_FI_Z
+  K 0 R
+
+# the six the sandbox gives a meaning to
+:BR_DUD
+  R
+:BR_FETCH                           # (reg -- v)
+  SO_POP C K 7 P K 3 < BR_REG A F SO_PUSH B
+:BR_STORE                           # (v reg --)
+  SO_POP C K 7 P K 3 < BR_REG A  SO_POP C Z T R
+:BR_FETCH8                          # (off -- codon)
+  SO_POP C SO_CELL C SO_PUSH B
+:BR_OUTB                            # EMIT (v --)
+  SO_SN F N BR_OU_R *
+  BR_ON BR_I2 F K 3 < A F BR_OUTN GE BR_OU_F *
+  SO_POP C
+  BR_ON BR_I2 F K 3 < A F  BR_I2 F K 3 < A  K 3 < BR_OUT A T
+  BR_ON BR_I2 F K 3 < A D F K 1 A Z T
+  BR_ON BR_I2 F K 3 < A F BR_OUTN GE BR_OU_D *
+:BR_OU_R
+  R
+:BR_OU_F
+  SO_POP C ! R
+:BR_OU_D
+  K 1 BR_DONE T R
+:BR_INB                             # SENSE (what -- v)
+  SO_POP C K 7 P BR_V T
+  BR_V F N BR_IN_LEN *
+  BR_V F K 1 E BR_IN_ON *
+  BR_V F K 2 E BR_IN_RND *
+  K 0 SO_PUSH B
+:BR_IN_LEN
+  SO_LEN F SO_PUSH B
+:BR_IN_ON
+  BR_ON BR_I2 F K 3 < A F SO_PUSH B
+:BR_IN_RND
+  K 64 SO_RND C SO_PUSH B
+:BR_HALT                            # (--)
+  K 1 BR_DONE T R
+
+# ---------------------------------------------------------------------
+# a generation
+# ---------------------------------------------------------------------
+:BR_GENERATION                      # (--)
+  BR_SOLVED F K 0 GE BR_GN_R *
+  BR_SORT C
+  K 0 BR_N T
+:BR_GN_K                            # the best few, as they are
+  BR_N F BR_KEEP GE BR_GN_KE *
+  BR_ORD BR_N F K 3 < A F BR_N F BR_COPY C
+  BR_N F K 1 A BR_N T BR_GN_K B
+:BR_GN_KE
+  BR_POP BR_NEW S BR_LIM T
+:BR_GN_C                            # children
+  BR_N F BR_LIM F GE BR_GN_CE *
+  BR_PICK C BR_PA T
+  K 4 SO_RND C N BR_GN_X *
+  BR_PA F BR_N F BR_COPY C
+  BR_GN_M B
+:BR_GN_X                            # a crossover
+  BR_PICK C BR_PB T
+  BR_LEN BR_PA F K 3 < A F  BR_LEN BR_PB F K 3 < A F  MIN BR_MINL T
+  K 1 BR_CUT T
+  BR_MINL F K 1 GE N BR_GN_X2 *
+  BR_MINL F K 1 S SO_RND C K 1 A BR_CUT T
+:BR_GN_X2
+  BR_PA F BR_PB F BR_CUT F BR_N F BR_CROSS C
+:BR_GN_M
+  BR_N F BR_MUTATE C
+  BR_N F K 1 A BR_N T BR_GN_C B
+:BR_GN_CE
+:BR_GN_S                            # strangers
+  BR_N F BR_POP GE BR_GN_SE *
+  BR_N F BR_RANDN C
+  BR_N F K 1 A BR_N T BR_GN_S B
+:BR_GN_SE
+  BR_NG BR_GEN K 1024 MOVE
+  BR_NL BR_LEN K 256 MOVE
+  TICKN F K 1 A BR_NOW T
+  BR_JUDGE C
+  BR_NOW F TICKN T                  # counted at the end: a test may read whenever it likes
+  K 1 BR_STALE T
+:BR_GN_R
+  R
+
+:BR_COPY                            # (from to --)  genome `from` of this generation into slot `to` of the next
+  BR_CT T BR_CF T
+  BR_CF F K 5 < BR_GEN A  BR_CT F K 5 < BR_NG A  BR_GMAX MOVE
+  BR_LEN BR_CF F K 3 < A F  BR_NL BR_CT F K 3 < A T R
+
+:BR_CROSS                           # (a b cut to --)  a's head and b's tail
+  BR_CT T  BR_CU T  BR_PB2 T  BR_PA2 T
+  BR_PA2 F K 5 < BR_GEN A  BR_CT F K 5 < BR_NG A  BR_CU F MOVE
+  BR_LEN BR_PB2 F K 3 < A F BR_CU F S BR_RL T
+  BR_RL F K 0 L BR_CR_1 *
+  BR_PB2 F K 5 < BR_GEN A BR_CU F A  BR_CT F K 5 < BR_NG A BR_CU F A  BR_RL F MOVE
+:BR_CR_1
+  BR_LEN BR_PB2 F K 3 < A F  BR_NL BR_CT F K 3 < A T R
+
+:BR_RANDN                           # (i --)  noise straight into the next generation
+  BR_I2 T
+  BR_GMAX BR_GMIN S K 1 A SO_RND C BR_GMIN A BR_NL BR_I2 F K 3 < A T
+  K 0 BR_K T
+:BR_RN_L
+  BR_K F BR_NL BR_I2 F K 3 < A F GE BR_RN_E *
+  K 64 SO_RND C  BR_K F BR_I2 F K 5 < A BR_NG A STORE8
+  BR_K F K 1 A BR_K T BR_RN_L B
+:BR_RN_E
+  R
+
+:BR_SORT                            # (--)  BR_ORD: the genomes, best score first
+  K 0 BR_K T
+:BR_SO_I
+  BR_K F BR_POP GE BR_SO_IE *
+  BR_K F BR_ORD BR_K F K 3 < A T
+  BR_K F K 1 A BR_K T BR_SO_I B
+:BR_SO_IE
+  K 0 BR_K T
+:BR_SO_L                            # selection, but by shifting, so equals keep their order
+  BR_K F BR_POP GE BR_SO_E *
+  BR_K F BR_M T
+  BR_K F K 1 A BR_J T
+:BR_SO_J
+  BR_J F BR_POP GE BR_SO_JE *
+  BR_SC BR_ORD BR_J F K 3 < A F K 3 < A F
+  BR_SC BR_ORD BR_M F K 3 < A F K 3 < A F
+  G N BR_SO_JN *
+  BR_J F BR_M T
+:BR_SO_JN
+  BR_J F K 1 A BR_J T BR_SO_J B
+:BR_SO_JE
+  BR_ORD BR_M F K 3 < A F BR_V T              # the winner moves up, the rest slide down
+  BR_M F BR_J T
+:BR_SO_SH
+  BR_J F BR_K F GE N BR_SO_SE *
+  BR_ORD BR_J F K 1 S K 3 < A F  BR_ORD BR_J F K 3 < A T
+  BR_J F K 1 S BR_J T BR_SO_SH B
+:BR_SO_SE
+  BR_V F BR_ORD BR_K F K 3 < A T
+  BR_K F K 1 A BR_K T BR_SO_L B
+:BR_SO_E
+  R
+
+:BR_PICK                            # (-- i)  a tournament of three
+  BR_POP SO_RND C BR_PK T
+  K 0 BR_K T
+:BR_PK_L
+  BR_K F K 2 GE BR_PK_E *
+  BR_POP SO_RND C BR_PJ T
+  BR_SC BR_PJ F K 3 < A F  BR_SC BR_PK F K 3 < A F  G N BR_PK_N *
+  BR_PJ F BR_PK T
+:BR_PK_N
+  BR_K F K 1 A BR_K T BR_PK_L B
+:BR_PK_E
+  BR_PK F R
+
+:BR_MUTATE                          # (i --)  in the next generation
+  BR_I2 T
+  K 0 BR_K T
+:BR_MU_L
+  BR_K F BR_NL BR_I2 F K 3 < A F GE BR_MU_E *
+  K 100 SO_RND C BR_MUT GE BR_MU_N *
+  K 64 SO_RND C  BR_K F BR_I2 F K 5 < A BR_NG A STORE8
+:BR_MU_N
+  BR_K F K 1 A BR_K T BR_MU_L B
+:BR_MU_E
+  K 100 SO_RND C K 10 GE BR_MU_D *
+  BR_NL BR_I2 F K 3 < A F BR_GMAX GE BR_MU_D *
+  BR_NL BR_I2 F K 3 < A F K 1 A SO_RND C BR_AT T        # a codon is gained
+  BR_NL BR_I2 F K 3 < A F K 1 S BR_K T
+:BR_MU_IL
+  BR_K F BR_AT F L BR_MU_IE *
+  BR_K F BR_I2 F K 5 < A BR_NG A FETCH8
+  BR_K F K 1 A BR_I2 F K 5 < A BR_NG A STORE8
+  BR_K F K 1 S BR_K T BR_MU_IL B
+:BR_MU_IE
+  K 64 SO_RND C  BR_AT F BR_I2 F K 5 < A BR_NG A STORE8
+  BR_NL BR_I2 F K 3 < A D F K 1 A Z T
+:BR_MU_D
+  K 100 SO_RND C K 10 GE BR_MU_R *
+  BR_NL BR_I2 F K 3 < A F BR_GMIN G N BR_MU_R *
+  BR_NL BR_I2 F K 3 < A F SO_RND C BR_AT T              # and one is lost
+  BR_AT F BR_K T
+:BR_MU_DL
+  BR_K F BR_NL BR_I2 F K 3 < A F K 1 S GE BR_MU_DE *
+  BR_K F K 1 A BR_I2 F K 5 < A BR_NG A FETCH8
+  BR_K F BR_I2 F K 5 < A BR_NG A STORE8
+  BR_K F K 1 A BR_K T BR_MU_DL B
+:BR_MU_DE
+  BR_NL BR_I2 F K 3 < A D F K 1 S Z T
+:BR_MU_R
+  R
+
+:BR_CLOCK                           # (--)
+  BR_HOLD F BR_CK_H *
+  MODE F BR_CK_R *
+  BR_SOLVED F K 0 GE BR_CK_R *
+  __TICKS F BR_STEPT F S K 2 GE BR_CK_G *
+  R
+:BR_CK_G
+  __TICKS F BR_STEPT T
+  K 0 BR_SP T
+:BR_CK_L
+  BR_SP F BR_SPEED F GE BR_CK_R *
+  BR_GENERATION C
+  BR_SP F K 1 A BR_SP T BR_CK_L B
+:BR_CK_H                            # held: no further than generation BR_UPTO
+  TICKN F BR_UPTO F GE BR_CK_R *
+  BR_GENERATION C R
+:BR_CK_R
+  R
+
+# ---------------------------------------------------------------------
+# saving the winner
+# ---------------------------------------------------------------------
+:BR_SAVE                            # (--)
+  BR_FILEB BR_GP T
+  &">breeder " BR_PUTB C
+  BR_GOAL F K 3 < BR_GNAMES A F BR_PUTB C
+  &", generation " BR_PUTB C  TICKN F BR_NUMB C
+  &", score " BR_PUTB C  BR_BEST F BR_NUMB C
+  &" of 1000, " BR_PUTB C  BR_LEN BR_BI F K 3 < A F BR_NUMB C  &" codons" BR_PUTB C
+  K 10 BR_BYTE C
+  K 0 BR_K T
+:BR_SV_L
+  BR_K F BR_LEN BR_BI F K 3 < A F GE BR_SV_E *
+  BR_K F BR_BI F K 5 < A BR_GEN A FETCH8 BR_V T
+  BR_V F K 0 SO_LET C BR_BYTE C
+  BR_V F K 1 SO_LET C BR_BYTE C
+  BR_V F K 2 SO_LET C BR_BYTE C
+  BR_K F K 1 A BR_K T BR_SV_L B
+:BR_SV_E
+  K 10 BR_BYTE C
+  &"breeder.fa" BR_FILEB BR_GP F BR_FILEB S K 0 FSSAVE
+  D N BR_SV_OK *
+  BR_MSG UI_NEW C &"not saved, error " UI_ADD C UI_ADDN C R
+:BR_SV_OK
+  ! BR_MSG UI_NEW C &"the best genome is saved as breeder.fa" UI_ADD C R
+
+:BR_BYTE                            # (ch --)
+  BR_GP F STORE8 BR_GP F K 1 A BR_GP T R
+:BR_PUTB                            # (text --)
+  BR_PB T  K 0 BR_PK2 T
+:BR_PB_L
+  BR_PK2 F BR_PB F A FETCH8
+  D N BR_PB_E *
+  BR_BYTE C
+  BR_PK2 F K 1 A BR_PK2 T BR_PB_L B
+:BR_PB_E
+  ! R
+:BR_NUMB                            # (n --)
+  UI_NUM C BR_PUTB B
+
+# ---------------------------------------------------------------------
+# the keys
+# ---------------------------------------------------------------------
+:BR_KEYS
+  UI_KEY C BR_KEY T
+  BR_KEY F K -1 E BR_KE_R *
+  BR_KEY F K 2000 E BR_KE_R *
+  BR_KEY F K 27 E  BR_KEY F K 'Q' E  O BR_KE_Q *
+  BR_KEY F K 32 E BR_KE_P *
+  BR_KEY F K 'G' E BR_KE_G *
+  BR_KEY F K 'R' E BR_KE_N *
+  BR_KEY F K 'W' E BR_KE_W *
+  BR_KEY F K 'F' E BR_KE_F *
+  BR_KEY F K 'S' E BR_KE_S *
+:BR_KE_R
+  R
+:BR_KE_Q
+  K 1 BR_QUITS T R
+:BR_KE_P
+  MODE F N BR_KE_P1 *
+  K 0 MODE T  __TICKS F BR_STEPT T  K 1 BR_STALE T R
+:BR_KE_P1
+  K 1 MODE T  K 1 BR_STALE T R
+:BR_KE_G
+  BR_GOAL F K 1 A K 4 % BR_GOAL T
+  BR_SETUP C R
+:BR_KE_N
+  BR_SEED F K 1 A BR_SEED T
+  BR_SETUP C R
+:BR_KE_W
+  BR_SAVE C K 1 BR_STALE T R
+:BR_KE_F
+  BR_SPEED F K 2 M K 32 MIN BR_SPEED T K 1 BR_STALE T R
+:BR_KE_S
+  BR_SPEED F K 2 V K 1 MAX BR_SPEED T K 1 BR_STALE T R
+
+# ---------------------------------------------------------------------
+# the picture
+# ---------------------------------------------------------------------
+:DRAW                               # (--)
+  K 0 K 0 UI_W F UI_AH F K 0x05060E FILLRECT
+  BR_SIZE C
+  BR_POPDRAW C
+  BR_PANEL C
+  MODE F BR_DR_P *
+  &"space pause   G the next goal   R begin again   F faster   S slower   W save   Q quit" UI_BAR C
+  BR_DR_1 B
+:BR_DR_P
+  &"paused.  space breeds on,  G is the next goal,  R begins again,  W saves the best,  Q quits" UI_BAR C
+:BR_DR_1
+  BR_LINE UI_NEW C
+  &"generation " UI_ADD C TICKN F UI_ADDN C
+  &"   best " UI_ADD C BR_BEST F UI_ADDN C &" of 1000" UI_ADD C
+  &"   average " UI_ADD C BR_AVG F UI_ADDN C
+  BR_SOLVED F K 0 L BR_DR_2 *
+  &"   solved at generation " UI_ADD C BR_SOLVED F UI_ADDN C
+:BR_DR_2
+  BR_LINE K 0xA9B8D0 UI_SAY B
+
+:BR_SIZE                            # (--)
+  UI_AH F UI_TS F K 22 M S BR_POP V
+  UI_W F K 5 M K 8 V UI_TS F K 46 M S BR_GMAX V
+  MIN K 2 MAX BR_CS T
+  UI_TS F K 8 M BR_X0 T
+  UI_TS F K 18 M BR_Y0 T R
+
+:BR_POPDRAW                         # (--)  every genome a row, every codon a cell
+  BR_X0 F K 2 S BR_Y0 F K 2 S
+  BR_GMAX BR_CS F M K 4 A  BR_POP BR_CS F M K 4 A  K 0x2B3350 FILLRECT
+  BR_X0 F BR_Y0 F BR_GMAX BR_CS F M BR_POP BR_CS F M K 0x0A0C18 FILLRECT
+  K 0 BR_I T
+:BR_PD_R
+  BR_I F BR_POP GE BR_PD_E *
+  K 0 BR_K T
+:BR_PD_C
+  BR_K F BR_LEN BR_I F K 3 < A F GE BR_PD_RN *
+  BR_K F BR_CS F M BR_X0 F A
+  BR_I F BR_CS F M BR_Y0 F A
+  BR_CS F BR_CS F
+  BR_K F BR_I F K 5 < A BR_GEN A FETCH8 BR_KIND A FETCH8 K 3 < BR_PAL A F
+  FILLRECT
+  BR_K F K 1 A BR_K T BR_PD_C B
+:BR_PD_RN
+  BR_I F K 1 A BR_I T BR_PD_R B
+:BR_PD_E
+  BR_X0 F K 1 S  BR_BI F BR_CS F M BR_Y0 F A K 1 S     # the best is boxed
+  BR_LEN BR_BI F K 3 < A F BR_CS F M K 2 A  BR_CS F K 2 A  K 0xFFE45E FILLRECT
+  K 0 BR_K T
+:BR_PD_B
+  BR_K F BR_LEN BR_BI F K 3 < A F GE BR_PD_BE *
+  BR_K F BR_CS F M BR_X0 F A
+  BR_BI F BR_CS F M BR_Y0 F A
+  BR_CS F BR_CS F
+  BR_K F BR_BI F K 5 < A BR_GEN A FETCH8 BR_KIND A FETCH8 K 3 < BR_PAL A F
+  FILLRECT
+  BR_K F K 1 A BR_K T BR_PD_B B
+:BR_PD_BE
+  R
+
+:BR_PANEL                           # (--)
+  BR_X0 F BR_GMAX BR_CS F M A UI_TS F K 12 M A BR_PX T
+  BR_Y0 F BR_PY T
+  BR_LINE UI_NEW C &"the goal:  " UI_ADD C
+  BR_GOAL F K 3 < BR_GNAMES A F UI_ADD C
+  BR_GOAL F N BR_PA_N *
+  &"   " UI_ADD C BR_GOAL F BR_WANTED C
+  BR_PA_N2 B
+:BR_PA_N
+  &"   leave " UI_ADD C BR_TARGET F UI_ADDN C &" where it can be seen" UI_ADD C
+:BR_PA_N2
+  BR_LINE BR_PX F BR_PY F K 0xFFD54F UI_PUT C  BR_NEXTLINE C
+  BR_LINE UI_NEW C &"it says:   " UI_ADD C
+  K 0 BR_K T
+:BR_PA_O
+  BR_K F BR_ON BR_BI F K 3 < A F GE BR_PA_OE *
+  BR_K F BR_BI F K 3 < A K 3 < BR_OUT A F UI_ADDN C
+  &" " UI_ADD C
+  BR_K F K 1 A BR_K T BR_PA_O B
+:BR_PA_OE
+  BR_ON BR_BI F K 3 < A F N BR_PA_OZ *
+  BR_PA_OP B
+:BR_PA_OZ
+  &"(nothing)" UI_ADD C
+:BR_PA_OP
+  BR_LINE BR_PX F BR_PY F K 0x39FF14 UI_PUT C  BR_NEXTLINE C  BR_NEXTLINE C
+  BR_LINE UI_NEW C &"the best genome, " UI_ADD C
+  BR_LEN BR_BI F K 3 < A F UI_ADDN C &" codons, scoring " UI_ADD C BR_BEST F UI_ADDN C
+  BR_LINE BR_PX F BR_PY F K 0xF0F6FF UI_PUT C  BR_NEXTLINE C
+  BR_BESTGENE C
+  BR_NEXTLINE C
+  BR_GRAPH C
+  BR_MSG FETCH8 N BR_PA_R *
+  BR_MSG BR_PX F BR_PY F K 0x39FF14 UI_PUT C
+:BR_PA_R
+  R
+
+:BR_WANTED                          # (goal --)  the eight numbers it is after
+  K 1 S K 6 < BR_TARGS A BR_WA T  K 0 BR_WK2 T
+:BR_WA_L
+  BR_WK2 F K 8 GE BR_WA_E *
+  BR_WK2 F K 3 < BR_WA F A F UI_ADDN C
+  &" " UI_ADD C
+  BR_WK2 F K 1 A BR_WK2 T BR_WA_L B
+:BR_WA_E
+  R
+
+:BR_BESTGENE                        # (--)  the winner's codons, 16 to a line
+  K 0 BR_K T
+:BR_BG_L
+  BR_K F BR_LEN BR_BI F K 3 < A F GE BR_BG_E *
+  BR_LINE UI_NEW C
+  K 0 BR_J2 T
+:BR_BG_C
+  BR_J2 F K 16 GE BR_BG_CE *
+  BR_K F BR_J2 F A BR_LEN BR_BI F K 3 < A F GE BR_BG_CE *
+  BR_K F BR_J2 F A BR_BI F K 5 < A BR_GEN A FETCH8 BR_V T
+  BR_V F K 0 SO_LET C UI_ADDC C
+  BR_V F K 1 SO_LET C UI_ADDC C
+  BR_V F K 2 SO_LET C UI_ADDC C
+  BR_J2 F K 1 A BR_J2 T BR_BG_C B
+:BR_BG_CE
+  BR_LINE BR_PX F BR_PY F K 0x66BB6A UI_PUT C  BR_NEXTLINE C
+  BR_K F K 16 A BR_K T BR_BG_L B
+:BR_BG_E
+  R
+
+:BR_GRAPH                           # (--)  the best score of the last 64 generations
+  BR_LINE UI_NEW C &"the best score, generation by generation" UI_ADD C
+  BR_LINE BR_PX F BR_PY F K 0x5A8AA8 UI_PUT C  BR_NEXTLINE C
+  UI_TS F K 60 M BR_GH T
+  BR_PX F BR_PY F UI_TS F K 128 M BR_GH F K 0x0A0C18 FILLRECT
+  K 0 BR_K T
+:BR_GR_L
+  BR_K F K 64 GE BR_GR_E *
+  BR_K F K 3 < BR_HIST A F BR_V T
+  BR_V F N BR_GR_N *
+  BR_PX F BR_K F UI_TS F K 2 M M A
+  BR_PY F BR_GH F A  BR_V F BR_GH F M K 1000 V S
+  UI_TS F K 2 M K 1 S
+  BR_V F BR_GH F M K 1000 V K 1 MAX
+  K 0x4FC3F7 FILLRECT
+:BR_GR_N
+  BR_K F K 1 A BR_K T BR_GR_L B
+:BR_GR_E
+  BR_PY F BR_GH F A UI_TS F K 10 M A BR_PY T R
+
+:BR_NEXTLINE                        # (--)
+  BR_PY F UI_TS F K 18 M A BR_PY T R
+
+.align 8
+# the colour of a codon: what it is in the sandbox
+:BR_PAL .quad 0x66BB6A 0xFFD54F 0x4FC3F7 0x39404F
+:BR_GNAMES .quad BR_GN0 BR_GN1 BR_GN2 BR_GN3
+:BR_GN0 .string "number"
+:BR_GN1 .string "count"
+:BR_GN2 .string "shape"
+:BR_GN3 .string "tune"
+.align 8
+# what the last three goals want, eight numbers each
+:BR_TARGS
+.quad 0 1 2 3 4 5 6 7                       # count
+.quad 0 9 18 27 36 45 54 63                 # shape: the diagonal of an 8 x 8 grid
+.quad 0 2 4 6 8 10 12 14                    # tune: eight notes, climbing
+.align 8
+:BR_KIND
+.byte 0 0 0 0 3 3 3 3 3 0 0 0 0 0 0 0     # AAA LIT ...
+.byte 3 0 3 0 0 0 3 0 0 1 3 3 0 0 0 2     # CAA ...
+.byte 3 3 3 2 3 3 3 0 3 2 3 2 0 3 0 3     # GAA ...
+.byte 2 3 1 0 1 3 3 0 3 0 0 1 1 0 0 2     # TAA ...
+.align 8
+:BR_ACTS
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # AAA AAC AAG AAT  (the core's own)
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # ACA ACC ACG ACT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # AGA AGC AGG AGT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # ATA ATC ATG ATT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # CAA CAC CAG CAT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # CCA CCC CCG CCT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # CGA CGC CGG CGT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_STORE    # CTA CTC CTG  CTT STORE
+.quad BR_DUD     BR_DUD     BR_DUD     BR_FETCH8   # GAA GAC GAG  GAT FETCH8
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # GCA GCC GCG GCT
+.quad BR_DUD     BR_OUTB    BR_DUD     BR_INB      # GGA  GGC OUTB  GGG  GGT INB
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # GTA GTC GTG GTT
+.quad BR_HALT    BR_DUD     BR_DUD     BR_DUD      # TAA HALT  TAC TAG TAT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # TCA TCC TCG TCT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_DUD      # TGA TGC TGG TGT
+.quad BR_DUD     BR_DUD     BR_DUD     BR_FETCH    # TTA TTC TTG  TTT FETCH
+.align 8
+:BR_GOAL    .quad 0
+:BR_TARGET  .quad 42
+:BR_TT      .quad 1
+:BR_SEED    .quad 1
+:BR_SAVES   .quad 0
+:BR_SPEED   .quad 1
+:BR_HOLD    .quad 0
+:BR_UPTO    .quad 0
+:BR_STALE   .quad 1
+:BR_QUITS   .quad 0
+:MODE       .quad 0
+:FRAMES     .quad 0
+:TICKN      .quad 0
+:BR_STEPT   .quad 0
+:BR_NOW     .quad 0
+:BR_SOLVED  .quad -1
+:BR_BEST    .quad 0
+:BR_BI      .quad 0
+:BR_AVG     .quad 0
+:BR_TOT     .quad 0
+:BR_I       .quad 0
+:BR_I2      .quad 0
+:BR_J       .quad 0
+:BR_J2      .quad 0
+:BR_K       .quad 0
+:BR_M       .quad 0
+:BR_N       .quad 0
+:BR_LIM     .quad 0
+:BR_V       .quad 0
+:BR_V2      .quad 0
+:BR_C       .quad 0
+:BR_STEP    .quad 0
+:BR_DONE    .quad 0
+:BR_PA      .quad 0
+:BR_PB2     .quad 0
+:BR_PK      .quad 0
+:BR_PJ      .quad 0
+:BR_PA2     .quad 0
+:BR_CU      .quad 0
+:BR_CT      .quad 0
+:BR_CF      .quad 0
+:BR_RL      .quad 0
+:BR_MINL    .quad 0
+:BR_CUT     .quad 0
+:BR_AT      .quad 0
+:BR_SP      .quad 0
+:BR_SA      .quad 0
+:BR_SB      .quad 0
+:BR_SK      .quad 0
+:BR_WN      .quad 0
+:BR_WK      .quad 0
+:BR_WA      .quad 0
+:BR_WK2     .quad 0
+:BR_GP      .quad 0
+:BR_PB      .quad 0
+:BR_PK2     .quad 0
+:BR_GH      .quad 0
+:BR_KEY     .quad 0
+:BR_CS      .quad 6
+:BR_X0      .quad 0
+:BR_Y0      .quad 0
+:BR_PX      .quad 0
+:BR_PY      .quad 0
+:BR_LEN     .zero 256
+:BR_NL      .zero 256
+:BR_SC      .zero 256
+:BR_ON      .zero 256
+:BR_ORD     .zero 256
+:BR_HIST    .zero 512
+:BR_OUT     .zero 2048
+:BR_ST      .zero 128
+:BR_RS      .zero 64
+:BR_REG     .zero 64
+:BR_GEN     .zero 1024
+:BR_NG      .zero 1024
+:BR_LINE    .zero 256
+:BR_MSG     .zero 128
+:BR_FILEB   .zero 512

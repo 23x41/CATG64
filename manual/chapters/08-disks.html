@@ -116,6 +116,7 @@ R
 <tr><td class="m">arcade [FILE]</td><td>three small games on one sprite library: see <a href="#arcade">below</a></td></tr>
 <tr><td class="m">tank [FILE]</td><td>genomes that copy themselves, with mistakes, and compete for a soup: see <a href="#tank">below</a></td></tr>
 <tr><td class="m">war [A B]</td><td>the core war: two genomes fighting in one memory: see <a href="#war">below</a></td></tr>
+<tr><td class="m">breeder [GOAL]</td><td>evolving a program towards a goal, and keeping the winner as DNA: see <a href="#breeder">below</a></td></tr>
 <tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
@@ -690,6 +691,33 @@ from <a href="#tank">tank</a> can be put in the ring.</p>
 <p><code>tests/wartest.py</code> keeps the whole arena a second time in Python &mdash; all 512 cells, who owns each one, and every process with its pointer, stack, return stack and
 registers &mdash; and compares the two after every tick of whole battles, until one warrior has no processes left. The four genomes are assembled there from opcode names and held
 equal to the tables in <code>war.aa</code>, so a warrior cannot drift from what the manual says it is.</p>
+
+<h3 id="breeder">Evolving a program: breeder</h3>
+<shot name="breeder"><code>breeder count</code>, solved at generation 55. Every row is a genome and every cell a codon, coloured by what it is in the sandbox: green for
+arithmetic and the stack, yellow for jumps, blue for the six the sandbox answers, grey for the rest. The winner's row is boxed, and the graph is its score, generation by generation.</shot>
+<p>Thirty-two genomes of 4 to 32 codons begin as noise. Every generation each of them is run in the sandbox of <code>soup.inc</code> &mdash; 150 codons at most, a stack of its own,
+eight registers, and no way out of its own genome &mdash; and what it emits is judged against the goal. <code>GGC OUTB</code> is the only opening in the sandbox: EMIT
+<code>(v --)</code> puts one number into the run's answer, eight at most, and with nothing on the stack it emits nothing. <code>FETCH</code> and <code>STORE</code> are its
+registers, <code>FETCH8</code> reads its own codons as data, <code>INB</code> senses its length, how much it has said and a die, and <code>HALT</code> ends the run.</p>
+<div class="tbl"><table>
+<thead><tr><th>goal</th><th>what it wants</th></tr></thead>
+<tbody>
+<tr><td class="m">number</td><td>the number asked for &mdash; 42, or <code>breeder number 1234</code>. The score is 1000 less how far out it is, counted as a part of the number itself,
+so 1048576 is nearly a million and 3 is not</td></tr>
+<tr><td class="m">count</td><td>0 1 2 3 4 5 6 7, in order</td></tr>
+<tr><td class="m">shape</td><td>0 9 18 27 36 45 54 63 &mdash; the diagonal of an 8 x 8 grid</td></tr>
+<tr><td class="m">tune</td><td>0 2 4 6 8 10 12 14 &mdash; eight notes climbing</td></tr>
+</tbody></table></div>
+<p>For the last three, each of the eight answers is worth 125 less 15 for every step it is out, so a near miss is worth something: that is the slope evolution climbs. Then the
+best four live on untouched, twenty-six children are bred from tournaments of three (one in four of them a crossover of two parents, cut at a random codon), each child is mutated
+&mdash; a codon in ten replaced, one genome in ten gaining a codon and one in ten losing one &mdash; and two strangers are made out of noise to keep the pot stirred.</p>
+<p>It is worth watching what it finds. <code>number</code> is usually solved inside twenty generations and <code>count</code> inside a hundred; <code>shape</code> and
+<code>tune</code> can take a thousand, and sometimes a population climbs to 970 of 1000 and stays there, stuck on a local hill with no single mutation that will do better &mdash;
+which is as much a part of evolution as the solutions are. <b>W</b> writes the best genome of the moment to <code>breeder.fa</code>. It is a program like any other: the
+assembler will tell you what its codons mean, <code>dnasong</code> will play it, and <code>war breeder.fa dwarf</code> will put it in the ring.</p>
+<p><code>tests/breedertest.py</code> keeps the whole breeder a second time in Python &mdash; the genomes, the sandbox, the dice each run is given, the scores, the sort, the
+tournaments, the crossovers, the mutations and the strangers &mdash; and compares the two after every generation of whole runs, until <code>number</code> is solved at generation
+5 and <code>count</code> at generation 15, exactly as the program has it.</p>
 
 <h3 id="world">A place to walk about in: world</h3>
 <shot name="world"><code>world cat-agouti sars-cov-2 human-tp53 jellyfish-gfp</code>: the cat's agouti gene, on the coronavirus, between plants of p53. The green animal, a jellyfish's gene, has come to look.</shot>

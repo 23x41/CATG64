@@ -188,6 +188,8 @@ jobs:
         run: python3 tests/tanktest.py
       - name: "war: whole core-war battles, tick by tick against the same rules in Python"
         run: python3 tests/wartest.py
+      - name: "breeder: whole evolutionary runs, generation by generation against the same rules in Python"
+        run: python3 tests/breedertest.py
       - name: "world: the island, plants and animals, every step of a walk, and the menus against the same rules in Python"
         run: python3 tests/worldtest.py
   rpg:

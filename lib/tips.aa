@@ -394,6 +394,7 @@
 .string "badge" .string "A file's own icon and jingle, made from its bytes. Needs a file or a folder."
 .string "battle" .string "Genes fight each other in turns: silk is armour, conotoxin is poison."
 .string "calc" .string "A calculator for whole numbers. Right click and type a sum, like 2+3*(10-4)."
+.string "codonfall" .string "Falling bases: three in a line make a codon, and its opcode runs."
 .string "codonuse" .string "Which of the 64 codons a gene uses, and how often. Needs a DNA file."
 .string "creatures" .string "Turns a gene into a 3-D animal; two of them can have children. Needs a DNA file."
 .string "crispr" .string "A CRISPR surgeon game: find the guide, cut, and mend the gene."

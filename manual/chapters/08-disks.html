@@ -112,6 +112,7 @@ R
 <tr><td class="m">racer [FILE]</td><td>a race through a double helix made of any gene: see <a href="#racer">below</a></td></tr>
 <tr><td class="m">battle [FOLDER]</td><td>a fight between genes: see <a href="#battle">below</a></td></tr>
 <tr><td class="m">crispr [JOB]</td><td>a CRISPR surgeon on real genes: see <a href="#crispr">below</a></td></tr>
+<tr><td class="m">codonfall [FILE]</td><td>falling bases; finish a codon and its opcode runs: see <a href="#codonfall">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -569,6 +570,28 @@ reading frame shifts and everything after it is nonsense; <b>2</b> is HDR, which
 again and the two proteins are shown. A job wants one of the two repairs; the other costs 20 points, and more than three off-targets, or a protein that is neither mended nor
 knocked out, fails.</p>
 <p>The genes, the two mutations, the PAM rule, where Cas9 cuts and the two repairs are real; the scoring is invented, and a real cell does not let you choose how to mend a break.</p>
+
+<h3 id="codonfall">Codonfall</h3>
+<shot name="codonfall"><code>codonfall /dna/small/human-insulin.fa</code>: AGT has just been finished and DUP has run, so the little stack holds two of the same number. The grey cells are scar.</shot>
+<p><code>codonfall</code> drops one base at a time into a well twelve wide and eighteen deep. <code>codonfall FILE</code> takes them from a real gene, in the order they come in it, so the
+same file always plays the same game; with no file they are dice. The six bases waiting are shown beside the well.</p>
+<p>Three bases in a line &mdash; read left to right across, or top to bottom down a column &mdash; are a codon, and every one of the 64 is an opcode of this machine. What happens
+next is what that opcode is:</p>
+<div class="tbl"><table>
+<thead><tr><th>the codon is</th><th>how many</th><th>what happens</th></tr></thead>
+<tbody>
+<tr><td>a stack opcode</td><td>29</td><td>it really runs, on the little stack drawn beside the well: LIT DUP DROP SWAP OVER ROT PICK TOR RFROM, the arithmetic, the bits, the
+comparisons and START. The three bases clear, what stood on them falls, and you score 10 a chain, plus the last digit of what the stack is left holding. <b>LIT</b> takes its number
+from the three bases waiting at the top, which is where a gene keeps it too. A stack too short for the opcode is a stall: the bases clear, but there is no bonus</td></tr>
+<tr><td>a jump, a call, memory, a port or the CPU's own</td><td>32</td><td>no game can run these, so the three bases harden into <b>scar</b>: grey cells that never clear and never
+make a codon again</td></tr>
+<tr><td>a stop codon</td><td>3</td><td>TAA, TAG and TGA, which are HALT, RET and WAIT here and the stop codons of real biology too. The gene ends: the whole row, or the whole
+column if it was read downwards, empties, scar and all, and every cell in it is worth 5</td></tr>
+</tbody></table></div>
+<p>So the well fills with scar unless you clear it, and a stop codon is how it is cleared. Every ten codons that run is a level, and the fall quickens. The game ends when a base has
+nowhere to start. <b>Left</b> and <b>right</b> (or <b>A</b> and <b>D</b>) move, <b>down</b> drops a row, <b>space</b> drops it at once, <b>P</b> pauses, <b>Q</b> quits.</p>
+<p>The 64 codons and their opcodes are read from <code>CODON_TO_OP</code> in <code>CATG64.py</code>, the same table the assembler uses, and <code>tests/codonfalltest.py</code> holds the
+program's own tables equal to it, so the game and the compiler cannot drift apart. That test also plays the whole game in Python, drop by drop, and compares every number.</p>
 
 <h2>How a program runs</h2>
 <p><code>EXEC</code> loads the file to <code>APP_BASE</code> and starts it on its own data and return stacks (<code>0x300000</code>–<code>0x400000</code>) with <code>CTXSW</code>. While it runs,

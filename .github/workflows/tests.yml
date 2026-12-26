@@ -176,6 +176,8 @@ jobs:
         run: python3 tests/battletest.py
       - name: "crispr: guides, off-targets, cutting and repair against the same rules in Python"
         run: python3 tests/crisprtest.py
+      - name: "codonfall: the well, all 64 codons and the little stack against the same rules in Python"
+        run: python3 tests/codonfalltest.py
   crypto:
     name: the cryptography
     runs-on: ubuntu-latest

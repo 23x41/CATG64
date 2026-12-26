@@ -64,6 +64,7 @@ DNA (try the genes in /dna: ls dna/small):
   tank [FILE]        genomes that copy themselves, with mistakes, in a soup too small
   war [A B]          the core war: two genomes fight in one memory (dwarf gemini mice scanner)
   breeder [GOAL]     evolve a program towards a goal: number, count, shape, tune
+  epidemic [N]       a virus spreads and mutates on a map, and its strains form a tree
   world              pick DNA for a creature, a landscape and a garden, and walk about in it
                      (or: world human-insulin ebola-virus arabidopsis-leafy cat-agouti)
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4

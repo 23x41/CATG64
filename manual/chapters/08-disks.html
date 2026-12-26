@@ -117,6 +117,7 @@ R
 <tr><td class="m">tank [FILE]</td><td>genomes that copy themselves, with mistakes, and compete for a soup: see <a href="#tank">below</a></td></tr>
 <tr><td class="m">war [A B]</td><td>the core war: two genomes fighting in one memory: see <a href="#war">below</a></td></tr>
 <tr><td class="m">breeder [GOAL]</td><td>evolving a program towards a goal, and keeping the winner as DNA: see <a href="#breeder">below</a></td></tr>
+<tr><td class="m">epidemic [N]</td><td>a virus spreading and mutating on a map, and the family tree of its strains: see <a href="#epidemic">below</a></td></tr>
 <tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
@@ -718,6 +719,31 @@ assembler will tell you what its codons mean, <code>dnasong</code> will play it,
 <p><code>tests/breedertest.py</code> keeps the whole breeder a second time in Python &mdash; the genomes, the sandbox, the dice each run is given, the scores, the sort, the
 tournaments, the crossovers, the mutations and the strangers &mdash; and compares the two after every generation of whole runs, until <code>number</code> is solved at generation
 5 and <code>count</code> at generation 15, exactly as the program has it.</p>
+
+<h3 id="epidemic">A virus and its family: epidemic</h3>
+<shot name="epidemic">Tick 150 of an epidemic. Green is well, blue is over it, black is dead, and every ill host is drawn in the colour of its strain's family. On
+the right is the family of the strains &mdash; each one joined to the virus it came from, placed by the tick it was born &mdash; and below it, how many were ill, tick by tick.</shot>
+<p>A map of 48 x 36 hosts, one of them ill. A strain is twelve codons, and the codons <em>are</em> what it is:</p>
+<div class="tbl"><table>
+<thead><tr><th>codons</th><th>what they say</th></tr></thead>
+<tbody>
+<tr><td class="m">1 to 3</td><td>how catching it is: 2 + their sum / 8 in a hundred, for each neighbour each tick</td></tr>
+<tr><td class="m">4 to 6</td><td>how deadly it is: their sum / 8 in a hundred, at the end of the illness</td></tr>
+<tr><td class="m">7 to 9</td><td>how long it lasts: 3 + their sum / 24 ticks</td></tr>
+<tr><td class="m">10 to 12</td><td>nothing at all &mdash; a quiet part of the genome, and so a mark of family</td></tr>
+</tbody></table></div>
+<p>Each time the virus is passed on there is a chance of 8 in 100 that one codon is copied wrongly. If that changed virus takes hold in the next host it becomes a strain of its own,
+with its parent remembered, and the tree grows a branch. A host that has been ill remembers the strain that made it ill: for seventy ticks nothing closer than four codons of
+difference can touch it, and after that it has forgotten and is open to anything. So a virus that has drifted far enough slips past a host that has already had it, which is why the
+later waves are made of the deeper branches of the tree.</p>
+<p>Nothing is steering any of this. Catching strains spread, deadly ones kill the hosts they need, and what is left after a hundred ticks is whatever was best at being passed on
+&mdash; which is usually a little more catching and a little less deadly than the virus it began with. <b>V</b> vaccinates one well host in five against the commonest strain, and
+the first strain that drifts four codons away from it goes through them all; <b>M</b> is distancing, which halves how easily it spreads; <b>I</b> brings a case in from outside, and
+<b>W</b> saves the commonest strain as <code>epidemic.fa</code>. <code>epidemic 75</code> fills only 75 places in a hundred: a thinner crowd, and a virus has further to jump &mdash;
+below about seventy in a hundred it usually dies out in the first few ticks, however catching it is.</p>
+<p><code>tests/epidemictest.py</code> keeps the whole epidemic a second time in Python &mdash; all 1728 hosts, what each of them is, which strain it has and how long it has had it,
+what it remembers being ill with and when, the twelve codons of every strain and who its parent was, and the dice behind every infection, every mutation and every death &mdash; and
+compares the two tick by tick over whole epidemics, from the first case to the last.</p>
 
 <h3 id="world">A place to walk about in: world</h3>
 <shot name="world"><code>world cat-agouti sars-cov-2 human-tp53 jellyfish-gfp</code>: the cat's agouti gene, on the coronavirus, between plants of p53. The green animal, a jellyfish's gene, has come to look.</shot>

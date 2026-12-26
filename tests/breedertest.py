@@ -226,9 +226,8 @@ class Live(rig.Game):
         line = "breeder" if goal == "number" and target == 42 else (
                f"breeder {goal} {target}" if goal == "number" else f"breeder {goal}")
         super().__init__(BREEDER, line)
-        self.set("BR_HOLD", 1)
-        if seed != 1:                       # R begins again with the next seed
-            self.set("BR_SEED", seed - 1); self.key("R", 3)
+        self.set("BR_HOLD", 1)              # R begins again, with the seed asked for, at generation 0
+        self.set("BR_UPTO", 0); self.set("BR_SEED", seed - 1); self.key("R", 3)
         self.b = Breeder(goal, target, seed=seed)
 
     def gen(self, n=1):

@@ -282,7 +282,7 @@
   __FX_RID F __GXF_SID F E __GXF_OK *          # the same entry
   __FX_NAME __STRLEN C K 39 G __GXF_ELONG *
   __GXF_SE K 40 A FETCH8 K 2 E N __GXF_RNCHK *  # a folder may not move into itself
-  __GXF_S3 __FX_PN __GXF_PREFIX C __GXF_EINVAL *
+  __GXF_S3 __FX_PN __FX_INSIDE C __GXF_EINVAL *
 :__GXF_RNCHK
   __FX_RID F N __GXF_RNMOVE *                  # replacing something
   __FX_RID F __FS_GETE C
@@ -306,22 +306,6 @@
 :__GXF_RNE
   ! __GXF_OK B
 :__GXF_ENOSPC0  ! K 28 __GXF_ERR B
-:__GXF_PREFIX                  # (a b -- flag)  b is inside folder a ("a/...")
-  __GXPX_B T __GXPX_A T
-  __GXPX_A F K 1 A FETCH8 N __GXPX_ROOT *      # a = "/": everything but "/" is inside
-  __GXPX_A F __STRLEN C __GXPX_N T
-  __GXPX_B F __STRLEN C __GXPX_N F G N __GXPX_NO *
-  __GXPX_B F __GXPX_N F A FETCH8 K 47 E N __GXPX_NO *
-  K 0
-:__GXPX_L
-  D __GXPX_N F L N __GXPX_YES *
-  D __GXPX_A F A FETCH8 U __GXPX_B F A FETCH8 E N __GXPX_NO0 *
-  K 1 A __GXPX_L B
-:__GXPX_YES  ! K 1 R
-:__GXPX_NO0  !
-:__GXPX_NO   K 0 R
-:__GXPX_ROOT K 1 R                # everything starts with "/"
-
 :__GXF_C9                      # open(path, mode)
   K 2 __GXF_A C K 4 ULT N __GXF_EINVAL *
   K 1 __GXF_PATH C N __GXF_RET *
@@ -502,7 +486,7 @@
   K 2 __GXF_PATH C N __GXF_RET *
   __GXF_S1 K 1 __FS_RESOLVE C !
   __FX_RID F __GXF_SID F E  __GXF_SID F N N P
-  __GXF_S3 __FX_PN __GXF_PREFIX C  __GXF_R2 B
+  __GXF_S3 __FX_PN __FX_INSIDE C  __GXF_R2 B
 
 :__GXF_C25                     # errmode(on)
   K 1 __GXF_A C N N __GXF_ERRMODE T __GXF_OK B
@@ -690,9 +674,6 @@
 :__GXFU_MAX    .quad 0
 :__GXFU_D      .quad 0
 :__GXFU_S      .quad 0
-:__GXPX_A      .quad 0
-:__GXPX_B      .quad 0
-:__GXPX_N      .quad 0
 :__GXFO_KEY    .quad 0
 :__GXFK_A      .quad 0
 :__GXFK_B      .quad 0

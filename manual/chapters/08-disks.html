@@ -121,6 +121,7 @@ R
 <tr><td class="m">epidemic [N]</td><td>a virus spreading and mutating on a map, and the family tree of its strains: see <a href="#epidemic">below</a></td></tr>
 <tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
 <tr><td class="m">settings</td><td>the colours, the wallpaper, the volume, the clock and the start-up command: see <a href="#settings">below</a></td></tr>
+<tr><td class="m">files [FOLDER]</td><td>the file manager: copy, move, rename and take away, with a panel that shows what a file holds: see <a href="#files">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -319,6 +320,30 @@ quicker; <b>gene</b> reads a DNA file as <a href="#lens">the chaos game</a> and 
 </ul>
 <p><code>tests/settingstest.py</code> writes <code>/catg.cfg</code> by hand and checks the kernel reads it, drives the program key by key, and reads the pixels of the
 desktop afterwards &mdash; the theme's colours in the taskbar, and every dot of the gene wallpaper against the same chaos game worked out in Python.</p>
+
+<h3 id="files">Looking through the disk: files</h3>
+<shot name="files"><code>files</code> in <code>/dna/small</code>: the folder on the left, the five buttons under it, and on the right the gene under the cursor &mdash;
+its title, its length, its GC content and the chaos game of its bases.</shot>
+<p><code>files</code> opens the folder you are in, <code>files /dna</code> another one. Folders come first in the list and then files, by name; a folder is cyan, a program
+green, and a file's size stands at the right. The arrows choose a row, <kbd>Enter</kbd> or the right arrow goes into a folder, and the left arrow or <kbd>Backspace</kbd>
+comes back out with the folder you came from already chosen.</p>
+<ul>
+<li><b>C</b> copies the file under the cursor: type a name, or a whole path to put the copy in another folder.</li>
+<li><b>M</b> moves or renames it, the same way: <code>notes2.txt</code> renames, <code>/dna/notes.txt</code> moves.</li>
+<li><b>N</b> makes a folder, <b>D</b> takes something away &mdash; a file, or a folder and everything inside it, once a second <b>D</b> has said yes.</li>
+<li><b>R</b> reads the folder again, <b>Q</b> or <kbd>Esc</kbd> quits. While a name is being typed, <kbd>Enter</kbd> does it and <kbd>Esc</kbd> leaves it alone.</li>
+</ul>
+<p>The mouse does all of it: a click chooses a row, a second click on the same row opens a folder, and the five buttons under the list are <b>up</b>, <b>new</b>,
+<b>copy</b>, <b>move</b> and <b>delete</b>.</p>
+<p>The panel on the right is a preview, and it reads three kinds of file. A <b>picture</b> &mdash; PNG, GIF or JPEG &mdash; is decoded by <code>lib/img.aa</code>,
+the browser's own decoder, and fitted to the panel. <b>DNA</b> &mdash; a name ending <code>.fa</code>, <code>.fna</code> or <code>.fasta</code>, or any file that begins with
+<code>&gt;</code> &mdash; shows its title, how many bases it has, how much of it is G or C, and <a href="#lens">the chaos game</a> of its first 100,000 bases. Anything else
+shows its first lines as text, and a program shows how big it is.</p>
+<p>Nothing here writes a byte of a file by itself: making, copying, moving and taking away are four routines of the kernel's file system (<code>lib/fs.aa</code>), reached
+through the API table as <code>FSMKDIR</code>, <code>FSCOPY</code>, <code>FSMOVE</code> and <code>FSDEL</code>, so any program can do the same. <code>FSDEL</code> takes a
+<i>deep</i> flag: without it a folder has to be empty, with it the folder and all it holds go, which is how <b>D</b> on a folder works.</p>
+<p><code>tests/filestest.py</code> drives the program key by key and click by click, checks the bytes on the disk after every copy, move and delete, and works out both
+pictures in the panel again in Python &mdash; the chaos game and the decoded PNG &mdash; to compare them with the program's own buffer, pixel for pixel.</p>
 
 <h3 id="lens">Four pictures of a gene: lens</h3>
 <shot name="lens"><code>lens</code>, keys 1 to 4: phage lambda as a fractal, as a walk and as stained glass; and, at the bottom left, the human mitochondrion against the mouse's.</shot>

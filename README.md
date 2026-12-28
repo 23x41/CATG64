@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (191 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (194 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -548,6 +548,9 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | FSSAVE | `( path buffer bytes kind -- errno )` make a file, or replace what is in it; kind 0 is data, 1 a program, and errno 0 is done |
 | BADGE BADGEDRAW JINGLE | `( path -- n )` `( n x y cell -- )` `( n -- ok )` a file's own icon and jingle (`lib/badge.aa`) |
 | FSLIST | `( path buffer max -- n )` what is in a folder: n entries of 64 bytes each, the name first and the kind at byte 40 (1 a file, 2 a folder); -1 if there is no such folder |
+| FSMKDIR FSDEL FSMOVE FSCOPY | `( path -- errno )` a new folder; `( path deep -- errno )` take away a file, an empty folder, or with deep = 1 a folder and all it holds; `( src dst -- errno )` a new name or another folder; `( src dst -- errno )` a file's bytes into a new file. 0 is done, else a Linux errno (`lib/fs.aa`, `examples/apps/files.aa`) |
+| FSFREE FSTOTAL | `( -- bytes )` room left on the disk, and how big it is |
+| IMGINFO IMGDECODE IMGNEED | `( src n -- ok )` is it a PNG, GIF or JPEG, and how big (`__IMG_W F` `__IMG_H F` `__IMG_KIND F`); `( src n out max -- ok )` its pixels, 4 bytes each; `( -- bytes )` how big out must be (`lib/img.aa`) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
 `__NAMES`, and only then.
@@ -1101,6 +1104,17 @@ them, and a disk program reaches it with `CONFGET`, `CONFSET`, `CONFSAVE` and `C
 and again whenever a program has ended, so closing the window is enough for the change to show. `lens` has a key of its own, `W`,
 which makes the DNA file it is showing the wallpaper: the chaos game of a whole genome, behind the tiles.
 
+`files` is the file manager: `files` opens the folder you are in, `files /dna` another one. The arrows pick a row, Enter
+goes into a folder and the left arrow (or Backspace) comes back out, with the folder you came from picked. `C` copies,
+`M` moves or renames, `N` makes a folder and `D` takes something away -- a file, or a folder and everything in it, after
+a second `D`. A name or a whole path can be typed, so `M` with `/dna/mine.fa` moves a file into another folder. The mouse
+does the same: a click picks a row, a second click on it opens a folder, and the five buttons under the list are **up**,
+**new**, **copy**, **move** and **delete**. The panel on the right shows what the file holds: a **picture** (PNG, GIF or
+JPEG, through `lib/img.aa`) fitted to the panel; **DNA** (`.fa`, `.fna`, `.fasta`, or any file beginning with `>`) as its
+title, its length, how much of it is G or C and the chaos game of its first 100,000 bases; a program as its size; and
+anything else as its first lines of text. The disk work itself is the kernel's: `FSMKDIR`, `FSCOPY`, `FSMOVE` and `FSDEL`
+in `lib/fs.aa`, which any other program can use too.
+
 `world` puts three of these programs together: pick DNA for a creature, a landscape and a garden in drop-down menus of the
 `/dna` folders, and walk about as that creature (`creatures`) on the island its landscape makes (`landscape`), between
 plants grown from the garden's genes (`garden`). A second creature, if you pick one, wanders about and comes over to look
@@ -1139,7 +1153,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `files` (a file manager, with pictures and DNA in its panel), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1641,6 +1655,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `rpgtest` | the game in `world`: the hero's numbers from a real protein against `battletest`'s own Python rules, the experience curve, a point spent, the save read back (and a shorter one from an earlier step), every tab of the info screen, the island's genes as creatures, turn-based fights move by move, peaceful mode and the night, the bag, making things out of bases, wearing them, chests and shops |
 | `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
 | `settingstest` | the settings: the file read with comments, odd spaces, a negative number and a name the OS does not know; the file written and read back; every setting changed by its own step and stopped at its limits; typing the text ones; the desktop's colours, wallpaper, volume, sounds, clock and tz taken from it; the wallpaper drawn from a gene, every dot of the chaos game against Python; the start-up command the kernel runs; `W` in `lens`; the OS's own build of it |
+| `filestest` | the file manager: the listing sorted folders first and then by name; going in and out of folders; new, copy, move and delete, each checked against the bytes on the disk afterwards; the mouse, its five buttons and the second click; the panel for DNA, a PNG, text and a program; the chaos game and the decoded picture pixel for pixel against the same in Python; a folder that is not there and a name too long; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |

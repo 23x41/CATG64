@@ -1,0 +1,875 @@
+# files.aa -- the file manager: look through the disk, and copy, move,
+# rename, make and take away with the keys or the mouse
+#   catg> files            the folder you are in
+#   catg> files /dna       that one
+#
+#   up down     a file                Enter or right   go into a folder
+#   left or Backspace   the folder above
+#   C  copy it      M  move it, or give it another name      N  new folder
+#   D  take it away (D again says yes)   R  read the folder again
+#   Q or Esc  quit.  While a name is typed: Enter does it, Esc leaves it.
+#   The mouse: a click picks a row, a second click on it opens a folder,
+#   and the five buttons under the list do the same as C M N D and left.
+#
+# The panel on the right shows what the file holds:
+#   DNA (a name ending .fa .fna .fasta, or a file beginning with >): its
+#        title, how many bases, how much of it is G or C, and the chaos
+#        game of its first 100000 bases (as `lens` 1 draws it, with K = 5)
+#   a picture (PNG, GIF or JPEG): its size, and the picture itself, fitted
+#        to the panel
+#   anything else: its first lines as text, or, for a program, its size
+#
+# The work on the disk is the kernel's (lib/fs.aa, through the API table):
+# FSMKDIR, FSCOPY, FSMOVE and FSDEL make, copy, move and take away, FSLIST
+# reads a folder, and FSREAD, IMGINFO and IMGDECODE read a file's bytes.
+# Nothing here writes a byte of a file by itself.
+
+.const DIRB   0x500000              # the folder: an entry of 64 bytes each
+.const EMAX   1024
+.const CNTB2  0x510000              # a folder being counted for the panel
+.const PREVB  0x520000              # the preview picture, PVMAX x PVMAX pixels
+.const PVMAX  360
+.const GRIDB  0x5A0000              # the chaos game: 32 x 32 counts
+.const CELLS  32
+.const TXTB   0x5A2000              # the first bytes of the file
+.const TXTMAX 4096
+.const PICRAW 0x600000              # a picture's bytes (the same memory fasta.inc reads
+.const PICMAX 0x200000              # DNA into: only one of the two is ever wanted)
+.const PICOUT 0x800000              # ... and its pixels
+.const PICOMAX 0x600000
+.const DNAMAX 100000                # bases the preview reads
+.const NBTN   5
+.const NLINE  9                     # lines of text in the panel
+.const LINEW  72
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+:MAIN
+  FA_ARGS C
+  UI_OPEN C N NOFB *
+  K 1 UI_CASE T                     # names are typed, so small letters stay small
+  STARTAT C
+  RELOAD C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C K 1 PVSTALE T
+:LO_1
+  PVSTALE F N LO_2 *
+  PREVIEW C
+:LO_2
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  GEND R
+:NOFB
+  "files draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# paths
+# ---------------------------------------------------------------------
+:SCPY                               # (src dst --)  a string with its 0
+  U f U t
+  U f N SC_E *
+  K 1 A Z K 1 A Z SCPY B
+:SC_E
+  ! ! R
+
+:APPEND                             # (text dst --)
+  D STRLEN A SCPY B
+
+:JOIN                               # (dir name dst --)  dst = dir + "/" + name
+  JD T JN T
+  JD F SCPY C
+  JD F STRLEN K 1 G JO_S *
+  JO_C B
+:JO_S
+  &"/" JD F APPEND C
+:JO_C
+  JN F JD F APPEND C R
+
+:LEAF                               # (path -- its last part)
+  D
+:LF_L                               # ( best p )
+  D f D N LF_E *
+  K 47 E N LF_N *
+  Z ! K 1 A D LF_L B
+:LF_N
+  K 1 A LF_L B
+:LF_E
+  ! ! R
+
+:STARTAT                            # (--)  PATH: the argument, or the folder we are in
+  CWD PATH SCPY C
+  FA_ARG1 F f N ST_R *
+  FA_ARG1 F f K 47 E ST_ABS *
+  FA_ARG1 F PBUF SCPY C
+  PATH PBUF DBUF JOIN C
+  DBUF PATH SCPY C ST_R B
+:ST_ABS
+  FA_ARG1 F PATH SCPY C
+:ST_R
+  PATH STRLEN K 1 E ST_E *          # a "/" at the end is not part of it
+  PATH STRLEN PATH A K 1 S D f K 47 E N ST_E0 *
+  K 0 Z t R
+:ST_E0
+  ! R
+:ST_E
+  R
+
+:SELPATH                            # (--)  PBUF = the selected entry
+  PATH SEL F ENAME C PBUF JOIN C R
+
+:ABSOF                              # (text --)  DBUF: what was typed, from the root
+  D f K 47 E AB_A *
+  PATH Z DBUF JOIN C R
+:AB_A
+  DBUF SCPY C R
+
+# ---------------------------------------------------------------------
+# the folder
+# ---------------------------------------------------------------------
+:ENT      K 6 < DIRB A R            # (i -- its 64 bytes)
+:ENAME    ENT C R
+:ETYPE    ENT C K 40 A f R
+:EKIND    ENT C K 41 A f R
+:ESIZE    ENT C K 48 A F R
+
+:RELOAD                             # (--)  read the folder again
+  K 0 SURE T
+  PATH DIRB EMAX FSLIST
+  D K 0 L RL_BAD *
+  NENT T
+  SORT C
+  SEL F NENT F K 1 S MIN K 0 MAX SEL T
+  FIXVIEW C
+  K 1 PVSTALE T R
+:RL_BAD
+  ! K 0 NENT T K 0 SEL T K 0 TOPN T K 1 PVSTALE T
+  NOTE UI_NEW C &"no such folder: " UI_ADD C PATH UI_ADD C R
+
+:SORT                               # (--)  folders first, then by name
+  NENT F K 2 L SO_R *
+  NENT F K 512 G SO_R *             # a folder of thousands stays as the disk has it
+  K 1
+:SO_I                               # ( i )
+  D NENT F L N SO_E *
+  D ENT C TMPE K 64 m
+  D
+:SO_J                               # ( i j )
+  D K 0 G N SO_P *
+  TMPE U K 1 S ENT C BEFORE C N SO_P *
+  D K 1 S ENT C U ENT C K 64 m
+  K 1 S SO_J B
+:SO_P
+  TMPE Z ENT C K 64 m
+  K 1 A SO_I B
+:SO_E
+  ! R
+:SO_R
+  R
+
+:BEFORE                             # (a b -- flag)  does a come first?
+  BB T AA T
+  AA F DIRY C BB F DIRY C E N BE_T *
+  AA F BB F NCMP C K 0 L R
+:BE_T
+  AA F DIRY C R
+:DIRY     K 40 A f K 2 E R          # (rec -- flag)
+
+:NCMP                               # (a b -- -1 | 0 | 1)  names, capitals and small alike
+  NB T NA T
+:NC_L
+  NA F f UPC C CA T
+  NB F f UPC C CB T
+  CA F CB F E N NC_D *
+  CA F N NC_EQ *
+  NA F K 1 A NA T  NB F K 1 A NB T  NC_L B
+:NC_D
+  CA F CB F ULT NC_LT *
+  K 1 R
+:NC_LT  K -1 R
+:NC_EQ  K 0 R
+:UPC                                # (byte -- byte)
+  D K 'a' L UC_R *  D K 'z' G UC_R *  K 32 S
+:UC_R     R
+
+:SELECT                             # (name --)  pick it, if it is there
+  SLN T
+  SLN F f N SE_R *
+  K 0
+:SE_L
+  D NENT F L N SE_E *
+  D ENAME C SLN F STREQ SE_HIT *
+  K 1 A SE_L B
+:SE_HIT
+  SEL T FIXVIEW C K 1 PVSTALE T R
+:SE_E
+  ! R
+:SE_R
+  R
+
+# ---------------------------------------------------------------------
+# going about
+# ---------------------------------------------------------------------
+:OPENIT                             # (--)  into the folder under the cursor
+  NENT F N OP_R *
+  SEL F ETYPE C K 2 E N OP_R *
+  PATH SEL F ENAME C DBUF JOIN C
+  DBUF PATH SCPY C
+  K 0 SEL T K 0 TOPN T
+  RELOAD C
+:OP_R
+  R
+
+:UPDIR                              # (--)  the folder above, with this one picked
+  PATH STRLEN K 2 L UP_R *
+  PATH LEAF C LASTN SCPY C
+  PATH STRLEN PATH A
+:UP_L
+  K 1 S D f K 47 E N UP_L *
+  D PATH E UP_ROOT *
+  K 0 Z t UP_D B
+:UP_ROOT
+  ! K 0 PATH K 1 A t
+:UP_D
+  K 0 SEL T K 0 TOPN T
+  RELOAD C  LASTN SELECT C
+:UP_R
+  R
+
+:NROW     UI_AH F BTNH C S HEADH C S ROWH C V K 1 MAX R
+:FIXVIEW
+  SEL F TOPN F L N FV_1 *
+  SEL F TOPN T  FV_2 B
+:FV_1
+  SEL F TOPN F NROW C A K 1 S G N FV_2 *
+  SEL F NROW C S K 1 A TOPN T
+:FV_2
+  TOPN F K 0 MAX TOPN T R
+
+# ---------------------------------------------------------------------
+# making, copying, moving, taking away
+# ---------------------------------------------------------------------
+:ASK                                # (act --)  type a name for it
+  ACT T
+  K 0 SURE T
+  ACT F K 3 E AS_NEW *
+  NENT F N AS_NO *
+  SEL F ENAME C COPYIN C
+  AS_GO B
+:AS_NEW
+  K 0 EDB t  K 0 EDN T
+:AS_GO
+  K 1 EDITING T
+  NOTE UI_NEW C ACT F K 1 S K 3 < ASKS A F UI_ADD C R
+:AS_NO
+  NOTE UI_NEW C &"there is nothing here to do that to" UI_ADD C R
+
+:COPYIN                             # (src --)  into EDB
+  D STRLEN K 63 MIN EDN T
+  EDB EDN F m
+  K 0 EDB EDN F A t R
+
+:DOIT                               # (--)  Enter while typing
+  K 0 EDITING T
+  EDB f N DO_NO *
+  ACT F K 3 E DO_NEW *
+  SELPATH C
+  EDB ABSOF C
+  ACT F K 1 E DO_COPY *
+  PBUF DBUF FSMOVE DO_SAY B
+:DO_COPY
+  PBUF DBUF FSCOPY DO_SAY B
+:DO_NEW
+  EDB ABSOF C
+  DBUF FSMKDIR DO_SAY B
+:DO_NO
+  NOTE UI_NEW C &"nothing was typed" UI_ADD C R
+:DO_SAY                             # ( errno )
+  D N DO_OK *
+  ERRSAY C R
+:DO_OK
+  !
+  RELOAD C
+  DBUF LEAF C SELECT C
+  NOTE UI_NEW C ACT F K 1 S K 3 < DONES A F UI_ADD C  DBUF UI_ADD C R
+
+:DELETE                             # (--)  D, and D again
+  NENT F N DE_NO *
+  SURE F DE_GO *
+  K 1 SURE T
+  NOTE UI_NEW C &"D again takes away " UI_ADD C SEL F ENAME C UI_ADD C
+  SEL F ETYPE C K 2 E N DE_R *
+  &" and everything in it" UI_ADD C
+:DE_R
+  R
+:DE_GO
+  K 0 SURE T
+  SELPATH C
+  PBUF K 1 FSDEL
+  D N DE_OK *
+  ERRSAY C R
+:DE_OK
+  !
+  RELOAD C
+  NOTE UI_NEW C PBUF LEAF C UI_ADD C &" is gone" UI_ADD C R
+:DE_NO
+  NOTE UI_NEW C &"there is nothing here to take away" UI_ADD C R
+
+:ERRSAY                             # (errno --)
+  ERN T
+  NOTE UI_NEW C &"it did not work: " UI_ADD C
+  K 0
+:ER_L                               # ( i )
+  D K 10 L N ER_N *
+  D K 4 < ERRS A F ERN F E ER_HIT *
+  K 1 A ER_L B
+:ER_HIT
+  K 4 < ERRS A K 8 A F UI_ADD C R
+:ER_N
+  ! &"error " UI_ADD C ERN F UI_ADDN C R
+
+# ---------------------------------------------------------------------
+# what the file holds
+# ---------------------------------------------------------------------
+:PREVIEW                            # (--)
+  K 0 PVSTALE T
+  K 0 PVPIC T  K 0 PVNL T  K 0 PVKIND T
+  NENT F N PV_R *
+  SEL F ETYPE C K 2 E PV_DIR *
+  HEAD C PVGOT T
+  SEL F EKIND C K 1 E PV_PROG *
+  ISDNA C PV_DNA *
+  TXTB PVGOT F IMGINFO PV_PIC *
+  TEXTPREV C R
+:PV_DIR
+  K 4 PVKIND T
+  SELPATH C
+  PBUF CNTB2 EMAX FSLIST
+  D K 0 L PV_DIRX *
+  LINE C &"a folder of " UI_ADD C Z UI_ADDN C &" things" UI_ADD C R
+:PV_DIRX
+  ! LINE C &"a folder" UI_ADD C R
+:PV_PROG
+  K 5 PVKIND T
+  LINE C &"a program, " UI_ADD C SEL F ESIZE C UI_ADDN C &" bytes" UI_ADD C
+  LINE C &"type its name at the shell to run it" UI_ADD C R
+:PV_PIC
+  PICTURE C R
+:PV_DNA
+  DNAPREV C R
+:PV_R
+  R
+
+:HEAD                               # (-- bytes)  the first bytes of the file -> TXTB
+  SELPATH C
+  PBUF FSFIND D N HD_NO *
+  D PVID T
+  FSSIZE D K 0 L HD_NO2 *
+  PVSIZE T
+  PVID F K 0 TXTB PVSIZE F TXTMAX MIN FSREAD
+  D K 0 MAX R
+:HD_NO2
+  ! !
+:HD_NO
+  ! K 0 PVID T K 0 PVSIZE T K 0 R
+
+:ISDNA                              # (-- flag)  DNA by its name, or by its first letter
+  TXTB f K '>' E ID_Y *
+  SEL F ENAME C &".fa" ENDS C ID_Y *
+  SEL F ENAME C &".fna" ENDS C ID_Y *
+  SEL F ENAME C &".fasta" ENDS C R
+:ID_Y
+  K 1 R
+
+
+:ENDS                               # (text tail -- flag)  does text end with tail?
+  EN_T T
+  D STRLEN EN_T F STRLEN S
+  D K 0 L EN_NO *
+  A EN_T F STREQ R
+:EN_NO
+  ! ! K 0 R
+
+:LINE                               # (--)  begin the next line of the panel
+  PVNL F NLINE L N LN_OVER *
+  PVNL F LINEAT C UI_NEW C
+  PVNL F K 1 A PVNL T R
+:LN_OVER                            # no room: the last line is written over
+  PVNL F K 1 S LINEAT C UI_NEW C R
+:LINEAT   LINEW M LINEB A R         # (i -- its text)
+
+:TEXTPREV                           # (--)  the first lines, as text
+  K 3 PVKIND T
+  LINE C PVSIZE F UI_ADDN C &" bytes" UI_ADD C
+  TXTB TP T
+:TP_L
+  PVNL F NLINE L N TP_R *
+  TP F TXTB PVGOT F A L N TP_R *
+  LINE C
+  K 0 TPN T
+:TP_C
+  TP F TXTB PVGOT F A L N TP_E *
+  TP F f TPC T
+  TP F K 1 A TP T
+  TPC F K 10 E TP_E *
+  TPN F LINEW K 12 S G TP_E *
+  TPC F K 13 E TP_C *
+  TPC F K 9 E TP_SP *
+  TPC F K 32 L TP_DOT *
+  TPC F K 126 G TP_DOT *
+  TPC F UI_ADDC C  TPN F K 1 A TPN T  TP_C B
+:TP_SP
+  K 32 UI_ADDC C  TPN F K 1 A TPN T  TP_C B
+:TP_DOT
+  K '.' UI_ADDC C  TPN F K 1 A TPN T  TP_C B
+:TP_E
+  TP_L B
+:TP_R
+  R
+
+:PICTURE                            # (--)  PNG, GIF or JPEG, fitted to the panel
+  K 2 PVKIND T
+  LINE C __IMG_KIND F K 1 S K 3 < PICNAMES A F UI_ADD C
+  &", " UI_ADD C __IMG_W F UI_ADDN C &" x " UI_ADD C __IMG_H F UI_ADDN C
+  LINE C PVSIZE F UI_ADDN C &" bytes" UI_ADD C
+  PVSIZE F PICMAX G PI_BIG *
+  PVID F K 0 PICRAW PVSIZE F FSREAD
+  D PVSIZE F E N PI_SHORT *
+  !
+  PICRAW PVSIZE F IMGINFO N PI_NO *
+  IMGNEED PICOMAX G PI_BIG *
+  PICRAW PVSIZE F PICOUT PICOMAX IMGDECODE N PI_NO *
+  SCALEPIC C R
+:PI_BIG
+  LINE C &"too big to show here" UI_ADD C R
+:PI_SHORT
+  ! LINE C &"only part of it could be read" UI_ADD C R
+:PI_NO
+  LINE C &"the picture could not be read" UI_ADD C R
+
+:SCALEPIC                           # (--)  into PREVB, keeping its shape
+  PVBOX C SB T
+  __IMG_W F __IMG_H F G N SP_TALL *
+  SB F PVW T
+  __IMG_H F SB F M __IMG_W F V K 1 MAX PVH T  SP_GO B
+:SP_TALL
+  SB F PVH T
+  __IMG_W F SB F M __IMG_H F V K 1 MAX PVW T
+:SP_GO
+  K 0 SY T
+:SP_Y
+  SY F PVH F L N SP_E *
+  K 0 SX T
+:SP_X
+  SX F PVW F L N SP_NY *
+  SY F __IMG_H F M PVH F V __IMG_W F M  SX F __IMG_W F M PVW F V A  K 2 < PICOUT A k K 0xFFFFFF P
+  SY F PVW F M SX F A K 2 < PREVB A l
+  SX F K 1 A SX T SP_X B
+:SP_NY
+  SY F K 1 A SY T SP_Y B
+:SP_E
+  K 1 PVPIC T R
+
+:DNAPREV                            # (--)  DNA: what it is, and the chaos game
+  K 1 PVKIND T
+  SELPATH C
+  PBUF FA_LOAD C N DN_NO *
+  FA_LEN F N DN_NONE *
+  LINE C
+  FA_TITLE f N DN_NT *
+  FA_TITLE UI_ADD C DN_L2 B
+:DN_NT
+  &"(no title line)" UI_ADD C
+:DN_L2
+  LINE C FA_LEN F UI_ADDN C &" bases" UI_ADD C
+  FA_OTHER F N DN_L3 *
+  &", " UI_ADD C FA_OTHER F UI_ADDN C &" letters left out" UI_ADD C
+:DN_L3
+  FA_LEN F DNAMAX MIN DNN T
+  LINE C &"GC " UI_ADD C
+  GCPCT C D K 10 V UI_ADDN C  K '.' UI_ADDC C  K 10 % UI_ADDN C  K '%' UI_ADDC C
+  FA_LEN F DNAMAX G N DN_L4 *
+  LINE C &"the first " UI_ADD C DNAMAX UI_ADDN C &" bases of it" UI_ADD C
+:DN_L4
+  LINE C &"the chaos game, K = 5" UI_ADD C
+  CHAOS C R
+:DN_NONE
+  LINE C &"no bases in it" UI_ADD C R
+:DN_NO
+  LINE C &"this could not be read as DNA" UI_ADD C R
+
+:GCPCT                              # (-- tenths of a percent)  C and G have odd codes
+  K 0 GCN T
+  K 0
+:GC_L
+  D DNN F L N GC_E *
+  D FA_SEQ A f K 1 P GCN F A GCN T
+  K 1 A GC_L B
+:GC_E
+  ! GCN F K 1000 M DNN F K 1 MAX V R
+
+:CHAOS                              # (--)  a place for every run of five bases
+  GRIDB CELLS D M K 3 < K 0 z
+  K 0 GX T K 0 GY T K 0 MOST T
+  K 0
+:CH_L                               # ( i )
+  D DNN F L N CH_D *
+  D FA_SEQ A f
+  D XBITS A f K 5 < GX F O K 1 > GX T
+  UBITS A f K 5 < GY F O K 1 > GY T
+  K 1 A
+  D K 5 L CH_L *
+  GY F CELLS M GX F A K 3 < GRIDB A
+  D F K 1 A D MOST F MAX MOST T  Z T
+  CH_L B
+:CH_D
+  !
+  PAINT C R
+
+:PAINT                              # (--)  the counts into PREVB
+  PVBOX C D PVW T PVH T
+  K 0 SY T
+:PA_Y
+  SY F PVH F L N PA_E *
+  K 0 SX T
+:PA_X
+  SX F PVW F L N PA_NY *
+  SY F CELLS M PVH F V CELLS M  SX F CELLS M PVW F V A  K 3 < GRIDB A F
+  CELLCOL C
+  SY F PVW F M SX F A K 2 < PREVB A l
+  SX F K 1 A SX T PA_X B
+:PA_NY
+  SY F K 1 A SY T PA_Y B
+:PA_E
+  K 1 PVPIC T R
+
+:CELLCOL                            # (count -- rgb)
+  D N CC_0 *
+  K 65025 M MOST F K 1 MAX V UI_SQRT C K 24 MAX K 255 MIN
+  K 0x120828 Z K 0x00F0FF Z UI_MIX C R
+:CC_0
+  ! K 0x0E0A1C R
+
+# ---------------------------------------------------------------------
+# the screen
+# ---------------------------------------------------------------------
+:HEADH    UI_TS F K 52 M R          # the path and the counts at the top
+:ROWH     UI_TS F K 26 M R
+:BTNH     UI_TS F K 34 M R
+:BTNY     UI_AH F BTNH C S R
+:LINEH    UI_TS F K 20 M R
+:PANW     UI_W F K 2 M K 5 V R      # the panel on the right
+:PANX     UI_W F PANW C S R
+:BTNW     PANX C NBTN V R
+:PVBOX                              # (-- the side of the preview picture)
+  PANW C UI_TS F K 16 M S
+  BTNY C HEADH C S  NLINE LINEH C M S  UI_TS F K 12 M S  MIN
+  PVMAX MIN K 8 MAX R
+
+:DRAW
+  K 0 K 0 UI_W F UI_AH F UI_BACK F FILLRECT
+  PATH UI_TS F K 16 M UI_TS F K 12 M K 0x00F0FF UI_PUT C
+  COUNTS C
+  K 0 RI T
+:DR_L                               # the rows that fit
+  RI F NROW C L N DR_B *
+  RI F TOPN F A  D NENT F L N DR_R0 *
+  DRAWROW C
+  RI F K 1 A RI T DR_L B
+:DR_R0
+  !
+:DR_B
+  NENT F N DR_EMPTY *
+  DR_BTN B
+:DR_EMPTY
+  &"(nothing in this folder)" UI_TS F K 24 M HEADH C UI_TS F K 8 M A K 0x5A6488 UI_PUT C
+:DR_BTN
+  BUTTONS C
+  PANEL C
+  EDITING F N DR_BAR *
+  BARB UI_NEW C &"typing: " UI_ADD C EDB UI_ADD C &"_   Enter does it, Esc leaves it" UI_ADD C
+  BARB UI_BAR C  NOTE K 0xA9B8D0 UI_SAY C R
+:DR_BAR
+  &"arrows: pick \xC2\xB7 Enter: open \xC2\xB7 C: copy \xC2\xB7 M: move \xC2\xB7 N: new \xC2\xB7 D: take away \xC2\xB7 R: again \xC2\xB7 Q: quit" UI_BAR C
+  NOTE K 0xA9B8D0 UI_SAY C R
+
+:COUNTS                             # (--)  how many things, and how much room is left
+  CNTB UI_NEW C
+  NENT F UI_ADDN C &" things" UI_ADD C
+  &",  " UI_ADD C  FSFREE K 1048576 V UI_ADDN C &" MB free of " UI_ADD C
+  FSTOTAL K 1048576 V UI_ADDN C &" MB" UI_ADD C
+  CNTB UI_TS F K 16 M UI_TS F K 32 M K 0x5A6488 UI_PUT C R
+
+:DRAWROW                            # (i --)
+  D ROWY C RY T
+  D SEL F E D ROWSEL T N DW_NOSEL *
+  UI_TS F K 8 M RY F PANX C UI_TS F K 24 M S ROWH C UI_TS F K 4 M S K 0x2A0F45 FILLRECT
+  UI_TS F K 8 M RY F K 3 ROWH C UI_TS F K 4 M S K 0xFF2BD6 FILLRECT
+:DW_NOSEL
+  D ROWB UI_NEW C ENAME C UI_ADD C
+  D ETYPE C K 2 E N DW_NS *
+  &"/" UI_ADD C
+:DW_NS
+  ROWB UI_TS F K 24 M RY F UI_TS F K 5 M A
+  K 3 ' ROWCOL C UI_PUT C
+  D ETYPE C K 2 E DW_NOSZ *
+  D ESIZE C SIZEB UI_NEW C UI_ADDN C &" b" UI_ADD C
+  SIZEB PANX C UI_TS F K 32 M S SIZEB STRLEN UI_TS F K 8 M M S
+  RY F UI_TS F K 5 M A K 0x5A6488 UI_PUT C
+:DW_NOSZ
+  ! R
+
+:ROWY     TOPN F S ROWH C M HEADH C A R     # (i -- its top)
+:ROWCOL                             # (i -- rgb)
+  D ETYPE C K 2 E RC_DIR *
+  D EKIND C K 1 E RC_PROG *
+  ! ROWSEL F RC_LIT *
+  K 0xC8D2E8 R
+:RC_LIT   K 0xF0F6FF R
+:RC_DIR   ! K 0x00F0FF R
+:RC_PROG  ! K 0x39FF14 R
+
+:BUTTONS                            # (--)
+  K 0 BI T
+:BT_L
+  BI F NBTN L N BT_E *
+  BTX C  BTNY C UI_TS F K 4 M A  BTNW C UI_TS F K 8 M S  BTNH C UI_TS F K 8 M S  K 0x1A1038 FILLRECT
+  BTX C  BTNY C UI_TS F K 4 M A  BTNW C UI_TS F K 8 M S  UI_TS F K 2 M  K 0xFF2BD6 FILLRECT
+  BI F K 3 < BTNS A F
+  BTX C UI_TS F K 10 M A  BTNY C UI_TS F K 12 M A  K 0xF0F6FF UI_PUT C
+  BI F K 1 A BI T BT_L B
+:BT_E
+  R
+:BTX      BI F BTNW C M UI_TS F K 4 M A R
+
+:PANEL                              # (--)  what the file holds
+  PANX C K 0 PANW C UI_AH F K 0x0C0820 FILLRECT
+  PANX C K 0 UI_TS F K 2 M UI_AH F K 0x2A1F4A FILLRECT
+  NENT F N PN_NONE *
+  SEL F ENAME C PANFIT C PANX C UI_TS F K 16 M A UI_TS F K 12 M K 0xFFE45E UI_PUT C
+  HEADH C PY T
+  PVPIC F N PN_TEXT *
+  PREVB  PANX C PANW C PVW F S K 1 >  A  PY F  PVW F PVH F BLIT
+  PY F PVH F A UI_TS F K 10 M A PY T
+:PN_TEXT
+  K 0
+:PN_L                               # ( i )
+  D PVNL F L N PN_E *
+  D LINEAT C PANFIT C
+  PANX C UI_TS F K 16 M A  K 2 ' LINEH C M PY F A  K 0xA9B8D0 UI_PUT C
+  K 1 A PN_L B
+:PN_E
+  ! R
+:PANCH    PANW C UI_TS F K 32 M S UI_TS F K 8 M V K 4 MAX R   # letters that fit in the panel
+:PANFIT                             # (text -- text)  cut to the panel's width
+  D STRLEN PANCH C L PF_R *
+  D CUTB PANCH C m
+  K 0 CUTB PANCH C A t
+  ! CUTB R
+:PF_R
+  R
+
+:PN_NONE
+  &"nothing to show" PANX C UI_TS F K 16 M A UI_TS F K 12 M K 0x5A6488 UI_PUT C R
+
+# ---------------------------------------------------------------------
+# keys and the mouse
+# ---------------------------------------------------------------------
+:KEYS
+:KE_L
+  UI_KEY C D K -1 E KE_E *
+  EDITING F N KE_NOED *
+  EDKEY C KE_L B
+:KE_NOED
+  D K 2000 E KE_CLICK *
+  D K 1001 E KE_UP *
+  D K 1002 E KE_DN *
+  D K 1003 E KE_OPEN *
+  D K 1004 E KE_UPD *
+  D K 10 E U K 13 E O KE_OPEN *
+  D K 8 E U K 127 E O KE_UPD *
+  D K 'C' E U K 'c' E O KE_COPY *
+  D K 'M' E U K 'm' E O KE_MOVE *
+  D K 'N' E U K 'n' E O KE_NEW *
+  D K 'D' E U K 'd' E O KE_DEL *
+  D K 'R' E U K 'r' E O KE_RE *
+  D K 27 E U K 'Q' E O U K 'q' E O KE_Q *
+  ! KE_L B
+:KE_E     ! R
+:KE_UP    ! K -1 MOVESEL C KE_L B
+:KE_DN    ! K 1 MOVESEL C KE_L B
+:KE_OPEN  ! OPENIT C KE_L B
+:KE_UPD   ! UPDIR C KE_L B
+:KE_COPY  ! K 1 ASK C KE_L B
+:KE_MOVE  ! K 2 ASK C KE_L B
+:KE_NEW   ! K 3 ASK C KE_L B
+:KE_DEL   ! DELETE C KE_L B
+:KE_RE    ! RELOAD C
+  NOTE UI_NEW C &"read the folder again" UI_ADD C KE_L B
+:KE_Q     ! K 1 QUITS T R
+
+:MOVESEL                            # (d --)
+  NENT F N MS_R *
+  SEL F A NENT F A NENT F % SEL T
+  K 0 SURE T  FIXVIEW C  K 1 PVSTALE T R
+:MS_R
+  ! R
+
+:KE_CLICK
+  !
+  K 0 SURE T
+  UI_MX F PANX C L N KE_L *
+  UI_MY F BTNY C G N CK_ROW *
+  UI_MX F BTNW C V D NBTN L N CK_X *
+  DOBTN C KE_L B
+:CK_X
+  ! KE_L B
+:CK_ROW
+  UI_MY F HEADH C L KE_L *
+  UI_MY F HEADH C S ROWH C V TOPN F A
+  D NENT F L N CK_X *
+  D SEL F E CK_SAME *
+  SEL T  FIXVIEW C  K 1 PVSTALE T  KE_L B
+:CK_SAME                            # a second click on the same row opens a folder
+  ! OPENIT C KE_L B
+
+:DOBTN                              # (i --)
+  D N DB_UP *
+  D K 1 E DB_NEW *
+  D K 2 E DB_COPY *
+  D K 3 E DB_MOVE *
+  ! DELETE C R
+:DB_UP    ! UPDIR C R
+:DB_NEW   ! K 3 ASK C R
+:DB_COPY  ! K 1 ASK C R
+:DB_MOVE  ! K 2 ASK C R
+
+:EDKEY                              # (key --)  while a name is typed
+  D K 27 E ED_ESC *
+  D K 10 E U K 13 E O ED_OK *
+  D K 8 E U K 127 E O ED_BS *
+  D K 32 L ED_X *
+  D K 126 G ED_X *
+  EDN F K 63 G ED_X *
+  EDB EDN F A t
+  EDN F K 1 A EDN T  K 0 EDB EDN F A t R
+:ED_X     ! R
+:ED_BS    ! EDN F N ED_R *
+  EDN F K 1 S EDN T  K 0 EDB EDN F A t R
+:ED_R     R
+:ED_OK    ! DOIT C R
+:ED_ESC   ! K 0 EDITING T
+  NOTE UI_NEW C &"left as it was" UI_ADD C R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:BTNS     .quad B_UP B_NEW B_COPY B_MOVE B_DEL
+:B_UP     .string "up"
+:B_NEW    .string "new"
+:B_COPY   .string "copy"
+:B_MOVE   .string "move"
+:B_DEL    .string "delete"
+.align 8
+:ASKS     .quad A_COPY A_MOVE A_NEW
+:A_COPY   .string "copy it as: type a name, Enter does it"
+:A_MOVE   .string "move it to: type a name or a path, Enter does it"
+:A_NEW    .string "new folder: type its name, Enter makes it"
+.align 8
+:DONES    .quad D_COPY D_MOVE D_NEW
+:D_COPY   .string "copied to "
+:D_MOVE   .string "now "
+:D_NEW    .string "made "
+.align 8
+:PICNAMES .quad P_PNG P_GIF P_JPG
+:P_PNG    .string "a PNG picture"
+:P_GIF    .string "a GIF picture"
+:P_JPG    .string "a JPEG picture"
+.align 8
+:ERRS     .quad 2  E_NOENT                  # errno, and what to say about it
+.quad 5  E_IO
+.quad 16 E_BUSY
+.quad 17 E_EXIST
+.quad 20 E_NOTDIR
+.quad 21 E_ISDIR
+.quad 22 E_INVAL
+.quad 28 E_SPACE
+.quad 36 E_LONG
+.quad 39 E_FULLDIR
+:E_NOENT   .string "there is nothing of that name"
+:E_IO      .string "the disk would not do it"
+:E_BUSY    .string "the root folder cannot be moved or taken away"
+:E_EXIST   .string "there is something of that name already"
+:E_NOTDIR  .string "a part of that path is not a folder"
+:E_ISDIR   .string "that is a folder, and this works on files"
+:E_INVAL   .string "that name cannot be used (a folder into itself?)"
+:E_SPACE   .string "there is no room left on the disk"
+:E_LONG    .string "that name is too long (39 letters at most)"
+:E_FULLDIR .string "there is still something in it"
+.align 8
+:XBITS    .byte 1 0 0 1             # the corners: A bottom left, C top left, G top right, T bottom right
+:UBITS    .byte 0 1 0 1
+.align 8
+:NENT     .quad 0
+:SEL      .quad 0
+:TOPN     .quad 0
+:QUITS    .quad 0
+:FRAMES   .quad 0
+:EDITING  .quad 0
+:EDN      .quad 0
+:ACT      .quad 0
+:SURE     .quad 0
+:ERN      .quad 0
+:PVSTALE  .quad 1
+:PVKIND   .quad 0
+:PVPIC    .quad 0
+:PVNL     .quad 0
+:PVID     .quad 0
+:PVSIZE   .quad 0
+:PVGOT    .quad 0
+:PVW      .quad 0
+:PVH      .quad 0
+:SB       .quad 0
+:SX       .quad 0
+:SY       .quad 0
+:PY       .quad 0
+:RY       .quad 0
+:RI       .quad 0
+:BI       .quad 0
+:ROWSEL   .quad 0
+:GX       .quad 0
+:GY       .quad 0
+:MOST     .quad 0
+:DNN      .quad 0
+:GCN      .quad 0
+:TP       .quad 0
+:TPN      .quad 0
+:TPC      .quad 0
+:JD       .quad 0
+:JN       .quad 0
+:AA       .quad 0
+:BB       .quad 0
+:NA       .quad 0
+:NB       .quad 0
+:CA       .quad 0
+:CB       .quad 0
+:SLN      .quad 0
+:EN_T     .quad 0
+:TMPE     .zero 64
+:PATH     .zero 1024
+:PBUF     .zero 1024
+:DBUF     .zero 1024
+:LASTN    .zero 64
+:EDB      .zero 128
+:NOTE     .zero 256
+:BARB     .zero 256
+:CNTB     .zero 128
+:ROWB     .zero 128
+:SIZEB    .zero 64
+:CUTB     .zero 256
+:LINEB    .zero 648

@@ -227,6 +227,13 @@ MACROS = {
     "CONFGET": "__CONF_GET C", "CONFSET": "__CONF_SET C", "CONFENT": "__CONF_ENT C",
     # a file's own icon and jingle (lib/badge.aa)
     "BADGE": "__BADGE_OF C", "BADGEDRAW": "__BADGE_DRAW C", "JINGLE": "__BADGE_SONG C",
+    # making, moving, copying and taking away files (lib/fs.aa)
+    "FSMKDIR": "__FS_MKDIR C", "FSDEL": "__FS_DELETE C", "FSMOVE": "__FS_RENAME C",
+    "FSCOPY": "__FS_COPY C",
+    "FSFREE": "__FS_FREE C", "FSTOTAL": "__FS_TOTAL C",
+    # pictures into pixels (lib/img.aa).  __IMG_W, __IMG_H and __IMG_KIND are
+    # variables, so they are read the usual way: __IMG_W F
+    "IMGINFO": "__IMG_INFO C", "IMGDECODE": "__IMG_DECODE C", "IMGNEED": "__IMG_NEED C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -266,6 +273,9 @@ API_NAMES = [
     "__FS_READ", "__SND_STREAM", "__SND_FEED", "__SND_HEARD",
     # the folder we are in (lib/fs.aa), and the settings (lib/conf.aa)
     "__FS_HERE", "__CONF_LOAD", "__CONF_SAVE", "__CONF_GET", "__CONF_SET", "__CONF_ENT",
+    # making, moving, copying and taking away files (lib/fs.aa), and pictures (lib/img.aa)
+    "__FS_MKDIR", "__FS_DELETE", "__FS_RENAME", "__FS_COPY", "__FS_FREE", "__FS_TOTAL",
+    "__IMG_INFO", "__IMG_DECODE", "__IMG_NEED", "__IMG_W", "__IMG_H", "__IMG_KIND",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",

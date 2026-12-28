@@ -23,6 +23,13 @@
 #   __FS_MKNOD (type kind mode -- id | -errno)   in __FX_RPAR, named __FX_NAME
 #   __FS_REMOVE (id --)          __FS_EMPTY (id -- flag)  a folder with nothing in it
 #   __FS_LIST (dir-id buf max -- n)  ids of the entries of a folder
+#   __FS_MKDIR (path -- errno)   __FS_DELETE (path deep -- errno)  a file, an
+#                empty folder, or with deep = 1 a folder and all it holds
+#   __FS_RENAME (src dst -- errno)  a new name, or another folder (no copying)
+#   __FS_COPY (src dst -- errno)    a file's bytes into a new file
+#                A path with a part of more than 39 letters sets __FX_RLONG,
+#                and those three give errno 36 for it.
+#   __FX_INSIDE (a b -- flag)    b is inside folder a
 #   __FS_CHDIR (path -- errno)   __FS_HERE (-- addr)  the folder we are in,
 #                                as text (__FS_CWD)   __FS_SYNC (-- ok)
 #   __FS_FREE (-- bytes)  __FS_TOTAL (-- bytes)
@@ -487,6 +494,186 @@
   K 0 __FXLD_BUF F __FXLD_SIZE F __FS_READ C __FXLD_SIZE F E R
 
 # ---------------------------------------------------------------------
+# making, moving, copying and taking away: what `files` does, and what any
+# program can do.  Errors are Linux errno numbers, 0 = done.
+# ---------------------------------------------------------------------
+:__FS_MKDIR                    # (path -- errno)  one new folder
+  K 1 __FS_RESOLVE C D __FXMD_R *
+  !
+  __FX_RLONG F __FXMD_LONG *
+  __FX_RID F __FXMD_EXIST *
+  K 2 K 0 K 493 __FS_MKNOD C D K 0 L __FXMD_NEG *
+  ! __FS_SYNC C N __FXMD_IO *
+  K 0 R
+:__FXMD_EXIST  K 17 R
+:__FXMD_LONG   K 36 R
+:__FXMD_NEG    ~ R
+:__FXMD_IO     K 5 R
+:__FXMD_R      R
+
+:__FS_DELETE                   # (path deep -- errno)  a file, an empty folder, or
+  __FXDL_DEEP T                #   with deep = 1 a folder and everything in it
+  K 0 __FS_RESOLVE C D __FXDL_R *
+  !
+  __FX_RID F N __FXDL_NOENT *
+  __FX_RID F K 1 E __FXDL_BUSY *
+  __FX_PN __FXDL_PATH __FX_SCPY C
+  __FX_PN __STRLEN C __FXDL_BASE T
+:__FXDL_L                      # take away what __FXDL_PATH names, its children first
+  __FXDL_PATH K 0 __FS_RESOLVE C D __FXDL_R *
+  !
+  __FX_RID F N __FXDL_GONE *
+  __FX_RID F __FXDL_ID T
+  __FX_RID F __FS_GETE C __FS_E K 40 A f K 2 E N __FXDL_ONE *
+  __FXDL_ID F __FXDL_CHILD C N __FXDL_ONE *
+  __FXDL_DEEP F N __FXDL_FULLDIR *
+  __FXDL_PATH __STRLEN C D K 4000 G __FXDL_LONG *      # down into it
+  __FXDL_PATH A  K 47 U t  K 1 A  __FXDL_NAME Z __FX_SCPY C
+  __FXDL_L B
+:__FXDL_ONE                    # a file, or a folder with nothing left in it
+  __FXDL_ID F __FS_REMOVE C
+:__FXDL_GONE
+  __FXDL_PATH __STRLEN C __FXDL_BASE F G N __FXDL_DONE *
+  __FXDL_PATH __STRLEN C __FXDL_PATH A                 # back up to the folder above
+:__FXDL_CUT
+  K 1 S D f K 47 E N __FXDL_CUT *
+  K 0 Z t
+  __FXDL_L B
+:__FXDL_DONE
+  __FS_SYNC C N __FXDL_IO *
+  K 0 R
+:__FXDL_NOENT    K 2 R
+:__FXDL_BUSY     K 16 R
+:__FXDL_FULLDIR  K 39 R
+:__FXDL_LONG     ! K 36 R
+:__FXDL_IO       K 5 R
+:__FXDL_R        R
+
+:__FS_RENAME                   # (src dst -- errno)  a new name, or another folder
+  __FXRN_DST T
+  K 0 __FS_RESOLVE C D __FXRN_R *
+  !
+  __FX_RID F N __FXRN_NOENT *
+  __FX_RID F K 1 E __FXRN_BUSY *
+  __FX_RID F __FXRN_SID T
+  __FX_RID F __FS_GETE C __FS_E __FXRN_SE K 64 m
+  __FX_PN __FXRN_SPATH __FX_SCPY C
+  __FXRN_DST F K 0 __FS_RESOLVE C D __FXRN_R *
+  !
+  __FX_RLONG F __FXRN_LONG *
+  __FX_RID F __FXRN_SID F E __FXRN_SAME *
+  __FX_RID F __FXRN_EXIST *
+  __FX_NAME __STRLEN C D N __FXRN_INVAL *
+  K 39 G __FXRN_LONG *
+  __FXRN_SE K 40 A f K 2 E N __FXRN_SLOT *
+  __FXRN_SPATH __FX_PN __FX_INSIDE C __FXRN_INVAL *     # not a folder into itself
+:__FXRN_SLOT                   # a slot in the new folder, then the old one goes free
+  __FX_RPAR F __FS_GETE C __FX_FIRST C __FX_DSLOT C D N __FXRN_FULL *
+  __FXRN_NID T
+  __FXRN_SE __FS_E K 64 m
+  __FS_E K 40 K 0 z  __FX_NAME __FS_E __FX_SCPY C
+  __FXRN_NID F __FS_PUTE C
+  __FXRN_SID F __FX_EPTR C D N __FXRN_NOOLD *
+  K 64 K 0 z __FX_DIRTY C
+  __FXRN_FIN B
+:__FXRN_NOOLD
+  !
+:__FXRN_FIN
+  __FS_SYNC C N __FXRN_IO *
+:__FXRN_SAME
+  K 0 R
+:__FXRN_NOENT  K 2 R
+:__FXRN_BUSY   K 16 R
+:__FXRN_EXIST  K 17 R
+:__FXRN_INVAL  K 22 R
+:__FXRN_LONG   K 36 R
+:__FXRN_FULL   ! K 28 R
+:__FXRN_IO     K 5 R
+:__FXRN_R      R
+
+:__FS_COPY                     # (src dst -- errno)  a file's bytes into a new file
+  __FXCP_DST T
+  K 1 __FS_RESOLVE C D __FXCP_R *
+  !
+  __FX_RID F N __FXCP_NOENT *
+  __FX_RID F __FXCP_SID T
+  __FX_RID F __FS_GETE C
+  __FS_E K 40 A f K 1 E N __FXCP_ISDIR *
+  __FS_E K 41 A f __FXCP_KIND T
+  __FXCP_SID F __FS_SIZE C __FXCP_N T
+  __FXCP_DST F K 1 __FS_RESOLVE C D __FXCP_R *
+  !
+  __FX_RLONG F __FXCP_LONG *
+  __FX_RID F __FXCP_SID F E __FXCP_SAME *
+  __FX_RID F __FXCP_HAVE *
+  K 1 __FXCP_KIND F
+  K 420 __FXCP_KIND F N __FXCP_MODE *
+  ! K 493
+:__FXCP_MODE
+  __FS_MKNOD C D K 0 L __FXCP_NEG *
+  __FXCP_ID T __FXCP_W B
+:__FXCP_HAVE                   # there is a file of that name already: it is replaced
+  __FX_RID F __FXCP_ID T
+  __FXCP_ID F __FS_GETE C __FS_E K 40 A f K 1 E N __FXCP_ISDIR *
+  __FXCP_ID F K 0 __FS_TRUNC C D __FXCP_R *
+  !
+  __FXCP_KIND F __FS_E K 41 A t
+  __FXCP_ID F __FS_PUTE C
+:__FXCP_W
+  K 0 __FXCP_POS T
+:__FXCP_L
+  __FXCP_POS F __FXCP_N F L N __FXCP_FIN *
+  __FXCP_SID F __FXCP_POS F __FXCP_BUF K 4096 __FS_READ C
+  D N __FXCP_END *
+  __FXCP_GOT T
+  __FXCP_ID F __FXCP_POS F __FXCP_BUF __FXCP_GOT F __FS_WRITE C
+  D K 0 L __FXCP_NEG *
+  __FXCP_GOT F E N __FXCP_SPACE *
+  __FXCP_POS F __FXCP_GOT F A __FXCP_POS T
+  __FXCP_L B
+:__FXCP_END
+  !
+:__FXCP_FIN
+  __FS_SYNC C N __FXCP_IO *
+:__FXCP_SAME
+  K 0 R
+:__FXCP_NOENT  K 2 R
+:__FXCP_ISDIR  K 21 R
+:__FXCP_NEG    ~ R
+:__FXCP_SPACE  K 28 R
+:__FXCP_LONG   K 36 R
+:__FXCP_IO     K 5 R
+:__FXCP_R      R
+
+:__FXDL_CHILD                  # (folder id -- flag)  its first entry's name -> __FXDL_NAME
+  __FS_GETE C __FX_FIRST C __FX_DIT C
+:__FXDC_L
+  __FX_DNEXT C D N __FXDC_NO *
+  __FX_EPTR C D N __FXDC_NO *
+  D f N __FXDC_SKIP *
+  __FXDL_NAME __FX_SCPY C K 1 R
+:__FXDC_SKIP
+  ! __FXDC_L B
+:__FXDC_NO
+  ! K 0 R
+
+:__FX_INSIDE                   # (a b -- flag)  b is inside folder a ("a/...")
+  __FXIN_B T __FXIN_A T
+  __FXIN_A F K 1 A f N __FXIN_ROOT *             # a = "/": everything but "/" is inside
+  __FXIN_A F __STRLEN C __FXIN_N T
+  __FXIN_B F __STRLEN C __FXIN_N F G N __FXIN_NO *
+  __FXIN_B F __FXIN_N F A f K 47 E N __FXIN_NO *
+  K 0
+:__FXIN_L
+  D __FXIN_N F L N __FXIN_YES *
+  D __FXIN_A F A f U __FXIN_B F A f E N __FXIN_NO0 *
+  K 1 A __FXIN_L B
+:__FXIN_YES  ! K 1 R
+:__FXIN_NO0  !
+:__FXIN_NO   K 0 R
+:__FXIN_ROOT K 1 R
+
+# ---------------------------------------------------------------------
 # paths
 # ---------------------------------------------------------------------
 :__FX_SCPY                     # (src dst --)  copy a string with its 0
@@ -541,7 +728,7 @@
 :__FS_RESOLVE                  # (path follow -- errno)
   __FXR_FOLLOW T
   __FX_JOIN C N __FXR_LONG *
-  K 0 __FXR_DEPTH T
+  K 0 __FXR_DEPTH T  K 0 __FX_RLONG T
 :__FXR_RESTART
   __FX_NORM C
   K 1 __FX_RID T  K 1 __FX_RPAR T  K 0 __FX_NAME STORE8
@@ -563,13 +750,15 @@
   __FXR_P F FETCH8 N __FXR_NOSL *
   __FXR_P F K 1 A __FXR_P T
 :__FXR_NOSL
-  __FXR_LEN F K 39 G __FXR_MISSING *
+  __FXR_LEN F K 39 G __FXR_TOOLONG *
   __FX_FIRST C __FX_NAME __FX_DFIND C D __FX_RID T  N __FXR_MISSING *
   __FX_RID F __FS_GETE C
   __FS_E K 40 A FETCH8 K 3 E N __FXR_L *
   __FXR_P F FETCH8 __FXR_LINK *
   __FXR_FOLLOW F __FXR_LINK *
   __FXR_L B
+:__FXR_TOOLONG                 # a part of more than 39 letters: no entry can have that name
+  K 1 __FX_RLONG T
 :__FXR_MISSING
   K 0 __FX_RID T
   __FXR_P F FETCH8 __FXR_NOENT *
@@ -676,8 +865,25 @@
 :__FXR_LEN     .quad 0
 :__FXR_TLEN    .quad 0
 :__FXR_PL      .quad 0
+:__FX_RLONG    .quad 0
 :__FX_RID      .quad 0
 :__FX_RPAR     .quad 0
+:__FXDL_DEEP   .quad 0
+:__FXDL_BASE   .quad 0
+:__FXDL_ID     .quad 0
+:__FXRN_DST    .quad 0
+:__FXRN_SID    .quad 0
+:__FXRN_NID    .quad 0
+:__FXCP_DST    .quad 0
+:__FXCP_SID    .quad 0
+:__FXCP_ID     .quad 0
+:__FXCP_KIND   .quad 0
+:__FXCP_N      .quad 0
+:__FXCP_POS    .quad 0
+:__FXCP_GOT    .quad 0
+:__FXIN_A      .quad 0
+:__FXIN_B      .quad 0
+:__FXIN_N      .quad 0
 :__FS_MAGIC    .byte "CATG64FS"
 :__FX_NAME     .zero 48
 :__FS_E        .zero 64
@@ -689,3 +895,8 @@
 :__FX_PN       .zero 4096
 :__FXR_REST    .zero 4096
 :__FXR_TGT     .zero 1024
+:__FXRN_SE     .zero 64
+:__FXDL_NAME   .zero 48
+:__FXDL_PATH   .zero 4096
+:__FXRN_SPATH  .zero 4096
+:__FXCP_BUF    .zero 4096

@@ -169,6 +169,21 @@ jobs:
         run: python3 tests/settingstest.py
       - name: "files: the file manager -- the listing, copy, move, delete, and the two pictures in its panel"
         run: python3 tests/filestest.py
+  desk:
+    name: the desk programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: "sheet: the spreadsheet -- whole sheets of formulas against the same grammar in Python, and the DNA fill"
+        run: python3 tests/sheettest.py
+      - name: "notes: the calendar against Python's datetime, every square of a month, and /notes.txt byte for byte"
+        run: python3 tests/notestest.py
+      - name: "view: the picture viewer -- fitted, one to one, zoomed and moved, dot for dot against Python"
+        run: python3 tests/viewtest.py
   play:
     name: the DNA games
     runs-on: ubuntu-latest

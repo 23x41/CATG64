@@ -74,6 +74,13 @@ DNA (try the genes in /dna: ls dna/small):
   scores [NAME]      the best scores every game keeps; scores clear NAME empties one
   files [FOLDER]     look through the disk: copy, move, rename, make and take away,
                      with pictures and DNA shown in a panel (needs a graphics screen)
+  sheet [FILE [DIR]] a spreadsheet of whole numbers: = starts a formula, with
+                     SUM AVG MIN MAX COUNT over ranges; Ctrl+D fills it from a
+                     folder of DNA (bases, GC and the four counts, a gene a row)
+  notes [YEAR MONTH] a month at a time, with a note on any day; they are kept in
+                     /notes.txt, a line to a day, in the order the days come
+  view [FILE|FOLDER] look at a picture, full screen: PNG, GIF and JPEG, fitted or
+                     one to one, with N and P for the others beside it
   e.g.  orf dna/small/human-beta-globin.fa   then   translate dna/small/human-beta-globin.fa 3
 
 Type a program's name to run it, or: run NAME ARGS

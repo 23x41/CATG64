@@ -1,0 +1,774 @@
+# notes.aa -- a month at a time, with a note on any day of it
+#   catg> notes                  this month, from the CMOS clock
+#   catg> notes 2027 3           March 2027
+#   catg> notes 2027 3 diary.txt    and keep the notes in that file
+#
+#   arrows      another day                 N / P   the next or the last month
+#   T           back to today               Enter   write the note for this day
+#   Backspace   rub the note out            S       save        R   read again
+#   Q or Esc    quit (it asks first if something is not saved)
+#   The mouse: click a day, click it again to write its note.
+#
+# Everything is kept in one plain text file, /notes.txt, a line to a note:
+#
+#   2026-12-07 the mice arrive
+#   2026-12-24 Ada's birthday
+#
+# in the order the days come, so `cat /notes.txt` is the whole diary and the
+# editor or `files` can read it as well. Writing a note saves the file at
+# once; rubbing the last note out leaves an empty file rather than none.
+#
+# The calendar is Howard Hinnant's days-from-civil and its inverse, the same
+# arithmetic `date` uses: no tables and no leap-year cases, exact for any
+# year the 64 bits reach. A note is held under its day number -- days since
+# 1970-01-01 -- so the file stays in order whatever month is being looked at,
+# and the month on the screen is a copy of 31 days taken from it.
+
+.const NTXT   0x500000              # the month on the screen: 31 days of NW bytes
+.const NW     96
+.const NDMAX  31
+.const RAWB   0x504000              # the file, as text
+.const RAWMAX 0x18000
+.const ENTB   0x520000              # every note: a day number, then its text
+.const ESZ    112
+.const EMAX   2048
+  MAIN B
+.include "ui.inc"
+:MAIN
+  UI_OPEN C N NOFB *
+  TODAY C
+  ARGS C
+  LOADFILE C
+  FILLMONTH C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C
+:LO_1
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  GEND R
+:NOFB
+  "notes draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# text
+# ---------------------------------------------------------------------
+:SCPY                               # (src dst --)
+  U f U t
+  U f N SC_E *
+  K 1 A Z K 1 A Z SCPY B
+:SC_E
+  ! ! R
+
+:DIGIT                              # (byte -- flag)
+  D K '0' L DG_N *
+  K '9' G N R
+:DG_N
+  ! K 0 R
+
+:PAD2                               # (n --)  two digits into the text being built
+  D K 10 L N PD_1 *
+  K '0' UI_ADDC C
+:PD_1
+  UI_ADDN C R
+
+# ---------------------------------------------------------------------
+# the calendar
+# ---------------------------------------------------------------------
+:DAYSFROM                           # (y m d -- days since 1970-01-01)
+  DD T DM T DY T
+  DM F K 2 G DF_1 *
+  DY F K 1 S DY T
+:DF_1
+  DY F K 0 L DF_NEG *
+  DY F K 400 V DER T  DF_2 B
+:DF_NEG
+  DY F K 399 S K 400 V DER T
+:DF_2
+  DY F DER F K 400 M S DYOE T
+  DM F K 2 G DF_3 *
+  DM F K 9 A DMP T  DF_4 B
+:DF_3
+  DM F K 3 S DMP T
+:DF_4
+  DMP F K 153 M K 2 A K 5 V  DD F A K 1 S  DDOY T
+  DYOE F K 365 M  DYOE F K 4 V A  DYOE F K 100 V S  DDOY F A  DDOE T
+  DER F K 146097 M DDOE F A K 719468 S R
+
+:CIVIL                              # (days --)  -> CYR CMON CDAY
+  K 719468 A D K 146097 V CER T
+  CER F K 146097 M S CDOE T
+  CDOE F  CDOE F K 1460 V S  CDOE F K 36524 V A  CDOE F K 146096 V S  K 365 V CYOE T
+  CYOE F CER F K 400 M A CYR T
+  CDOE F  CYOE F K 365 M  CYOE F K 4 V A  CYOE F K 100 V S  S CDOY T
+  CDOY F K 5 M K 2 A K 153 V CMP T
+  CDOY F  CMP F K 153 M K 2 A K 5 V S  K 1 A CDAY T
+  CMP F D K 10 L CV_LOW *
+  K 9 S CMON T  CYR F K 1 A CYR T R
+:CV_LOW
+  K 3 A CMON T R
+
+:DIM                                # (y m -- days in that month)
+  IM T IY T
+  IY F IM F K 1 A K 1 DAYSFROM C
+  IY F IM F K 1 DAYSFROM C S R
+
+:FIRSTDOW                           # (-- 0 Sunday .. 6 Saturday)
+  YR F MON F K 1 DAYSFROM C K 4 A K 7 % K 7 A K 7 % R    # a day before 1970 is below zero
+
+:DAYNO    YR F MON F @ DAYSFROM C R  # (day -- its day number)
+
+:TODAY                              # (--)  the clock, and the month it is in
+  EPOCH K 86400 V CIVIL C
+  CYR F TYR T  CMON F TMON T  CDAY F TDAY T
+  TYR F YR T  TMON F MON T  TDAY F DAY T R
+
+:ARGS                               # (--)  notes [YEAR MONTH [FILE]]
+  &"/notes.txt" PATH SCPY C
+  ARGV ABUF ARGV STRLEN K 200 MIN m
+  K 0 ABUF K 200 A t
+  ABUF WORDN C D N AR_R *
+  YR T
+  ABUF NEXTW C D WORDN C D N AR_M0 *
+  D K 1 L AR_BAD *
+  D K 12 G AR_BAD *
+  MON T  K 1 DAY T
+  NEXTW C D f N AR_R2 *
+  PATH SCPY C R
+:AR_R2
+  ! R
+:AR_M0
+  ! ! K 1 MON T K 1 DAY T R
+:AR_BAD
+  ! ! K 1 MON T K 1 DAY T R
+:AR_R
+  ! R
+
+:WORDN                              # (p -- n)  the number there, or 0
+  K 0
+:WN_L
+  U f D DIGIT C N WN_E *
+  K '0' S  Z K 10 M A  Z K 1 A Z WN_L B
+:WN_E
+  ! & R
+
+:NEXTW                              # (p -- p')  past this word and the spaces after it
+  D f K 32 G N NW_SP *
+  K 1 A NEXTW B
+:NW_SP
+  D f K 32 E N NW_E *
+  K 1 A NW_SP B
+:NW_E
+  R
+
+# ---------------------------------------------------------------------
+# every note: ENTB, in the order the days come
+# ---------------------------------------------------------------------
+:EAT      ESZ M ENTB A R            # (i -- its record)
+:EDAY     EAT C F R                 # (i -- its day number)
+:ETXT     EAT C K 8 A R             # (i -- its text)
+
+:FINDE                              # (dayno -- i | -1)
+  K 0
+:FE_L
+  D NENT F L N FE_NO *
+  D EDAY C K 2 ' E FE_HIT *
+  K 1 A FE_L B
+:FE_HIT
+  & R
+:FE_NO
+  ! ! K -1 R
+
+:WHERE                              # (dayno -- i)  the first note not before it
+  K 0
+:WH_L
+  D NENT F L N WH_E *
+  D EDAY C K 2 ' G WH_E *
+  K 1 A WH_L B
+:WH_E
+  & R
+
+:SETE                               # (text dayno --)  write that day's note, or take it away
+  SDAY T  STX T
+  SDAY F FINDE C SIX T
+  STX F f N SE_DEL *
+  SIX F K 0 L SE_NEW *
+  STX F SIX F ETXT C SCPY C R
+:SE_NEW
+  NENT F EMAX L N SE_FULL *
+  SDAY F WHERE C SIX T
+  SIX F EAT C  SIX F K 1 A EAT C  NENT F SIX F S ESZ M  m
+  SDAY F SIX F EAT C T
+  STX F SIX F ETXT C SCPY C
+  NENT F K 1 A NENT T R
+:SE_FULL
+  NOTE UI_NEW C &"there is no room for another note" UI_ADD C R
+:SE_DEL
+  SIX F K 0 L SE_NONE *
+  SIX F K 1 A EAT C  SIX F EAT C  NENT F SIX F S K 1 S ESZ M  m
+  NENT F K 1 S NENT T R
+:SE_NONE
+  R
+
+# ---------------------------------------------------------------------
+# the file
+# ---------------------------------------------------------------------
+:LOADFILE                           # (--)
+  K 0 NENT T
+  K 0 DIRTY T
+  PATH FSFIND D N LF_NO *
+  D FSSIZE D K 0 L LF_BAD *
+  D RAWMAX G LF_BIG *
+  { K 0 RAWB } FSREAD
+  D K 0 L LF_BAD2 *
+  PARSEF C
+  NOTE UI_NEW C NENT F UI_ADDN C &" notes in " UI_ADD C PATH UI_ADD C R
+:LF_NO
+  ! NOTE UI_NEW C PATH UI_ADD C &" is not there yet" UI_ADD C R
+:LF_BAD
+  ! ! NOTE UI_NEW C PATH UI_ADD C &" is a folder" UI_ADD C R
+:LF_BIG
+  ! ! NOTE UI_NEW C &"that file is too big" UI_ADD C R
+:LF_BAD2
+  ! NOTE UI_NEW C &"the file could not be read" UI_ADD C R
+
+:PARSEF                             # (n --)  the bytes at RAWB into notes
+  PN T
+  K 0 PP T
+:PF_L
+  PP F PN F L N PF_E *
+  LINEIN C
+  PF_L B
+:PF_E
+  R
+
+:NUMW                               # (w -- n)  w digits of the line
+  K 0
+:NU_L
+  Z D N NU_E *
+  K 1 S Z
+  PP F RAWB A f D DIGIT C N NU_BAD *
+  K '0' S Z K 10 M A
+  PP F K 1 A PP T
+  NU_L B
+:NU_E
+  ! R
+:NU_BAD
+  ! ! ! K -1 R
+
+:LINEIN                             # (--)  one line: YYYY-MM-DD, a space, the text
+  K 4 NUMW C D K 0 L LI_SKIP *
+  LY T
+  PP F RAWB A f K '-' E N LI_SKIP0 *
+  PP F K 1 A PP T
+  K 2 NUMW C D K 0 L LI_SKIP *
+  LM T
+  PP F RAWB A f K '-' E N LI_SKIP0 *
+  PP F K 1 A PP T
+  K 2 NUMW C D K 0 L LI_SKIP *
+  LD T
+  LM F K 1 L LI_SKIP0 *
+  LM F K 12 G LI_SKIP0 *
+  LD F K 1 L LI_SKIP0 *
+  LD F K 31 G LI_SKIP0 *
+  PP F RAWB A f K 32 E N LI_SKIP0 *
+  PP F K 1 A PP T
+  TAKEN C
+  LY F LM F LD F DAYSFROM C LNO T
+  NENT F EMAX L N LI_R *
+  LNO F NENT F EAT C T
+  LINEB NENT F ETXT C SCPY C
+  NENT F K 1 A NENT T
+:LI_R
+  R
+:LI_SKIP
+  !
+:LI_SKIP0
+  TAKEN C R
+
+:TAKEN                              # (--)  the rest of the line, as text, in LINEB
+  K 0 LINEB t
+  K 0 LN T
+:TK_L
+  PP F PN F L N TK_E *
+  PP F RAWB A f
+  D K 10 E TK_NL *
+  D K 13 E TK_SK *
+  LN F NW K 2 S G TK_SK *
+  LINEB LN F A t
+  LN F K 1 A LN T
+  K 0 LINEB LN F A t
+  PP F K 1 A PP T TK_L B
+:TK_SK
+  ! PP F K 1 A PP T TK_L B
+:TK_NL
+  ! PP F K 1 A PP T R
+:TK_E
+  R
+
+:SAVEFILE                           # (--)
+  K 0 SVN T
+  K 0
+:SV_L
+  D NENT F L N SV_E *
+  D EDAY C CIVIL C
+  CYR F PUTN4 C  K '-' PUTOUT C  CMON F PUT2 C  K '-' PUTOUT C  CDAY F PUT2 C
+  K 32 PUTOUT C
+  D ETXT C
+:SV_T
+  D f N SV_TE *
+  D f PUTOUT C K 1 A SV_T B
+:SV_TE
+  !
+  K 10 PUTOUT C
+  K 1 A SV_L B
+:SV_E
+  !
+  PATH RAWB SVN F K 0 FSSAVE
+  D N SV_OK *
+  NOTE UI_NEW C &"it would not save (error " UI_ADD C UI_ADDN C
+  K ')' UI_ADDC C R
+:SV_OK
+  !
+  K 0 DIRTY T
+  NOTE UI_NEW C &"saved " UI_ADD C PATH UI_ADD C
+  &", " UI_ADD C NENT F UI_ADDN C &" notes" UI_ADD C R
+
+:PUT2                               # (n --)  two digits out to the file
+  D K 100 % K 10 V K '0' A PUTOUT C
+  K 10 % K '0' A PUTOUT C R
+:PUTN4                              # (n --)  a year, four digits
+  D K 1000 V K 10 % K '0' A PUTOUT C
+  D K 100 V K 10 % K '0' A PUTOUT C
+  D K 10 V K 10 % K '0' A PUTOUT C
+  K 10 % K '0' A PUTOUT C R
+
+:PUTOUT                             # (byte --)
+  SVN F RAWMAX K 1 S L N PO_R *
+  RAWB SVN F A t  SVN F K 1 A SVN T R
+:PO_R
+  ! R
+
+# ---------------------------------------------------------------------
+# the month on the screen
+# ---------------------------------------------------------------------
+:NOTEAT   K 1 S NW M NTXT A R       # (day -- its note)
+:HASNOTE  NOTEAT C f N HN_N *       # (day -- flag)
+  K 1 R
+:HN_N
+  K 0 R
+
+:FILLMONTH                          # (--)  the notes of this month, day by day
+  NTXT NDMAX NW M K 0 z
+  K 1
+:FM_L
+  D YR F MON F DIM C G FM_E *
+  D DAYNO C FINDE C D K 0 L FM_N *
+  ETXT C  U NOTEAT C  SCPY C
+  K 1 A FM_L B
+:FM_N
+  ! K 1 A FM_L B
+:FM_E
+  ! R
+
+:KEEPDAY                            # (--)  this day's note back into the file, and save it
+  DAY F NOTEAT C  DAY F DAYNO C  SETE C
+  K 1 DIRTY T
+  SAVEFILE C R
+
+# ---------------------------------------------------------------------
+# moving about
+# ---------------------------------------------------------------------
+:CLAMP                              # (--)  the day has to be in the month
+  DAY F K 1 MAX  YR F MON F DIM C MIN  DAY T R
+
+:MONTHADD                           # (d --)
+  MON F A
+  D K 1 L MA_BACK *
+  D K 13 L MA_OK *
+  K 12 S MON T  YR F K 1 A YR T  MA_GO B
+:MA_BACK
+  ! K 12 MON T  YR F K 1 S YR T  MA_GO B
+:MA_OK
+  MON T
+:MA_GO
+  CLAMP C
+  FILLMONTH C R
+
+:DAYADD                             # (d --)
+  DAY F A
+  D K 1 L DA_BACK *
+  D YR F MON F DIM C G DA_FWD *
+  DAY T R
+:DA_BACK
+  !
+  K -1 MONTHADD C
+  YR F MON F DIM C DAY T R
+:DA_FWD
+  !
+  K 1 MONTHADD C
+  K 1 DAY T R
+
+# ---------------------------------------------------------------------
+# the screen
+# ---------------------------------------------------------------------
+:PANW     UI_W F K 2 M K 5 V R
+:PANX     UI_W F PANW C S R
+:TOPH     UI_TS F K 76 M R          # the title, the day, and the weekday names
+:CELLW    PANX C K 7 V R
+:CELLH    UI_AH F TOPH C S K 6 V R
+:LINEH    UI_TS F K 20 M R
+
+:CELLXY                             # (col row -- x y)
+  CELLH C M TOPH C A
+  Z CELLW C M Z R
+
+:DAYAT                              # (col row -- day | 0)
+  K 7 M A FIRSTDOW C S K 1 A
+  D K 1 L DY_NO *
+  D YR F MON F DIM C G DY_NO *
+  R
+:DY_NO
+  ! K 0 R
+
+:DRAW
+  K 0 K 0 UI_W F UI_AH F UI_BACK F FILLRECT
+  TITLE C
+  WEEKDAYS C
+  K 0 GR T
+:DR_R
+  GR F K 6 L N DR_E *
+  K 0 GC T
+:DR_C
+  GC F K 7 L N DR_NR *
+  CELLDRAW C
+  GC F K 1 A GC T DR_C B
+:DR_NR
+  GR F K 1 A GR T DR_R B
+:DR_E
+  PANEL C
+  BARS C R
+
+:TITLE                              # (--)
+  TTB UI_NEW C
+  MON F K 1 S K 3 < MONTHS A F UI_ADD C
+  K 32 UI_ADDC C YR F UI_ADDN C
+  DIRTY F N TI_1 *
+  &" *" UI_ADD C
+:TI_1
+  TTB UI_TS F K 12 M UI_TS F K 10 M K 0xFFE45E UI_PUT C
+  DSTR C  UI_TS F K 12 M  UI_TS F K 32 M  K 0x5A6488 UI_PUT C R
+
+:DSTR                               # (-- text)  the day the cursor is on
+  DAYB UI_NEW C
+  YR F UI_ADDN C K '-' UI_ADDC C MON F PAD2 C K '-' UI_ADDC C DAY F PAD2 C
+  K 32 UI_ADDC C
+  DAY F DAYNO C K 4 A K 7 % K 7 A K 7 % K 3 < WEEKS A F UI_ADD C
+  DAYB R
+
+:WEEKDAYS                           # (--)
+  K 0 GC T
+:WD_L
+  GC F K 7 L N WD_E *
+  GC F K 3 < WEEKS A F
+  GC F CELLW C M UI_TS F K 8 M A
+  TOPH C UI_TS F K 20 M S
+  K 0x5A6488 UI_PUT C
+  GC F K 1 A GC T WD_L B
+:WD_E
+  K 0 TOPH C PANX C UI_TS F K 2 M K 0x2A1F4A FILLRECT R
+
+:CELLDRAW                           # (--)  the cell GC GR
+  GC F GR F DAYAT C D N CD_R *
+  CDAY2 T
+  GC F GR F CELLXY C CY T CX T
+  CDAY2 F DAY F E N CD_1 *
+  CX F CY F  CELLW C UI_TS F K 2 M S  CELLH C UI_TS F K 2 M S  K 0x2A0F45 FILLRECT
+  CX F CY F  UI_TS F K 3 M  CELLH C UI_TS F K 2 M S  K 0xFF2BD6 FILLRECT
+:CD_1
+  CDAY2 F UI_NUM C
+  CX F UI_TS F K 8 M A  CY F UI_TS F K 5 M A
+  DAYCOL C UI_PUT C
+  CDAY2 F HASNOTE C N CD_2 *
+  CDAY2 F NOTEAT C CELLFIT C
+  CX F UI_TS F K 8 M A  CY F UI_TS F K 24 M A
+  K 0x00F0FF UI_PUT C
+:CD_2
+  R
+:CD_R
+  ! R
+
+:DAYCOL                             # (-- rgb)  today stands out
+  CDAY2 F TDAY F E  YR F TYR F E P  MON F TMON F E P  N DC_1 *
+  K 0x39FF14 R
+:DC_1
+  K 0xF0F6FF R
+
+:CELLCH   CELLW C UI_TS F K 12 M S UI_TS F K 8 M V K 1 MAX R
+:CELLFIT                            # (text -- text)  cut to the width of a day
+  D STRLEN CELLCH C L CF_R *
+  D CUTB CELLCH C m
+  K 0 CUTB CELLCH C A t
+  ! CUTB R
+:CF_R
+  R
+
+:PANEL                              # (--)  the month's notes, one to a line
+  PANX C K 0 PANW C UI_AH F K 0x0C0820 FILLRECT
+  PANX C K 0 UI_TS F K 2 M UI_AH F K 0x2A1F4A FILLRECT
+  PTB UI_NEW C &"this month: " UI_ADD C MONTHNOTES C UI_ADDN C
+  &" of " UI_ADD C NENT F UI_ADDN C
+  PTB PANX C UI_TS F K 16 M A UI_TS F K 10 M K 0xFFE45E UI_PUT C
+  K 0 PL T
+  K 1
+:PA_L
+  D NDMAX G PA_E *
+  D HASNOTE C N PA_N *
+  PL F PROWS C L N PA_E *
+  D PLINE C
+  PL F K 1 A PL T
+:PA_N
+  K 1 A PA_L B
+:PA_E
+  !
+  PL F N PA_NONE *
+  R
+:PA_NONE
+  &"(nothing this month)" PANX C UI_TS F K 16 M A UI_TS F K 34 M K 0x5A6488 UI_PUT C R
+
+:MONTHNOTES                         # (-- how many days of this month have one)
+  K 0 MN T
+  K 1
+:MN_L
+  D NDMAX G MN_E *
+  D HASNOTE C MN F A MN T
+  K 1 A MN_L B
+:MN_E
+  ! MN F R
+
+:PROWS    UI_AH F UI_TS F K 34 M S LINEH C V K 1 MAX R
+:PLINE                              # (day --)
+  D PLD T
+  PLB UI_NEW C
+  D PAD2 C K 32 UI_ADDC C
+  NOTEAT C UI_ADD C
+  PLB PANFIT C
+  PANX C UI_TS F K 16 M A
+  PL F LINEH C M UI_TS F K 34 M A
+  PANCOL C UI_PUT C R
+:PANCOL                             # (-- rgb)  the day the cursor is on stands out
+  PLD F DAY F E N PC_1 *
+  K 0xFFE45E R
+:PC_1
+  K 0xA9B8D0 R
+:PANCH    PANW C UI_TS F K 24 M S UI_TS F K 8 M V K 4 MAX R
+:PANFIT                             # (text -- text)
+  D STRLEN PANCH C L PF_R *
+  D CUTB PANCH C m
+  K 0 CUTB PANCH C A t
+  ! CUTB R
+:PF_R
+  R
+
+:BARS
+  EDITING F N BA_1 *
+  BARB UI_NEW C &"writing " UI_ADD C DSTR C UI_ADD C &": " UI_ADD C
+  EDB UI_ADD C K '_' UI_ADDC C
+  BARB UI_BAR C
+  NOTE K 0xA9B8D0 UI_SAY C R
+:BA_1
+  ASKQ F N BA_3 *
+  &"it is not saved: Q again leaves it, S saves it first, any other key stays" UI_BAR C
+  BA_2 B
+:BA_3
+  &"arrows \xC2\xB7 Enter: write \xC2\xB7 N/P: month \xC2\xB7 T: today \xC2\xB7 Backspace: rub out \xC2\xB7 S: save \xC2\xB7 Q: quit" UI_BAR C
+:BA_2
+  NOTE K 0xA9B8D0 UI_SAY C R
+
+# ---------------------------------------------------------------------
+# keys and the mouse
+# ---------------------------------------------------------------------
+:KEYS
+:KE_L
+  UI_KEY C D K -1 E KE_E *
+  EDITING F N KE_NOED *
+  EDKEY C KE_L B
+:KE_NOED
+  ASKQ F N KE_NOQ *
+  ASKKEY C KE_L B
+:KE_NOQ
+  D K 2000 E KE_CLICK *
+  D K 1001 E KE_UP *
+  D K 1002 E KE_DN *
+  D K 1003 E KE_RT *
+  D K 1004 E KE_LF *
+  D K 10 E U K 13 E O KE_EDIT *
+  D K 8 E U K 127 E O KE_RUB *
+  D K 'N' E KE_NEXT *
+  D K 'P' E KE_PREV *
+  D K 'T' E KE_TODAY *
+  D K 'S' E KE_SAVE *
+  D K 'R' E KE_RELOAD *
+  D K 'Q' E U K 27 E O KE_Q *
+  ! KE_L B
+:KE_E      ! R
+:KE_UP     ! K -7 DAYADD C KE_L B
+:KE_DN     ! K 7 DAYADD C KE_L B
+:KE_RT     ! K 1 DAYADD C KE_L B
+:KE_LF     ! K -1 DAYADD C KE_L B
+:KE_NEXT   ! K 1 MONTHADD C KE_L B
+:KE_PREV   ! K -1 MONTHADD C KE_L B
+:KE_TODAY  ! TODAY C FILLMONTH C KE_L B
+:KE_SAVE   ! SAVEFILE C KE_L B
+:KE_RELOAD ! LOADFILE C FILLMONTH C KE_L B
+:KE_RUB    ! K 0 DAY F NOTEAT C t  KEEPDAY C
+  NOTE UI_NEW C &"the day is clear again" UI_ADD C KE_L B
+:KE_EDIT   ! BEGIN C KE_L B
+:KE_Q      ! DIRTY F N KE_QQ *
+  K 1 ASKQ T KE_L B
+:KE_QQ     K 1 QUITS T R
+
+:BEGIN                              # (--)  start writing the day's note
+  DAY F NOTEAT C EDB SCPY C
+  EDB STRLEN EDN T
+  K 1 EDITING T  K 1 UI_CASE T R
+
+:EDKEY                              # (key --)
+  D K 27 E ED_ESC *
+  D K 10 E U K 13 E O ED_OK *
+  D K 8 E U K 127 E O ED_BS *
+  D K 32 L ED_X *
+  D K 126 G ED_X *
+  EDN F NW K 2 S G ED_X *
+  EDB EDN F A t
+  EDN F K 1 A EDN T  K 0 EDB EDN F A t R
+:ED_X      ! R
+:ED_BS     ! EDN F N ED_R *
+  EDN F K 1 S EDN T  K 0 EDB EDN F A t R
+:ED_R      R
+:ED_OK     ! DONE C R
+:ED_ESC    ! K 0 EDITING T K 0 UI_CASE T
+  NOTE UI_NEW C &"left as it was" UI_ADD C R
+
+:DONE                               # (--)  keep what was typed
+  K 0 EDITING T  K 0 UI_CASE T
+  EDB DAY F NOTEAT C SCPY C
+  KEEPDAY C R
+
+:ASKKEY                             # (key --)
+  D K 'Q' E U K 27 E O AQ_Y *
+  D K 'S' E AQ_S *
+  ! K 0 ASKQ T R
+:AQ_Y      ! K 1 QUITS T K 0 ASKQ T R
+:AQ_S      ! K 0 ASKQ T SAVEFILE C R
+
+:KE_CLICK
+  !
+  UI_MX F PANX C L N KE_L *
+  UI_MY F TOPH C L KE_L *
+  UI_MX F CELLW C V
+  UI_MY F TOPH C S CELLH C V
+  D K 6 L N CK_X *
+  U K 7 L N CK_X *
+  DAYAT C D N CK_X2 *
+  D DAY F E CK_SAME *
+  DAY T KE_L B
+:CK_SAME
+  DAY T BEGIN C KE_L B
+:CK_X2
+  ! KE_L B
+:CK_X
+  ! ! KE_L B
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:MONTHS   .quad M_1 M_2 M_3 M_4 M_5 M_6 M_7 M_8 M_9 M_10 M_11 M_12
+:M_1      .string "January"
+:M_2      .string "February"
+:M_3      .string "March"
+:M_4      .string "April"
+:M_5      .string "May"
+:M_6      .string "June"
+:M_7      .string "July"
+:M_8      .string "August"
+:M_9      .string "September"
+:M_10     .string "October"
+:M_11     .string "November"
+:M_12     .string "December"
+.align 8
+:WEEKS    .quad W_0 W_1 W_2 W_3 W_4 W_5 W_6
+:W_0      .string "Sun"
+:W_1      .string "Mon"
+:W_2      .string "Tue"
+:W_3      .string "Wed"
+:W_4      .string "Thu"
+:W_5      .string "Fri"
+:W_6      .string "Sat"
+.align 8
+:YR       .quad 0
+:MON      .quad 1
+:DAY      .quad 1
+:TYR      .quad 0
+:TMON     .quad 0
+:TDAY     .quad 0
+:NENT     .quad 0
+:QUITS    .quad 0
+:FRAMES   .quad 0
+:DIRTY    .quad 0
+:ASKQ     .quad 0
+:EDITING  .quad 0
+:EDN      .quad 0
+:DY       .quad 0
+:DM       .quad 0
+:DD       .quad 0
+:DER      .quad 0
+:DYOE     .quad 0
+:DMP      .quad 0
+:DDOY     .quad 0
+:DDOE     .quad 0
+:CER      .quad 0
+:CDOE     .quad 0
+:CYOE     .quad 0
+:CDOY     .quad 0
+:CMP      .quad 0
+:CYR      .quad 0
+:CMON     .quad 0
+:CDAY     .quad 0
+:IY       .quad 0
+:IM       .quad 0
+:PN       .quad 0
+:PP       .quad 0
+:LY       .quad 0
+:LM       .quad 0
+:LD       .quad 0
+:LN       .quad 0
+:LNO      .quad 0
+:SDAY     .quad 0
+:STX      .quad 0
+:SIX      .quad 0
+:SVN      .quad 0
+:GC       .quad 0
+:GR       .quad 0
+:CX       .quad 0
+:CY       .quad 0
+:CDAY2    .quad 0
+:PL       .quad 0
+:PLD      .quad 0
+:MN       .quad 0
+:ABUF     .zero 256
+:DAYB     .zero 64
+:TTB      .zero 128
+:PTB      .zero 128
+:PLB      .zero 160
+:CUTB     .zero 160
+:LINEB    .zero 128
+:EDB      .zero 128
+:BARB     .zero 256
+:NOTE     .zero 256
+:PATH     .zero 256

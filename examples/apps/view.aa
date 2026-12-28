@@ -1,0 +1,527 @@
+# view.aa -- look at a picture, full screen
+#   catg> view cat.png           that picture, and the others beside it
+#   catg> view /pics             the first picture in that folder
+#   catg> view                   the folder you are in
+#
+#   N or space / P    the next picture, the last one
+#   F    fit it to the screen        1   one dot of it to one dot of the screen
+#   + -  nearer, further away        arrows   move about in it
+#   I    what it is (name, size, how much of it is on the screen)
+#   S    a slide show, three seconds a picture        Q or Esc   quit
+#   The mouse: click the left half for the last picture, the right half
+#   for the next one.
+#
+# PNG, GIF and JPEG are read by lib/img.aa -- the browser's own decoder --
+# through IMGINFO (what size is it?), IMGNEED (how much room will it want?)
+# and IMGDECODE (the pixels). Nothing is read from the disk until the
+# picture is wanted, so a folder of big pictures opens at once.
+#
+# Drawing fits the picture by walking the screen, not the picture, so a
+# picture is never drawn twice over the same dot and shrinking never leaves
+# gaps. The screen x -> picture x sum is worked out once into XMAP and the
+# y one into YMAP, which leaves one table look-up a dot; and the picture is
+# only drawn again when something changes, so holding a key still answers.
+
+.const XMAP   0x480000              # screen x -> picture x, or -1
+.const YMAP   0x484000              # screen y -> picture y, or -1
+.const ROWB   0x488000              # one row of the screen, being made
+.const DIRB   0x48A000              # the folder: 64 bytes an entry
+.const EMAX   1024
+.const NAMES  0x49A000              # the pictures in it: 64 bytes a name
+.const NMAX   512
+.const PICRAW 0x4C0000              # the file's bytes: up to 1 MB
+.const PICMAX 0x100000
+.const PICOUT 0x5C0000              # and its pixels, up to the end of what a
+.const PICOMAX 0x840000             # program has (2.1 million dots: 1920 x 1080 fits)
+  MAIN B
+.include "ui.inc"
+:MAIN
+  ARGS C
+  UI_OPEN C N NOFB *
+  SCANDIR C
+  OPENPIC C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C  K 1 PSTALE T
+:LO_1
+  SHOWTIME C
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  GEND R
+:NOFB
+  "view draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# text and paths
+# ---------------------------------------------------------------------
+:SCPY                               # (src dst --)
+  U f U t
+  U f N SC_E *
+  K 1 A Z K 1 A Z SCPY B
+:SC_E
+  ! ! R
+
+:APPEND                             # (text dst --)
+  D STRLEN A SCPY B
+
+:JOIN                               # (dir name dst --)  dst = dir + "/" + name
+  JD T JN T
+  JD F SCPY C
+  JD F STRLEN K 1 G JO_S *
+  JO_C B
+:JO_S
+  &"/" JD F APPEND C
+:JO_C
+  JN F JD F APPEND C R
+
+:LEAF                               # (path -- its last part)
+  D
+:LF_L
+  D f D N LF_E *
+  K 47 E N LF_N *
+  Z ! K 1 A D LF_L B
+:LF_N
+  K 1 A LF_L B
+:LF_E
+  ! ! R
+
+:UPC                                # (byte -- byte)
+  D K 'a' L UC_R *  D K 'z' G UC_R *  K 32 S
+:UC_R
+  R
+
+:ENDS                               # (text tail -- flag)  tail is already small letters
+  EN_T T
+  D STRLEN EN_T F STRLEN S
+  D K 0 L EN_NO *
+  A ENEQ C R
+:EN_NO
+  ! ! K 0 R
+:ENEQ                               # (p -- flag)  p against EN_T, capitals and small alike
+  EN_P T
+:EQ_L
+  EN_T F f N EQ_Y *
+  EN_P F f UPC C EN_T F f UPC C E N EQ_N *
+  EN_P F K 1 A EN_P T  EN_T F K 1 A EN_T T  EQ_L B
+:EQ_Y
+  K 1 R
+:EQ_N
+  K 0 R
+
+:ISPIC                              # (name -- flag)
+  D &".png" ENDS C IP_Y *
+  D &".gif" ENDS C IP_Y *
+  D &".jpg" ENDS C IP_Y *
+  D &".jpeg" ENDS C IP_Y *
+  ! K 0 R
+:IP_Y
+  ! K 1 R
+
+:ARGS                               # (--)  DIR and, if one was named, WANT
+  CWD DIR SCPY C
+  K 0 WANT t
+  ARGV ABUF ARGV STRLEN K 200 MIN m
+  K 0 ABUF K 200 A t
+  ABUF f N AR_R *
+  ABUF ISPIC C N AR_DIR *
+  ABUF LEAF C WANT SCPY C           # a picture: the folder it is in
+  ABUF ABSOF C
+  DBUF UPTO C
+  DBUF DIR SCPY C R
+:AR_DIR
+  ABUF ABSOF C
+  DBUF DIR SCPY C R
+:AR_R
+  R
+
+:ABSOF                              # (text --)  DBUF: that path from the root
+  D f K 47 E AB_A *
+  CWD Z DBUF JOIN C R
+:AB_A
+  DBUF SCPY C R
+
+:UPTO                               # (path --)  cut its last part off
+  D D STRLEN A
+:UT_L
+  D K 2 ' E UT_ROOT *
+  D f K 47 E N UT_N *
+  K 0 Z t  ! R
+:UT_N
+  K 1 S UT_L B
+:UT_ROOT
+  ! K 0 Z K 1 A t R
+
+# ---------------------------------------------------------------------
+# the pictures in the folder
+# ---------------------------------------------------------------------
+:NAMEAT   K 6 < NAMES A R           # (i -- its name)
+:ENT      K 6 < DIRB A R            # (i -- its 64 bytes)
+
+:SCANDIR                            # (--)  NAMES: the pictures, by name
+  K 0 NPIC T
+  DIR DIRB EMAX FSLIST
+  D K 0 L SD_NO *
+  NENT T
+  K 0
+:SD_L
+  D NENT F L N SD_E *
+  D ENT C K 40 A f K 1 E N SD_N *
+  D ENT C ISPIC C N SD_N *
+  NPIC F NMAX L N SD_N *
+  D ENT C NPIC F NAMEAT C SCPY C
+  NPIC F K 1 A NPIC T
+:SD_N
+  K 1 A SD_L B
+:SD_E
+  !
+  SORT C
+  FINDWANT C R
+:SD_NO
+  ! K 0 NPIC T  K 1 NODIR T
+  DIR FSFIND N SD_NO2 *
+  NOTE UI_NEW C DIR UI_ADD C
+  &" is not a picture this reads (PNG, GIF or JPEG)" UI_ADD C R
+:SD_NO2
+  NOTE UI_NEW C &"no such folder: " UI_ADD C DIR UI_ADD C R
+
+:SORT                               # (--)  by name, capitals and small alike
+  NPIC F K 2 L SO_R *
+  K 1
+:SO_I
+  D NPIC F L N SO_E *
+  D NAMEAT C TMPN SCPY C
+  D
+:SO_J
+  D K 0 G N SO_P *
+  TMPN K 1 ' K 1 S NAMEAT C NCMP C K 0 L N SO_P *
+  D K 1 S NAMEAT C U NAMEAT C K 64 m
+  K 1 S SO_J B
+:SO_P
+  TMPN Z NAMEAT C SCPY C
+  K 1 A SO_I B
+:SO_E
+  ! R
+:SO_R
+  R
+
+:NCMP                               # (a b -- -1 | 0 | 1)
+  NB T NA T
+:NC_L
+  NA F f UPC C CA T
+  NB F f UPC C CB T
+  CA F CB F E N NC_D *
+  CA F N NC_EQ *
+  NA F K 1 A NA T  NB F K 1 A NB T  NC_L B
+:NC_D
+  CA F CB F u NC_LT *
+  K 1 R
+:NC_LT    K -1 R
+:NC_EQ    K 0 R
+
+:FINDWANT                           # (--)  the picture named on the command line
+  K 0 CUR T
+  WANT f N FW_R *
+  K 0
+:FW_L
+  D NPIC F L N FW_E *
+  D NAMEAT C WANT STREQ FW_HIT *
+  K 1 A FW_L B
+:FW_HIT
+  CUR T R
+:FW_E
+  ! R
+:FW_R
+  R
+
+# ---------------------------------------------------------------------
+# one picture
+# ---------------------------------------------------------------------
+:OPENPIC                            # (--)  read the picture CUR is on
+  K 0 GOOD T
+  K 1 PSTALE T
+  NPIC F N OP_NONE *
+  DIR CUR F NAMEAT C PBUF JOIN C
+  PBUF FSFIND D N OP_NOFILE *
+  D FSSIZE D K 0 L OP_BAD *
+  PSIZE T
+  PSIZE F PICMAX G OP_BIG *
+  K 0 PICRAW PSIZE F FSREAD
+  PSIZE F E N OP_SHORT *
+  PICRAW PSIZE F IMGINFO N OP_NOPIC *
+  IMGNEED PICOMAX G OP_BIG2 *
+  PICRAW PSIZE F PICOUT PICOMAX IMGDECODE N OP_NOPIC *
+  K 1 GOOD T
+  FITIT C
+  NOTE UI_NEW C CUR F K 1 A UI_ADDN C K '/' UI_ADDC C NPIC F UI_ADDN C
+  K 32 UI_ADDC C CUR F NAMEAT C UI_ADD C R
+:OP_NONE
+  NODIR F R                         # SCANDIR has already said why
+  NOTE UI_NEW C &"no pictures in " UI_ADD C DIR UI_ADD C
+  &" (PNG, GIF or JPEG)" UI_ADD C R
+:OP_NOFILE
+  ! NOTE UI_NEW C PBUF UI_ADD C &" is not there" UI_ADD C R
+:OP_BAD
+  ! ! NOTE UI_NEW C PBUF UI_ADD C &" is a folder" UI_ADD C R
+:OP_BIG
+  ! NOTE UI_NEW C CUR F NAMEAT C UI_ADD C &" is too big to read here" UI_ADD C R
+:OP_BIG2
+  NOTE UI_NEW C CUR F NAMEAT C UI_ADD C
+  &" would want more memory than there is" UI_ADD C R
+:OP_SHORT
+  NOTE UI_NEW C &"only part of " UI_ADD C CUR F NAMEAT C UI_ADD C
+  &" could be read" UI_ADD C R
+:OP_NOPIC
+  NOTE UI_NEW C CUR F NAMEAT C UI_ADD C &" could not be read as a picture" UI_ADD C R
+
+:MOVEPIC                            # (d --)
+  NPIC F N MP_R *
+  CUR F A NPIC F A NPIC F % CUR T
+  OPENPIC C R
+:MP_R
+  ! R
+
+# ---------------------------------------------------------------------
+# how big, and where
+# ---------------------------------------------------------------------
+:FITIT                              # (--)  the whole picture on the screen
+  UI_W F K 8 < __IMG_W F K 1 MAX V
+  UI_AH F K 8 < __IMG_H F K 1 MAX V
+  MIN K 1 MAX K 65536 MIN ZOOM T
+  CENTRE C R
+
+:ONE2ONE                            # (--)
+  K 256 ZOOM T
+  CENTRE C R
+
+:CENTRE                             # (--)
+  UI_W F PW C S K 1 a OX T
+  UI_AH F PH C S K 1 a OY T
+  K 1 PSTALE T R
+
+:PW       __IMG_W F ZOOM F M K 8 > K 1 MAX R     # (-- how wide it is now)
+:PH       __IMG_H F ZOOM F M K 8 > K 1 MAX R
+
+:ZMUL                               # (n --)  ZOOM times n / 4
+  ZOOM F M K 4 V K 16 MAX K 65536 MIN
+  D ZOOM F E N ZM_1 *
+  ! R
+:ZM_1
+  ZOOM T
+  K 1 PSTALE T R
+
+:PAN                                # (dx dy --)
+  OY F A OY T
+  OX F A OX T
+  K 1 PSTALE T R
+
+:MAPS                               # (--)  the two tables the drawing reads
+  K 0
+:MX_L
+  D UI_W F L N MX_E *
+  D OX F S
+  D K 0 L MX_BAD *                  # left of it: divide truncates, so -1 would read dot 0
+  K 8 < ZOOM F V
+  D __IMG_W F L N MX_BAD *
+  U K 3 < XMAP A T
+  K 1 A MX_L B
+:MX_BAD
+  ! K -1 U K 3 < XMAP A T
+  K 1 A MX_L B
+:MX_E
+  !
+  K 0
+:MY_L
+  D UI_AH F L N MY_E *
+  D OY F S
+  D K 0 L MY_BAD *
+  K 8 < ZOOM F V
+  D __IMG_H F L N MY_BAD *
+  U K 3 < YMAP A T
+  K 1 A MY_L B
+:MY_BAD
+  ! K -1 U K 3 < YMAP A T
+  K 1 A MY_L B
+:MY_E
+  ! R
+
+# ---------------------------------------------------------------------
+# the screen
+# ---------------------------------------------------------------------
+:DRAW
+  PSTALE F N DR_BAR *
+  K 0 PSTALE T
+  K 0 K 0 UI_W F UI_AH F K 0x07050E FILLRECT
+  GOOD F N DR_BAR *
+  MAPS C
+  K 0 DY T
+:DR_Y
+  DY F UI_AH F L N DR_BAR *
+  DY F K 3 < YMAP A F SY T
+  SY F K 0 L DR_SKIP *
+  ROWMAKE C
+  ROWB K 0 DY F UI_W F K 1 BLIT
+:DR_SKIP
+  DY F K 1 A DY T DR_Y B
+:DR_BAR
+  INFO F N DR_B2 *
+  INFOBOX C
+:DR_B2
+  BARS C R
+
+:ROWMAKE                            # (--)  the row of the screen DY is on
+  SY F __IMG_W F M K 2 < PICOUT A SROW T
+  K 0
+:RM_L
+  D UI_W F L N RM_E *
+  D K 3 < XMAP A F
+  D K 0 L RM_BG *
+  K 2 < SROW F A k
+  U K 2 < ROWB A l
+  K 1 A RM_L B
+:RM_BG
+  ! K 0x07050E U K 2 < ROWB A l
+  K 1 A RM_L B
+:RM_E
+  ! R
+
+:INFOBOX                            # (--)  what this picture is
+  K 0 K 0 UI_W F UI_TS F K 44 M K 0x0C0820 FILLRECT
+  IB1 UI_NEW C
+  CUR F K 1 A UI_ADDN C K '/' UI_ADDC C NPIC F UI_ADDN C
+  &"  " UI_ADD C
+  NPIC F N IB_NONE *
+  CUR F NAMEAT C UI_ADD C
+:IB_NONE
+  IB1 UI_TS F K 8 M UI_TS F K 4 M K 0xFFE45E UI_PUT C
+  IB2 UI_NEW C
+  GOOD F N IB_NOPIC *
+  __IMG_KIND F K 1 S K 3 < KINDS A F UI_ADD C
+  &", " UI_ADD C __IMG_W F UI_ADDN C &" x " UI_ADD C __IMG_H F UI_ADDN C
+  &", " UI_ADD C PSIZE F UI_ADDN C &" bytes, at " UI_ADD C
+  ZOOM F K 100 M K 8 > UI_ADDN C K '%' UI_ADDC C
+  IB_E B
+:IB_NOPIC
+  &"nothing to show" UI_ADD C
+:IB_E
+  IB2 UI_TS F K 8 M UI_TS F K 24 M K 0xA9B8D0 UI_PUT C R
+
+:BARS
+  SHOW F N BA_1 *
+  &"slide show \xC2\xB7 any key stops it" UI_BAR C
+  BA_2 B
+:BA_1
+  &"N/P or space \xC2\xB7 F: fit \xC2\xB7 1: one to one \xC2\xB7 + -: nearer \xC2\xB7 arrows: move \xC2\xB7 I: what \xC2\xB7 S: show \xC2\xB7 Q: quit" UI_BAR C
+:BA_2
+  NOTE K 0xA9B8D0 UI_SAY C R
+
+:SHOWTIME                           # (--)  the slide show's clock
+  SHOW F N ST_R *
+  __TICKS F NEXTAT F L ST_R *
+  K 1 MOVEPIC C
+  __TICKS F K 300 A NEXTAT T
+:ST_R
+  R
+
+# ---------------------------------------------------------------------
+# keys and the mouse
+# ---------------------------------------------------------------------
+:KEYS
+:KE_L
+  UI_KEY C D K -1 E KE_E *
+  SHOW F N KE_NS *
+  ! K 0 SHOW T
+  NOTE UI_NEW C &"the slide show has stopped" UI_ADD C KE_L B
+:KE_NS
+  D K 2000 E KE_CLICK *
+  D K 'N' E U K 32 E O KE_NEXT *
+  D K 'P' E KE_PREV *
+  D K 'F' E KE_FIT *
+  D K '1' E KE_ONE *
+  D K '+' E U K '=' E O KE_IN *
+  D K '-' E U K '_' E O KE_OUT *
+  D K 'I' E KE_INFO *
+  D K 'S' E KE_SHOW *
+  D K 1001 E KE_UP *
+  D K 1002 E KE_DN *
+  D K 1003 E KE_RT *
+  D K 1004 E KE_LF *
+  D K 'Q' E U K 27 E O KE_Q *
+  ! KE_L B
+:KE_E      ! R
+:KE_NEXT   ! K 1 MOVEPIC C KE_L B
+:KE_PREV   ! K -1 MOVEPIC C KE_L B
+:KE_FIT    ! FITIT C KE_L B
+:KE_ONE    ! ONE2ONE C KE_L B
+:KE_IN     ! K 5 ZMUL C KE_L B
+:KE_OUT    ! K 3 ZMUL C KE_L B
+:KE_INFO   ! INFO F N KI_ON *
+  K 0 INFO T  K 1 PSTALE T KE_L B
+:KI_ON     K 1 INFO T  K 1 PSTALE T KE_L B
+:KE_UP     ! K 0 STEP C PAN C KE_L B
+:KE_DN     ! K 0 STEP C ~ PAN C KE_L B
+:KE_RT     ! STEP C ~ K 0 PAN C KE_L B
+:KE_LF     ! STEP C K 0 PAN C KE_L B
+:KE_SHOW   ! SHOW F N KS_ON *
+  K 0 SHOW T
+  NOTE UI_NEW C &"the slide show has stopped" UI_ADD C KE_L B
+:KS_ON     K 1 SHOW T  __TICKS F K 300 A NEXTAT T
+  NOTE UI_NEW C &"a slide show: three seconds a picture" UI_ADD C KE_L B
+:KE_Q      ! K 1 QUITS T R
+
+:STEP     UI_W F K 8 V K 8 MAX R    # (-- how far an arrow moves)
+
+:KE_CLICK
+  !
+  UI_MX F UI_W F K 1 > L KE_LEFT *
+  K 1 MOVEPIC C KE_L B
+:KE_LEFT
+  K -1 MOVEPIC C KE_L B
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:KINDS    .quad K_PNG K_GIF K_JPG
+:K_PNG    .string "PNG"
+:K_GIF    .string "GIF"
+:K_JPG    .string "JPEG"
+.align 8
+:NENT     .quad 0
+:NPIC     .quad 0
+:NODIR    .quad 0
+:CUR      .quad 0
+:GOOD     .quad 0
+:PSIZE    .quad 0
+:ZOOM     .quad 256
+:OX       .quad 0
+:OY       .quad 0
+:PSTALE   .quad 1
+:INFO     .quad 1
+:SHOW     .quad 0
+:NEXTAT   .quad 0
+:QUITS    .quad 0
+:FRAMES   .quad 0
+:DY       .quad 0
+:SY       .quad 0
+:SROW     .quad 0
+:JD       .quad 0
+:JN       .quad 0
+:NA       .quad 0
+:NB       .quad 0
+:CA       .quad 0
+:CB       .quad 0
+:EN_T     .quad 0
+:EN_P     .quad 0
+:TMPN     .zero 64
+:ABUF     .zero 256
+:PBUF     .zero 1024
+:DBUF     .zero 1024
+:DIR      .zero 1024
+:WANT     .zero 64
+:IB1      .zero 256
+:IB2      .zero 256
+:NOTE     .zero 256

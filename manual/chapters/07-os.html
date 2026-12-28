@@ -104,7 +104,7 @@ Paths work as you'd expect: <code>/dna/small</code>, <code>apps/hello</code>, <c
 
 <h2 id="editor">The editor</h2>
 <p><code>edit FILE</code> opens a file on the disk, or starts a new one, in a full-screen editor built into the kernel (<code>lib/edit.aa</code>). Programs can be written, run and fixed without leaving the OS.</p>
-<shot name="os-edit" class="os">Writing <code>hi.aa</code> in the editor. The bottom lines show the file, <code>line 6/6, col 1</code> and the keys.</shot>
+<shot name="os-edit" class="os"><code>hi.aa</code> in the editor, in the colours of a CATG64 source. The bottom lines show the file, <code>line 6/6, col 1</code> and the keys.</shot>
 <div class="tbl"><table>
 <thead><tr><th>key</th><th>does</th></tr></thead>
 <tbody>
@@ -113,12 +113,26 @@ Paths work as you'd expect: <code>/dna/small</code>, <code>apps/hello</code>, <c
 <tr><td><kbd>Backspace</kbd> <kbd>Delete</kbd> <kbd>Tab</kbd></td><td>as usual (tabs show as 8 columns)</td></tr>
 <tr><td><kbd>^S</kbd> (or <kbd>^O</kbd>)</td><td>save</td></tr>
 <tr><td><kbd>^Q</kbd> (or <kbd>^X</kbd>)</td><td>quit; with unsaved changes it asks for a second <kbd>^Q</kbd></td></tr>
+<tr><td><kbd>^Z</kbd> / <kbd>^Y</kbd></td><td>undo / do it again</td></tr>
 <tr><td><kbd>^F</kbd> (or <kbd>^W</kbd>)</td><td>find, ignoring case, wrapping around; Enter on an empty prompt finds again</td></tr>
+<tr><td><kbd>^T</kbd> (or <kbd>^\</kbd>)</td><td>find and replace: it stops at each match for <kbd>y</kbd>, <kbd>n</kbd>, <kbd>a</kbd> = all the rest, or <kbd>Esc</kbd></td></tr>
 <tr><td><kbd>^G</kbd></td><td>go to a line</td></tr>
 <tr><td><kbd>^K</kbd> / <kbd>^U</kbd></td><td>cut the line (several in a row collect lines) / paste</td></tr>
-<tr><td><kbd>^R</kbd></td><td>save and run the file (<code>X.aa</code>, DNA, or a program); a key brings you back</td></tr>
+<tr><td><kbd>^R</kbd> or <kbd>F5</kbd></td><td>save and run the file (<code>X.aa</code>, DNA, or a program); a key brings you back</td></tr>
+<tr><td><kbd>F2</kbd> <kbd>F3</kbd> <kbd>F10</kbd></td><td>save, find again, quit</td></tr>
 </tbody></table></div>
-<p>Lines wider than the screen scroll sideways and are marked with <code>&gt;</code>. The editor holds up to 15 MB and has no undo.</p>
+<p>Lines wider than the screen scroll sideways and are marked with <code>&gt;</code>. The editor holds up to 15 MB.</p>
+<p><b>Undo.</b> Every change &mdash; a letter, a cut, a paste, a replace &mdash; leaves a record in a history of 896 KB beside the text:
+<kbd>^Z</kbd> steps back over one and turns it round, <kbd>^Y</kbd> steps forward and does it again. Letters typed one after another
+count as one change a line, and a whole replace, even a replace of every match in the file, is one change, so one <kbd>^Z</kbd> takes
+all of it back. A new change drops whatever was waiting to be redone, and when the history is full the oldest changes go.</p>
+<p><b>Colour.</b> A <code>.aa</code> or <code>.inc</code> source is coloured as it is drawn: comments green, strings yellow, numbers magenta,
+<code>.directives</code> cyan, <code>:labels</code> bright magenta, and opcodes and names in capitals bright cyan. DNA (<code>.fa</code>,
+<code>.fna</code>, <code>.fasta</code>, or any file beginning with <code>&gt;</code>) is coloured base by base in the colours
+<a href="@disks#lens"><code>lens</code></a> uses &mdash; A green, C blue, G yellow, T red &mdash; with the title line in cyan. Any other file
+is left in the terminal's own colours. The screen is still sent row by row, and a row now goes out again when either its text or its
+colours have changed (<code>__ED_SHADOW</code>, <code>__ED_CSHAD</code>).</p>
+<shot name="os-edit2" class="os">A longer source, <code>garden.aa</code>, open at line 140 of 615: comments green, strings and <code>'c'</code> characters yellow, numbers magenta, <code>:labels</code> bright magenta, opcodes and names in capitals bright cyan. A name with an underscore in it, such as <code>I_GROWN</code>, is left plain.</shot>
 <shot name="os-editrun" class="os small"><kbd>^R</kbd>: the OS assembles <code>hi.aa</code>, runs it, and waits for a key to go back to the editor.</shot>
 
 <h2>The assembler: running source in the OS</h2>

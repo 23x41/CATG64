@@ -132,7 +132,7 @@ R
 <ul>
 <li><b><code>EVENT</code></b> is the terminal's own event queue: one key or mouse event, or <code>-1</code> if none is waiting. A game cannot use <code>GETC</code> or <code>POLLC</code>
 for this — they read <code>__KBHOOK</code>, which <code>lib/term.aa</code> fills with <i>characters only</i>, so an arrow key never reaches the program. From
-<code>EVENT</code> the arrows arrive as 1001 up, 1002 down, 1003 right and 1004 left, and the mouse as 2000 and up with its column and row packed above the code.</li>
+<code>EVENT</code> the arrows arrive as 1001 up, 1002 down, 1003 right and 1004 left, F1 to F12 as 1011 to 1022, and the mouse as 2000 and up with its column and row packed above the code.</li>
 <li><b><code>COLS</code> and <code>ROWS</code></b> are the size of the screen in characters, so the board can be cut to fit it. <code>snake</code> gives each cell two
 columns, which is what makes the board look square.</li>
 <li><b><code>__TICKS</code></b> is the counter the kernel's timer handler keeps, 100 a second (<code>__HZ</code>), and it is the whole clock: a step every

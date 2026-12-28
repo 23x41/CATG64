@@ -15,7 +15,7 @@
 #
 # Keys are numbers: characters, Enter 10, Tab 9, Backspace 8, Esc 27,
 # Ctrl+letter 1..26, 1001 up 1002 down 1003 right 1004 left 1005 Home
-# 1006 End 1007 PgUp 1008 PgDn 1009 Delete; mouse 2000 press/drag,
+# 1006 End 1007 PgUp 1008 PgDn 1009 Delete 1011..1022 F1..F12; mouse 2000 press/drag,
 # 2001 release, 2002 wheel up, 2003 wheel down (column, row, button:
 # 0 left 1 middle 2 right, +32 while dragging).
 #
@@ -812,6 +812,8 @@
   D K 0x1D E __TS_CTRL *
   D K 0x3A E __TS_CAPS *
   D K 0x47 S K 13 ULT __TS_PAD *               # keypad without num lock: the moving keys
+  D K 0x3B S K 10 ULT __TS_FN *                # F1..F10
+  D K 0x57 S K 2 ULT __TS_FN2 *                # F11, F12
   D K 0x3A L N __TS_DROP *
   __T_SHIFT F __TS_SH *
   __KEYMAP A FETCH8 __TS_GOT B
@@ -859,6 +861,8 @@
   R
 :__TS_KENTER ! K 10 __T_PUSH B
 :__TS_KSLASH ! K 47 __T_PUSH B
+:__TS_FN     K 0x3B S K 1011 A __T_PUSH B      # F1..F10 -> 1011..1020
+:__TS_FN2    K 0x57 S K 1021 A __T_PUSH B      # F11, F12 -> 1021, 1022
 
 # ---------------------------------------------------------------------
 # PS/2 mouse (IRQ12)
@@ -1030,11 +1034,15 @@
   __TSE_BUF __TSE_N F A K 1 S FETCH8           # final byte
   D K 65 E __TSE_K1 *  D K 66 E __TSE_K2 *  D K 67 E __TSE_K3 *  D K 68 E __TSE_K4 *
   D K 72 E __TSE_K5 *  D K 70 E __TSE_K6 *
+  D K 80 S D K 4 ULT __TSE_KFO *  !            # \eOP..\eOS: F1..F4
   K 126 E N __TSE_ZERO *
   __TSE_BUF __ATOI C
   D K 1 E U K 7 E O __TSE_K5X *
   D K 4 E U K 8 E O __TSE_K6X *
   D K 5 E __TSE_K7X *  D K 6 E __TSE_K8X *  D K 3 E __TSE_K9X *
+  D K 15 E __TSE_F5 *   D K 17 E __TSE_F6 *   D K 18 E __TSE_F7 *    # 15..24 ~ : F5..F12
+  D K 19 E __TSE_F8 *   D K 20 E __TSE_F9 *   D K 21 E __TSE_F10 *
+  D K 23 E __TSE_F11 *  D K 24 E __TSE_F12 *
   ! K 0 R
 :__TSE_ESCKEY K 27 R
 :__TSE_ZERO K 0 R
@@ -1049,6 +1057,15 @@
 :__TSE_K7X ! K 1007 R
 :__TSE_K8X ! K 1008 R
 :__TSE_K9X ! K 1009 R
+:__TSE_KFO Z ! K 1011 A R                      # ( finalbyte-80 )  \eOP..\eOS
+:__TSE_F5  ! K 1015 R
+:__TSE_F6  ! K 1016 R
+:__TSE_F7  ! K 1017 R
+:__TSE_F8  ! K 1018 R
+:__TSE_F9  ! K 1019 R
+:__TSE_F10 ! K 1020 R
+:__TSE_F11 ! K 1021 R
+:__TSE_F12 ! K 1022 R
 :__TSE_MOUSE                   # ESC [ < b ; col ; row M|m
   __TSE_BUF K 1 A __ATOI C __TSE_MB T
   __TSE_BUF K 1 A __T_SKIPSEMI C D __ATOI C __TSE_COL T

@@ -5,26 +5,34 @@
 #   __ED_RUNHOOK       (name --) the kernel's "run this file" (for ^R), or 0
 #
 # Keys: arrows Home End PgUp PgDn, the mouse wheel, Backspace Delete Tab,
-# Enter (keeps the indentation), ^S save  ^Q quit  ^F find  ^G go to line
-# ^K cut line(s)  ^U paste  ^R save + run  ^A/^E start/end of line.
-# nano's ^O ^X ^W also work.
+# Enter (keeps the indentation), ^S save  ^Q quit  ^Z undo  ^Y redo
+# ^F find  ^T replace  ^G go to line  ^K cut line(s)  ^U paste
+# ^R or F5 save + run  ^A/^E start/end of line.  nano's ^O ^X ^W ^\ also
+# work, and F2 saves, F3 finds again, F10 quits.
 #
 # The text is one block of bytes at __ED_BUF; an edit moves the rest of
 # it with MOVE.  The screen is redrawn row by row, and only the rows that
-# changed are sent to the terminal (__ED_SHADOW holds what is shown).
+# changed are sent to the terminal (__ED_SHADOW holds what is shown, and
+# __ED_CSHAD in what colour).  Every change leaves a record in the history
+# at __ED_HIST, which is what ^Z and ^Y walk over.  A `.aa` source or a
+# FASTA file is coloured as it is drawn (__ED_MODE, __ED_COLOUR).
 # =====================================================================
 .const __ED_MAX     0xF00000          # the text: 15 MB at __ED_BUF
 .const __ED_CUTMAX  0x100000          # cut lines: 1 MB at __ED_CUT
 .const __ED_LOW     0x6000000         # where the four go when RAM is short (beside the browser's JS)
 .const __ED_HIGH    0x16400000        # ... and above the tasks' memory (lib/task.aa) when there is room,
 .const __ED_HIEND   0x17500000        # so the editor and the browser can run at once
-.const __ED_SPAN    0x1020000         # text, cut lines, shadow (64 KB), row
+.const __ED_SPAN    0x1100000         # text, cut lines, the two shadows, the two rows, the history
+.const __ED_HISTMAX 0xE0000           # what ^Z can take back: 896 KB of records
 
-:__ED_SETBUF                   # __ED_BUF, __ED_CUT, __ED_SHADOW (what every screen row shows), __ED_ROW (the row being drawn)
-  __ED_BASE C D __ED_BUF T
+:__ED_SETBUF                   # the text, the cut lines, what every screen row shows (and in what
+  __ED_BASE C D __ED_BUF T     # colour), the row being drawn (and its colours), and the undo history
   D K 0xF00000 A __ED_CUT T
   D K 0x1000000 A __ED_SHADOW T
-  K 0x1010000 A __ED_ROW T R
+  D K 0x1004000 A __ED_CSHAD T
+  D K 0x1010000 A __ED_ROW T
+  D K 0x1010400 A __ED_CROW T
+  K 0x1020000 A __ED_HIST T R
 
 :__ED_BASE                     # ( -- address )
   __AS_RAMTOP C __ED_HIEND L __EDB_LOW *
@@ -56,6 +64,7 @@
   !
 :__EDI_GO
   __ED_NLINES F K 1 A __ED_NLINES T
+  K 0 __ED_NOREC T __ED_HCLR C __ED_SETMODE C
   K 0 __ED_POS T K 0 __ED_TOP T K 0 __ED_TOPLINE T K 0 __ED_HSCR T
   K 0 __ED_WANT T K 0 __ED_DIRTY T K 0 __ED_QCONF T K 0 __ED_CUTN T
   K 0 __ED_LASTK T K 0 __ED_QUIT T K 0 __ED_CENTER T
@@ -117,6 +126,8 @@
 .quad 6 __ED_FIND      23 __ED_FIND     7 __ED_GOTOL     11 __ED_CUTL
 .quad 21 __ED_PASTE    18 __ED_RUN      1 __ED_HOME      5 __ED_END
 .quad 2002 __ED_WUP    2003 __ED_WDOWN
+.quad 26 __ED_UNDOK    25 __ED_REDOK    20 __ED_REPL     28 __ED_REPL
+.quad 1015 __ED_RUN    1012 __ED_SAVE   1013 __ED_FINDAG 1020 __ED_QUITK
 .quad -1 0
 
 # ---------------------------------------------------------------------
@@ -178,6 +189,7 @@
 
 :__ED_INS                      # (byte --)  at the cursor
   __ED_LEN F __ED_MAX L N __EDIN_FULL *
+  D __ED_HB STORE8  K 1 __ED_POS F __ED_HB K 1 __ED_REC C
   __ED_BUF F __ED_POS F A D K 1 A __ED_LEN F __ED_POS F S MOVE
   D __ED_BUF F __ED_POS F A STORE8
   K 10 E __ED_NLINES F A __ED_NLINES T
@@ -188,6 +200,7 @@
 
 :__ED_DELAT                    # (p --)  remove one byte
   D __ED_T4 T
+  K 2 __ED_T4 F __ED_T4 F __ED_BUF F A K 1 __ED_REC C
   __ED_AT C K 10 E D __ED_T5 T
   __ED_NLINES F Z S __ED_NLINES T
   __ED_T4 F __ED_TOP F L N __EDDA_M *
@@ -275,6 +288,7 @@
   __ED_BUF F __ED_CS F A __ED_CUT F __ED_CUTN F A __ED_CN F MOVE
   __ED_CUTN F __ED_CN F A __ED_CUTN T
   __ED_NLINES F __ED_CS F __ED_CE F __ED_NLS C S __ED_NLINES T
+  K 2 __ED_CS F __ED_BUF F __ED_CS F A __ED_CN F __ED_REC C
   __ED_BUF F __ED_CE F A __ED_BUF F __ED_CS F A __ED_LEN F __ED_CE F S MOVE
   __ED_LEN F __ED_CN F S __ED_LEN T
   __ED_CS F __ED_POS T K 1 __ED_DIRTY T
@@ -286,6 +300,7 @@
 :__ED_PASTE                    # ^U: the cut buffer goes in at the cursor
   __ED_CUTN F N __EDM_R *
   __ED_LEN F __ED_CUTN F A __ED_MAX G __EDPA_FULL *
+  K 1 __ED_POS F __ED_CUT F __ED_CUTN F __ED_REC C
   __ED_BUF F __ED_POS F A D __ED_CUTN F A __ED_LEN F __ED_POS F S MOVE
   __ED_CUT F __ED_BUF F __ED_POS F A __ED_CUTN F MOVE
   __ED_LEN F __ED_CUTN F A __ED_LEN T
@@ -335,6 +350,10 @@
 :__EDF_HIT
   __ED_POS T K 1 __ED_CENTER T __ED_SETWANT B
 
+:__ED_FINDAG                   # F3: the same again, or ask when nothing has been looked for yet
+  __ED_FINDS FETCH8 N __ED_FIND *
+  __EDF_OLD B
+
 :__ED_LOWER                    # (c -- c, A-Z made a-z)
   D K 'A' S K 26 ULT N __EDLW_R *
   K 32 O
@@ -375,6 +394,7 @@
   __ED_NAME __FS_FIND C D N __EDR_GONE *        # a big program may have used this memory:
   __ED_BUF F __FS_LOAD C N __EDR_GONE0 *          # the text comes back from the disk
   K 0 __ED_LEN F __ED_NLS C K 1 A __ED_NLINES T
+  __ED_HCLR C
   __ED_POS F __ED_LEN F __MIN C __ED_POS T
   K 0 __ED_TOP T K 0 __ED_TOPLINE T K 1 __ED_CENTER T
   __ED_SETWANT B
@@ -384,6 +404,374 @@
   R
 :__EDR_NO
   &"^R needs the kernel's run command" __ED_SAY B
+
+# ---------------------------------------------------------------------
+# undo and redo
+#
+# Every change to the text leaves a record in the history at __ED_HIST:
+#
+#     kind (8)   pos (8)   len (8)   the bytes (len)   its size (8)
+#
+# kind 1 says len bytes went in at pos, 2 says they came out, and +256
+# says the record before it belongs to the same change (one replace, even
+# a replace of everything, is one change).  __ED_HC is how far the history
+# has been done: ^Z steps back over a record and turns it round, ^Y steps
+# forward and does it again.  A new change drops whatever was waiting to
+# be redone, and letters typed one after another are collected into one
+# record a line, so ^Z takes back a line at a time.  The size at the end
+# of a record is what lets ^Z walk backwards.
+# ---------------------------------------------------------------------
+:__ED_HCLR                     # nothing to undo (a new file, or one read back from the disk)
+  K 0 __ED_HN T K 0 __ED_HC T K 0 __ED_HJOIN T R
+
+:__ED_REC                      # (kind pos addr len --)  remember one change
+  __ED_HRL T __ED_HRA T __ED_HRP T __ED_HRK T
+  __ED_NOREC F __EDRC_R *                                 # undo and redo don't remember
+  __ED_HC F __ED_HN T                                     # a new change: nothing waits to be redone
+  __ED_HRL F K 1 E N __EDRC_NEW *                         # one byte: try to add it to the last record
+  __ED_HJOIN F N __EDRC_NEW *
+  __ED_HN F N __EDRC_NEW *
+  __ED_HRA F FETCH8 K 10 E __EDRC_NEW *                   # a new line starts a new record
+  __ED_HIST F __ED_HN F A K 8 S F __ED_HSZ T              # the record the history ends with
+  __ED_HN F __ED_HSZ F S __ED_HIST F A __ED_HRC T
+  __ED_HRC F F __ED_HRK F E N __EDRC_NEW *                # the same kind, and in no group
+  __ED_HSZ F K 4128 G __EDRC_NEW *                        # and not longer than 4 KB
+  __ED_HN F K 1 A __ED_HISTMAX G __EDRC_NEW *
+  __ED_HRC F K 8 A F __ED_HRQ T
+  __ED_HRC F K 16 A F __ED_HRN T
+  __ED_HRQ F __ED_HRN F A __ED_HRP F E __EDRC_APP *       # it ends where this one begins: add at the end
+  __ED_HRP F K 1 A __ED_HRQ F E N __EDRC_NEW *            # or it begins just after: add at the front
+  __ED_HRC F K 24 A D K 1 A __ED_HRN F MOVE
+  __ED_HRA F FETCH8 __ED_HRC F K 24 A STORE8
+  __ED_HRP F __ED_HRC F K 8 A T
+  __EDRC_GREW B
+:__EDRC_APP
+  __ED_HRA F FETCH8 __ED_HRC F K 24 A __ED_HRN F A STORE8
+:__EDRC_GREW
+  __ED_HRN F K 1 A __ED_HRC F K 16 A T
+  __ED_HSZ F K 1 A __ED_HRC F K 24 A __ED_HRN F A K 1 A T
+  __ED_HN F K 1 A D __ED_HN T __ED_HC T R
+:__EDRC_NEW
+  __ED_HRL F K 32 A __ED_HSZ T
+  __ED_HSZ F __ED_HISTMAX L N __EDRC_WIPE *               # a change too big to remember at all
+:__EDRC_ROOM
+  __ED_HN F __ED_HSZ F A __ED_HISTMAX L __EDRC_FITS *
+  __ED_HN F N __EDRC_WIPE *
+  __ED_HIST F K 16 A F K 32 A __ED_HDROP T                # no room: the oldest record goes
+  __ED_HIST F __ED_HDROP F A __ED_HIST F __ED_HN F __ED_HDROP F S MOVE
+  __ED_HN F __ED_HDROP F S __ED_HN T
+  __ED_HC F __ED_HDROP F S K 0 __MAX C __ED_HC T
+  __EDRC_ROOM B
+:__EDRC_FITS
+  __ED_HIST F __ED_HN F A __ED_HRC T
+  __ED_HRK F __ED_HRC F T
+  __ED_HRP F __ED_HRC F K 8 A T
+  __ED_HRL F __ED_HRC F K 16 A T
+  __ED_HRA F __ED_HRC F K 24 A __ED_HRL F MOVE
+  __ED_HSZ F __ED_HRC F K 24 A __ED_HRL F A T
+  __ED_HN F __ED_HSZ F A D __ED_HN T __ED_HC T
+  K 0 __ED_HJOIN T
+  __ED_HRL F K 1 E N __EDRC_R *                           # only typing is collected
+  __ED_HRA F FETCH8 K 10 E __EDRC_R *
+  K 1 __ED_HJOIN T
+:__EDRC_R
+  R
+:__EDRC_WIPE
+  __ED_HCLR C R
+
+:__ED_BINS                     # (pos addr len --)  bytes into the text, without a record
+  __ED_BL T __ED_BA T __ED_BP T
+  __ED_BL F N __EDBI_R *
+  __ED_LEN F __ED_BL F A __ED_MAX G __EDBI_FULL *
+  __ED_BUF F __ED_BP F A D __ED_BL F A __ED_LEN F __ED_BP F S MOVE
+  __ED_BA F __ED_BUF F __ED_BP F A __ED_BL F MOVE
+  __ED_LEN F __ED_BL F A __ED_LEN T
+  __ED_NLINES F __ED_BP F D __ED_BL F A __ED_NLS C A __ED_NLINES T
+  K 1 __ED_DIRTY T
+:__EDBI_R
+  R
+:__EDBI_FULL
+  &"the editor holds 15 MB at most" __ED_SAY B
+
+:__ED_BDEL                     # (pos len --)  bytes out of the text, without a record
+  __ED_BL T __ED_BP T
+  __ED_BL F N __EDBD_R *
+  __ED_NLINES F __ED_BP F D __ED_BL F A __ED_NLS C S K 1 __MAX C __ED_NLINES T
+  __ED_BUF F __ED_BP F A __ED_BL F A __ED_BUF F __ED_BP F A __ED_LEN F __ED_BP F S __ED_BL F S MOVE
+  __ED_LEN F __ED_BL F S __ED_LEN T
+  K 1 __ED_DIRTY T
+:__EDBD_R
+  R
+
+:__ED_UNDOK                    # ^Z
+  __ED_HC F N __EDUN_NO *
+  K 1 __ED_NOREC T
+:__EDUN_L
+  __ED_HIST F __ED_HC F A K 8 S F __ED_RSZ T              # the record before the cursor
+  __ED_HC F __ED_RSZ F S __ED_HC T
+  __ED_HIST F __ED_HC F A __ED_RC T
+  __ED_RC F F __ED_RK T
+  __ED_RC F K 8 A F __ED_RPOS T
+  __ED_RC F K 16 A F __ED_RLEN T
+  __ED_RK F K 1 P N __EDUN_DEL *
+  __ED_RPOS F __ED_RLEN F __ED_BDEL C                     # it went in: take it out again
+  __ED_RPOS F __ED_POS T
+  __EDUN_ON B
+:__EDUN_DEL
+  __ED_RPOS F __ED_RC F K 24 A __ED_RLEN F __ED_BINS C    # it came out: put it back
+  __ED_RPOS F __ED_RLEN F A __ED_POS T
+:__EDUN_ON
+  __ED_RK F K 256 P N __EDUN_E *                          # the one before belongs to it
+  __ED_HC F __EDUN_L *
+:__EDUN_E
+  __ED_UDONE C &"undone" __ED_SAY B
+:__EDUN_NO
+  &"nothing to undo" __ED_SAY B
+
+:__ED_REDOK                    # ^Y
+  __ED_HC F __ED_HN F L N __EDRD_NO *
+  K 1 __ED_NOREC T
+:__EDRD_L
+  __ED_HIST F __ED_HC F A __ED_RC T
+  __ED_RC F F __ED_RK T
+  __ED_RC F K 8 A F __ED_RPOS T
+  __ED_RC F K 16 A F __ED_RLEN T
+  __ED_RK F K 1 P N __EDRD_DEL *
+  __ED_RPOS F __ED_RC F K 24 A __ED_RLEN F __ED_BINS C
+  __ED_RPOS F __ED_RLEN F A __ED_POS T
+  __EDRD_ON B
+:__EDRD_DEL
+  __ED_RPOS F __ED_RLEN F __ED_BDEL C
+  __ED_RPOS F __ED_POS T
+:__EDRD_ON
+  __ED_HC F __ED_RLEN F A K 32 A __ED_HC T
+  __ED_HC F __ED_HN F L N __EDRD_E *
+  __ED_HIST F __ED_HC F A F K 256 P __EDRD_L *
+:__EDRD_E
+  __ED_UDONE C &"done again" __ED_SAY B
+:__EDRD_NO
+  &"nothing to do again" __ED_SAY B
+
+:__ED_UDONE                    # after ^Z or ^Y: the cursor is in view and nothing is being collected
+  K 0 __ED_NOREC T K 0 __ED_HJOIN T
+  __ED_POS F __ED_LEN F __MIN C __ED_POS T
+  K 0 __ED_TOP T K 0 __ED_TOPLINE T K 1 __ED_CENTER T
+  __ED_SETWANT B
+
+# ---------------------------------------------------------------------
+# find and replace
+# ---------------------------------------------------------------------
+:__ED_SEEK                     # (p -- q | -1)  the next match at or after p
+:__EDSK_L
+  D __ED_LEN F L N __EDSK_NO *
+  D __ED_MATCH C __EDSK_R *
+  K 1 A __EDSK_L B
+:__EDSK_NO
+  ! K -1
+:__EDSK_R
+  R
+
+:__ED_REPL                     # ^T: find and replace, match by match
+  &"Replace (find): " __ED_PROMPT C N __EDRP_STOP *
+  __ED_PBUF FETCH8 N __EDRP_STOP *
+  __ED_PBUF __ED_FINDS __FX_SCPY C
+  &"... with: " __ED_PROMPT C N __EDRP_STOP *
+  __ED_PBUF __ED_REPLS __FX_SCPY C
+  K 0 __ED_RN T K 0 __ED_RALL T K 0 __ED_RGRP T
+  __ED_FINDS __STRLEN C __ED_FLEN T
+  __ED_REPLS __STRLEN C __ED_NEWN T
+:__EDRP_L
+  __ED_POS F __ED_SEEK C D K 0 L __EDRP_END *
+  __ED_POS T
+  __ED_RALL F __EDRP_DO *
+  K 1 __ED_CENTER T
+  &"Replace this one?  y  n  a = all  Esc = stop" __ED_SAY C
+  __ED_DRAW C __ED_KEY C
+  D K 'a' E U K 'A' E O __EDRP_ALL *
+  D K 'y' E U K 'Y' E O U K 10 E O __EDRP_YES *
+  D K 'n' E U K 'N' E O U K 32 E O __EDRP_NO *
+  ! __EDRP_DONE B
+:__EDRP_ALL
+  ! K 1 __ED_RALL T __EDRP_DO B
+:__EDRP_YES
+  ! __EDRP_DO B
+:__EDRP_NO
+  ! __ED_POS F K 1 A __ED_POS T __EDRP_L B
+:__EDRP_DO
+  K 2 __ED_RGRP F O __ED_POS F __ED_BUF F __ED_POS F A __ED_FLEN F __ED_REC C
+  K 256 __ED_RGRP T                                       # the rest of this replace is one change with it
+  __ED_POS F __ED_FLEN F __ED_BDEL C
+  K 1 __ED_RGRP F O __ED_POS F __ED_REPLS __ED_NEWN F __ED_REC C
+  __ED_POS F __ED_REPLS __ED_NEWN F __ED_BINS C
+  __ED_POS F __ED_NEWN F A __ED_POS T
+  __ED_RN F K 1 A __ED_RN T
+  __EDRP_L B
+:__EDRP_END
+  !
+:__EDRP_DONE
+  K 0 __ED_RALL T K 0 __ED_HJOIN T K 1 __ED_CENTER T __ED_SETWANT C
+  __ED_RN F N __EDRP_NONE *
+  &"replaced " __ED_SAY C __ED_RN F __ED_SAYN B
+:__EDRP_NONE
+  &"nothing replaced: " __ED_SAY C __ED_FINDS __ED_SAYS B
+:__EDRP_STOP
+  R
+
+# ---------------------------------------------------------------------
+# colour
+#
+# __ED_MODE: 0 plain text, 1 a CATG64 source (.aa or .inc), 2 DNA (.fa,
+# .fna, .fasta, or any file that begins with >).  __ED_COMPOSE asks
+# __ED_COLOUR for the colour of each byte it draws; at the start of a
+# token __ED_CSCAN (source) or __ED_DSCAN (DNA) works out the class and
+# how many more characters share it (__ED_CC, __ED_CRUN).  __ED_SGR is
+# what each class looks like.
+# ---------------------------------------------------------------------
+:__ED_SETMODE                  # (--)  from the name, and the first byte of the text
+  K 0 __ED_MODE T
+  __ED_NAME &".aa" __ED_ENDS C __EDSM_CODE *
+  __ED_NAME &".inc" __ED_ENDS C __EDSM_CODE *
+  __ED_LEN F N __EDSM_NAMES *
+  __ED_BUF F FETCH8 K '>' E __EDSM_DNA *
+:__EDSM_NAMES
+  __ED_NAME &".fa" __ED_ENDS C __EDSM_DNA *
+  __ED_NAME &".fna" __ED_ENDS C __EDSM_DNA *
+  __ED_NAME &".fasta" __ED_ENDS C __EDSM_DNA *
+  R
+:__EDSM_CODE  K 1 __ED_MODE T R
+:__EDSM_DNA   K 2 __ED_MODE T R
+
+:__ED_ENDS                     # (text tail -- flag)
+  __ED_ET T
+  D __STRLEN C __ED_ET F __STRLEN C S
+  D K 0 L __EDND_NO *
+  A __ED_ET F __STREQ C R
+:__EDND_NO
+  ! ! K 0 R
+
+:__ED_COLOUR                   # (p --)  __ED_CC is the colour of the byte there
+  __ED_MODE F N __EDCL_PLAIN *
+  __ED_CRUN F N __EDCL_NEW *
+  ! __ED_CRUN F K 1 S __ED_CRUN T R
+:__EDCL_NEW
+  __ED_MODE F K 2 E __ED_DSCAN *
+  __ED_CSCAN B
+:__EDCL_PLAIN
+  ! R
+
+:__ED_DIG   K '0' S K 10 ULT R                            # (byte -- flag)
+:__ED_TOEOL D __ED_LEND C Z S R                           # (p -- bytes to the end of its line)
+
+:__ED_WORDLN                   # (p -- bytes to the next space, tab or new line)
+  D
+:__EDWL_L                      # ( p q )
+  D __ED_LEN F L N __EDWL_E *
+  D __ED_AT C D K 32 E U K 9 E O U K 10 E O __EDWL_E2 *
+  ! K 1 A __EDWL_L B
+:__EDWL_E2
+  !
+:__EDWL_E
+  Z S R
+
+:__ED_STRLN                    # (p -- the length of the string that starts at that quote)
+  D K 1 A
+:__EDSL_L                      # ( p q )
+  D __ED_LEN F L N __EDSL_E *
+  D __ED_AT C D K 10 E __EDSL_E2 *
+  D K 92 E __EDSL_ESC *                                   # \ : the byte after it belongs to the string
+  K 34 E __EDSL_CLOSE *
+  K 1 A __EDSL_L B
+:__EDSL_ESC
+  ! K 2 A __EDSL_L B
+:__EDSL_CLOSE
+  K 1 A
+:__EDSL_E
+  Z S R
+:__EDSL_E2
+  ! __EDSL_E B
+
+:__ED_CSCAN                    # (p --)  one token of a CATG64 source
+  D __ED_AT C __ED_B T
+  __ED_B F K '#' E __EDCS_COM *
+  __ED_B F K '"' E __EDCS_STR *
+  __ED_B F K '&' E __EDCS_AMP *
+  __ED_B F K 39 E __EDCS_CH *
+  __ED_B F K ':' E __EDCS_LAB *
+  __ED_B F K '.' E __EDCS_DOT *
+  __ED_B F __ED_DIG C __EDCS_NUM *
+  __ED_B F K '-' E __EDCS_MIN *
+  __ED_B F D K 32 E Z K 9 E O __EDCS_SP *
+  __EDCS_WORD B
+:__EDCS_SP                                                # a space or a tab: no colour
+  ! K 0 __ED_CC T K 0 __ED_CRUN T R
+:__EDCS_COM                                               # a comment, to the end of the line
+  K 1 __ED_CC T __ED_TOEOL C K 1 S __ED_CRUN T R
+:__EDCS_STR                                               # "...."
+  K 2 __ED_CC T __ED_STRLN C K 1 S __ED_CRUN T R
+:__EDCS_AMP                                               # &"...."
+  D K 1 A __ED_AT C K '"' E N __EDCS_WORD *
+  K 2 __ED_CC T K 1 A __ED_STRLN C __ED_CRUN T R
+:__EDCS_CH                                                # 'x'
+  D K 2 A __ED_AT C K 39 E N __EDCS_WORD *
+  ! K 2 __ED_CC T K 2 __ED_CRUN T R
+:__EDCS_LAB                                               # :LABEL
+  K 5 __ED_CC T __ED_WORDLN C K 1 S __ED_CRUN T R
+:__EDCS_DOT                                               # .const and the other directives
+  K 4 __ED_CC T __ED_WORDLN C K 1 S __ED_CRUN T R
+:__EDCS_MIN                                               # -5 is a number, - on its own is an opcode
+  D K 1 A __ED_AT C __ED_DIG C N __EDCS_WORD *
+:__EDCS_NUM
+  K 3 __ED_CC T __ED_WORDLN C K 1 S __ED_CRUN T R
+:__EDCS_WORD                                              # an opcode, a name in capitals, or anything else
+  D __ED_WORDLN C K 1 __MAX C D K 1 S __ED_CRUN T __ED_WN T
+  K 6 __ED_CC T
+  __ED_WN F K 1 E __EDCW_R *                              # every single character is an opcode
+  __ED_WN F K 10 G __EDCW_PLAIN *
+  K 0 __ED_WI T
+:__EDCW_L
+  __ED_WI F __ED_WN F L N __EDCW_R *
+  D __ED_WI F A __ED_AT C D K 'A' S K 26 ULT Z __ED_DIG C O N __EDCW_PLAIN *
+  __ED_WI F K 1 A __ED_WI T __EDCW_L B
+:__EDCW_PLAIN
+  K 0 __ED_CC T
+:__EDCW_R
+  ! R
+
+:__ED_DSCAN                    # (p --)  a FASTA title, or one base
+  K 0 __ED_CRUN T
+  D __ED_AT C K '>' E N __EDDS_BASE *
+  D __ED_LSTART C U E N __EDDS_BASE *
+  K 4 __ED_CC T __ED_TOEOL C K 1 S __ED_CRUN T R
+:__EDDS_BASE
+  __ED_AT C __ED_LOWER C __ED_BASECL C __ED_CC T R
+
+:__ED_BASECL                   # (base -- class)  the colours `lens` paints the bases in
+  D K 'a' E __EDBC_A *
+  D K 'c' E __EDBC_C *
+  D K 'g' E __EDBC_G *
+  D K 't' E U K 'u' E O __EDBC_T *
+  ! K 0 R
+:__EDBC_A ! K 7 R
+:__EDBC_C ! K 8 R
+:__EDBC_G ! K 9 R
+:__EDBC_T ! K 10 R
+
+:__ED_SGR                      # (class --)  tell the terminal that colour
+  D K 1 E __EDSG_1 *  D K 2 E __EDSG_2 *  D K 3 E __EDSG_3 *
+  D K 4 E __EDSG_4 *  D K 5 E __EDSG_5 *  D K 6 E __EDSG_6 *
+  D K 7 E __EDSG_7 *  D K 8 E __EDSG_8 *  D K 9 E __EDSG_9 *
+  D K 10 E __EDSG_10 *
+  ! "\e[0m" R
+:__EDSG_1  ! "\e[32m" R                                   # a comment
+:__EDSG_2  ! "\e[33m" R                                   # a string
+:__EDSG_3  ! "\e[35m" R                                   # a number
+:__EDSG_4  ! "\e[36m" R                                   # a directive, or a FASTA title
+:__EDSG_5  ! "\e[95m" R                                   # a label
+:__EDSG_6  ! "\e[96m" R                                   # an opcode or a name in capitals
+:__EDSG_7  ! "\e[92m" R                                   # A
+:__EDSG_8  ! "\e[94m" R                                   # C
+:__EDSG_9  ! "\e[93m" R                                   # G
+:__EDSG_10 ! "\e[91m" R                                   # T or U
 
 # ---------------------------------------------------------------------
 # the status line's messages
@@ -423,7 +811,8 @@
 # the screen
 # ---------------------------------------------------------------------
 :__ED_FORGET                   # the screen is unknown: draw every row next time
-  __ED_SHADOW F K 16384 K 0 FILL R
+  __ED_SHADOW F K 16384 K 0 FILL
+  __ED_CSHAD F K 16384 K 255 FILL R
 
 :__ED_GOTO                     # (row col --)  move the terminal's cursor
   K 27 __PUTC C K '[' __PUTC C
@@ -472,6 +861,7 @@
   __ED_RY F K 1 A __ED_RY T __EDD_ROW B
 :__EDD_STATUS
   __ED_ROW F __ED_COLS F K 32 FILL
+  __ED_CROW F __ED_COLS F K 0 FILL
   K 1 __ED_NAME __ED_RSTR C
   __ED_DIRTY F N __EDD_S1 *
   &" (modified)" __ED_RSTR C
@@ -484,7 +874,8 @@
 :__EDD_S2
   ! K 1 __ED_ATTR T __ED_TROWS F __ED_FLUSH C
   __ED_ROW F __ED_COLS F K 32 FILL
-  K 1 &"^S save  ^Q quit  ^F find  ^G go to line  ^K cut line  ^U paste  ^R save+run" __ED_RSTR C !
+  __ED_CROW F __ED_COLS F K 0 FILL
+  K 1 &"^S save ^Q quit ^Z undo ^Y redo ^F find ^T replace ^K cut ^U paste F5 run" __ED_RSTR C !
   K 0 __ED_ATTR T __ED_TROWS F K 1 A __ED_FLUSH C
   __ED_CURLINE F __ED_TOPLINE F S __ED_CCOL F __ED_HSCR F S __ED_GOTO B
 
@@ -499,13 +890,16 @@
 :__ED_RNUM                     # (col n -- col')
   __ED_NUMB __NK_ITOA C __ED_NUMB __ED_RSTR B
 
-:__ED_COMPOSE                  # one line of text -> __ED_ROW; __ED_RP moves to the next line (-1: none)
-  __ED_ROW F __ED_COLS F K 32 FILL
+:__ED_COMPOSE                  # one line of text -> __ED_ROW and its colours -> __ED_CROW;
+  __ED_ROW F __ED_COLS F K 32 FILL          # __ED_RP moves to the next line (-1: none)
+  __ED_CROW F __ED_COLS F K 0 FILL
+  K 0 __ED_CC T K 0 __ED_CRUN T
   __ED_RP F K 0 L __EDC_R *
   K 0 __ED_C T __ED_RP F
 :__EDC_L                       # ( p )
   D __ED_LEN F L N __EDC_EOF *
   __ED_C F __ED_HSCR F __ED_COLS F A G __EDC_LONG *
+  D __ED_COLOUR C
   D __ED_AT C D K 10 E __EDC_NL *
   D K 9 E __EDC_TAB *
   D K 32 L U K 126 G O N __EDC_PR *
@@ -532,27 +926,36 @@
 :__ED_PUT                      # (byte column --)  column of the text -> place on the screen
   __ED_HSCR F S D K 0 L __EDPT_NO *
   D __ED_COLS F L N __EDPT_OVER *
+  D __ED_CROW F A __ED_CC F Z STORE8
   __ED_ROW F A STORE8 R
 :__EDPT_OVER
   ! ! K '>' __ED_ROW F __ED_COLS F K 1 S A STORE8 R
 :__EDPT_NO
   ! ! R
 
-:__ED_FLUSH                    # (row --)  send __ED_ROW there if it is not what is shown
-  D __ED_COLS F M __ED_SHADOW F A __ED_SP T __ED_FY T
-  __ED_ROW F __ED_SP F __ED_COLS F __ED_MEMEQ C __EDFL_SAME *
+:__ED_FLUSH                    # (row --)  send __ED_ROW there if it is not what is shown, in its colours
+  D __ED_COLS F M D __ED_CSHAD F A __ED_CSP T __ED_SHADOW F A __ED_SP T __ED_FY T
+  __ED_ROW F __ED_SP F __ED_COLS F __ED_MEMEQ C
+  __ED_CROW F __ED_CSP F __ED_COLS F __ED_MEMEQ C P __EDFL_SAME *
   __ED_FY F K 0 __ED_GOTO C
   "\e[0m"
   __ED_ATTR F N __EDFL_P *
   "\e[7m"
 :__EDFL_P
+  K 0 __ED_LC T
   K 0
 :__EDFL_L
   D __ED_COLS F L N __EDFL_E *
+  D __ED_CROW F A FETCH8 D __ED_LC F E N __EDFL_COL *
+  !
+:__EDFL_C2
   D __ED_ROW F A FETCH8 __PUTC C K 1 A __EDFL_L B
+:__EDFL_COL
+  D __ED_LC T __ED_SGR C __EDFL_C2 B
 :__EDFL_E
   ! "\e[0m"
   __ED_ROW F __ED_SP F __ED_COLS F MOVE
+  __ED_CROW F __ED_CSP F __ED_COLS F MOVE
 :__EDFL_SAME
   R
 
@@ -595,7 +998,10 @@
 :__ED_BUF     .quad 0x6000000
 :__ED_CUT     .quad 0x6F00000
 :__ED_SHADOW  .quad 0x7000000
+:__ED_CSHAD   .quad 0x7004000
 :__ED_ROW     .quad 0x7010000
+:__ED_CROW    .quad 0x7010400
+:__ED_HIST    .quad 0x7020000
 :__ED_CS      .quad 0
 :__ED_CE      .quad 0
 :__ED_CN      .quad 0
@@ -618,8 +1024,45 @@
 :__ED_MN      .quad 0
 :__ED_PL      .quad 0
 :__ED_PN      .quad 0
+:__ED_CSP     .quad 0
+:__ED_LC      .quad 0
+:__ED_MODE    .quad 0
+:__ED_CC      .quad 0
+:__ED_CRUN    .quad 0
+:__ED_B       .quad 0
+:__ED_WN      .quad 0
+:__ED_WI      .quad 0
+:__ED_ET      .quad 0
+:__ED_HN      .quad 0
+:__ED_HC      .quad 0
+:__ED_HJOIN   .quad 0
+:__ED_NOREC   .quad 0
+:__ED_HRK     .quad 0
+:__ED_HRP     .quad 0
+:__ED_HRA     .quad 0
+:__ED_HRL     .quad 0
+:__ED_HRC     .quad 0
+:__ED_HRQ     .quad 0
+:__ED_HRN     .quad 0
+:__ED_HSZ     .quad 0
+:__ED_HDROP   .quad 0
+:__ED_RSZ     .quad 0
+:__ED_RC      .quad 0
+:__ED_RK      .quad 0
+:__ED_RPOS    .quad 0
+:__ED_RLEN    .quad 0
+:__ED_BP      .quad 0
+:__ED_BA      .quad 0
+:__ED_BL      .quad 0
+:__ED_RN      .quad 0
+:__ED_RALL    .quad 0
+:__ED_RGRP    .quad 0
+:__ED_FLEN    .quad 0
+:__ED_NEWN    .quad 0
+:__ED_HB      .quad 0
 :__ED_NAME    .zero 128
 :__ED_MSGB    .zero 160
 :__ED_PBUF    .zero 80
 :__ED_FINDS   .zero 80
+:__ED_REPLS   .zero 80
 :__ED_NUMB    .zero 24

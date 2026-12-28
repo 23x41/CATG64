@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (194 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (195 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -540,7 +540,7 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | SETVEC IRQON IRQOFF EOI PITHZ | interrupt helpers |
 | DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD FSSIZE EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
 | EPOCH | seconds since 1970, from the CMOS clock plus the ticks since (`examples/apps/date.aa`) |
-| EVENT COLS ROWS | one terminal event (keys the arrows included, and the mouse), and the size of the screen (`lib/term.aa`) |
+| EVENT COLS ROWS | one terminal event (keys the arrows and F1–F12 included, and the mouse), and the size of the screen (`lib/term.aa`) |
 | KEYDOWN | `( scancode -- flag )` is that key held down now? Scancode set 1, +0x80 for the keys sent with E0 (the arrows are 0xC8 0xCB 0xCD 0xD0); 0 asks whether the keyboard is this program's. Only the window in front sees keys, and keys from COM1 are never down, as a serial line has no releases (`lib/term.aa`, `games/helix`) |
 | GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GTEXTS GTARGET GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
 | SOUND BEND TONE NOISE SNDPLAY SNDSTREAM SNDFEED SNDHEARD SNDVOL SNDOFF SNDLEFT SNDCARD | the sound card: eight voices at once (`lib/sound.aa`, [Sound](#sound)) |
@@ -588,7 +588,7 @@ that when a timer interrupt is running.
 | `0x8000000`–`0xE000000` | more room for JavaScript, with 224 MB of RAM or more |
 | `0xE000000`+ | the browser's pictures, with 240 MB or more |
 | `0x10000000`–`0x16200000` | the desktop's seven tasks, 14 MB each, with 354 MB or more (`lib/task.aa`) |
-| `0x16400000`–`0x17500000` | the editor's text, when there is room (`lib/edit.aa`) |
+| `0x16400000`–`0x17500000` | the editor's text, cut lines and undo history, when there is room (`lib/edit.aa`) |
 | `0x18000000`–`0x18200000` | the hypervisor's own tables (`lib/svm.aa`) |
 | `0x18200000`+ | memory for virtual PCs, up to 4 GB (`lib/hvmem.aa`) |
 
@@ -1244,14 +1244,29 @@ messages and the keys:
 | Backspace Delete Tab | as usual (tabs show as 8 columns) |
 | `^S` | save (also `^O`) |
 | `^Q` | quit (also `^X`); with unsaved changes it asks for a second `^Q` |
+| `^Z` / `^Y` | undo / do it again |
 | `^F` | find, ignoring case, from the cursor round the end; Enter on an empty prompt finds again (also `^W`) |
+| `^T` | find and replace (also `^\`): it stops at each match for `y`, `n`, `a` = all the rest, or Esc |
 | `^G` | go to a line |
 | `^K` / `^U` | cut the line (several `^K` in a row collect lines) / paste |
-| `^R` | save and run the file (`X.aa`, DNA, or a program), then a key brings you back |
+| `^R`, `F5` | save and run the file (`X.aa`, DNA, or a program), then a key brings you back |
+| `F2` `F3` `F10` | save, find again, quit |
 
 Lines wider than the screen scroll sideways and are marked with `>`.
 
-It holds up to 15 MB and has no undo.
+**Undo** (`^Z`) steps back through the changes one at a time, and `^Y` does them
+again; letters typed one after another count as one change a line, and a whole
+replace -- even a replace of every match in the file -- is one change too. The
+history holds 896 KB of changes, and the oldest go when it is full.
+
+**Colour.** A `.aa` or `.inc` source is drawn with its comments in green, strings in
+yellow, numbers in magenta, `.directives` in cyan, `:labels` in bright magenta
+and the opcodes and names in capitals in bright cyan. DNA (`.fa`, `.fna`,
+`.fasta`, or any file that begins with `>`) is coloured base by base, in the
+same colours `lens` uses: A green, C blue, G yellow, T red, and the title line
+in cyan. Anything else is left in the terminal's own colours.
+
+It holds up to 15 MB.
 
 ## Networking
 

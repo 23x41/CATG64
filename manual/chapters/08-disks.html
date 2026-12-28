@@ -122,6 +122,9 @@ R
 <tr><td class="m">world</td><td>walk about in a place made of three files of DNA: see <a href="#world">below</a></td></tr>
 <tr><td class="m">settings</td><td>the colours, the wallpaper, the volume, the clock and the start-up command: see <a href="#settings">below</a></td></tr>
 <tr><td class="m">files [FOLDER]</td><td>the file manager: copy, move, rename and take away, with a panel that shows what a file holds: see <a href="#files">below</a></td></tr>
+<tr><td class="m">sheet [FILE [DIR]]</td><td>a spreadsheet of whole numbers, with a folder of DNA as one of its sums: see <a href="#sheet">below</a></td></tr>
+<tr><td class="m">notes [YEAR MONTH]</td><td>a month at a time, with a note on any day of it: see <a href="#notes">below</a></td></tr>
+<tr><td class="m">view [FILE|FOLDER]</td><td>a picture, full screen: PNG, GIF or JPEG, fitted or dot for dot: see <a href="#view">below</a></td></tr>
 <tr><td class="m">lens FILE [FILE2]</td><td>a fractal, a walk, a dot plot and stained glass, all from DNA: see <a href="#lens">below</a></td></tr>
 <tr><td class="m">games/…</td><td>thirteen games in a folder of their own: see <a href="#games">the games</a> below</td></tr>
 </tbody></table></div>
@@ -344,6 +347,70 @@ through the API table as <code>FSMKDIR</code>, <code>FSCOPY</code>, <code>FSMOVE
 <i>deep</i> flag: without it a folder has to be empty, with it the folder and all it holds go, which is how <b>D</b> on a folder works.</p>
 <p><code>tests/filestest.py</code> drives the program key by key and click by click, checks the bytes on the disk after every copy, move and delete, and works out both
 pictures in the panel again in Python &mdash; the chaos game and the decoded PNG &mdash; to compare them with the program's own buffer, pixel for pixel.</p>
+
+<h3 id="sheet">Sums over cells, and over genomes: sheet</h3>
+<shot name="sheet">The foot of a sheet filled from <code>/dna/small</code> by <kbd>Ctrl</kbd>+<kbd>D</kbd>: a row for every gene, and under the last of them
+<code>COUNT</code>, <code>SUM</code> and <code>AVG</code> &mdash; 64 genes, 79,733 bases, and 50% G or C on the average.</shot>
+<p><code>sheet</code> is a spreadsheet of whole numbers, sixteen columns (<b>A</b> to <b>P</b>) by a hundred and twenty-eight rows, kept as tab-separated text. <code>sheet</code> on its
+own works on <code>/sheet.tsv</code>, <code>sheet budget.tsv</code> on that file; a file that is not there yet is simply an empty sheet. Typing a letter or a digit begins
+a cell, <kbd>Enter</kbd> keeps it and moves down, <kbd>Esc</kbd> leaves it alone, <kbd>Enter</kbd> on a full cell types it again, and <kbd>Backspace</kbd> on a cell
+empties it. The arrows and <kbd>Tab</kbd> move about, a click picks a cell, and the sheet scrolls to keep the cursor on the screen.</p>
+<p>A cell that reads as a whole number is a <b>number</b>, one that begins with <code>=</code> is <b>worked out</b>, and anything else is <b>text</b>, which counts as
+nothing in a sum. A formula is read by the usual recursive descent &mdash; sums of products of factors &mdash; over:</p>
+<ul>
+<li><b>numbers and the four operations</b>, with <code>%</code> for the remainder and brackets: <code>=(1+2)*3</code>. Division truncates towards zero and a divide by
+nothing is an error, as everywhere else in CATG64.</li>
+<li><b>cells by name</b>: <code>=A1+B2*3</code>. A cell is worked out when it is first needed rather than in row order, so <code>=B1</code> may stand above <code>B1</code>;
+a cell being worked out that is asked for again is a ring, and every cell of the ring is marked <code>#err</code>.</li>
+<li><b>SUM, AVG, MIN, MAX and COUNT</b>, over a range (<code>=SUM(A1:A20)</code>), over a list (<code>=MAX(A1,B1,99)</code>), or over both. They nest
+(<code>=AVG(SUM(A1:A2),MAX(A1:A3))</code>), and a range may hold cells that are themselves worked out. <code>COUNT</code> counts the cells of a range that hold numbers,
+so empty cells and cells of text are passed over.</li>
+</ul>
+<p><kbd>Ctrl</kbd>+<kbd>S</kbd> saves, <kbd>Ctrl</kbd>+<kbd>O</kbd> reads the file again, <kbd>Ctrl</kbd>+<kbd>R</kbd> works it all out again, and <kbd>Esc</kbd> quits
+&mdash; asking first if something has not been saved. What is saved is the text that was typed, formulas and all, so a sheet is as readable with <code>cat</code> as any
+other file, and <code>files</code> shows it in its panel.</p>
+<p><kbd>Ctrl</kbd>+<kbd>D</kbd> is what makes it a DNA spreadsheet. Every FASTA file in the folder named on the command line (or <code>/dna/small</code>) becomes a row:
+its name, how many bases it has, how much of it is G or C, and the counts of A, C, G and T &mdash; read with the same <code>fasta.inc</code> the DNA programs use, so
+lower case, U for T and ambiguous letters are handled the same way. Under the last gene it writes <code>=COUNT(B2:B<i>n</i>)</code>, <code>=SUM(B2:B<i>n</i>)</code> and
+<code>=AVG(C2:C<i>n</i>)</code>, so the sheet counts the genes, adds their lengths and averages their GC content by itself.</p>
+<p><code>tests/sheettest.py</code> writes the formula language out again in Python &mdash; the same grammar, the same truncating division, the same way a ring and a cell
+of text are read &mdash; and compares whole sheets of formulas cell by cell, right down to every way of writing one wrongly.</p>
+
+<h3 id="notes">A month at a time: notes</h3>
+<shot name="notes"><code>notes</code>: December 2026. A day with a note shows it under the number, today is green, and the whole month is listed on the right.</shot>
+<p><code>notes</code> opens this month from the CMOS clock, <code>notes 2027 3</code> another, and <code>notes 2027 3 diary.txt</code> keeps the notes somewhere other than
+the usual place. The arrows pick a day and carry over the ends of a month, <b>N</b> and <b>P</b> are the next and the last month, <b>T</b> is today (which is drawn in
+green), <kbd>Enter</kbd> writes the day's note and <kbd>Backspace</kbd> rubs it out. A click picks a day and a second click on the same day begins writing. <b>S</b> saves,
+<b>R</b> reads the file again, and <b>Q</b> or <kbd>Esc</kbd> quits.</p>
+<p>Everything is kept in one plain text file, <code>/notes.txt</code>, a line to a note:</p>
+<pre><code>2026-12-07 the mice arrive
+2026-12-24 Ada's birthday
+</code></pre>
+<p>in the order the days come, so <code>cat /notes.txt</code> is the whole diary and the editor can write in it as well. A note is held under its <i>day number</i> &mdash;
+days since 1970-01-01 &mdash; which is what keeps the file in order whatever month is being looked at; the month on the screen is a copy of thirty-one days taken out of
+it, and writing a note puts it back and saves the file at once.</p>
+<p>The calendar is Howard Hinnant's <code>days_from_civil</code> and its inverse, the same arithmetic the <code>date</code> command uses: no tables, no
+leap-year cases, and right for any year the 64 bits reach. How long a month is is the difference between the first of it and the first of the next, which needs no table
+either, and the weekday is the day number plus four, modulo seven &mdash; with the remainder made positive, since a day before 1970 is a negative number and CATG64's
+<code>MOD</code> takes the sign of the dividend. <code>tests/notestest.py</code> checks twelve days and seven months against Python's own <code>datetime</code>, leap
+years, century years and years before 1970 included, and clicks all 42 squares of a month to see which day each one picks.</p>
+
+<h3 id="view">A picture, full screen: view</h3>
+<shot name="view"><code>view /pics/island.png</code>, the third of three pictures in the folder, fitted to the screen at 206%. The box at the top says which
+picture it is, what kind, how big, and how near it is being drawn.</shot>
+<p><code>view cat.png</code> shows that picture and lists the others in its folder, <code>view /pics</code> the first picture of a folder, <code>view</code> the folder you
+are in. <b>N</b>, <b>P</b> or <kbd>space</kbd> walk them round and round, and a click on the left or right half of the screen does the same. <b>F</b> fits the picture to
+the screen, <b>1</b> draws it dot for dot, <b>+</b> and <b>-</b> go a quarter nearer and further, the arrows move about in a picture bigger than the screen, <b>I</b>
+turns the box at the top on and off, <b>S</b> runs a slide show of three seconds a picture (any key stops it), and <b>Q</b> or <kbd>Esc</kbd> quits.</p>
+<p>PNG, GIF and JPEG are read by <code>lib/img.aa</code>, the web browser's own decoder, through <code>IMGINFO</code> (what size is it?),
+<code>IMGNEED</code> (how much room will the pixels want?) and <code>IMGDECODE</code>. Nothing is read from the disk until a picture is wanted, so a folder of big
+pictures opens at once.</p>
+<p>The drawing walks the <i>screen</i> rather than the picture: for every dot of the screen it asks which dot of the picture is there. That way a dot is never drawn twice
+over the same place and shrinking leaves no gaps, which drawing the picture dot by dot into a scaled rectangle cannot promise. The sum
+(<code>(x&nbsp;-&nbsp;OX)&nbsp;&times;&nbsp;256&nbsp;/&nbsp;ZOOM</code>) is worked out once a frame into a table for x and another for y, which leaves one look-up a dot,
+and the screen is only drawn again when something has changed, so holding a key down still answers. One row is built in a buffer and sent with a single
+<code>BLIT</code>, so no picture needs a second screen's worth of memory.</p>
+<p><code>tests/viewtest.py</code> works the same sum out again in Python and compares the framebuffer dot for dot &mdash; fitted, one to one, zoomed in and moved about.</p>
 
 <h3 id="lens">Four pictures of a gene: lens</h3>
 <shot name="lens"><code>lens</code>, keys 1 to 4: phage lambda as a fractal, as a walk and as stained glass; and, at the bottom left, the human mitochondrion against the mouse's.</shot>

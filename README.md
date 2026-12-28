@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (195 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (198 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -1115,6 +1115,31 @@ title, its length, how much of it is G or C and the chaos game of its first 100,
 anything else as its first lines of text. The disk work itself is the kernel's: `FSMKDIR`, `FSCOPY`, `FSMOVE` and `FSDEL`
 in `lib/fs.aa`, which any other program can use too.
 
+`sheet` is a spreadsheet of whole numbers, 16 columns (`A` to `P`) by 128 rows: `sheet` on its own works on `/sheet.tsv`, `sheet budget.tsv`
+on that file. Typing a letter or a digit begins a cell, Enter keeps it and Esc leaves it; Backspace on a cell empties it. A cell
+that reads as a whole number is a number, one that begins with `=` is worked out, and anything else is text. A formula takes
+`+ - * / %`, brackets, and cells by name (`=A1+B2*3`), with `SUM`, `AVG`, `MIN`, `MAX` and `COUNT` over a range (`=SUM(A1:A20)`)
+or a list (`=MAX(A1,B1,99)`); they nest, and a range may hold worked-out cells. Cells are worked out when they are needed rather
+than in order, so `=B1` may stand above `B1`; a ring of cells that need each other is marked `#err`, and a cell of
+text counts as nothing in a sum. `^S` saves the sheet as tab-separated text, `^O` reads it again, `^R` works it all out again --
+and **`^D` fills the sheet from DNA**: every FASTA file in the folder named on the command line (or `/dna/small`) becomes a row
+of its name, how many bases it has, how much of it is G or C and the four base counts, with `COUNT`, `SUM` and `AVG` over them in
+the row below, so a column of statistics over real genomes is three keys away.
+
+`notes` is a month at a time with a note on any day of it: `notes` opens this month from the CMOS clock, `notes 2027 3` another.
+The arrows pick a day (and carry over the ends of a month), `N` and `P` are the next and the last month, `T` is today, Enter
+writes the day's note and Backspace rubs it out; a click picks a day and a second click on it begins writing. Everything is kept
+in one plain text file, `/notes.txt`, a line of `YYYY-MM-DD text` to a note in the order the days come, so `cat /notes.txt` is the
+whole diary and the editor can read it. The calendar itself is Howard Hinnant's days-from-civil and its inverse, the arithmetic
+`date` uses: no tables, no leap-year cases, and right for any year the 64 bits reach.
+
+`view` is the picture viewer: `view cat.png` shows that picture and lists the others in its folder, `view /pics` the first picture
+of a folder, `view` the folder you are in. `N`, `P` or space walk them round and round (a click on the left or right half does the
+same), `F` fits the picture to the screen and `1` draws it dot for dot, `+` and `-` go nearer and further, the arrows move about in
+a picture bigger than the screen, `I` says what it is and `S` runs a slide show of three seconds a picture. PNG, GIF and JPEG are
+read by `lib/img.aa`, the browser's own decoder; the picture is drawn by walking the screen rather than the picture, with the
+screen-to-picture sum worked out once into a table, so shrinking leaves no gaps and holding a key still answers.
+
 `world` puts three of these programs together: pick DNA for a creature, a landscape and a garden in drop-down menus of the
 `/dna` folders, and walk about as that creature (`creatures`) on the island its landscape makes (`landscape`), between
 plants grown from the garden's genes (`garden`). A second creature, if you pick one, wanders about and comes over to look
@@ -1153,7 +1178,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `files` (a file manager, with pictures and DNA in its panel), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `files` (a file manager, with pictures and DNA in its panel), `sheet` (a spreadsheet, with a DNA folder as one of its sums), `notes` (a month at a time, with a note on any day), `view` (a picture, full screen), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1671,6 +1696,9 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
 | `settingstest` | the settings: the file read with comments, odd spaces, a negative number and a name the OS does not know; the file written and read back; every setting changed by its own step and stopped at its limits; typing the text ones; the desktop's colours, wallpaper, volume, sounds, clock and tz taken from it; the wallpaper drawn from a gene, every dot of the chaos game against Python; the start-up command the kernel runs; `W` in `lens`; the OS's own build of it |
 | `filestest` | the file manager: the listing sorted folders first and then by name; going in and out of folders; new, copy, move and delete, each checked against the bytes on the disk afterwards; the mouse, its five buttons and the second click; the panel for DNA, a PNG, text and a program; the chaos game and the decoded picture pixel for pixel against the same in Python; a folder that is not there and a name too long; the OS's own build of it |
+| `sheettest` | the spreadsheet: whole sheets of formulas -- numbers, brackets, cells, the five functions, ranges, lists and nesting, every way of writing one wrongly -- against the same grammar and the same truncating division written out again in Python; rings of cells; typing, the cursor and the edges of the sheet; the file saved and read again, byte for byte; the DNA fill against the bases counted in Python; the highlight in the pixels; the OS's own build of it |
+| `notestest` | the notes and calendar: the weekday of twelve days and the length of seven months against Python's `datetime`, leap years, century years and years before 1970 included; all 42 squares of a month, by clicking each one; writing, rubbing out and the order the lines are kept in, with `/notes.txt` compared byte for byte after every change; `N`, `P`, `T` and the arrows over the ends of months and years; today in green and the panel of the month's notes in the pixels; the OS's own build of it |
+| `viewtest` | the picture viewer: the pictures it draws worked out again dot for dot in Python from the same screen-to-picture sum -- fitted, one to one, zoomed in and moved about; the folder listed and sorted; `N`, `P`, space and the mouse round and round; a JPEG out of `tests/data` through `lib/img.aa`; the slide show on its clock; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |
@@ -1684,7 +1712,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `trainer/test.py` | the Android app's stepper (after `trainer/data.py`) |
 
 `.github/workflows/tests.yml` runs nearly all of them on every pull request and
-every push to `main`, in nine jobs side by side. The desktop tests are the
+every push to `main`, in fifteen jobs side by side. The desktop tests are the
 slowest, at over half an hour.
 
 `HV_GUESTS=guests.img python3 tests/hvtest.py` also starts PwnSlopSy and InvisOS from

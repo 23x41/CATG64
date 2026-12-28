@@ -1,0 +1,1040 @@
+# sheet.aa -- a spreadsheet of whole numbers, with DNA as one of its sums
+#   catg> sheet                  an empty sheet (saved to /sheet.tsv)
+#   catg> sheet budget.tsv       that file, read if it is there
+#   catg> sheet genes.tsv /dna/small      and Ctrl+D fills it from that folder
+#
+#   arrows or Tab   another cell          Enter   type into this one
+#   any letter or digit starts typing straight away; Enter keeps it, Esc leaves it
+#   Backspace (not typing) empties the cell        Ctrl+R works it all out again
+#   Ctrl+S saves      Ctrl+O reads the file again      Ctrl+D fills it from DNA
+#   Esc or Ctrl+Q quits (it asks first if something is not saved)
+#
+# A cell holds up to 31 letters. A cell that reads as a whole number is a
+# number; one that begins with = is worked out; anything else is text.
+#
+#   =A1+B2*3        + - * / % and brackets, over numbers and cells
+#   =SUM(A1:A20)    SUM AVG MIN MAX COUNT, over a range or a list
+#   =AVG(B2:B9)/2   they nest, and a range may hold worked-out cells
+#
+# Cells are worked out when they are needed, not in order, so =B1 may stand
+# above B1; a ring of cells that need each other is marked #ring. A cell
+# that cannot be read is #err, and text counts as nothing in a sum.
+#
+# Ctrl+D is what makes it a DNA spreadsheet: every FASTA file in the folder
+# given on the command line (or /dna/small) becomes a row -- its name, how
+# many bases it has, how much of it is G or C, and the four base counts --
+# so a column of AVG and MAX over real genomes is three keys away.
+
+.const NCOL   16                    # A to P
+.const NROW   128
+.const CSZ    32                    # bytes a cell, text and its 0
+.const NCELL  2048                  # NCOL * NROW
+.const TEXTB  0x500000              # NCELL * CSZ bytes of text
+.const VALB   0x510000              # a quad a cell
+.const KINDB  0x514000              # a byte a cell: 0 empty, 1 number, 2 text, 3 error
+.const STB    0x515000              # a byte a cell: 0 not yet, 1 being worked out, 2 done
+.const DIRB   0x516000              # the DNA folder: 64 bytes an entry
+.const EMAX   1024
+.const SAVEB  0xC00000              # the file, as text
+.const SAVEMAX 0x40000
+.const EDMAX  31
+.const NFN    5                     # how many functions there are
+  MAIN B
+.include "fasta.inc"
+.include "ui.inc"
+:MAIN
+  FA_ARGS C
+  UI_OPEN C N NOFB *
+  K 1 UI_CASE T                     # text is typed, so small letters stay small
+  SETPATH C
+  CLEAR C
+  LOADFILE C
+  RECALC C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C
+:LO_1
+  DRAW C
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  GEND R
+:NOFB
+  "sheet draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# text helpers
+# ---------------------------------------------------------------------
+:SCPY                               # (src dst --)  a string with its 0
+  U f U t
+  U f N SC_E *
+  K 1 A Z K 1 A Z SCPY B
+:SC_E
+  ! ! R
+
+:APPEND                             # (text dst --)
+  D STRLEN A SCPY B
+
+:JOIN                               # (dir name dst --)  dst = dir + "/" + name
+  JD T JN T
+  JD F SCPY C
+  JD F STRLEN K 1 G JO_S *
+  JO_C B
+:JO_S
+  &"/" JD F APPEND C
+:JO_C
+  JN F JD F APPEND C R
+
+:UPC2                               # (byte -- byte)
+  D K 'a' L UC_R *  D K 'z' G UC_R *  K 32 S
+:UC_R
+  R
+
+:DIGIT                              # (byte -- flag)
+  D K '0' L DG_N *
+  K '9' G N R
+:DG_N
+  ! K 0 R
+
+:ALPHA                              # (byte -- flag)
+  UPC2 C D K 'A' L AL_N *
+  K 'Z' G N R
+:AL_N
+  ! K 0 R
+
+:SNUM                               # (n -- text)  a number, below zero or not
+  D K 0 L SN_N *
+  UI_NUM C R
+:SN_N
+  ~ UI_NUM C
+  SNB UI_NEW C K '-' UI_ADDC C UI_ADD C SNB R
+
+# ---------------------------------------------------------------------
+# the cells
+# ---------------------------------------------------------------------
+:CELL     K 5 < TEXTB A R           # (i -- its text)
+:VALA     K 3 < VALB A R            # (i -- where its value is)
+:KIND     KINDB A R                 # (i -- where its kind is)
+:STA      STB A R                   # (i -- where its state is)
+:CURI     CURR F NCOL M CURC F A R  # (-- the cell the cursor is on)
+
+:CLEAR                              # (--)  nothing in any cell
+  TEXTB NCELL CSZ M K 0 z
+  VALB NCELL K 3 < K 0 z
+  KINDB NCELL K 0 z
+  STB NCELL K 0 z R
+
+:SETCELL                            # (text i --)  put text in it
+  CELL C D CSZ K 0 z                # (text addr)  clear it right out
+  Z D STRLEN EDMAX MIN              # (addr text n)
+  @ Z m R                           # (text addr n) MOVE
+
+:EMPTYAT                            # (i -- flag)  is there nothing in it?
+  CELL C f N EA_Y *
+  K 0 R
+:EA_Y
+  K 1 R
+
+# ---------------------------------------------------------------------
+# working the cells out
+# ---------------------------------------------------------------------
+:RECALC                             # (--)  everything again, from nothing known
+  STB NCELL K 0 z
+  K 0
+:RE_L
+  D NCELL L N RE_E *
+  D EVAL C
+  K 1 A RE_L B
+:RE_E
+  ! R
+
+:EVAL                               # (i --)  work this cell out, if it is not done
+  D STA C f K 2 E EV_DONE *
+  D K 1 Z STA C t
+  D CELL C f N EV_EMPTY *
+  D CELL C f K '=' E EV_FORM *
+  EV_TEXT B
+:EV_DONE
+  ! R
+:EV_FIN                             # (i --)
+  K 2 Z STA C t R
+:EV_EMPTY
+  D K 0 Z VALA C T
+  D K 0 Z KIND C t
+  EV_FIN B
+:EV_TEXT
+  D CELL C NUMOF C N EV_T2 *
+  D NUMV F Z VALA C T
+  D K 1 Z KIND C t
+  EV_FIN B
+:EV_T2
+  D K 0 Z VALA C T
+  D K 2 Z KIND C t
+  EV_FIN B
+:EV_FORM
+  K 0 EFLAG T
+  D CELL C K 1 A PP T
+  EXPR C
+  SKIPSP C
+  PEEK C N EV_F2 *                  # anything left over is a mistake
+  K 1 EFLAG T
+:EV_F2
+  EFLAG F EV_FE *
+  U VALA C T
+  D K 1 Z KIND C t EV_FIN B
+:EV_FE
+  ! K 0 U VALA C T                  # a cell that cannot be read holds nothing
+  D K 3 Z KIND C t EV_FIN B
+
+:NUMOF                              # (text -- flag)  a whole number? -> NUMV
+  NP T  K 0 NUMV T  K 0 NSG T
+  NP F f K '-' E N NO_1 *
+  K 1 NSG T  NP F K 1 A NP T
+:NO_1
+  NP F f DIGIT C N NO_NO *
+:NO_L
+  NP F f D DIGIT C N NO_E *
+  K '0' S NUMV F K 10 M A NUMV T
+  NP F K 1 A NP T NO_L B
+:NO_E
+  N N NO_NO *                       # it must end there
+  NSG F N NO_OK *
+  NUMV F ~ NUMV T
+:NO_OK
+  K 1 R
+:NO_NO
+  K 0 R
+
+# ---------------------------------------------------------------------
+# reading a formula:  expr = term (+|- term)*,  term = fact (*|/|% fact)*
+# ---------------------------------------------------------------------
+:SKIPSP
+  PP F f K 32 E N SK_R *
+  PP F K 1 A PP T SKIPSP B
+:SK_R
+  R
+:PEEK     PP F f R                  # (-- the letter we are on)
+:BUMP     PP F K 1 A PP T R
+
+:EXPR                               # (-- value)
+  TERM C
+:EX_L
+  SKIPSP C
+  PEEK C D K '+' E EX_P *
+  D K '-' E EX_M *
+  ! R
+:EX_P
+  ! BUMP C TERM C A EX_L B
+:EX_M
+  ! BUMP C TERM C S EX_L B
+
+:TERM                               # (-- value)
+  FACT C
+:TM_L
+  SKIPSP C
+  PEEK C D K '*' E TM_M *
+  D K '/' E TM_D *
+  D K '%' E TM_R *
+  ! R
+:TM_M
+  ! BUMP C FACT C M TM_L B
+:TM_D
+  ! BUMP C FACT C D N TM_Z *
+  V TM_L B
+:TM_R
+  ! BUMP C FACT C D N TM_Z *
+  % TM_L B
+:TM_Z
+  ! ! K 1 EFLAG T K 0 TM_L B         # a divide by nothing
+
+:FACT                               # (-- value)
+  SKIPSP C
+  PEEK C
+  D K '-' E FC_NEG *
+  D K '+' E FC_PLUS *
+  D K '(' E FC_PAR *
+  D DIGIT C FC_NUM *
+  D ALPHA C FC_NAME *
+  ! K 1 EFLAG T K 0 R
+:FC_NEG
+  ! BUMP C FACT C ~ R
+:FC_PLUS
+  ! BUMP C FACT C R
+:FC_PAR
+  ! BUMP C EXPR C
+  SKIPSP C PEEK C K ')' E N FC_BAD *
+  BUMP C R
+:FC_BAD
+  K 1 EFLAG T R
+:FC_NUM
+  ! NUMBER C R
+:FC_NAME
+  ! NAMED C R
+
+:NUMBER                             # (-- value)
+  K 0
+:NM_L
+  PEEK C D DIGIT C N NM_E *
+  K '0' S Z K 10 M A
+  BUMP C NM_L B
+:NM_E
+  ! R
+
+:READNAME                           # (--)  the letters we are on -> NMB, NMN
+  K 0 NMN T
+:RN_L
+  PEEK C UPC2 C
+  D K 'A' L RN_E *
+  D K 'Z' G RN_E *
+  NMN F K 7 G RN_S *
+  NMB NMN F A t
+  NMN F K 1 A NMN T
+  BUMP C RN_L B
+:RN_S
+  ! BUMP C RN_L B
+:RN_E
+  ! K 0 NMB NMN F A t R
+
+:COLOF                              # (-- column)  from the letters in NMB
+  K 0 CV T
+  K 0
+:CO_L
+  D NMN F L N CO_E *
+  D NMB A f K 'A' S K 1 A  CV F K 26 M A  CV T
+  K 1 A CO_L B
+:CO_E
+  ! CV F K 1 S R
+
+:REFPARSE                           # (-- flag)  digits after the letters -> RFC RFR
+  PEEK C DIGIT C N RP_NO *
+  NUMBER C K 1 S RFR T
+  COLOF C RFC T
+  RFC F K 0 L RP_NO *
+  RFC F NCOL L N RP_NO *
+  RFR F K 0 L RP_NO *
+  RFR F NROW L N RP_NO *
+  K 1 R
+:RP_NO
+  K 0 R
+
+:TRYREF                             # (-- flag)  a whole reference, letters and digits
+  PEEK C ALPHA C N TR_NO *
+  READNAME C
+  REFPARSE C R
+:TR_NO
+  K 0 R
+
+:REFI     RFR F NCOL M RFC F A R    # (-- the cell RFC RFR names)
+
+:NAMED                              # (-- value)  a name: a function, or a cell
+  READNAME C
+  PEEK C K '(' E ND_FUN *
+  REFPARSE C N ND_BAD *
+  REFI C CELLV C R
+:ND_BAD
+  K 1 EFLAG T K 0 R
+:ND_FUN
+  FNID C D K 0 L ND_B2 *
+  FUNC C R
+:ND_B2
+  ! K 1 EFLAG T K 0 R
+
+:FNID                               # (-- which | -1)  the name in NMB
+  K 0
+:FI_L
+  D NFN L N FI_NO *
+  D K 3 < FNAMES A F NMB STREQ FI_HIT *
+  K 1 A FI_L B
+:FI_HIT
+  R
+:FI_NO
+  ! K -1 R
+
+:CELLV                              # (i -- value)  inside a formula: PP and EFLAG are kept
+  PP F { EFLAG F {
+  CELLVAL C
+  } EFLAG F O EFLAG T  } PP T R
+
+:CELLVAL                            # (i -- value)
+  D STA C f K 1 E CV_RING *
+  D EVAL C
+  D KIND C f
+  D K 3 E CV_ERR *
+  K 1 E N CV_ZERO *
+  VALA C F R
+:CV_ZERO
+  ! K 0 R
+:CV_ERR
+  ! ! K 1 EFLAG T K 0 R
+:CV_RING
+  ! K 1 EFLAG T K 0 R
+
+# ---------------------------------------------------------------------
+# SUM, AVG, MIN, MAX, COUNT
+# ---------------------------------------------------------------------
+:FUNC                               # (which -- value)
+  FN F { ACC F { CNT F {            # a function may hold another one
+  FN T  K 0 ACC T  K 0 CNT T
+  BUMP C
+:FU_L
+  SKIPSP C
+  PEEK C K ')' E FU_D *
+  ARG C
+  SKIPSP C
+  PEEK C K ',' E N FU_D *
+  BUMP C FU_L B
+:FU_D
+  SKIPSP C
+  PEEK C K ')' E N FU_BAD *
+  BUMP C FU_V B
+:FU_BAD
+  K 1 EFLAG T
+:FU_V
+  FNVAL C
+  } CNT T  } ACC T  } FN T
+  R
+
+:FNVAL                              # (-- value)
+  FN F K 4 E FV_CNT *
+  CNT F N FV_NONE *
+  FN F K 1 E FV_AVG *
+  ACC F R
+:FV_AVG
+  ACC F CNT F V R
+:FV_CNT
+  CNT F R
+:FV_NONE
+  K 0 R
+
+:ADDV                               # (value --)  one more for the function
+  FN F K 2 E AD_MIN *
+  FN F K 3 E AD_MAX *
+  ACC F A ACC T BUMPC C R
+:AD_MIN
+  CNT F N AD_SET *
+  ACC F MIN ACC T BUMPC C R
+:AD_MAX
+  CNT F N AD_SET *
+  ACC F MAX ACC T BUMPC C R
+:AD_SET
+  ACC T BUMPC C R
+:BUMPC
+  CNT F K 1 A CNT T R
+
+:ARG                                # (--)  one argument: a range, or a sum
+  SKIPSP C
+  PEEK C ALPHA C N AR_EXP *
+  PP F
+  READNAME C
+  REFPARSE C N AR_BACK *
+  PEEK C K ':' E N AR_BACK *
+  ! BUMP C
+  REFI C
+  SKIPSP C
+  TRYREF C N AR_B2 *
+  REFI C
+  RANGE C R
+:AR_B2
+  ! K 1 EFLAG T R
+:AR_BACK
+  PP T
+:AR_EXP
+  EXPR C ADDV C R
+
+:RANGE                              # (i1 i2 --)  every cell of the rectangle
+  RC1 F { RC2 F { RR1 F { RR2 F {
+  D NCOL % RC2 T  NCOL V RR2 T
+  D NCOL % RC1 T  NCOL V RR1 T
+  RC1 F RC2 F MIN  RC1 F RC2 F MAX  RC2 T RC1 T
+  RR1 F RR2 F MIN  RR1 F RR2 F MAX  RR2 T RR1 T
+  RR1 F
+:RG_R
+  D RR2 F G RG_RE *
+  RC1 F
+:RG_C
+  D RC2 F G RG_CE *
+  U NCOL M U A RCELL C
+  K 1 A RG_C B
+:RG_CE
+  ! K 1 A RG_R B
+:RG_RE
+  !
+  } RR2 T  } RR1 T  } RC2 T  } RC1 T
+  R
+
+:RCELL                              # (i --)  one cell of a range
+  D STA C f K 1 E RC_RING *
+  PP F { EFLAG F {
+  D EVAL C
+  } EFLAG F O EFLAG T  } PP T
+  D KIND C f
+  D K 3 E RC_ERR *
+  D K 1 E N RC_SKIP *
+  ! VALA C F ADDV C R
+:RC_SKIP
+  ! ! R
+:RC_ERR
+  ! ! K 1 EFLAG T R
+:RC_RING
+  ! K 1 EFLAG T R
+
+# ---------------------------------------------------------------------
+# the file
+# ---------------------------------------------------------------------
+:SETPATH                            # (--)  PATH: the argument, or /sheet.tsv
+  FA_ARG1 F f N SP_DEF *
+  FA_ARG1 F f K 47 E SP_ABS *
+  CWD PATH SCPY C
+  FA_ARG1 F PBUF SCPY C
+  PATH PBUF DBUF JOIN C
+  DBUF PATH SCPY C R
+:SP_ABS
+  FA_ARG1 F PATH SCPY C R
+:SP_DEF
+  &"/sheet.tsv" PATH SCPY C R
+
+:LOADFILE                           # (--)  read PATH, if it is there
+  PATH FSFIND D N LF_NO *
+  D FSSIZE D K 0 L LF_BAD *
+  D SAVEMAX G LF_BIG *
+  { K 0 SAVEB } FSREAD              # (id pos buf n -- count)
+  D K 0 L LF_BAD2 *
+  PARSEIN C
+  K 0 DIRTY T
+  NOTE UI_NEW C &"read " UI_ADD C PATH UI_ADD C R
+:LF_NO
+  ! NOTE UI_NEW C &"a new sheet: " UI_ADD C PATH UI_ADD C
+  &" is not there yet" UI_ADD C R
+:LF_BAD
+  ! !
+  NOTE UI_NEW C PATH UI_ADD C &" is a folder" UI_ADD C R
+:LF_BIG
+  ! !
+  NOTE UI_NEW C &"that file is too big for a sheet" UI_ADD C R
+:LF_BAD2
+  ! NOTE UI_NEW C &"the file could not be read" UI_ADD C R
+
+:PARSEIN                            # (n --)  the bytes at SAVEB into cells
+  PIN T
+  CLEAR C
+  K 0 PIR T  K 0 PIC T  K 0 PICN T
+  K 0
+:PI_L
+  D PIN F L N PI_E *
+  D SAVEB A f PIB T
+  PIB F K 10 E PI_NL *
+  PIB F K 13 E PI_SK *
+  PIB F K 9 E PI_TAB *
+  PUTIN C
+  K 1 A PI_L B
+:PI_SK
+  K 1 A PI_L B
+:PI_TAB
+  PIC F K 1 A PIC T  K 0 PICN T
+  K 1 A PI_L B
+:PI_NL
+  PIR F K 1 A PIR T  K 0 PIC T  K 0 PICN T
+  K 1 A PI_L B
+:PI_E
+  ! R
+
+:PUTIN                              # (--)  PIB into the cell PIC PIR is on
+  PIR F NROW L N PU_R *
+  PIC F NCOL L N PU_R *
+  PICN F EDMAX L N PU_R *
+  PIB F  PIR F NCOL M PIC F A CELL C PICN F A  t
+  PICN F K 1 A PICN T
+  K 0  PIR F NCOL M PIC F A CELL C PICN F A  t R
+:PU_R
+  R
+
+:LASTROW                            # (-- the last row with anything in it, + 1)
+  K 0 LR T
+  K 0
+:LR_L
+  D NCELL L N LR_E *
+  D EMPTYAT C N LR_H *
+  K 1 A LR_L B
+:LR_H
+  D NCOL V K 1 A LR F MAX LR T
+  K 1 A LR_L B
+:LR_E
+  ! LR F R
+
+:LASTCOL                            # (r -- the last column with anything in it, + 1)
+  NCOL M K 0 LC T
+  K 0
+:LC_L
+  D NCOL L N LC_E *
+  U U A EMPTYAT C N LC_H *
+  K 1 A LC_L B
+:LC_H
+  D K 1 A LC F MAX LC T
+  K 1 A LC_L B
+:LC_E
+  ! ! LC F R
+
+:SAVEFILE                           # (--)
+  SAVEB SVP T
+  K 0 SVR T
+:SV_R
+  SVR F LASTROW C L N SV_E *
+  K 0 SVC T
+:SV_C
+  SVC F SVR F LASTCOL C L N SV_NL *
+  SVC F N SV_NT *
+  K 9 PUTOUT C
+:SV_NT
+  SVR F NCOL M SVC F A CELL C
+:SV_T
+  D f N SV_TE *
+  D f PUTOUT C K 1 A SV_T B
+:SV_TE
+  !
+  SVC F K 1 A SVC T SV_C B
+:SV_NL
+  K 10 PUTOUT C
+  SVR F K 1 A SVR T SV_R B
+:SV_E
+  PATH SAVEB SVP F SAVEB S K 0 FSSAVE
+  D N SV_OK *
+  NOTE UI_NEW C &"it would not save (error " UI_ADD C UI_ADDN C
+  K ')' UI_ADDC C R
+:SV_OK
+  !
+  K 0 DIRTY T
+  NOTE UI_NEW C &"saved " UI_ADD C PATH UI_ADD C
+  &", " UI_ADD C SVP F SAVEB S UI_ADDN C &" bytes" UI_ADD C R
+
+:PUTOUT                             # (byte --)
+  SVP F SAVEB S SAVEMAX K 1 S L N PO_R *
+  SVP F t  SVP F K 1 A SVP T R
+:PO_R
+  ! R
+
+# ---------------------------------------------------------------------
+# the DNA folder as rows
+# ---------------------------------------------------------------------
+:DNAFILL                            # (--)
+  FA_ARG2 F f N DF_DEF *
+  FA_ARG2 F DNAD SCPY C DF_GO B
+:DF_DEF
+  &"/dna/small" DNAD SCPY C
+:DF_GO
+  DNAD DIRB EMAX FSLIST
+  D K 0 L DF_NO *
+  DNN T
+  CLEAR C
+  &"name" K 0 SETCELL C   &"bases" K 1 SETCELL C   &"GC%" K 2 SETCELL C
+  &"A" K 3 SETCELL C  &"C" K 4 SETCELL C  &"G" K 5 SETCELL C  &"T" K 6 SETCELL C
+  K 1 DFR T
+  K 0
+:DF_L
+  D DNN F L N DF_E *
+  DFR F NROW L N DF_E *
+  D DONE C
+  K 1 A DF_L B
+:DF_E
+  !
+  DFR F NROW L N DF_FULL *
+  &"=COUNT(B2:B" SUMOF C  DFR F NCOL M SETCELL C
+  &"=SUM(B2:B" SUMOF C  DFR F NCOL M K 1 A SETCELL C
+  &"=AVG(C2:C" SUMOF C  DFR F NCOL M K 2 A SETCELL C
+:DF_FULL
+  K 1 DIRTY T
+  RECALC C
+  NOTE UI_NEW C DFR F K 1 S UI_ADDN C &" genes from " UI_ADD C DNAD UI_ADD C
+  &" (the last row counts them)" UI_ADD C R
+:DF_NO
+  ! NOTE UI_NEW C &"no such folder: " UI_ADD C DNAD UI_ADD C R
+
+:DONE                               # (i --)  one entry of the folder
+  D K 6 < DIRB A K 40 A f K 1 E N DN_R *
+  D K 6 < DIRB A ENBUF SCPY C
+  ENBUF ISFA C N DN_R *
+  DNAD ENBUF DBUF JOIN C
+  DBUF FA_LOAD C N DN_R *
+  FA_LEN F N DN_R *
+  COUNTB C
+  ENBUF DFR F NCOL M SETCELL C
+  FA_LEN F SNUM C DFR F NCOL M K 1 A SETCELL C
+  BASEN K 8 A F BASEN K 24 A F A K 100 M FA_LEN F V SNUM C
+  DFR F NCOL M K 2 A SETCELL C
+  BASEN K 16 A F SNUM C DFR F NCOL M K 3 A SETCELL C
+  BASEN K 8 A F SNUM C DFR F NCOL M K 4 A SETCELL C
+  BASEN K 24 A F SNUM C DFR F NCOL M K 5 A SETCELL C
+  BASEN F SNUM C DFR F NCOL M K 6 A SETCELL C
+  DFR F K 1 A DFR T
+:DN_R
+  ! R
+
+:COUNTB                             # (--)  how many of each base -> BASEN (T C A G)
+  BASEN K 32 K 0 z
+  K 0
+:CB_L
+  D FA_LEN F L N CB_E *
+  D FA_SEQ A f K 3 < BASEN A  D F K 1 A Z T
+  K 1 A CB_L B
+:CB_E
+  ! R
+
+:SUMOF                              # (head -- text)  that sum, over the rows above
+  SUMB UI_NEW C
+  UI_ADD C
+  DFR F K 1 MAX UI_ADDN C
+  K ')' UI_ADDC C
+  SUMB R
+
+:ISFA                               # (name -- flag)
+  D &".fa" ENDS C IF_Y *
+  D &".fna" ENDS C IF_Y *
+  D &".fasta" ENDS C IF_Y *
+  ! K 0 R
+:IF_Y
+  ! K 1 R
+
+:ENDS                               # (text tail -- flag)
+  EN_T T
+  D STRLEN EN_T F STRLEN S
+  D K 0 L EN_NO *
+  A EN_T F STREQ R
+:EN_NO
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# the screen
+# ---------------------------------------------------------------------
+:CHARW    UI_TS F K 8 M R
+:RH       UI_TS F K 22 M R          # a row
+:TOPH     UI_TS F K 46 M R          # the title and the column letters
+:HDRW     UI_TS F K 40 M R          # the row numbers down the left
+:CW       CHARW C K 12 M R          # a cell is twelve letters wide
+:CELLCH   CW C UI_TS F K 10 M S CHARW C V K 1 MAX R
+:CELLFIT                            # (text -- text)  cut to the width of a cell
+  D STRLEN CELLCH C L CF_R *
+  D CUTB CELLCH C m
+  K 0 CUTB CELLCH C A t
+  ! CUTB
+:CF_R
+  R
+:NVC      UI_W F HDRW C S CW C V K 1 MAX NCOL MIN R
+:NVR      UI_AH F TOPH C S RH C V K 1 MAX NROW MIN R
+
+:FIXVIEW                            # (--)  keep the cursor on the screen
+  CURC F TOPC F L N FX_1 *
+  CURC F TOPC T
+:FX_1
+  CURC F TOPC F NVC C A K 1 S G N FX_2 *
+  CURC F NVC C S K 1 A TOPC T
+:FX_2
+  CURR F TOPR F L N FX_3 *
+  CURR F TOPR T
+:FX_3
+  CURR F TOPR F NVR C A K 1 S G N FX_4 *
+  CURR F NVR C S K 1 A TOPR T
+:FX_4
+  TOPC F K 0 MAX TOPC T
+  TOPR F K 0 MAX TOPR T R
+
+:REFOF                              # (i -- text)  its name, like C7
+  D NCOL % K 'A' A  Z NCOL V K 1 A
+  REFB UI_NEW C Z UI_ADDC C UI_ADDN C REFB R
+
+:SHOWN                              # (i -- text)  what the cell shows
+  D KIND C f
+  D K 3 E SH_ERR *
+  D K 1 E SH_NUM *
+  ! CELL C R
+:SH_NUM
+  ! VALA C F SNUM C R
+:SH_ERR
+  ! ! &"#err" R
+
+:DRAW
+  K 0 K 0 UI_W F UI_AH F UI_BACK F FILLRECT
+  TITLE C
+  HEADS C
+  K 0 DRI T
+:DR_L
+  DRI F NVR C L N DR_E *
+  DRI F TOPR F A ROWDRAW C
+  DRI F K 1 A DRI T DR_L B
+:DR_E
+  BARS C R
+
+:TITLE                              # (--)
+  TTB UI_NEW C
+  PATH LEAF C UI_ADD C
+  DIRTY F N TI_1 *
+  &" *" UI_ADD C
+:TI_1
+  &"   " UI_ADD C CURI C REFOF C UI_ADD C K ':' UI_ADDC C K 32 UI_ADDC C
+  EDITING F N TI_2 *
+  EDB UI_ADD C K '_' UI_ADDC C TI_3 B
+:TI_2
+  CURI C CELL C UI_ADD C
+:TI_3
+  TTB UI_TS F K 8 M  UI_TS F K 10 M  K 0xFFE45E UI_PUT C R
+
+:HEADS                              # (--)  the column letters
+  K 0 HDI T
+:HD_L
+  HDI F NVC C L N HD_E *
+  HDI F TOPC F A K 'A' A HCB t  K 0 HCB K 1 A t
+  HCB
+  HDI F CW C M HDRW C A  CW C K 1 >  A  CHARW C K 1 >  S
+  TOPH C RH C S UI_TS F K 4 M A
+  HDI F TOPC F A CURC F E HDCOL C UI_PUT C
+  HDI F K 1 A HDI T HD_L B
+:HD_E
+  K 0 TOPH C UI_W F UI_TS F K 2 M K 0x2A1F4A FILLRECT R
+:HDCOL
+  N HC_N *
+  K 0xFFE45E R
+:HC_N
+  K 0x5A6488 R
+
+:ROWDRAW                            # (r --)  one row of cells
+  D ROWY C RY T
+  D CURR F E RSEL T
+  D K 1 A UI_NUM C
+  UI_TS F K 6 M  RY F UI_TS F K 4 M A
+  RSEL F HDCOL C UI_PUT C
+  K 0 DCI T
+:RD_L
+  DCI F NVC C L N RD_E *
+  D CELLDRAW C
+  DCI F K 1 A DCI T RD_L B
+:RD_E
+  ! R
+
+:ROWY     TOPR F S RH C M TOPH C A R        # (r -- its top)
+:CELLX    DCI F CW C M HDRW C A R           # (-- the left of the cell being drawn)
+
+:CELLDRAW                           # (r --)
+  DCI F TOPC F A CC T
+  CC F NCOL L N CD_X *
+  D NCOL M CC F A CI T
+  CC F CURC F E  U CURR F E  P N CD_NOSEL *
+  CELLX C RY F  CW C UI_TS F K 2 M S  RH C UI_TS F K 2 M S  K 0x2A0F45 FILLRECT
+  CELLX C RY F  UI_TS F K 2 M  RH C UI_TS F K 2 M S  K 0xFF2BD6 FILLRECT
+:CD_NOSEL
+  !
+  CI F SHOWN C CELLFIT C
+  CI F KIND C f K 1 E CD_RIGHT *
+  CELLX C UI_TS F K 6 M A  RY F UI_TS F K 4 M A
+  CDCOL C UI_PUT C R
+:CD_RIGHT
+  D STRLEN CHARW C M
+  CELLX C CW C A UI_TS F K 6 M S Z S
+  RY F UI_TS F K 4 M A
+  CDCOL C UI_PUT C R
+:CD_X
+  ! R
+:CDCOL                              # (-- rgb)
+  CI F KIND C f K 3 E CDC_E *
+  CI F KIND C f K 2 E CDC_T *
+  K 0xF0F6FF R
+:CDC_E    K 0xFF5A5A R
+:CDC_T    K 0xA9B8D0 R
+
+:LEAF                               # (path -- its last part)
+  D
+:LF_L
+  D f D N LF_E *
+  K 47 E N LF_N *
+  Z ! K 1 A D LF_L B
+:LF_N
+  K 1 A LF_L B
+:LF_E
+  ! ! R
+
+:BARS                               # (--)
+  EDITING F N BA_1 *
+  &"typing: Enter keeps it \xC2\xB7 Esc leaves it \xC2\xB7 Backspace rubs out" UI_BAR C
+  BA_2 B
+:BA_1
+  ASKQ F N BA_3 *
+  &"it is not saved: Esc again leaves it, S saves it first, any other key stays" UI_BAR C
+  BA_2 B
+:BA_3
+  &"arrows \xC2\xB7 Enter: type \xC2\xB7 ^S save \xC2\xB7 ^O read \xC2\xB7 ^R again \xC2\xB7 ^D DNA \xC2\xB7 Esc quit" UI_BAR C
+:BA_2
+  NOTE K 0xA9B8D0 UI_SAY C R
+
+# ---------------------------------------------------------------------
+# keys and the mouse
+# ---------------------------------------------------------------------
+:KEYS
+:KE_L
+  UI_KEY C D K -1 E KE_E *
+  EDITING F N KE_NOED *
+  EDKEY C KE_L B
+:KE_NOED
+  ASKQ F N KE_NOQ *
+  ASKKEY C KE_L B
+:KE_NOQ
+  D K 2000 E KE_CLICK *
+  D K 1001 E KE_UP *
+  D K 1002 E KE_DN *
+  D K 1003 E KE_RT *
+  D K 1004 E KE_LF *
+  D K 9 E KE_RT *
+  D K 10 E U K 13 E O KE_EDIT *
+  D K 8 E U K 127 E O KE_CLR *
+  D K 19 E KE_SAVE *
+  D K 15 E KE_RELOAD *
+  D K 18 E KE_RECALC *
+  D K 4 E KE_DNA *
+  D K 17 E KE_Q *
+  D K 27 E KE_Q *
+  D K 32 L KE_X *
+  D K 126 G KE_X *
+  STARTED C KE_L B
+:KE_E     ! R
+:KE_X     ! KE_L B
+:KE_UP    ! K -1 K 0 MOVE2 C KE_L B
+:KE_DN    ! K 1 K 0 MOVE2 C KE_L B
+:KE_RT    ! K 0 K 1 MOVE2 C KE_L B
+:KE_LF    ! K 0 K -1 MOVE2 C KE_L B
+:KE_SAVE  ! SAVEFILE C KE_L B
+:KE_RELOAD ! CLEAR C LOADFILE C RECALC C KE_L B
+:KE_RECALC ! RECALC C
+  NOTE UI_NEW C &"worked out again" UI_ADD C KE_L B
+:KE_DNA   ! DNAFILL C KE_L B
+:KE_CLR   ! K 0 CURI C CELL C t  K 1 DIRTY T RECALC C
+  NOTE UI_NEW C &"the cell is empty" UI_ADD C KE_L B
+:KE_EDIT  ! CURI C CELL C EDB SCPY C  EDB STRLEN EDN T  K 1 EDITING T KE_L B
+:KE_Q     ! DIRTY F N KE_QQ *
+  K 1 ASKQ T KE_L B
+:KE_QQ    K 1 QUITS T R
+
+:STARTED                            # (key --)  a letter begins a cell
+  K 0 EDB t  K 0 EDN T  K 1 EDITING T
+  EDKEY C R
+
+:MOVE2                              # (dr dc --)
+  CURC F A K 0 MAX NCOL K 1 S MIN CURC T
+  CURR F A K 0 MAX NROW K 1 S MIN CURR T
+  FIXVIEW C R
+
+:EDKEY                              # (key --)  while a cell is typed
+  D K 27 E ED_ESC *
+  D K 10 E U K 13 E O ED_OK *
+  D K 8 E U K 127 E O ED_BS *
+  D K 32 L ED_X *
+  D K 126 G ED_X *
+  EDN F EDMAX G ED_X *
+  EDB EDN F A t
+  EDN F K 1 A EDN T  K 0 EDB EDN F A t R
+:ED_X     ! R
+:ED_BS    ! EDN F N ED_R *
+  EDN F K 1 S EDN T  K 0 EDB EDN F A t R
+:ED_R     R
+:ED_OK    ! K 0 EDITING T
+  EDB CURI C SETCELL C
+  K 1 DIRTY T
+  RECALC C
+  CURR F NROW K 1 S L N ED_NOD *
+  CURR F K 1 A CURR T FIXVIEW C
+:ED_NOD   R
+:ED_ESC   ! K 0 EDITING T
+  NOTE UI_NEW C &"left as it was" UI_ADD C R
+
+:ASKKEY                             # (key --)  after Q with something unsaved
+  D K 'q' E U K 'Q' E O U K 27 E O AQ_Y *
+  D K 's' E U K 'S' E O AQ_S *
+  ! K 0 ASKQ T R
+:AQ_Y     ! K 1 QUITS T  K 0 ASKQ T R
+:AQ_S     ! K 0 ASKQ T SAVEFILE C R
+
+:KE_CLICK
+  !
+  UI_MY F TOPH C L KE_L *
+  UI_MX F HDRW C L KE_L *
+  UI_MY F TOPH C S RH C V TOPR F A
+  D NROW L N CK_X *
+  UI_MX F HDRW C S CW C V TOPC F A
+  D NCOL L N CK_X2 *
+  CURC T CURR T
+  FIXVIEW C KE_L B
+:CK_X2    ! !
+  KE_L B
+:CK_X     ! KE_L B
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:FNAMES   .quad F_SUM F_AVG F_MIN F_MAX F_COUNT
+:F_SUM    .string "SUM"
+:F_AVG    .string "AVG"
+:F_MIN    .string "MIN"
+:F_MAX    .string "MAX"
+:F_COUNT  .string "COUNT"
+.align 8
+:CURC     .quad 0
+:CURR     .quad 0
+:TOPC     .quad 0
+:TOPR     .quad 0
+:QUITS    .quad 0
+:FRAMES   .quad 0
+:DIRTY    .quad 0
+:ASKQ     .quad 0
+:EDITING  .quad 0
+:EDN      .quad 0
+:EFLAG    .quad 0
+:PP       .quad 0
+:FN       .quad 0
+:ACC      .quad 0
+:CNT      .quad 0
+:NMN      .quad 0
+:CV       .quad 0
+:RFC      .quad 0
+:RFR      .quad 0
+:RC1      .quad 0
+:RC2      .quad 0
+:RR1      .quad 0
+:RR2      .quad 0
+:NP       .quad 0
+:NUMV     .quad 0
+:NSG      .quad 0
+:LR       .quad 0
+:LC       .quad 0
+:SVP      .quad 0
+:SVR      .quad 0
+:SVC      .quad 0
+:PIN      .quad 0
+:PIR      .quad 0
+:PIC      .quad 0
+:PICN     .quad 0
+:PIB      .quad 0
+:DNN      .quad 0
+:DFR      .quad 0
+:DRI      .quad 0
+:HDI      .quad 0
+:DCI      .quad 0
+:CC       .quad 0
+:CI       .quad 0
+:RY       .quad 0
+:RSEL     .quad 0
+:JD       .quad 0
+:JN       .quad 0
+:EN_T     .quad 0
+:BASEN    .zero 32
+:ENBUF    .zero 64
+:NMB      .zero 16
+:REFB     .zero 16
+:HCB      .zero 8
+:SNB      .zero 32
+:SUMB     .zero 32
+:CUTB     .zero 64
+:EDB      .zero 64
+:TTB      .zero 256
+:NOTE     .zero 256
+:PATH     .zero 1024
+:PBUF     .zero 1024
+:DBUF     .zero 1024
+:DNAD     .zero 1024

@@ -215,6 +215,9 @@
   __FO_PR T
   __BR_FLUSH C
   __FO_PR F K 56 A D F __BR_RM F __BR_LM F S __MIN C K 16 __MAX C Z T
+  __BL_MM F N __FOP_M *
+  __FO_PR F K 56 A F __BL_MTHING C K 1 __BR_SP T R
+:__FOP_M
   K 0 __FO_G T
   __BR_LINEW F N __FOP_FIT *
   K 8 __FO_G T

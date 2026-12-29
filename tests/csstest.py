@@ -75,7 +75,7 @@ class Page:
         if prop == "font-size": return f"{v('FS') // 100}px"
         if prop == "font-weight": return "bold" if v("BOLD") else "normal"
         if prop == "font-style": return "italic" if v("ITAL") else "normal"
-        if prop == "text-align": return ["left", "center", "right"][v("ALIGN")]
+        if prop == "text-align": return ["left", "center", "right", "center"][v("ALIGN")]
         if prop == "white-space": return ["normal", "nowrap", "pre", "pre-wrap"][v("WS")]
         if prop == "visibility": return "hidden" if v("VIS") else "visible"
         if prop == "text-decoration": return {0: "none", 2: "underline", 0x40: "line-through"}[v("DECO")]

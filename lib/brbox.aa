@@ -20,9 +20,20 @@
 # own (style 0x20), made before its contents, so drawn behind them; its
 # height is filled in when it closes.  Nothing is wider than what it is
 # in: there is no scrolling sideways.
+#
+# What stands side by side (the cells of a table) is laid out an element at
+# a time: __BL_MEAS walks it without placing anything (__BL_MM) to learn how
+# narrow it can be (its longest word) and how wide it would be on one line;
+# __BL_SUB lays it out in a column.  Both keep what the walk around them was
+# doing (__BL_SAVE), so there can be tables in tables.
 # =====================================================================
-.const BL_FRAMES 0x2A70000      # the frames, up to CSS_LO
-.const BL_FEND   0x2A7C000
+.const BL_FRAMES 0x2A70000      # the frames
+.const BL_FEND   0x2A77E80
+.const BL_SAVES  0x2A78000      # what __BL_SAVE keeps
+.const BL_SAVEE  0x2A7F000
+.const BL_SCR    0x2A80000      # tables' cells and columns, up to CSS_LO
+.const BL_SCRE   0x2AFFF00
+.const BL_HUGE   0x100000       # as wide as anything is, when measuring
 .const BL_FSZ    128
 .const BF_NODE   0
 .const BF_LM     8               # __BR_LM and __BR_RM around it
@@ -33,8 +44,15 @@
 .const BF_VB     48              # padding and border at the bottom
 .const BF_MB     56              # margin at the bottom
 .const BF_NEED   64              # its height at least (border to border)
+.const BF_MIN    72              # when measuring: how narrow it can be, how wide it would be
+.const BF_MAX    80
+.const BF_XTRA   88              # ... its padding and borders, its margins
+.const BF_XM     96
+.const BF_FIX    104             # ... its width, max-width, min-width (-1 none)
+.const BF_CAP    112
+.const BF_LOW    120
 
-:BL_ISB     .byte 0 0 1 1 0 1 0 1 0 1 1 1 0 0 0 0    # which DI_... are blocks
+:BL_ISB     .byte 0 0 1 1 0 1 1 1 1 1 1 1 0 0 0 0    # which DI_... are blocks
 .align 8
 :__BL_FP    .quad BL_FRAMES
 :__BL_S     .quad 0
@@ -50,6 +68,30 @@
 :__BL_K     .quad 0
 :__BL_Q     .quad 0
 :__BR_PM    .quad 0
+:__BL_MM    .quad 0
+:__BL_FW    .quad 0
+:__BL_SCP   .quad 0
+:__BL_ND    .quad 0
+:__BXT_T     .quad 0
+:__BXT_S     .quad 0
+:__BXT_C     .quad 0
+:__BXT_X     .quad 0
+:__BXT_W     .quad 0
+:__BXT_R     .quad 0
+:__BXT_H     .quad 0
+:__BXT_Q     .quad 0
+:__BL_SF1   .quad 0
+:__BL_SF2   .quad 0
+:__BL_SF3   .quad 0
+:__BL_SF4   .quad 0
+:__BL_SKIP  .quad 0
+:__BL_GEN   .quad 0
+:__BL_SP    .quad 0
+:__BXT_K     .quad 0
+:__BXT_A     .quad 0
+:__BXT_MN    .quad 0
+:__BXT_MX    .quad 0
+:__BXT_G     .quad 0
 :__BL_PW    .quad 0              # the page's width
 :__BL_MKN   .quad 0              # the bullet or number waiting for its line: how many characters
 :__BL_MKX   .quad 0              # ... the place it ends
@@ -58,6 +100,8 @@
 
 :__BL_RESET
   BL_FRAMES __BL_FP T K 0 __BR_PM T K 0 __BL_MKN T
+  BL_SAVES __BL_SP T BL_SCR __BL_SCP T K 0 __BL_MM T K 0 __BL_SKIP T K 0 __BL_FW T
+  __BL_GEN F K 1 A K 0x7FFF P K 1 __MAX C __BL_GEN T
   K 0 __BR_Y T K 0 __BR_LM T
   __GFX_W C BR_SBW S D __BR_RM T __BL_PW T
   __DM_ROOT F
@@ -79,6 +123,7 @@
   ! K 0 R
 :__BL_LENW                     # (offset -- px | -1)  a width, to the borders; -1: auto
   __BL_S F A F D CSS_AUTO E __BLW_AU *
+  D __CS_PCT C N N __BL_MM F P __BLW_AU *        # (part of nobody knows what)
   __BL_CW F __CS_RES C
   __BL_S F SO_BOX A F __BLW_R *
   __BL_HL F A __BL_HR F A
@@ -99,10 +144,20 @@
   SO_PT __BL_MARG C __BL_S F SO_BT A F A __BL_VT T
   SO_PB __BL_MARG C __BL_S F SO_BB A F A __BL_VB T R
 
+:__BL_INW                      # __BL_CW: how wide what we are in is (unknown when measuring)
+  __BR_RM F __BR_LM F S __BL_MM F N M __BL_CW T R
+
 :__BL_WIDTH                    # __BL_W, __BL_ML: how wide, and where in __BL_CW
+  __BL_FW F D __BLWD_FW *                        # it is told how wide
+  !
   SO_ML __BL_MARG C __BL_ML T  SO_MR __BL_MARG C __BL_MR T
   SO_W __BL_LENW C D K 0 L N __BLWD_1 *
   ! __BL_CW F __BL_ML F S __BL_MR F S
+  __BL_S F SO_DISP A F DI_TABLE E N __BLWD_1 *   # a table: only as wide as it must be
+  __BL_FP F BL_FSZ A __BL_FP T                   # (the frame being filled in stays)
+  __BL_ND F __BL_MEAS C Z !
+  __BL_FP F BL_FSZ S __BL_FP T
+  __BL_ML F S __BL_MR F S  __MIN C
 :__BLWD_1
   SO_MAXW __BL_LENW C D K 0 L __BLWD_2 *
   __MIN C K 0
@@ -115,9 +170,14 @@
   __BL_S F SO_MR A F CSS_AUTO E N __BLWD_3 *
   K 1 a
 :__BLWD_3
-  D __BL_ML F A __BL_ML T
+  __BL_ML F A __BL_ML T R
 :__BLWD_E
+  __BL_ND F K 8 A F __CS_OF C SO_ALIGN A F K 3 E N __BLWD_E1 *    # in a <center>
+  D K 1 a __BL_ML F A __BL_ML T
+:__BLWD_E1
   ! R
+:__BLWD_FW
+  __BL_W T K 0 __BL_FW T K 0 __BL_ML T K 0 __BL_MR T R
 
 # ---- open, close ------------------------------------------------------
 :__BL_ADDPM                    # (margin --)  one more that touches
@@ -146,11 +206,14 @@
   BL_ISB A FETCH8 N __BLO_NO1 *
   __BL_FP F BL_FEND ULT N __BLO_NO1 *
   __BL_LINEEND C
-  __BL_FP F BF_NODE A T
+  D __BL_ND T __BL_FP F BF_NODE A T
   __BR_LM F __BL_FP F BF_LM A T  __BR_RM F __BL_FP F BF_RM A T
   __BL_S F __BL_FP F BF_S A T  K -1 __BL_FP F BF_TOP A T  K 0 __BL_FP F BF_RUN A T
-  __BR_RM F __BR_LM F S __BL_CW T
+  __BL_INW C
+  __BL_FW F __BLO_0 *
   SO_MT __BL_MARG C __BL_ADDPM C
+:__BLO_0
+  __BL_MM F __BLO_M *
   __BL_EDGES C __BL_WIDTH C
   __BL_VB F __BL_FP F BF_VB A T
   SO_MB __BL_MARG C __BL_FP F BF_MB A T
@@ -168,10 +231,25 @@
 :__BLO_IN
   __BR_LM F __BR_X T
   __BL_FP F BL_FSZ A __BL_FP T
-  __BL_VT F N __BLO_R *
+  __BL_VT F N __BLO_2 *
   __BL_COMMIT C __BL_VT F __BR_Y F A __BR_Y T
+:__BLO_2
+  __BL_S F SO_DISP A F DI_TABLE E N __BLO_R *
+  __BL_COMMIT C __BL_ND F __BXT_LAY C __BL_SKIP T
 :__BLO_R
   R
+:__BLO_M                       # measuring: only how wide
+  __BL_EDGES C
+  __BL_HL F __BL_HR F A __BL_FP F BF_XTRA A T
+  SO_ML __BL_MARG C SO_MR __BL_MARG C A __BL_FP F BF_XM A T
+  SO_W __BL_LENW C __BL_FP F BF_FIX A T  SO_MAXW __BL_LENW C __BL_FP F BF_CAP A T  SO_MINW __BL_LENW C __BL_FP F BF_LOW A T
+  __BL_PUSH0 C
+  __BL_S F SO_DISP A F DI_TABLE E N __BLO_R *
+  __BL_ND F __BXT_MEAS C __BL_SKIP T R
+:__BL_PUSH0                    # the frame at __BL_FP is open, nothing measured in it yet
+  K 0 __BL_FP F BF_MIN A T K 0 __BL_FP F BF_MAX A T K 0 __BL_FP F BF_TOP A T
+  K 0 __BR_LM T K 0 __BR_X T BL_HUGE __BR_RM T
+  __BL_FP F BL_FSZ A __BL_FP T R
 :__BLO_NR0
   ! __BLO_NR B
 :__BLO_NO1
@@ -180,7 +258,7 @@
   ! ! R
 :__BLO_INL                     # ( node display )  an inline element: room at its left
   ! !
-  __BR_RM F __BR_LM F S __BL_CW T
+  __BL_INW C
   SO_ML __BL_MARG C SO_PL __BL_MARG C A
 :__BL_STEP                     # (px --)  along the line
   D K 1 L __BLS_NO *
@@ -213,6 +291,7 @@
   __BL_S F SO_DISP A F D DI_INLINE E Z DI_IBLOCK E O __BLX_INL *
   __BL_FP F BL_FRAMES G N __BLX_NO *
   __BL_FP F BL_FSZ S F E N __BLX_NO2 *           # it opened none
+  __BL_MM F __BLX_M *
   __BL_S F SO_DISP A F DI_ITEM E __BL_MKN F N N P N __BLX_1 *
   __BL_MARKEND C                                 # an empty item: its bullet alone
 :__BLX_1
@@ -240,9 +319,40 @@
   ! R
 :__BLX_NO2
   R
+:__BLX_M                       # measuring: what it needs, to the one around it
+  __BL_LINEEND C
+  __BL_FP F BL_FSZ S D __BL_K T __BL_FP T
+  __BL_K F BF_MIN A F __BL_K F BF_XTRA A F A  __BL_K F BF_MAX A F __BL_K F BF_XTRA A F A   # ( min max )
+  __BL_K F BF_FIX A F K 0 L __BLXM_1 *
+  __BL_S F SO_DISP A F DI_TCELL E __BLXM_C *
+  ! ! __BL_K F BF_FIX A F D __BLXM_1 B
+:__BLXM_C                      # (a cell gives way when it must, not below its words)
+  ! D __BL_K F BF_FIX A F __MAX C
+:__BLXM_1
+  __BL_K F BF_CAP A F K 0 L __BLXM_2 *
+  __BL_K F BF_CAP A F __MIN C Z __BL_K F BF_CAP A F __MIN C Z
+:__BLXM_2
+  __BL_K F BF_LOW A F __MAX C Z __BL_K F BF_LOW A F __MAX C Z
+  __BL_K F BF_XM A F A __BL_ADDMAX C __BL_K F BF_XM A F A __BL_ADDMIN C
+  __BL_K F BF_LM A F D __BR_LM T __BR_X T  __BL_K F BF_RM A F __BR_RM T R
+:__BL_ADDMAX                   # (n --)
+  __BL_FP F BF_MAX A BL_FSZ S D F @ __MAX C Z T R
+:__BL_ADDMIN
+  __BL_FP F BF_MIN A BL_FSZ S D F @ __MAX C Z T R
+:__BL_MNL                      # the end of a line that is only measured
+  __BR_X F __BL_ADDMAX C
+  K 0 __BR_X T K 0 __BR_LH T K 0 __BR_LINEW T K 0 __BR_RUN T K 0 __BR_SP T R
+:__BL_MWORD                    # ... a word
+  __BR_SPW F __BR_X F A __BR_WW F A D __BR_X T
+  __BR_NOWR F __BLMW_1 *
+  ! __BR_WW F
+:__BLMW_1
+  __BL_ADDMIN C K 1 __BR_LINEW T __BRF_DONE B
+:__BL_MTHING                   # (width --)  ... a picture, a form field
+  D __BL_ADDMIN C __BR_X F A K 8 __BR_LINEW F M A __BR_X T K 1 __BR_LINEW T K 0 __BR_SP T R
 :__BLX_INL
   !
-  __BR_RM F __BR_LM F S __BL_CW T
+  __BL_INW C
   SO_MR __BL_MARG C SO_PR __BL_MARG C A __BL_STEP B
 
 # ---- bullets and numbers ----------------------------------------------
@@ -303,3 +413,460 @@
   D K 8 A F __BR_MY F Z S Z K 32 A F ULT R
 :__BLMK_0
   ! K 0 R
+
+# ---------------------------------------------------------------------
+# one element on its own
+# ---------------------------------------------------------------------
+.const BL_VARSN  344             # bytes of them
+:BL_VARS
+.quad __BR_LM __BR_RM __BR_X __BR_Y __BR_LH __BR_LINEW __BR_RUN __BR_SP
+.quad __BR_LAL __BR_L0 __BR_PM __BR_EL __BR_ND __BR_WR __BL_MM __BL_FW
+.quad __BL_FP __BL_SCP __BL_MKN __BL_ND __BL_S __BL_CW __BL_ML __BL_MR
+.quad __BL_HL __BL_HR __BL_VT __BL_VB __BL_W __BL_X __BL_K __BXT_T
+.quad __BXT_S __BXT_C __BXT_X __BXT_W __BXT_R __BXT_H __BXT_Q __BL_SF1
+.quad __BL_SF2 __BL_SF3 __BL_SF4
+.quad 0
+:__BL_SAVE                     # what the walk is doing, onto the stack at __BL_SP
+  BL_VARS
+:__BLSV_L
+  D F D N __BLSV_E *
+  F __BL_SP F T __BL_SP F K 8 A __BL_SP T
+  K 8 A __BLSV_L B
+:__BLSV_E
+  ! ! R
+:__BL_REST                     # ... and back
+  __BL_SP F BL_VARSN S D __BL_SP T BL_VARS
+:__BLRE_L                      # ( from list )
+  D F D N __BLRE_E *
+  K 2 ' F Z T
+  K 8 A Z K 8 A Z __BLRE_L B
+:__BLRE_E
+  ! ! !
+  __BR_EL F __BR_SETEL B
+:__BL_ROOM                     # (-- flag)  for one more in one another
+  __BL_SP F BL_SAVEE BL_VARSN S BL_VARSN S ULT  __BL_FP F BL_FEND K 512 S ULT P R
+
+:__BL_FRESH                    # nothing on the line, no margin waiting
+  K 0 __BR_PM T K 0 __BR_LINEW T K 0 __BR_LH T K 0 __BR_RUN T K 0 __BR_SP T K 0 __BL_MKN T
+  __BR_LM F __BR_X T __BR_NRUN F __BR_L0 T R
+:__BL_WALK1                    # (node --)  the walk, for it alone; __BL_FP is a frame of ours
+  D K 8 A F __BR_SETEL C  D __BR_WR T __BR_ND T
+  __BRWK_L C __BR_FLUSH C __BL_LINEEND B
+
+:__BL_MEAS                     # (node -- min max)
+  D K 64 A F D K 48 > __BL_GEN F E __BLME_HAVE *
+  !
+  __BL_SAVE C
+  __FO_N F __BL_SF1 T __FO_NF F __BL_SF2 T __FO_CUR F __BL_SF3 T __FO_SP F __BL_SF4 T
+  K 1 __BL_MM T K 0 __BL_FW T
+  K 0 __BL_FP F BF_NODE A T __BL_PUSH0 C __BL_FRESH C
+  D { __BL_WALK1 C }                             # ( node )
+  __BL_FP F BL_FSZ S D BF_MIN A F Z BF_MAX A F U __MAX C     # ( node min max )
+  __BL_SF1 F __FO_N T __BL_SF2 F __FO_NF T __BL_SF3 F __FO_CUR T __BL_SF4 F __FO_SP T
+  { { __BL_REST C } }
+  U K 24 < U O __BL_GEN F K 48 < O K 3 ' K 64 A T
+  @ ! R
+:__BLME_HAVE                   # ( node packed )
+  Z ! D K 24 > K 0xFFFFFF P Z K 0xFFFFFF P R
+
+:__BL_SUB                      # (node x w y -- bottom)  its border box there; w 0: no width of its own (text)
+  __BL_SAVE C
+  __BR_Y T __BL_FW T D __BR_LM T __BL_FW F A __BR_RM T
+  K 0 __BL_MM T
+  K 0 __BL_FP F BF_NODE A T K 0 __BL_FP F BF_TOP A T __BL_FP F BL_FSZ A __BL_FP T
+  __BL_FRESH C __BL_WALK1 C __BL_COMMIT C
+  K 0 __BL_FW T
+  __BR_Y F { __BL_REST C } R
+
+:__BL_TAKE                     # (bytes -- p | 0)  zeroed; given back by __BL_REST
+  D __BL_SCP F A BL_SCRE ULT N __BLTK_NO *
+  __BL_SCP F Z  U U K 0 z  U A __BL_SCP T R
+:__BLTK_NO
+  ! K 0 R
+
+# ---------------------------------------------------------------------
+# tables
+# ---------------------------------------------------------------------
+# __BXT_LAY and __BXT_MEAS first list the cells (__BXT_GRID): each with its
+# column, how many columns and rows it takes, and what it measures.  From
+# them how narrow and wide each column can be; the width there is, is shared
+# out between the two (what is too much goes to the columns that ask for no
+# width of their own).  Then row by row: the cells laid out side by side, the
+# row as high as the highest, their contents moved to the middle or bottom.
+.const BT_MAXC   100             # columns
+.const TC_SZ     80              # a cell: +0 node +8 row +16 column +24 columns +32 rows it takes
+                                 #   +40 min +48 max  +56 its first run, +64 past its last  +72 where it begins
+.const TB_COL    128             # the table: the columns from here, 40 bytes each:
+.const TK_SZ     40              #   +0 min +8 max +16 width given: 1 pixels, else its percentage * 1000 +24 rows still taken +32 width
+.const TB_NC     0               # +0 columns +8 rows +16 cells +24 the first cell +32 spacing +40 ... at the edges
+.const TB_NR     8
+.const TB_N      16
+.const TB_CELLS  24
+.const TB_SP     32
+.const TB_OSP    40
+.const TB_CAP    48              # the caption, or 0
+.const TB_BYTES  4128
+
+:__BXT_COLP                     # (i -- p)
+  TK_SZ M __BXT_T F A TB_COL A R
+
+:__BXT_GRID                     # (table -- ok)  __BXT_T
+  TB_BYTES __BL_TAKE C D N __BTG_NO *
+  __BXT_T T
+  __BL_SCP F __BXT_T F TB_CELLS A T
+  D K 56 A F __BXT_S T
+  __BXT_S F SO_BSP A F __CS_PX C D __BXT_T F TB_SP A T __BXT_T F TB_OSP A T
+  D __BXT_ROWS C
+  __BXT_S F SO_COLL A F N __BTG_SEP *             # border-collapse: the cells' lines lie on one another
+  K 0 __BXT_T F TB_OSP A T
+  __BXT_T F TB_N A F N __BTG_SEP *
+  __BXT_T F TB_CELLS A F F K 56 A F SO_BL A F ~ __BXT_T F TB_SP A T
+:__BTG_SEP
+  ! __BXT_T F TB_N A F N N R
+:__BTG_NO
+  ! ! K 0 R
+:__BXT_ROWS                     # (node --)  the rows among its children
+  K 16 A F
+:__BTR_L
+  D N __BTR_E *
+  D __BXT_DISP C                                  # ( child display )
+  D N __BTR_N *
+  D DI_TCAP E __BTR_CAP *
+  D DI_TROWG E U DI_CONT E O K 2 ' K 32 A F &"form" __STREQ C O __BTR_G *
+  U Z DI_TROW E __BXT_ROW C K 0                   # ( child 0 )  a row, or something else as one
+:__BTR_N
+  ! K 24 A F __BTR_L B
+:__BTR_G
+  U __BXT_ROWS C __BTR_N B
+:__BTR_CAP
+  U __BXT_T F TB_CAP A T __BTR_N B
+:__BTR_E
+  ! R
+:__BXT_DISP                     # (node -- display | 0)  0: text, or not shown
+  D F K 255 P K 1 E N __BTD_0 *
+  K 56 A F D N __BTD_R * SO_DISP A F
+:__BTD_R
+  R
+:__BTD_0
+  ! K 0 R
+
+:__BXT_ROW                      # (node isrow --)
+  K 0 __BXT_X T
+  __BTRW_ROW *
+  K 1 __BXT_CELL C __BTRW_END B                   # not a row: one cell across
+:__BTRW_ROW
+  K 16 A F
+:__BTRW_L                      # ( cell )
+  D N __BTRW_E *
+  D __BXT_DISP C N __BTRW_N *
+  D K 0 __BXT_CELL C
+:__BTRW_N
+  K 24 A F __BTRW_L B
+:__BTRW_E
+  !
+:__BTRW_END                    # the row is over
+  __BXT_T F TB_NR A __BR_INC C
+  K 0
+:__BTRW_B
+  D BT_MAXC L N __BTRW_R *
+  D __BXT_COLP C K 24 A __BR_DEC C K 1 A __BTRW_B B
+:__BTRW_R
+  ! R
+
+:__BXT_SPANN                    # (node name -- n)  colspan= rowspan=
+  __JSD_ATTRP C D N __BTSN_1 *
+  ! __CS_P T __CS_NUM C N __BTSN_0 *
+  K 1000 V K 1 __MAX C R
+:__BTSN_1
+  !
+:__BTSN_0
+  ! K 1 R
+
+:__BXT_CELL                     # (node across --)  the next cell of the row
+  __BXT_W T
+:__BTC_FREE                    # past the columns a cell from above still takes
+  __BXT_X F BT_MAXC L N __BTC_NO *
+  __BXT_X F __BXT_COLP C K 24 A F N __BTC_GOT *
+  __BXT_X F K 1 A __BXT_X T __BTC_FREE B
+:__BTC_NO
+  ! R
+:__BTC_GOT
+  TC_SZ __BL_TAKE C D N __BTC_NO0 *
+  __BXT_C T
+  D __BXT_C F T
+  __BXT_T F TB_NR A F __BXT_C F K 8 A T  __BXT_X F __BXT_C F K 16 A T
+  D &"colspan" __BXT_SPANN C __BXT_W F __BTC_ALL *
+  __BTC_CS B
+:__BTC_ALL
+  ! __BXT_T F TB_NC A F K 1 __MAX C
+:__BTC_CS
+  BT_MAXC __BXT_X F S __MIN C __BXT_C F K 24 A T
+  D &"rowspan" __BXT_SPANN C K 1000 __MIN C __BXT_C F K 32 A T
+  __BXT_X F __BXT_C F K 24 A F A                   # ( node end )
+:__BTC_B
+  D K 1 S __BXT_COLP C K 24 A __BXT_C F K 32 A F Z T
+  K 1 S D __BXT_X F G __BTC_B *
+  !
+  __BXT_X F __BXT_C F K 24 A F A D __BXT_X T
+  __BXT_T F TB_NC A F __MAX C __BXT_T F TB_NC A T
+  __BXT_T F TB_N A __BR_INC C
+  __BL_MEAS C __BXT_C F K 48 A T __BXT_C F K 40 A T R
+:__BTC_NO0
+  ! ! R
+
+:__BXT_COLS                     # the columns' min and max, from the cells
+  __BXT_T F TB_CELLS A F __BXT_C T __BXT_T F TB_N A F
+:__BTCO_1                      # ( n )  those in one column
+  D N __BTCO_1E *
+  __BXT_C F K 24 A F K 1 E N __BTCO_1N *
+  __BXT_C F K 16 A F __BXT_COLP C __BXT_K T
+  __BXT_K F F __BXT_C F K 40 A F __MAX C __BXT_K F T
+  __BXT_K F K 8 A F __BXT_C F K 48 A F __MAX C __BXT_K F K 8 A T
+  __BXT_C F F K 56 A F SO_W A F D CSS_AUTO E __BTCO_1A *
+  D __CS_PCT C D __BTCO_1P *
+  ! K 1
+:__BTCO_1P                     # ( n w percent )
+  __BXT_K F K 16 A F __MAX C __BXT_K F K 16 A T
+:__BTCO_1A
+  !
+:__BTCO_1N
+  __BXT_C F TC_SZ A __BXT_C T K 1 S __BTCO_1 B
+:__BTCO_1E
+  !
+  __BXT_T F TB_CELLS A F __BXT_C T __BXT_T F TB_N A F
+:__BTCO_2                      # ( n )  those across several: what the columns lack, shared
+  D N __BTCO_2E *
+  __BXT_C F K 24 A F K 1 E __BTCO_2N *
+  K 0 __BTCO_LACK C K 8 __BTCO_LACK C
+:__BTCO_2N
+  __BXT_C F TC_SZ A __BXT_C T K 1 S __BTCO_2 B
+:__BTCO_2E
+  !
+  K 0                                            # max is never below min
+:__BTCO_3
+  D __BXT_T F TB_NC A F L N __BTCO_3E *
+  D __BXT_COLP C D F U K 8 A F __MAX C Z K 8 A T K 1 A __BTCO_3 B
+:__BTCO_3E
+  ! R
+:__BTCO_LACK                   # (0 min | 8 max --)
+  __BXT_W T
+  __BXT_C F K 40 A __BXT_W F A F  __BXT_C F K 24 A F K 1 S __BXT_T F TB_SP A F M S
+  __BXT_C F K 24 A F                              # ( lack i )
+:__BTCL_S
+  K 1 S D __BXT_C F K 16 A F A __BXT_COLP C __BXT_W F A F @ Z S Z
+  D __BTCL_S *
+  !
+  D K 1 L __BTCL_R *
+  __BXT_C F K 24 A F                              # ( lack columns-left )
+:__BTCL_A
+  U U V                                          # ( lack left share )
+  D K 2 ' K 1 S __BXT_C F K 16 A F A __BXT_COLP C __BXT_W F A __BR_ADDTO C
+  @ Z S Z K 1 S
+  D __BTCL_A *
+  !
+:__BTCL_R
+  ! R
+
+:__BXT_SUM                      # (offset -- n)  over the columns
+  __BXT_W T K 0 __BXT_T F TB_NC A F
+:__BTSU_L
+  D N __BTSU_E *
+  K 1 S D __BXT_COLP C __BXT_W F A F @ A Z __BTSU_L B
+:__BTSU_E
+  ! R
+:__BXT_GAPS                     # (-- px)  between and around the columns
+  __BXT_T F TB_NC A F K 1 S K 0 __MAX C __BXT_T F TB_SP A F M __BXT_T F TB_OSP A F K 1 < A R
+
+:__BXT_MEAS                     # (table -- done)  into the frame on top
+  __BL_SCP F Z __BXT_GRID C N __BTM_NO *
+  __BXT_COLS C
+  K 0 __BXT_SUM C __BXT_GAPS C A K 0 __MAX C __BL_ADDMIN C
+  K 8 __BXT_SUM C __BXT_GAPS C A K 0 __MAX C
+  K 0                                            # a column that is 20% of it: five times as wide
+:__BTM_P                       # ( max i )
+  D __BXT_T F TB_NC A F L N __BTM_PE *
+  D __BXT_COLP C D K 16 A F D K 1000 L __BTM_PN * # ( max i col percent )
+  Z K 8 A F K 100000 M Z V K 2000 __MIN C @ __MAX C Z __BTM_PX B
+:__BTM_PN
+  ! !
+:__BTM_PX
+  K 1 A __BTM_P B
+:__BTM_PE
+  ! __BL_ADDMAX C __BL_SCP T K 1 R
+:__BTM_NO
+  __BL_SCP T K 1 R
+
+:__BXT_SHARE                    # (width --)  the columns' widths
+  __BXT_GAPS C S K 1 __MAX C __BXT_A T
+  K 0                                            # percentages of what there is
+:__BTSH_P
+  D __BXT_T F TB_NC A F L N __BTSH_PE *
+  D __BXT_COLP C D K 16 A F D K 1000 L __BTSH_PN *
+  __BXT_A F M K 100000 V U F __MAX C U K 8 A T K 0
+:__BTSH_PN
+  ! ! K 1 A __BTSH_P B
+:__BTSH_PE
+  !
+  K 0 __BXT_SUM C __BXT_MN T K 8 __BXT_SUM C __BXT_MX T
+  __BXT_A F __BXT_MX F L N __BTSH_WIDE *
+  __BXT_A F __BXT_MN F G __BTSH_MID *
+  K 0                                            # not even room for the words: each less
+:__BTSH_N
+  D __BXT_T F TB_NC A F L N __BTSH_LAST *
+  D __BXT_COLP C D F __BXT_A F M __BXT_MN F V Z K 32 A T K 1 A __BTSH_N B
+:__BTSH_MID                    # between the two
+  K 0
+:__BTSH_M
+  D __BXT_T F TB_NC A F L N __BTSH_LAST *
+  D __BXT_COLP C D K 8 A F U F S __BXT_A F __BXT_MN F S M __BXT_MX F __BXT_MN F S V U F A Z K 32 A T
+  K 1 A __BTSH_M B
+:__BTSH_WIDE                   # more than they want: to those that did not say, as they are wide
+  K 0 __BXT_FREE C D __BXT_G T __BTSH_W0 *
+  K 1 __BXT_G T K 1 __BXT_FREE C __BTSH_W1 B
+:__BTSH_W0
+  K 0 __BXT_G T K 0 __BXT_FREE C
+:__BTSH_W1
+  K 1 __MAX C __BXT_W T K 0                       # __BXT_W: how wide those are together
+:__BTSH_W
+  D __BXT_T F TB_NC A F L N __BTSH_LAST *
+  D __BXT_COLP C __BXT_K T
+  __BXT_K F K 8 A F
+  __BXT_K F K 16 A F N __BXT_G F O N __BTSH_WN *
+  D __BXT_A F __BXT_MX F S M __BXT_W F V A
+:__BTSH_WN
+  __BXT_K F K 32 A T
+  K 1 A __BTSH_W B
+:__BTSH_LAST                   # ( i )  the pixels left by rounding
+  D N __BTSH_R *
+  K 1 S __BXT_COLP C K 32 A  __BXT_A F K 32 __BXT_SUM C S  D K 0 L __BTSH_R0 *
+  Z __BR_ADDTO B
+:__BTSH_R0
+  !
+:__BTSH_R
+  ! R
+:__BXT_FREE                     # (all -- n)  the max of the columns that did not say how wide, or of all
+  __BXT_W T K 0 __BXT_T F TB_NC A F
+:__BTFR_L
+  D N __BTSU_E *
+  K 1 S D __BXT_COLP C D K 16 A F N __BXT_W F O N __BTFR_N *
+  K 8 A F K 1 __MAX C @ A Z __BTFR_L B
+:__BTFR_N
+  ! __BTFR_L B
+
+:__BXT_LAY                      # (table -- done)  at __BR_Y, between __BR_LM and __BR_RM
+  __BL_SCP F Z __BXT_GRID C N __BTL_NO *
+  __BXT_COLS C
+  __BR_RM F __BR_LM F S __BXT_SHARE C
+  __BXT_T F TB_CAP A F D N __BTL_NC *
+  D __BR_LM F __BR_RM F __BR_LM F S __BR_Y F __BL_SUB C __BR_Y T
+:__BTL_NC
+  !
+  __BXT_T F TB_CELLS A F __BXT_C T
+  __BXT_T F TB_OSP A F __BR_Y F A __BR_Y T
+  K 0 __BXT_R T
+:__BTL_ROW
+  __BXT_R F __BXT_T F TB_NR A F L N __BTL_END *
+  K 0 __BXT_H T
+  __BXT_ROWBOX C
+:__BTL_CELL                    # the cells of this row
+  __BXT_C F __BXT_T F TB_CELLS A F S TC_SZ V __BXT_T F TB_N A F L N __BTL_ROWE *
+  __BXT_C F K 8 A F __BXT_R F E N __BTL_ROWE *
+  __BR_NRUN F __BXT_C F K 56 A T  __BR_Y F __BXT_C F K 72 A T
+  __BXT_C F F  __BXT_C F K 16 A F __BXT_COLX C  __BXT_C F __BXT_CELLW C  __BR_Y F  __BL_SUB C
+  __BR_NRUN F __BXT_C F K 64 A T
+  __BR_Y F S D __BXT_C F K 40 A T                 # ( height )  (+40, +48: measured no more)
+  __BXT_C F K 32 A F K 1 E N __BTL_RS *
+  D __BXT_H F __MAX C __BXT_H T
+:__BTL_RS
+  ! __BXT_C F TC_SZ A __BXT_C T __BTL_CELL B
+:__BTL_ROWE                    # those that end here: the row at least as high, then each filled
+  K 0 __BTL_ENDS C K 1 __BTL_ENDS C
+  __BXT_Q F D N __BTL_NB *
+  D K 32 A __BXT_H F Z T
+:__BTL_NB
+  !
+  __BR_Y F __BXT_H F A __BXT_T F TB_SP A F A __BR_Y T
+  __BXT_R F K 1 A __BXT_R T __BTL_ROW B
+:__BTL_END
+  __BR_Y F __BXT_T F TB_SP A F S __BXT_T F TB_OSP A F A __BR_Y T
+  __BL_SCP T K 0 __BR_PM T __BL_FRESH C K 1 R
+:__BTL_NO                      # an empty table, or no room
+  __BL_SCP T K 1 R
+
+:__BTL_ENDS                    # (0 the height, 1 fill --)  the cells whose last row this is
+  __BXT_G T  __BXT_T F TB_CELLS A F
+:__BTE_L                       # ( cell )
+  D __BXT_C F ULT N __BTE_R *
+  D K 8 A F U K 32 A F A K 1 S  __BXT_T F TB_NR A F K 1 S __MIN C  __BXT_R F E N __BTE_N *
+  __BXT_G F __BTE_FILL *
+  D K 72 A F U K 40 A F A __BR_Y F S __BXT_H F __MAX C __BXT_H T
+:__BTE_N
+  TC_SZ A __BTE_L B
+:__BTE_FILL
+  __BR_Y F __BXT_H F A U K 72 A F S               # ( cell height )
+  U K 40 A F U Z S                               # ( cell height room )
+  K 2 ' F K 56 A F SO_VAL A F
+  D K 2 E __BTE_MID *
+  K 3 E __BTE_BOT * ! K 0 __BTE_BOT B
+:__BTE_MID
+  ! K 1 a
+:__BTE_BOT                     # ( cell height down )
+  K 2 ' D K 56 A F Z K 64 A F                    # ( cell height down first last )
+  U U L N __BTE_F0 *
+  U BR_RSZ M BR_RUNS A  D K 24 A F K 0x20 P N N Z K 48 A F K 6 ' F E P N __BTE_F1 *
+  U BR_RSZ M BR_RUNS A K 32 A K 4 ' Z T          # its own box: all of the row
+  Z K 1 A Z
+:__BTE_F1
+  __BL_SHIFT C ! __BTE_N B
+:__BTE_F0
+  ! ! ! ! __BTE_N B
+:__BTE_R
+  ! R
+
+:__BL_SHIFT                    # (down first last --)  runs moved down
+  K 2 ' N __BLSH_E *
+:__BLSH_L
+  U U L N __BLSH_E *
+  U BR_RSZ M BR_RUNS A K 0 K 4 ' __BR_MOVER C
+  Z K 1 A Z __BLSH_L B
+:__BLSH_E
+  ! ! ! R
+
+:__BXT_COLX                     # (column -- x)
+  __BR_LM F __BXT_T F TB_OSP A F A Z
+:__BTX_L
+  D N __BTSU_E *
+  K 1 S D __BXT_COLP C K 32 A F __BXT_T F TB_SP A F A @ A Z __BTX_L B
+:__BXT_CELLW                    # (cell -- width)
+  D K 24 A F Z K 16 A F  U __BXT_T F TB_SP A F M __BXT_T F TB_SP A F S @    # ( column width n )
+:__BTW_L
+  D N __BTW_E *
+  K 1 S  K 2 ' U A __BXT_COLP C K 32 A F  @ A Z __BTW_L B
+:__BTW_E
+  ! Z ! K 1 __MAX C R
+
+:__BXT_ROWBOX                   # the row's own background (or its group's), a run: __BXT_Q
+  K 0 __BXT_Q T
+  __BXT_C F __BXT_T F TB_CELLS A F S TC_SZ V __BXT_T F TB_N A F L N __BTB_R *
+  __BXT_C F F K 8 A F D __BXT_DISP C DI_TROW E N __BTB_R0 *
+  D __BR_EL F Z __BR_EL T Z                      # ( EL row )
+  D K 56 A F D SO_BG A F K 0 L N __BTB_S *
+  ! D K 8 A F D __BXT_DISP C DI_TROWG E N __BTB_G0 *
+  K 56 A F D SO_BG A F K 0 L N __BTB_S *
+:__BTB_G0
+  ! K 0
+:__BTB_S                       # ( EL row S )
+  D N __JSD_ON F N P __BTB_NO *
+  D __BTB_S1 *
+  ! D K 56 A F
+:__BTB_S1
+  __BL_S T
+  __BR_LM F __BXT_T F TB_OSP A F A __BL_X T
+  __BR_RM F __BR_LM F S __BXT_T F TB_OSP A F K 1 < S __BL_W T
+  __BL_NEWRUN C __BXT_Q T ! __BR_EL T R
+:__BTB_NO
+  ! ! __BR_EL T R
+:__BTB_R0
+  !
+:__BTB_R
+  R

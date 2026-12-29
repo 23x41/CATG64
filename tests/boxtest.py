@@ -23,7 +23,16 @@ P = lambda css, body: f"<html><head><style>{BASE}{css}</style></head><body>{body
 prog = C.assemble(f"""MAIN B
 :MAIN
   VIDEO_INFO K 16 A F __T_FB T __T_FB F __T_ORG T K {W} __T_W T K {HH} __T_H T K {W * 4} __T_PITCH T
-  K 0 __BR_PLAIN T __CS_NEWPAGE C __BR_PARSE C __BR_LAYOUT C H
+  K 0 __BR_PLAIN T __CS_NEWPAGE C __BR_PARSE C __BR_LAYOUT C
+  CLICKX F D __BR_MX T N CLICKEND *
+  CLICKY F __BR_MY T K 1 __BR_RUNAT C ATLINK T __BR_SUMM C DIDSUMM T
+:CLICKEND
+  H
+.align 8
+:CLICKX .quad 0
+:CLICKY .quad 0
+:ATLINK .quad 0
+:DIDSUMM .quad 0
 """, "<boxtest>")
 _, addrs = C.codegen(prog.items, C.PROGRAM_BASE)
 
@@ -32,9 +41,10 @@ def lab(n): return addrs[prog.labels[n]]
 
 
 class Page:
-    def __init__(self, page):
+    def __init__(self, page, click=(0, 0)):
         em = self.em = C.Emulator(prog.items, out=io.BytesIO(), inp=io.BytesIO(), video=(W, HH))
         src = page.encode("utf-8") + b"\0"
+        struct.pack_into("<qq", em.mem, lab("CLICKX"), *click)
         em.mem[BR_SRC:BR_SRC + len(src)] = src
         why = em.run(40_000_000)
         assert why == "halted", why
@@ -113,6 +123,30 @@ CASES = [
     ("an inline-block that begins a float: put in its place once, not again with the line after it",
      P("i{display:inline-block;width:40px;height:60px}", "<p id=p>x</p><div style='float:left'><i id=a></i></div><div>words</div>"),
      {'p': [0, 0, 1010, 20], 'a': [0, 20, 40, 60]}),
+    ("grid: areas by name, one over two rows; a dot is a gap",
+     "<html><head><style>html{background:#fff}body{margin:0;font-size:16px;line-height:20px}[id]{background:#ccd}p{margin:0}#g{display:grid;width:900px;grid-template-areas:'side . head' 'side . body';grid-template-columns:200px 20px minmax(0,1fr);grid-template-rows:min-content 1fr}</style></head><body><div id=g><div id=a style='grid-area:side;height:100px'></div><div id=b style='grid-area:body'><p style='height:300px'></p></div><div id=c style='grid-area:head;height:40px'></div></div><div id=d style='display:grid;width:600px;grid-template-areas:\"one two\" \"all all\"'><div id=e style='grid-area:all'>x</div><div id=f style='grid-area:two'>x</div><div id=h style='grid-area:one'>x</div></div></body></html>",
+     {'g': [0, 0, 900, 340], 'a': [0, 0, 200, 100], 'b': [220, 40, 680, 300], 'c': [220, 0, 680, 40], 'd': [0, 340, 600, 40], 'e': [0, 360, 600, 20], 'f': [300, 340, 300, 20], 'h': [0, 340, 300, 20]}),
+    ("grid: lines, spans of rows, the others in the cells left free",
+     "<html><head><style>html{background:#fff}body{margin:0;font-size:16px;line-height:20px}[id]{background:#ccd}p{margin:0}.g{display:grid;width:600px;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:10px}</style></head><body><div class=g><div id=a style='grid-column:2/4;grid-row:1'>x</div><div id=b style='grid-row:span 2;height:70px'></div><div id=c>x</div><div id=d>x</div><div id=e style='grid-column:-2'>x</div><div id=f style='grid-column:1/-1'>x</div></div><div class=g><div id=h style='grid-area:2/1/3/3'>x</div><div id=i style='grid-column-start:3'>x</div><div id=j style='grid-column-end:span 2'>x</div><div id=k>x</div></div></body></html>",
+     {'a': [203, 0, 396, 30], 'b': [0, 0, 193, 70], 'c': [203, 40, 193, 30], 'd': [406, 40, 193, 30], 'e': [406, 80, 193, 20], 'f': [0, 110, 599, 20], 'h': [0, 170, 396, 20], 'i': [406, 140, 193, 20], 'j': [0, 200, 396, 20], 'k': [406, 200, 193, 20]}),
+    ("grid: columns as their contents, auto margins, justify-items",
+     "<html><head><style>html{background:#fff}body{margin:0;font-size:16px;line-height:20px}[id]{background:#ccd}p{margin:0}.g{display:grid;width:600px;margin-bottom:10px}i{display:block}</style></head><body><div class=g style='grid-template-columns:1fr min-content auto'><div id=a>x</div><div id=b><i style='width:80px;height:10px'></i></div><div id=c><i style='width:120px;height:10px'></i></div></div><div class=g style='grid-template-columns:auto auto'><div id=d><i style='width:100px;height:10px'></i></div><div id=e><i style='width:200px;height:10px'></i></div></div><div class=g style='grid-template-columns:1fr 1fr'><div id=f><i style='width:400px;height:10px'></i></div><div id=h>x</div></div><div class=g style='grid-template-columns:300px 300px;justify-items:center'><div id=j style='width:100px;height:10px'></div><div id=k style='width:50px;height:10px;justify-self:end'></div><div id=l style='width:60px;height:10px;margin-left:auto;margin-right:0'></div><div id=m style='width:60px;margin:0 auto;height:10px'></div></div></body></html>",
+     {'a': [0, 0, 400, 20], 'b': [400, 0, 80, 20], 'c': [480, 0, 120, 20], 'd': [0, 30, 250, 10], 'e': [250, 30, 350, 10], 'f': [0, 50, 400, 20], 'h': [400, 50, 200, 20], 'j': [100, 80, 100, 10], 'k': [550, 80, 50, 10], 'l': [240, 90, 60, 10], 'm': [420, 90, 60, 10]}),
+    ("position: absolute: by the edges of the nearest box with a position, or of the page; it takes no room",
+     "<html><head><style>html{background:#fff}body{margin:0;font-size:16px;line-height:20px}[id]{background:#ccd}p{margin:0}</style></head><body><p>x</p><div id=a style='position:relative;width:400px;height:200px;margin:10px 50px;border:5px solid red;padding:10px'><div id=b style='position:absolute;top:0;left:0;width:50px;height:20px'></div><div id=c style='position:absolute;right:10px;bottom:20px;width:50px;height:30px'></div><div id=d style='position:absolute;left:20px;right:30px;top:50%;height:10px'></div><div><div id=e style='position:absolute;left:10%;top:40px;width:50%;height:10px;margin:3px'></div></div><p id=f>x</p></div><p id=g>x</p><div id=h style='position:absolute;top:7px;right:0;width:90px;height:11px'></div></body></html>",
+     {'a': [50, 30, 430, 230], 'b': [55, 35, 50, 20], 'c': [415, 205, 50, 30], 'd': [75, 145, 370, 10], 'e': [100, 78, 210, 10], 'f': [65, 45, 400, 20], 'g': [0, 270, 1010, 20], 'h': [920, 7, 90, 11]}),
+    ("position: absolute with no edges: where it would have stood; in a flex row it is no item; in a box with nothing else",
+     "<html><head><style>html{background:#fff}body{margin:0;font-size:16px;line-height:20px}[id]{background:#ccd}p{margin:0}</style></head><body><p>x</p><div id=a style='position:absolute;width:80px;height:30px'></div><p id=b>x</p><div style='display:flex;width:500px;position:relative'><div id=c style='position:absolute;right:0;top:0;width:40px;height:9px'></div><div id=d style='flex:1'>x</div><div id=e style='flex:1'>x</div></div><div id=f style='position:relative;margin:15px 0'><div id=h style='position:absolute;top:2px;left:3px;width:20px;height:20px'></div></div><p id=g>x</p><div style='display:flex;align-items:center;height:100px;width:500px'><div id=i style='width:100px;height:20px;position:relative'><div id=j style='position:absolute;top:100%;left:0;min-width:150px;height:25px'></div></div></div></body></html>",
+     {'a': [0, 20, 80, 30], 'b': [0, 20, 1010, 20], 'c': [460, 40, 40, 9], 'd': [0, 40, 250, 20], 'e': [250, 40, 250, 20], 'f': [0, 75, 1010, 0], 'h': [3, 77, 20, 20], 'g': [0, 75, 1010, 20], 'i': [0, 135, 100, 20], 'j': [0, 155, 150, 25]}),
+    ("position: relative: moved, and what is in it, its room kept",
+     "<html><head><style>html{background:#fff}body{margin:0;font-size:16px;line-height:20px}[id]{background:#ccd}p{margin:0}</style></head><body><div id=a style='position:relative;top:12px;left:30px;width:200px'><p id=b>x</p></div><div id=c style='position:relative;bottom:5px;right:-7px;width:100px'>x</div><p id=d>x</p><div id=e style='position:sticky;top:40px'>x</div></body></html>",
+     {'a': [30, 12, 200, 20], 'b': [30, 12, 200, 20], 'c': [7, 15, 100, 20], 'd': [0, 40, 1010, 20], 'e': [0, 60, 1010, 20]}),
+    ("grid: rows of a set height, by shares, in a box with a height; a page with its foot at the bottom",
+     "<html><head><style>html{background:#fff}body{margin:0;font-size:16px;line-height:20px}[id]{background:#ccd}p{margin:0}.g{display:grid;width:600px;margin-bottom:10px}</style></head><body><div class=g style='height:200px;grid-template-rows:30px 1fr 3fr'><div id=a>x</div><div id=b>x</div><div id=c>x</div></div><div class=g style='min-height:150px;grid-template-rows:auto 1fr auto'><div id=d>x</div><div id=e>x</div><div id=f>x</div></div><div class=g style='grid-template-rows:minmax(40px,auto) 25px'><div id=h>x</div><div id=i>x</div><div id=j>x</div></div><div class=g style='height:100px;place-items:center'><div id=k style='width:50px;height:20px'></div></div></body></html>",
+     {'a': [0, 0, 600, 30], 'b': [0, 30, 600, 42], 'c': [0, 72, 600, 128], 'd': [0, 210, 600, 20], 'e': [0, 230, 600, 110], 'f': [0, 340, 600, 20], 'h': [0, 370, 600, 40], 'i': [0, 410, 600, 25], 'j': [0, 435, 600, 20], 'k': [275, 505, 50, 20]}),
+    ("<details>: shut, only its summary; open, all of it",
+     "<html><head><style>html{background:#fff}body{margin:0;font-size:16px;line-height:20px}[id]{background:#ccd}p{margin:0}</style></head><body><details id=a><summary id=b>x</summary><p id=no>y</p></details><details id=c open><summary id=d>x</summary><p id=e>y</p></details><p id=f>x</p></body></html>",
+     {'a': [0, 0, 1010, 20], 'b': [0, 0, 1010, 20], 'c': [0, 20, 1010, 40], 'd': [0, 20, 1010, 20], 'e': [0, 40, 1010, 20], 'f': [0, 60, 1010, 20]}),
 ]
 
 
@@ -122,6 +156,20 @@ def case(i):
         return [(p.box.get(k) == w, f"#{k}: {p.box.get(k)}" + ("" if p.box.get(k) == w else f", wanted {w}")) for k, w in want.items()]
     except Exception as e:
         return [(False, f"{type(e).__name__}: {e}")]
+
+
+def clicks():
+    """a click on a <summary>, on what lies on top; names for characters in the words and in alt="" """
+    page = P("", "<details><summary id=a>x</summary><p id=b>y</p></details><p id=c>x</p>")
+    p = Page(page); yield "b" not in p.box and p.box["c"] == [0, 20, 1010, 20], "<details> is shut"
+    p = Page(page, (3, 8)); yield p.q(lab("DIDSUMM")) == 1 and p.box["b"] == [0, 20, 1010, 20] and p.box["c"] == [0, 40, 1010, 20], "a click on its summary: open"
+    p = Page(page.replace("<details>", "<details open>"), (3, 8)); yield "b" not in p.box and p.box["c"][1] == 20, "another: shut"
+    p = Page(page, (3, 28)); yield p.q(lab("DIDSUMM")) == 0 and "b" not in p.box, "a click elsewhere: nothing"
+    page = P("", "<div style='position:absolute;top:0;left:0;width:200px;height:40px;background:#fff'>%s</div><p><a href=u>a link below it</a></p>")
+    yield Page(page % "words", (20, 8)).q(lab("ATLINK")) == 0, "a link that something lies on cannot be clicked"
+    p = Page(page % "<a href=v>top</a>", (10, 8)); r = p.q(lab("ATLINK")); yield r and p.cstr(p.q(r + 16)) == "top", "one in what lies on top can"
+    t = " ".join(x[2] for x in Page(P("", "<p>a &equiv; b &Omega;&#x3b1; &nosuch; &</p><img alt='x &amp; y &rarr; &quot;z&quot;'>")).text)
+    yield "a \u2261 b \u03a9\u03b1 &nosuch; &" in t and '[x & y \u2192 "z"]' in t, f"&names;: {t}"
 
 
 def chromium():
@@ -147,5 +195,8 @@ if __name__ == "__main__":
             print(c[0])
             for good, text in res:
                 print(("  ok    " if good else "  FAIL  ") + text); bad += not good
+    print("clicks and characters")
+    for good, text in clicks():
+        print(("  ok    " if good else "  FAIL  ") + text); bad += not good
     print(f"({time.time() - t0:.0f} s)\n{'all passed' if not bad else f'{bad} FAILED'}")
     sys.exit(1 if bad else 0)

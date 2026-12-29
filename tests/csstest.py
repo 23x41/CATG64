@@ -98,6 +98,10 @@ class Page:
 P = lambda css, body: f"<html><head><style>{css}</style></head><body>{body}</body></html>"
 # (what, page, {element: {property: value}})
 CASES = [
+    ("oklch(), oklab(), color(), color-mix(), light-dark() with brackets in it",
+     P("#a{background-color:oklch(25% 0.005 252deg)}#b{background-color:oklch(0.7 0.15 30)}#c{background-color:oklab(60% -0.1 0.1)}#d{background-color:color(srgb 1 0.5 0)}#e{background-color:color-mix(in srgb, red 25%, blue)}#f{background-color:light-dark(rgb(1,2,3),rgb(4,5,6))}#g{background-color:color-mix(in oklab, #fff, #000 20%)}",
+       "".join(f"<p id={k}>x</p>" for k in "abcdefg")),
+     {"a": {"background-color": "#202224"}, "b": {"background-color": "#ed7665"}, "c": {"background-color": "#599233"}, "d": {"background-color": "#ff8000"}, "e": {"background-color": "#4000bf"}, "f": {"background-color": "#010203"}, "g": {"background-color": "#cccccc"}}),
     ("what must be around the element, in every way of writing it (__CS_AROUND)",
      "<style>#o .m > ul li a{color:#010101}div.x + p b{color:#020202}h1 ~ div .q i{color:#030303}.no li a{color:#ff0000}"
      "[data-a=\"b c\"] u{color:#040404}.z:not(.y) > s{color:#050505}.a\\:b em{color:#060606}:is(.k, .no) tt{color:#070707}"

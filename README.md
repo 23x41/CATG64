@@ -244,8 +244,10 @@ HTTP or HTTPS; `browse page.html` opens a file on the disk. The code is
   (`lib/brbox.aa`): margins, padding, borders, backgrounds, widths, heights and
   centring, and tables: columns measured and lined up, `colspan` and `rowspan`,
   tables in tables. Menus, cards and columns made with flexbox, grid,
-  inline-blocks and floats stand side by side as they should. Bars that stay
-  put while the page scrolls (`position: fixed`) are not done yet. A page with no colours of its own keeps the browser's dark
+  inline-blocks and floats stand side by side as they should, grids with named
+  areas too. `position: absolute` and `relative` put things over others, and
+  `<details>` opens and closes with a click. Bars that stay put while the page
+  scrolls (`position: fixed`) scroll with it. A page with no colours of its own keeps the browser's dark
   ones, and `c` turns a page's sheets off and on.
 * **Address bar**: click it, or press `g`, `o` or Ctrl+L, then type an address.
 * **Forms** (`lib/brform.aa`): text boxes, text areas, checkboxes, radio
@@ -1793,8 +1795,8 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and
   servers that insist on P-384 or another key exchange don't work); the editor holds
   up to 15 MB
-* the browser ignores `position` (fixed bars, things laid over others),
-  and its JavaScript lacks some of the language and
+* the browser has no fixed bars, and leaves out what style sheets add before
+  and after things (`::before`, `::after`); its JavaScript lacks some of the language and
   of what browsers offer, so many modern sites only partly work
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection
   at a time

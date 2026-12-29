@@ -54,10 +54,12 @@
 .const BR_HREF    0x7EA0000      # the links' addresses, as written (256 KB)
 .const BR_HREFEND 0x7EDF000
 .const BR_HIST    0x7EE0000      # the pages before this one: 32 x 512 bytes
-.const BR_RSZ     56             # a run: +0 x  +8 y  +16 text  +24 style  +32 colour  +40 link
+.const BR_RSZ     64             # a run: +0 x  +8 y  +16 text  +24 style  +32 colour  +40 link
                                  #        +48 the element it is in (lib/jsdom.aa: clicks)
+                                 #        +56 the colour behind it (-1 none; low half), its line height (high)
                                  # style: 1 bold, 2 underline, 4 a rule (text = its width),
                                  #        8 a form field, 16 a picture (text = lib/brimg.aa's record),
+                                 #        0x40 struck through, 0x80 not to be seen
                                  #        scale << 8, characters << 16
 .const BR_BARH    24             # the bars at the top and the bottom
 .const BR_SBW     14             # the scroll bar's width, at the right
@@ -172,7 +174,7 @@
   __BI_DIRECT F __BRL_KEEP *                   # a new page: its own pictures
   __BI_RESET C
 :__BRL_KEEP
-  K 0 __BI_DIRECT T
+  K 0 __BI_DIRECT T __CS_NEWPAGE C
   "laying out " __BR_SLEN F PUTN " bytes ..." CR
   __BR_PARSE C
   __JSD_PAGE C                                 # lib/jsdom.aa: its scripts run
@@ -414,6 +416,7 @@
   __BR_K F K 8 E __BR_BACK *
   __BR_K F K 'g' E __BR_K F K 'o' E O __BR_UOPEN *
   __BR_K F K 'r' E __BRK_RL *
+  __BR_K F K 'c' E __BRK_CSS *
   __BR_K F K 'q' E __BR_K F K 27 E O __BRK_Q *
   __BR_K F K 2001 E __BRK_REL *
   __BR_K F K 2000 E __BR_KB F K 32 E P __BRK_DRAG *
@@ -442,6 +445,15 @@
   __BR_URL __BR_TGT __FX_SCPY C
   __BR_TGT __BR_LOAD C __BRG_R *
   __BRG_F B
+
+:__BRK_CSS                     # c: with the page's own style sheets, or without
+  __CS_ON F N D __CS_ON T
+  &"without the page's style sheets (c: with them)" Z N __BRK_CS1 *
+  ! &"with the page's style sheets (c: without them)"
+:__BRK_CS1
+  __BR_MSG T
+  __JSD_SYNC C __BR_LAYOUT C                     # (what was typed into the forms stays)
+  K 1 __BR_DIRTY T K 0 __BR_SCROLL B
 
 :__BR_CH                       # (-- h)  the height of the page area
   __GFX_H C BR_BARH K 1 < S R
@@ -646,7 +658,7 @@
   ! ! K 0 R
 
 :__BR_DRAW
-  K 0 BR_BARH __GFX_W C __BR_CH C BRC_BG __GFX_RECT C
+  K 0 BR_BARH __GFX_W C __BR_CH C __CS_PAPER F __GFX_RECT C
   BR_RUNS __BR_DR T __BR_NRUN F __BR_DN T
 :__BRDR_L
   __BR_DN F N __BRDR_BARS *
@@ -658,7 +670,12 @@
   __BR_DR F K 24 A F D K 8 > K 0xFF P __BR_RS T  D K 16 > __BR_RC T  __BR_RF T
   __BR_RF F K 8 P __BRDR_FLD *
   __BR_RF F K 4 P __BRDR_RULE *
+  __BR_RF F K 0x80 P __BRDR_N *
   __BR_RC F K 3 < __BR_RS F M __BR_RW T
+  __BR_DR F K 56 A F K 32 < K 32 a D K 0 L __BRDR_NB0 *
+  { __BR_DR F F __BR_RY F __BR_RW F __BR_RS F K 4 < } __GFX_RECT C K 0
+:__BRDR_NB0
+  !
   __BR_FOC F N __BRDR_NF *
   __BR_DR F K 40 A F __BR_FOC F E N __BRDR_NF *
   __BR_DR F F K 2 S __BR_RY F K 1 S __BR_RW F K 4 A __BR_RS F K 4 < K 2 A BRC_FOCUS __GFX_RECT C
@@ -667,6 +684,9 @@
   __BR_RF F K 1 P N __BRDR_NB *
   __BR_DR F K 16 A F __BR_DR F F K 1 A __BR_RY F __BR_DR F K 32 A F K -1 __BR_RS F __GFX_TEXTS C
 :__BRDR_NB
+  __BR_RF F K 0x40 P N __BRDR_NS *
+  __BR_DR F F __BR_RY F __BR_RS F K 3 < A __BR_RW F __BR_RS F __BR_DR F K 32 A F __GFX_RECT C
+:__BRDR_NS
   __BR_RF F K 2 P N __BRDR_N *
   __BR_DR F F __BR_RY F __BR_RS F K 4 < A K 1 S __BR_RW F __BR_RS F __BR_DR F K 32 A F __GFX_RECT C
   __BRDR_N B
@@ -699,7 +719,7 @@
   __FO_POP F __BRDR_PH *
   __FO_FOCREC C __BRDR_FH *
   __BR_FOC F __BRDR_LNK *
-  &"click a link   wheel \xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link or field   Enter open   Bksp back   g or a click on the address: go to   r reload   q quit"
+  &"click a link   wheel \xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link or field   Enter open   Bksp back   g or a click on the address: go to   r reload   c page styles on/off   q quit"
   __BR_LINE __BR_COLS F __BR_CLIP C BRC_DIM __BRDR_ST B
 :__BRDR_UED                    # typing an address: a box across the bar, a cursor in it
   K 3 K 1 __GFX_W C K 6 S BR_BARH K 2 S BRC_LINK __GFX_RECT C
@@ -806,14 +826,13 @@
 :__BR_LAYOUT
   __FO_RESET C
   BR_TXT __BR_TP T  BR_HREF __BR_HP T  K 0 __BR_NRUN T K 0 __BR_NLK T
-  K 0 __BR_BOLD T K 0 __BR_ITAL T K 0 __BR_CODE T K 0 __BR_PRE T K 0 __BR_LINK T
-  K 0 __BR_HEAD T K 0 __BR_DIM T K 0 __BR_SKIP T K 0 __BR_SP T K 0 __BR_LINEW T
+  K 0 __BR_LINK T K 0 __BR_L0 T K 0 __BR_DIM T K 0 __BR_SKIP T K 0 __BR_SP T K 0 __BR_LINEW T
   K 1 __BR_BLANK T K 0 __BR_RUN T K 0 __BR_WN T K 0 __BR_WC T K 0 __BR_U8 T
   K 0 __BR_LDEP T K 0 __BR_QDEP T K 0 __BR_INTI T K 0 __BR_TIN T K 0 __BR_TITLE STORE8
-  K 0 __BR_FULL T K 1 __BR_SC T K 0 __BR_EL T
+  K 0 __BR_FULL T K 1 __BR_SC T
+  __CS_PREPARE C K 0 __BR_SETEL C
   K 16 __BR_LM T K 16 __BR_X T K 8 __BR_Y T K 0 __BR_LH T
   __GFX_W C K 16 S BR_SBW S __BR_RM T
-  __BR_PLAIN F __BR_PRE T
   __BR_WALK C
   __BR_FLUSH C
   __BR_LINEW F N __BRLY_E1 *
@@ -854,19 +873,9 @@
 :__BRWK_E
   ! R
 
-:__BR_HIDDEN                   # (node -- flag)  hidden, or style="display: none"
-  D &"hidden" __DM_GETATTR C __BRHD_Y *
-  &"style" __DM_GETATTR C D N __BRHD_R *
-  K 16 A F D N __BRHD_R *
-  &"display" __NK_FIND C D N __BRHD_R *
-  K 7 A
-:__BRHD_SP                     # ( p )  past spaces and the colon
-  D FETCH8 D K 32 E Z K ':' E O N __BRHD_V *
-  K 1 A __BRHD_SP B
-:__BRHD_V
-  &"none" __BR_PFX B
-:__BRHD_Y
-  ! K 1 R
+:__BR_HIDDEN                   # (node -- flag)  display: none, or the hidden attribute
+  K 56 A F D N __BRHD_R *
+  SO_DISP A F DI_NONE E
 :__BRHD_R
   R
 
@@ -886,7 +895,7 @@
 :__BREO_E
   ! F K 9 > K 1 P __BR_SELF T
   __BR_FLUSH C
-  __BR_ND F __BR_EL T                            # what follows is in it
+  __BR_ND F __BR_SETEL C                         # what follows is in it
   __BR_FINDTAG C D N __BREO_R *
   K 8 A F D N __BREO_R *
   C R
@@ -901,12 +910,15 @@
   K 32 A F __BR_TN __FX_SCPY C
   K 1 __BR_ISCL T K 0 __BR_HV T K 0 __BR_AV T K 0 __BR_SELF T __FO_TAGRST C
   __BR_FLUSH C
-  __BR_ND F K 8 A F __BR_EL T                    # what follows is in its parent
+  __BR_ND F K 8 A F __BR_SETEL C                 # what follows is in its parent
   __BR_FINDTAG C D N __BREO_R *
   K 16 A F D N __BREO_R *
   C R
 :__BREN_NO
-  ! __BR_ND F K 8 A F __BR_EL T R
+  ! __BR_FLUSH C __BR_ND F K 8 A F
+:__BR_SETEL                    # (node --)  text that comes now is in it, in its style
+  D __BR_EL T __CS_OF C D __BR_S T
+  SO_WS A F D K 1 > __BR_PRE T D K 1 E Z K 2 E O __BR_NOWR T R
 
 :__BR_TAGIS                    # (p name -- flag)  the text at p is that tag name
   D FETCH8 N __BRTI_END *
@@ -927,10 +939,19 @@
   __FO_CAPT F __FO_CAPC *                        # it belongs to a form field
   __BR_INTI F __BRC_TI *
   D K 33 L __BRC_WS *
-  __BR_PUTB B
+  __BR_S F SO_CASE A F D __BRC_CASE *
+  ! __BR_PUTB B
+:__BRC_CASE                    # ( c how )  text-transform: 1 capitals, 2 small, 3 the first a capital
+  D K 2 E __BRC_LOW *
+  K 3 E __BR_WN F N N P __BR_PUTB *
+  D K 97 S K 26 ULT K 5 < S __BR_PUTB B
+:__BRC_LOW
+  ! __NK_LC C __BR_PUTB B
 :__BRC_WS
   __BR_PRE F __BRC_PWS *
-  ! __BR_FLUSH C K 1 __BR_SP T R
+  ! __BR_FLUSH C
+  __BR_SP F __BRC_R *                            # as wide as the letters where it stands
+  __BR_SCALE C __BR_SP T R
 :__BRC_PWS                     # <pre>: spaces stay, lines end where they end
   D K 10 E __BRC_PNL *
   D K 9 E __BRC_TAB *
@@ -1014,26 +1035,35 @@
   D K 12 > K 0xE0 O __DM_CHAR C D K 6 > K 63 P K 0x80 O __DM_CHAR C K 63 P K 0x80 O __DM_CHAR B
 
 # ---- words -> runs -------------------------------------------------
-:__BR_STY                      # (--)  __BR_FL __BR_COL __BR_SC from the open tags
-  K 1 __BR_SC T
-  __BR_HEAD F K 1 S K 2 ULT N __BRSY_1 *
-  K 2 __BR_SC T
-:__BRSY_1
-  __BR_BOLD F __BR_HEAD F O N N
-  __BR_LINK F N N K 1 < O
+:__BR_SCALE                    # (-- n)  how many times its size: the font is 16 pixels high
+  __BR_S F SO_FS A F K 800 A K 1600 V K 1 __MAX C K 6 __MIN C R
+
+:__BR_STY                      # (--)  __BR_FL __BR_COL __BR_SC __BR_OLH __BR_IBG from the style
+  __BR_SCALE C __BR_SC T
+  __BR_S F SO_BOLD A F  __BR_S F SO_DECO A F O  __BR_S F SO_VIS A F K 7 < O
   __BR_SC F K 8 < O __BR_FL T
-  BRC_LINK __BR_LINK F __BRSY_C *
-  ! BRC_DIM __BR_DIM F __BRSY_C *
-  ! BRC_H1 __BR_HEAD F K 1 E __BRSY_C *
-  ! BRC_H2 __BR_HEAD F K 2 E __BRSY_C *
-  ! BRC_H3 __BR_HEAD F K 3 E __BRSY_C *
-  ! BRC_BOLD __BR_HEAD F __BRSY_C *
-  ! BRC_CODE __BR_CODE F __BRSY_C *
-  ! BRC_ITAL __BR_ITAL F __BRSY_C *
-  ! BRC_BOLD __BR_BOLD F __BRSY_C *
-  ! BRC_TEXT
+  __BR_S F SO_COL A F
+  __BR_DIM F __BR_LINK F N P N __BRSY_C *
+  ! BRC_DIM
 :__BRSY_C
-  __BR_COL T R
+  __BR_COL T
+  __BR_S F SO_IBG A F __BR_IBG T
+  __BR_SC F K 18 M                               # the line: as the font, or line-height
+  __BR_S F SO_LH A F D N __BRSY_LN *
+  D K 0 L __BRSY_LF *
+  Z ! K 100 V __BRSY_LM B
+:__BRSY_LF
+  Z ! ~ __BR_S F SO_FS A F M K 100000 V
+:__BRSY_LM
+  __BR_SC F K 4 < __MAX C __BR_OLH T R
+:__BRSY_LN
+  ! __BR_OLH T R
+
+:__BR_LSTART                   # something goes on a line: the first says how it is aligned
+  __BR_LINEW F __BRSY_R *
+  __BR_S F SO_ALIGN A F __BR_LAL T K 1 __BR_LINEW T
+:__BRSY_R
+  R
 
 :__BR_FLUSH                    # the word in __BR_WB onto the page
   __BR_WN F N __BRF_R *
@@ -1041,23 +1071,41 @@
   __BR_U8S F __BR_WN T K '?' __BRP_ONE C       # it ended inside a character
 :__BRF_U
   K 0 __BR_U8 T
+  __BR_S F SO_FS A F K 300 L __BRF_DONE *        # font-size: 0
+:__BRF_AGAIN
   __BR_STY C
   __BR_WC F K 3 < __BR_SC F M __BR_WW T
   K 0 __BR_SPW T
-  __BR_SP F __BR_LINEW F P N __BRF_NSP *
-  __BR_SC F K 3 < __BR_SPW T
+  __BR_LINEW F N __BRF_NSP *
+  __BR_SP F K 3 < __BR_SPW T
 :__BRF_NSP
-  __BR_PRE F __BRF_FIT *
-  __BR_LINEW F N __BRF_FIT *
+  __BR_NOWR F __BRF_FIT *
   __BR_X F __BR_SPW F A __BR_WW F A __BR_RM F G N __BRF_FIT *
+  __BR_LINEW F N __BRF_CUT *
   __BR_NL C K 0 __BR_SPW T                     # does not fit: the next line
+  __BR_X F __BR_WW F A __BR_RM F G N __BRF_FIT *
+:__BRF_CUT                     # wider than a whole line: as much as fits, then the rest
+  __BR_RM F __BR_X F S __BR_SC F K 3 < V K 1 __MAX C D __BR_WC F L N __BRF_CUT0 *
+  D __BR_WB Z __BR_NTH C __BR_WB S               # ( characters bytes )
+  __BR_WC F K 2 ' S { __BR_WN F U S {            # what is left, for later
+  D __BR_WB A __BR_WCUT __BR_WN F MOVE
+  __BR_WN T __BR_WC T
+  __BR_WC F __BR_SC F K 3 < M __BR_WW T
+  __BRF_FIT C __BR_NL C
+  } D __BR_WN T __BR_WCUT __BR_WB @ MOVE } __BR_WC T
+  __BRF_AGAIN B
+:__BRF_CUT0
+  !
 :__BRF_FIT
+  __BR_LSTART C
   __BR_TP F __BR_WN F A K 8 A BR_TXTEND ULT N __BRF_FULL *
   __BR_RUN F N __BRF_NEW *
   __BR_RUN F K 24 A F K 0xFFFF P __BR_FL F E N __BRF_NEW *
   __BR_RUN F K 32 A F __BR_COL F E N __BRF_NEW *
   __BR_RUN F K 40 A F __BR_LINK F E N __BRF_NEW *
+  __BR_RUN F K 56 A F __BR_BLH C E N __BRF_NEW *
   __BR_RUN F K 48 A F __BR_EL F E N __JSD_ON F P __BRF_NEW *   # with scripts: one element a run
+  __BR_SPW F __BR_SPW F __BR_SC F K 3 < S M __BRF_NEW *   # (a space of another size)
   __BR_TP F K 1 S __BR_Q T                     # the same style: the run goes on
   __BR_SPW F N __BRF_APP *
   K 32 __BR_Q F STORE8 __BR_Q F K 1 A __BR_Q T
@@ -1075,6 +1123,7 @@
   __BR_COL F __BR_RUN F K 32 A T
   __BR_LINK F __BR_RUN F K 40 A T
   __BR_EL F __BR_RUN F K 48 A T
+  __BR_BLH C __BR_RUN F K 56 A T
   __BR_NRUN F K 1 A __BR_NRUN T
   __BR_TP F __BR_Q T
 :__BRF_COPY
@@ -1083,8 +1132,8 @@
   __BR_Q F __BR_WN F A K 1 A __BR_TP T
   __BR_RUN F K 24 A D F __BR_WC F K 16 < A Z T
   __BR_X F __BR_WW F A __BR_X T
-  __BR_SC F K 18 M __BR_LH F __MAX C __BR_LH T
-  K 1 __BR_LINEW T K 0 __BR_BLANK T
+  __BR_OLH F __BR_LH F __MAX C __BR_LH T
+  K 0 __BR_BLANK T
 :__BRF_DONE
   K 0 __BR_SP T K 0 __BR_WN T K 0 __BR_WC T
 :__BRF_R
@@ -1094,12 +1143,64 @@
 :__BRF_FULL                    # no room left: the rest of the page is dropped
   K 1 __BR_FULL T __BRF_DONE B
 
+:__BR_BLH                      # (-- cell)  a run's +56: its line height, the colour behind it
+  __BR_OLH F K 32 < __BR_IBG F K 0xFFFFFFFF P O R
+:__BR_NTH                      # (s n -- p)  past n characters
+  D N __BRNT_E *
+  K 1 S Z
+:__BRNT_C
+  K 1 A D FETCH8 K 0xC0 P K 0x80 E __BRNT_C *
+  Z __BR_NTH B
+:__BRNT_E
+  ! R
+
 :__BR_NL                       # the line ends
+  __BR_LINED C
   __BR_LH F D N N __BRN_H *
-  ! __BR_SC F K 18 M
+  ! __BR_STY C __BR_OLH F
 :__BRN_H
   __BR_Y F A __BR_Y T
   __BR_LM F __BR_X T K 0 __BR_LH T K 0 __BR_LINEW T K 0 __BR_RUN T K 0 __BR_SP T R
+
+:__BR_LINED                    # what is on it, moved to where text-align and the baseline put it
+  K 0 __BR_LDX T
+  __BR_LINEW F N __BRLD_1 *
+  __BR_LAL F N __BRLD_1 *
+  __BR_RM F __BR_X F S K 0 __MAX C  __BR_LAL F K 1 E > __BR_LDX T
+:__BRLD_1
+  __BR_L0 F
+:__BRLD_L                      # ( i )
+  D __BR_NRUN F L N __BRLD_E *
+  D BR_RSZ M BR_RUNS A                           # ( i run )
+  D __BR_LDX F U __BR_RUNTOP C __BR_MOVER C
+  ! K 1 A __BRLD_L B
+:__BRLD_E
+  __BR_L0 T R
+
+:__BR_RUNTOP                   # (run -- dy)  how far down its line it stands
+  D K 24 A F
+  D K 16 P __BRRT_P *
+  D K 8 P __BRRT_F *
+  D K 4 P __BRRT_0 *
+  K 8 > K 0xFF P K 18 M ~ Z K 56 A F K 32 >      # text: on the line's foot, in the middle of its own height
+  D __BR_LH F Z S { A K 1 a } A R
+:__BRRT_P
+  ! K 16 A F K 8 A F K 4 A __BR_LH F Z S R
+:__BRRT_F
+  ! K 16 A F K 64 A F K 2 A __BR_LH F Z S R
+:__BRRT_0
+  ! ! K 0 R
+
+:__BR_MOVER                    # (run dx dy --)
+  __BR_K3 T __BR_K2 T
+  __BR_K2 F U __BR_ADDTO C  __BR_K3 F U K 8 A __BR_ADDTO C
+  D K 24 A F K 8 P N __BRMV_E *                  # a form field knows its place itself
+  K 16 A F K 40 A
+  __BR_K2 F U __BR_ADDTO C  __BR_K3 F U K 8 A __BR_ADDTO C
+:__BRMV_E
+  ! R
+:__BR_ADDTO                    # (n addr --)
+  D F @ A Z T R
 
 :__BR_BLOCK                    # (gap --)  a new line; gap 1 = some space too
   __BR_FLUSH C
@@ -1264,21 +1365,10 @@
 :__BH_P0   K 1 __BR_BLOCK B
 :__BH_B0   K 0 __BR_BLOCK B
 :__BH_BR   __BR_FLUSH C __BR_NL B
-:__BH_HO   __BR_TN K 1 A FETCH8 K 48 S __BR_HEAD T K 1 __BR_BLOCK B
-:__BH_HC   K 1 __BR_BLOCK C K 0 __BR_HEAD T R
-:__BH_BO   __BR_BOLD __BR_INC B
-:__BH_BC   __BR_BOLD __BR_DEC B
-:__BH_IO   __BR_ITAL __BR_INC B
-:__BH_IC   __BR_ITAL __BR_DEC B
-:__BH_CO   __BR_CODE __BR_INC B
-:__BH_CC   __BR_CODE __BR_DEC B
-:__BH_PRO  K 1 __BR_BLOCK C __BR_PRE __BR_INC C __BR_CODE __BR_INC B
-:__BH_PRC  __BR_PRE __BR_DEC C __BR_CODE __BR_DEC C __BR_PLAIN F __BR_PRE F O __BR_PRE T K 1 __BR_BLOCK B
 :__BH_QO   K 1 __BR_BLOCK C __BR_QDEP __BR_INC C __BR_SETLM B
 :__BH_QC   __BR_QDEP __BR_DEC C __BR_SETLM C K 1 __BR_BLOCK B
 :__BH_DDO  K 0 __BR_BLOCK C __BR_QDEP __BR_INC C __BR_SETLM B
 :__BH_DDC  __BR_QDEP __BR_DEC C __BR_SETLM C K 0 __BR_BLOCK B
-:__BH_THO  __BH_TD C __BR_BOLD __BR_INC B
 :__BH_TD
   __BR_LINEW F N __BHT_R *
   __BR_X F K 24 A __BR_X T K 0 __BR_SP T K 0 __BR_RUN T
@@ -1311,6 +1401,7 @@
   __BR_LDEP __BR_DEC C __BR_SETLM C __BR_LDEP F N __BR_BLOCK B
 :__BH_LI
   K 0 __BR_BLOCK C
+  __BR_S F SO_LIST A F K 2 E __BHS_R *           # list-style: none
   __BR_LDEP F N __BHL_BUL *
   __BR_LDEP F K 16 __MIN C K 1 S K 3 < __BR_LSTK A
   D F D K 0 L __BHL_BUL0 *
@@ -1327,11 +1418,15 @@
   __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BHH_F *
   __BR_Q T
   __BR_LM F __BR_Q F T  __BR_Y F K 6 A __BR_Q F K 8 A T  __BR_RM F __BR_LM F S __BR_Q F K 16 A T
-  K 4 __BR_Q F K 24 A T  BRC_RULE __BR_Q F K 32 A T  K 0 __BR_Q F K 40 A T
-  __BR_NRUN __BR_INC C
+  K 4 __BR_Q F K 24 A T  __BR_RULEC C __BR_Q F K 32 A T  K 0 __BR_Q F K 40 A T
+  K 0 __BR_Q F K 56 A T
+  __BR_NRUN __BR_INC C __BR_NRUN F __BR_L0 T
   __BR_Y F K 14 A __BR_Y T K 1 __BR_BLANK T R
 :__BHH_F
   ! R
+:__BR_RULEC                    # (-- rgb)  a rule's colour, on this paper
+  BRC_RULE __CS_PAP F N __BRSY_R *
+  ! K 0xB4B4BC R
 :__BH_IMG                      # the picture (lib/brimg.aa), else [its alt text]
   __FO_CAPT F __BHI_R *                          # not inside a button or an option
   __BR_EL F __BI_FOR C D N __BHI_ALT *
@@ -1428,27 +1523,23 @@
 # ---------------------------------------------------------------------
 :BR_TAGS
 .quad __BT_P __BH_P0 __BH_P0        __BT_DIV __BH_B0 __BH_B0      __BT_BR __BH_BR 0
-.quad __BT_H1 __BH_HO __BH_HC       __BT_H2 __BH_HO __BH_HC       __BT_H3 __BH_HO __BH_HC
-.quad __BT_H4 __BH_HO __BH_HC       __BT_H5 __BH_HO __BH_HC       __BT_H6 __BH_HO __BH_HC
-.quad __BT_A __BH_AO __BH_AC        __BT_B __BH_BO __BH_BC        __BT_STRONG __BH_BO __BH_BC
-.quad __BT_I __BH_IO __BH_IC        __BT_EM __BH_IO __BH_IC       __BT_CITE __BH_IO __BH_IC
-.quad __BT_VAR __BH_IO __BH_IC      __BT_DFN __BH_IO __BH_IC
-.quad __BT_CODE __BH_CO __BH_CC     __BT_TT __BH_CO __BH_CC       __BT_KBD __BH_CO __BH_CC
-.quad __BT_SAMP __BH_CO __BH_CC
-.quad __BT_PRE __BH_PRO __BH_PRC    __BT_LISTING __BH_PRO __BH_PRC __BT_XMP __BH_PRO __BH_PRC
+.quad __BT_H1 __BH_P0 __BH_P0       __BT_H2 __BH_P0 __BH_P0       __BT_H3 __BH_P0 __BH_P0
+.quad __BT_H4 __BH_P0 __BH_P0       __BT_H5 __BH_P0 __BH_P0       __BT_H6 __BH_P0 __BH_P0
+.quad __BT_A __BH_AO __BH_AC
+.quad __BT_PRE __BH_P0 __BH_P0    __BT_LISTING __BH_P0 __BH_P0 __BT_XMP __BH_P0 __BH_P0
 .quad __BT_TEXTAREA __FO_TAO __FO_TAC  __BT_INPUT __FO_INPUT 0       __BT_BUTTON __FO_BTNO __FO_BTNC
 .quad __BT_UL __BH_ULO __BH_ULC     __BT_OL __BH_OLO __BH_ULC     __BT_MENU __BH_ULO __BH_ULC
 .quad __BT_DIR __BH_ULO __BH_ULC    __BT_LI __BH_LI 0
 .quad __BT_BQ __BH_QO __BH_QC       __BT_DD __BH_DDO __BH_DDC     __BT_DT __BH_B0 __BH_B0
 .quad __BT_DL __BH_P0 __BH_P0       __BT_TABLE __BH_P0 __BH_P0    __BT_TR __BH_B0 __BH_B0
-.quad __BT_TD __BH_TD 0             __BT_TH __BH_THO __BH_BC      __BT_CAPTION __BH_B0 __BH_B0
+.quad __BT_TD __BH_TD 0             __BT_TH __BH_TD 0      __BT_CAPTION __BH_B0 __BH_B0
 .quad __BT_HR __BH_HR 0             __BT_IMG __BH_IMG 0           __BT_TITLE __BH_TIO __BH_TIC
 .quad __BT_SECTION __BH_B0 __BH_B0  __BT_ARTICLE __BH_B0 __BH_B0  __BT_HEADER __BH_B0 __BH_B0
 .quad __BT_FOOTER __BH_B0 __BH_B0   __BT_NAV __BH_B0 __BH_B0      __BT_MAIN __BH_B0 __BH_B0
 .quad __BT_ASIDE __BH_B0 __BH_B0    __BT_FIGURE __BH_P0 __BH_P0   __BT_FIGCAP __BH_B0 __BH_B0
 .quad __BT_CENTER __BH_B0 __BH_B0   __BT_DETAILS __BH_B0 __BH_B0  __BT_SUMMARY __BH_B0 __BH_B0
 .quad __BT_FORM __FO_FORMO __FO_FORMC     __BT_FIELDSET __BH_P0 __BH_P0 __BT_LEGEND __BH_B0 __BH_B0
-.quad __BT_ADDRESS __BH_IO __BH_IC  __BT_HGROUP __BH_B0 __BH_B0   __BT_OPTION __FO_OPTO __FO_OPTC
+.quad __BT_ADDRESS __BH_B0 __BH_B0  __BT_HGROUP __BH_B0 __BH_B0   __BT_OPTION __FO_OPTO __FO_OPTC
 .quad __BT_SCRIPT __BH_SKIP 0       __BT_STYLE __BH_SKIP 0        __BT_SVG __BH_SKIP 0
 .quad __BT_TEMPLATE __BH_SKIP 0     __BT_SELECT __FO_SELO __FO_SELC       __BT_MATH __BH_SKIP 0
 .quad __BT_NOSCRIPT __BH_SKIP 0     # scripts run here, so <noscript> shows nothing
@@ -1463,17 +1554,6 @@
 :__BT_H5       .string "h5"
 :__BT_H6       .string "h6"
 :__BT_A        .string "a"
-:__BT_B        .string "b"
-:__BT_STRONG   .string "strong"
-:__BT_I        .string "i"
-:__BT_EM       .string "em"
-:__BT_CITE     .string "cite"
-:__BT_VAR      .string "var"
-:__BT_DFN      .string "dfn"
-:__BT_CODE     .string "code"
-:__BT_TT       .string "tt"
-:__BT_KBD      .string "kbd"
-:__BT_SAMP     .string "samp"
 :__BT_PRE      .string "pre"
 :__BT_LISTING  .string "listing"
 :__BT_XMP      .string "xmp"
@@ -1571,7 +1651,14 @@
 :__BR_UC     .quad 0          # the cursor, in bytes
 :__BR_UV     .quad 0          # the first byte in view
 :__BR_UVIS   .quad 0          # how many characters the box shows
-:__BR_EL     .quad 0
+:__BR_EL     .quad 0          # the element text goes into, and its style
+:__BR_S      .quad 0
+:__BR_NOWR   .quad 0          # its lines are not broken
+:__BR_OLH    .quad 0          # its line height
+:__BR_IBG    .quad 0
+:__BR_LAL    .quad 0          # how the line is aligned
+:__BR_LDX    .quad 0
+:__BR_L0     .quad 0          # the first run of the line
 :__BR_TOP    .quad 0
 :__BR_FOC    .quad 0
 :__BR_POSTF  .quad 0
@@ -1629,12 +1716,8 @@
 :__BR_COL    .quad 0
 :__BR_WW     .quad 0
 :__BR_SPW    .quad 0
-:__BR_BOLD   .quad 0
-:__BR_ITAL   .quad 0
-:__BR_CODE   .quad 0
 :__BR_PRE    .quad 0
 :__BR_LINK   .quad 0
-:__BR_HEAD   .quad 0
 :__BR_DIM    .quad 0
 :__BR_SKIP   .quad 0
 :__BR_SP     .quad 0
@@ -1677,6 +1760,7 @@
 :__BR_NUM    .zero 24
 :__BR_TITLE  .zero 256
 :__BR_WB     .zero 1040
+:__BR_WCUT   .zero 1040
 :__BR_URL    .zero 512
 :__BR_NEW    .zero 512
 :__BR_PREV   .zero 512

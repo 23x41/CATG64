@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks JavaScript in the browser (lib/jsdom.aa):
 
-    python3 tests/jsdomtest.py
+    python3 tests/jsdomtest.py             all of it, its parts side by side
+    python3 tests/jsdomtest.py os          one part (PARTS)
 
 First, without the OS: a page is parsed into its tree (lib/dom.aa), its
 scripts run, then each case runs more JavaScript against it -- finding
@@ -15,7 +16,7 @@ setTimeout fires while the browser waits for keys; a text box's input and
 submit listeners run.  Last (lib/jsnet.aa), `browse net.html` loads a
 <script src>, fetches JSON from the disk, and fetches again on a click.
 """
-import io, os, struct, sys
+import concurrent.futures, io, os, struct, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import emu as E  # noqa: E402
@@ -89,7 +90,24 @@ CASES = [
 
 
 # ---------------------------------------------------------------------
-print("the DOM from JavaScript, without the OS")
+ONLY = os.environ.get("JSDT_ONLY")              # JSDT_ONLY=text: only the cases with it, and not the OS part
+PARTS = ["dom0", "dom1", "dom2", "dom3", "arena", "arena256", "os", "net"]
+if len(sys.argv) < 2:                           # each part in a process of its own, a few at a time
+    with concurrent.futures.ThreadPoolExecutor(max(1, min(len(PARTS), (os.cpu_count() or 2) - 1))) as pool:
+        for r in pool.map(lambda p: subprocess.run([sys.executable, os.path.abspath(__file__), p], capture_output=True, text=True), PARTS[:4] if ONLY else PARTS):
+            print(r.stdout + r.stderr, end="", flush=True)
+            bad += r.returncode != 0
+    print(f"parts with failures: {bad}")
+    sys.exit(1 if bad else 0)
+PART = sys.argv[1]
+
+
+def done():
+    print(f"{PART}: failures: {bad}", flush=True)
+    sys.exit(1 if bad else 0)
+
+
+print(f"{PART}: " + ("scripts in the browser, in the OS (1024x768)" if PART in ("os", "net") else "the DOM from JavaScript, without the OS"))
 BR_SRC, JS_SRC = 0x7A00000, 0x7000000
 prog = C.assemble("""MAIN B
 :MAIN
@@ -102,8 +120,7 @@ prog = C.assemble("""MAIN B
 :DONE
   H
 """, "<jsdomtest>")
-ONLY = os.environ.get("JSDT_ONLY")              # JSDT_ONLY=text: only the cases with it, and not the OS part
-for js, want in CASES:
+for js, want in CASES[int(PART[3])::4] if PART.startswith("dom") else []:
     if ONLY and ONLY not in js: continue
     out = io.BytesIO()
     em = C.Emulator(prog.items, out=out, inp=io.BytesIO())
@@ -114,7 +131,7 @@ for js, want in CASES:
     ok(why == "halted" and got == want, f"{js[:90]}" + ("" if got == want else f"\n          want {want!r}\n          got  {got!r} ({why})"))
 
 # ---------------------------------------------------------------------
-if ONLY: print(f"failures: {bad}"); sys.exit(1 if bad else 0)
+if PART.startswith("dom"): done()
 
 # A page whose scripts fill the arena: each one that does not fit is a
 # RangeError like any script's, and the page still loads (the machine
@@ -127,48 +144,52 @@ bigprog = C.assemble("""MAIN B
   K 0 __BR_PLAIN T __BR_PARSE C __JSD_PAGE C
   "PAGE DONE" CR H
 """, "<jsdomtest-big>")
-out = io.BytesIO()
-em = C.Emulator(bigprog.items, out=out, inp=io.BytesIO())
-b = page.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
-why = em.run(3_000_000_000)
-got = out.getvalue().decode("utf-8", "replace")
-ok(why == "halted" and "PAGE DONE" in got and "uncaught exception" not in got and "script too big" in got,
-   "scripts too big for the arena are RangeErrors, and the page still loads")
-# With 256 MB of RAM the tokens and the arena are above 128 MB, and big: the same scripts run.
-mem0 = C.EMU_MEM
-C.EMU_MEM = 256 << 20
-page = page.replace("<script>" + BIG + "</script>", "<script>" + BIG + "; console.log('big ran')</script>")
-out = io.BytesIO()
-em = C.Emulator(bigprog.items, out=out, inp=io.BytesIO())
-b = page.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
-why = em.run(6_000_000_000)
-C.EMU_MEM = mem0
-got = out.getvalue().decode("utf-8", "replace")
-ok(why == "halted" and got.count("big ran") == 2 and "s3" in got and "script too big" not in got,
-   "with 256 MB of RAM the big arena takes them all")
+if PART == "arena":
+    out = io.BytesIO()
+    em = C.Emulator(bigprog.items, out=out, inp=io.BytesIO())
+    b = page.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
+    why = em.run(3_000_000_000)
+    got = out.getvalue().decode("utf-8", "replace")
+    ok(why == "halted" and "PAGE DONE" in got and "uncaught exception" not in got and "script too big" in got,
+       "scripts too big for the arena are RangeErrors, and the page still loads")
+if PART == "arena256":
+    # With 256 MB of RAM the tokens and the arena are above 128 MB, and big: the same scripts run.
+    mem0 = C.EMU_MEM
+    C.EMU_MEM = 256 << 20
+    page = page.replace("<script>" + BIG + "</script>", "<script>" + BIG + "; console.log('big ran')</script>")
+    out = io.BytesIO()
+    em = C.Emulator(bigprog.items, out=out, inp=io.BytesIO())
+    b = page.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
+    why = em.run(6_000_000_000)
+    C.EMU_MEM = mem0
+    got = out.getvalue().decode("utf-8", "replace")
+    ok(why == "halted" and got.count("big ran") == 2 and "s3" in got and "script too big" not in got,
+       "with 256 MB of RAM the big arena takes them all")
+    done()
 
-# An exception that gets out of the scripts' own __JS_PROTECT (a fault in
-# lib/jsdom.aa or lib/js.aa) is caught by __JSD_GUARD: it is shown, the
-# page's scripts stop, and the machine goes on instead of halting.
-guardprog = C.assemble("""MAIN B
+if PART == "arena":
+    # An exception that gets out of the scripts' own __JS_PROTECT (a fault in
+    # lib/jsdom.aa or lib/js.aa) is caught by __JSD_GUARD: it is shown, the
+    # page's scripts stop, and the machine goes on instead of halting.
+    guardprog = C.assemble("""MAIN B
 :MAIN
-  K 0 __BR_PLAIN T __BR_PARSE C __JSD_PAGE C
-  "ON " __JSD_ON F __PUTU C CR
-  K 0 THROWER __JSD_GUARD C
-  "GOT PAST, ON " __JSD_ON F __PUTU C CR H
-:THROWER
-  ! &"forced from outside" &"TypeError" __JS_ERRTHROW B
-""", "<jsdomtest-guard>")
-out = io.BytesIO()
-em = C.Emulator(guardprog.items, out=out, inp=io.BytesIO())
-b = PAGE.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
-why = em.run(1_500_000_000)
-got = E.ANSI.sub("", out.getvalue().decode("utf-8", "replace"))
-ok(why == "halted" and "ON 1" in got and "TypeError: forced from outside" in got and "GOT PAST, ON 0" in got
-   and "uncaught exception" not in got,
-   "an exception that escapes the scripts is shown, scripts stop, the machine goes on" + ("" if "GOT PAST" in got else f"\n          got {got!r} ({why})"))
+      K 0 __BR_PLAIN T __BR_PARSE C __JSD_PAGE C
+      "ON " __JSD_ON F __PUTU C CR
+      K 0 THROWER __JSD_GUARD C
+      "GOT PAST, ON " __JSD_ON F __PUTU C CR H
+    :THROWER
+      ! &"forced from outside" &"TypeError" __JS_ERRTHROW B
+    """, "<jsdomtest-guard>")
+    out = io.BytesIO()
+    em = C.Emulator(guardprog.items, out=out, inp=io.BytesIO())
+    b = PAGE.encode() + b"\0"; em.mem[BR_SRC:BR_SRC + len(b)] = b
+    why = em.run(1_500_000_000)
+    got = E.ANSI.sub("", out.getvalue().decode("utf-8", "replace"))
+    ok(why == "halted" and "ON 1" in got and "TypeError: forced from outside" in got and "GOT PAST, ON 0" in got
+       and "uncaught exception" not in got,
+       "an exception that escapes the scripts is shown, scripts stop, the machine goes on" + ("" if "GOT PAST" in got else f"\n          got {got!r} ({why})"))
+    done()
 
-print("scripts in the browser, in the OS (1024x768)")
 W, H = 1024, 768
 DISK = E.disk_of("tests/browse/js.html", "tests/browse/page2.html", "tests/browse/net.html",
                  "tests/browse/lib.js", "tests/browse/data.json")
@@ -218,7 +239,7 @@ def cstr(a): return bytes(em.mem[a:em.mem.index(0, a)]).decode("utf-8", "replace
 def runs():
     rs = []
     for i in range(q(lab("__BR_NRUN"))):
-        x, y, t, st, col, ln, el = struct.unpack_from("<7q", em.mem, 0x7D80000 + 56 * i)
+        x, y, t, st, col, ln, el = struct.unpack_from("<7q", em.mem, 0x7D80000 + 64 * i)
         rs.append(dict(x=x, y=y, st=st, link=ln, el=el, text=None if st & 4 else cstr(t)))
     return rs
 
@@ -227,28 +248,30 @@ def find(s): return next((r for r in runs() if r["text"] == s), None)
 
 
 until("catg> ")
-ok(press("browse js.html\n", "browse: drawn"), "browse js.html draws the page")
-ok(find("After script") and not find("Before"), "a script changed the heading before the layout")
-ok(not find("Secret line"), "style display:none is not laid out")
-ok(not any("enable" in r["text"] for r in runs()), "<noscript> shows nothing: scripts run here")
-ok(find("Clicked 0") and find("click me")["el"] != 0, "the runs know their elements")
-ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 1, "Tab: the link has the focus")
-ok(press("\n", "browse: drawn") and find("Clicked 1"), "Enter: its onclick ran, the page was laid out again")
-ok(q(lab("__BR_NH")) == 0 and find("click me"), "onclick returned false: the link was not followed")
-box = find("Press the box")
-poke("__T_MX", box["x"] + 5); poke("__T_MY", box["y"] + 24 + 6); poke("__T_MSEEN", 1)
-ok(press("\x1b[<0;1;1M\x1b[<0;1;1m", "browse: drawn") and find("Secret line"),
-   "a mouse click on the box: its listener showed the hidden line")
-ok("shown it" in cstr(q(lab("__BR_MSG"))) if q(lab("__BR_MSG")) else False, "a handler's console.log is the message")
-for _ in range(40):
-    if find("timer fired"): break
-    steps += 50_000_000; em.run(steps)
-ok(find("timer fired") and not find("waiting"), "while the browser waits for keys, the setTimeout fired and the page was laid out again")
-ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 2, "Tab: into the text box")
-press("h", "browse: drawn"); ok(press("i", "browse: drawn") and find("typed hi"), "typing: an input listener sees the box's value")
-ok(press("\n", "browse: drawn") and find("kept hi") and q(lab("__BR_NH")) == 0,
-   "Enter: the submit listener ran and preventDefault kept the page")
-ok(press("\x1b", "browse: drawn") and press("q", "browse: bye"), "Escape, q: back to the shell")
+if PART == "os":
+    ok(press("browse js.html\n", "browse: drawn"), "browse js.html draws the page")
+    ok(find("After script") and not find("Before"), "a script changed the heading before the layout")
+    ok(not find("Secret line"), "style display:none is not laid out")
+    ok(not any("enable" in r["text"] for r in runs()), "<noscript> shows nothing: scripts run here")
+    ok(find("Clicked 0") and find("click me")["el"] != 0, "the runs know their elements")
+    ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 1, "Tab: the link has the focus")
+    ok(press("\n", "browse: drawn") and find("Clicked 1"), "Enter: its onclick ran, the page was laid out again")
+    ok(q(lab("__BR_NH")) == 0 and find("click me"), "onclick returned false: the link was not followed")
+    box = find("Press the box")
+    poke("__T_MX", box["x"] + 5); poke("__T_MY", box["y"] + 24 + 6); poke("__T_MSEEN", 1)
+    ok(press("\x1b[<0;1;1M\x1b[<0;1;1m", "browse: drawn") and find("Secret line"),
+       "a mouse click on the box: its listener showed the hidden line")
+    ok("shown it" in cstr(q(lab("__BR_MSG"))) if q(lab("__BR_MSG")) else False, "a handler's console.log is the message")
+    for _ in range(40):
+        if find("timer fired"): break
+        steps += 50_000_000; em.run(steps)
+    ok(find("timer fired") and not find("waiting"), "while the browser waits for keys, the setTimeout fired and the page was laid out again")
+    ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 2, "Tab: into the text box")
+    press("h", "browse: drawn"); ok(press("i", "browse: drawn") and find("typed hi"), "typing: an input listener sees the box's value")
+    ok(press("\n", "browse: drawn") and find("kept hi") and q(lab("__BR_NH")) == 0,
+       "Enter: the submit listener ran and preventDefault kept the page")
+    ok(press("\x1b", "browse: drawn") and press("q", "browse: bye"), "Escape, q: back to the shell")
+    done()
 
 ok(press("browse net.html\n", "browse: drawn"), "browse net.html: a page that fetches")
 ok(find("Hello, page, the library ran"), "<script src=lib.js> was loaded from the disk and ran first")
@@ -260,6 +283,4 @@ n = len(open("tests/browse/data.json", "rb").read())
 ok(press("\x1b[<0;1;1M\x1b[<0;1;1m", "browse: drawn") and find(f"got {n} bytes"),
    "fetch in a click handler: its promise ran before the page was laid out again")
 ok(press("q", "browse: bye"), "q: back to the shell")
-
-print(f"failures: {bad}")
-sys.exit(1 if bad else 0)
+done()

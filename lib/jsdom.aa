@@ -1068,12 +1068,23 @@
 :__JSDID_L                     # ( dst )
   __JSD_CP F __JSD_CE F ULT N __JSDID_E *
   D JSD_SB K 120 A ULT N __JSDID_E *
-  __JSD_CP F FETCH8 D __JSD_ISCSS C N __JSDID_E0 *
+  __JSD_CP F FETCH8 D K 92 E __JSDID_ESC *
+  D __JSD_ISCSS C N __JSDID_E0 *
   __JSD_LOW F N __JSDID_P *
   D K 65 S K 26 ULT N __JSDID_P *
   K 32 A
 :__JSDID_P
   U STORE8 K 1 A __JSD_CP F K 1 A __JSD_CP T __JSDID_L B
+:__JSDID_ESC                   # ( dst \ )  \: is a plain :, \32 the character 0x32
+  ! __JSD_CP F K 1 A D __JSD_CP T FETCH8
+  D __HG_HEXV C K 0 L __JSDID_P *
+  ! K 0
+:__JSDID_HX                    # ( dst v )
+  __JSD_CP F FETCH8 __HG_HEXV C D K 0 L __JSDID_HE *
+  Z K 4 < O __JSD_CP F K 1 A __JSD_CP T __JSDID_HX B
+:__JSDID_HE
+  ! __JSD_CP F FETCH8 K 32 E __JSDID_P *         # (one space ends it)
+  __JSD_CP F K 1 S __JSD_CP T __JSDID_P B
 :__JSDID_E0
   !
 :__JSDID_E

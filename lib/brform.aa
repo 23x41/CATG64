@@ -232,10 +232,11 @@
   __FO_PR F K 96 A F __BR_Q F K 48 A T
   __FO_PR F __BR_NLK F K 3 < BR_LINKS A T
   __BR_NLK F K 1 A D __BR_NLK T __BR_Q F K 40 A T
+  __BR_LSTART C K 0 __BR_Q F K 56 A T
   __BR_NRUN __BR_INC C
   __BR_X F __FO_G F A __FO_PR F K 56 A F A __BR_X T
   __FO_PR F K 64 A F K 2 A __BR_LH F __MAX C __BR_LH T
-  K 1 __BR_LINEW T K 0 __BR_BLANK T K 0 __BR_RUN T K 1 __BR_SP T R
+  K 0 __BR_BLANK T K 0 __BR_RUN T K 1 __BR_SP T R
 :__FOP_NO0
   ! R
 

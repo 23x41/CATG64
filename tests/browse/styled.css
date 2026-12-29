@@ -1,0 +1,6 @@
+/* a linked sheet */
+:root { --ink: #222233 }
+body { background: #f4f1ea; color: var(--ink) }
+.r { text-align: right } .u { text-transform: uppercase } .v { visibility: hidden }
+.big { font-size: 40px } mark { background: #ffe08a } a { color: #00aa66 }
+.plain { list-style: none }

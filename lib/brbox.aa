@@ -25,16 +25,19 @@
 # a time: __BL_MEAS walks it without placing anything (__BL_MM) to learn how
 # narrow it can be (its longest word) and how wide it would be on one line;
 # __BL_SUB lays it out in a column.  Both keep what the walk around them was
-# doing (__BL_SAVE), so there can be tables in tables.
+# doing (__BL_SAVE), so there can be tables in tables.  Flex rows and grids
+# (display: flex, grid) are laid out so too, item by item, and so is an
+# inline-block, a float, or a link that looks like a button: an "atom", which
+# then stands on the line like a word, or at a side with the words beside it.
 # =====================================================================
 .const BL_FRAMES 0x2A70000      # the frames
-.const BL_FEND   0x2A77E80
+.const BL_FEND   0x2A77E00
 .const BL_SAVES  0x2A78000      # what __BL_SAVE keeps
 .const BL_SAVEE  0x2A7F000
 .const BL_SCR    0x2A80000      # tables' cells and columns, up to CSS_LO
 .const BL_SCRE   0x2AFFF00
 .const BL_HUGE   0x100000       # as wide as anything is, when measuring
-.const BL_FSZ    128
+.const BL_FSZ    144
 .const BF_NODE   0
 .const BF_LM     8               # __BR_LM and __BR_RM around it
 .const BF_RM     16
@@ -51,8 +54,9 @@
 .const BF_FIX    104             # ... its width, max-width, min-width (-1 none)
 .const BF_CAP    112
 .const BF_LOW    120
+.const BF_FLB    128             # where the floats ended when it began
 
-:BL_ISB     .byte 0 0 1 1 0 1 1 1 1 1 1 1 0 0 0 0    # which DI_... are blocks
+:BL_ISB     .byte 0 0 1 1 1 1 1 1 1 1 1 1 1 0 1 0    # which DI_... are blocks
 .align 8
 :__BL_FP    .quad BL_FRAMES
 :__BL_S     .quad 0
@@ -68,6 +72,40 @@
 :__BL_K     .quad 0
 :__BL_Q     .quad 0
 :__BR_PM    .quad 0
+:__BL_GL    .quad 0          # measuring: how wide the word is so far
+:__BL_A0    .quad 0
+:__BL_CONT  .quad 0          # measure what is in it, whatever its width says
+:__BR_FLX   .quad 0
+:__BR_FLB   .quad 0
+:__BR_FRX   .quad 0
+:__BR_FRB   .quad 0
+:__BL_AT0   .quad 0
+:__BL_FWD   .quad 0
+:__BXF_S    .quad 0
+:__BXF_A    .quad 0
+:__BXF_G    .quad 0
+:__BXF_I    .quad 0
+:__BXF_N    .quad 0
+:__BXF_C    .quad 0
+:__BXF_W    .quad 0
+:__BXF_L    .quad 0
+:__BXF_LE   .quad 0
+:__BXF_F    .quad 0
+:__BXF_SG   .quad 0
+:__BXF_SS   .quad 0
+:__BXF_AU   .quad 0
+:__BXF_X    .quad 0
+:__BXF_H    .quad 0
+:__BXF_E    .quad 0
+:__BXF_NH   .quad 0
+:__BXF_Y0   .quad 0
+:__BXF_R0   .quad 0
+:__BXG_T    .quad 0
+:__BXG_N    .quad 0
+:__BL_ATOM  .quad 0
+:__BL_TODO  .quad 0
+:__BL_FOOT  .quad 0
+:__BXF_CH   .quad 0
 :__BL_MM    .quad 0
 :__BL_FW    .quad 0
 :__BL_SCP   .quad 0
@@ -99,8 +137,8 @@
 :__BL_MKT   .zero 40
 
 :__BL_RESET
-  BL_FRAMES __BL_FP T K 0 __BR_PM T K 0 __BL_MKN T
-  BL_SAVES __BL_SP T BL_SCR __BL_SCP T K 0 __BL_MM T K 0 __BL_SKIP T K 0 __BL_FW T
+  K 0 __BL_AT T BL_FRAMES __BL_FP T __BL_FRESH C K 0 __BL_MKN T
+  BL_SAVES __BL_SP T BL_SCR __BL_SCP T K 0 __BL_MM T K 0 __BL_TODO T K 0 __BL_ATOM T K 0 __BL_SKIP T K 0 __BL_FW T
   __BL_GEN F K 1 A K 0x7FFF P K 1 __MAX C __BL_GEN T
   K 0 __BR_Y T K 0 __BR_LM T
   __GFX_W C BR_SBW S D __BR_RM T __BL_PW T
@@ -151,7 +189,10 @@
   __BL_FW F D __BLWD_FW *                        # it is told how wide
   !
   SO_ML __BL_MARG C __BL_ML T  SO_MR __BL_MARG C __BL_MR T
-  SO_W __BL_LENW C D K 0 L N __BLWD_1 *
+  K -1
+  __BL_ND F __BL_REPL C __BLWD_AU *              # (a picture or a field sizes itself)
+  ! SO_W __BL_LENW C D K 0 L N __BLWD_1 *
+:__BLWD_AU
   ! __BL_CW F __BL_ML F S __BL_MR F S
   __BL_S F SO_DISP A F DI_TABLE E N __BLWD_1 *   # a table: only as wide as it must be
   __BL_FP F BL_FSZ A __BL_FP T                   # (the frame being filled in stays)
@@ -177,7 +218,7 @@
 :__BLWD_E1
   ! R
 :__BLWD_FW
-  __BL_W T K 0 __BL_FW T K 0 __BL_ML T K 0 __BL_MR T R
+  __BL_W T K 0 __BL_FW T K 0 __BL_ML T K 0 __BL_MR T K 1 __BL_FWD T R
 
 # ---- open, close ------------------------------------------------------
 :__BL_ADDPM                    # (margin --)  one more that touches
@@ -200,12 +241,24 @@
   K 0 __BR_SP T K 0 __BR_RUN T R
 
 :__BL_OPEN
+  __FO_CAPT F __BLO_NO1 *                        # inside a button or a list: only its words count
   D K 56 A F D N __BLO_NO *
   __BL_S T
-  __BL_S F SO_DISP A F D DI_INLINE E U DI_IBLOCK E O __BLO_INL *
-  BL_ISB A FETCH8 N __BLO_NO1 *
+  D __BR_WR F E N __BLO_A *                      # laid out on its own, it is a block, whatever it was
+  __BL_S F SO_DISP A F D DI_INLINE E __BLO_BLK *
+  __BLO_D B
+:__BLO_A
+  D __BL_ISATOM C __BL_ATOMP *
+  __BL_S F SO_DISP A F D DI_INLINE E __BLO_INL *
+:__BLO_D
+  BL_ISB A FETCH8 N __BLO_NO1 * K 0
+:__BLO_BLK                     # ( node . )
+  !
   __BL_FP F BL_FEND ULT N __BLO_NO1 *
   __BL_LINEEND C
+  __BL_S F SO_CLEAR A F N __BLO_CL *
+  __BL_CLEAR C
+:__BLO_CL
   D __BL_ND T __BL_FP F BF_NODE A T
   __BR_LM F __BL_FP F BF_LM A T  __BR_RM F __BL_FP F BF_RM A T
   __BL_S F __BL_FP F BF_S A T  K -1 __BL_FP F BF_TOP A T  K 0 __BL_FP F BF_RUN A T
@@ -216,7 +269,8 @@
   __BL_MM F __BLO_M *
   __BL_EDGES C __BL_WIDTH C
   __BL_VB F __BL_FP F BF_VB A T
-  SO_MB __BL_MARG C __BL_FP F BF_MB A T
+  SO_MB __BL_MARG C __BL_FWD F N M __BL_FP F BF_MB A T  K 0 __BL_FWD T   # (its margins are seen to outside)
+  __BR_FLB F __BR_FRB F __MAX C __BL_FP F BF_FLB A T
   SO_H __BL_LENH C SO_MINH __BL_LENH C __MAX C __BL_FP F BF_NEED A T
   __BR_LM F __BL_ML F A K 0 __MAX C D __BL_X T
   __BL_W F A __BL_PW F __MIN C __BL_X F S K 8 __MAX C __BL_W T
@@ -229,23 +283,43 @@
   __BR_RM F __BR_LM F S K 16 L N __BLO_IN *      # no room for its padding: without it
   __BL_X F __BR_LM T  __BL_X F __BL_W F K 16 __MAX C A __BR_RM T
 :__BLO_IN
-  __BR_LM F __BR_X T
+  __BL_LEFT C __BR_X T
   __BL_FP F BL_FSZ A __BL_FP T
   __BL_VT F N __BLO_2 *
   __BL_COMMIT C __BL_VT F __BR_Y F A __BR_Y T
 :__BLO_2
-  __BL_S F SO_DISP A F DI_TABLE E N __BLO_R *
-  __BL_COMMIT C __BL_ND F __BXT_LAY C __BL_SKIP T
+  __BL_SETTODO B
 :__BLO_R
   R
+:__BL_SETTODO                  # what stands side by side in it is laid out once its tag has been seen to
+  __BL_S F SO_DISP A F
+  D DI_TABLE E U DI_ITABLE E O Z                 # ( table display )
+  D DI_FLEX E U DI_IFLEX E O K 1 < Z DI_GRID E K 3 M O O __BL_TODO T R
+:__BL_INSIDE                   # after an element's tag: a table, a flex row, a grid
+  __BL_TODO F D N __BLIN_0 *
+  K 0 __BL_TODO T
+  __BL_MM F __BLIN_M *
+  __BL_COMMIT C
+  D K 1 E __BLIN_T *
+  K 2 E __BLIN_F *
+  __BR_ND F __BXG_LAY C __BL_SKIP T R
+:__BLIN_F
+  __BR_ND F __BXF_LAY C __BL_SKIP T R
+:__BLIN_T
+  ! __BR_ND F __BXT_LAY C __BL_SKIP T R
+:__BLIN_M
+  K 1 E __BLIN_MT *
+  __BR_ND F __BXF_MEAS C __BL_SKIP T R
+:__BLIN_MT
+  __BR_ND F __BXT_MEAS C __BL_SKIP T R
+:__BLIN_0
+  ! R
 :__BLO_M                       # measuring: only how wide
   __BL_EDGES C
   __BL_HL F __BL_HR F A __BL_FP F BF_XTRA A T
   SO_ML __BL_MARG C SO_MR __BL_MARG C A __BL_FP F BF_XM A T
-  SO_W __BL_LENW C __BL_FP F BF_FIX A T  SO_MAXW __BL_LENW C __BL_FP F BF_CAP A T  SO_MINW __BL_LENW C __BL_FP F BF_LOW A T
-  __BL_PUSH0 C
-  __BL_S F SO_DISP A F DI_TABLE E N __BLO_R *
-  __BL_ND F __BXT_MEAS C __BL_SKIP T R
+  SO_W __BL_LENW C __BL_ND F __BL_REPL C ~ O __BL_CONT F ~ O __BL_FP F BF_FIX A T K 0 __BL_CONT T  SO_MAXW __BL_LENW C __BL_FP F BF_CAP A T  SO_MINW __BL_LENW C __BL_FP F BF_LOW A T
+  __BL_PUSH0 C __BL_SETTODO B
 :__BL_PUSH0                    # the frame at __BL_FP is open, nothing measured in it yet
   K 0 __BL_FP F BF_MIN A T K 0 __BL_FP F BF_MAX A T K 0 __BL_FP F BF_TOP A T
   K 0 __BR_LM T K 0 __BR_X T BL_HUGE __BR_RM T
@@ -288,7 +362,9 @@
 :__BL_CLOSE
   D K 56 A F D N __BLO_NO *
   __BL_S T
-  __BL_S F SO_DISP A F D DI_INLINE E Z DI_IBLOCK E O __BLX_INL *
+  D __BR_WR F E __BLX_BLK *
+  __BL_S F SO_DISP A F DI_INLINE E __BLX_INL *
+:__BLX_BLK
   __BL_FP F BL_FRAMES G N __BLX_NO *
   __BL_FP F BL_FSZ S F E N __BLX_NO2 *           # it opened none
   __BL_MM F __BLX_M *
@@ -297,6 +373,7 @@
 :__BLX_1
   __BL_LINEEND C
   __BL_FP F BL_FSZ S __BL_K T
+  __BL_HOLD C
   __BL_K F BF_VB A F N N  __BL_K F BF_NEED A F N N  __BL_K F BF_TOP A F K -1 E P  O N __BLX_2 *
   __BL_COMMIT C                                  # (its top may only be known now)
 :__BLX_2
@@ -310,7 +387,7 @@
 :__BLX_3
   __BL_K F __BL_FP T
   __BL_K F BF_MB A F __BL_ADDPM C
-  __BL_K F BF_LM A F D __BR_LM T __BR_X T  __BL_K F BF_RM A F __BR_RM T
+  __BL_K F BF_LM A F __BR_LM T  __BL_K F BF_RM A F __BR_RM T  __BL_LEFT C __BR_X T
   __BL_K F BF_RUN A F D N __BLX_NO *
   __BL_K F BF_TOP A F K -1 E __BLX_NO *
   __BL_K F BF_TOP A F U K 8 A T
@@ -319,6 +396,8 @@
   ! R
 :__BLX_NO2
   R
+:__BL_ENDATOM                  # (node --)  it is done already, end tag and all
+  K 0 __BL_ATOM T K 8 A F __BR_SETEL B
 :__BLX_M                       # measuring: what it needs, to the one around it
   __BL_LINEEND C
   __BL_FP F BL_FSZ S D __BL_K T __BL_FP T
@@ -346,10 +425,12 @@
   __BR_SPW F __BR_X F A __BR_WW F A D __BR_X T
   __BR_NOWR F __BLMW_1 *
   ! __BR_WW F
+  __BR_SPW F N __BR_LINEW F P __BL_GL F M A      # no space before it: one word with the last
 :__BLMW_1
+  D __BL_GL T
   __BL_ADDMIN C K 1 __BR_LINEW T __BRF_DONE B
 :__BL_MTHING                   # (width --)  ... a picture, a form field
-  D __BL_ADDMIN C __BR_X F A K 8 __BR_LINEW F M A __BR_X T K 1 __BR_LINEW T K 0 __BR_SP T R
+  K 0 __BL_GL T D __BL_ADDMIN C __BR_X F A K 8 __BR_LINEW F M A __BR_X T K 1 __BR_LINEW T K 0 __BR_SP T R
 :__BLX_INL
   !
   __BL_INW C
@@ -377,6 +458,7 @@
   __BR_TP F D __STRLEN C A K 1 A __BR_TP T
   __BR_OLH F __BR_LH F __MAX C __BR_LH T
   __BR_NRUN __BR_INC C
+  __BR_STY C                                     # (the words after it in their own style)
 :__BLMK_NO1
   K 0 __BL_MKN T K 0 __BR_RUN T
 :__BLMK_R
@@ -417,7 +499,7 @@
 # ---------------------------------------------------------------------
 # one element on its own
 # ---------------------------------------------------------------------
-.const BL_VARSN  344             # bytes of them
+.const BL_VARSN  600             # bytes of them
 :BL_VARS
 .quad __BR_LM __BR_RM __BR_X __BR_Y __BR_LH __BR_LINEW __BR_RUN __BR_SP
 .quad __BR_LAL __BR_L0 __BR_PM __BR_EL __BR_ND __BR_WR __BL_MM __BL_FW
@@ -425,6 +507,11 @@
 .quad __BL_HL __BL_HR __BL_VT __BL_VB __BL_W __BL_X __BL_K __BXT_T
 .quad __BXT_S __BXT_C __BXT_X __BXT_W __BXT_R __BXT_H __BXT_Q __BL_SF1
 .quad __BL_SF2 __BL_SF3 __BL_SF4
+.quad __BR_FLX __BR_FLB __BR_FRX __BR_FRB __BR_LD __BL_AT0 __BL_FWD __BXF_S
+.quad __BXF_A __BXF_G __BXF_I __BXF_N __BXF_C __BXF_W __BXF_L __BXF_LE
+.quad __BXF_F __BXF_SG __BXF_SS __BXF_AU __BXF_X __BXF_H __BXF_E __BXF_NH
+.quad __BXF_Y0 __BXF_R0 __BXG_T __BXG_N __BL_ATOM __BL_TODO __BL_A0
+.quad __BL_AT                  # (what was side by side in it is in its place: not to be moved again)
 .quad 0
 :__BL_SAVE                     # what the walk is doing, onto the stack at __BL_SP
   BL_VARS
@@ -448,6 +535,7 @@
 
 :__BL_FRESH                    # nothing on the line, no margin waiting
   K 0 __BR_PM T K 0 __BR_LINEW T K 0 __BR_LH T K 0 __BR_RUN T K 0 __BR_SP T K 0 __BL_MKN T
+  K 0 __BR_FLB T K 0 __BR_FRB T K 0 __BR_LD T  __BL_AT F __BL_AT0 T
   __BR_LM F __BR_X T __BR_NRUN F __BR_L0 T R
 :__BL_WALK1                    # (node --)  the walk, for it alone; __BL_FP is a frame of ours
   D K 8 A F __BR_SETEL C  D __BR_WR T __BR_ND T
@@ -459,7 +547,7 @@
   __BL_SAVE C
   __FO_N F __BL_SF1 T __FO_NF F __BL_SF2 T __FO_CUR F __BL_SF3 T __FO_SP F __BL_SF4 T
   K 1 __BL_MM T K 0 __BL_FW T
-  K 0 __BL_FP F BF_NODE A T __BL_PUSH0 C __BL_FRESH C
+  K 0 __BL_FP F BF_NODE A T __BL_PUSH0 C __BL_FRESH C K 0 __BL_ATOM T
   D { __BL_WALK1 C }                             # ( node )
   __BL_FP F BL_FSZ S D BF_MIN A F Z BF_MAX A F U __MAX C     # ( node min max )
   __BL_SF1 F __FO_N T __BL_SF2 F __FO_NF T __BL_SF3 F __FO_CUR T __BL_SF4 F __FO_SP T
@@ -474,7 +562,8 @@
   __BR_Y T __BL_FW T D __BR_LM T __BL_FW F A __BR_RM T
   K 0 __BL_MM T
   K 0 __BL_FP F BF_NODE A T K 0 __BL_FP F BF_TOP A T __BL_FP F BL_FSZ A __BL_FP T
-  __BL_FRESH C __BL_WALK1 C __BL_COMMIT C
+  K 0 __BL_ATOM T __BL_FRESH C __BL_WALK1 C __BL_COMMIT C
+  __BR_Y F __BR_FLB F __MAX C __BR_FRB F __MAX C __BR_Y T
   K 0 __BL_FW T
   __BR_Y F { __BL_REST C } R
 
@@ -555,14 +644,18 @@
   __BTRW_ROW *
   K 1 __BXT_CELL C __BTRW_END B                   # not a row: one cell across
 :__BTRW_ROW
-  K 16 A F
+  D K 16 A F
 :__BTRW_L                      # ( cell )
   D N __BTRW_E *
   D __BXT_DISP C N __BTRW_N *
   D K 0 __BXT_CELL C
 :__BTRW_N
   K 24 A F __BTRW_L B
-:__BTRW_E
+:__BTRW_E                      # ( row 0 )
+  !
+  __BXT_X F U K 56 A F SO_H A F CSS_AUTO E O __BTRW_E1 *
+  D K 1 __BXT_CELL C                             # no cells, but a height: a gap
+:__BTRW_E1
   !
 :__BTRW_END                    # the row is over
   __BXT_T F TB_NR A __BR_INC C
@@ -710,7 +803,10 @@
   K 0 __BXT_SUM C __BXT_MN T K 8 __BXT_SUM C __BXT_MX T
   __BXT_A F __BXT_MX F L N __BTSH_WIDE *
   __BXT_A F __BXT_MN F G __BTSH_MID *
-  K 0                                            # not even room for the words: each less
+  # not even room for the words: past its box, up to the edge of the window; if that is not enough, each less
+  __BXT_MN F  __BL_PW F __BR_LM F S __BXT_GAPS C S  __MIN C  __BXT_A F __MAX C __BXT_A T
+  __BR_LM F __BXT_A F A __BXT_GAPS C A __BR_RM T
+  K 0
 :__BTSH_N
   D __BXT_T F TB_NC A F L N __BTSH_LAST *
   D __BXT_COLP C D F __BXT_A F M __BXT_MN F V Z K 32 A T K 1 A __BTSH_N B
@@ -870,3 +966,727 @@
   !
 :__BTB_R
   R
+
+# ---------------------------------------------------------------------
+# floats
+# ---------------------------------------------------------------------
+# One stretch of the page at a time has something at its sides: down to
+# __BR_FLB nothing is left of __BR_FLX, down to __BR_FRB nothing right of
+# __BR_FRX.
+:__BL_LEFT                     # (-- x)  where a line begins here
+  __BR_LM F
+  __BR_Y F __BR_FLB F L N __BLRS_R *
+  __BR_FLX F __MAX C R
+:__BL_RIGHT                    # (-- x)  where it ends
+  __BR_RM F
+  __BR_Y F __BR_FRB F L N __BLRS_R *
+  __BR_FRX F __MIN C R
+:__BLRS_R
+  R
+:__BL_BELOW                    # (-- flag)  down to where the floats here end; 0: there are none
+  __BR_FLB F __BR_FRB F __MAX C
+:__BL_BELOW1                   # ( y )
+  D __BR_Y F G N __BLBW_0 *
+  __BL_COMMIT C __BR_Y F __MAX C __BR_Y T
+  __BR_LM F __BR_X T K 1 R
+:__BLBW_0
+  ! K 0 R
+:__BL_CLEAR                    # clear: of __BL_S
+  __BL_S F SO_CLEAR A F D K 1 P __BR_FLB F M Z K 1 > __BR_FRB F M __MAX C
+  __BL_BELOW1 C ! R
+:__BL_HOLD                     # the box __BL_K holds the floats that began in it, unless it is a paragraph or the like
+  __BR_FLB F __BR_FRB F __MAX C D __BL_K F BF_FLB A F G N __BLIN_0 *
+  __BL_K F F D N __BLHO_1 *
+  K 32 A F D FETCH8 K 'p' E Z K 1 A FETCH8 N P   # <p>
+:__BLHO_1
+  __BLIN_0 *
+  D __BR_Y F G N __BLIN_0 *
+  __BL_COMMIT C __BR_Y F __MAX C __BR_Y T R
+
+# ---------------------------------------------------------------------
+# atoms: laid out on their own, then on the line like a word
+# ---------------------------------------------------------------------
+.const BL_MAXAT  128             # on one line, with those of the lines around it
+.const AT_SZ     32              # +0 its first run +8 past its last +16 from its top to the foot of its words +24 what is below
+:__BL_REPL                     # (node -- flag)  a picture or a form field
+  D N __BLRP_0 * D F K 255 P K 1 E N __BLRP_0 *
+  K 32 A F BL_REPLT
+:__BLRP_L                      # ( name table )
+  D FETCH8 N __BLRP_NO *
+  U U __STREQ C __BLRP_Y *
+  D __STRLEN C A K 1 A __BLRP_L B
+:__BLRP_NO
+  !
+:__BLRP_0
+  ! K 0 R
+:__BLRP_Y
+  ! ! K 1 R
+:BL_REPLT   .string "img" .string "input" .string "select" .string "textarea" .string "button" .byte 0
+.align 8
+:__BL_ISATOM                   # (node -- flag)  in style __BL_S
+  __BL_ROOM C N __BLRP_0 *
+  __BL_S F SO_FLOAT A F N N __BL_S F SO_DISP A F DI_TCELL E N P __BLAT_Y *
+  __BL_S F SO_DISP A F
+  D DI_IBLOCK E U DI_IFLEX E O U DI_ITABLE E O __BLAT_IB *
+  DI_INLINE E N __BLRP_0 *                       # inline, but it looks like a box: a button, a label
+  __BL_S F SO_PL A F __BL_S F SO_BL A F O N __BLRP_0 *
+  __BL_S F SO_BG A F K 0 L N __BL_S F SO_BL A F O N __BLRP_0 *
+  D __BL_REPL C __BLRP_0 *
+  D __BL_MEAS C Z !  __BR_RM F __BR_LM F S  __BL_MM F BL_HUGE M A  G __BLRP_0 *   # (one line of it only)
+  ! K 1 R
+:__BLAT_Y
+  ! K 1 R
+:__BLAT_IB
+  ! __BL_REPL C N R
+
+:__BL_ATOMP                    # (node --)  it, on the line or at a side; the walk goes on after it
+  __BLAP_ALL C K 1 __BL_SKIP T R
+:__BLAP_ALL
+  __BR_FLUSH C
+  D __BL_ATOM T __BL_ND T
+  __BL_FP F BL_FSZ A __BL_FP T                   # (nothing of ours in the frame above)
+  __BL_ND F __BL_MEAS C                          # ( min max )
+  __BL_FP F BL_FSZ S __BL_FP T
+  __BL_MM F __BLAP_M *
+  __BL_INW C __BL_EDGES C
+  SO_ML __BL_MARG C __BL_ML T SO_MR __BL_MARG C __BL_MR T
+  __BL_CW F __MIN C __MAX C                      # as wide as it wants, if there is so much
+  __BL_ND F __BL_REPL C __BLAP_1 *
+  SO_W __BL_LENW C D K 0 L __BLAP_0 *
+  Z ! __BL_ML F A __BL_MR F A K 0
+:__BLAP_0
+  !
+  SO_MAXW __BL_LENW C D K 0 L __BLAP_01 *
+  __BL_ML F A __BL_MR F A __MIN C K 0
+:__BLAP_01
+  !
+  SO_MINW __BL_LENW C __BL_ML F A __BL_MR F A __MAX C
+:__BLAP_1
+  __BL_CW F __MIN C K 1 __MAX C __BL_W T
+  __BL_S F SO_FLOAT A F D K 1 E __BLAP_L *
+  K 2 E __BLAP_RT *
+  # on the line
+  __BR_LINEW F N __BLAP_2 *
+  __BR_SP F K 3 < __BR_X F A D __BL_W F A __BL_RIGHT C G __BLAP_NL *
+  __BR_X T __BLAP_3 B
+:__BLAP_NL
+  ! __BR_NL C
+:__BLAP_2
+  __BL_LEFT C __BL_W F A __BL_RIGHT C G N __BLAP_3 *
+  __BL_BELOW C !
+:__BLAP_3
+  __BL_ND F K 8 A F __CS_OF C __BR_S F Z __BR_S T __BR_LSTART C __BR_S T
+  __BR_NRUN F __BL_A0 T
+  K 0 __BL_FOOT T
+  SO_MT __BL_MARG C __BL_VT T
+  __BL_ND F  __BR_X F __BL_ML F A  __BL_W F __BL_ML F S __BL_MR F S K 1 __MAX C  __BR_Y F __BL_VT F A  __BL_SUB C
+  SO_MB __BL_MARG C A                            # ( bottom )
+  __BL_FOOT F __BR_Y F L N __BLAP_4 *
+  D __BL_FOOT T                                  # no words in it: it stands on its bottom
+:__BLAP_4
+  __BL_FOOT F U __MIN C                          # ( bottom foot )
+  D __BR_Y F S __BL_VT T  S __BL_VB T            # above the foot, below it
+  __BL_S F SO_VAL A F K 1 E N __BLAP_T *         # vertical-align: top
+  __BL_VB F __BL_VT F A K 14 S K 0 __MAX C D __BL_VT F __BL_VB F A Z S __BL_VT T __BL_VB T
+:__BLAP_T
+  __BL_AT F BL_MAXAT L N __BLAP_5 *
+  __BL_AT F AT_SZ M BL_ATS A
+  __BL_A0 F U T  __BR_NRUN F U K 8 A T  __BL_VT F U K 16 A T  __BL_VB F Z K 24 A T
+  __BL_AT __BR_INC C
+:__BLAP_5
+  __BR_LH F __BL_VT F __MAX C __BR_LH T  __BR_LD F __BL_VB F __MAX C __BR_LD T
+  __BR_X F __BL_W F A __BR_X T K 0 __BR_SP T K 0 __BR_RUN T R
+:__BLAP_M                      # only measured: a word
+  K 0 __BL_GL T U __BL_ADDMIN C Z ! __BR_X F A __BR_SP F K 3 < __BR_LINEW F M A __BR_X T
+  K 1 __BR_LINEW T K 0 __BR_SP T K 0 __BR_RUN T R
+:__BLAP_L                      # float: left
+  !
+  __BR_LINEW F N __BLAP_L1 *
+  __BR_X F __BL_W F A __BL_RIGHT C G N __BLAP_IN *   # after words: like one of them
+  __BR_NL C
+:__BLAP_L1
+  __BL_LEFT C __BL_W F A __BL_RIGHT C G N __BLAP_L2 *
+  __BL_BELOW C !
+:__BLAP_L2
+  __BL_COMMIT C
+  __BL_LEFT C D __BLAP_PUT C                     # ( x bottom )
+  __BR_Y F __BR_FLB F L N __BLAP_L3 *
+  __BR_FLB F __MAX C
+:__BLAP_L3
+  __BR_FLB T __BL_W F A __BR_FLX T
+  __BL_LEFT C __BR_X T R
+:__BLAP_IN
+  __BR_SP F K 3 < __BR_X F A __BR_X T __BLAP_3 B
+:__BLAP_RT                     # float: right
+  __BR_LINEW F N __BLAP_R1 *
+  __BR_X F K 8 A __BL_W F A __BL_RIGHT C G N __BLAP_R2 *
+  __BR_NL C
+:__BLAP_R1
+  __BL_LEFT C __BL_W F A __BL_RIGHT C G N __BLAP_R2 *
+  __BL_BELOW C !
+:__BLAP_R2
+  __BL_COMMIT C
+  __BL_RIGHT C __BL_W F S D __BLAP_PUT C
+  __BR_Y F __BR_FRB F L N __BLAP_R3 *
+  __BR_FRB F __MAX C
+:__BLAP_R3
+  __BR_FRB T __BR_FRX T R
+:__BLAP_PUT                    # (x -- bottom)  its runs are not the line's: they stay where they are
+  __BR_NRUN F __BL_A0 T
+  __BL_ML F A  __BL_ND F Z  __BL_W F __BL_ML F S __BL_MR F S K 1 __MAX C
+  __BR_Y F SO_MT __BL_MARG C A  __BL_SUB C  SO_MB __BL_MARG C A
+  __BL_AT F BL_MAXAT L N __BLAPT_R *
+  __BL_AT F AT_SZ M BL_ATS A
+  __BL_A0 F U T  __BR_NRUN F U K 8 A T  K -1 Z K 16 A T
+  __BL_AT __BR_INC C K 0 __BR_RUN T
+:__BLAPT_R
+  R
+
+:__BL_ATOMS                    # (i -- i 1 | past 0)  the atom whose first run is i, moved to its place on the line
+  __BL_AT0 F
+:__BLAS_L                      # ( i atom )
+  D __BL_AT F L N __BLAS_NO *
+  D AT_SZ M BL_ATS A F K 2 ' E __BLAS_Y *
+  K 1 A __BLAS_L B
+:__BLAS_NO
+  ! K 1 R
+:__BLAS_Y
+  AT_SZ M BL_ATS A __BL_Q T
+  __BL_Q F K 8 A F U E __BLAS_NO0 *              # (no runs in it)
+  __BL_Q F K 16 A F K 0 L __BLAS_F *             # a float
+  __BL_Q F K 8 A F Z                             # ( past i )
+:__BLAS_M
+  U U G N __BLAS_E *
+  D BR_RSZ M BR_RUNS A __BR_LDX F __BR_LH F __BL_Q F K 16 A F S __BR_MOVER C
+  K 1 A __BLAS_M B
+:__BLAS_E
+  ! K 0 R
+:__BLAS_F
+  ! __BL_Q F K 8 A F K 0 R
+:__BLAS_NO0
+  K -1 __BL_Q F T K 1 R
+:__BL_AT    .quad 0            # how many
+:BL_ATS     .zero 4096
+
+# ---------------------------------------------------------------------
+# flex
+# ---------------------------------------------------------------------
+# The items (its children, and its own words) are measured; those that fit
+# go on a line; what is left over is shared among those that grow, what is
+# lacking taken from those that shrink, never below what they need.  A row
+# that does not fit goes on to a new line even when the page did not ask:
+# nothing is wider than the window here.
+.const FI_SZ     112             # an item: +0 node +8 width to begin with +16 min +24 max-width +32 grow +40 shrink
+                                 #   +48 width +56 1: settled +64 its first run +72 past its last +80 height
+                                 #   +88 +96 +104 +112 margins: left right top bottom  (+120 align-self)
+.const FI_SIZE   128
+:__BXF_ITEM                    # (i -- item)
+  FI_SIZE M __BXF_I F A R
+:__BXF_LIST                    # (node --)  its items, after those there are
+  K 16 A F
+:__BXFL_L
+  D N __BTR_E *
+  D F K 255 P K 2 E __BXFL_T *
+  D __BXT_DISP C D N __BXFL_N *
+  DI_CONT E __BXFL_C *
+  D __BXF_ADD C K 0
+:__BXFL_N
+  ! K 24 A F __BXFL_L B
+:__BXFL_C
+  D __BXF_LIST C K 0 __BXFL_N B
+:__BXFL_T                      # words of its own, if they are more than spaces
+  D K 32 A F U K 40 A F
+:__BXFL_TL                     # ( node p n )
+  D N __BXFL_T0 *
+  U FETCH8 K 32 G __BXFL_T1 *
+  K 1 S Z K 1 A Z __BXFL_TL B
+:__BXFL_T0
+  ! __BXFL_N B
+:__BXFL_T1
+  ! ! D __BXF_ADD C K 0 __BXFL_N B
+
+:__BXF_ADD                     # (node --)
+  FI_SIZE __BL_TAKE C D N __BTC_NO0 *
+  __BXF_C T
+  D __BXF_C F T
+  __BXF_N F K 1 A __BXF_N T
+  K 1 __BL_CONT T D __BL_MEAS C K 0 __BL_CONT T  __BXF_W T __BXF_C F K 16 A T     # what it needs, what it wants
+  K 1000 __BXF_C F K 40 A T BL_HUGE __BXF_C F K 24 A T K -1 __BXF_C F K 120 A T
+  __BXF_W F __BXF_C F K 8 A T
+  D F K 255 P K 1 E N __BLO_NO1 *                # words: that is all
+  D __BL_ND T
+  K 56 A F __BL_S T
+  __BXF_A F __BL_CW T __BL_EDGES C
+  SO_ML __BL_MARG C __BXF_C F K 88 A T  SO_MR __BL_MARG C __BXF_C F K 96 A T
+  SO_MT __BL_MARG C __BXF_C F K 104 A T  SO_MB __BL_MARG C __BXF_C F K 112 A T
+  __BL_S F SO_SELF A F __BXF_C F K 120 A T
+  __BL_S F SO_GROW A F __BXF_C F K 32 A T  __BL_S F SO_SHRINK A F __BXF_C F K 40 A T
+  __BXF_C F K 88 A F __BXF_C F K 96 A F A __BXF_W T
+  __BL_ND F __BL_REPL C __BXFA_R *
+  SO_W __BL_LENW C D K 0 L __BXFA_1 *
+  D __BXF_W F A __BXF_C F K 8 A T
+  __BXF_C F K 16 A F __BXF_C F K 8 A F __MIN C __BXF_C F K 16 A T   # (never needs more than it asked for)
+:__BXFA_1
+  !
+  SO_BASIS __BL_LENW C D K 0 L __BXFA_2 *
+  D __BXF_W F A __BXF_C F K 8 A T
+:__BXFA_2
+  !
+  SO_MAXW __BL_LENW C D K 0 L __BXFA_3 *
+  D __BXF_W F A __BXF_C F K 24 A T
+:__BXFA_3
+  !
+  SO_MINW __BL_LENW C D K 1 L __BXFA_4 *
+  D __BXF_W F A __BXF_C F K 16 A F __MAX C __BXF_C F K 16 A T
+:__BXFA_4
+  !
+:__BXFA_R
+  __BXF_C F K 16 A F __BXF_A F __MIN C __BXF_C F K 24 A F __MIN C __BXF_C F K 16 A T
+  R
+
+:__BXF_START                   # (node --)  __BXF_S its style, __BXF_A how wide it is, its items
+  D K 56 A F __BXF_S T
+  __BR_RM F __BR_LM F S __BL_MM F N M __BXF_A T
+  __BL_SCP F __BXF_I T K 0 __BXF_N T
+  __BXF_A F __BXF_S F SO_GAPC A F D __CS_PCT C __BL_MM F N N P N M Z __CS_RES C __BXF_G T
+  __BXF_LIST B
+
+:__BXF_MEAS                    # (node -- done)  into the frame on top
+  __BL_SCP F Z __BXF_START C
+  __BXF_S F SO_DISP A F DI_GRID E __BXF_S F SO_FDIR A F K 1 P O __BXF_E T   # one below the other?
+  K 0 K 0 K 0                                    # ( min max i )
+:__BXFM_L
+  D __BXF_N F L N __BXFM_E *
+  D __BXF_ITEM C __BXF_C T
+  { __BXF_C F K 8 A F __BXF_C F K 16 A F __MAX C
+  __BXF_E F __BXFM_C *
+  A __BXF_G F } D { N N M A __BXFM_1 B
+:__BXFM_C
+  __MAX C
+:__BXFM_1                      # ( min max )
+  Z __BXF_C F K 16 A F __BXF_S F SO_FWRAP A F __BXF_E F O __BXFM_W *
+  A __BXFM_2 B
+:__BXFM_W
+  __MAX C
+:__BXFM_2
+  Z } K 1 A __BXFM_L B
+:__BXFM_E
+  ! __BL_ADDMAX C __BL_ADDMIN C __BL_SCP T K 1 R
+
+:__BXF_NEED                    # (-- px)  how high the inside of the box we are in must be
+  __BL_FP F BL_FSZ S D BF_NEED A F  U BF_VB A F S  Z BF_TOP A F __BR_Y F Z S S K 0 __MAX C R
+
+:__BXF_LAY                     # (node -- done)
+  __BL_SCP F Z __BXF_START C
+  __BXF_NEED C __BXF_NH T  __BR_Y F __BXF_Y0 T  __BR_NRUN F __BXF_R0 T
+  __BXF_S F SO_FDIR A F K 1 P __BXF_COL *
+  K 0 __BXF_L T
+:__BXFY_LINE                   # the items of a line: __BXF_L up to __BXF_LE
+  __BXF_L F __BXF_N F L N __BXFY_END *
+  __BXF_BREAK C __BXF_WIDTHS C __BXF_ROW C
+  __BXF_LE F __BXF_L T __BXFY_LINE B
+:__BXFY_END
+  __BXF_N F N __BXFY_0 *
+  __BR_Y F __BXF_GR C S __BR_Y T
+:__BXFY_0
+  __BL_SCP T K 0 __BR_PM T __BL_FRESH C K 1 R
+:__BXF_GR                      # (-- px)  between lines
+  __BXF_S F SO_GAPR A F __BXF_A F __CS_RES C R
+
+:__BXF_BREAK
+  __BXF_L F D __BXF_LE T K 0                     # ( i used )
+:__BXFB_L
+  U __BXF_N F L N __BXFB_E *
+  U __BXF_ITEM C __BXF_C T
+  __BXF_C F K 16 A F  __BXF_S F SO_FWRAP A F N __BXFB_1 *
+  __BXF_C F K 8 A F __BXF_C F K 24 A F __MIN C __MAX C
+:__BXFB_1
+  A                                              # ( i used' )
+  D __BXF_A F G  K 2 ' __BXF_L F G  P __BXFB_E *
+  __BXF_G F A Z K 1 A D __BXF_LE T Z __BXFB_L B
+:__BXFB_E
+  ! ! R
+
+:__BXF_WIDTHS                  # +48 of the items of the line, margins and all
+  __BXF_L F
+:__BXFW_0
+  D __BXF_LE F L N __BXFW_AG *
+  D __BXF_ITEM C K 0 Z K 56 A T K 1 A __BXFW_0 B
+:__BXFW_AG                     # what is left, over those not settled
+  !
+  __BXF_A F __BXF_LE F __BXF_L F S K 1 S __BXF_G F M S __BXF_F T
+  K 0 __BXF_SG T K 0 __BXF_SS T
+  __BXF_L F
+:__BXFW_1
+  D __BXF_LE F L N __BXFW_1E *
+  D __BXF_ITEM C __BXF_C T
+  __BXF_C F K 56 A F __BXFW_1S *
+  __BXF_F F __BXF_C F K 8 A F S __BXF_F T
+  __BXF_SG F __BXF_C F K 32 A F A __BXF_SG T
+  __BXF_SS F __BXF_C F K 40 A F __BXF_C F K 8 A F M A __BXF_SS T
+  K 1 A __BXFW_1 B
+:__BXFW_1S
+  __BXF_F F __BXF_C F K 48 A F S __BXF_F T K 1 A __BXFW_1 B
+:__BXFW_1E
+  !
+  __BXF_SG F K 1000 __MAX C __BXF_SG T
+  K 0 __BXF_CH T
+  __BXF_L F
+:__BXFW_2                      # ( i )
+  D __BXF_LE F L N __BXFW_2E *
+  D __BXF_ITEM C __BXF_C T
+  __BXF_C F K 56 A F __BXFW_2N *
+  __BXF_C F K 8 A F
+  __BXF_F F K 0 L __BXFW_SH *
+  __BXF_F F __BXF_C F K 32 A F M __BXF_SG F V A __BXFW_2C B
+:__BXFW_SH
+  __BXF_C F K 40 A F __BXF_C F K 8 A F M __BXF_F F ~ M __BXF_SS F V S
+:__BXFW_2C                     # ( i width )
+  D __BXF_C F K 16 A F L __BXFW_MIN *
+  D __BXF_C F K 24 A F G __BXFW_MAX *
+  __BXF_C F K 48 A T
+:__BXFW_2N
+  K 1 A __BXFW_2 B
+:__BXFW_MIN
+  ! __BXF_C F K 16 A F __BXFW_FIX B
+:__BXFW_MAX
+  ! __BXF_C F K 24 A F
+:__BXFW_FIX                    # as far as it goes: settled, and the others again
+  __BXF_C F K 48 A T K 1 __BXF_C F K 56 A T K 1 __BXF_CH T __BXFW_2N B
+:__BXFW_2E
+  ! __BXF_CH F __BXFW_AGAIN * R
+:__BXFW_AGAIN
+  K 0 __BXFW_AG B
+
+:__BXF_ROW                     # a line of items, placed
+  __BXF_A F __BXF_LE F __BXF_L F S K 1 S __BXF_G F M S     # what is left over
+  K 0 __BXF_AU T
+  __BXF_L F
+:__BXFR_0                      # ( left i )
+  D __BXF_LE F L N __BXFR_0E *
+  D __BXF_ITEM C __BXF_C T
+  Z __BXF_C F K 48 A F S Z
+  __BXF_C F __BXF_AUTOS C __BXF_AU F A __BXF_AU T
+  K 1 A __BXFR_0 B
+:__BXFR_0E
+  ! K 0 __MAX C __BXF_F T
+  K 0 __BXF_X T K 0 __BXF_SG T
+  __BXF_AU F __BXFR_GO *                         # auto margins take it all
+  __BXF_LE F __BXF_L F S                         # ( n )
+  __BXF_S F SO_JUST A F
+  D K 1 E __BXFR_J1 *  D K 2 E __BXFR_J2 *  D K 3 E __BXFR_J3 *  D K 4 E __BXFR_J4 *  K 5 E __BXFR_J5 *
+  ! __BXFR_GO B
+:__BXFR_J1
+  ! ! __BXF_F F K 1 a __BXF_X T __BXFR_GO B
+:__BXFR_J2
+  ! ! __BXF_F F __BXF_X T __BXFR_GO B
+:__BXFR_J3
+  ! K 1 S __BXF_F F Z V __BXF_SG T __BXFR_GO B
+:__BXFR_J4
+  ! __BXF_F F Z V D __BXF_SG T K 1 a __BXF_X T __BXFR_GO B
+:__BXFR_J5
+  K 1 A __BXF_F F Z V D __BXF_SG T __BXF_X T
+:__BXFR_GO
+  K 0 __BXF_H T
+  __BXF_L F
+:__BXFR_1                      # ( i )  each laid out
+  D __BXF_LE F L N __BXFR_1E *
+  D __BXF_ITEM C __BXF_C T
+  __BXF_C F __BXF_AUTOS C D N __BXFR_1A *
+  __BXF_C F F K 56 A F SO_ML A F CSS_AUTO E N __BXFR_1A *
+  __BXF_X F __BXF_F F __BXF_AU F V A __BXF_X T
+:__BXFR_1A
+  !
+  __BXF_X F __BR_LM F A
+  __BXF_S F SO_FDIR A F K 2 E N __BXFR_1B *      # row-reverse: from the right
+  ! __BR_RM F __BXF_X F S __BXF_C F K 48 A F S
+:__BXFR_1B
+  __BXF_C F __BXF_PLACE C
+  __BXF_H F __BXF_C F K 80 A F __MAX C __BXF_H T
+  __BXF_X F __BXF_C F K 48 A F A __BXF_G F A __BXF_SG F A __BXF_X T
+  __BXF_C F __BXF_AUTOS C N __BXFR_1C *
+  __BXF_C F F K 56 A F SO_MR A F CSS_AUTO E N __BXFR_1C *
+  __BXF_X F __BXF_F F __BXF_AU F V A __BXF_X T
+:__BXFR_1C
+  K 1 A __BXFR_1 B
+:__BXFR_1E
+  !
+  __BXF_L F N __BXF_LE F __BXF_N F E P N __BXFR_2 *   # the only line: as high as the box
+  __BXF_H F __BXF_NH F __MAX C __BXF_H T
+:__BXFR_2
+  __BXF_L F
+:__BXFR_3
+  D __BXF_LE F L N __BXFR_3E *
+  D __BXF_ITEM C __BXF_CROSS C K 1 A __BXFR_3 B
+:__BXFR_3E
+  ! __BR_Y F __BXF_H F A __BXF_GR C A __BR_Y T R
+
+:__BXF_AUTOS                   # (item -- 0 1 2)  its margins left and right that are auto
+  F D F K 255 P K 1 E N __BLRP_0 *
+  K 56 A F D SO_ML A F CSS_AUTO E Z SO_MR A F CSS_AUTO E A R
+:__BXF_PLACE                   # (x item --)  laid out there, at __BR_Y, +48 wide
+  D __BXF_C T
+  K 88 A F A                                     # ( x )
+  __BR_NRUN F __BXF_C F K 64 A T
+  __BXF_C F F Z  __BXF_C F K 48 A F __BXF_C F K 88 A F S __BXF_C F K 96 A F S K 1 __MAX C
+  __BR_Y F __BXF_C F K 104 A F A __BL_SUB C
+  __BR_Y F S __BXF_C F K 112 A F A __BXF_C F K 80 A T
+  __BR_NRUN F __BXF_C F K 72 A T R
+:__BXF_CROSS                   # (item --)  up and down in a line __BXF_H high
+  D __BXF_C T F K 255 P !
+  __BXF_H F __BXF_C F K 80 A F S K 0 __MAX C D N __BLIN_0 *      # ( room )
+  __BXF_C F K 120 A F D K 0 L N __BXFX_1 *
+  ! __BXF_S F SO_ITEMS A F
+:__BXFX_1
+  D N __BXFX_ST *
+  D K 1 E __BXFX_MID *
+  K 2 E __BXFX_MV *
+  ! R
+:__BXFX_MID
+  ! K 1 a
+:__BXFX_MV
+  __BXF_C F K 64 A F __BXF_C F K 72 A F __BL_SHIFT B
+:__BXFX_ST                     # stretched: its box, when it has one and no height of its own
+  !
+  __BXF_C F K 64 A F __BXF_C F K 72 A F L N __BLIN_0 *
+  __BXF_C F K 64 A F BR_RSZ M BR_RUNS A          # ( room run )
+  D K 24 A F K 0x20 P N __BLO_NO *
+  D K 48 A F __BXF_C F F E N __BLO_NO *
+  D K 56 A F SO_H A F CSS_AUTO E N __BLO_NO *
+  K 32 A __BR_ADDTO B
+
+:__BXF_COL                     # one below the other
+  K 0
+:__BXFC_L                      # ( i )
+  D __BXF_N F L N __BXFC_E *
+  D __BXF_ITEM C __BXF_C T
+  __BXF_C F K 120 A F D K 0 L N __BXFC_1 *
+  ! __BXF_S F SO_ITEMS A F
+:__BXFC_1                      # ( i align )
+  __BXF_C F __BXF_AUTOS C K 2 E N __BXFC_2 *
+  ! K 1
+:__BXFC_2
+  D __BXFC_3 *
+  __BXF_A F __BXF_C F K 24 A F __MIN C __BXFC_4 B     # stretched: as wide as there is
+:__BXFC_3
+  __BXF_C F K 8 A F __BXF_A F __MIN C __BXF_C F K 24 A F __MIN C
+:__BXFC_4                      # ( i align width )
+  __BXF_COLW C D __BXF_C F K 48 A T
+  __BXF_A F Z S K 0 __MAX C                      # ( i align room )
+  U K 1 E __BXFC_MID *
+  U K 2 E __BXFC_5 *
+  ! K 0 __BXFC_5 B
+:__BXFC_MID
+  K 1 a
+:__BXFC_5
+  __BR_LM F A __BXF_C F __BXF_PLACE C !
+  __BR_Y F __BXF_C F K 80 A F A __BXF_GR C A __BR_Y T
+  K 1 A __BXFC_L B
+:__BXFC_E
+  ! __BXF_N F N __BXFY_0 *
+  __BR_Y F __BXF_GR C S __BR_Y T
+  __BXF_NH F __BR_Y F __BXF_Y0 F S S             # room, in a box with a height
+  D K 1 L __BXFC_R *
+  __BXF_S F SO_JUST A F D K 1 E __BXFC_JM * K 2 E __BXFC_JE *
+:__BXFC_R
+  ! __BXFY_0 B
+:__BXFC_JM
+  ! K 1 a
+:__BXFC_JE
+  __BXF_R0 F __BR_NRUN F __BL_SHIFT C __BXFY_0 B
+:__BXF_COLW                    # (width -- width)  a width of its own is that
+  __BXF_C F F D F K 255 P K 1 E N __BLIN_0 *
+  K 56 A F SO_W A F CSS_AUTO E __BXFCW_R *
+  ! __BXF_C F K 8 A F __BXF_A F __MIN C
+:__BXFCW_R
+  R
+
+# ---------------------------------------------------------------------
+# grids
+# ---------------------------------------------------------------------
+# grid-template-columns with lengths, fr, auto, minmax() and repeat(), also
+# auto-fill and auto-fit; the items one after another, each in as many
+# columns as its grid-column says (span 2, 1 / 3, 1 / -1).  Rows are as
+# high as their highest item.
+.const BG_MAXC   24
+.const GT_SZ     32              # a column: +0 share (fr * 1000) +8 at least +16 width +24 1: as its contents
+:__BXG_LAY                     # (node -- done)
+  __BL_SCP F Z
+  BG_MAXC GT_SZ M __BL_TAKE C D N __BXG_NO *
+  __BXG_T T
+  __BXF_START C
+  __BR_NRUN F __BXF_R0 T
+  __BXG_COLS C __BXG_WIDTHS C
+  K 0 __BXF_L T K 0 __BXF_X T K 0 __BXF_H T      # __BXF_X: the column we are at
+  K 0
+:__BXG_L                       # ( i )
+  D __BXF_N F L N __BXG_E *
+  D __BXF_ITEM C __BXF_C T
+  __BXF_C F F __BXG_SPAN C __BXF_E T
+  __BXF_X F __BXF_E F A __BXG_N F G N __BXG_1 *
+  D __BXG_ROWEND C
+  D __BXF_ITEM C __BXF_C T
+:__BXG_1
+  __BXF_X F __BXG_X C
+  __BXF_X F __BXF_E F A __BXG_X C U S __BXF_G F S __BXF_C F K 24 A F __MIN C __BXF_C F K 48 A T
+  __BXF_C F __BXF_PLACE C
+  __BXF_H F __BXF_C F K 80 A F __MAX C __BXF_H T
+  __BXF_X F __BXF_E F A __BXF_X T
+  K 1 A __BXG_L B
+:__BXG_E
+  __BXG_ROWEND C
+  __BXFY_END B
+:__BXG_NO
+  ! ! __BL_SCP T K 0 R
+:__BXG_ROWEND                  # (i --)  the row is over: it ends before item i
+  __BXF_LE T __BXF_L F
+:__BXGR_L
+  D __BXF_LE F L N __BXGR_E *
+  D __BXF_ITEM C __BXF_CROSS C K 1 A __BXGR_L B
+:__BXGR_E
+  ! __BXF_LE F __BXF_L T K 0 __BXF_X T
+  __BR_Y F __BXF_H F A __BXF_GR C A __BR_Y T K 0 __BXF_H T R
+:__BXG_SPAN                    # (node -- n)  how many columns
+  D F K 255 P K 1 E N __BTSN_0 *
+  K 56 A F SO_GSPAN A F D K 0 L __BXGS_ALL *
+  K 1 __MAX C __BXG_N F __MIN C R
+:__BXGS_ALL
+  ! __BXG_N F R
+:__BXG_COL                     # (i -- column)
+  GT_SZ M __BXG_T F A R
+:__BXG_X                       # (column -- x)
+  __BR_LM F Z
+:__BXGX_L
+  D N __BTSU_E *
+  K 1 S D __BXG_COL C K 16 A F __BXF_G F A @ A Z __BXGX_L B
+
+:__BXG_COLS                    # what grid-template-columns says; nothing: one column
+  K 0 __BXG_N T
+  __BXF_S F SO_GCOLN A F D N __BXGC_NONE *
+  __BXF_S F SO_GCOLS A F D __CS_VP T A __CS_VE T
+  __BXF_S F SO_FS A F __CS_FS T
+  __BXG_PARSE C
+  __BXG_N F __BXGC_R *
+  K 0
+:__BXGC_NONE
+  ! K 1000 K 0 __BXG_ADDC C
+:__BXGC_R
+  R
+:__BXG_ADDC                    # (share least --)
+  __BXG_N F BG_MAXC L N __BLO_NO *
+  __BXG_N F __BXG_COL C __BL_Q T
+  __BL_Q F K 8 A T __BL_Q F T
+  __BXG_N __BR_INC C R
+:__BXG_PARSE                   # the columns from __CS_VP to __CS_VE
+  __CS_NEXT C N __BXGC_R *
+  CSS_TB FETCH8 K '[' E __BXG_PARSE *
+  CSS_TB &"repeat(" __BR_PFX C __BXGP_REP *
+  CSS_TB __BXG_TRACK C __BXG_ADDC C __BXG_PARSE B
+:__BXGP_REP
+  __CS_VP F __CS_VE F                            # ( vp ve )  after it we go on here
+  __CS_VP F K ')' __BXG_LAST C __CS_VE T  __CS_TS F K 7 A __CS_VP T
+  __CS_NEXT C N __BXGP_E *                       # how many times
+  CSS_TB FETCH8 K 'a' E __BXGP_AUTO *
+  CSS_TB __CS_VNUM C ! K 1000 V K 1 __MAX C BG_MAXC __MIN C __BXGP_N B
+:__BXGP_AUTO                   # auto-fill: as many as there is room for
+  CSS_TB &"auto-fit" __STREQ C                   # ( fit )
+  __CS_VP F
+  __CS_NEXT C !
+  CSS_TB __BXG_TRACK C Z !                       # ( fit vp least )
+  Z __CS_VP T
+  K 16 __MAX C __BXF_G F A __BXF_A F __BXF_G F A Z V K 1 __MAX C BG_MAXC __MIN C
+  Z N __BXGP_N *
+  __BXF_N F K 1 __MAX C __MIN C
+:__BXGP_N                      # ( times )
+  __CS_VP F __CS_VE F                            # ( times vp ve )
+:__BXGP_L
+  K 2 ' N __BXGP_D *
+  U __CS_VP T D __CS_VE T
+  @ K 1 S @ @                                    # ( times-1 vp ve )
+  __BXG_PARSE C
+  __BXGP_L B
+:__BXGP_D
+  ! ! !
+:__BXGP_E
+  __CS_VE T __CS_VP T __BXG_PARSE B
+:__BXG_LAST                    # (end c -- p)  the last c before end
+  Z
+:__BXGLA_L
+  K 1 S D FETCH8 K 2 ' E N __BXGLA_L *
+  Z ! R
+:__BXG_TRACK                   # (cstr -- share least)  one column
+  D &"minmax(" __BR_PFX C __BXGT_MM *
+  D __CS_P T __CS_NUM C N __BXGT_AUTO *          # ( s n )
+  __CS_P F FETCH8 K 'f' E __BXGT_FR *
+  ! __CS_LEN C N __BXGT_AUTO0 *
+  __BXF_A F __CS_RES C K 0 Z R
+:__BXGT_FR
+  Z ! K 1 __MAX C K 0 R
+:__BXGT_AUTO0                  # auto and the like: a share as others, at least its words
+  K 0
+:__BXGT_AUTO
+  ! ! K 1000 K 0 R
+:__BXGT_MM                     # minmax(a, b): at least a; b a share, or a length
+  K 7 A __BXG_B1 K 60 MOVE
+  __BXG_B1 D __STRLEN C A K 1 S K 0 Z STORE8     # (without its bracket)
+  __BXG_B1 K ',' __AS_STRCHR C D N __BXGT_MM0 *
+  K 0 U STORE8 K 1 A                             # ( b )
+:__BXGT_SP
+  D FETCH8 K 32 E N __BXGT_SP1 * K 1 A __BXGT_SP B
+:__BXGT_SP1
+  D __CS_P T __CS_NUM C __CS_P F FETCH8 K 'f' E P N __BXGT_B0 *     # ( b n )
+  Z ! __BXGT_A B
+:__BXGT_B0
+  ! __CS_LEN C N __BXGT_B1 *                     # up to a length: that, when there is room
+  __BXF_A F __CS_RES C K 0 Z R
+:__BXGT_B1
+  ! K 1000
+:__BXGT_A                      # ( share )
+  __BXG_B1 __CS_LEN C N __BXGT_A0 *
+  __BXF_A F __CS_RES C R
+:__BXGT_A0
+  ! K 0 R
+:__BXGT_MM0
+  ! K 1000 K 0 R
+
+:__BXG_WIDTHS                  # what is left after the lengths, by the shares, never below the least
+  __BXF_A F __BXG_N F K 1 S __BXF_G F M S K 1 __MAX C __BXF_F T
+  K 0 __BXG_FIX C                                # ( taken shares )
+  D N __BXGW_NOFR *
+  __BXF_SG T
+  __BXF_F F Z S K 0 __MAX C __BXF_SS T           # to share
+  K 0
+:__BXGW_L
+  D __BXG_N F L N __BXGW_E *
+  D __BXG_COL C D F D N __BXGW_FX *
+  __BXF_SS F M __BXF_SG F V U K 8 A F __MAX C Z K 16 A T K 1 A __BXGW_L B
+:__BXGW_FX
+  ! D K 8 A F Z K 16 A T K 1 A __BXGW_L B
+:__BXGW_NOFR
+  ! ! K 0 __BXF_SS T K 1 __BXF_SG T K 0 __BXGW_L B
+:__BXGW_E                      # too much in all: each less
+  ! K 0 __BXG_N F
+:__BXGW_S
+  D N __BXGW_SE *
+  K 1 S D __BXG_COL C K 16 A F @ A Z __BXGW_S B
+:__BXGW_SE
+  ! D __BXF_F F G N __BXGP_X *
+  __BXG_N F                                      # ( sum i )
+:__BXGW_C
+  D N __BXGW_CE *
+  K 1 S D __BXG_COL C K 16 A D F __BXF_F F M K 3 ' V Z T __BXGW_C B
+:__BXGW_CE
+  ! ! R
+:__BXGP_X
+  ! R
+:__BXG_FIX                     # (0 -- taken shares)  the least of those with no share, the shares
+  K 0 __BXG_N F
+:__BXGF_L                      # ( taken shares i )
+  D N __BXGP_X *
+  K 1 S D __BXG_COL C __BL_Q T
+  { __BL_Q F F A
+  __BL_Q F F __BXGF_S *
+  Z __BL_Q F K 8 A F A Z
+:__BXGF_S
+  } __BXGF_L B
+:__BXG_B1   .zero 64

@@ -243,7 +243,9 @@ HTTP or HTTPS; `browse page.html` opens a file on the disk. The code is
   alignment, `display: none` and `visibility` are drawn, and boxes
   (`lib/brbox.aa`): margins, padding, borders, backgrounds, widths, heights and
   centring, and tables: columns measured and lined up, `colspan` and `rowspan`,
-  tables in tables. Menus and columns made with flexbox or floats are not yet. A page with no colours of its own keeps the browser's dark
+  tables in tables. Menus, cards and columns made with flexbox, grid,
+  inline-blocks and floats stand side by side as they should. Bars that stay
+  put while the page scrolls (`position: fixed`) are not done yet. A page with no colours of its own keeps the browser's dark
   ones, and `c` turns a page's sheets off and on.
 * **Address bar**: click it, or press `g`, `o` or Ctrl+L, then type an address.
 * **Forms** (`lib/brform.aa`): text boxes, text areas, checkboxes, radio
@@ -1732,7 +1734,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `hvtest` | the hypervisor, in QEMU on an AMD processor (elsewhere only its machine code is checked) |
 | `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |
 | `csstest` | style sheets: the cascade, selectors, lengths, `calc()`, custom properties, `@media`, colours and shorthands, element by element; `--chromium` puts the same questions to Chromium |
-| `boxtest` | where the browser puts things: the place and size of every box on pages of margins, widths, heights and tables, equal to Chromium's (`--chromium` asks it again) |
+| `boxtest` | where the browser puts things: the place and size of every box on pages of margins, widths, heights, tables, flex rows, grids, floats and inline-blocks, equal to Chromium's (`--chromium` asks it again) |
 | `browsetest` `domtest` `jstest` `jsdomtest` | the browser, the page tree, JavaScript (against node's output), scripts in pages |
 | `imgtest` `jpegtest` `imgnettest` | PNG and GIF, JPEG, pictures over the network (need Pillow) |
 | `machinetest` `debugtest` `x86test` `x86debugtest` | the playground's machine state, debugger and x86 interpreter |
@@ -1791,7 +1793,7 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and
   servers that insist on P-384 or another key exchange don't work); the editor holds
   up to 15 MB
-* the browser lays out no flexbox, grid or floats yet,
+* the browser ignores `position` (fixed bars, things laid over others),
   and its JavaScript lacks some of the language and
   of what browsers offer, so many modern sites only partly work
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection

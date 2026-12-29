@@ -98,6 +98,17 @@ class Page:
 P = lambda css, body: f"<html><head><style>{css}</style></head><body>{body}</body></html>"
 # (what, page, {element: {property: value}})
 CASES = [
+    ("what must be around the element, in every way of writing it (__CS_AROUND)",
+     "<style>#o .m > ul li a{color:#010101}div.x + p b{color:#020202}h1 ~ div .q i{color:#030303}.no li a{color:#ff0000}"
+     "[data-a=\"b c\"] u{color:#040404}.z:not(.y) > s{color:#050505}.a\\:b em{color:#060606}:is(.k, .no) tt{color:#070707}"
+     ".far .e q{color:#f8f8f8}.o li .g + a{color:#090909}h1 b{color:#ff0000}.far q{background-color:#0a0a0a}</style>"
+     "<body><div id=o><div class='l m'><ul><li><a id=a>x</a></ul></div></div><h1>h</h1><div class=x>x</div><p><b id=b>x</b></p>"
+     "<div><span class=q><i id=c>x</i></span></div><div data-a='b c'><u id=d>x</u></div><div class=z><s id=e>x</s></div>"
+     "<div class='a:b'><em id=f>x</em></div><div class=k><tt id=g>x</tt></div>"
+     "<div class=far>" + "<div>" * 140 + "<div class=e><q id=h>x</q></div>" + "</div>" * 140 + "</div>"
+     "<div class=no><p>x</p></div><ul class=o><li><i class=g>x</i><a id=i>x</a></ul></body>",
+     {"a": {"color": "#010101"}, "b": {"color": "#020202"}, "c": {"color": "#030303"}, "d": {"color": "#040404"}, "e": {"color": "#050505"},
+      "f": {"color": "#060606"}, "g": {"color": "#070707"}, "h": {"color": "#f8f8f8", "background-color": "#0a0a0a"}, "i": {"color": "#090909"}}),
     ("the cascade: specificity before order, order when it is equal, !important over both, style= over rules",
      P("p.x{color:#0000ff} p{color:#ff0000} #a{color:green} .y{color:teal} .z{color:olive} #d{color:red} div p{color:#123456 !important}",
        "<p id=a class=x>1</p><p id=b class=x>2</p><p id=c class='y z'>3</p><p id=e style='color:#abcdef'>4</p><div><p id=d style='color:red'>5</p></div>"),
@@ -210,7 +221,7 @@ if __name__ == "__main__":
 
     if "--chromium" in sys.argv:
         print("the same questions put to Chromium")
-        ask = [[page, {e: list(ps) for e, ps in want.items()}] for _, page, want in CASES[:11]]
+        ask = [[page, {e: list(ps) for e, ps in want.items()}] for _, page, want in CASES[:12]]
         js = """const A=%s;(async()=>{const out=[];for(const [page,want] of A){const f=document.createElement('iframe');f.style='width:1024px;height:720px;border:0';document.body.append(f);
 f.contentDocument.open();f.contentDocument.write('<!DOCTYPE html>'+page);f.contentDocument.close();const r={};for(const e in want){r[e]={};const el=f.contentDocument.getElementById(e);
 if(el)for(const p of want[e])r[e][p]=f.contentWindow.getComputedStyle(el).getPropertyValue(p==='behind'?'background-color':p==='text-decoration'?'text-decoration-line':p)}out.push(r);f.remove()}

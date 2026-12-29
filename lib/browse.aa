@@ -887,7 +887,9 @@
 :__BRHD_R
   R
 
-:__BR_EVOPEN                   # (node --)  <name attributes>
+:__BR_EVOPEN                   # (node --)  <name attributes>, its box, what the tag does, and what is side by side in it
+  __BR_EVOPEN1 C __BL_INSIDE B
+:__BR_EVOPEN1
   D K 32 A F __BR_TN __FX_SCPY C
   K 0 __BR_ISCL T K 0 __BR_HV T K 0 __BR_AV T __FO_TAGRST C
   D K 40 A F
@@ -905,6 +907,7 @@
   __BR_FLUSH C
   __BR_ND F __BR_SETEL C                         # what follows is in it
   __BR_ND F __BL_OPEN C
+  __BL_SKIP F __BRWK_R *                         # it is on the line already, all of it
   __BR_FINDTAG C D N __BREO_R *
   K 8 A F D N __BREO_R *
   C R
@@ -912,6 +915,7 @@
   ! R
 
 :__BR_EVEND                    # (node --)  an element is over: its end tag, if the page had one; its box
+  D __BL_ATOM F E __BL_ENDATOM *
   D __BR_EVEND1 C __BL_CLOSE B
 :__BR_EVEND1
   D F K 0x100 P N __BREN_NO *
@@ -1073,7 +1077,7 @@
 :__BR_LSTART                   # something goes on a line: the first says how it is aligned
   __BR_LINEW F __BRSY_R *
   __BR_S F SO_ALIGN A F __BR_LAL T K 1 __BR_LINEW T
-  __BL_COMMIT C __BL_MARK B
+  __BL_COMMIT C __BR_X F __BL_LEFT C __MAX C __BR_X T __BL_MARK B
 :__BRSY_R
   R
 
@@ -1093,12 +1097,17 @@
 :__BRF_NSP
   __BL_MM F __BL_MWORD *                         # only measured
   __BR_NOWR F __BRF_FIT *
-  __BR_X F __BR_SPW F A __BR_WW F A __BR_RM F G N __BRF_FIT *
-  __BR_LINEW F N __BRF_CUT *
+  __BR_X F __BR_SPW F A __BR_WW F A __BL_RIGHT C G N __BRF_FIT *
+  __BR_LINEW F N __BRF_BESIDE *
   __BR_NL C K 0 __BR_SPW T                     # does not fit: the next line
-  __BR_X F __BR_WW F A __BR_RM F G N __BRF_FIT *
+  __BR_X F __BR_WW F A __BL_RIGHT C G N __BRF_FIT *
+  __BRF_CUT B
+:__BRF_BESIDE                  # the first on its line: below the floats, if they are why it does not fit
+  __BL_BELOW C N __BRF_CUT *
+  K 0 __BR_SPW T
+  __BR_X F __BR_WW F A __BL_RIGHT C G N __BRF_FIT *
 :__BRF_CUT                     # wider than a whole line: as much as fits, then the rest
-  __BR_RM F __BR_X F S __BR_SC F K 3 < V K 1 __MAX C D __BR_WC F L N __BRF_CUT0 *
+  __BL_RIGHT C __BR_X F S __BR_SC F K 3 < V K 1 __MAX C D __BR_WC F L N __BRF_CUT0 *
   D __BR_WB Z __BR_NTH C __BR_WB S               # ( characters bytes )
   __BR_WC F K 2 ' S { __BR_WN F U S {            # what is left, for later
   D __BR_WB A __BR_WCUT __BR_WN F MOVE
@@ -1169,21 +1178,23 @@
 :__BR_NL                       # the line ends
   __BL_MM F __BL_MNL *
   __BR_LINED C
-  __BR_LH F D N N __BRN_H *
+  __BR_LH F __BR_LD F A D N N __BRN_H *
   ! __BL_COMMIT C __BR_STY C __BR_OLH F
 :__BRN_H
   __BR_Y F A __BR_Y T
-  __BR_LM F __BR_X T K 0 __BR_LH T K 0 __BR_LINEW T K 0 __BR_RUN T K 0 __BR_SP T R
+  __BL_LEFT C __BR_X T K 0 __BR_LH T K 0 __BR_LD T K 0 __BR_LINEW T K 0 __BR_RUN T K 0 __BR_SP T R
 
 :__BR_LINED                    # what is on it, moved to where text-align and the baseline put it
   K 0 __BR_LDX T
   __BR_LINEW F N __BRLD_1 *
   __BR_LAL F N __BRLD_1 *
-  __BR_RM F __BR_X F S K 0 __MAX C  __BR_LAL F K 1 P > __BR_LDX T
+  __BL_RIGHT C __BR_X F S K 0 __MAX C  __BR_LAL F K 1 P > __BR_LDX T
 :__BRLD_1
+  __BR_Y F __BR_LH F A __BL_FOOT T
   __BR_L0 F
 :__BRLD_L                      # ( i )
   D __BR_NRUN F L N __BRLD_E *
+  __BL_ATOMS C N __BRLD_L *                      # what is laid out as one moves as one
   D BR_RSZ M BR_RUNS A                           # ( i run )
   D __BR_LDX F U __BR_RUNTOP C __BR_MOVER C
   ! K 1 A __BRLD_L B
@@ -1600,6 +1611,7 @@
 :__BR_WR     .quad 0          # the walk ends after this element (0: goes on to the end)
 :__BR_NOWR   .quad 0          # its lines are not broken
 :__BR_OLH    .quad 0          # its line height
+:__BR_LD     .quad 0          # how far something on the line goes below the foot of its words
 :__BR_IBG    .quad 0
 :__BR_LAL    .quad 0          # how the line is aligned
 :__BR_LDX    .quad 0

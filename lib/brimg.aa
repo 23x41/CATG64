@@ -313,10 +313,13 @@
   K 0 __BI_G T
   __BR_LINEW F N __BIP_FIT *
   K 4 __BI_G T
-  __BR_X F K 4 A __BI_PR F F A __BR_RM F G N __BIP_FIT *
+  __BR_X F K 4 A __BI_PR F F A __BL_RIGHT C G N __BIP_FIT *
   __BR_NL C K 0 __BI_G T
 :__BIP_FIT
   __BR_LSTART C
+  __BR_S F SO_DISP A F DI_BLOCK E __BR_S F SO_ML A F CSS_AUTO E P N __BIP_L *
+  K 1 __BR_LAL T                                 # display: block; margin: 0 auto
+:__BIP_L
   __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BIP_NO0 *
   __BR_Q T
   __BR_X F __BI_G F A __BR_Q F T

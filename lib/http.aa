@@ -30,11 +30,11 @@
 #   python3 -m http.server 8000
 # and in CATG64 OS   wget http://10.0.2.2:8000/FILE
 # =====================================================================
-.const __HG_REQ   0x2810000      # the request (4 KB)
+.const __HG_REQ   0x28A8000      # the request (16 KB: cookies can be long)
 .const __HG_HDR   0x2811000      # the response head, in lower case (16 KB)
 
 :__WGET                        # (url file --)
-  K 0 __HG_POST T
+  K 0 __HG_POST T K 0 __HG_COOK T
   __HG_OUT T __HG_URL __FX_SCPY C
   K 0 __HG_HOPS T K 0 __HG_WERR T K -1 __HG_ID T
   __HG_OUT F &"-" __STREQ C __HG_TOSCR T
@@ -50,9 +50,10 @@
 :__HTTP_POST                   # (url body blen buf max -- n | -1)
   __NET_LOCK C                 # (one task at a time: the variables here are everybody's)
   __HG_MMAX T __HG_MBUF T __HG_PLEN T __HG_PBODY T
-  K 1 __HG_POST T __HGG_GO B
+  K 1 __HG_POST T K 1 __HG_COOK T __HGG_GO B
 :__HTTP_GET                    # (url buf max -- n | -1)
   __NET_LOCK C
+  K 1 __HG_COOK T
   K 0 __WEB_HOOK T             # (a program closed in the middle of a __WEB_GET leaves its own)
 :__HGG_MEM
   __HG_MMAX T __HG_MBUF T K 0 __HG_POST T
@@ -75,7 +76,7 @@
   K 0 __WEB_WHY STORE8 K 0 __WEB_N T K 0 __WEB_NL T
   __OUTHOOK F {  __WEB_OUT __OUTHOOK T
   __NET_UP C N __WBG_NONET *
-  __NET_LOCK C __HGG_MEM C
+  __NET_LOCK C K 0 __HG_COOK T __HGG_MEM C
   __HG_STOP F N __WBG_E *
   ! __HG_STOP F K 1 E ~ K 1 S  # 1, stopped by a key: -2; 2, it went quiet: -1
   __WBG_E B
@@ -134,6 +135,7 @@
   &":" __HG_QS C __HG_PORT F __HG_NUM __NK_ITOA C __HG_NUM __HG_QS C
 :__HGW_H80
   &"\r\nUser-Agent: CATG64-wget/1.0\r\nAccept: */*\r\nConnection: close\r\n" __HG_QS C
+  __CK_SEND C                                    # lib/cookie.aa
   __HG_POST F N __HGW_NOB *
   &"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " __HG_QS C
   __HG_PLEN F __HG_NUM __NK_ITOA C __HG_NUM __HG_QS C &"\r\n" __HG_QS C
@@ -204,6 +206,7 @@
 :__HGW_NOCT0
   !
 :__HGW_NOCT
+  __CK_TAKE C
   __HG_STATUS F K 301 E __HG_STATUS F K 302 E O __HG_STATUS F K 303 E O
   __HG_STATUS F K 307 E O __HG_STATUS F K 308 E O __HGW_REDIR *
   __HG_STATUS F K 200 E __HGW_200 *
@@ -501,6 +504,7 @@
 :__HG_PBODY   .quad 0
 :__HG_PLEN    .quad 0
 :__HG_MN      .quad 0
+:__HG_COOK    .quad 0           # this request carries cookies
 :__HG_CHUNK   .quad 0
 :__HG_CST     .quad 0
 :__HG_CSZ     .quad 0

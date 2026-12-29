@@ -26,7 +26,7 @@ OWN = {"apptest": "calc date guess hello primes orf gc translate kmers codonuse"
 # the kernel: what each library is tested by, beyond the core job
 WINDOWS = "guitest multiwintest"
 LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "browsetest jsdomtest", "brimg": "browsetest imgnettest", "browse": "browsetest jsdomtest imgnettest", "conf": "settingstest", "brbox": "boxtest browsetest jsdomtest", "css": "csstest boxtest browsetest jsdomtest",
-       "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
+       "cookie": "cookietest imgnettest", "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
        "gatc": "apptest", "gatcfs": "apptest", "gatchex": "apptest", "gatcnet": "apptest", "gatcrt": "apptest", "gfx": "gfxtest", "gui": WINDOWS,
        "http": "webgettest imgnettest browsetest", "img": "imgtest jpegtest viewtest", "js": "jstest jsdomtest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",
        "jsparse": "jstest", "jsrx": "jstest", "jsprelude": "jstest", "jsregex": "jstest", "jsweb": "jsdomtest", "mon": "", "music": "musictest desksoundtest",

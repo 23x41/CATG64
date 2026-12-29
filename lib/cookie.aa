@@ -1,0 +1,676 @@
+# =====================================================================
+# lib/cookie.aa -- the browser's cookies
+#
+#   __CK_SEND (--)             add the Cookie: line to the request that
+#                              lib/http.aa is writing (at __HG_Q)
+#   __CK_TAKE (--)             keep what the Set-Cookie: lines of the
+#                              answer's head say (__TQ_RX, __HG_HDR)
+#   __CK_DOCGET (buf max --)   document.cookie of the page in __BR_URL
+#   __CK_DOCSET (cstr --)      document.cookie = "..."
+#   __CK_SAVE (--)             those with a date go to the disk, if any changed
+#   __CK_CLEAR (--)            forget them all, on the disk too
+#
+# Only the browser's own requests carry cookies (__HTTP_GET, __HTTP_POST);
+# wget and the disk programs (__WEB_GET) neither send nor keep any.
+#
+# Which go where: Domain, Path, Secure, HttpOnly, Expires, Max-Age, SameSite
+# and the __Secure- and __Host- names work as in other browsers.  A picture, a
+# sheet, a script or a fetch from a site other than the page's gets none
+# and leaves none, so nobody follows the reader from site to site.  A form
+# posted to another site carries only SameSite=None ones, and a link to
+# another site leaves the SameSite=Strict ones at home.  A site is a name with
+# one part before its ending (example.com, example.co.uk): __CK_SITE knows the
+# usual two-part endings, not the whole public suffix list.
+#
+# They are kept in memory while the computer runs; those with a date also in
+# /cookies.txt, one a line: domain, flags, path, date, name, value, with
+# tabs between.
+# =====================================================================
+.const CK_JAR    0x2820000     # 128 cookies of 4 KB
+.const CK_MAX    128
+.const CK_SHIFT  12
+.const CK_EXP    0             # when it ends, in seconds since 1970; 0 = with the session
+.const CK_FL     8             # CKF_...
+.const CK_USED   16            # when it was last sent (a count), for throwing one out
+.const CK_DOM    24            # whose it is (up to 127)
+.const CK_PATH   152           # (up to 255)
+.const CK_NAME   408           # (up to 255)
+.const CK_VAL    664           # (up to 3400)
+.const CK_VMAX   3400
+.const CKF_SEC   1             # Secure
+.const CKF_HTTP  2             # HttpOnly
+.const CKF_HOST  4             # no Domain: this host only
+.const CKF_STR   8             # SameSite=Strict
+.const CKF_NONE  16            # SameSite=None
+.const CK_LINE   0x28A0000     # a Set-Cookie line being read (16 KB)
+.const CK_NEW    0x28A4000     # the cookie it makes (4 KB)
+.const CK_FILE   0x28B0000     # /cookies.txt (320 KB)
+.const CK_FMAX   0x4FF00
+.const CK_SENDMAX 12000        # of the Cookie: line
+
+:__CK_AT                       # (i -- cookie)
+  CK_SHIFT < CK_JAR A R
+
+# ---------------------------------------------------------------------
+# which site a name belongs to
+# ---------------------------------------------------------------------
+:__CK_INLIST                   # (s list -- flag)  strings one after another, an empty one at the end
+  D FETCH8 N __CKIL_NO *
+  U U __STREQ C __CKIL_Y *
+  D __STRLEN C A K 1 A __CK_INLIST B
+:__CKIL_Y
+  ! ! K 1 R
+:__CKIL_NO
+  ! ! K 0 R
+
+:__CK_ISIP                     # (host -- flag)  only digits and dots, or [...]
+  D FETCH8 D N __CKIP_Y *
+  D K '[' E __CKIP_Y *
+  D K '.' E Z K 48 S K 10 ULT O N __CKIP_N *
+  K 1 A __CK_ISIP B
+:__CKIP_Y
+  ! ! K 1 R
+:__CKIP_N
+  ! K 0 R
+
+:__CK_DOTB                     # (host p -- the dot before p | 0)
+  U U L N __CKDB_NO *
+  K 1 S D FETCH8 K '.' E N __CK_DOTB *
+  Z ! R
+:__CKDB_NO
+  ! ! K 0 R
+
+:__CK_SITE                     # (host -- the part of it that names the site)
+  D __CK_ISIP C __CKST_R *
+  D D __STRLEN C U A __CK_DOTB C D N __CKST_R0 *           # ( host dot1 )
+  U U __CK_DOTB C D N __CKST_R1 *                          # ( host dot1 dot2 )  a.b.com
+  D K 1 A CK_HOSTS __CK_INLIST C __CKST_3 *                # name.github.io
+  U K 1 A __STRLEN C K 2 E N __CKST_2 *
+  K 0 K 2 ' STORE8                                         # (the b of a.b.uk, on its own)
+  D K 1 A CK_SECOND __CK_INLIST C
+  K '.' K 3 ' STORE8
+  __CKST_3 *
+:__CKST_2                      # what follows dot2
+  Z ! Z ! K 1 A R
+:__CKST_3                      # one part more
+  Z ! U Z __CK_DOTB C D N __CKST_R0 *
+  Z ! K 1 A R
+:__CKST_R1
+  !
+:__CKST_R0
+  !
+:__CKST_R
+  R
+
+:__CK_WITHIN                   # (host domain -- flag)  the same, or something.domain
+  U U __STREQ C __CKWI_Y *
+  U __CK_ISIP C __CKWI_N *
+  U __STRLEN C U __STRLEN C S D K 1 L __CKWI_N0 *          # ( host domain more )
+  K 2 ' A D K 1 S FETCH8 K '.' E N __CKWI_N0 *             # ( host domain tail )
+  U __STREQ C Z ! Z ! R
+:__CKWI_N0
+  !
+:__CKWI_N
+  ! ! K 0 R
+:__CKWI_Y
+  ! ! K 1 R
+
+:__CK_SAME                     # (host1 host2 -- flag)  the same site
+  __CK_SITE C Z __CK_SITE C __STREQ B
+
+:__CK_HOSTOF                   # (url buf --)  the host's name, in small letters, "" for a file
+  D { K 0 Z STORE8
+  D &"://" __NK_FIND C D N __CKHO_NO *
+  Z ! K 3 A } K 127                                        # ( p buf room )
+:__CKHO_L
+  K 2 ' FETCH8
+  D K 33 L U K '/' E O U K ':' E O U K '?' E O U K '#' E O __CKHO_E *
+  U N __CKHO_E *
+  __NK_LC C K 2 ' STORE8
+  K 1 S Z K 1 A Z @ K 1 A @ @ __CKHO_L B
+:__CKHO_E
+  ! ! K 0 Z STORE8 ! R
+:__CKHO_NO
+  ! ! } ! R
+
+:__CK_OF                       # (url --)  __CK_HOST __CK_PATHB __CK_SECU of a request to it
+  D __CK_HOST __CK_HOSTOF C
+  D K 8 __CK_T8 __BR_NCPY C  __CK_T8 __NK_LOWER C  __CK_T8 &"https://" __STREQ C __CK_SECU T
+  &"/" __CK_PATHB __FX_SCPY C
+  D &"://" __NK_FIND C D N __CKOF_R0 *
+  K 3 A K '/' __AS_STRCHR C D N __CKOF_R0 *
+  Z ! __CK_PATHB K 255 __JSD_SCPYN C
+  __CK_PATHB K '?' __CK_CUT C __CK_PATHB K '#' __CK_CUT B
+:__CKOF_R0
+  ! ! R
+
+:__CK_CUT                      # (s c --)  s ends at its first c
+  __AS_STRCHR C D N __CKCU_R *
+  K 0 U STORE8
+:__CKCU_R
+  ! R
+
+# ---------------------------------------------------------------------
+# which cookies a request gets.  __CK_WHO: 0 a picture, a sheet, a script or a
+# fetch; 1 a page somebody asked for; 2 a page a link or a form led to
+# ---------------------------------------------------------------------
+:__CK_ALLOWED                  # (-- flag)  may a request to __CK_HOST have cookies at all?
+  K 0 __CK_FOREIGN T
+  __CK_HOST FETCH8 D N __CKAL_R *
+  __CK_WHO F K 1 E __CKAL_R *
+  __BR_URL __CK_TOP __CK_HOSTOF C
+  __CK_HOST __CK_TOP __CK_SAME C N __CK_FOREIGN T
+  __CK_WHO F __CKAL_R *
+  ! __CK_FOREIGN F N
+:__CKAL_R
+  N N R
+
+:__CK_MATCH                    # (cookie -- flag)  for __CK_HOST __CK_PATHB __CK_SECU
+  D CK_FL A F __CK_F T
+  __CK_F F CKF_SEC P __CK_SECU F N P __CKMA_N *
+  D CK_DOM A __CK_HOST Z __CK_F F CKF_HOST P __CKMA_HO *
+  __CK_WITHIN C __CKMA_D B
+:__CKMA_HO
+  __STREQ C
+:__CKMA_D
+  N __CKMA_N *
+  __CK_FOREIGN F N __CKMA_P *
+  __CK_F F CKF_STR P __CKMA_N *
+  __HG_POST F N __CKMA_P *
+  __CK_F F CKF_NONE P N __CKMA_N *
+:__CKMA_P                      # the path: the same, or under it
+  CK_PATH A __CK_PATHB U __BR_PFX C N __CKMA_N *
+  D __STRLEN C                                             # ( path n )
+  U U A K 1 S FETCH8 K '/' E __CKMA_Y *
+  D __CK_PATHB A FETCH8 D K '/' E Z N O __CKMA_R *
+  ! ! K 0 R
+:__CKMA_R
+:__CKMA_Y
+  ! ! K 1 R
+:__CKMA_N
+  ! K 0 R
+
+:__CK_EACH                     # (do --)  calls do (cookie --) for all that match, the longest paths first
+  __CK_DO T K 1000 __CK_PL T
+  __CK_LOAD C __CK_PRUNE C
+:__CKEA_NEXT
+  K -1 __CK_BEST T K 0
+:__CKEA_1
+  D __CK_N F L N __CKEA_1E *
+  D __CK_AT C D CK_PATH A __STRLEN C                       # ( i cookie len )
+  D __CK_PL F L U __CK_BEST F G P N __CKEA_1N *
+  U __CK_MATCH C N __CKEA_1N *
+  D __CK_BEST T
+:__CKEA_1N
+  ! ! K 1 A __CKEA_1 B
+:__CKEA_1E
+  ! __CK_BEST F D __CK_PL T K 0 L __CKEA_R *
+  K 0
+:__CKEA_2
+  D __CK_N F L N __CKEA_2E *
+  D __CK_AT C D CK_PATH A __STRLEN C __CK_PL F E N __CKEA_2N *
+  D __CK_MATCH C N __CKEA_2N *
+  D __CK_DO F C
+:__CKEA_2N
+  ! K 1 A __CKEA_2 B
+:__CKEA_2E
+  ! __CKEA_NEXT B
+:__CKEA_R
+  R
+
+:__CK_PUT                      # (cookie --)  "; name=value" at __CK_W, while there is room
+  D CK_NAME A __STRLEN C U CK_VAL A __STRLEN C A K 4 A __CK_W F A __CK_WEND F L N __CKPU_R *
+  __CK_COUNT F N __CKPU_1 *
+  &"; " __CK_STR C
+:__CKPU_1
+  __CK_COUNT F K 1 A __CK_COUNT T
+  __CK_CLOCK F K 1 A D __CK_CLOCK T U CK_USED A T
+  D CK_NAME A __CK_STR C &"=" __CK_STR C CK_VAL A __CK_STR B
+:__CKPU_R
+  ! R
+:__CK_STR                      # (s --)  at __CK_W
+  D __STRLEN C U __CK_W F __FX_SCPY C __CK_W F A __CK_W T ! R
+
+:__CK_SEND
+  __HG_COOK F N __CKSE_R *
+  __HG_URL __CK_OF C __CK_ALLOWED C N __CKSE_R *
+  __HG_Q F __CK_START T
+  &"Cookie: " __HG_Q F __FX_SCPY C __HG_Q F K 8 A D __CK_W T CK_SENDMAX A __CK_WEND T
+  K 0 __CK_COUNT T
+  __CK_PUT __CK_EACH C
+  __CK_COUNT F N __CKSE_R *
+  &"\r\n" __CK_STR C __CK_W F __HG_Q T
+:__CKSE_R
+  R
+
+:__CK_DOCGET                   # (buf max --)
+  U A K 8 S __CK_WEND T K 0 U STORE8 __CK_W T
+  __BR_URL __CK_OF C K 0 __CK_FOREIGN T K 0 __CK_COUNT T
+  __CK_HOST FETCH8 N __CKSE_R *
+  __CK_PUTDOC __CK_EACH B
+:__CK_PUTDOC                   # (cookie --)  HttpOnly: not for scripts
+  D CK_FL A F CKF_HTTP P N __CK_PUT *
+  ! R
+
+# ---------------------------------------------------------------------
+# a Set-Cookie line
+# ---------------------------------------------------------------------
+:__CK_TAKE
+  __HG_COOK F N __CKTA_R *
+  __HG_URL __CK_OF C __CK_ALLOWED C N __CKTA_R *
+  K 1 __CK_BYHTTP T
+  __HG_HDR
+:__CKTA_L                      # ( p )  in the head in small letters; the same place of __TQ_RX has it as sent
+  &"\nset-cookie:" __NK_FIND C D N __CKTA_E *
+  K 12 A D __HG_HDR S __TQ_RX A K 0                        # ( p q i )
+:__CKTA_C
+  U U A FETCH8 D K 32 L Z K 9 E N P __CKTA_D *
+  U U A FETCH8 U CK_LINE A STORE8
+  K 1 A D K 16000 L __CKTA_C *
+:__CKTA_D
+  CK_LINE A K 0 Z STORE8 ! __CK_SET C __CKTA_L B
+:__CKTA_E
+  !
+:__CKTA_R
+  R
+
+:__CK_DOCSET
+  CK_LINE K 16000 __JSD_SCPYN C
+  __BR_URL __CK_OF C K 0 __CK_BYHTTP T
+  __CK_HOST FETCH8 __CK_SET *
+  R
+
+:__CK_TRIM                     # (s -- s)  without the spaces around it
+  D FETCH8 D K 32 E Z K 9 E O N __CKTR_1 *
+  K 1 A __CK_TRIM B
+:__CKTR_1
+  D __CF_TRIM B
+
+:__CK_SEG                      # (-- key value)  the next part, up to the ;
+  __CK_P F D K ';' __AS_STRCHR C D N __CKSG_LAST *
+  K 0 U STORE8 K 1 A __CK_P T __CKSG_1 B
+:__CKSG_LAST
+  __CK_P T
+:__CKSG_1
+  D K '=' __AS_STRCHR C D __CK_EQ T D N __CKSG_NE *
+  K 0 U STORE8 K 1 A __CK_TRIM C Z __CK_TRIM C Z R
+:__CKSG_NE
+  ! __CK_TRIM C &"" R
+
+:__CK_SET                      # (--)  what CK_LINE says
+  __CK_LOAD C
+  CK_LINE __CK_P T __CK_SEG C                              # ( name value )
+  U FETCH8 N __CK_EQ F N O __CKSS_NO2 *
+  U __STRLEN C K 255 G U __STRLEN C CK_VMAX G O __CKSS_NO2 *
+  CK_NEW CK_VAL A __FX_SCPY C  CK_NEW CK_NAME A __FX_SCPY C
+  K 0 CK_NEW CK_EXP A T CKF_HOST CK_NEW CK_FL A T
+  __CK_CLOCK F K 1 A D __CK_CLOCK T CK_NEW CK_USED A T
+  K 0 __CK_AGED T K 0 __CK_BAD T
+  __CK_HOST CK_NEW CK_DOM A __FX_SCPY C
+  __CK_PATHB CK_NEW CK_PATH A __FX_SCPY C                  # the path, if none is given: the folder
+  CK_NEW CK_PATH A __BR_LASTSL C D CK_NEW CK_PATH A E A K 0 Z STORE8
+:__CKSS_L
+  __CK_P F N __CKSS_E *
+  __CK_SEG C __CK_AV T D __NK_LOWER C
+  D &"domain" __STREQ C __CKSS_DOM *
+  D &"path" __STREQ C __CKSS_PATH *
+  D &"expires" __STREQ C __CKSS_EXP *
+  D &"max-age" __STREQ C __CKSS_AGE *
+  D &"secure" __STREQ C __CKSS_SEC *
+  D &"httponly" __STREQ C __CKSS_HTTP *
+  &"samesite" __STREQ C N __CKSS_L *
+  __CK_AV F __NK_LOWER C
+  CK_NEW CK_FL A F CKF_STR CKF_NONE O INV P CK_NEW CK_FL A T
+  __CK_AV F &"strict" __STREQ C CKF_STR M __CK_AV F &"none" __STREQ C CKF_NONE M O __CK_FLAG C __CKSS_L B
+:__CKSS_SEC
+  ! CKF_SEC __CK_FLAG C __CKSS_L B
+:__CKSS_HTTP
+  ! CKF_HTTP __CK_FLAG C __CKSS_L B
+:__CKSS_DOM
+  ! __CK_AV F D FETCH8 K '.' E A D __NK_LOWER C             # ( domain )
+  D FETCH8 N __CKSS_L0 *
+  D __STRLEN C K 127 G __CKSS_DBAD *
+  __CK_HOST U __CK_WITHIN C N __CKSS_DBAD *
+  D __CK_HOST __STREQ C __CKSS_DOK *
+  D __STRLEN C __CK_HOST __CK_SITE C __STRLEN C L __CKSS_DBAD *      # .com, .co.uk: nobody's
+:__CKSS_DOK
+  CK_NEW CK_DOM A __FX_SCPY C
+  CK_NEW CK_FL A F CKF_HOST INV P CK_NEW CK_FL A T __CKSS_L B
+:__CKSS_DBAD
+  K 1 __CK_BAD T
+:__CKSS_L0
+  ! __CKSS_L B
+:__CKSS_PATH
+  ! __CK_AV F FETCH8 K '/' E N __CKSS_L *
+  __CK_AV F CK_NEW CK_PATH A K 255 __JSD_SCPYN C __CKSS_L B
+:__CKSS_AGE                    # it wins over Expires
+  ! __CK_AV F FETCH8 D K 48 S K 10 ULT Z K '-' E O N __CKSS_L *
+  K 1 __CK_AGED T
+  __CK_AV F __STRLEN C K 12 G N __CKSS_AG1 *
+  __CK_AV F FETCH8 K '-' E __CKSS_AG1 *
+  K 34560000 __CKSS_AG2 B                                  # (more digits than sense)
+:__CKSS_AG1
+  __CK_AV F __ATOI C
+:__CKSS_AG2
+  D K 1 L __CKSS_GONE0 *
+  __EPOCH C A __CK_CAP C __CKSS_L B
+:__CKSS_GONE0
+  ! K 1 CK_NEW CK_EXP A T __CKSS_L B
+:__CKSS_EXP
+  ! __CK_AGED F __CKSS_L *
+  __CK_AV F __CK_DATE C D N __CKSS_L0 *
+  __CK_CAP C __CKSS_L B
+:__CKSS_NO2
+  ! ! R
+:__CKSS_E
+  __CK_BAD F __CKSS_NO *
+  __CK_BYHTTP F __CKSS_E1 *
+  CK_NEW CK_FL A F CKF_HTTP P __CKSS_NO *                  # a script cannot make those
+:__CKSS_E1
+  CK_NEW CK_FL A F D CKF_SEC P Z CKF_NONE P                # ( secure none )
+  N N U N P __CKSS_NO1 *                                    # SameSite=None must be Secure
+  D __CK_SECU F N P __CKSS_NO1 *                           # Secure ones come over https:
+  N __CKSS_PLAIN *
+  CK_NEW CK_NAME A &"__Host-" __NK_IPREFIX C N __CK_STORE *
+  CK_NEW CK_FL A F CKF_HOST P N N CK_NEW CK_PATH A &"/" __STREQ C P __CK_STORE *
+  R
+:__CKSS_PLAIN
+  CK_NEW CK_NAME A D &"__Host-" __NK_IPREFIX C Z &"__Secure-" __NK_IPREFIX C O N __CK_STORE *
+  R
+:__CKSS_NO1
+  !
+:__CKSS_NO
+  R
+
+:__CK_FLAG                     # (bits --)
+  CK_NEW CK_FL A F O CK_NEW CK_FL A T R
+:__CK_CAP                      # (when --)  at most 400 days from now
+  __EPOCH C K 34560000 A __MIN C CK_NEW CK_EXP A T R
+
+:__CK_STORE                    # (--)  CK_NEW into the jar, over the one with its name, domain and path
+  K 0
+:__CKSO_L
+  D __CK_N F L N __CKSO_NEW *
+  D __CK_AT C
+  D CK_NAME A CK_NEW CK_NAME A __STREQ C N __CKSO_N *
+  D CK_DOM A CK_NEW CK_DOM A __STREQ C N __CKSO_N *
+  D CK_PATH A CK_NEW CK_PATH A __STREQ C N __CKSO_N *
+  D CK_FL A F CK_NEW CK_FL A F X CKF_HOST P __CKSO_N *
+  D CK_FL A F D CKF_HTTP P N N __CK_BYHTTP F N P               # not a script over an HttpOnly one,
+  Z CKF_SEC P __CK_SECU F N P O __CKSO_KEEP *              # nor http: over a Secure one
+  D CK_EXP A F CK_NEW CK_EXP A F O __CK_DIRTY F O __CK_DIRTY T
+  __CKSO_GONE C __CKSO_DEL *
+  CK_NEW Z K 4096 MOVE ! R
+:__CKSO_DEL
+  ! __CK_DEL B
+:__CKSO_KEEP
+  ! ! R
+:__CKSO_N
+  ! K 1 A __CKSO_L B
+:__CKSO_NEW
+  !
+  __CKSO_GONE C __CKSS_NO *
+  __CK_N F CK_MAX L __CKSO_ADD *
+  __CK_OLDEST C __CK_DEL C
+:__CKSO_ADD
+  CK_NEW CK_EXP A F __CK_DIRTY F O __CK_DIRTY T
+  CK_NEW __CK_N F __CK_AT C K 4096 MOVE
+  __CK_N F K 1 A __CK_N T R
+:__CKSO_GONE                   # (-- flag)  is its time over already?
+  CK_NEW CK_EXP A F D N N Z __EPOCH C G N P R
+
+:__CK_DEL                      # (i --)
+  __CK_N F K 1 S __CK_N T
+  D K 1 A __CK_AT C U __CK_AT C                            # ( i from to )
+  @ __CK_N F Z S CK_SHIFT < MOVE R
+:__CK_OLDEST                   # (-- i)  the one not used for the longest
+  K 0 K 1                                                  # ( best i )
+:__CKOL_L
+  D __CK_N F L N __CKOL_E *
+  U __CK_AT C CK_USED A F U __CK_AT C CK_USED A F G N __CKOL_N *
+  Z ! D
+:__CKOL_N
+  K 1 A __CKOL_L B
+:__CKOL_E
+  ! R
+:__CK_PRUNE                    # (--)  those whose time is over
+  __CK_N F
+:__CKPR_L
+  D N __CKPR_E *
+  K 1 S D __CK_AT C CK_EXP A F D N __CKPR_N *
+  D __EPOCH C G __CKPR_N *
+  ! D __CK_DEL C K 1 __CK_DIRTY T __CKPR_L B
+:__CKPR_N
+  ! __CKPR_L B
+:__CKPR_E
+  ! R
+
+# ---------------------------------------------------------------------
+# a date: "Wed, 21 Oct 2026 07:28:00 GMT", "Wednesday, 21-Oct-26 07:28:00 GMT",
+# "Wed Oct 21 07:28:00 2026"
+# ---------------------------------------------------------------------
+:__CK_DATE                     # (s -- seconds since 1970 | 0)
+  K 0 __CKD_D T K 0 __CKD_M T K -1 __CKD_Y T K -1 __CKD_T T
+:__CKDA_L                      # ( p )
+  D FETCH8 D N __CKDA_E *
+  D K 48 S K 10 ULT __CKDA_NUM *
+  __NK_LC C K 'a' S K 26 ULT __CKDA_WORD *
+  K 1 A __CKDA_L B
+:__CKDA_WORD
+  D K 3 __CK_T8 __BR_NCPY C __CK_T8 __NK_LOWER C
+  __CK_T8 __STRLEN C K 3 E N __CKDA_WSK *
+  &"janfebmaraprmayjunjulaugsepoctnovdec" D __CK_T8 __NK_FIND C D N __CKDA_WS2 *
+  Z S D K 3 % __CKDA_WS1 *
+  K 3 V K 1 A __CKD_M T __CKDA_WSK B
+:__CKDA_WS2
+  !
+:__CKDA_WS1
+  !
+:__CKDA_WSK
+  K 1 A D FETCH8 __NK_LC C K 'a' S K 26 ULT __CKDA_WSK *
+  __CKDA_L B
+:__CKDA_NUM
+  ! D __ATOI C Z __CKDA_SK C                               # ( n p )
+  D FETCH8 K ':' E __CKDA_TIME *
+  Z __CKD_D F N U K 32 L P __CKDA_DAY *
+  __CKD_Y F K 0 L N __CKDA_NX *
+  D K 100 L N __CKDA_Y4 *
+  D K 70 L K 100 M A K 1900 A                              # 70..99, 00..69
+:__CKDA_Y4
+  __CKD_Y T __CKDA_L B
+:__CKDA_DAY
+  __CKD_D T __CKDA_L B
+:__CKDA_NX
+  ! __CKDA_L B
+:__CKDA_TIME                   # ( hours p )
+  K 1 A D __ATOI C @ K 60 M A Z __CKDA_SK C                # ( minutes p )
+  Z K 60 M __CKD_T T
+  D FETCH8 K ':' E N __CKDA_L *
+  K 1 A D __ATOI C __CKD_T F A __CKD_T T __CKDA_SK C __CKDA_L B
+:__CKDA_SK                     # (p -- p)  past the digits
+  D FETCH8 K 48 S K 10 ULT N __CKDA_SKR *
+  K 1 A __CKDA_SK B
+:__CKDA_SKR
+  R
+:__CKDA_E
+  ! !
+  __CKD_D F K 0 G __CKD_M F K 0 G P
+  __CKD_Y F K 1600 G P __CKD_T F K 0 L N P N __CKDA_NO *
+  __CKD_Y F K 1970 L __CKDA_PAST *
+  __CKD_Y F K 9999 __MIN C __CKD_M F __CKD_D F __DAYS C K 86400 M __CKD_T F A K 1 __MAX C R
+:__CKDA_PAST
+  K 1 R
+:__CKDA_NO
+  K 0 R
+
+# ---------------------------------------------------------------------
+# /cookies.txt
+# ---------------------------------------------------------------------
+:__CK_LOAD                     # (--)  the first time only
+  __CK_LOADED F __CKLO_R *
+  K 1 __CK_LOADED T K 0 __CK_N T K 0 __CK_DIRTY T
+  __FS_READY C N __CKLO_R *
+  &"/cookies.txt" __FS_FIND C D N __CKLO_R0 *
+  K 0 CK_FILE CK_FMAX __FS_READ C D K 1 L __CKLO_R0 *
+  CK_FILE A K 0 Z STORE8
+  CK_FILE
+:__CKLO_L                      # ( p )  a line
+  D FETCH8 N __CKLO_R0 *
+  D K 10 __AS_STRCHR C D N __CKLO_LAST *
+  K 0 U STORE8 K 1 A __CKLO_1 B
+:__CKLO_LAST
+  ! D __STRLEN C U A
+:__CKLO_1                      # ( line next )
+  Z __CKLO_LINE C __CKLO_L B
+:__CKLO_R0
+  !
+:__CKLO_R
+  R
+:__CKLO_LINE                   # (line --)
+  D FETCH8 K '#' E __CKLO_R0 *
+  __CK_P T
+  __CKLO_F C CK_NEW CK_DOM A K 127 __JSD_SCPYN C
+  __CKLO_F C __ATOI C CK_NEW CK_FL A T
+  __CKLO_F C CK_NEW CK_PATH A K 255 __JSD_SCPYN C
+  __CKLO_F C __ATOI C CK_NEW CK_EXP A T
+  __CKLO_F C CK_NEW CK_NAME A K 255 __JSD_SCPYN C
+  __CKLO_F C CK_NEW CK_VAL A CK_VMAX __JSD_SCPYN C
+  CK_NEW CK_DOM A FETCH8 N CK_NEW CK_NAME A FETCH8 N O CK_NEW CK_EXP A F K 1 L O __CKLO_R *
+  __CK_N F CK_MAX L N __CKLO_R *
+  K 0 CK_NEW CK_USED A T
+  CK_NEW __CK_N F __CK_AT C K 4096 MOVE
+  __CK_N F K 1 A __CK_N T R
+:__CKLO_F                      # (-- s)  what is before the next tab
+  __CK_P F D K 9 __AS_STRCHR C D N __CKLO_FL *
+  K 0 U STORE8 K 1 A __CK_P T R
+:__CKLO_FL
+  ! D D __STRLEN C A __CK_P T R
+
+:__CK_SAVE
+  __CK_DIRTY F N __CKLO_R *
+  K 0 __CK_DIRTY T
+  __FS_READY C N __CKLO_R *
+  CK_FILE __CK_W T
+  &"# The browser's cookies: domain, flags, path, end, name, value.  Anyone who reads this file can use them.\n" __CK_STR C
+  K 0
+:__CKSV_L
+  D __CK_N F L N __CKSV_E *
+  D __CK_AT C D CK_EXP A F N __CKSV_N *
+  __CK_W F CK_FILE S K 0x4E000 G __CKSV_N *
+  D CK_DOM A __CKSV_T C  D CK_FL A F __CKSV_NUM C  D CK_PATH A __CKSV_T C
+  D CK_EXP A F __CKSV_NUM C  D CK_NAME A __CKSV_T C
+  D CK_VAL A __CK_STR C &"\n" __CK_STR C
+:__CKSV_N
+  ! K 1 A __CKSV_L B
+:__CKSV_E
+  !
+  &"/cookies.txt" CK_FILE __CK_W F CK_FILE S K 0 __FS_SAVE C ! __FS_SYNC C ! R
+:__CKSV_NUM                    # (n --)
+  __HG_NUM __NK_ITOA C __HG_NUM
+:__CKSV_T                      # (s --)  and a tab
+  __CK_STR C &"\t" __CK_STR B
+
+# about:cookies: who has left what, and a link to forget it all
+:__CK_PAGE                     # (buf --)
+  __CK_LOAD C __CK_PRUNE C
+  __CK_W T
+  &"<title>Cookies</title><h1>Cookies</h1><p>Small notes that sites have left with this browser. Each goes back only to the site that left it.</p>" __CK_STR C
+  __CK_N F N __CKPG_NONE *
+  &"<p><a href='about:forget-cookies'>Forget them all</a></p><table border=1 cellpadding=4><tr><th>Site<th>Name<th>Kept for" __CK_STR C
+  K 0
+:__CKPG_L
+  D __CK_N F L N __CKPG_E *
+  &"<tr><td>" __CK_STR C D __CK_AT C CK_DOM A __CK_ESC C
+  &"<td>" __CK_STR C D __CK_AT C CK_NAME A __CK_ESC C
+  &"<td>" __CK_STR C D __CK_AT C CK_EXP A F D N __CKPG_S *
+  __EPOCH C S K 86399 A K 86400 V __HG_NUM __NK_ITOA C __HG_NUM __CK_STR C &" days" __CK_STR C __CKPG_N B
+:__CKPG_S
+  ! &"until the computer is switched off" __CK_STR C
+:__CKPG_N
+  K 1 A __CKPG_L B
+:__CKPG_E
+  ! &"</table>" __CK_STR B
+:__CKPG_NONE
+  &"<p>There are none.</p>" __CK_STR B
+:__CK_ESC                      # (s --)  as text of a page
+  D FETCH8 D N __CKES_E *
+  D K '<' E __CKES_LT *
+  D K '&' E __CKES_AMP *
+  __CK_W F STORE8 __CK_W F K 1 A __CK_W T
+:__CKES_N
+  K 1 A __CK_ESC B
+:__CKES_LT
+  ! &"&lt;" __CK_STR C __CKES_N B
+:__CKES_AMP
+  ! &"&amp;" __CK_STR C __CKES_N B
+:__CKES_E
+  ! ! R
+
+:__CK_CLEAR
+  K 1 __CK_LOADED T K 0 __CK_N T K 1 __CK_DIRTY T __CK_SAVE B
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:CK_SECOND                     # .co.uk and the like: the part before a country's two letters
+.string "co"
+.string "com"
+.string "org"
+.string "net"
+.string "gov"
+.string "edu"
+.string "ac"
+.string "or"
+.string "ne"
+.string "go"
+.string "gob"
+.string "gouv"
+.string "nom"
+.string "mil"
+.string "sch"
+.string "ltd"
+.string "plc"
+.string ""
+:CK_HOSTS                      # where everybody has a site of their own
+.string "github.io"
+.string "gitlab.io"
+.string "pages.dev"
+.string "workers.dev"
+.string "vercel.app"
+.string "netlify.app"
+.string "web.app"
+.string "firebaseapp.com"
+.string "herokuapp.com"
+.string "blogspot.com"
+.string ""
+.align 8
+:__CK_N       .quad 0
+:__CK_LOADED  .quad 0
+:__CK_DIRTY   .quad 0
+:__CK_CLOCK   .quad 0
+:__CK_WHO     .quad 0
+:__CK_TYPED   .quad 0
+:__CK_SECU    .quad 0
+:__CK_FOREIGN .quad 0
+:__CK_F       .quad 0
+:__CK_DO      .quad 0
+:__CK_PL      .quad 0
+:__CK_BEST    .quad 0
+:__CK_W       .quad 0
+:__CK_WEND    .quad 0
+:__CK_COUNT   .quad 0
+:__CK_START   .quad 0
+:__CK_BYHTTP  .quad 0
+:__CK_P       .quad 0
+:__CK_EQ      .quad 0
+:__CK_AV      .quad 0
+:__CK_AGED    .quad 0
+:__CK_BAD     .quad 0
+:__CKD_D      .quad 0
+:__CKD_M      .quad 0
+:__CKD_Y      .quad 0
+:__CKD_T      .quad 0
+:__CK_T8      .zero 16
+:__CK_HOST    .zero 128
+:__CK_TOP     .zero 128
+:__CK_PATHB   .zero 256

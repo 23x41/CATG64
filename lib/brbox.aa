@@ -1,0 +1,305 @@
+# =====================================================================
+# lib/brbox.aa -- the browser's boxes (lib/browse.aa)
+#
+#   __BL_RESET  (--)        before a page is laid out
+#   __BL_OPEN   (node --)   an element begins: one that is a block opens its
+#                           box, inside the one that is open
+#   __BL_CLOSE  (node --)   ... and is over
+#   __BL_COMMIT (--)        something comes now: the margin before it is spent
+#   __BL_DRAW   (run --)    a box on the screen, at __BR_RY: background, borders
+#   __BL_MARK   (--)        a list item's bullet or number, beside its first line
+#
+# The page is laid out in one pass over the tree.  A stack of frames holds
+# the boxes that are open; __BR_LM and __BR_RM are the sides of the inside
+# of the innermost, and __BR_Y is how far down the page we are.  Margins
+# that touch become one, the larger: __BR_PM is the margin asked for so
+# far, added to __BR_Y only when something stands below it (words, a
+# border, padding), and a box whose top edge is not known yet gets it then.
+#
+# A box that shows (or that a script may want clicks on) is a run of its
+# own (style 0x20), made before its contents, so drawn behind them; its
+# height is filled in when it closes.  Nothing is wider than what it is
+# in: there is no scrolling sideways.
+# =====================================================================
+.const BL_FRAMES 0x2A70000      # the frames, up to CSS_LO
+.const BL_FEND   0x2A7C000
+.const BL_FSZ    128
+.const BF_NODE   0
+.const BF_LM     8               # __BR_LM and __BR_RM around it
+.const BF_RM     16
+.const BF_RUN    24              # its run, or 0
+.const BF_TOP    32              # its top edge, -1 not known yet
+.const BF_S      40
+.const BF_VB     48              # padding and border at the bottom
+.const BF_MB     56              # margin at the bottom
+.const BF_NEED   64              # its height at least (border to border)
+
+:BL_ISB     .byte 0 0 1 1 0 1 0 1 0 1 1 1 0 0 0 0    # which DI_... are blocks
+.align 8
+:__BL_FP    .quad BL_FRAMES
+:__BL_S     .quad 0
+:__BL_CW    .quad 0              # how wide what it is in is
+:__BL_ML    .quad 0
+:__BL_MR    .quad 0
+:__BL_HL    .quad 0              # border and padding: left, right, top, bottom
+:__BL_HR    .quad 0
+:__BL_VT    .quad 0
+:__BL_VB    .quad 0
+:__BL_W     .quad 0
+:__BL_X     .quad 0
+:__BL_K     .quad 0
+:__BL_Q     .quad 0
+:__BR_PM    .quad 0
+:__BL_PW    .quad 0              # the page's width
+:__BL_MKN   .quad 0              # the bullet or number waiting for its line: how many characters
+:__BL_MKX   .quad 0              # ... the place it ends
+:__BL_MKS   .quad 0              # ... the item's style
+:__BL_MKT   .zero 40
+
+:__BL_RESET
+  BL_FRAMES __BL_FP T K 0 __BR_PM T K 0 __BL_MKN T
+  K 0 __BR_Y T K 0 __BR_LM T
+  __GFX_W C BR_SBW S D __BR_RM T __BL_PW T
+  __DM_ROOT F
+:__BLRS_L                      # <body> has margins; a page without one the same
+  __DM_ROOT F __DM_NEXTIN C D N __BLRS_NO *
+  D __DM_ISEL C N __BLRS_L *
+  D K 32 A F &"body" __STREQ C N __BLRS_L *
+  ! __BLRS_X B
+:__BLRS_NO
+  ! K 16 __BR_LM T K 8 __BR_Y T __BR_RM F K 16 S __BR_RM T
+:__BLRS_X
+  __BR_LM F __BR_X T R
+
+# ---- lengths of __BL_S ------------------------------------------------
+:__BL_MARG                     # (offset -- px)  a margin; auto: 0
+  __BL_S F A F D CSS_AUTO E __BLM_0 *
+  __BL_CW F __CS_RES C R
+:__BLM_0
+  ! K 0 R
+:__BL_LENW                     # (offset -- px | -1)  a width, to the borders; -1: auto
+  __BL_S F A F D CSS_AUTO E __BLW_AU *
+  __BL_CW F __CS_RES C
+  __BL_S F SO_BOX A F __BLW_R *
+  __BL_HL F A __BL_HR F A
+:__BLW_R
+  K 0 __MAX C R
+:__BLW_AU
+  ! K -1 R
+:__BL_LENH                     # (offset -- px)  a height, to the borders; 0: auto, or a percentage
+  __BL_S F A F D CSS_AUTO E __BLM_0 *
+  D __CS_PCT C __BLM_0 *
+  __CS_PX C D K 1 L __BLM_0 *
+  __BL_S F SO_BOX A F __BLW_R *
+  __BL_VT F A __BL_VB F A R
+
+:__BL_EDGES                    # __BL_HL __BL_HR __BL_VT __BL_VB of __BL_S
+  SO_PL __BL_MARG C __BL_S F SO_BL A F A __BL_HL T
+  SO_PR __BL_MARG C __BL_S F SO_BR A F A __BL_HR T
+  SO_PT __BL_MARG C __BL_S F SO_BT A F A __BL_VT T
+  SO_PB __BL_MARG C __BL_S F SO_BB A F A __BL_VB T R
+
+:__BL_WIDTH                    # __BL_W, __BL_ML: how wide, and where in __BL_CW
+  SO_ML __BL_MARG C __BL_ML T  SO_MR __BL_MARG C __BL_MR T
+  SO_W __BL_LENW C D K 0 L N __BLWD_1 *
+  ! __BL_CW F __BL_ML F S __BL_MR F S
+:__BLWD_1
+  SO_MAXW __BL_LENW C D K 0 L __BLWD_2 *
+  __MIN C K 0
+:__BLWD_2
+  !
+  SO_MINW __BL_LENW C __MAX C
+  __BL_CW F __BL_ML F S __BL_MR F S __MIN C K 8 __MAX C __BL_W T
+  __BL_CW F __BL_W F S __BL_ML F S __BL_MR F S K 0 __MAX C     # what is left over goes to the auto margins
+  __BL_S F SO_ML A F CSS_AUTO E N __BLWD_E *
+  __BL_S F SO_MR A F CSS_AUTO E N __BLWD_3 *
+  K 1 a
+:__BLWD_3
+  D __BL_ML F A __BL_ML T
+:__BLWD_E
+  ! R
+
+# ---- open, close ------------------------------------------------------
+:__BL_ADDPM                    # (margin --)  one more that touches
+  __BR_PM F __MAX C __BR_PM T R
+
+:__BL_COMMIT
+  __BR_PM F __BR_Y F A __BR_Y T K 0 __BR_PM T
+  __BL_FP F
+:__BLC_L                       # ( frame )  the boxes that begin here
+  BL_FSZ S D BL_FRAMES ULT __BLC_R *
+  D BF_TOP A F K -1 E N __BLC_R *
+  __BR_Y F U BF_TOP A T __BLC_L B
+:__BLC_R
+  ! R
+
+:__BL_LINEEND                  # the line there is is over
+  __BR_LINEW F N __BLLE_R *
+  __BR_NL C
+:__BLLE_R
+  K 0 __BR_SP T K 0 __BR_RUN T R
+
+:__BL_OPEN
+  D K 56 A F D N __BLO_NO *
+  __BL_S T
+  __BL_S F SO_DISP A F D DI_INLINE E U DI_IBLOCK E O __BLO_INL *
+  BL_ISB A FETCH8 N __BLO_NO1 *
+  __BL_FP F BL_FEND ULT N __BLO_NO1 *
+  __BL_LINEEND C
+  __BL_FP F BF_NODE A T
+  __BR_LM F __BL_FP F BF_LM A T  __BR_RM F __BL_FP F BF_RM A T
+  __BL_S F __BL_FP F BF_S A T  K -1 __BL_FP F BF_TOP A T  K 0 __BL_FP F BF_RUN A T
+  __BR_RM F __BR_LM F S __BL_CW T
+  SO_MT __BL_MARG C __BL_ADDPM C
+  __BL_EDGES C __BL_WIDTH C
+  __BL_VB F __BL_FP F BF_VB A T
+  SO_MB __BL_MARG C __BL_FP F BF_MB A T
+  SO_H __BL_LENH C SO_MINH __BL_LENH C __MAX C __BL_FP F BF_NEED A T
+  __BR_LM F __BL_ML F A K 0 __MAX C D __BL_X T
+  __BL_W F A __BL_PW F __MIN C __BL_X F S K 8 __MAX C __BL_W T
+  __BL_SHOWS C N __BLO_NR *
+  __BL_NEWRUN C D N __BLO_NR0 *
+  __BL_FP F BF_RUN A T
+:__BLO_NR
+  __BL_X F __BL_HL F A __BR_LM T
+  __BL_X F __BL_W F A __BL_HR F S __BR_RM T
+  __BR_RM F __BR_LM F S K 16 L N __BLO_IN *      # no room for its padding: without it
+  __BL_X F __BR_LM T  __BL_X F __BL_W F K 16 __MAX C A __BR_RM T
+:__BLO_IN
+  __BR_LM F __BR_X T
+  __BL_FP F BL_FSZ A __BL_FP T
+  __BL_VT F N __BLO_R *
+  __BL_COMMIT C __BL_VT F __BR_Y F A __BR_Y T
+:__BLO_R
+  R
+:__BLO_NR0
+  ! __BLO_NR B
+:__BLO_NO1
+  ! R
+:__BLO_NO
+  ! ! R
+:__BLO_INL                     # ( node display )  an inline element: room at its left
+  ! !
+  __BR_RM F __BR_LM F S __BL_CW T
+  SO_ML __BL_MARG C SO_PL __BL_MARG C A
+:__BL_STEP                     # (px --)  along the line
+  D K 1 L __BLS_NO *
+  __BR_X F A __BR_RM F __MIN C __BR_X T K 0 __BR_RUN T R
+:__BLS_NO
+  ! R
+
+:__BL_SHOWS                    # (-- flag)  __BL_S has something to draw, or may be clicked on
+  __JSD_ON F __BLSH_Y *
+  __BL_S F SO_BT A F __BL_S F SO_BR A F O __BL_S F SO_BB A F O __BL_S F SO_BL A F O __BLSH_Y *
+  __BL_S F SO_BG A F D CSS_NONE E N Z __CS_PAPER F E N P R
+:__BLSH_Y
+  K 1 R
+
+:__BL_NEWRUN                   # (-- run | 0)  for the box __BL_X __BL_W __BL_S
+  __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BLNR_NO *
+  __BL_Q T
+  __BL_Q F BR_RSZ K 0 z
+  __BL_X F __BL_Q F T  __BR_Y F __BL_Q F K 8 A T  __BL_W F __BL_Q F K 16 A T
+  K 0x20 __BL_Q F K 24 A T
+  __BR_EL F __BL_Q F K 48 A T  __BL_S F __BL_Q F K 56 A T
+  __BR_NRUN __BR_INC C __BR_NRUN F __BR_L0 T
+  __BL_Q F R
+:__BLNR_NO
+  ! K 0 R
+
+:__BL_CLOSE
+  D K 56 A F D N __BLO_NO *
+  __BL_S T
+  __BL_S F SO_DISP A F D DI_INLINE E Z DI_IBLOCK E O __BLX_INL *
+  __BL_FP F BL_FRAMES G N __BLX_NO *
+  __BL_FP F BL_FSZ S F E N __BLX_NO2 *           # it opened none
+  __BL_S F SO_DISP A F DI_ITEM E __BL_MKN F N N P N __BLX_1 *
+  __BL_MARKEND C                                 # an empty item: its bullet alone
+:__BLX_1
+  __BL_LINEEND C
+  __BL_FP F BL_FSZ S __BL_K T
+  __BL_K F BF_VB A F N N  __BL_K F BF_NEED A F N N  __BL_K F BF_TOP A F K -1 E P  O N __BLX_2 *
+  __BL_COMMIT C                                  # (its top may only be known now)
+:__BLX_2
+  __BL_K F BF_TOP A F K -1 E __BLX_3 *           # nothing in it: its margins are one
+  __BR_Y F __BL_K F BF_VB A F A
+  __BL_K F BF_TOP A F __BL_K F BF_NEED A F A
+  U U L N __BLX_H *                              # ( bottom needed )
+  Z K 0 __BR_PM T
+:__BLX_H
+  ! __BR_Y T
+:__BLX_3
+  __BL_K F __BL_FP T
+  __BL_K F BF_MB A F __BL_ADDPM C
+  __BL_K F BF_LM A F D __BR_LM T __BR_X T  __BL_K F BF_RM A F __BR_RM T
+  __BL_K F BF_RUN A F D N __BLX_NO *
+  __BL_K F BF_TOP A F K -1 E __BLX_NO *
+  __BL_K F BF_TOP A F U K 8 A T
+  __BR_Y F __BL_K F BF_TOP A F S Z K 32 A T R
+:__BLX_NO
+  ! R
+:__BLX_NO2
+  R
+:__BLX_INL
+  !
+  __BR_RM F __BR_LM F S __BL_CW T
+  SO_MR __BL_MARG C SO_PR __BL_MARG C A __BL_STEP B
+
+# ---- bullets and numbers ----------------------------------------------
+:__BL_MARKSET                  # (cstr chars style --)  for the item that has just been opened
+  __BL_MKS T __BL_MKN T __BL_MKT __FX_SCPY C
+  __BR_LM F __BL_MKX T R
+:__BL_MARKEND                  # it goes where we are, on a line of its own or not
+  __BL_COMMIT C __BR_LSTART C __BR_LH F K 18 __MAX C __BR_LH T R
+:__BL_MARK                     # at __BR_Y, before __BL_MKX
+  __BL_MKN F N __BLMK_R *
+  __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BLMK_NO *
+  __BL_Q T
+  __BR_TP F K 40 A BR_TXTEND ULT N __BLMK_NO1 *
+  __BL_MKT __BR_TP F __FX_SCPY C
+  __BR_S F __BL_MKS F __BR_S T __BR_STY C __BR_S T   # in the item's style
+  __BL_Q F BR_RSZ K 0 z
+  __BL_MKX F __BL_MKN F K 1 A __BR_SC F K 3 < M S K 0 __MAX C __BL_Q F T
+  __BR_Y F __BL_Q F K 8 A T  __BR_TP F __BL_Q F K 16 A T
+  __BR_FL F K 2 \ P __BL_MKN F K 16 < O __BL_Q F K 24 A T
+  __BR_COL F __BL_Q F K 32 A T  __BR_EL F __BL_Q F K 48 A T
+  __BR_BLH C K 0xFFFFFFFF O __BL_Q F K 56 A T
+  __BR_TP F D __STRLEN C A K 1 A __BR_TP T
+  __BR_OLH F __BR_LH F __MAX C __BR_LH T
+  __BR_NRUN __BR_INC C
+:__BLMK_NO1
+  K 0 __BL_MKN T K 0 __BR_RUN T
+:__BLMK_R
+  R
+:__BLMK_NO
+  ! __BLMK_NO1 B
+
+# ---- on the screen ----------------------------------------------------
+:__BL_DRAW                     # (run --)
+  D K 56 A F __BL_S T  __BL_K T
+  __BL_S F SO_VIS A F __BLMK_R *
+  __BL_K F K 32 A F K 1 L __BLMK_R *
+  __BR_RY F __BL_K F K 32 A F A K 0 L __BLMK_R * # above the view
+  __BL_S F SO_BG A F K 0 L __BLD_NB *
+  __BL_K F F __BR_RY F __BL_K F K 16 A F __BL_K F K 32 A F __BL_S F SO_BG A F __GFX_RECT C
+:__BLD_NB
+  __BL_S F SO_BT A F N __BLD_1 *
+  __BL_K F F __BR_RY F __BL_K F K 16 A F __BL_S F SO_BT A F __BL_S F SO_BCT A F __BL_LINE C
+:__BLD_1
+  __BL_S F SO_BB A F N __BLD_2 *
+  __BL_K F F __BR_RY F __BL_K F K 32 A F A __BL_S F SO_BB A F S __BL_K F K 16 A F __BL_S F SO_BB A F __BL_S F SO_BCB A F __BL_LINE C
+:__BLD_2
+  __BL_S F SO_BL A F N __BLD_3 *
+  __BL_K F F __BR_RY F __BL_S F SO_BL A F __BL_K F K 32 A F __BL_S F SO_BCL A F __BL_LINE C
+:__BLD_3
+  __BL_S F SO_BR A F N __BLMK_R *
+  __BL_K F F __BL_K F K 16 A F A __BL_S F SO_BR A F S __BR_RY F __BL_S F SO_BR A F __BL_K F K 32 A F __BL_S F SO_BCR A F
+:__BL_LINE                     # (x y w h colour --)  a border, unless it is transparent
+  D K 0 L N __GFX_RECT *
+  ! ! ! ! ! R
+
+:__BL_HIT                      # (run -- flag)  __BR_MX __BR_MY (page) in the box
+  D F __BR_MX F Z S U K 16 A F ULT N __BLMK_0 *
+  D K 8 A F __BR_MY F Z S Z K 32 A F ULT R
+:__BLMK_0
+  ! K 0 R

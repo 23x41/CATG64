@@ -223,6 +223,7 @@
 :__FOP_FIT
   __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __FOP_NO0 *
   __BR_NLK F BR_MAXL L N __FOP_NO0 *
+  ! __BR_LSTART C __BR_NRUN F BR_RSZ M BR_RUNS A
   __BR_Q T
   __BR_X F __FO_G F A D __BR_Q F T __FO_PR F K 40 A T
   __BR_Y F D __BR_Q F K 8 A T __FO_PR F K 48 A T
@@ -232,17 +233,16 @@
   __FO_PR F K 96 A F __BR_Q F K 48 A T
   __FO_PR F __BR_NLK F K 3 < BR_LINKS A T
   __BR_NLK F K 1 A D __BR_NLK T __BR_Q F K 40 A T
-  __BR_LSTART C K 0 __BR_Q F K 56 A T
+  K 0 __BR_Q F K 56 A T
   __BR_NRUN __BR_INC C
   __BR_X F __FO_G F A __FO_PR F K 56 A F A __BR_X T
   __FO_PR F K 64 A F K 2 A __BR_LH F __MAX C __BR_LH T
-  K 0 __BR_BLANK T K 0 __BR_RUN T K 1 __BR_SP T R
+  K 0 __BR_RUN T K 1 __BR_SP T R
 :__FOP_NO0
   ! R
 
 # ---- the tags --------------------------------------------------------
 :__FO_FORMO                    # <form action= method=>
-  K 0 __BR_BLOCK C
   __FO_NF F FOM_MAXN L N __FOF_R *
   __FO_NF F K 4 < FOM_FORMS A __FO_Q T
   K 0 __FO_Q F T K 0 __FO_Q F K 8 A T
@@ -256,7 +256,7 @@
 :__FOF_R
   R
 :__FO_FORMC
-  K 0 __FO_CUR T K 0 __BR_BLOCK B
+  K 0 __FO_CUR T R
 
 :__FO_TYPE                     # (-- type | 0)  from type=; 0 = not shown, not sent
   __FO_TV F N __FOTY_TXT *
@@ -396,7 +396,7 @@
 :__FOSO_R
   R
 :__FO_OPTO                     # <option value= selected>
-  __FO_SEL F N __BH_B0 *
+  __FO_SEL F N __FOOC_R *
   __FO_OPT F N __FOOO_1 *
   __FO_OPTEND C
 :__FOOO_1

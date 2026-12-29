@@ -190,7 +190,7 @@ def runs():
     for i in range(q(lab("__BR_NRUN"))):
         x, y, t, st, col, ln = struct.unpack_from("<6q", em.mem, 0x7D80000 + 64 * i)
         out.append(dict(at=0x7D80000 + 64 * i, x=x, y=y, st=st & 0xFFFF, n=st >> 16, col=col, link=ln, t=t,
-                        text=None if st & 0x14 else cstr(em.mem, t), w=t if st & 4 else None))
+                        text=None if st & 0x34 else cstr(em.mem, t), w=t if st & 4 else None))
     return out
 
 
@@ -225,7 +225,7 @@ if PART == "page":
     ok(cstr(em.mem, lab("__BR_TITLE")) == "The Test & Page", "the title: spaces folded, &amp; decoded")
     h1 = find(rs, "Big Title")
     ok(h1 and h1["st"] == 0x201 and h1["col"] == 0xFF2BD6, "<h1>: twice the size, bold, pink")
-    ok(rs and rs[0]["text"] == "Big Title", "<script>, <style> and the comment show nothing")
+    ok(next((r["text"] for r in rs if r["text"]), "") == "Big Title", "<script>, <style> and the comment show nothing")
     b = find(rs, "bold")
     ok(b and b["st"] & 1 and b["y"] == find(rs, "Plain words,")["y"], "<b> is bold, on the same line")
     ok(find(rs, "slanted") and find(rs, "slanted")["col"] == 0xC8A2FF, "<i> has its own colour")
@@ -239,8 +239,8 @@ if PART == "page":
        "<a name> is no link")
     links = [cstr(em.mem, q(0x7E80000 + 8 * i)) for i in range(q(lab("__BR_NLK")))]
     ok(links == ["page2.html", "sub/../page2.html?a=1&b=2"], f"the links' addresses, &amp; decoded: {links}")
-    one, inner = find(rs, "• one"), find(rs, "• inner")
-    ok(one and inner and inner["x"] == one["x"] + 32, "lists: bullets, the inner list further in")
+    one, inner = find(rs, "one"), find(rs, "inner")
+    ok(one and inner and inner["x"] == one["x"] + 32 and line_has(rs, "• one") and find(rs, "•")["x"] == one["x"] - 16, "lists: bullets, the inner list further in")
     ok(line_has(rs, "1. first") and line_has(rs, "2. second"), "<ol> numbers its items (an </li> left out too)")
     ok(find(rs, "  two  spaces") and find(rs, "    tab"), "<pre> keeps spaces, a tab is four")
     ok(find(rs, "[a picture]") and find(rs, "[a picture]")["col"] == 0x7A84A8, "<img>: its alt text, dim; none without one")
@@ -262,7 +262,7 @@ if PART == "styles":
     t = find(rs, "A styled page")
     ok(t and t["col"] == 0x8A1C1C and abs((t["x"] + 13 * 8) - W // 2) < 16, f"<h1>: the page's colour, in the middle ({t and t['x']})")
     r = find(rs, "on the right")
-    ok(r and r["x"] + 12 * 8 == W - 30 and r["col"] == 0x222233, f"text-align: right; a colour out of a custom property ({r and r['x'] + 96})")
+    ok(r and r["x"] + 12 * 8 == W - 22 and r["col"] == 0x222233, f"text-align: right; a colour out of a custom property ({r and r['x'] + 96})")
     ok(px(500, 700) == 0xF4F1EA, f"the page's own background, from the linked sheet ({px(500, 700):06x})")
     m = find(rs, "marked words")
     ok(m and bg(m) == 0xFFE08A and px(m["x"] + 1, 24 + m["y"] + 1) == 0xFFE08A, "a background behind words, drawn")
@@ -274,7 +274,7 @@ if PART == "styles":
     v = find(rs, "unseen")
     ok(v and v["st"] & 0x80 and find(rs, "gap")["x"] == v["x"] + 7 * 8, "visibility: hidden keeps its place, undrawn")
     xs = [r for r in rs if r["text"] and set(r["text"]) == {"x"}]
-    ok(len(xs) == 3 and sum(r["n"] for r in xs) == 300 and all(r["x"] + 8 * r["n"] <= W - 30 for r in xs), f"a word of 300 letters is broken over {len(xs)} lines")
+    ok(len(xs) == 3 and sum(r["n"] for r in xs) == 300 and all(r["x"] + 8 * r["n"] <= W - 22 for r in xs), f"a word of 300 letters is broken over {len(xs)} lines")
     ok(find(rs, "no bullet"), "list-style: none")
     ln = find(rs, "a link")
     ok(ln and ln["col"] == 0x00AA66 and ln["link"] == 1, "a link in the page's colour is still a link")

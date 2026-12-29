@@ -398,6 +398,9 @@ jobs:
       - name: "style sheets (lib/css.aa): selectors, the cascade, lengths, custom properties, @media, colours"
         if: contains(needs.pick.outputs.tests, ' csstest ')
         run: python3 tests/csstest.py
+      - name: "boxes (lib/brbox.aa): margins, widths, heights and places, equal to Chromium's"
+        if: contains(needs.pick.outputs.tests, ' boxtest ')
+        run: python3 tests/boxtest.py
       - name: "the browser (lib/browse.aa): links, chunked bodies, pages laid out and drawn, its keys and address bar, pictures"
         if: contains(needs.pick.outputs.tests, ' browsetest ')
         run: python3 tests/browsetest.py

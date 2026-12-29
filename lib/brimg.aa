@@ -14,20 +14,21 @@
 #
 # Size: width= and height= (in pixels) as the page gives them, one of
 # them keeping the shape, else the picture's own; never wider than the
-# page (it is scaled down, nearest pixel).  The pixels are kept as shown,
+# box it stands in (it is scaled down, nearest pixel); a style's width and
+# max-width count too.  The pixels are kept as shown,
 # already over the background they stand on, so drawing is one copy.
 #
 # Memory: from 224 MB (above lib/js.aa's big arena) to 1 MB below the top
-# of RAM: 64 records, the file as it comes (4 MB), then the pictures as
+# of RAM: 256 records, the file as it comes (4 MB), then the pictures as
 # shown, with the next one decoded after them.  With less than 240 MB of
 # RAM there are no pictures, only their alt text.
 # =====================================================================
-.const BI_TAB    0xE000000      # 64 records of 1 KB: +0 width +8 height (as shown) +16 pixels
+.const BI_TAB    0xE000000      # 256 records of 1 KB: +0 width +8 height (as shown) +16 pixels
                                 #   +24 1 shown, 2 not  +32 the address and the size asked for
-.const BI_MAXN   64
-.const BI_FBUF   0xE010000      # the file as fetched
+.const BI_MAXN   256
+.const BI_FBUF   0xE040000      # the file as fetched
 .const BI_FMAX   0x3FFF00
-.const BI_STORE  0xE410000      # the pictures as shown
+.const BI_STORE  0xE440000      # the pictures as shown
 .const BI_RAMMIN 0xF000000
 
 :__BI_BG     .quad BRC_BG    # what it is seen against
@@ -44,6 +45,7 @@
 :__BI_DW     .quad 0
 :__BI_DH     .quad 0
 :__BI_MW     .quad 0
+:__BI_OPQ    .quad 0         # 0xFF000000: what is scaled has no alpha of its own
 :__BI_WORK   .quad 0
 :__BI_Y      .quad 0
 :__BI_DP     .quad 0
@@ -151,7 +153,7 @@
   &"src" __BI_ATTR C D N __BIF_NO1 *
   D &"data:" __BR_PFX C __BIF_NO1 *              # not yet
   __BI_KEY C
-  &"width" __BI_NUM C __BI_AW T  &"height" __BI_NUM C __BI_AH T
+  __BI_SIZE C
   __BI_KBUILD C
   __BI_FIND C D __BIF_HAVE *
   ! __BI_NEWREC C N __BIF_NO *
@@ -160,7 +162,46 @@
   __BI_REC F
 :__BIF_HAVE                    # ( rec )
   D K 24 A F K 1 E N __BIF_NO1 *
+  D F __BI_MW F G __BI_NARROW *
   R
+:__BI_NARROW                   # ( rec )  wider than the box it goes in here: a narrower copy
+  &" @" __BI_KB __HG_CAT C __BI_MW F __BI_KB __BI_CATN C
+  __BI_FIND C D N __BINA_NEW *
+  Z ! R
+:__BINA_NEW
+  !
+  __BI_NEWREC C N __BINA_R *                     # ( rec )  no room: as it is
+  D F __IMG_W T  D K 8 A F __IMG_H T  D K 16 A F __BI_WORK T
+  __BI_MW F __BI_DW T
+  __IMG_H F __BI_MW F M __IMG_W F V K 1 __MAX C __BI_DH T
+  __BI_TOP F __BI_DW F __BI_DH F M K 2 < A K 15 A K -16 P    # ( rec end )
+  D __BI_END C G __BINA_ROOM *
+  K 0xFF000000 __BI_OPQ T __BI_SCALE C K 0 __BI_OPQ T
+  __BI_KEEP C __BI_TOP T
+  ! __BI_REC F R
+:__BINA_ROOM
+  !
+:__BINA_R
+  R
+:__BI_SIZE                     # __BI_AW __BI_AH: the size asked for (0: its own); __BI_MW: no wider than this
+  __BR_RM F __BR_LM F S K 16 __MAX C __BL_PW F K 16 __MAX C __MIN C __BI_MW T
+  &"width" __BI_NUM C __BI_AW T  &"height" __BI_NUM C __BI_AH T
+  __BI_NODE F __CS_OF C                          # ( S )
+  D SO_W A F D CSS_AUTO E __BISZ_1 *
+  __BI_MW F __CS_RES C K 1 __MAX C K 4000 __MIN C __BI_AW T K 0 __BI_AH T K 0
+:__BISZ_1
+  !
+  D SO_H A F D CSS_AUTO E U __CS_PCT C O __BISZ_2 *
+  D __CS_PX C K 1 __MAX C K 4000 __MIN C __BI_AH T
+:__BISZ_2
+  !
+  SO_MAXW A F D CSS_AUTO E __BISZ_3 *
+  __BI_MW F U __CS_RES C K 1 __MAX C __BI_MW F __MIN C __BI_MW T
+:__BISZ_3
+  ! R
+:__BI_KEEP                     # __BI_REC is the __BI_DW x __BI_DH pixels at __BI_TOP
+  __BI_DW F __BI_REC F T  __BI_DH F __BI_REC F K 8 A T  __BI_TOP F __BI_REC F K 16 A T
+  K 1 __BI_REC F K 24 A T R
 :__BIF_NO1
   !
 :__BIF_NO
@@ -207,7 +248,6 @@
   __BI_AH F __BI_DH T
   __IMG_W F __BI_AH F M __IMG_H F V __BI_DW T
 :__BIS_FIT                     # no wider than the page
-  __BR_RM F __BR_LM F S K 16 __MAX C __BI_MW T
   __BI_DW F __BI_MW F G N __BIS_2 *
   __BI_DH F __BI_MW F M __BI_DW F V __BI_DH T
   __BI_MW F __BI_DW T
@@ -218,8 +258,7 @@
   __IMG_NEED C __BI_WORK F A __BI_END C G __BIS_ROOM *
   __BI_FSRC F __BI_FN F __BI_WORK F __IMG_NEED C __IMG_DECODE C N __BIS_NO *
   __BI_SCALE C
-  __BI_DW F __BI_REC F T  __BI_DH F __BI_REC F K 8 A T  __BI_TOP F __BI_REC F K 16 A T
-  K 1 __BI_REC F K 24 A T
+  __BI_KEEP C
   __BI_WORK F __BI_TOP T R
 :__BIS_ROOM
   __BI_VERB F N __BIS_R *
@@ -240,7 +279,7 @@
   __BI_DW F
 :__BISC_X                      # ( n )
   D N __BISC_NY *
-  __BI_SX F K 16 > K 2 < __BI_SROW F A FETCH32 __BI_BLEND C __BI_DP F STORE32
+  __BI_SX F K 16 > K 2 < __BI_SROW F A FETCH32 __BI_OPQ F O __BI_BLEND C __BI_DP F STORE32
   __BI_DP F K 4 A __BI_DP T  __BI_SX F __BI_STEP F A __BI_SX T
   K 1 S __BISC_X B
 :__BISC_NY
@@ -274,6 +313,7 @@
   __BR_X F K 4 A __BI_PR F F A __BR_RM F G N __BIP_FIT *
   __BR_NL C K 0 __BI_G T
 :__BIP_FIT
+  __BR_LSTART C
   __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BIP_NO0 *
   __BR_Q T
   __BR_X F __BI_G F A __BR_Q F T
@@ -283,11 +323,11 @@
   K 0 __BR_Q F K 32 A T
   __BR_LINK F __BR_Q F K 40 A T
   __BR_EL F __BR_Q F K 48 A T
-  __BR_LSTART C K 0 __BR_Q F K 56 A T
+  K 0 __BR_Q F K 56 A T
   __BR_NRUN __BR_INC C
   __BR_X F __BI_G F A __BI_PR F F A __BR_X T
   __BI_PR F K 8 A F K 4 A __BR_LH F __MAX C __BR_LH T
-  K 0 __BR_BLANK T K 0 __BR_RUN T K 0 __BR_SP T R
+  K 0 __BR_RUN T K 0 __BR_SP T R
 :__BIP_NO0
   ! R
 
@@ -325,7 +365,7 @@
   __BR_NEW __BI_KEY C __BI_KBUILD C
   __BI_ON C N __BIPG_HTML *
   __BI_NEWREC C N __BIPG_HTML *
-  K 16 __BR_LM T  __GFX_W C K 16 S BR_SBW S __BR_RM T   # the page's width, as __BR_LAYOUT will have it
+  __GFX_W C BR_SBW S K 32 S K 16 __MAX C __BI_MW T   # the page's width, as __BR_LAYOUT will have it
   BR_SRC __BI_FSRC T __BR_SLEN F __BI_SHOW C
 :__BIPG_HTML
   __BR_NEW __BR_LASTSL C D N __BIPG_NS *

@@ -36,7 +36,7 @@
 # else 1.5 MB between TLS's buffers and the assembler's: the linked
 # sheets, then the rules, then the styles.  What does not fit is left out.
 # =====================================================================
-.const CSS_LO     0x2A70000
+.const CSS_LO     0x2A80000
 .const CSS_LOEND  0x2BFFF00
 .const CSS_HI     0x17500000
 .const CSS_HIEND  0x17FFFF00
@@ -1867,10 +1867,6 @@
   CSS_WK SO_INDENT A F D CSS_AUTO E N Z __CS_PX C K -400 L P N __CSFI_0 *
   K 1 CSS_WK SO_VIS A T                          # text-indent: -9999px, a picture stands for the words
 :__CSFI_0
-  CSS_WK SO_DISP A F DI_INLINE E __CSFI_00 *     # (blocks do not draw a background yet)
-  __CS_EL F K 32 A F D &"html" __STREQ C Z &"body" __STREQ C O __CSFI_00 *
-  CSS_NONE CSS_WK SO_BG A T
-:__CSFI_00
   CSS_WK SO_BG A F
   D CSS_CUR E __CSFI_BC *
   D CSS_NONE E __CSFI_BN *
@@ -2191,11 +2187,15 @@
 .ascii "input,select,textarea,button{text-align:left;text-decoration:none;text-transform:none}"
 .byte 0
 :CSS_NEON                     # a page without colours of its own: the browser's
+.ascii "body{margin:8px 16px} p,h1,h2,h3,h4,h5,h6,ul,ol,menu,dir,dl,pre,listing,xmp,table,blockquote,figure,fieldset{margin:10px 0}"
+.ascii ":is(ul,ol,menu,dir) :is(ul,ol,menu,dir){margin:0} ul,ol,menu,dir{padding-left:32px} blockquote{margin-left:32px} dd{margin-left:32px} hr{margin:6px 0}"
 .ascii "h1{color:#ff2bd6} h2{color:#ffe45e} h3{color:#39ff14} h4,h5,h6,b,strong,th{color:#fff} i,em,cite,var,dfn,address{color:#c8a2ff}"
 .ascii "code,tt,kbd,samp,pre,listing,xmp{color:#9cffb0} mark{background:#5a4a00} a:link{color:#00f0ff}"
 .ascii ":is(h1,h2,h3,h4,h5,h6,a:link,code,tt,kbd,samp,pre) :is(b,strong,i,em,cite,var,code,tt,kbd,samp){color:inherit}"
 .byte 0
 :CSS_PAPER                    # a page with colours: black on white, as it expects
+.ascii "body{margin:8px} p,ul,ol,menu,dir,dl,pre,listing,xmp{margin:1em 0} h1{margin:.67em 0} h2{margin:.83em 0} h3{margin:1em 0} h4{margin:1.33em 0}"
+.ascii "h5,h6{margin:1.67em 0} blockquote,figure{margin:1em 40px} :is(ul,ol,menu,dir) :is(ul,ol,menu,dir){margin:0} ul,ol,menu,dir{padding-left:40px} dd{margin-left:40px} hr{margin:8px 0}"
 .ascii "a:link{color:#0a48c4} mark{background:#ff0;color:#000}"
 .byte 0
 :CSS_COLS                     # the colours with names: red, green, blue

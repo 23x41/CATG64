@@ -240,8 +240,9 @@ HTTP or HTTPS; `browse page.html` opens a file on the disk. The code is
 * **Style sheets** (`lib/css.aa`): `<style>`, linked sheets and `style=""`, with
   selectors, the cascade, `var()`, `calc()` and `@media`. Colours, backgrounds
   behind words, sizes (in whole multiples of the font), bold, underlining,
-  alignment, `display: none` and `visibility` are drawn; boxes, columns and
-  tables are not yet. A page with no colours of its own keeps the browser's dark
+  alignment, `display: none` and `visibility` are drawn, and boxes
+  (`lib/brbox.aa`): margins, padding, borders, backgrounds, widths, heights and
+  centring. Columns and tables are not yet. A page with no colours of its own keeps the browser's dark
   ones, and `c` turns a page's sheets off and on.
 * **Address bar**: click it, or press `g`, `o` or Ctrl+L, then type an address.
 * **Forms** (`lib/brform.aa`): text boxes, text areas, checkboxes, radio
@@ -590,7 +591,7 @@ that when a timer interrupt is running.
 | `0x400000`–`0xE00000` | `APP_BASE`: a disk program and its data (up to `APP_LIMIT`) |
 | `0x1000000`–`0x2000000` | `PROGRAM_BASE`: **your program** (code + data), then its built-in programs; together up to 16 MB (`KERNEL_LIMIT`) |
 | `0x2000000`–`0x2900000` | the kernel's file system and network buffers (`lib/fs.aa`, `lib/net.aa`, …) |
-| `0x2A70000`–`0x2C00000` | the browser's style sheets, and `0x17500000`–`0x18000000` with 384 MB or more (`lib/css.aa`) |
+| `0x2A70000`–`0x2C00000` | the browser's boxes and style sheets, and `0x17500000`–`0x18000000` with 384 MB or more (`lib/css.aa`) |
 | `0x2C00000`–`0x3C80000` | the OS assembler's tables while it builds (`lib/asm.aa`) |
 | `0x4000000`–`0x7000000` | JavaScript while a script runs (`lib/js.aa`, `lib/jsnet.aa`) |
 | `0x7100000`–`0x7A00000` | the desktop's back buffer (`lib/gui.aa`) |
@@ -1730,6 +1731,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `hvtest` | the hypervisor, in QEMU on an AMD processor (elsewhere only its machine code is checked) |
 | `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |
 | `csstest` | style sheets: the cascade, selectors, lengths, `calc()`, custom properties, `@media`, colours and shorthands, element by element; `--chromium` puts the same questions to Chromium |
+| `boxtest` | where the browser puts things: the place and size of every box on pages of margins, widths and heights, equal to Chromium's (`--chromium` asks it again) |
 | `browsetest` `domtest` `jstest` `jsdomtest` | the browser, the page tree, JavaScript (against node's output), scripts in pages |
 | `imgtest` `jpegtest` `imgnettest` | PNG and GIF, JPEG, pictures over the network (need Pillow) |
 | `machinetest` `debugtest` `x86test` `x86debugtest` | the playground's machine state, debugger and x86 interpreter |
@@ -1788,7 +1790,7 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and
   servers that insist on P-384 or another key exchange don't work); the editor holds
   up to 15 MB
-* the browser applies only the CSS for text, not for boxes, columns or tables,
+* the browser lays out no columns or tables yet,
   and its JavaScript lacks some of the language and
   of what browsers offer, so many modern sites only partly work
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection

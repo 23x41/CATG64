@@ -588,18 +588,35 @@
   __BR_MX F __GFX_W C BR_SBW S L N __BR_SBCLICK *
   __BR_MY F BR_BARH S __BR_TOP F A __BR_MY T   # in page coordinates
   __JSD_CLICKAT C __BRCL_R *                     # a script took it (preventDefault)
-  BR_RUNS __BR_NRUN F
-:__BRCL_L                      # ( rec n )
-  D N __BRCL_E *
-  U K 40 A F N __BRCL_N *
-  U __BR_HIT C __BRCL_GO *
-:__BRCL_N
-  K 1 S Z BR_RSZ A Z __BRCL_L B
-:__BRCL_GO
-  ! K 40 A F __BR_FOC T __BR_FOLLOW B
+  K 1 __BR_RUNAT C D N __BRCL_E *
+  K 40 A F __BR_FOC T __BR_FOLLOW B
 :__BRCL_E
-  ! ! __FO_BLUR B
+  ! __BR_SUMM C __BRCL_R *
+  __FO_BLUR B
 :__BRCL_R
+  R
+
+:__BR_SUMM                     # (-- flag)  a click on a <summary>: its <details> opens, or closes
+  K 0 __BR_RUNAT C D N __BRSU_R *
+  K 48 A F
+:__BRSU_L
+  D N __BRSU_R *
+  D __DM_ISEL C N __BRSU_UP *
+  D K 32 A F &"summary" __STREQ C __BRSU_GOT *
+:__BRSU_UP
+  K 8 A F __BRSU_L B
+:__BRSU_GOT
+  K 8 A F D N __BRSU_R *
+  D K 32 A F &"details" __STREQ C N __BRSU_NO *
+  D &"open" __DM_GETATTR C __BRSU_SHUT *
+  &"open" &"" K 0 __DM_SETATTR C __BRSU_LAY B
+:__BRSU_SHUT
+  &"open" __DM_DELATTR C
+:__BRSU_LAY
+  K 1 __JSD_DIRTY T __JSD_AFTER C K 1 R
+:__BRSU_NO
+  ! K 0
+:__BRSU_R
   R
 
 :__BR_HIT                      # (rec -- flag)  is __BR_MX __BR_MY on it?
@@ -661,9 +678,22 @@
 
 :__BR_DRAW
   K 0 BR_BARH __GFX_W C __BR_CH C __CS_PAPER F __GFX_RECT C
-  BR_RUNS __BR_DR T __BR_NRUN F __BR_DN T
+  BR_RUNS __BR_DR T __BR_NRUN F __BR_DN T  K 0 __BR_DU T K 0 __BR_DP T
 :__BRDR_L
-  __BR_DN F N __BRDR_BARS *
+  __BR_DN F N __BRDR_TOPS *
+  __BR_DU F __BL_NTOP F L N __BRDR_L1 *          # what lies on top of others: later
+  __BR_DU F K 4 < BL_TOPS A D F __BR_DR F BR_RUNS S BR_RSZ V E N __BRDR_L0 *
+  D K 8 A F Z F S                                # ( how many )
+  D BR_RSZ M __BR_DR F A __BR_DR T  __BR_DN F Z S __BR_DN T
+  __BR_DU __BR_INC C __BRDR_L B
+:__BRDR_TOPS
+  __BL_NTOP F __BR_DU T
+  __BR_DP F __BL_NTOP F L N __BRDR_BARS *
+  __BR_DP F K 4 < BL_TOPS A  D F BR_RSZ M BR_RUNS A __BR_DR T  D K 8 A F Z F S __BR_DN T
+  __BR_DP __BR_INC C __BRDR_L B
+:__BRDR_L0
+  !
+:__BRDR_L1
   __BR_DN F K 1 S __BR_DN T
   __BR_DR F K 8 A F __BR_TOP F S BR_BARH A __BR_RY T
   __BR_RY F __GFX_H C G __BRDR_N *             # further down
@@ -840,7 +870,8 @@
   __BR_WALK C
   __BR_FLUSH C
   __BL_LINEEND C __BL_COMMIT C
-  __BR_Y F K 16 A __BR_DOCH T
+  K 0 K 0 __BL_ABSOF C                           # what position: absolute puts somewhere on the page
+  __BR_Y F __BL_LOW F __MAX C K 16 A __BR_DOCH T
   "  " __BR_NRUN F PUTN " runs, " __BR_NLK F PUTN " links, " __DM_NN F PUTN " nodes" CR R
 
 :__BR_WALK                     # every node in order: what the tokeniser met, as it met it
@@ -1342,7 +1373,7 @@
   ! R
 
 :__BRA_KEEP                    # an attribute with a value, onto the tag's node
-  __BR_AN __BR_VS F __BR_VL F __DM_ATTR B
+  __BRA_DEC C __BR_AN __BR_VS F __BR_VL F __DM_ATTR B
 
 :__BR_GOTV                     # an attribute value: keep href and alt (and the forms' ones)
   __FO_ATTR C
@@ -1451,6 +1482,15 @@
   !
 :__BHTI_R
   R
+:__BH_SUMO                     # <summary>: a mark that it opens
+  __BR_S F SO_LIST A F K 2 E __BHS_R *
+  __BR_S F SO_DISP A F D DI_BLOCK E Z DI_ITEM E O N __BHS_R *
+  __BR_EL F K 8 A F &"open" __DM_GETATTR C __BHSU_O *
+  &"\xE2\x96\xB8" __BHSU_P B
+:__BHSU_O
+  &"\xE2\x96\xBE"
+:__BHSU_P
+  __BR_PUTS C __BR_FLUSH C K 1 __BR_SP T R
 :__BH_SKIP                     # script, style ...: nothing to show up to the end tag
   __BR_SELF F __BHS_R *
   __BR_TN __BR_SKT __FX_SCPY C K 1 __BR_SKIP T
@@ -1476,29 +1516,32 @@
 
 # ---- entities --------------------------------------------------------
 :__BR_ENT                      # __BR_P at an &
-  __BR_P F K 1 A __BR_Q T K 0 __BR_K4 T
+  __BR_P F __BR_ENTAT C D K 0 L __BRE_LIT *
+  Z __BR_P T __BR_CPCH B
+:__BRE_LIT                     # not an entity: a plain &
+  ! ! __BR_P F K 1 A __BR_P T K '&' __DM_CHAR B
+:__BR_ENTAT                    # (p -- past code-point)  what stands there; -1: only an &
+  K 1 A __BR_Q T K 0 __BR_K4 T
 :__BRE_L
   __BR_Q F FETCH8
   D K ';' E __BRE_SEMI *
-  D __BR_ISNAME C U K '#' E O N __BRE_LIT0 *
-  __BR_K4 F K 10 L N __BRE_LIT0 *
+  D __BR_ISNAME C U K '#' E O N __BRE_NO0 *
+  __BR_K4 F K 10 L N __BRE_NO0 *
   __BR_EN __BR_K4 F A STORE8 __BR_K4 F K 1 A __BR_K4 T
   __BR_Q F K 1 A __BR_Q T __BRE_L B
-:__BRE_LIT0
+:__BRE_NO0
   !
-:__BRE_LIT                     # not an entity: a plain &
-  __BR_P F K 1 A __BR_P T K '&' __DM_CHAR B
+:__BRE_NO
+  K 0 K -1 R
 :__BRE_SEMI
   ! K 0 __BR_EN __BR_K4 F A STORE8
-  __BR_K4 F N __BRE_LIT *
+  __BR_K4 F N __BRE_NO *
+  __BR_Q F K 1 A
   __BR_EN FETCH8 K '#' E __BRE_NUM *
-  __BR_ENTLOOK C D K 0 L __BRE_LIT0 *
-:__BRE_CP                      # ( code point )
-  __BR_Q F K 1 A __BR_P T
-  __BR_CPCH B
+  __BR_ENTLOOK B
 :__BRE_NUM
   __BR_EN K 1 A FETCH8 K 32 O K 'x' E __BRE_HEX *
-  __BR_EN K 1 A __ATOI C __BRE_CP B
+  __BR_EN K 1 A __ATOI B
 :__BRE_HEX
   K 0 __BR_EN K 2 A
 :__BREH_L                      # ( v p )
@@ -1506,7 +1549,33 @@
   __HG_HEXV C D K 0 L __BREH_E *
   @ K 4 < A Z K 1 A __BREH_L B
 :__BREH_E
-  ! ! __BRE_CP B
+  ! ! R
+
+:__BRA_DEC                     # an attribute's value: its entities, in place
+  __BR_VS F D __BR_HS T __BR_HD T  __BR_VS F __BR_VL F A __BR_HN T
+:__BRAD_L
+  __BR_HS F __BR_HN F ULT N __BRAD_E *
+  __BR_HS F FETCH8 K '&' E N __BRAD_1 *
+  __BR_HS F __BR_ENTAT C                         # ( past code-point )
+  D K 0 L K 2 ' __BR_HN F G O __BRAD_0 *
+  Z __BR_HS T __BRA_CP C __BRAD_L B
+:__BRAD_0
+  ! !
+:__BRAD_1
+  __BR_HS F FETCH8 __BRA_PUT C __BR_HS __BR_INC C __BRAD_L B
+:__BRAD_E
+  __BR_HD F __BR_VS F S __BR_VL T R
+:__BRA_PUT                     # (byte --)
+  __BR_HD F STORE8 __BR_HD __BR_INC B
+:__BRA_CP                      # (code point --)
+  D K 0x80 L __BRA_PUT *
+  D K 0x800 L __BRAC_2 *
+  D K 0x10000 L __BRAC_3 *
+  ! K '?' __BRA_PUT B
+:__BRAC_2
+  D K 6 > K 0xC0 O __BRA_PUT C K 63 P K 0x80 O __BRA_PUT B
+:__BRAC_3
+  D K 12 > K 0xE0 O __BRA_PUT C D K 6 > K 63 P K 0x80 O __BRA_PUT C K 63 P K 0x80 O __BRA_PUT B
 
 :__BR_ENTLOOK                  # (-- code point | -1)  __BR_EN by name
   BR_ENTS
@@ -1533,6 +1602,7 @@
 .quad   __BT_OPTION __FO_OPTO __FO_OPTC
 .quad __BT_SCRIPT __BH_SKIP 0       __BT_STYLE __BH_SKIP 0        __BT_SVG __BH_SKIP 0
 .quad __BT_TEMPLATE __BH_SKIP 0     __BT_SELECT __FO_SELO __FO_SELC       __BT_MATH __BH_SKIP 0
+.quad __BT_SUMMARY __BH_SUMO 0
 .quad __BT_NOSCRIPT __BH_SKIP 0     # scripts run here, so <noscript> shows nothing
 .quad 0 0 0
 :__BT_BR       .string "br"
@@ -1556,42 +1626,87 @@
 :__BT_TEMPLATE .string "template"
 :__BT_SELECT   .string "select"
 :__BT_MATH     .string "math"
+:__BT_SUMMARY  .string "summary"
 :__BT_NOSCRIPT .string "noscript"
 
 :BR_ENTS                       # name, 0, the code point (2 bytes, little end first)
-.string "amp"    .byte 38 0
-.string "lt"     .byte 60 0
-.string "gt"     .byte 62 0
-.string "quot"   .byte 34 0
-.string "apos"   .byte 39 0
-.string "nbsp"   .byte 0xA0 0
-.string "copy"   .byte 0xA9 0
-.string "reg"    .byte 0xAE 0
-.string "deg"    .byte 0xB0 0
-.string "middot" .byte 0xB7 0
-.string "laquo"  .byte 0xAB 0
-.string "raquo"  .byte 0xBB 0
-.string "times"  .byte 0xD7 0
-.string "eacute" .byte 0xE9 0
-.string "uuml"   .byte 0xFC 0
-.string "ouml"   .byte 0xF6 0
-.string "auml"   .byte 0xE4 0
-.string "szlig"  .byte 0xDF 0
-.string "ndash"  .byte 0x13 0x20
-.string "mdash"  .byte 0x14 0x20
-.string "lsquo"  .byte 0x18 0x20
-.string "rsquo"  .byte 0x19 0x20
-.string "ldquo"  .byte 0x1C 0x20
-.string "rdquo"  .byte 0x1D 0x20
-.string "bull"   .byte 0x22 0x20
-.string "hellip" .byte 0x26 0x20
-.string "trade"  .byte 0x22 0x21
-.string "larr"   .byte 0x90 0x21
-.string "rarr"   .byte 0x92 0x21
-.string "euro"   .byte 0xAC 0x20
-.string "pound"  .byte 0xA3 0
-.string "sect"   .byte 0xA7 0
-.string "para"   .byte 0xB6 0
+.string "amp" .byte 38 0 .string "lt" .byte 60 0 .string "gt" .byte 62 0 .string "quot" .byte 34 0
+.string "apos" .byte 39 0 .string "nbsp" .byte 160 0 .string "AElig" .byte 198 0 .string "Aacute" .byte 193 0
+.string "Acirc" .byte 194 0 .string "Agrave" .byte 192 0 .string "Alpha" .byte 145 3 .string "Aring" .byte 197 0
+.string "Atilde" .byte 195 0 .string "Auml" .byte 196 0 .string "Beta" .byte 146 3 .string "Ccedil" .byte 199 0
+.string "Chi" .byte 167 3 .string "Dagger" .byte 33 32 .string "Delta" .byte 148 3 .string "ETH" .byte 208 0
+.string "Eacute" .byte 201 0 .string "Ecirc" .byte 202 0 .string "Egrave" .byte 200 0 .string "Epsilon" .byte 149 3
+.string "Eta" .byte 151 3 .string "Euml" .byte 203 0 .string "Gamma" .byte 147 3 .string "Hat" .byte 94 0
+.string "Iacute" .byte 205 0 .string "Icirc" .byte 206 0 .string "Igrave" .byte 204 0 .string "Iota" .byte 153 3
+.string "Iuml" .byte 207 0 .string "Kappa" .byte 154 3 .string "Lambda" .byte 155 3 .string "Mu" .byte 156 3
+.string "NewLine" .byte 10 0 .string "Ntilde" .byte 209 0 .string "Nu" .byte 157 3 .string "OElig" .byte 82 1
+.string "Oacute" .byte 211 0 .string "Ocirc" .byte 212 0 .string "Ograve" .byte 210 0 .string "Omega" .byte 169 3
+.string "Omicron" .byte 159 3 .string "Oslash" .byte 216 0 .string "Otilde" .byte 213 0 .string "Ouml" .byte 214 0
+.string "Phi" .byte 166 3 .string "Pi" .byte 160 3 .string "Prime" .byte 51 32 .string "Psi" .byte 168 3
+.string "Rho" .byte 161 3 .string "Scaron" .byte 96 1 .string "Sigma" .byte 163 3 .string "THORN" .byte 222 0
+.string "Tab" .byte 9 0 .string "Tau" .byte 164 3 .string "Theta" .byte 152 3 .string "Uacute" .byte 218 0
+.string "Ucirc" .byte 219 0 .string "Ugrave" .byte 217 0 .string "Upsilon" .byte 165 3 .string "Uuml" .byte 220 0
+.string "Xi" .byte 158 3 .string "Yacute" .byte 221 0 .string "Yuml" .byte 120 1 .string "Zeta" .byte 150 3
+.string "aacute" .byte 225 0 .string "acirc" .byte 226 0 .string "acute" .byte 180 0 .string "aelig" .byte 230 0
+.string "agrave" .byte 224 0 .string "alefsym" .byte 53 33 .string "alpha" .byte 177 3 .string "and" .byte 39 34
+.string "ang" .byte 32 34 .string "aring" .byte 229 0 .string "ast" .byte 42 0 .string "asymp" .byte 72 34
+.string "atilde" .byte 227 0 .string "auml" .byte 228 0 .string "bdquo" .byte 30 32 .string "beta" .byte 178 3
+.string "brvbar" .byte 166 0 .string "bsol" .byte 92 0 .string "bull" .byte 34 32 .string "bullet" .byte 34 32
+.string "cap" .byte 41 34 .string "caret" .byte 65 32 .string "ccedil" .byte 231 0 .string "cedil" .byte 184 0
+.string "cent" .byte 162 0 .string "check" .byte 19 39 .string "chi" .byte 199 3 .string "circ" .byte 198 2
+.string "clubs" .byte 99 38 .string "colon" .byte 58 0 .string "comma" .byte 44 0 .string "commat" .byte 64 0
+.string "cong" .byte 69 34 .string "copy" .byte 169 0 .string "crarr" .byte 181 33 .string "cross" .byte 23 39
+.string "cup" .byte 42 34 .string "curren" .byte 164 0 .string "dArr" .byte 211 33 .string "dagger" .byte 32 32
+.string "darr" .byte 147 33 .string "dash" .byte 16 32 .string "deg" .byte 176 0 .string "delta" .byte 180 3
+.string "diams" .byte 102 38 .string "divide" .byte 247 0 .string "dollar" .byte 36 0 .string "dtrif" .byte 190 37
+.string "eacute" .byte 233 0 .string "ecirc" .byte 234 0 .string "egrave" .byte 232 0 .string "empty" .byte 5 34
+.string "emsp" .byte 3 32 .string "ensp" .byte 2 32 .string "epsilon" .byte 181 3 .string "equals" .byte 61 0
+.string "equiv" .byte 97 34 .string "eta" .byte 183 3 .string "eth" .byte 240 0 .string "euml" .byte 235 0
+.string "euro" .byte 172 32 .string "excl" .byte 33 0 .string "exist" .byte 3 34 .string "female" .byte 64 38
+.string "flat" .byte 109 38 .string "fnof" .byte 146 1 .string "forall" .byte 0 34 .string "frac12" .byte 189 0
+.string "frac14" .byte 188 0 .string "frac34" .byte 190 0 .string "frasl" .byte 68 32 .string "gamma" .byte 179 3
+.string "ge" .byte 101 34 .string "grave" .byte 96 0 .string "hArr" .byte 212 33 .string "harr" .byte 148 33
+.string "hearts" .byte 101 38 .string "hellip" .byte 38 32 .string "horbar" .byte 21 32 .string "hyphen" .byte 16 32
+.string "iacute" .byte 237 0 .string "icirc" .byte 238 0 .string "iexcl" .byte 161 0 .string "igrave" .byte 236 0
+.string "image" .byte 17 33 .string "infin" .byte 30 34 .string "int" .byte 43 34 .string "iota" .byte 185 3
+.string "iquest" .byte 191 0 .string "isin" .byte 8 34 .string "iuml" .byte 239 0 .string "kappa" .byte 186 3
+.string "lArr" .byte 208 33 .string "lambda" .byte 187 3 .string "lang" .byte 41 35 .string "laquo" .byte 171 0
+.string "larr" .byte 144 33 .string "lbrace" .byte 123 0 .string "lbrack" .byte 91 0 .string "lceil" .byte 8 35
+.string "lcub" .byte 123 0 .string "ldquo" .byte 28 32 .string "le" .byte 100 34 .string "lfloor" .byte 10 35
+.string "lowast" .byte 23 34 .string "lowbar" .byte 95 0 .string "loz" .byte 202 37 .string "lpar" .byte 40 0
+.string "lrm" .byte 14 32 .string "lsaquo" .byte 57 32 .string "lsqb" .byte 91 0 .string "lsquo" .byte 24 32
+.string "ltrif" .byte 194 37 .string "macr" .byte 175 0 .string "male" .byte 66 38 .string "mdash" .byte 20 32
+.string "micro" .byte 181 0 .string "middot" .byte 183 0 .string "minus" .byte 18 34 .string "mu" .byte 188 3
+.string "nabla" .byte 7 34 .string "natural" .byte 110 38 .string "ndash" .byte 19 32 .string "ne" .byte 96 34
+.string "ni" .byte 11 34 .string "not" .byte 172 0 .string "notin" .byte 9 34 .string "nsub" .byte 132 34
+.string "ntilde" .byte 241 0 .string "nu" .byte 189 3 .string "num" .byte 35 0 .string "oacute" .byte 243 0
+.string "ocirc" .byte 244 0 .string "oelig" .byte 83 1 .string "ograve" .byte 242 0 .string "oline" .byte 62 32
+.string "omega" .byte 201 3 .string "omicron" .byte 191 3 .string "oplus" .byte 149 34 .string "or" .byte 40 34
+.string "ordf" .byte 170 0 .string "ordm" .byte 186 0 .string "oslash" .byte 248 0 .string "otilde" .byte 245 0
+.string "otimes" .byte 151 34 .string "ouml" .byte 246 0 .string "para" .byte 182 0 .string "part" .byte 2 34
+.string "percnt" .byte 37 0 .string "period" .byte 46 0 .string "permil" .byte 48 32 .string "perp" .byte 165 34
+.string "phi" .byte 198 3 .string "phone" .byte 14 38 .string "pi" .byte 192 3 .string "piv" .byte 214 3
+.string "plus" .byte 43 0 .string "plusmn" .byte 177 0 .string "pound" .byte 163 0 .string "prime" .byte 50 32
+.string "prod" .byte 15 34 .string "prop" .byte 29 34 .string "psi" .byte 200 3 .string "quest" .byte 63 0
+.string "rArr" .byte 210 33 .string "radic" .byte 26 34 .string "rang" .byte 42 35 .string "raquo" .byte 187 0
+.string "rarr" .byte 146 33 .string "rbrace" .byte 125 0 .string "rbrack" .byte 93 0 .string "rceil" .byte 9 35
+.string "rcub" .byte 125 0 .string "rdquo" .byte 29 32 .string "real" .byte 28 33 .string "reg" .byte 174 0
+.string "rfloor" .byte 11 35 .string "rho" .byte 193 3 .string "rlm" .byte 15 32 .string "rpar" .byte 41 0
+.string "rsaquo" .byte 58 32 .string "rsqb" .byte 93 0 .string "rsquo" .byte 25 32 .string "rtrif" .byte 184 37
+.string "sbquo" .byte 26 32 .string "scaron" .byte 97 1 .string "sdot" .byte 197 34 .string "sect" .byte 167 0
+.string "semi" .byte 59 0 .string "sharp" .byte 111 38 .string "shy" .byte 173 0 .string "sigma" .byte 195 3
+.string "sigmaf" .byte 194 3 .string "sim" .byte 60 34 .string "sol" .byte 47 0 .string "spades" .byte 96 38
+.string "square" .byte 161 37 .string "star" .byte 6 38 .string "starf" .byte 5 38 .string "sub" .byte 130 34
+.string "sube" .byte 134 34 .string "sum" .byte 17 34 .string "sung" .byte 106 38 .string "sup" .byte 131 34
+.string "sup1" .byte 185 0 .string "sup2" .byte 178 0 .string "sup3" .byte 179 0 .string "supe" .byte 135 34
+.string "szlig" .byte 223 0 .string "tau" .byte 196 3 .string "there4" .byte 52 34 .string "theta" .byte 184 3
+.string "thetasym" .byte 209 3 .string "thinsp" .byte 9 32 .string "thorn" .byte 254 0 .string "tilde" .byte 220 2
+.string "times" .byte 215 0 .string "trade" .byte 34 33 .string "uArr" .byte 209 33 .string "uacute" .byte 250 0
+.string "uarr" .byte 145 33 .string "ucirc" .byte 251 0 .string "ugrave" .byte 249 0 .string "uml" .byte 168 0
+.string "upsih" .byte 210 3 .string "upsilon" .byte 197 3 .string "utrif" .byte 180 37 .string "uuml" .byte 252 0
+.string "verbar" .byte 124 0 .string "vert" .byte 124 0 .string "weierp" .byte 24 33 .string "xi" .byte 190 3
+.string "yacute" .byte 253 0 .string "yen" .byte 165 0 .string "yuml" .byte 255 0 .string "zeta" .byte 182 3
+.string "zwj" .byte 13 32 .string "zwnj" .byte 12 32
 .byte 0
 
 .align 8
@@ -1638,6 +1753,8 @@
 :__BR_HW     .quad 0
 :__BR_DR     .quad 0
 :__BR_DN     .quad 0
+:__BR_DU     .quad 0
+:__BR_DP     .quad 0
 :__BR_RY     .quad 0
 :__BR_RS     .quad 0
 :__BR_RC     .quad 0

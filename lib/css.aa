@@ -94,7 +94,7 @@
 .const SO_MINH    328
 .const SO_BOX     336            # 1 border-box
 .const SO_FLOAT   344            # 1 left  2 right
-.const SO_POS     352            # 1 relative or sticky  2 absolute  3 fixed
+.const SO_POS     352            # 1 relative  2 absolute  3 fixed  4 sticky
 .const SO_FDIR    360            # 0 row  1 column  2 row-reverse  3 column-reverse
 .const SO_FWRAP   368
 .const SO_JUST    376            # 0 start  1 centre  2 end  3 between  4 around  5 evenly
@@ -107,17 +107,29 @@
 .const SO_GAPC    432
 .const SO_GCOLS   440            # grid-template-columns: its text, and how long
 .const SO_GCOLN   448
-.const SO_GSPAN   456            # columns a grid item takes (0: one; -1: all)
+.const SO_GAREA   456            # grid-area's name: its hash, or 0
 .const SO_VAL     464            # vertical-align: 0 baseline  1 top  2 middle  3 bottom
 .const SO_OPAC    472            # 0: opacity 0
-.const SO_LEFT    480
-.const SO_CLIP    488            # 1: clipped to nothing
-.const SO_COLL    496            # border-collapse: collapse
-.const SO_BSP     504            # border-spacing
-.const SO_JSELF   512            # justify-self / justify-items, as SO_SELF
-.const SO_CLEAR   520            # clear: below the floats at its left (1), right (2)
-.const CSS_SSZ    528
-.const CSS_SQ     66             # ... in quads
+.const SO_CLIP    480            # 1: clipped to nothing
+.const SO_COLL    488            # border-collapse: collapse
+.const SO_BSP     496            # border-spacing
+.const SO_JSELF   504            # justify-self / justify-items, as SO_SELF
+.const SO_CLEAR   512            # clear: below the floats at its left (1), right (2)
+.const SO_GCS     520            # a grid item's columns: the first line, the last (0 auto, < 0 from the end), how many
+.const SO_GCE     528
+.const SO_GCN     536
+.const SO_GRS     544            # ... its rows
+.const SO_GRE     552
+.const SO_GRN     560
+.const SO_GAREAS  568            # grid-template-areas: its text, and how long
+.const SO_GAREAN  576
+.const SO_TOP     584            # where position: relative and absolute put it
+.const SO_RIGHT   592
+.const SO_BOTTOM  600
+.const SO_LEFT    608
+.const SO_ZI      616            # z-index * 1000
+.const CSS_SSZ    624
+.const CSS_SQ     78             # ... in quads
 
 .const DI_NONE    0
 .const DI_INLINE  1
@@ -1474,12 +1486,6 @@
 :__CS_VLEN0                    # ... none is 0 (a gap)
   __CS_VLEN C U CSS_AUTO E N __CSVB_R *
   Z ! K 0 Z R
-:__CS_VOFF                     # top: -9999px hides as left does; other tops do not matter
-  __CS_LEN C N __CSVO_N *
-  D __CS_PX C K -400 L N __CSVO_N *
-  K 1 R
-:__CSVO_N
-  ! K 0 K 0 R
 :__CS_GAPS                     # gap: rows columns
   __CS_NEXT C N __CSNU_R *
   CSS_TB __CS_VLEN0 C N __CSPD_R0 *
@@ -1505,6 +1511,9 @@
   CSS_BSTY __CS_KW B
 :__CS_VNUM                     # (cstr -- n * 1000 ok)
   __CS_P T __CS_NUM B
+:__CS_VZ                       # (cstr -- n * 1000 ok)  or auto: 0
+  D &"auto" __STREQ C N __CS_VNUM *
+  ! K 0 K 1 R
 :__CS_VOPAC                    # (cstr -- 0 1 ok)
   __CS_P T __CS_NUM C Z K 0 G Z R
 :__CS_FSIZE                    # font-size
@@ -1654,31 +1663,55 @@
   D K 15 A K -8 P __CS_RP F A __CS_RP T
   K 0 __CS_VP F K 2 ' A STORE8
 :__CSRW_1
-  __CS_VP F FETCH8 K 32 O K 'n' E __CSPD_R0 *    # none
+  __CS_VP F FETCH8 K 32 O K 'n' E N __CSRW_2 *   # none
+  ! K 0
+:__CSRW_2
   __CS_OUT F K 8 A T __CS_VP F __CS_OUT F T R
-:__CS_SPAN                     # grid-column: span 2, 1 / 3, 1 / -1
-  K 0 __CS_K7 T K 0 __CS_K8 T K 0 __CS_K9 T      # is it a span, the first number, the last
-:__CSSN_L
-  __CS_NEXT C N __CSSN_E *
-  CSS_TB &"span" __STREQ C __CSSN_S *
-  CSS_TB __CS_VNUM C N __CSSN_N *
+:__CS_LINES                    # grid-column, grid-row: span 2, 1 / 3, 1 / -1; __CS_ARG 1, 2: only the first line, the last
+  __CS_ARG F D K 2 E __CS_K7 T __CSLN_L *        # __CS_K7: which of the two
+  K 0 __CS_OUT F T K 0 __CS_OUT F K 8 A T K 0 __CS_OUT F K 16 A T
+:__CSLN_L
+  K 0 __CS_K8 T                                  # __CS_K8: a span
+:__CSLN_W
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB &"/" __STREQ C __CSLN_2 *
+  CSS_TB &"span" __STREQ C __CSLN_S *
+  CSS_TB __CS_VNUM C N __CSLN_N *
   K 1000 V
-  __CS_K8 F __CSSN_2 *
-  D __CS_K8 T
-:__CSSN_2
-  __CS_K9 T __CSSN_L B
-:__CSSN_N
-  ! __CSSN_L B
-:__CSSN_S
-  K 1 __CS_K7 T __CSSN_L B
-:__CSSN_E
-  __CS_K7 F __CSSN_SP *
-  __CS_K9 F K 0 L __CSSN_ALL *
-  __CS_K9 F __CS_K8 F S __CS_OUT F T R
-:__CSSN_SP
-  __CS_K9 F __CS_OUT F T R
-:__CSSN_ALL
-  K -1 __CS_OUT F T R
+  __CS_K8 F __CSLN_SN *
+  __CS_K7 F K 3 < __CS_OUT F A T __CSLN_W B
+:__CSLN_SN
+  __CS_OUT F K 16 A T __CSLN_W B
+:__CSLN_S
+  K 1 D __CS_K8 T __CS_OUT F K 16 A T __CSLN_W B
+:__CSLN_N
+  ! __CSLN_W B
+:__CSLN_2
+  K 1 __CS_K7 T __CSLN_L B
+:__CS_AREA                     # grid-area: a name, or row / column / last row / last column
+  K 0 CSS_WK SO_GAREA A T CSS_WK SO_GCS A K 48 K 0 z
+  K 0 __CS_K7 T
+:__CSAR_L
+  K 0 __CS_K8 T
+:__CSAR_W
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB &"/" __STREQ C __CSAR_2 *
+  CSS_TB &"span" __STREQ C __CSAR_S *
+  CSS_TB &"auto" __STREQ C __CSAR_W *
+  CSS_TB __CS_VNUM C N __CSAR_N *
+  K 1000 V  __CS_K8 F __CSAR_SN *
+  CSS_ARO __CS_K7 F K 3 < A F CSS_WK A T __CSAR_W B
+:__CSAR_SN
+  __CSAR_AT C T __CSAR_W B
+:__CSAR_S
+  K 1 D __CS_K8 T __CSAR_AT C T __CSAR_W B
+:__CSAR_N
+  !
+  CSS_TB D __STRLEN C __CS_HASHL C CSS_WK SO_GAREA A T __CSAR_W B
+:__CSAR_2
+  __CS_K7 F K 1 A K 3 P __CS_K7 T __CSAR_L B
+:__CSAR_AT                     # (-- where)  how many, of the rows (0, 2) or the columns (1, 3)
+  __CS_K7 F K 1 P K -24 M CSS_WK SO_GRN A A R
 :__CS_CLIPP                    # clip, clip-path: nothing left of it?
   __CS_NEXT C N __CSNU_R *
   CSS_TB &"rect(" __BR_PFX C CSS_TB &"inset(50%" __BR_PFX C O CSS_TB &"inset(100%" __BR_PFX C O __CS_OUT F T R
@@ -1729,6 +1762,7 @@
   K 3 CSS_W0 SO_BT A T K 3 CSS_W0 SO_BR A T K 3 CSS_W0 SO_BB A T K 3 CSS_W0 SO_BL A T
   CSS_AUTO CSS_W0 SO_W A T CSS_AUTO CSS_W0 SO_MAXW A T CSS_AUTO CSS_W0 SO_H A T
   CSS_AUTO CSS_W0 SO_BASIS A T
+  CSS_AUTO CSS_W0 SO_TOP A T CSS_AUTO CSS_W0 SO_RIGHT A T CSS_AUTO CSS_W0 SO_BOTTOM A T CSS_AUTO CSS_W0 SO_LEFT A T
   K 1000 CSS_W0 SO_SHRINK A T
   K -1 CSS_W0 SO_SELF A T K -1 CSS_W0 SO_JSELF A T
   K 1 CSS_W0 SO_OPAC A T K 2 CSS_W0 SO_BSP A T
@@ -2056,9 +2090,10 @@
   K 1 S Z K 8 A Z __CSFI_B B
 :__CSFI_BE
   ! !
-  CSS_WK SO_POS A F K 2 L __CSFI_4 *             # taken out of the page and not to be seen: not there
+  CSS_WK SO_POS A F K 2 P N __CSFI_4 *           # taken out of the page and not to be seen: not there
   CSS_WK SO_OPAC A F N  CSS_WK SO_VIS A F O  CSS_WK SO_CLIP A F O
-  CSS_WK SO_LEFT A F __CS_PX C K -400 L O N __CSFI_4 *
+  CSS_WK SO_LEFT A F __CS_PX C K -400 L O  CSS_WK SO_TOP A F __CS_PX C K -400 L O
+  CSS_WK SO_ZI A F K 0 L O N __CSFI_4 *          # (or behind the page: a decoration)
   DI_NONE CSS_WK SO_DISP A T
 :__CSFI_4
   __CS_EL F K 32 A F
@@ -2120,7 +2155,9 @@
 .string "justify-content" .string "align-items" .string "align-self" .string "justify-items" .string "justify-self"
 .string "place-items" .string "gap" .string "grid-gap" .string "row-gap" .string "grid-row-gap" .string "column-gap"
 .string "grid-column-gap" .string "grid-template-columns" .string "grid-column" .string "border-collapse"
-.string "border-spacing" .string "clear" 
+.string "border-spacing" .string "clear" .string "right" .string "bottom" .string "inset" .string "z-index"
+.string "grid-row" .string "grid-column-start" .string "grid-column-end" .string "grid-row-start"
+.string "grid-row-end" .string "grid-area" .string "grid-template-areas"
 .byte 0
 .align 8
 :CSS_PT                       # where in a style it goes, what the reader needs, how many cells "inherit" copies
@@ -2199,7 +2236,7 @@
 .quad __CS_KWD SO_FLOAT CSS_FLT 1            # float
 .quad __CS_KWD SO_POS CSS_POSN 1             # position
 .quad __CS_ONE SO_LEFT __CS_VLEN 1           # left
-.quad __CS_ONE SO_LEFT __CS_VOFF 0           # top
+.quad __CS_ONE SO_TOP __CS_VLEN 1            # top
 .quad __CS_ONE SO_OPAC __CS_VOPAC 1          # opacity
 .quad __CS_CLIPP SO_CLIP 0 1                 # clip
 .quad __CS_CLIPP SO_CLIP 0 1                 # clip-path
@@ -2222,12 +2259,24 @@
 .quad __CS_ONE SO_GAPR __CS_VLEN0 1          # grid-row-gap
 .quad __CS_ONE SO_GAPC __CS_VLEN0 1          # column-gap
 .quad __CS_ONE SO_GAPC __CS_VLEN0 1          # grid-column-gap
-.quad __CS_RAW SO_GCOLS 0 0                  # grid-template-columns
-.quad __CS_SPAN SO_GSPAN 0 0                 # grid-column
+.quad __CS_RAW SO_GCOLS 0 2                  # grid-template-columns
+.quad __CS_LINES SO_GCS 0 3                  # grid-column
 .quad __CS_KWD SO_COLL CSS_COLL 1            # border-collapse
 .quad __CS_ONE SO_BSP __CS_VLEN0 1           # border-spacing
 .quad __CS_KWD SO_CLEAR CSS_CLR 1             # clear
-:CSS_PH .zero 824
+.quad __CS_ONE SO_RIGHT __CS_VLEN 1          # right
+.quad __CS_ONE SO_BOTTOM __CS_VLEN 1         # bottom
+.quad __CS_FOUR SO_TOP __CS_VLEN 4           # inset
+.quad __CS_ONE SO_ZI __CS_VZ 1               # z-index
+.quad __CS_LINES SO_GRS 0 3                  # grid-row
+.quad __CS_LINES SO_GCS 1 1                  # grid-column-start
+.quad __CS_LINES SO_GCS 2 0                  # grid-column-end
+.quad __CS_LINES SO_GRS 1 1                  # grid-row-start
+.quad __CS_LINES SO_GRS 2 0                  # grid-row-end
+.quad __CS_AREA SO_GAREA 0 0                 # grid-area
+.quad __CS_RAW SO_GAREAS 0 2                 # grid-template-areas
+:CSS_PH .zero 1024
+:CSS_ARO .quad SO_GRS SO_GCS SO_GRE SO_GCE
 :CSS_NOBLK .quad 0 0
 
 :CSS_UNIT   .string "px" .byte 1 .string "em" .byte 2 .string "rem" .byte 3 .string "vw" .byte 4 .string "vh" .byte 5
@@ -2275,8 +2324,8 @@
 :CSS_CLR   .string "none" .byte 0 .string "left" .byte 1 .string "inline-start" .byte 1 .string "right" .byte 2 .string "inline-end" .byte 2 .string "both" .byte 3 .byte 0
 :CSS_FLT    .string "none" .byte 0 .string "left" .byte 1 .string "right" .byte 2 .string "inline-start" .byte 1
            .string "inline-end" .byte 2 .byte 0
-:CSS_POSN   .string "static" .byte 0 .string "relative" .byte 1 .string "sticky" .byte 1
-           .string "-webkit-sticky" .byte 1 .string "absolute" .byte 2 .string "fixed" .byte 3 .byte 0
+:CSS_POSN   .string "static" .byte 0 .string "relative" .byte 1 .string "sticky" .byte 4
+           .string "-webkit-sticky" .byte 4 .string "absolute" .byte 2 .string "fixed" .byte 3 .byte 0
 :CSS_FDIR   .string "row" .byte 0 .string "column" .byte 1 .string "row-reverse" .byte 2
            .string "column-reverse" .byte 3 .byte 0
 :CSS_WRAP   .string "nowrap" .byte 0 .string "wrap" .byte 1 .string "wrap-reverse" .byte 1 .byte 0
@@ -2318,7 +2367,7 @@
 .ascii "html,body,div,p,h1,h2,h3,h4,h5,h6,ul,ol,menu,dir,dl,dt,dd,pre,listing,xmp,blockquote,hr,form,fieldset,legend,address{display:block}"
 .ascii "section,article,header,footer,nav,main,aside,figure,figcaption,center,details,summary,hgroup,search,dialog,optgroup{display:block}"
 .ascii "li{display:list-item} [hidden],script,style,template,noscript,svg,math,meta,link,base,col,colgroup,datalist,param,source,track,area,map{display:none}"
-.ascii "dialog:not([open]){display:none}"
+.ascii "dialog:not([open]),details:not([open])>*:not(summary){display:none} summary{list-style:disc}"
 .ascii "table{display:table} tr{display:table-row;vertical-align:middle} thead,tbody,tfoot{display:table-row-group} caption{display:table-caption;text-align:center}"
 .ascii "td,th{display:table-cell;vertical-align:inherit}"
 .ascii "h1{font-size:2em} h2{font-size:1.5em} h3{font-size:1.17em} small,sub,sup{font-size:.83em}"
@@ -2508,8 +2557,8 @@
 :CSS_SL       .zero 1024           # the sheets in use: text, length
 :CSS_FT       .zero 2048           # the linked ones fetched: hash of the address, text, length
 :CSS_MT       .zero 3840           # what applies to an element: order, block
-:CSS_W0       .zero 528            # a style as it begins
-:CSS_WK       .zero 528            # the one being made
+:CSS_W0       .zero 624            # a style as it begins
+:CSS_WK       .zero 624            # the one being made
 :__CS_T1      .zero 512
 :__CS_T2      .zero 512
 :__CS_URLK    .zero 2560

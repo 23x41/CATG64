@@ -384,6 +384,20 @@ jobs:
       - name: "JavaScript in the browser (lib/jsdom.aa): the DOM from scripts, events, clicks, relayout and timers"
         if: contains(needs.pick.outputs.tests, ' jsdomtest ')
         run: python3 tests/jsdomtest.py
+  browser:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' browser ')
+    name: the web browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: "the browser (lib/browse.aa): links, chunked bodies, pages laid out and drawn, its keys and address bar, pictures"
+        if: contains(needs.pick.outputs.tests, ' browsetest ')
+        run: python3 tests/browsetest.py
   graphics:
     needs: pick
     if: contains(needs.pick.outputs.jobs, ' graphics ')

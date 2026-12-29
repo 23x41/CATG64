@@ -25,10 +25,10 @@ OWN = {"apptest": "calc date guess hello primes orf gc translate kmers codonuse"
        "helixtest": "games/helix"}
 # the kernel: what each library is tested by, beyond the core job
 WINDOWS = "guitest multiwintest"
-LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "", "brimg": "imgnettest", "browse": "imgnettest", "conf": "settingstest",
-       "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest", "edit": "", "float": "jstest", "fs": "filestest",
+LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "browsetest jsdomtest", "brimg": "browsetest imgnettest", "browse": "browsetest jsdomtest imgnettest", "conf": "settingstest",
+       "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
        "gatc": "apptest", "gatcfs": "apptest", "gatchex": "apptest", "gatcnet": "apptest", "gatcrt": "apptest", "gfx": "gfxtest", "gui": WINDOWS,
-       "http": "webgettest imgnettest", "img": "imgtest jpegtest viewtest", "js": "jstest jsdomtest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",
+       "http": "webgettest imgnettest browsetest", "img": "imgtest jpegtest viewtest", "js": "jstest jsdomtest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",
        "jsparse": "jstest", "jsrx": "jstest", "jsprelude": "jstest", "jsregex": "jstest", "jsweb": "jsdomtest", "mon": "", "music": "musictest desksoundtest",
        "net": "webgettest imgnettest", "roots": "x509test tlstest", "sound": "soundtest desksoundtest", "std": "apptest", "svm": "", "task": "tasktest multiwintest",
        "term": "apptest guitest", "tips": "tiptest", "tls": "tlstest", "x509": "x509test"}
@@ -74,6 +74,7 @@ def pick(changed):
         got |= set(FILES.get(f, "").split())
         got |= {t for t in every if f in uses[t] or f in (f"tests/{t}.py", f"tests/{t}.js")}
         if f.startswith("tests/tasks/"): got |= {"tasktest", "runnexttest"}
+        if f.startswith("tests/browse/"): got |= {"browsetest", "jsdomtest"}
     return got & every
 
 

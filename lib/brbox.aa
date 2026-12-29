@@ -499,7 +499,7 @@
 # ---------------------------------------------------------------------
 # one element on its own
 # ---------------------------------------------------------------------
-.const BL_VARSN  592             # bytes of them
+.const BL_VARSN  600             # bytes of them
 :BL_VARS
 .quad __BR_LM __BR_RM __BR_X __BR_Y __BR_LH __BR_LINEW __BR_RUN __BR_SP
 .quad __BR_LAL __BR_L0 __BR_PM __BR_EL __BR_ND __BR_WR __BL_MM __BL_FW
@@ -511,6 +511,7 @@
 .quad __BXF_A __BXF_G __BXF_I __BXF_N __BXF_C __BXF_W __BXF_L __BXF_LE
 .quad __BXF_F __BXF_SG __BXF_SS __BXF_AU __BXF_X __BXF_H __BXF_E __BXF_NH
 .quad __BXF_Y0 __BXF_R0 __BXG_T __BXG_N __BL_ATOM __BL_TODO __BL_A0
+.quad __BL_AT                  # (what was side by side in it is in its place: not to be moved again)
 .quad 0
 :__BL_SAVE                     # what the walk is doing, onto the stack at __BL_SP
   BL_VARS

@@ -110,6 +110,9 @@ CASES = [
      P("table{border-spacing:0}td{padding:0}", "<table><tr><td id=a>xx</td></tr><tr style='height:5px'></tr><tr><td id=b>xx</td></tr></table>"
        "<table style='width:100px'><tr><td id=c>[<a>tarball</a>]</td><td>many words that wrap here</td></tr></table>"),
      {'a': [0, 0, 16, 20], 'b': [0, 25, 16, 20], 'c': [0, 45, 72, 100]}),
+    ("an inline-block that begins a float: put in its place once, not again with the line after it",
+     P("i{display:inline-block;width:40px;height:60px}", "<p id=p>x</p><div style='float:left'><i id=a></i></div><div>words</div>"),
+     {'p': [0, 0, 1010, 20], 'a': [0, 20, 40, 60]}),
 ]
 
 

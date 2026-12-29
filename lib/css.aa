@@ -46,6 +46,7 @@
 .const CSS_NBK    512            # buckets of rules
 .const CSS_MAXSH  64             # sheets of a page
 .const CSS_MAXMT  240            # rules for one element
+.const CSS_MAXES  128            # elements in one another
 
 # a style: first what children inherit ...
 .const SO_COL     0              # colour of the text
@@ -776,6 +777,7 @@
   ! __CS_P F __JSD_CLOSEP C __CS_P T __CSSP_L B
 
 :__CSSP_E                      # what it is kept under: an id, else a class, else the tag of its last part
+  __CS_AROUND C
   __CS_SA F __CS_SB F __JSD_CSTART C __CS_P T
   K 0 __CS_KH T K 0 __CS_KT T
   __CS_P F FETCH8 D __JSD_ISCSS C Z K 92 E O N __CSSK_L *
@@ -799,14 +801,67 @@
 :__CSSK_ID
   ! __CS_P __BR_INC C K 0 __CS_NAME C JSD_SB __CS_HASHS C K 2 < K 1 A __CS_KH T
 :__CSSK_E
-  __CS_RP F K 56 A __CS_END F ULT N __CSPD_R *
+  __CS_RP F K 72 A __CS_END F ULT N __CSPD_R *
   __CS_KH F CSS_NBK K 1 S P K 3 < __CS_BK F A    # ( bucket )
   D F __CS_RP F T  __CS_RP F Z T
   __CS_SA F __CS_RP F K 8 A T  __CS_SB F __CS_RP F K 16 A T  __CS_BL F __CS_RP F K 24 A T
   __CS_ORIG F K 52 < __CS_SPC F K 26 < A __CS_ORD F A __CS_RP F K 32 A T
   __CS_KH F __CS_RP F K 40 A T
+  __CS_AM F __CS_RP F K 48 A T  __CS_AM K 8 A F __CS_RP F K 56 A T
   __CS_ORD __BR_INC C __CS_NRULE __BR_INC C
-  __CS_RP F K 48 A __CS_RP T R
+  __CS_RP F K 64 A __CS_RP T R
+
+# Most rules are for something inside something else (.menu li a), and most
+# elements are not in it.  To see that without reading the selector again, a
+# rule keeps 128 bits, one set for each id, class and tag that must be around
+# the element (by its hash, so two may share one), and __CS_STYLE the bits of
+# what is around the element it is at.
+:__CS_BITON                    # (key bits --)
+  Z D K 7 > X K 127 P                            # ( bits i )
+  D K 6 > K 3 < @ A                              # ( i cell )
+  D F @ K 63 P K 1 Z < O Z T R
+:__CS_AROUND                   # __CS_AM: the bits for __CS_SA .. __CS_SB, all but its last part
+  K 0 __CS_AM T K 0 __CS_AM K 8 A T K 0 __CS_AP T K 0 __CS_AP K 8 A T K 0 __CS_ASEP T
+  __CS_SA F __CS_SB F __JSD_CSTART C __CS_AE T
+  __CS_SA F __CS_P T
+:__CSAN_L
+  __CS_P F __CS_AE F ULT N __CSAN_SEP *
+  __CS_P F FETCH8
+  D K 33 L U K '>' E O __CSAN_IN *
+  D K '+' E U K '~' E O __CSAN_BY *
+  __CSAN_SEP C
+  D K '.' E __CSAN_CL *
+  D K '#' E __CSAN_ID *
+  D K '[' E __CSAN_AT *
+  D K ':' E __CSAN_PS *
+  D __JSD_ISCSS C Z K 92 E O __CSAN_TG *
+:__CSAN_N
+  __CS_P __BR_INC C __CSAN_L B
+:__CSAN_IN
+  ! __CS_ASEP F K 1 O __CS_ASEP T __CSAN_N B
+:__CSAN_BY                     # a + b, a ~ b: a is beside it, not around it
+  ! __CS_ASEP F K 2 O __CS_ASEP T __CSAN_N B
+:__CSAN_CL
+  ! __CS_P __BR_INC C K 0 __CS_NAME C JSD_SB __CS_HASHS C K 2 < K 2 A __CS_AP __CS_BITON C __CSAN_L B
+:__CSAN_ID
+  ! __CS_P __BR_INC C K 0 __CS_NAME C JSD_SB __CS_HASHS C K 2 < K 1 A __CS_AP __CS_BITON C __CSAN_L B
+:__CSAN_TG
+  __CS_P F K 1 __CS_NAME C __CS_P F E __CSAN_N *
+  JSD_SB __CS_HASHS C K 2 < K 3 A __CS_AP __CS_BITON C __CSAN_L B
+:__CSAN_PS                     # :is(...) and the like: not looked into
+  ! __CS_P __BR_INC C K 1 __CS_NAME C __CS_ARGS C __CSAN_L B
+:__CSAN_AT
+  !
+:__CSAN_AL
+  __CS_P F __CS_AE F ULT N __CSAN_SEP *
+  __CS_P F FETCH8 K ']' E __CSAN_N *
+  __CS_P __BR_INC C __CSAN_AL B
+:__CSAN_SEP                    # another part begins: the one before it is around it, or was beside it
+  __CS_ASEP F N __CSPD_R *
+  __CS_ASEP F K 1 E N __CSAN_S1 *
+  __CS_AM F __CS_AP F O __CS_AM T  __CS_AM K 8 A F __CS_AP K 8 A F O __CS_AM K 8 A T
+:__CSAN_S1
+  K 0 __CS_AP T K 0 __CS_AP K 8 A T K 0 __CS_ASEP T R
 
 :__CS_KW                       # (cstr table -- value ok)  a table: "name" value ... ""
   D FETCH8 N __CSKW_NO *
@@ -1650,6 +1705,7 @@
   K 1600 __CS_RFS T K 1600 __CS_FS T
   __CS_BASE0 C
   __CS_ROOTS F SO_EBG A F __CS_PAPER T K 0 __CS_CANV T
+  K 0 __CS_ESP T
   __DM_ROOT F
 :__CSST2_L
   __DM_ROOT F __DM_NEXTIN C D N __CSST2_E *
@@ -1706,6 +1762,7 @@
 
 :__CS_MATCH                    # the blocks that apply to __CS_EL into CSS_MT, in order
   K 0 __CS_NMT T
+  __CS_EMASK C
   __CS_EL F &"id" __JSD_ATTRP C D N __CSMT_1 *
   U U __CS_HASHC C K 2 < K 1 A __CS_TRY C
 :__CSMT_1
@@ -1727,6 +1784,7 @@
   ! !
   __CS_EL F K 32 A F __CS_HASHS C K 2 < K 3 A __CS_TRY C
   K 0 __CS_TRY C
+  __CS_EPUSH C
   __CS_ON F N __CSNU_R *
   __CS_EL F &"style" __JSD_ATTRP C D N __CSAS_NO *
   U A __CS_PE T __CS_PP T                        # style="...": a block of its own, over all rules
@@ -1736,12 +1794,40 @@
   } __CS_END T } __CS_RP T
   K 3 K 52 < Z __CS_ADDM B
 
+:__CS_EMASK                    # __CS_EM: the bits of what is around __CS_EL
+  K 0 __CS_OM T K 0 __CS_OM K 8 A T
+  K 0 __CS_EM T K 0 __CS_EM K 8 A T
+  __CS_EL F K 8 A F D __DM_ISEL C N __CSEM_TOP *
+  __CS_ESP F                                     # ( parent i )
+:__CSEM_L
+  D N __CSEM_NO *
+  K 1 S D K 5 < CSS_ES A F K 2 ' E N __CSEM_L *
+  D K 1 A __CS_ESP T
+  K 5 < CSS_ES A K 8 A D F __CS_EM T K 8 A F __CS_EM K 8 A T ! R
+:__CSEM_NO                     # too deep: it could be in anything
+  ! ! K -1 __CS_EM T K -1 __CS_EM K 8 A T R
+:__CSEM_TOP
+  ! K 0 __CS_ESP T R
+:__CS_EPUSH                    # ... and what is around those in it
+  __CS_ESP F CSS_MAXES L N __CSPD_R *
+  __CS_ESP F K 5 < CSS_ES A
+  __CS_EL F U T
+  __CS_EM F __CS_OM F O U K 8 A T
+  __CS_EM K 8 A F __CS_OM K 8 A F O Z K 16 A T
+  __CS_ESP __BR_INC C R
+
 :__CS_TRY                      # (hash --)  the rules kept under it
-  __CS_TH T
+  D __CS_TH T
+  D N __CSTR_0 *
+  D __CS_OM __CS_BITON C
+:__CSTR_0
+  !
   __CS_TH F CSS_NBK K 1 S P K 3 < __CS_BK F A F
 :__CSTR_L                      # ( rule )
   D N __CSPD_R0 *
   D K 40 A F __CS_TH F E N __CSTR_N *
+  D K 48 A F D __CS_EM F P E N __CSTR_N *         # something it must be in is not there
+  D K 56 A F D __CS_EM K 8 A F P E N __CSTR_N *
   D __CS_EL F Z D K 8 A F Z K 16 A F __JSD_MATCHCX C N __CSTR_N *
   D K 32 A F U K 24 A F __CS_ADDM C
 :__CSTR_N
@@ -2323,6 +2409,14 @@
 :__CS_RE      .quad 0
 :__CS_RP      .quad 0
 :__CS_BK      .quad 0
+:__CS_AM      .quad 0 0
+:__CS_AP      .quad 0 0
+:__CS_ASEP    .quad 0
+:__CS_AE      .quad 0
+:__CS_EM      .quad 0 0
+:__CS_OM      .quad 0 0
+:__CS_ESP     .quad 0
+:CSS_ES       .zero 4096       # the elements around this one: the node, its bits and those around it
 :__CS_IT      .quad 0
 :__CS_INL     .quad 0
 :__CS_ON      .quad 1

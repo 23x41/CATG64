@@ -234,6 +234,9 @@ MACROS = {
     # pictures into pixels (lib/img.aa).  __IMG_W, __IMG_H and __IMG_KIND are
     # variables, so they are read the usual way: __IMG_W F
     "IMGINFO": "__IMG_INFO C", "IMGDECODE": "__IMG_DECODE C", "IMGNEED": "__IMG_NEED C",
+    # the web (lib/http.aa), and which program runs when this one ends (lib/disk.aa).
+    # __HG_STATUS is a variable (__HG_STATUS F), __WEB_WHY a text
+    "WEBGET": "__WEB_GET C", "RUNNEXT": "__RUN_NEXT C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -276,6 +279,8 @@ API_NAMES = [
     # making, moving, copying and taking away files (lib/fs.aa), and pictures (lib/img.aa)
     "__FS_MKDIR", "__FS_DELETE", "__FS_RENAME", "__FS_COPY", "__FS_FREE", "__FS_TOTAL",
     "__IMG_INFO", "__IMG_DECODE", "__IMG_NEED", "__IMG_W", "__IMG_H", "__IMG_KIND",
+    # a page or a file off the web (lib/http.aa), and the program after this one (lib/disk.aa)
+    "__WEB_GET", "__WEB_WHY", "__HG_STATUS", "__RUN_NEXT",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",

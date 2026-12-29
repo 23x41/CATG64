@@ -184,6 +184,12 @@ jobs:
         run: python3 tests/notestest.py
       - name: "view: the picture viewer -- fitted, one to one, zoomed and moved, dot for dot against Python"
         run: python3 tests/viewtest.py
+      - name: "ncbi: the gene finder against a fake NCBI -- its searches and their order as playground/ncbi.js has them"
+        run: python3 tests/ncbiapptest.py
+      - name: "WEBGET: a program's downloads -- whole, cut short, stopped, refused"
+        run: python3 tests/webgettest.py
+      - name: "RUNNEXT: one program ends and another takes its place, at the shell and in a window"
+        run: python3 tests/runnexttest.py
   play:
     name: the DNA games
     runs-on: ubuntu-latest

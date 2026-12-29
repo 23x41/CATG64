@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (198 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (200 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -550,6 +550,8 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | FSLIST | `( path buffer max -- n )` what is in a folder: n entries of 64 bytes each, the name first and the kind at byte 40 (1 a file, 2 a folder); -1 if there is no such folder |
 | FSMKDIR FSDEL FSMOVE FSCOPY | `( path -- errno )` a new folder; `( path deep -- errno )` take away a file, an empty folder, or with deep = 1 a folder and all it holds; `( src dst -- errno )` a new name or another folder; `( src dst -- errno )` a file's bytes into a new file. 0 is done, else a Linux errno (`lib/fs.aa`, `examples/apps/files.aa`) |
 | FSFREE FSTOTAL | `( -- bytes )` room left on the disk, and how big it is |
+| WEBGET | `( url buffer max hook -- n )` a page or a file off the web, http or https, into memory: how many bytes came (`__HG_STATUS F` is the server's answer, 200 is good), -1 if nothing or not all of it came, -2 if Esc or Ctrl-C stopped it; `__WEB_WHY` is then a text that says why. Nothing is printed. `hook ( bytes -- )`, unless it is 0, is called every second (`lib/http.aa`, `examples/apps/ncbi.aa`) |
+| RUNNEXT | `( name args -- )` when this program ends, run that one in its place, in the same window (`lib/disk.aa`) |
 | IMGINFO IMGDECODE IMGNEED | `( src n -- ok )` is it a PNG, GIF or JPEG, and how big (`__IMG_W F` `__IMG_H F` `__IMG_KIND F`); `( src n out max -- ok )` its pixels, 4 bytes each; `( -- bytes )` how big out must be (`lib/img.aa`) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
@@ -1115,6 +1117,14 @@ title, its length, how much of it is G or C and the chaos game of its first 100,
 anything else as its first lines of text. The disk work itself is the kernel's: `FSMKDIR`, `FSCOPY`, `FSMOVE` and `FSDEL`
 in `lib/fs.aa`, which any other program can use too.
 
+`ncbi` finds any gene or virus at [NCBI](https://www.ncbi.nlm.nih.gov/), the public DNA library, and saves it on the disk. Open its tile in
+`apps` on the desktop, type `insulin`, `LEP mouse`, `zika virus` or a record's number such as `NM_000207`, and press Enter (or click one of
+those examples; `ncbi LEP mouse` in the shell starts with the search done). Pick a record from the list, best match first, and it is saved as
+`/dna/ncbi/NM_000207.fa`; **L** then opens it in `lens`. **F1**, or the Help button, explains all of it on three pages. A record that is on the disk
+opens without the network. The searches are those of the playground's *Load from NCBI* (`playground/ncbi.js`), sent over the OS's own TLS 1.3.
+NCBI sends DNA without saying how long it is, so the bases are counted and compared with the record's length: a download that broke off is not
+saved. Records of up to 3,000,000 bases, which is what the DNA programs read.
+
 `sheet` is a spreadsheet of whole numbers, 16 columns (`A` to `P`) by 128 rows: `sheet` on its own works on `/sheet.tsv`, `sheet budget.tsv`
 on that file. Typing a letter or a digit begins a cell, Enter keeps it and Esc leaves it; Backspace on a cell empties it. A cell
 that reads as a whole number is a number, one that begins with `=` is worked out, and anything else is text. A formula takes
@@ -1178,7 +1188,7 @@ the top of each file.
 * `examples/src/`: `countdown.aa`, source to assemble in the OS
 * `examples/apps/`: disk programs (`hello`, `primes`, `calc`, `date`, `guess`,
   `fault`, `neon` (a synthwave sunset in pixels), `tune` (a minuet), `music` (songs in the background), `dnasong` (a
-  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `files` (a file manager, with pictures and DNA in its panel), `sheet` (a spreadsheet, with a DNA folder as one of its sums), `notes` (a month at a time, with a note on any day), `view` (a picture, full screen), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
+  file as music, a sound for every codon), and `gc`, `orf`, `translate`, `codonuse`, `kmers`, which share `fasta.inc` and `dna.inc`, `strand` (DNA in 3-D, with `g3d.inc`), `garden` (genes as plants), `creatures` (genes as animals), `landscape` (a genome as an island), `ribosome` (a gene being translated), `fold` (RNA folding and a protein puzzle), `family` (a family tree from DNA), `secret` (a message in a gene), `vault` (any file kept as DNA) `gel` (restriction enzymes and a gel), `badge` (a file's icon and jingle), `oracle` (a gene's poem and story), `tracker` (a music editor; songs are genes), `piano` (play, record, save as DNA), `wav` (plays sound files), `scope` (shows what is playing), `phage` (a 3-D shooter), `racer` (a race through a gene), `battle` (genes fight), `crispr` (a CRISPR surgeon), `codonfall` (falling bases whose codons run), `arcade` (three arcade games on `spr.inc`), `tank` (self-copying genomes under mutation, on `soup.inc`), `war` (Core War in codons), `breeder` (a genetic algorithm over codons), `epidemic` (a virus mutating on a map), `settings` (the machine's own colours, wallpaper, sounds, clock and start-up program), `files` (a file manager, with pictures and DNA in its panel), `sheet` (a spreadsheet, with a DNA folder as one of its sums), `notes` (a month at a time, with a note on any day), `ncbi` (genes from NCBI), `view` (a picture, full screen), `world` (walk about in a place made of three files), `scores` (the best scores the games keep on the disk), and `lens` (DNA in four pictures)) and a text
   file. Plain programs such as `examples/orbit.aa` also work as disk programs.
 * `examples/apps/games/`: a folder of its own, so it lands on the disk as
   `/games`: thirteen games, most sharing `games.inc` (screen, input), `bio.inc` (the
@@ -1630,8 +1640,8 @@ Python emulator it takes minutes, mostly X25519 and the signature checks.
   large` fetches one folder). The accessions and versions are pinned in
   it, so the files come out the same.
 
-To fetch another gene yourself (NCBI is https only, so on your computer,
-then `wget` it into the OS or put it on the disk):
+To fetch another gene inside the OS, use the `ncbi` program. On your computer
+(then put it on the disk):
 
 ```sh
 curl -o insulin.fa "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NM_000207&rettype=fasta&retmode=text"
@@ -1696,6 +1706,9 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
 | `settingstest` | the settings: the file read with comments, odd spaces, a negative number and a name the OS does not know; the file written and read back; every setting changed by its own step and stopped at its limits; typing the text ones; the desktop's colours, wallpaper, volume, sounds, clock and tz taken from it; the wallpaper drawn from a gene, every dot of the chaos game against Python; the start-up command the kernel runs; `W` in `lens`; the OS's own build of it |
 | `filestest` | the file manager: the listing sorted folders first and then by name; going in and out of folders; new, copy, move and delete, each checked against the bytes on the disk afterwards; the mouse, its five buttons and the second click; the panel for DNA, a PNG, text and a program; the chaos game and the decoded picture pixel for pixel against the same in Python; a folder that is not there and a name too long; the OS's own build of it |
+| `ncbiapptest` | `ncbi`, against a fake NCBI: the searches it sends, what it takes for a record's number and the order of its list, all compared with `playground/ncbi.js` run in node; the file saved byte for byte, opened again without asking, and on to `lens`; no network, NCBI busy or in trouble, downloads cut short, records too big; the help pages, the mouse, the pixels; the OS's own build of it |
+| `webgettest` | `WEBGET`: files in pieces, chunked ones, error pages, Esc before and during a download, a server that goes quiet, none at all; nothing printed meanwhile |
+| `runnexttest` | `RUNNEXT`: a program that has another take its place, at the shell and in a window, whose title changes too |
 | `sheettest` | the spreadsheet: whole sheets of formulas -- numbers, brackets, cells, the five functions, ranges, lists and nesting, every way of writing one wrongly -- against the same grammar and the same truncating division written out again in Python; rings of cells; typing, the cursor and the edges of the sheet; the file saved and read again, byte for byte; the DNA fill against the bases counted in Python; the highlight in the pixels; the OS's own build of it |
 | `notestest` | the notes and calendar: the weekday of twelve days and the length of seven months against Python's `datetime`, leap years, century years and years before 1970 included; all 42 squares of a month, by clicking each one; writing, rubbing out and the order the lines are kept in, with `/notes.txt` compared byte for byte after every change; `N`, `P`, `T` and the arrows over the ends of months and years; today in green and the panel of the month's notes in the pixels; the OS's own build of it |
 | `viewtest` | the picture viewer: the pictures it draws worked out again dot for dot in Python from the same screen-to-picture sum -- fitted, one to one, zoomed in and moved about; the folder listed and sorted; `N`, `P`, space and the mouse round and round; a JPEG out of `tests/data` through `lib/img.aa`; the slide show on its clock; the OS's own build of it |

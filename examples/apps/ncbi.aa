@@ -1,0 +1,940 @@
+# ncbi.aa -- find any gene at NCBI, keep it as DNA on the disk, and look at it
+#   catg> ncbi                   a box to type in, and examples to click
+#   catg> ncbi LEP mouse         the same, with the search already done
+#
+#   what to type   a gene                INS, insulin        (human, if no animal is named)
+#                  a gene, an animal     LEP mouse
+#                  a virus or a genome   zika virus
+#                  a record's number     NM_000207
+#   Enter   search, or fetch the record picked      arrows, mouse   pick a record
+#   L       open it in lens                         N               another search
+#   F1      help, on three pages                    Esc             back, and at last out
+#
+# A record is saved as /dna/ncbi/NM_000207.fa.  One that is there already
+# opens from the disk, without the network.
+#
+# NCBI is asked three times: esearch gives the numbers of the records that
+# match, esummary their names and lengths, efetch the DNA.  The searches, and
+# the order the records are listed in, are playground/ncbi.js's.  NCBI wants
+# at most three requests a second, so there is a pause between them.  Its DNA
+# comes without a length, so a download that broke off would look whole: the
+# letters are counted, and have to be as many as esummary said.
+
+.const HITS   0x500000              # the records found: HSZ bytes each
+.const HSZ    256                   #   +0 bases  +8 for sorting  +16 number  +40 name
+.const HMAX   40
+.const HSHOW  12
+.const RB     0x600000              # what NCBI answered, or the file
+.const RBMAX  0x300000              # (as much as the DNA programs read: fasta.inc)
+.const BASEMAX 3000000
+.const NEX    4                     # examples to click
+.const GAP    40                    # ticks between two requests
+  MAIN B
+.include "ui.inc"
+:MAIN
+  UI_OPEN C N NOFB *
+  K 1 UI_CASE T
+  ARGV QB K 60 CUTCPY C
+  QB STRLEN QN T
+  QN F N LOOP *
+  GO C
+:LOOP
+  KEYS C
+  QUITS F BYE *
+  UI_SIZED C N LO_1 *
+  UI_FIT C  K 1 DIRTY T
+:LO_1
+  __TICKS F DREW F S K 50 G DIRTY F O N LO_2 *     # (now and then anyway: a window may have lain on ours)
+  DRAW C
+:LO_2
+  FRAMES F K 1 A FRAMES T
+  WAIT LOOP B
+:BYE
+  GEND R
+:NOFB
+  "ncbi draws pixels, and this screen is text only (boot an image with .video)" CR R
+
+# ---------------------------------------------------------------------
+# text
+# ---------------------------------------------------------------------
+:CUTCPY                             # (src dst max --)  at most max bytes, and a 0
+  CC_M T
+  U STRLEN CC_M F MIN               # ( src dst n )
+  U U A K 0 Z t  m R
+
+:STARTS                             # (p s -- flag)  the text at p begins with s
+  D f N ST_Y *
+  U f U f E N ST_N *
+  K 1 A Z K 1 A Z STARTS B
+:ST_Y
+  ! ! K 1 R
+:ST_N
+  ! ! K 0 R
+
+:XFIND                              # (p s -- p' | 0)  just after the next s
+  XS T
+:XF_L
+  D f D N XF_NO *
+  XS F f E N XF_NX *
+  D XS F STARTS C XF_YES *
+:XF_NX
+  K 1 A XF_L B
+:XF_YES
+  XS F STRLEN A R
+:XF_NO
+  ! ! K 0 R
+
+:XTEXT                              # (p dst max --)  the text of an XML element, up to its <
+  CX_M T CX_D T
+  K 0 CX_D F t
+:CX_L                               # ( p )
+  D f D N CX_E *
+  D K '<' E CX_E *
+  D K '&' E CX_AMP *
+  CX_PUT C K 1 A CX_L B
+:CX_AMP
+  !
+  D &"&amp;" STARTS C CX_A *
+  D &"&lt;" STARTS C CX_LT *
+  D &"&gt;" STARTS C CX_GT *
+  D &"&quot;" STARTS C CX_Q *
+  D &"&apos;" STARTS C CX_AP *
+  D &"&#39;" STARTS C CX_AP5 *
+  K '&' CX_PUT C K 1 A CX_L B
+:CX_A    K '&' CX_PUT C K 5 A CX_L B
+:CX_LT   K '<' CX_PUT C K 4 A CX_L B
+:CX_GT   K '>' CX_PUT C K 4 A CX_L B
+:CX_Q    K '"' CX_PUT C K 6 A CX_L B
+:CX_AP   K 39 CX_PUT C K 6 A CX_L B
+:CX_AP5  K 39 CX_PUT C K 5 A CX_L B
+:CX_E
+  ! ! R
+:CX_PUT                             # (c --)
+  D K 32 L CX_SP *
+  D K 126 G CX_OD *
+:CX_P1
+  CX_M F K 1 L CX_X *
+  CX_D F t  CX_D F K 1 A CX_D T  CX_M F K 1 S CX_M T
+  K 0 CX_D F t R
+:CX_SP
+  ! K 32 CX_P1 B
+:CX_OD
+  ! K '?' CX_P1 B
+:CX_X
+  ! R
+
+:UPC                                # (c -- c)  a small letter as a capital
+  D K 'a' S K 26 ULT N UP_R *
+  K 32 S
+:UP_R
+  R
+:LETTER                             # (c -- flag)
+  UPC C K 'A' S K 26 ULT R
+:DIGIT                              # (c -- flag)
+  K '0' S K 10 ULT R
+
+:PUTCOM                             # (n --)  into the text being built, as 1,234,567
+  D K 1000 L PC_1 *
+  D K 1000 V PUTCOM C
+  K ',' UI_ADDC C
+  K 1000 %
+  D K 100 V K '0' A UI_ADDC C
+  D K 10 V K 10 % K '0' A UI_ADDC C
+  K 10 % K '0' A UI_ADDC C R
+:PC_1
+  UI_ADDN C R
+
+:SAY                                # (text --)  a message, alone
+  MSG UI_NEW C UI_ADD C R
+
+# ---------------------------------------------------------------------
+# what was typed
+# ---------------------------------------------------------------------
+:WORDS                              # (--)  QB -> CQ (tidy), GB its first word, OB the rest
+  CQ CQP T  K 1 WSP T  QB
+:WO_L                               # ( p )
+  D f D N WO_E *
+  D &"[]()\"" INSET C WO_SP *
+  D K 33 L WO_SP *
+  CQP F t  CQP F K 1 A CQP T  K 0 WSP T
+  K 1 A WO_L B
+:WO_SP
+  ! WSP F WO_S1 *
+  K 32 CQP F t  CQP F K 1 A CQP T  K 1 WSP T
+:WO_S1
+  K 1 A WO_L B
+:WO_E
+  ! !
+  WSP F CQP F CQ G P N WO_T *       # a space at the end
+  CQP F K 1 S CQP T
+:WO_T
+  K 0 CQP F t
+  K 0 OB t  CQ GB K 60 CUTCPY C  GB
+:WO_G                               # ( p )  the first word ends at a space
+  D f D N WO_GE *
+  K 32 E WO_GS *
+  K 1 A WO_G B
+:WO_GS
+  K 0 U t  K 1 A OB K 60 CUTCPY C R
+:WO_GE
+  ! ! R
+:INSET                              # (c text -- flag)
+  D f D N IN_NO *
+  K 2 ' E IN_YES *
+  K 1 A INSET B
+:IN_NO
+  ! ! ! K 0 R
+:IN_YES
+  ! ! K 1 R
+
+:ISACC                              # (-- flag)  a record's number? NM_000207, NC_012532.1, M62653
+  CQ
+  K 0
+:IA_A                               # ( p n )  one or two letters
+  U f LETTER C N IA_AE *
+  K 1 A Z K 1 A Z IA_A B
+:IA_AE
+  D K 1 L Z K 2 G O IA_NO *
+  D f K '_' E A                     # perhaps a _
+  K 0
+:IA_D                               # ( p n )  five to nine digits
+  U f DIGIT C N IA_DE *
+  K 1 A Z K 1 A Z IA_D B
+:IA_DE
+  D K 5 L Z K 9 G O IA_NO *
+  K 0 ACCV T
+  D f N IA_YES *
+  D f K '.' E N IA_NO *             # a version
+  K 1 ACCV T  K 1 A
+  D f DIGIT C N IA_NO *
+:IA_V
+  D f DIGIT C N IA_VE *
+  K 1 A IA_V B
+:IA_VE
+  D f IA_NO *
+:IA_YES
+  ! K 1 R
+:IA_NO
+  ! K 0 R
+
+:CAPS                               # (text --)  into capitals
+  D f D N CP_E *
+  UPC C U t K 1 A CAPS B
+:CP_E
+  ! ! R
+
+# ---------------------------------------------------------------------
+# asking NCBI
+# ---------------------------------------------------------------------
+:URLNEW                             # (which --)  begin the address
+  URLB UI_NEW C
+  &"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/" UI_ADD C UI_ADD C
+  &".fcgi?db=nuccore&tool=catg64" UI_ADD C R
+
+:ADDENC                             # (text --)  for an address: letters and digits as they are, the rest as %XX
+  D f D N AE_E *
+  D LETTER C AE_P *
+  D DIGIT C AE_P *
+  K '%' UI_ADDC C
+  D K 4 > HEXD C UI_ADDC C  K 15 P HEXD C UI_ADDC C
+  K 1 A ADDENC B
+:AE_P
+  UI_ADDC C K 1 A ADDENC B
+:AE_E
+  ! ! R
+:HEXD                               # (0..15 -- c)
+  D K 10 L HX_1 *
+  K 7 A
+:HX_1
+  K '0' A R
+
+:ASK                                # (-- n | -1)  URLB's answer at RB, a 0 after it; or MSG says why not
+  K 0 TRIES T
+:AS_AGAIN
+  GAPWAIT C CANCEL F AS_CAN *
+  URLB RB RBMAX K 16 S HOOK WEBGET
+  __TICKS F LASTQ T
+  D K -2 E AS_CAN0 *
+  D K 0 L AS_NONE *
+  D RB A K 0 Z t
+  __HG_STATUS F K 200 E AS_OK *
+  __HG_STATUS F K 429 E AS_BUSY *
+  !
+  MSG UI_NEW C &"NCBI could not answer that (error " UI_ADD C __HG_STATUS F UI_ADDN C
+  &"). Wait a minute, then try again." UI_ADD C K -1 R
+:AS_OK
+  R
+:AS_BUSY                            # too many requests: wait longer, twice
+  ! TRIES F K 1 A D TRIES T
+  D K 3 L N AS_FULL *
+  K 100 M __TICKS F A LASTQ T AS_AGAIN B
+:AS_FULL
+  ! &"NCBI is busy just now. Wait a few seconds, then press Enter again." SAY C K -1 R
+:AS_NONE
+  !
+  __WEB_WHY &"interrupted" XFIND C AS_CAN *
+  MSG UI_NEW C &"Could not reach NCBI. Is this computer online? (" UI_ADD C __WEB_WHY UI_ADD C &")" UI_ADD C
+  K -1 R
+:AS_CAN0
+  !
+:AS_CAN
+  K 1 CANCEL T
+  &"Stopped. Nothing was saved." SAY C K -1 R
+
+:GAPWAIT                            # (--)  until GAP ticks after the last request; Esc sets CANCEL
+  LASTQ F N GW_E *
+:GW_L
+  __TICKS F LASTQ F S GAP G GW_E *
+  UI_KEY C K 27 E N GW_1 *
+  K 1 CANCEL T R
+:GW_1
+  WAIT GW_L B
+:GW_E
+  R
+
+:HOOK                               # (bytes --)  a second of a download has gone by
+  GOTN T DRAW C R
+
+:BUSY                               # (text --)  say what is going on, while the program can do nothing else
+  STAGE UI_NEW C UI_ADD C  K 0 GOTN T  K 4 MODE T
+  DRAW C R
+
+# ---------------------------------------------------------------------
+# the search
+# ---------------------------------------------------------------------
+:ADDHUMAN                           # (--)  the animal: human, if none was named
+  OB f AH_1 *
+  &"human" ADDENC C R
+:AH_1
+  OB ADDENC C R
+:CURATED   &" AND srcdb_refseq_known[PROP] AND biomol_mrna[PROP]" ADDENC C R
+
+:TERM                               # (k --)  the k-th thing to try, as playground/ncbi.js has them
+  D K 2 E TE_2 *
+  D K 3 E TE_3 *
+  D K 4 E TE_4 *
+  GB ADDENC C
+  N TE_0 *
+  &"*" UI_ADD C                     # 1: genes whose name begins so
+:TE_0                               # 0: the gene, in that animal
+  &"[Gene Name] AND " ADDENC C
+:TE_ORG
+  ADDHUMAN C &"[Organism]" ADDENC C CURATED B
+:TE_2                               # 2: a whole genome
+  ! CQ ADDENC C &"[Organism] AND refseq[filter] AND complete genome[Title]" ADDENC C R
+:TE_3                               # 3: the word in the record's name
+  ! GB ADDENC C &"[Title] AND " ADDENC C TE_ORG B
+:TE_4                               # 4: the gene, in anything
+  ! GB ADDENC C &"[Gene Name]" ADDENC C CURATED B
+
+:HOW                                # (k --)  what the list is a list of
+  HOWB UI_NEW C
+  D K 2 E HO_2 *
+  D K 4 E HO_4 *
+  K 3 < HOWT A F UI_ADD C  GB UI_ADD C
+  &" in " UI_ADD C  OB f HO_1 *
+  &"human" UI_ADD C R
+:HO_1
+  OB UI_ADD C R
+:HO_2
+  ! &"Complete genomes of " UI_ADD C CQ UI_ADD C R
+:HO_4
+  ! &"The gene " UI_ADD C GB UI_ADD C &" in any living thing" UI_ADD C R
+
+:GO                                 # (--)  search for QB
+  K 0 CANCEL T  K 0 MSG t  K 0 NHIT T
+  WORDS C
+  CQ f N GO_EMPTY *
+  ISACC C GO_ACC *
+  K 0 KTRY T
+:GO_L
+  KTRY F K 4 OB f N A L N GO_NONE *           # the last one only if no animal was named
+  &"Searching NCBI ..." BUSY C
+  &"esearch" URLNEW C &"&retmax=40&term=" UI_ADD C KTRY F TERM C
+  ASK C K 0 L GO_FAIL *
+  IDLIST C N GO_NX *
+  &"Reading the names of the records ..." BUSY C
+  &"esummary" URLNEW C &"&id=" UI_ADD C IDS UI_ADD C
+  ASK C K 0 L GO_FAIL *
+  SUMMARY C
+  NHIT F N GO_NX *
+  KTRY F HOW C
+  RANK C
+  NHIT F HSHOW MIN NHIT T
+  K 0 SEL T  K 0 TOPN T  K 1 MODE T  K 1 DIRTY T R
+:GO_NX
+  KTRY F K 1 A KTRY T GO_L B
+:GO_EMPTY
+  &"Type something first: a gene like INS, a virus like zika virus, or a record's number." SAY C
+  GO_FAIL B
+:GO_NONE
+  MSG UI_NEW C &"Nothing found for \"" UI_ADD C CQ UI_ADD C
+  &"\". Try the gene's short name, like INS, or add an animal, like LEP mouse." UI_ADD C
+:GO_FAIL
+  K 0 MODE T  K 1 DIRTY T R
+
+:GO_ACC                             # a record's number: from the disk, or that record and no list
+  CQ CAPS C
+  ACCV F GO_NET *                   # (an exact version: ask)
+  CQ PATHOF C FILE FSFIND N GO_NET *
+  OPENFILE C R
+:GO_NET
+  &"Looking the record up ..." BUSY C
+  &"esummary" URLNEW C &"&id=" UI_ADD C CQ ADDENC1 C
+  ASK C K 0 L GO_FAIL *
+  SUMMARY C
+  NHIT F N GO_NOREC *
+  K 0 SEL T  K 0 HOWB t  FETCHIT C
+  MODE F K 1 E N GA_R *             # it did not come: back to the box, not to a list of one
+  K 0 MODE T
+:GA_R
+  R
+:GO_NOREC
+  MSG UI_NEW C &"NCBI has no DNA record called " UI_ADD C CQ UI_ADD C
+  &". Check the number, or search for the gene's name instead." UI_ADD C GO_FAIL B
+:ADDENC1   UI_ADD C R               # (letters, digits, _ and . need no %)
+
+:IDLIST                             # (-- n)  the <Id>s in RB -> IDS, with commas
+  IDS UI_NEW C  K 0 NIDS T  RB
+:ID_L                               # ( p )
+  &"<Id>" XFIND C D N ID_E *
+  NIDS F HMAX L N ID_E *
+  NIDS F N ID_1 *
+  K ',' UI_ADDC C
+:ID_1
+  D IDONE K 20 XTEXT C  IDONE UI_ADD C
+  NIDS F K 1 A NIDS T ID_L B
+:ID_E
+  ! NIDS F R
+
+:HAT       HSZ M HITS A R           # (i -- its record)
+:SUMMARY                            # (--)  the records in RB -> HITS, NHIT
+  K 0 NHIT T  RB
+:SU_L                               # ( p )
+  NHIT F HMAX L N SU_E *
+  &"<DocSum>" XFIND C D N SU_E *
+  NHIT F HAT C HP T
+  HP F HSZ K 0 z
+  &"Name=\"Title\" Type=\"String\">" XFIND C D N SU_E *
+  D HP F K 40 A K 200 XTEXT C
+  &"Name=\"Length\" Type=\"Integer\">" XFIND C D N SU_E *
+  D ATOI HP F T
+  &"Name=\"AccessionVersion\" Type=\"String\">" XFIND C D N SU_E *
+  D HP F K 16 A K 23 XTEXT C
+  HP F K 16 A f N SU_L *
+  NHIT F K 1 A NHIT T SU_L B
+:SU_E
+  ! R
+
+# the best first: a gene of exactly that name, then the lower transcript
+# variant, then the older number (as rank() in playground/ncbi.js)
+:RANK
+  K 0
+:RA_L                               # ( i )
+  D NHIT F L N RA_S *
+  D HAT C D KEYOF C  Z K 8 A T
+  K 1 A RA_L B
+:RA_S
+  ! K 1
+:RA_I                               # ( i )  an insertion sort: records that tie keep their order
+  D NHIT F L N RA_E *
+  D HAT C HTMP HSZ m
+  D
+:RA_J                               # ( i j )
+  D N RA_P *
+  D K 1 S HAT C K 8 A F  HTMP K 8 A F  G N RA_P *
+  D K 1 S HAT C  U HAT C  HSZ m
+  K 1 S RA_J B
+:RA_P
+  HTMP Z HAT C HSZ m
+  K 1 A RA_I B
+:RA_E
+  ! R
+
+:KEYOF                              # (record -- key)
+  D K 40 A NAMED C N K 52 <         # ( record key )
+  U K 40 A &"transcript variant " XFIND C D N KO_1 *
+  D ATOI K 4095 MIN K 40 < Z
+:KO_1                               # ( record key variant<<40 _ )
+  D N KO_0 *
+  ! A KO_2 B
+:KO_0
+  !
+:KO_2
+  Z K 16 A
+:KO_N                               # ( key p )  the first digits of its number
+  D f D N KO_NE *
+  DIGIT C KO_ND *
+  K 1 A KO_N B
+:KO_NE
+  !
+:KO_ND
+  ATOI A R
+
+:NAMED                              # (name -- flag)  does "gene (" or "gene)" stand in it as a word of its own?
+  K 32 NPREV T
+:NA_L                               # ( p )
+  D f D N NA_NO *
+  !
+  NPREV F K 32 E NPREV F K '(' E O N NA_NX *
+  D GB SAMEW C N NA_NX *
+  D GB STRLEN A
+  D f K ')' E  U f K 32 E K 2 ' K 1 A f K '(' E P  O
+  Z ! NA_YES *
+:NA_NX
+  D f NPREV T
+  K 1 A NA_L B
+:NA_YES
+  ! K 1 R
+:NA_NO
+  ! ! K 0 R
+:SAMEW                              # (p s -- flag)  p begins with s, capitals or not
+  D f N ST_Y *
+  U f UPC C U f UPC C E N ST_N *
+  K 1 A Z K 1 A Z SAMEW B
+
+# ---------------------------------------------------------------------
+# one record: from NCBI to the disk
+# ---------------------------------------------------------------------
+:PATHOF                             # (number --)  FILE = /dna/ncbi/NUMBER.fa, without the .version
+  FILE UI_NEW C &"/dna/ncbi/" UI_ADD C
+:PA_L
+  D f D N PA_E *
+  D K '.' E PA_E *
+  UI_ADDC C K 1 A PA_L B
+:PA_E
+  ! ! &".fa" UI_ADD C R
+
+:FETCHIT                            # (--)  the record SEL
+  K 0 CANCEL T  K 0 MSG t
+  SEL F HAT C HP T
+  HP F K 16 A PATHOF C
+  FILE FSFIND N FE_NET *
+  OPENFILE C R
+:FE_NET
+  HP F F BASEMAX G FE_BIG *
+  STAGE2 UI_NEW C &"Downloading " UI_ADD C HP F K 16 A UI_ADD C &", " UI_ADD C HP F F PUTCOM C &" bases ..." UI_ADD C
+  STAGE2 BUSY C
+  &"efetch" URLNEW C &"&rettype=fasta&retmode=text&id=" UI_ADD C HP F K 16 A UI_ADD C
+  ASK C D K 0 L FE_FAIL0 *
+  RLEN T
+  RB f K '>' E N FE_BAD *
+  COUNTB C  HP F F E N FE_SHORT *
+  &"/dna" FSMKDIR !  &"/dna/ncbi" FSMKDIR !        # (there already: an error that does not matter)
+  FILE RB RLEN F K 0 FSSAVE D FE_WERR *
+  !
+  K 1 FRESH T DONE B
+:FE_BIG
+  MSG UI_NEW C &"That record has " UI_ADD C HP F F PUTCOM C
+  &" bases, and the DNA programs here read 3,000,000 at most. Pick a smaller one." UI_ADD C FE_FAIL B
+:FE_BAD
+  &"NCBI sent something that is not DNA for this record. Pick another one." SAY C FE_FAIL B
+:FE_SHORT
+  MSG UI_NEW C &"The download broke off: " UI_ADD C NBASE F PUTCOM C &" of " UI_ADD C HP F F PUTCOM C
+  &" bases came, so nothing was saved. Press Enter to try again." UI_ADD C FE_FAIL B
+:FE_WERR
+  D K 28 E FE_FULL *
+  MSG UI_NEW C &"The disk would not take the file (error " UI_ADD C UI_ADDN C
+  &"). Is there a disk in this machine?" UI_ADD C FE_FAIL B
+:FE_FULL
+  ! &"The disk is full, so nothing was saved. Make room with the files program, then try again." SAY C
+  FILE K 0 FSDEL ! FE_FAIL B
+:FE_FAIL0
+  !
+:FE_FAIL
+  K 1 MODE T  K 1 DIRTY T R
+
+:OPENFILE                           # (--)  FILE is on the disk already
+  FILE FSFIND K 0 RB RBMAX K 16 S FSREAD
+  D K 1 L OF_BAD *
+  D RB A K 0 Z t  RLEN T
+  COUNTB C !  K 0 FRESH T DONE B
+:OF_BAD
+  ! MSG UI_NEW C FILE UI_ADD C &" is on the disk but cannot be read." UI_ADD C GO_FAIL B
+
+:DONE                               # (--)  RB holds it: its name for the screen
+  K 0 NAMEB t  NAMEB CX_D T K 200 CX_M T  RB K 1 A
+:DO_L
+  D f D K 32 L DO_E *
+  CX_PUT C K 1 A DO_L B
+:DO_E
+  ! !
+  K 2 MODE T  K 1 DIRTY T R
+
+:COUNTB                             # (-- n)  the letters in RB after its first line; also NBASE
+  K 0 NBASE T  RB
+:CO_T                               # ( p )  past the title
+  D f D N CO_E *
+  K 10 E CO_L0 *
+  K 1 A CO_T B
+:CO_L0
+  RB RLEN F A CEND T
+:CO_L
+  D CEND F L N CO_E1 *
+  D f LETTER C NBASE F A NBASE T
+  K 1 A CO_L B
+:CO_E
+  !
+:CO_E1
+  ! NBASE F R
+
+:TOLENS                             # (--)  end, and have lens open the file
+  &"/apps/lens" FSFIND TL_A *
+  &"/lens" FSFIND TL_R *
+  &"The lens program is not on this disk. The file is saved: other programs can open it." SAY C
+  K 1 DIRTY T R
+:TL_A
+  &"/apps/lens" FILE RUNNEXT K 1 QUITS T R
+:TL_R
+  &"/lens" FILE RUNNEXT K 1 QUITS T R
+
+# ---------------------------------------------------------------------
+# the screen
+# ---------------------------------------------------------------------
+:TS        UI_TS F M R              # (n -- n letters' dots, whatever the screen)
+:AREA                               # (x y w h key --)  a click in there is that key
+  NA F K 40 M ATAB A AP T
+  AP F K 32 A T  AP F K 24 A T  AP F K 16 A T  AP F K 8 A T  AP F T
+  NA F K 1 A K 31 MIN NA T R
+:HITKEY                             # (-- key | 0)
+  K 0
+:HK_L                               # ( i )
+  D NA F L N HK_NO *
+  D K 40 M ATAB A AP T
+  AP F F  AP F K 8 A F  AP F K 16 A F  AP F K 24 A F  UI_IN C HK_YES *
+  K 1 A HK_L B
+:HK_YES
+  ! AP F K 32 A F R
+:HK_NO
+  ! K 0 R
+
+:BTN                                # (text x y key --)
+  BK T BY T BX T BS T
+  BS F STRLEN K 2 A K 8 M TS C BW T
+  BX F BY F BW F K 22 TS C K 0x2A1F4A FILLRECT
+  BX F BY F BW F UI_TS F K 0xFF2BD6 FILLRECT
+  BS F  BX F K 8 TS C A  BY F K 4 TS C A  K 0x00F0FF UI_PUT C
+  BX F BY F BW F K 22 TS C BK F AREA C R
+
+:WRAP                               # (text x y w rgb -- y')  over as many lines as it takes
+  WRC T  UI_TS F K 8 M V K 8 MAX K 200 MIN WRW T  WRY T WRX T WRP T
+:WR_L
+  WRP F f K 32 E N WR_1 *
+  WRP F K 1 A WRP T WR_L B
+:WR_1
+  WRP F f N WR_E *
+  K 0 WRS T  K 0
+:WR_N                               # ( i )  how much goes on this line
+  WRP F U A f
+  D N WR_CUT *
+  D K 10 E WR_CUT *
+  K 32 E N WR_2 *
+  D WRS T
+:WR_2
+  D WRW F L N WR_FULL *
+  K 1 A WR_N B
+:WR_FULL                            # break at the last space, if there is one
+  WRS F N WR_P *
+  ! WRS F WR_P B
+:WR_CUT
+  !
+:WR_P                               # ( n )
+  D WRP F WLB @ m
+  D WLB A K 0 Z t
+  WRP F A WRP T
+  WLB WRX F WRY F WRC F UI_PUT C
+  WRY F K 20 TS C A WRY T
+  WRP F f K 10 E N WR_L *
+  WRP F K 1 A WRP T WR_L B
+:WR_E
+  WRY F R
+
+:WIDE      UI_W F K 24 TS C S R     # (-- the width between the margins)
+:LEFT      K 12 TS C R
+
+:DRAW
+  __TICKS F DREW T  K 0 DIRTY T  K 0 NA T
+  K 0 K 0 UI_W F UI_AH F UI_BACK F FILLRECT
+  K 0 K 0 UI_W F K 36 TS C K 0x0C0820 FILLRECT
+  K 0 K 36 TS C UI_W F UI_TS F K 0xFF2BD6 FILLRECT
+  &"NCBI" LEFT C K 10 TS C K 0xFFE45E UI_PUT C
+  &"genes from the world's DNA library" K 52 TS C K 10 TS C K 0xA9B8D0 UI_PUT C
+  MODE F K 3 E MODE F K 4 E O DR_1 *
+  &"Help F1" UI_W F K 84 TS C S K 7 TS C K 1011 BTN C
+:DR_1
+  MODE F K 3 < VIEWS A F C R
+
+:DRASK                              # 0: the box
+  &"Type a gene, an animal or a virus, then press Enter." LEFT C K 50 TS C WIDE C K 0xF0F6FF WRAP C BXY T
+  LEFT C BXY F WIDE C K 28 TS C K 0x2A1F4A FILLRECT
+  LEFT C UI_TS F A  BXY F UI_TS F A  WIDE C K 2 TS C S  K 26 TS C  K 0x050308 FILLRECT
+  LINEB UI_NEW C  QB QSKIP C UI_ADD C K '_' UI_ADDC C
+  LINEB LEFT C K 8 TS C A BXY F K 6 TS C A K 0x39FF14 UI_PUT C
+  &"Search" LEFT C BXY F K 36 TS C A K 10 BTN C
+  &"Or click an example:" LEFT C BXY F K 70 TS C A K 0x5A6488 UI_PUT C
+  LEFT C EXX T  K 0
+:DA_L                               # ( i )
+  D NEX L N DA_E *
+  D K 3 < EXS A F  EXX F  BXY F K 92 TS C A  K 3 ' K 3000 A  BTN C
+  EXX F BW F A K 10 TS C A EXX T
+  K 1 A DA_L B
+:DA_E
+  !
+  MSG f DA_MSG *
+  &"INS is a gene's short name (insulin). NM_000207 is the number of one exact record. What you pick is saved on this disk, so it opens again without the internet."
+  LEFT C BXY F K 126 TS C A WIDE C K 0x5A6488 WRAP C ! DA_BAR B
+:DA_MSG
+  MSG LEFT C BXY F K 126 TS C A WIDE C K 0xFF9A3C WRAP C !
+:DA_BAR
+  &"type \xC2\xB7 Enter: search \xC2\xB7 F1: help \xC2\xB7 Esc: quit" UI_BAR C R
+:QSKIP                              # (text -- text')  its end, if the box is too small for all of it
+  D STRLEN WIDE C K 32 TS C S UI_TS F K 8 M V S K 0 MAX A R
+
+:LTOP      K 64 TS C R              # the list: where it begins, and how many fit
+:ROWH      K 40 TS C R
+:NROWS     UI_AH F LTOP C S ROWH C V K 1 MAX R
+:DRLIST                             # 1: the records
+  SEL F TOPN F L N DL_1 *
+  SEL F TOPN T
+:DL_1
+  SEL F TOPN F S NROWS C L DL_2 *
+  SEL F NROWS C S K 1 A TOPN T
+:DL_2
+  HOWB LEFT C K 42 TS C K 0xF0F6FF UI_PUT C
+  K 0 ROW T
+:DL_L
+  ROW F NROWS C L N DL_E *
+  ROW F TOPN F A NHIT F L N DL_E *
+  ROW F TOPN F A DLROW C
+  ROW F K 1 A ROW T DL_L B
+:DL_E
+  &"up/down \xC2\xB7 Enter: get this one \xC2\xB7 N: new search \xC2\xB7 F1: help \xC2\xB7 Esc: back" UI_BAR C
+  MSG f DL_MSG *
+  LINEB UI_NEW C &"record " UI_ADD C SEL F K 1 A UI_ADDN C &" of " UI_ADD C NHIT F UI_ADDN C
+  LINEB K 0xA9B8D0 UI_SAY C R
+:DL_MSG                             # over the list: it may be long
+  K 0 UI_AH F K 72 TS C S UI_W F K 72 TS C K 0x2A0F45 FILLRECT
+  MSG LEFT C UI_AH F K 66 TS C S WIDE C K 0xFF9A3C WRAP C ! R
+:DLROW                              # (i --)
+  D HAT C HP T
+  LTOP C ROW F ROWH C M A RY T
+  D SEL F E N DR_NS *
+  K 0 RY F UI_W F ROWH C K 2 TS C S K 0x2A0F45 FILLRECT
+  K 0 RY F K 4 TS C ROWH C K 2 TS C S K 0xFF2BD6 FILLRECT
+:DR_NS
+  K 0 RY F UI_W F ROWH C  K 4 ' K 3100 A AREA C !
+  LINEB UI_NEW C HP F K 16 A UI_ADD C &"   " UI_ADD C HP F F PUTCOM C &" bases" UI_ADD C
+  LINEB LEFT C RY F K 2 TS C A K 0x00F0FF UI_PUT C
+  HP F K 40 A LINEB WIDE C UI_TS F K 8 M V K 200 MIN CUTCPY C
+  LINEB LEFT C RY F K 20 TS C A K 0xF0F6FF UI_PUT C R
+
+:DRDONE                             # 2: it is on the disk
+  &"Saved as " &"Already on this disk: " FRESH F PICK2 C LINEB UI_NEW C UI_ADD C FILE UI_ADD C
+  LINEB LEFT C K 50 TS C WIDE C K 0x39FF14 WRAP C BXY T
+  NAMEB LEFT C BXY F WIDE C K 0xF0F6FF WRAP C BXY T
+  LINEB UI_NEW C NBASE F PUTCOM C &" bases" UI_ADD C
+  LINEB LEFT C BXY F K 0x00F0FF UI_PUT C
+  &"L: see it in lens" LEFT C BXY F K 32 TS C A K 'L' BTN C
+  &"N: new search" LEFT C BW F A K 10 TS C A BXY F K 32 TS C A K 'N' BTN C
+  MSG f DD_MSG *
+  &"lens draws it as a fractal, a walk, a dot plot and stained glass. Other programs in the apps folder open it too, such as garden, creatures and dnasong: give them the file's name."
+  LEFT C BXY F K 66 TS C A WIDE C K 0x5A6488 WRAP C ! DD_BAR B
+:DD_MSG
+  MSG LEFT C BXY F K 66 TS C A WIDE C K 0xFF9A3C WRAP C !
+:DD_BAR
+  &"L: lens \xC2\xB7 N: new search \xC2\xB7 F1: help \xC2\xB7 Esc: back" UI_BAR C R
+:PICK2                              # (a b flag -- a if flag, or b)
+  P2_1 *
+  & R
+:P2_1
+  ! R
+
+:DRHELP                             # 3: help
+  HPAGE F K 3 < HELPS A F LEFT C K 44 TS C WIDE C K 0xF0F6FF WRAP C !
+  HPAGE F K 2 L HB_1 *
+  &"left: page before \xC2\xB7 Esc: close the help" UI_BAR C HB_2 B
+:HB_1
+  &"right or Enter: next page \xC2\xB7 Esc: close the help" UI_BAR C
+:HB_2
+  LINEB UI_NEW C &"page " UI_ADD C HPAGE F K 1 A UI_ADDN C &" of 3" UI_ADD C
+  LINEB K 0xA9B8D0 UI_SAY C R
+
+:DRBUSY                             # 4: waiting for NCBI
+  STAGE LEFT C K 60 TS C WIDE C K 0xF0F6FF WRAP C BXY T
+  GOTN F N DB_1 *
+  LINEB UI_NEW C GOTN F K 10 > PUTCOM C &" KB so far" UI_ADD C
+  LINEB LEFT C BXY F K 0x00F0FF UI_PUT C
+:DB_1
+  &"Esc: stop" UI_BAR C R
+
+# ---------------------------------------------------------------------
+# keys and the mouse
+# ---------------------------------------------------------------------
+:KEYS
+  UI_KEY C D K -1 E KE_E *
+  D K 2000 E N KE_1 *
+  ! HITKEY C D N KE_E *
+:KE_1
+  K 1 DIRTY T
+  D K 1011 E KE_HELP *
+  MODE F K 3 < KEYT A F C
+  QUITS F N KEYS *
+  R
+:KE_E
+  ! R
+:KE_HELP
+  !
+  MODE F K 3 E KEYS *
+  MODE F HBACK T  K 0 HPAGE T  K 3 MODE T KEYS B
+
+:BACKTO0   K 0 MODE T  K 0 MSG t R
+
+:KASK                               # (key --)  0: typing
+  D K 27 E KA_Q *
+  D K 10 E U K 13 E O KA_GO *
+  D K 8 E U K 127 E O KA_BS *
+  D K 3000 S NEX ULT KA_EX *
+  D K 32 L U K 126 G O KA_X *
+  QN F K 60 L N KA_X *
+  QB QN F A t  QN F K 1 A QN T  K 0 QB QN F A t  K 0 MSG t R
+:KA_X      ! R
+:KA_Q      ! K 1 QUITS T R
+:KA_GO     ! GO C R
+:KA_BS     ! QN F N KA_R *
+  QN F K 1 S QN T  K 0 QB QN F A t
+:KA_R      R
+:KA_EX     K 3000 S K 3 < EXS A F QB K 60 CUTCPY C  QB STRLEN QN T GO C R
+
+:KLIST                              # (key --)  1
+  UPC1 C
+  D K 27 E KL_B *
+  D K 'N' E KL_N *
+  D K 1001 E KL_UP *
+  D K 1002 E KL_DN *
+  D K 10 E U K 13 E O KL_GO *
+  D K 3100 S NHIT F ULT KL_CLICK *
+  ! R
+:KL_B      ! BACKTO0 C R
+:KL_N      ! NEWQ C R
+:KL_UP     ! K 0 MSG t SEL F K 1 S K 0 MAX SEL T R
+:KL_DN     ! K 0 MSG t SEL F K 1 A NHIT F K 1 S MIN SEL T R
+:KL_GO     ! FETCHIT C R
+:KL_CLICK                           # a second click on the same one gets it
+  K 3100 S D SEL F E KL_GO *
+  SEL T K 0 MSG t R
+
+:KDONE                              # (key --)  2
+  UPC1 C
+  D K 27 E KD_B *
+  D K 'N' E KL_N *
+  D K 'L' E KD_L *
+  ! R
+:KD_L      ! TOLENS C R
+:KD_B                               # back to the list it came from, if there was one
+  ! K 0 MSG t
+  HOWB f N NHIT F N O KD_B0 *
+  K 1 MODE T R
+:KD_B0
+  BACKTO0 C R
+
+:KHELP                              # (key --)  3
+  D K 27 E KH_X *
+  D K 1004 E KH_P *
+  D K 1003 E U K 10 E O U K 13 E O U K 32 E O KH_N *
+  ! R
+:KH_X      ! HBACK F MODE T R
+:KH_P      ! HPAGE F K 1 S K 0 MAX HPAGE T R
+:KH_N      ! HPAGE F K 1 A K 2 MIN HPAGE T R
+:KBUSY     ! R
+
+:NEWQ      K 0 QN T  K 0 QB t  K 0 HOWB t BACKTO0 C R
+:UPC1                               # (key -- key)  only letters: the arrows are numbers over 1000
+  D K 256 L N U1_R *
+  UPC C
+:U1_R
+  R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:VIEWS    .quad DRASK DRLIST DRDONE DRHELP DRBUSY
+:KEYT     .quad KASK KLIST KDONE KHELP KBUSY
+:HELPS    .quad HELP1 HELP2 HELP3
+:HOWT     .quad HO_T0 HO_T1 HO_T1 HO_T3
+:EXS      .quad EX_1 EX_2 EX_3 EX_4
+:EX_1     .string "insulin"
+:EX_2     .string "LEP mouse"
+:EX_3     .string "zika virus"
+:EX_4     .string "NM_000207"
+:HO_T0    .string "The gene "
+:HO_T1    .string "Genes whose names begin with "
+:HO_T3    .string "Genes about "
+:HELP1    .string "HOW TO SEARCH\nNCBI is a public library in the USA that keeps the DNA scientists have read. This program finds a gene there and saves it on your disk.\n\nType one of these, then press Enter:\nINS           a gene, from a human\nLEP mouse     a gene, then the animal\nzika virus    a virus, all of its DNA\nNM_000207     the number of one record\n\nYou need the internet for a new search."
+:HELP2    .string "PICKING A RECORD\nA search gives a list, with the best match at the top. Each record has a number, a length and a name. A base is one letter of DNA: A, C, G or T.\n\nMove with the up and down arrows and press Enter, or click a record twice.\n\nNM_ numbers are genes, NC_ numbers are whole genomes. \"Transcript variant\" means one of several versions of a gene. If you are not sure, take the top one."
+:HELP3    .string "AFTER THE DOWNLOAD\nThe DNA is saved in the folder /dna/ncbi, in a file named after its number, like NM_000207.fa. It opens again without the internet.\n\nPress L to see it as pictures in lens, or N for a new search.\n\nOn the desktop, open the dna folder and then ncbi to find your files. To take one away, use the files program."
+.align 8
+:QN       .quad 0
+:QUITS    .quad 0
+:MODE     .quad 0                   # 0 the box, 1 the list, 2 saved, 3 help, 4 busy
+:DIRTY    .quad 1
+:DREW     .quad 0
+:FRAMES   .quad 0
+:CANCEL   .quad 0
+:TRIES    .quad 0
+:LASTQ    .quad 0
+:KTRY     .quad 0
+:NHIT     .quad 0
+:NIDS     .quad 0
+:SEL      .quad 0
+:TOPN     .quad 0
+:ROW      .quad 0
+:RY       .quad 0
+:HP       .quad 0
+:NBASE    .quad 0
+:RLEN     .quad 0
+:CEND     .quad 0
+:FRESH    .quad 0
+:GOTN     .quad 0
+:HPAGE    .quad 0
+:HBACK    .quad 0
+:ACCV     .quad 0
+:NPREV    .quad 0
+:XS       .quad 0
+:CC_M     .quad 0
+:CX_M     .quad 0
+:CX_D     .quad 0
+:CQP      .quad 0
+:WSP      .quad 0
+:NA       .quad 0
+:AP       .quad 0
+:BK       .quad 0
+:BX       .quad 0
+:BY       .quad 0
+:BS       .quad 0
+:BW       .quad 0
+:BXY      .quad 0
+:EXX      .quad 0
+:WRC      .quad 0
+:WRW      .quad 0
+:WRX      .quad 0
+:WRY      .quad 0
+:WRP      .quad 0
+:WRS      .quad 0
+:ATAB     .zero 1280
+:QB       .zero 64
+:CQ       .zero 64
+:GB       .zero 64
+:OB       .zero 64
+:IDONE    .zero 24
+:FILE     .zero 64
+:LINEB    .zero 512
+:WLB      .zero 256
+:HOWB     .zero 256
+:STAGE    .zero 128
+:STAGE2   .zero 128
+:NAMEB    .zero 208
+:MSG      .zero 512
+:IDS      .zero 1024
+:HTMP     .zero 256
+:URLB     .zero 1024

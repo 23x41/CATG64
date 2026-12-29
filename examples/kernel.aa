@@ -409,9 +409,12 @@
   RUNPROG C R
 
 :RUNPROG                          # ( name -- )
+  K 0 __RN_ON T
+:RP_GO
   EXEC
   __GATC_END C                    # close what a converted GATC program left open
   __HV_PIT C                      # a program may have changed the timer
+  D N __RN_ON F P RP_NEXT *       # it asked for another to follow it (RUNNEXT)
   D N RP_OK *
   D K -1 E RP_NF *
   D K -2 E RP_NP *
@@ -419,6 +422,10 @@
   D K -5 E RP_CRASH *
   D K -7 E RP_BUILD *              # the assembler already said what is wrong
   ! "disk read error" R
+:RP_NEXT
+  ! K 0 __RN_ON T  __RN_ARGS __ARGS T
+  __GM_RENAME C                   # (its window takes the new name)
+  __RN_NAME RP_GO B
 :RP_OK
   ! R
 :RP_BUILD

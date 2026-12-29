@@ -307,6 +307,9 @@
 :__BI_PLACE                    # (rec --)
   __BI_PR T
   __BR_FLUSH C
+  __BL_MM F N __BIP_M *
+  __BI_PR F F __BL_MTHING B
+:__BIP_M
   K 0 __BI_G T
   __BR_LINEW F N __BIP_FIT *
   K 4 __BI_G T

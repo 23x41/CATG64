@@ -73,6 +73,21 @@ CASES = [
     ("lists, quotes and definitions in the browser's own sheet; lines between blocks",
      P("", "<div>words<p id=a>x</p>more</div><ul id=b><li id=c>x</li><li><ul id=d><li>y</li></ul></li></ul><blockquote id=e>x</blockquote><dl id=f><dt>t<dd id=g>d</dl><a href=x style='display:block' id=h>x</a><span id=i style='display:block;width:50px'>x</span>"),
      {"a": [0, 20, 1010, 20], "b": [0, 76, 1010, 40], "c": [40, 76, 970, 20], "d": [40, 96, 970, 20], "e": [40, 132, 930, 20], "f": [0, 168, 1010, 40], "g": [40, 188, 970, 20], "h": [0, 224, 1010, 20], "i": [0, 244, 50, 20]}),
+    ("tables: columns as wide as asked, spacing and padding, a row as high as its highest cell",
+     P(".s{border-spacing:2px}.s td{padding:1px}", "<table id=a class=s><tr><td id=b width=100>x</td><td id=c style='width:50px;height:60px'>x</td></tr><tr><td id=d>x</td><td id=e>x</td></tr></table>"
+       "<table id=f width=500 cellspacing=0 cellpadding=5><tr><td id=g width=200>x</td><td id=h>x</td></tr></table>"),
+     {"a": [0, 0, 160, 90], "b": [2, 2, 102, 62], "c": [106, 2, 52, 62], "d": [2, 66, 102, 22], "e": [106, 66, 52, 22], "f": [0, 90, 500, 30], "g": [0, 90, 210, 30], "h": [210, 90, 290, 30]}),
+    ("colspan, rowspan, percentages, a caption, vertical-align",
+     P("table{border-spacing:0;width:1000px}td,th{padding:0}", "<table id=a><caption id=k>cap</caption><tr><td id=b width='20%'>x</td><td id=c width='30%'>x</td><td id=d width='50%'>x</td></tr>"
+       "<tr><td id=e colspan=2>x</td><td id=f rowspan=2><div id=m style='height:40px;width:10px'></div></td></tr><tr><td id=g>x</td><td id=h><div id=n style='height:10px;width:10px'></div></td></tr></table>"),
+     {"k": [0, 0, 1000, 20], "b": [0, 20, 200, 20], "c": [200, 20, 300, 20], "d": [500, 20, 500, 20], "e": [0, 40, 500, 20], "f": [500, 40, 500, 40], "g": [0, 60, 200, 20], "h": [200, 60, 300, 20],
+      "m": [500, 40, 10, 40], "n": [200, 65, 10, 10]}),
+    ("a table in the middle, one in another, rows with a background, contents at the top, middle and bottom",
+     P("table{border-spacing:0}td{padding:0}", "<table id=a align=center width=400><tr id=r><td id=b width=300><table id=c width='100%'><tr><td id=d width=40>x</td><td id=e>x</td></tr></table></td><td id=f>x</td></tr></table>"
+       "<center><table id=g><tr><td id=h width=70>x</td></tr></table></center>"
+       "<table><tr><td width=60 style='height:100px;vertical-align:top'><div id=o style='width:50px'>x</div></td><td width=60><div id=p style='width:50px'>x</div></td><td style='vertical-align:bottom'><div id=q style='width:50px'>x</div></td></tr></table>"),
+     {"a": [305, 0, 400, 20], "r": [305, 0, 400, 20], "b": [305, 0, 300, 20], "c": [305, 0, 300, 20], "d": [305, 0, 40, 20], "e": [345, 0, 260, 20], "f": [605, 0, 100, 20], "g": [470, 20, 70, 20], "h": [470, 20, 70, 20],
+      "o": [0, 40, 50, 20], "p": [60, 80, 50, 20], "q": [120, 120, 50, 20]}),
 ]
 
 

@@ -36,7 +36,7 @@
 # else 1.5 MB between TLS's buffers and the assembler's: the linked
 # sheets, then the rules, then the styles.  What does not fit is left out.
 # =====================================================================
-.const CSS_LO     0x2A80000
+.const CSS_LO     0x2B00000
 .const CSS_LOEND  0x2BFFF00
 .const CSS_HI     0x17500000
 .const CSS_HIEND  0x17FFFF00
@@ -52,7 +52,7 @@
 .const SO_FS      8              # font size, in 1/100 pixel
 .const SO_BOLD    16
 .const SO_ITAL    24
-.const SO_ALIGN   32             # 0 left  1 centre  2 right
+.const SO_ALIGN   32             # 0 left  1 centre  2 right  3 centre, the boxes in it too (<center>)
 .const SO_WS      40             # 0 normal  1 nowrap  2 pre  3 pre-wrap
 .const SO_VIS     48             # 1: hidden, its place kept
 .const SO_DECO    56             # 2 underlined  0x40 struck through
@@ -1829,7 +1829,50 @@
   __CS_VA K 16 A F N __CSNU_R *
   K 1 __CS_UNL T __CS_VA __CS_APPLY C K 0 __CS_UNL T R
 
+:__CS_TATTR                    # (node name -- n | -1)  a number in an attribute of a table
+  __JSD_ATTRP C D N __CSTA_0 *                   # ( p n )
+  ! __CS_P T __CS_NUM C N __CSTA_1 *
+  K 1000 V K 0 __MAX C K 60 __MIN C R
+:__CSTA_0
+  !
+:__CSTA_1
+  ! K -1 R
+:__CS_FOUR1                    # (px offset --)  at all four sides of CSS_WK
+  CSS_WK A U U T K 8 A U U T K 8 A U U T K 8 A T R
+:__CS_TBORD                    # a grey line round it
+  K 1 SO_BT __CS_FOUR1 C K 1 SO_BST __CS_FOUR1 C K 0x9A9AA4 SO_BCT __CS_FOUR1 B
+:__CS_CELLA                    # cellpadding= and border= of the table a cell is in
+  __CS_EL F K 8 A F K 4
+:__CSCA_L                      # ( node n )
+  U N __CSCA_E *  D N __CSCA_E *
+  U F K 255 P K 1 E N __CSCA_E *
+  U K 32 A F &"table" __STREQ C __CSCA_T *
+  K 1 S Z K 8 A F Z __CSCA_L B
+:__CSCA_E
+  ! ! R
+:__CSCA_T
+  !
+  D &"cellpadding" __CS_TATTR C D K 0 L __CSCA_1 *
+  D SO_PT __CS_FOUR1 C
+:__CSCA_1
+  !
+  &"border" __CS_TATTR C K 0 G __CS_TBORD * R
+:__CS_TABLEA                   # cellspacing= and border= of a table
+  __CS_EL F &"cellspacing" __CS_TATTR C D K 0 L __CSTB_1 *
+  D CSS_WK SO_BSP A T
+:__CSTB_1
+  !
+  __CS_EL F &"border" __CS_TATTR C K 0 G __CS_TBORD * R
+
 :__CS_ATTRS                    # bgcolor= width= align= ... of __CS_EL
+  __CS_PC F K 1 E __CSAT_GO *
+  __CS_EL F K 32 A F
+  D &"table" __STREQ C N __CSAT_NT *
+  __CS_TABLEA C
+:__CSAT_NT
+  D &"td" __STREQ C Z &"th" __STREQ C O N __CSAT_GO *
+  __CS_CELLA C
+:__CSAT_GO
   __CS_EL F K 40 A F
 :__CSAT_L                      # ( attribute )
   D N __CSPD_R0 *
@@ -1850,6 +1893,9 @@
   ! K 1 CSS_WK SO_WS A T __CSAT_N B
 :__CSAT_AL                     # align=: of a table, where it stands
   ! __CS_EL F K 32 A F &"table" __STREQ C __CSAT_TB *
+  D K 16 A F D &"center" __BR_PFX C Z &"CENTER" __BR_PFX C O N __CSAT_AL1 *
+  K 3 CSS_WK SO_ALIGN A T __CSAT_N B
+:__CSAT_AL1
   K 5 U D K 16 A F Z K 24 A F __CS_AV C __CSAT_N B
 :__CSAT_TB
   D K 16 A F D &"center" __BR_PFX C Z &"CENTER" __BR_PFX C O N __CSAT_N *
@@ -1898,6 +1944,9 @@
 :__CSFI_IN0
   !
 :__CSFI_3
+  CSS_WK SO_DISP A F DI_TABLE E CSS_WK SO_ALIGN A F K 3 E P N __CSFI_AL *
+  K 0 CSS_WK SO_ALIGN A T                        # a table that <center> puts in the middle: not its words
+:__CSFI_AL
   CSS_WK SO_BT A K 4
 :__CSFI_B                      # ( at n )  borders: no line, no width
   D N __CSFI_BE *
@@ -2119,7 +2168,7 @@
            .string "upper-alpha" .byte 1 .string "lower-latin" .byte 1 .string "upper-latin" .byte 1
            .string "lower-roman" .byte 1 .string "upper-roman" .byte 1 .byte 0
 :CSS_ALGN   .string "left" .byte 0 .string "start" .byte 0 .string "justify" .byte 0 .string "center" .byte 1
-           .string "-webkit-center" .byte 1 .string "middle" .byte 1 .string "right" .byte 2 .string "end" .byte 2 .byte 0
+           .string "-webkit-center" .byte 3 .string "middle" .byte 1 .string "right" .byte 2 .string "end" .byte 2 .byte 0
 :CSS_VALN   .string "baseline" .byte 0 .string "top" .byte 1 .string "text-top" .byte 1 .string "middle" .byte 2
            .string "center" .byte 2 .string "bottom" .byte 3 .string "text-bottom" .byte 3 .byte 0
 :CSS_DISP   .string "none" .byte 0 .string "inline" .byte 1 .string "block" .byte 2 .string "flow-root" .byte 2
@@ -2177,25 +2226,25 @@
 .ascii "section,article,header,footer,nav,main,aside,figure,figcaption,center,details,summary,hgroup,search,dialog,optgroup{display:block}"
 .ascii "li{display:list-item} [hidden],script,style,template,noscript,svg,math,meta,link,base,col,colgroup,datalist,param,source,track,area,map{display:none}"
 .ascii "dialog:not([open]){display:none}"
-.ascii "table{display:table} tr{display:table-row} thead,tbody,tfoot{display:table-row-group} caption{display:table-caption;text-align:center}"
-.ascii "td,th{display:table-cell;vertical-align:middle}"
+.ascii "table{display:table} tr{display:table-row;vertical-align:middle} thead,tbody,tfoot{display:table-row-group} caption{display:table-caption;text-align:center}"
+.ascii "td,th{display:table-cell;vertical-align:inherit}"
 .ascii "h1{font-size:2em} h2{font-size:1.5em} h3{font-size:1.17em} small,sub,sup{font-size:.83em}"
 .ascii "b,strong,th,h1,h2,h3,h4,h5,h6{font-weight:bold} i,em,cite,var,dfn,address{font-style:italic}"
 .ascii "a:link{text-decoration:underline} u,ins{text-decoration:underline} s,strike,del{text-decoration:line-through}"
-.ascii "pre,listing,xmp{white-space:pre} nobr{white-space:nowrap} center,th{text-align:center}"
+.ascii "pre,listing,xmp{white-space:pre} nobr{white-space:nowrap} th{text-align:center} center{text-align:-webkit-center}"
 .ascii "ol{list-style:decimal} ul,menu,dir{list-style:disc}"
 .ascii "input,select,textarea,button{text-align:left;text-decoration:none;text-transform:none}"
 .byte 0
 :CSS_NEON                     # a page without colours of its own: the browser's
 .ascii "body{margin:8px 16px} p,h1,h2,h3,h4,h5,h6,ul,ol,menu,dir,dl,pre,listing,xmp,table,blockquote,figure,fieldset{margin:10px 0}"
-.ascii ":is(ul,ol,menu,dir) :is(ul,ol,menu,dir){margin:0} ul,ol,menu,dir{padding-left:32px} blockquote{margin-left:32px} dd{margin-left:32px} hr{margin:6px 0}"
+.ascii ":is(ul,ol,menu,dir) :is(ul,ol,menu,dir){margin:0} ul,ol,menu,dir{padding-left:32px} blockquote{margin-left:32px} dd{margin-left:32px} hr{margin:6px 0} table{border-spacing:2px} td,th{padding:1px 8px}"
 .ascii "h1{color:#ff2bd6} h2{color:#ffe45e} h3{color:#39ff14} h4,h5,h6,b,strong,th{color:#fff} i,em,cite,var,dfn,address{color:#c8a2ff}"
 .ascii "code,tt,kbd,samp,pre,listing,xmp{color:#9cffb0} mark{background:#5a4a00} a:link{color:#00f0ff}"
 .ascii ":is(h1,h2,h3,h4,h5,h6,a:link,code,tt,kbd,samp,pre) :is(b,strong,i,em,cite,var,code,tt,kbd,samp){color:inherit}"
 .byte 0
 :CSS_PAPER                    # a page with colours: black on white, as it expects
 .ascii "body{margin:8px} p,ul,ol,menu,dir,dl,pre,listing,xmp{margin:1em 0} h1{margin:.67em 0} h2{margin:.83em 0} h3{margin:1em 0} h4{margin:1.33em 0}"
-.ascii "h5,h6{margin:1.67em 0} blockquote,figure{margin:1em 40px} :is(ul,ol,menu,dir) :is(ul,ol,menu,dir){margin:0} ul,ol,menu,dir{padding-left:40px} dd{margin-left:40px} hr{margin:8px 0}"
+.ascii "h5,h6{margin:1.67em 0} blockquote,figure{margin:1em 40px} :is(ul,ol,menu,dir) :is(ul,ol,menu,dir){margin:0} ul,ol,menu,dir{padding-left:40px} dd{margin-left:40px} hr{margin:8px 0} table{border-spacing:2px} td,th{padding:1px}"
 .ascii "a:link{color:#0a48c4} mark{background:#ff0;color:#000}"
 .byte 0
 :CSS_COLS                     # the colours with names: red, green, blue

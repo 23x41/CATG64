@@ -844,7 +844,7 @@
   "  " __BR_NRUN F PUTN " runs, " __BR_NLK F PUTN " links, " __DM_NN F PUTN " nodes" CR R
 
 :__BR_WALK                     # every node in order: what the tokeniser met, as it met it
-  __DM_ROOT F K 16 A F __BR_ND T
+  K 0 __BR_WR T __DM_ROOT F K 16 A F __BR_ND T
 :__BRWK_L
   __BR_ND F D N __BRWK_E *
   D F K 255 P
@@ -852,11 +852,15 @@
   K 3 E __BRWK_END *
   D __BR_HIDDEN C __BRWK_HID *
   D __BR_EVOPEN C
+  __BL_SKIP F __BRWK_SKIP *                      # laid out already, all of it (a table)
   K 16 A F D N __BRWK_LEAF *
   __BR_ND T __BRWK_L B         # into its children
+:__BRWK_SKIP
+  K 0 __BL_SKIP T
 :__BRWK_LEAF
   ! __BR_ND F __BR_EVEND C
 :__BRWK_NX                     # the next sibling, or up: each parent's end on the way
+  __BR_ND F __BR_WR F E __BRWK_R *               # (only this element was asked for)
   __BR_ND F K 24 A F D N __BRWK_UP *
   __BR_ND T __BRWK_L B
 :__BRWK_UP
@@ -872,6 +876,8 @@
   ! __BRWK_NX B
 :__BRWK_END                    # ( node )  an end tag with nothing open by its name
   __BR_EVCLOSE C __BRWK_NX B
+:__BRWK_R
+  R
 :__BRWK_E
   ! R
 
@@ -1085,6 +1091,7 @@
   __BR_LINEW F N __BRF_NSP *
   __BR_SP F K 3 < __BR_SPW T
 :__BRF_NSP
+  __BL_MM F __BL_MWORD *                         # only measured
   __BR_NOWR F __BRF_FIT *
   __BR_X F __BR_SPW F A __BR_WW F A __BR_RM F G N __BRF_FIT *
   __BR_LINEW F N __BRF_CUT *
@@ -1160,6 +1167,7 @@
   ! R
 
 :__BR_NL                       # the line ends
+  __BL_MM F __BL_MNL *
   __BR_LINED C
   __BR_LH F D N N __BRN_H *
   ! __BL_COMMIT C __BR_STY C __BR_OLH F
@@ -1171,7 +1179,7 @@
   K 0 __BR_LDX T
   __BR_LINEW F N __BRLD_1 *
   __BR_LAL F N __BRLD_1 *
-  __BR_RM F __BR_X F S K 0 __MAX C  __BR_LAL F K 1 E > __BR_LDX T
+  __BR_RM F __BR_X F S K 0 __MAX C  __BR_LAL F K 1 P > __BR_LDX T
 :__BRLD_1
   __BR_L0 F
 :__BRLD_L                      # ( i )
@@ -1348,12 +1356,8 @@
 
 # what the tags do (open, close)
 :__BH_BR   __BR_FLUSH C __BR_NL B
-:__BH_TD
-  __BR_LINEW F N __BHT_R *
-  __BR_X F K 24 A __BR_X T K 0 __BR_SP T K 0 __BR_RUN T
-:__BHT_R
-  R
 :__BH_AO
+  __BL_MM F __BHA_R *
   __BR_HV F N __BHA_R *
   __BR_NLK F BR_MAXL L N __BHA_R *
   __BR_HP F __BR_HL F A K 2 A BR_HREFEND ULT N __BHA_R *
@@ -1381,6 +1385,7 @@
 :__BH_ULC
   __BR_LDEP __BR_DEC B
 :__BH_LI                       # its bullet or number waits for its first line (lib/brbox.aa)
+  __BL_MM F __BHS_R *
   __BR_S F SO_DISP A F DI_ITEM E N __BHS_R *
   __BL_MKN F N __BHL_1 *
   __BL_MARKEND C __BL_MARK C K 0 __BR_LINEW T    # (the item around this one begins with a list)
@@ -1397,6 +1402,7 @@
 :__BHL_BUL
   &"\xE2\x80\xA2" K 1 __BR_S F __BL_MARKSET B
 :__BH_HR
+  __BL_MM F __BHS_R *
   __BR_S F SO_BT A F __BR_S F SO_BB A F O __BR_S F SO_BG A F K 0 L N O __BHS_R *   # the page draws its own
   __BL_COMMIT C
   __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __BHH_F *
@@ -1511,7 +1517,6 @@
 .quad __BT_TEXTAREA __FO_TAO __FO_TAC  __BT_INPUT __FO_INPUT 0       __BT_BUTTON __FO_BTNO __FO_BTNC
 .quad __BT_UL __BH_ULO __BH_ULC     __BT_OL __BH_OLO __BH_ULC     __BT_MENU __BH_ULO __BH_ULC
 .quad __BT_DIR __BH_ULO __BH_ULC    __BT_LI __BH_LI 0
-.quad __BT_TD __BH_TD 0             __BT_TH __BH_TD 0
 .quad __BT_HR __BH_HR 0             __BT_IMG __BH_IMG 0           __BT_TITLE __BH_TIO __BH_TIC
 .quad __BT_FORM __FO_FORMO __FO_FORMC
 .quad   __BT_OPTION __FO_OPTO __FO_OPTC
@@ -1529,8 +1534,6 @@
 :__BT_MENU     .string "menu"
 :__BT_DIR      .string "dir"
 :__BT_LI       .string "li"
-:__BT_TD       .string "td"
-:__BT_TH       .string "th"
 :__BT_HR       .string "hr"
 :__BT_IMG      .string "img"
 :__BT_TITLE    .string "title"
@@ -1594,6 +1597,7 @@
 :__BR_UVIS   .quad 0          # how many characters the box shows
 :__BR_EL     .quad 0          # the element text goes into, and its style
 :__BR_S      .quad 0
+:__BR_WR     .quad 0          # the walk ends after this element (0: goes on to the end)
 :__BR_NOWR   .quad 0          # its lines are not broken
 :__BR_OLH    .quad 0          # its line height
 :__BR_IBG    .quad 0

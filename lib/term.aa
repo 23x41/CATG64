@@ -739,6 +739,9 @@
   K 18 GETREG Z CLI __T_PUSH C K 18 SETREG R
 
 :__TERM_EVENT                  # (-- event | -1)
+  __TE_NEXT C D K -1 E __TE_NONE *
+  __TICKS F __RB_AT T R                         # (when: the kernel's RUNPROG asks)
+:__TE_NEXT
   __T_TKPOP F D __TE_TASK *
   !
   __T_WMHOOK F D __TE_WM *

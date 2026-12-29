@@ -1,0 +1,10 @@
+# round.aa -- for tests/runnexttest.py: has another program run and comes back after it
+#   round          hello, then this again          round edit     the editor on /new.txt, then this again
+  ARGV &"back" STREQ RO_BACK *
+  &"/round" &"back" RUNBACK
+  ARGV &"edit" STREQ RO_EDIT *
+  &"/hello" &"" RUNNEXT R
+:RO_EDIT
+  &"edit" &"/new.txt" RUNNEXT R
+:RO_BACK
+  "round is back" CR R

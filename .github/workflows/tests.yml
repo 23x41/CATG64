@@ -186,9 +186,11 @@ jobs:
         run: python3 tests/viewtest.py
       - name: "ncbi: the gene finder against a fake NCBI -- its searches and their order as playground/ncbi.js has them"
         run: python3 tests/ncbiapptest.py
+      - name: "ncbi: a downloaded gene in other programs, and back"
+        run: python3 tests/ncbiapptest.py open
       - name: "WEBGET: a program's downloads -- whole, cut short, stopped, refused"
         run: python3 tests/webgettest.py
-      - name: "RUNNEXT: one program ends and another takes its place, at the shell and in a window"
+      - name: "RUNNEXT and RUNBACK: one program ends, another takes its place and the first comes back, at the shell and in a window"
         run: python3 tests/runnexttest.py
   play:
     name: the DNA games

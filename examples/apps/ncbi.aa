@@ -1,17 +1,22 @@
-# ncbi.aa -- find any gene at NCBI, keep it as DNA on the disk, and look at it
+# ncbi.aa -- find any gene at NCBI, keep it as DNA on the disk, and open it in other programs
 #   catg> ncbi                   a box to type in, and examples to click
 #   catg> ncbi LEP mouse         the same, with the search already done
+#   catg> ncbi /dna/ncbi/NM_000207.fa      a file you have: what to open it with
 #
 #   what to type   a gene                INS, insulin        (human, if no animal is named)
 #                  a gene, an animal     LEP mouse
 #                  a virus or a genome   zika virus
 #                  a record's number     NM_000207
-#   Enter   search, or fetch the record picked      arrows, mouse   pick a record
-#   L       open it in lens                         N               another search
-#   F1      help, on three pages                    Esc             back, and at last out
+#   the list       arrows, mouse   pick a record        Enter   download it, or open it
+#                  A   download them all                 N   another search
+#   a file         arrows, mouse   pick a program        Enter   open the file in it
+#                  S save as   R rename   D delete       L   straight to lens
+#   everywhere     F1 help, on five pages   F2 my downloads   Esc back, and at last out
 #
 # A record is saved as /dna/ncbi/NM_000207.fa.  One that is there already
-# opens from the disk, without the network.
+# opens from the disk, without the network.  The program a file is opened in
+# takes this one's place, and this one comes back when it ends (RUNNEXT and
+# RUNBACK).  Which programs there are, and what each needs, is the table PROGS.
 #
 # NCBI is asked three times: esearch gives the numbers of the records that
 # match, esummary their names and lengths, efetch the DNA.  The searches, and
@@ -21,23 +26,41 @@
 # letters are counted, and have to be as many as esummary said.
 
 .const HITS   0x500000              # the records found: HSZ bytes each
-.const HSZ    256                   #   +0 bases  +8 for sorting  +16 number  +40 name
+.const HSZ    256                   #   +0 bases  +8 for sorting  +16 number  +40 name  +240 on the disk?
 .const HMAX   40
 .const HSHOW  12
 .const RB     0x600000              # what NCBI answered, or the file
 .const RBMAX  0x300000              # (as much as the DNA programs read: fasta.inc)
 .const BASEMAX 3000000
+.const FILES  0x510000              # /dna/ncbi: an entry of 64 bytes each, as FSLIST has them
+.const FTITLE 0x520000              # and the first line of each: 128 bytes, the first 0 = not read yet
+.const FMAX   400
+.const NPROG  28                    # programs to open a file with: PROGS
+.const PSZ    64
+.const NAMAX  160                   # places to click on one screen
+.const NHELP  5
 .const NEX    4                     # examples to click
 .const GAP    40                    # ticks between two requests
   MAIN B
+.include "fasta.inc"
+.include "dna.inc"
 .include "ui.inc"
 :MAIN
   UI_OPEN C N NOFB *
   K 1 UI_CASE T
+  FA_ARGS C
+  FA_ARG1 F f K '/' E MA_FILE *
   ARGV QB K 60 CUTCPY C
   QB STRLEN QN T
   QN F N LOOP *
-  GO C
+  GO C LOOP B
+:MA_FILE                            # a file, and perhaps the program that was open last
+  FA_ARG2 F ATOI K 0 MAX NPROG K 1 S MIN PSEL T
+  FA_ARG1 F FILE K 63 CUTCPY C
+  FILE FSFIND MA_F1 *
+  MSG UI_NEW C &"There is no file " UI_ADD C FILE UI_ADD C LOOP B
+:MA_F1
+  OPENFILE C
 :LOOP
   KEYS C
   QUITS F BYE *
@@ -360,7 +383,7 @@
   NHIT F N GO_NX *
   KTRY F HOW C
   RANK C
-  NHIT F HSHOW MIN NHIT T
+  NHIT F HSHOW MIN NHIT T  MARK C
   K 0 SEL T  K 0 TOPN T  K 1 MODE T  K 1 DIRTY T R
 :GO_NX
   KTRY F K 1 A KTRY T GO_L B
@@ -384,11 +407,12 @@
   ASK C K 0 L GO_FAIL *
   SUMMARY C
   NHIT F N GO_NOREC *
-  K 0 SEL T  K 0 HOWB t  FETCHIT C
-  MODE F K 1 E N GA_R *             # it did not come: back to the box, not to a list of one
-  K 0 MODE T
-:GA_R
-  R
+  K 0 SEL T  K 0 HOWB t  K 0 NHIT T
+  K 0 HAT C HP T  HP F K 16 A PATHOF C
+  FILE FSFIND GO_HAVE *
+  GET1 C K 1 E N GO_FAIL *          # it did not come: back to the box, not to a list of one
+:GO_HAVE
+  OPENFILE C R
 :GO_NOREC
   MSG UI_NEW C &"NCBI has no DNA record called " UI_ADD C CQ UI_ADD C
   &". Check the number, or search for the gene's name instead." UI_ADD C GO_FAIL B
@@ -505,15 +529,67 @@
 :PA_E
   ! ! &".fa" UI_ADD C R
 
-:FETCHIT                            # (--)  the record SEL
-  K 0 CANCEL T  K 0 MSG t
+:MARK                               # (--)  which of the records are on the disk?
+  K 0
+:MK_L                               # ( i )
+  D NHIT F L N MK_E *
+  D HAT C D K 16 A PATHOF C  FILE FSFIND K 0 E N  Z K 240 A T
+  K 1 A MK_L B
+:MK_E
+  ! R
+
+:GETSEL                             # (--)  the record SEL: download it, or open it if it is here
   SEL F HAT C HP T
   HP F K 16 A PATHOF C
-  FILE FSFIND N FE_NET *
+  HP F K 240 A F N GS_GET *
   OPENFILE C R
-:FE_NET
-  HP F F BASEMAX G FE_BIG *
-  STAGE2 UI_NEW C &"Downloading " UI_ADD C HP F K 16 A UI_ADD C &", " UI_ADD C HP F F PUTCOM C &" bases ..." UI_ADD C
+:GS_GET
+  K 0 CANCEL T
+  GET1 C K 1 E N GS_E *
+  K 1 HP F K 240 A T
+  NOTE UI_NEW C &"Saved " UI_ADD C HP F K 16 A UI_ADD C &". Enter opens it" UI_ADD C
+:GS_E
+  K 1 MODE T  K 1 DIRTY T R
+
+:GETALL                             # (--)  every record of the list that is not here yet
+  K 0 CANCEL T  K 0 GA_N T  K 0 GA_X T
+  K 0
+:GA_L                               # ( i )
+  D NHIT F L N GA_E *
+  D HAT C HP T
+  HP F K 240 A F GA_NX *
+  HP F K 16 A PATHOF C
+  D K 1 A GA_I T
+  GET1 C D K 0 L GA_SKIP *
+  N GA_E *                          # no network, or Esc: the others would not come either
+  K 1 HP F K 240 A T  GA_N F K 1 A GA_N T
+:GA_NX
+  K 1 A GA_L B
+:GA_SKIP
+  !  GA_X F K 1 A GA_X T  K 0 MSG t  GA_NX B
+:GA_E
+  !  K 0 GA_I T
+  NOTE UI_NEW C
+  CANCEL F GA_N F K 0 G P N GA_1 *
+  &"Stopped. The ones that had finished are saved." SAY C
+:GA_1
+  GA_N F GA_X F O GA_SOME *
+  MSG f GA_R *
+  &"All of these are saved already" UI_ADD C GA_R B
+:GA_SOME
+  &"Saved " UI_ADD C GA_N F UI_ADDN C &" more" UI_ADD C
+  GA_X F N GA_R *
+  &". Left out, too big or not DNA: " UI_ADD C GA_X F UI_ADDN C
+:GA_R
+  K 1 MODE T  K 1 DIRTY T R
+
+:GET1                               # (-- 1 | 0 | -1)  the record HP into FILE.  Not 1: MSG says why; -1: it is
+  HP F F BASEMAX G FE_BIG *         # this record's fault, 0: the others would not come either
+  STAGE2 UI_NEW C
+  GA_I F N FE_ONE *
+  GA_I F UI_ADDN C &" of " UI_ADD C NHIT F UI_ADDN C &": " UI_ADD C
+:FE_ONE
+  &"Downloading " UI_ADD C HP F K 16 A UI_ADD C &", " UI_ADD C HP F F PUTCOM C &" bases ..." UI_ADD C
   STAGE2 BUSY C
   &"efetch" URLNEW C &"&rettype=fasta&retmode=text&id=" UI_ADD C HP F K 16 A UI_ADD C
   ASK C D K 0 L FE_FAIL0 *
@@ -522,44 +598,304 @@
   COUNTB C  HP F F E N FE_SHORT *
   &"/dna" FSMKDIR !  &"/dna/ncbi" FSMKDIR !        # (there already: an error that does not matter)
   FILE RB RLEN F K 0 FSSAVE D FE_WERR *
-  !
-  K 1 FRESH T DONE B
+  ! K 1 R
 :FE_BIG
   MSG UI_NEW C &"That record has " UI_ADD C HP F F PUTCOM C
-  &" bases, and the DNA programs here read 3,000,000 at most. Pick a smaller one." UI_ADD C FE_FAIL B
+  &" bases, and the DNA programs here read 3,000,000 at most. Pick a smaller one." UI_ADD C K -1 R
 :FE_BAD
-  &"NCBI sent something that is not DNA for this record. Pick another one." SAY C FE_FAIL B
+  &"NCBI sent something that is not DNA for this record. Pick another one." SAY C K -1 R
 :FE_SHORT
   MSG UI_NEW C &"The download broke off: " UI_ADD C NBASE F PUTCOM C &" of " UI_ADD C HP F F PUTCOM C
-  &" bases came, so nothing was saved. Press Enter to try again." UI_ADD C FE_FAIL B
+  &" bases came, so nothing was saved. Press Enter to try again." UI_ADD C K 0 R
 :FE_WERR
-  D K 28 E FE_FULL *
-  MSG UI_NEW C &"The disk would not take the file (error " UI_ADD C UI_ADDN C
-  &"). Is there a disk in this machine?" UI_ADD C FE_FAIL B
-:FE_FULL
-  ! &"The disk is full, so nothing was saved. Make room with the files program, then try again." SAY C
-  FILE K 0 FSDEL ! FE_FAIL B
+  FSERR C FILE K 0 FSDEL ! K 0 R    # (nothing of it stays)
 :FE_FAIL0
-  !
-:FE_FAIL
-  K 1 MODE T  K 1 DIRTY T R
+  ! K 0 R
 
-:OPENFILE                           # (--)  FILE is on the disk already
-  FILE FSFIND K 0 RB RBMAX K 16 S FSREAD
-  D K 1 L OF_BAD *
-  D RB A K 0 Z t  RLEN T
-  COUNTB C !  K 0 FRESH T DONE B
-:OF_BAD
-  ! MSG UI_NEW C FILE UI_ADD C &" is on the disk but cannot be read." UI_ADD C GO_FAIL B
+:FSERR                              # (errno --)  what the disk said, as MSG
+  D K 28 E FR_FULL *
+  D K 17 E FR_THERE *
+  D K 2 E FR_NONE *
+  D K 36 E FR_LONG *
+  MSG UI_NEW C &"The disk would not do that (error " UI_ADD C UI_ADDN C &"). Is there a disk in this machine?" UI_ADD C R
+:FR_FULL   ! &"The disk is full, so nothing was saved. Delete a file you do not need, then try again." SAY C R
+:FR_THERE  ! &"There is a file of that name already. Take another name." SAY C R
+:FR_NONE   ! &"There is no such file or folder." SAY C R
+:FR_LONG   ! &"That name is too long: 39 letters at most." SAY C R
 
-:DONE                               # (--)  RB holds it: its name for the screen
-  K 0 NAMEB t  NAMEB CX_D T K 200 CX_M T  RB K 1 A
-:DO_L
-  D f D K 32 L DO_E *
-  CX_PUT C K 1 A DO_L B
-:DO_E
-  ! !
+# ---------------------------------------------------------------------
+# a file, and what can be done with it
+# ---------------------------------------------------------------------
+:OPENFILE                           # (--)  FILE is on the disk: read it, and go to its screen
+  FILE FSFIND D N OF_BAD *
+  FSSIZE D K 1 L OF_BAD *
+  D FA_MAX G OF_BAD *
+  FLEN T
+  FILE FA_LOAD C N OF_BAD1 *
+  K 0 LONGEST T
+  K 20 FA_ORFS C  FA_NORF F N OF_1 *
+  K 0 FA_ORF C F LONGEST T
+:OF_1
+  LISTF C  WHYS C
   K 2 MODE T  K 1 DIRTY T R
+:OF_BAD
+  !
+:OF_BAD1
+  MSG UI_NEW C FILE UI_ADD C &" cannot be read as DNA: it is empty, damaged, or over 3 MB." UI_ADD C GO_FAIL B
+
+:LISTF                              # (--)  the .fa files of /dna/ncbi -> FILES, NFILES
+  K 0 NFILES T
+  &"/dna/ncbi" FILES FMAX FSLIST LF_T T
+  K 0
+:LF_L                               # ( i )
+  D LF_T F L N LF_E *
+  D K 6 < FILES A                   # ( i entry )
+  D K 40 A f K 1 E N LF_N *
+  D ISFA C N LF_N *
+  NFILES F K 6 < FILES A K 64 m
+  K 0 NFILES F K 7 < FTITLE A t
+  NFILES F K 1 A NFILES T K 0
+:LF_N
+  ! K 1 A LF_L B
+:LF_E
+  ! R
+:ISFA                               # (text -- flag)  does it end in .fa?
+  D STRLEN D K 3 L IF_NO *
+  A K 3 S &".fa" STREQ R
+:IF_NO
+  ! ! K 0 R
+:FPATH                              # (i dst --)  the path of the i-th file
+  UI_NEW C &"/dna/ncbi/" UI_ADD C K 6 < FILES A UI_ADD C R
+:FTIT                               # (i -- text)  its first line, read the first time it is wanted
+  D K 7 < FTITLE A D f N FT_READ *
+  & R
+:FT_READ                            # ( i dst )
+  D K 32 Z t  D K 1 A K 0 Z t       # (something is there now, if only a space)
+  Z LINEB2 FPATH C  LINEB2 FSFIND
+  D N FT_E *
+  K 0 LINEB2 K 120 FSREAD K 0 MAX LINEB2 A K 0 Z t
+  LINEB2 f K '>' E N FT_E1 *
+  D CX_D T K 120 CX_M T  LINEB2 K 1 A DO_L C
+:FT_E1
+  R
+:FT_E
+  ! R
+:DO_L                               # ( p )  one line, to where CX_PUT writes
+  D f K 32 L DO_E *
+  D f CX_PUT C K 1 A DO_L B
+:DO_E
+  ! R
+
+:PROG      PSZ M PROGS A R          # (i -- its record)
+:FINDPROG                           # (name -- flag)  PROGP = where that program is
+  D &"edit" STREQ FP_ED *
+  PROGP UI_NEW C &"/apps/" UI_ADD C D UI_ADD C
+  PROGP FSFIND FP_Y *
+  PROGP UI_NEW C &"/" UI_ADD C D UI_ADD C
+  PROGP FSFIND FP_Y *
+  ! K 0 R
+:FP_ED
+  PROGP UI_NEW C D UI_ADD C
+:FP_Y
+  ! K 1 R
+
+:WHYS                               # (--)  why each of the programs cannot open this file, or 0 -> WHY
+  K 0
+:WS_L                               # ( i )
+  D NPROG L N WS_E *
+  D WHYNOT C  U K 3 < WHY A T
+  K 1 A WS_L B
+:WS_E
+  ! R
+:WHYNOT                             # (i -- 0 | which of WHYT)
+  PROG C WP T
+  WP F K 16 A F FINDPROG C N WN_1 *
+  FA_LEN F WP F K 32 A F L WN_2 *
+  WP F K 40 A F LONGEST F K 0 E P WN_3 *
+  WP F K 48 A F D K 0 G Z FLEN F L P WN_4 *
+  WP F K 56 A F
+  D K 1 E NFILES F K 1 OTHERS C L P WN_5 *
+  D K 2 E NFILES F K 2 L P WN_6 *
+  D K 3 E NFILES F K 3 L P WN_7 *
+  K 6 E SNDCARD N P WN_8 *
+  K 0 R
+:WN_1      K 1 R
+:WN_2      K 2 R
+:WN_3      K 3 R
+:WN_4      K 4 R
+:WN_5      ! K 5 R
+:WN_6      ! K 6 R
+:WN_7      ! K 7 R
+:WN_8      K 8 R
+:OTHERS                             # (1 -- 1 | 2)  how many there must be for one besides FILE: is FILE in the list?
+  FILE &"/dna/ncbi/" STARTS C A R
+
+:SAYWHY                             # (i --)  as MSG
+  D K 3 < WHY A F  Z PROG C WP T    # ( why )
+  MSG UI_NEW C
+  D K 2 E SW_2 *
+  K 3 < WHYT A F UI_ADD C R
+:SW_2
+  ! &"This DNA is too short for that program. It needs " UI_ADD C WP F K 32 A F UI_ADDN C &" bases or more." UI_ADD C R
+
+:LAUNCH                             # (i --)  end, have that program open FILE, and come back
+  D K 3 < WHY A F LA_NO *
+  D PSEL T
+  PROG C WP T
+  WP F K 56 A F K 1 E N LA_GO *
+  FILE2 f N LA_PICK *               # which other one?
+:LA_GO
+  &"ncbi" FINDPROG C N LA_NOBACK *
+  ARGSB UI_NEW C FILE UI_ADD C K 32 UI_ADDC C PSEL F UI_ADDN C
+  PROGP ARGSB RUNBACK
+:LA_NOBACK
+  WP F K 16 A F FINDPROG C !
+  ARGSB UI_NEW C
+  WP F K 56 A F
+  D K 2 E U K 3 E O LA_DIR *
+  FILE UI_ADD C
+  D K 1 E LA_TWO *
+  D K 4 E LA_WORLD *
+  LA_R B
+:LA_DIR
+  &"/dna/ncbi" UI_ADD C LA_R B
+:LA_TWO
+  K 32 UI_ADDC C FILE2 UI_ADD C LA_R B
+:LA_WORLD                           # it is the creature and the island; the garden is a plant's
+  K 32 UI_ADDC C FILE UI_ADD C &" arabidopsis-leafy" UI_ADD C
+:LA_R
+  !
+  PROGP ARGSB RUNNEXT
+  K 1 QUITS T R
+:LA_NO
+  SAYWHY C R
+:LA_PICK
+  LISTF C  K 1 PICKS T  K 0 FSEL T  K 0 FTOP T  K 5 MODE T R
+
+:MYFILES                            # (--)  F2: my downloads
+  LISTF C  K 0 PICKS T
+  FSEL F NFILES F K 1 S MIN K 0 MAX FSEL T
+  K 5 MODE T  K 1 DIRTY T R
+:FOPEN                              # (i --)  one of them: open it, or it is the second gene
+  PICKS F FO2_1 *
+  FILE FPATH C OPENFILE C R
+:FO2_1
+  FILE2 FPATH C  K 0 PICKS T  K 2 MODE T
+  PSEL F LAUNCH C  K 0 FILE2 t R
+
+# a new name: PMODE 1 save as, 2 rename
+:ASKNAME                            # (pmode --)  for FILE; back to the screen we are on
+  PMODE T  MODE F RETM T
+  FILE  PMODE F K 1 E AN_1 *
+  LASTPART C
+:AN_1
+  PB K 62 CUTCPY C  PB STRLEN PN T
+  K 6 MODE T R
+:LASTPART                           # (path -- its last part)
+  D
+:LP_L                               # ( start p )
+  D f D N LP_E *
+  K '/' E N LP_N *
+  & D K 1 A Z
+:LP_N
+  K 1 A LP_L B
+:LP_E
+  ! ! R
+:FIXNAME                            # (-- ok)  PB -> NEWF: a whole path that ends in .fa
+  NEWF UI_NEW C
+  PB LASTPART C f N FN_NO *
+  PMODE F K 2 E FN_DIR *            # rename: in the folder it is in
+  PB LASTPART C PB E FN_OWN *
+  PB f K '/' E FN_PUT *
+  K '/' UI_ADDC C FN_PUT B
+:FN_OWN
+  &"/dna/ncbi/" UI_ADD C FN_PUT B
+:FN_DIR
+  PB LASTPART C PB E N FN_NO *
+  FILE D LASTPART C                 # ( p end )
+:FN_D
+  U U E FN_D1 *
+  U f UI_ADDC C  Z K 1 A Z FN_D B
+:FN_D1
+  ! !
+:FN_PUT
+  PB UI_ADD C
+  NEWF ISFA C FN_1 *
+  &".fa" UI_ADD C
+:FN_1
+  NEWF STRLEN K 62 G FN_LONG *
+  NEWF LASTPART C STRLEN K 39 G FN_LONG *
+  K 1 R
+:FN_LONG
+  K 36 FSERR C K 0 R
+:FN_NO
+  &"Type a name, such as my-gene. Only Save as takes a folder too, as in /work/my-gene." SAY C K 0 R
+:NAMEOK                             # (--)  Enter
+  FIXNAME C N NO_R *
+  NEWF FILE STREQ NO_SAME *
+  PMODE F K 2 E NO_REN *
+  NEWF FSFIND N SAVEAS *
+  &"There is a file of that name already. Write over it?" CTEXT T
+  K 2 CACT T  K 7 MODE T R
+:NO_REN
+  FILE NEWF FSMOVE D NO_ERR *
+  !
+  NOTE UI_NEW C &"Renamed" UI_ADD C  NO_DONE B
+:NO_SAME
+  &"That is the name it has now." SAY C R
+:NO_ERR
+  FSERR C
+:NO_R
+  R
+:NO_DONE                            # its screen, or the list it was in
+  NEWF FILE K 63 CUTCPY C
+  NHIT F MARKED C
+  RETM F K 5 E NO_LIST *
+  LISTF C WHYS C K 2 MODE T R
+:NO_LIST
+  MYFILES C R
+:SAVEAS
+  NEWF K 1 A
+:SA_L                               # ( p )  its folders first, those that are not there
+  D f D N SA_1 *
+  K '/' E N SA_N *
+  K 0 U t  NEWF FSMKDIR !  K '/' U t
+:SA_N
+  K 1 A SA_L B
+:SA_1
+  ! !
+  NEWF FSFIND N SA_2 *
+  NEWF K 0 FSDEL !
+:SA_2
+  FILE NEWF FSCOPY D SA_ERR *
+  !
+  NOTE UI_NEW C &"Saved as " UI_ADD C NEWF UI_ADD C  NO_DONE B
+:SA_ERR
+  NEWF K 0 FSDEL !                  # (nothing half done stays)
+  K 6 MODE T FSERR C R
+
+:MARKED                             # (hits --)  MARK, but FILE stays what it is
+  N MD_R *
+  FILE LINEB2 K 63 CUTCPY C  MARK C  LINEB2 FILE K 63 CUTCPY C
+:MD_R
+  R
+:ASKDEL                             # (--)  FILE: really?
+  MODE F RETM T
+  CBUF UI_NEW C &"Delete " UI_ADD C FILE UI_ADD C &"? This cannot be undone." UI_ADD C
+  CBUF CTEXT T  K 1 CACT T  K 7 MODE T R
+:YES
+  CACT F K 2 E SAVEAS *
+  FILE K 0 FSDEL D YE_ERR *
+  !
+  NOTE UI_NEW C &"Deleted" UI_ADD C
+  NHIT F MARKED C  MYFILES C R
+:YE_ERR
+  FSERR C
+:NO
+  CACT F K 2 E NO_2 *
+  RETM F MODE T R
+:NO_2                               # (not over that one: back to the name)
+  K 6 MODE T R
 
 :COUNTB                             # (-- n)  the letters in RB after its first line; also NBASE
   K 0 NBASE T  RB
@@ -578,16 +914,6 @@
 :CO_E1
   ! NBASE F R
 
-:TOLENS                             # (--)  end, and have lens open the file
-  &"/apps/lens" FSFIND TL_A *
-  &"/lens" FSFIND TL_R *
-  &"The lens program is not on this disk. The file is saved: other programs can open it." SAY C
-  K 1 DIRTY T R
-:TL_A
-  &"/apps/lens" FILE RUNNEXT K 1 QUITS T R
-:TL_R
-  &"/lens" FILE RUNNEXT K 1 QUITS T R
-
 # ---------------------------------------------------------------------
 # the screen
 # ---------------------------------------------------------------------
@@ -595,7 +921,7 @@
 :AREA                               # (x y w h key --)  a click in there is that key
   NA F K 40 M ATAB A AP T
   AP F K 32 A T  AP F K 24 A T  AP F K 16 A T  AP F K 8 A T  AP F T
-  NA F K 1 A K 31 MIN NA T R
+  NA F K 1 A NAMAX K 1 S MIN NA T R
 :HITKEY                             # (-- key | 0)
   K 0
 :HK_L                               # ( i )
@@ -609,12 +935,22 @@
   ! K 0 R
 
 :BTN                                # (text x y key --)
-  BK T BY T BX T BS T
+  K 0x2A1F4A BTNC C R
+:BTNC                               # (text x y key rgb --)
+  BC T BK T BY T BX T BS T
   BS F STRLEN K 2 A K 8 M TS C BW T
-  BX F BY F BW F K 22 TS C K 0x2A1F4A FILLRECT
+  BX F BY F BW F K 22 TS C BC F FILLRECT
   BX F BY F BW F UI_TS F K 0xFF2BD6 FILLRECT
   BS F  BX F K 8 TS C A  BY F K 4 TS C A  K 0x00F0FF UI_PUT C
   BX F BY F BW F K 22 TS C BK F AREA C R
+
+:BTNR                               # (text key --)  the next button of a row: at EXX, on the row BXY
+  Z EXX F BXY F K 3 ' BTN C !
+  EXX F BW F A K 8 TS C A EXX T R
+:PUTW                               # (text x y w rgb --)  as much of it as fits in w
+  PW_C T UI_TS F K 8 M V K 0 MAX K 250 MIN PW_W T
+  K 2 ' WLB PW_W F CUTCPY C
+  WLB K 2 ' K 2 ' PW_C F UI_PUT C ! ! ! R
 
 :WRAP                               # (text x y w rgb -- y')  over as many lines as it takes
   WRC T  UI_TS F K 8 M V K 8 MAX K 200 MIN WRW T  WRY T WRX T WRP T
@@ -671,6 +1007,7 @@
   LINEB UI_NEW C  QB QSKIP C UI_ADD C K '_' UI_ADDC C
   LINEB LEFT C K 8 TS C A BXY F K 6 TS C A K 0x39FF14 UI_PUT C
   &"Search" LEFT C BXY F K 36 TS C A K 10 BTN C
+  &"My downloads F2" LEFT C BW F A K 10 TS C A BXY F K 36 TS C A K 1012 BTN C
   &"Or click an example:" LEFT C BXY F K 70 TS C A K 0x5A6488 UI_PUT C
   LEFT C EXX T  K 0
 :DA_L                               # ( i )
@@ -681,16 +1018,16 @@
 :DA_E
   !
   MSG f DA_MSG *
-  &"INS is a gene's short name (insulin). NM_000207 is the number of one exact record. What you pick is saved on this disk, so it opens again without the internet."
+  &"INS is a gene's short name (insulin). NM_000207 is the number of one exact record. What you download stays on this disk, and opens in 26 programs: lens, garden, helix, dnasong ..."
   LEFT C BXY F K 126 TS C A WIDE C K 0x5A6488 WRAP C ! DA_BAR B
 :DA_MSG
   MSG LEFT C BXY F K 126 TS C A WIDE C K 0xFF9A3C WRAP C !
 :DA_BAR
-  &"type \xC2\xB7 Enter: search \xC2\xB7 F1: help \xC2\xB7 Esc: quit" UI_BAR C R
+  &"Enter: search \xC2\xB7 F2: my downloads \xC2\xB7 F1: help \xC2\xB7 Esc: quit" UI_BAR C SAYNOTE B
 :QSKIP                              # (text -- text')  its end, if the box is too small for all of it
   D STRLEN WIDE C K 32 TS C S UI_TS F K 8 M V S K 0 MAX A R
 
-:LTOP      K 64 TS C R              # the list: where it begins, and how many fit
+:LTOP      K 92 TS C R              # the list: where it begins, and how many fit
 :ROWH      K 40 TS C R
 :NROWS     UI_AH F LTOP C S ROWH C V K 1 MAX R
 :DRLIST                             # 1: the records
@@ -701,6 +1038,8 @@
   SEL F NROWS C S K 1 A TOPN T
 :DL_2
   HOWB LEFT C K 42 TS C K 0xF0F6FF UI_PUT C
+  LEFT C EXX T  K 64 TS C BXY T
+  &"Download all" K 'A' BTNR C  &"New search" K 'N' BTNR C  &"My downloads F2" K 1012 BTNR C
   K 0 ROW T
 :DL_L
   ROW F NROWS C L N DL_E *
@@ -708,11 +1047,17 @@
   ROW F TOPN F A DLROW C
   ROW F K 1 A ROW T DL_L B
 :DL_E
-  &"up/down \xC2\xB7 Enter: get this one \xC2\xB7 N: new search \xC2\xB7 F1: help \xC2\xB7 Esc: back" UI_BAR C
-  MSG f DL_MSG *
+  &"Enter: download or open \xC2\xB7 A: all \xC2\xB7 F1: help \xC2\xB7 Esc: back" UI_BAR C
+  MSG f MSGOVER *
+  NOTE f SAYNOTE *
   LINEB UI_NEW C &"record " UI_ADD C SEL F K 1 A UI_ADDN C &" of " UI_ADD C NHIT F UI_ADDN C
   LINEB K 0xA9B8D0 UI_SAY C R
-:DL_MSG                             # over the list: it may be long
+:SAYNOTE                            # good news, on the second row at the bottom
+  NOTE f N SN_R *
+  NOTE K 0x39FF14 UI_SAY C
+:SN_R
+  R
+:MSGOVER                            # over the list: it may be long
   K 0 UI_AH F K 72 TS C S UI_W F K 72 TS C K 0x2A0F45 FILLRECT
   MSG LEFT C UI_AH F K 66 TS C S WIDE C K 0xFF9A3C WRAP C ! R
 :DLROW                              # (i --)
@@ -722,27 +1067,72 @@
   K 0 RY F UI_W F ROWH C K 2 TS C S K 0x2A0F45 FILLRECT
   K 0 RY F K 4 TS C ROWH C K 2 TS C S K 0xFF2BD6 FILLRECT
 :DR_NS
-  K 0 RY F UI_W F ROWH C  K 4 ' K 3100 A AREA C !
+  &"Download" &"Open" HP F K 240 A F N PICK2 C BS T
+  K 0x2A1F4A K 0x14502A HP F K 240 A F N PICK2 C PW_C T
+  BS F  UI_W F K 94 TS C S  RY F K 6 TS C A  K 3 ' K 4000 A  PW_C F BTNC C
+  D K 0 RY F UI_W F ROWH C  K 4 ' K 3100 A AREA C !
   LINEB UI_NEW C HP F K 16 A UI_ADD C &"   " UI_ADD C HP F F PUTCOM C &" bases" UI_ADD C
-  LINEB LEFT C RY F K 2 TS C A K 0x00F0FF UI_PUT C
-  HP F K 40 A LINEB WIDE C UI_TS F K 8 M V K 200 MIN CUTCPY C
-  LINEB LEFT C RY F K 20 TS C A K 0xF0F6FF UI_PUT C R
+  LINEB LEFT C RY F K 2 TS C A WIDE C K 90 TS C S K 0x00F0FF PUTW C
+  HP F K 40 A LEFT C RY F K 20 TS C A WIDE C K 90 TS C S K 0xF0F6FF PUTW C !
+  R
 
-:DRDONE                             # 2: it is on the disk
-  &"Saved as " &"Already on this disk: " FRESH F PICK2 C LINEB UI_NEW C UI_ADD C FILE UI_ADD C
-  LINEB LEFT C K 50 TS C WIDE C K 0x39FF14 WRAP C BXY T
-  NAMEB LEFT C BXY F WIDE C K 0xF0F6FF WRAP C BXY T
-  LINEB UI_NEW C NBASE F PUTCOM C &" bases" UI_ADD C
-  LINEB LEFT C BXY F K 0x00F0FF UI_PUT C
-  &"L: see it in lens" LEFT C BXY F K 32 TS C A K 'L' BTN C
-  &"N: new search" LEFT C BW F A K 10 TS C A BXY F K 32 TS C A K 'N' BTN C
-  MSG f DD_MSG *
-  &"lens draws it as a fractal, a walk, a dot plot and stained glass. Other programs in the apps folder open it too, such as garden, creatures and dnasong: give them the file's name."
-  LEFT C BXY F K 66 TS C A WIDE C K 0x5A6488 WRAP C ! DD_BAR B
-:DD_MSG
-  MSG LEFT C BXY F K 66 TS C A WIDE C K 0xFF9A3C WRAP C !
-:DD_BAR
-  &"L: lens \xC2\xB7 N: new search \xC2\xB7 F1: help \xC2\xB7 Esc: back" UI_BAR C R
+:DRDONE                             # 2: a file, and the programs that can open it
+  FILE LEFT C K 42 TS C WIDE C K 0x39FF14 PUTW C
+  FA_TITLE LEFT C K 60 TS C WIDE C K 0xF0F6FF PUTW C
+  LINEB UI_NEW C FA_LEN F PUTCOM C &" bases" UI_ADD C
+  LONGEST F N DD_NG *
+  &", its longest gene makes " UI_ADD C LONGEST F PUTCOM C &" amino acids" UI_ADD C DD_G B
+:DD_NG
+  &", no gene of 20 amino acids or more" UI_ADD C
+:DD_G
+  LINEB LEFT C K 78 TS C WIDE C K 0x00F0FF PUTW C
+  LEFT C EXX T  K 97 TS C BXY T
+  &"Save as" K 'S' BTNR C  &"Rename" K 'R' BTNR C  &"Delete" K 'D' BTNR C
+  &"My downloads" K 1012 BTNR C  &"New" K 'N' BTNR C
+  UI_AH F GTOP C S K 25 TS C V K 1 MAX GR_R T                # the grid: rows that fit, and columns
+  WIDE C K 224 TS C V K 1 MAX K 4 MIN GR_C T  WIDE C GR_C F V GR_W T
+  PSEL F GR_C F V                                            # ( the row picked )
+  D GR_T F L N DD_1 *
+  D GR_T T
+:DD_1
+  D GR_T F GR_R F A L DD_2 *
+  D GR_R F S K 1 A GR_T T
+:DD_2
+  !
+  LINEB UI_NEW C &"Open it with:" UI_ADD C
+  NPROG GR_R F GR_C F M G N DD_3 *
+  &"    (more with the down arrow)" UI_ADD C
+  &"More" UI_W F K 60 TS C S K 121 TS C K 6900 BTN C
+:DD_3
+  LINEB LEFT C K 126 TS C K 0xFFE45E UI_PUT C
+  GR_T F GR_C F M
+:DD_L                               # ( i )
+  D NPROG L N DD_E *
+  D GR_T F GR_R F A GR_C F M L N DD_E *
+  D DCELL C  K 1 A DD_L B
+:DD_E
+  !
+  &"Enter: open \xC2\xB7 F2: my downloads \xC2\xB7 F1: help \xC2\xB7 Esc: back" UI_BAR C
+  MSG f MSGOVER *
+  NOTE f SAYNOTE *
+  PSEL F PROG C D K 24 A F K 0xA9B8D0 UI_SAY C !  R
+:GTOP      K 147 TS C R
+:DCELL                              # (i --)  a program: its button, and a few words
+  D PROG C WP T
+  D GR_C F % GR_W F M LEFT C A GX T
+  D GR_C F V GR_T F S K 25 TS C M GTOP C A GY T
+  D PSEL F E N DC_1 *
+  GX F K 3 TS C S GY F K 2 TS C S GR_W F K 2 TS C S K 25 TS C K 0xFF2BD6 FILLRECT
+  GX F K 1 TS C S GY F GR_W F K 6 TS C S K 21 TS C K 0x2A0F45 FILLRECT
+:DC_1
+  D K 3 < WHY A F GWHY T
+  WP F F  GX F GY F  K 3 ' K 6000 A
+  WP F K 8 A F K 3 < COLT A F  K 0x1A1A24 GWHY F K 0 E PICK2 C  BTNC C
+  WP F F STRLEN K 3 A K 8 M TS C D GX F A  GY F K 4 TS C A          # ( i used x y )
+  GR_W F K 3 ' S K 10 TS C S                                        # ( i used x y w )
+  K 0xF0F6FF K 0x5A6488 GWHY F K 0 E PICK2 C  GCOL T
+  WP F K 24 A F K 3 ' K 3 ' K 3 ' GCOL F PUTW C
+  ! ! ! ! ! R
 :PICK2                              # (a b flag -- a if flag, or b)
   P2_1 *
   & R
@@ -751,12 +1141,12 @@
 
 :DRHELP                             # 3: help
   HPAGE F K 3 < HELPS A F LEFT C K 44 TS C WIDE C K 0xF0F6FF WRAP C !
-  HPAGE F K 2 L HB_1 *
+  HPAGE F NHELP K 1 S L HB_1 *
   &"left: page before \xC2\xB7 Esc: close the help" UI_BAR C HB_2 B
 :HB_1
   &"right or Enter: next page \xC2\xB7 Esc: close the help" UI_BAR C
 :HB_2
-  LINEB UI_NEW C &"page " UI_ADD C HPAGE F K 1 A UI_ADDN C &" of 3" UI_ADD C
+  LINEB UI_NEW C &"page " UI_ADD C HPAGE F K 1 A UI_ADDN C &" of " UI_ADD C NHELP UI_ADDN C
   LINEB K 0xA9B8D0 UI_SAY C R
 
 :DRBUSY                             # 4: waiting for NCBI
@@ -767,6 +1157,86 @@
 :DB_1
   &"Esc: stop" UI_BAR C R
 
+:DRFILES                            # 5: my downloads
+  FSEL F FTOP F L N DF_1 *
+  FSEL F FTOP T
+:DF_1
+  FSEL F FTOP F S NROWS C L DF_2 *
+  FSEL F NROWS C S K 1 A FTOP T
+:DF_2
+  LINEB UI_NEW C
+  PICKS F DF_PICK *
+  &"My downloads: " UI_ADD C NFILES F UI_ADDN C &" in /dna/ncbi" UI_ADD C DF_3 B
+:DF_PICK
+  &"Which one is the second gene, for " UI_ADD C PSEL F PROG C K 16 A F UI_ADD C &"?" UI_ADD C
+:DF_3
+  LINEB LEFT C K 42 TS C WIDE C K 0xF0F6FF PUTW C
+  LEFT C EXX T  K 64 TS C BXY T
+  &"New search" K 'N' BTNR C
+  NFILES F DF_4 *
+  &"Nothing here yet. Press N and search for a gene; what you download is listed here, and opens without the internet."
+  LEFT C K 100 TS C WIDE C K 0xF0F6FF WRAP C !
+:DF_4
+  K 0 ROW T
+:DF_L
+  ROW F NROWS C L N DF_E *
+  ROW F FTOP F A NFILES F L N DF_E *
+  ROW F FTOP F A DFROW C
+  ROW F K 1 A ROW T DF_L B
+:DF_E
+  PICKS F DF_B2 *
+  &"Enter: open \xC2\xB7 R: rename \xC2\xB7 D: delete \xC2\xB7 Esc: back" UI_BAR C DF_B B
+:DF_B2
+  &"up/down \xC2\xB7 Enter: this one \xC2\xB7 Esc: back" UI_BAR C
+:DF_B
+  MSG f MSGOVER *
+  NOTE f SAYNOTE *
+  NFILES F N DF_R *
+  LINEB UI_NEW C &"file " UI_ADD C FSEL F K 1 A UI_ADDN C &" of " UI_ADD C NFILES F UI_ADDN C
+  LINEB K 0xA9B8D0 UI_SAY C
+:DF_R
+  R
+:DFROW                              # (i --)
+  LTOP C ROW F ROWH C M A RY T
+  D FSEL F E N DW_1 *
+  K 0 RY F UI_W F ROWH C K 2 TS C S K 0x2A0F45 FILLRECT
+  K 0 RY F K 4 TS C ROWH C K 2 TS C S K 0xFF2BD6 FILLRECT
+:DW_1
+  RY F K 6 TS C A BXY T
+  PICKS F DW_P *
+  UI_W F K 208 TS C S EXX T
+  &"Open" U K 4000 A BTNR C  &"Rename" U K 4500 A BTNR C  &"Delete" U K 5000 A BTNR C  DW_2 B
+:DW_P
+  UI_W F K 208 TS C S EXX T
+  &"This one" U K 4000 A BTNR C
+:DW_2
+  K 0 RY F UI_W F ROWH C  K 4 ' K 3100 A AREA C
+  D K 6 < FILES A LEFT C RY F K 2 TS C A WIDE C K 204 TS C S K 0x00F0FF PUTW C
+  FTIT C LEFT C RY F K 20 TS C A WIDE C K 204 TS C S K 0xF0F6FF PUTW C R
+
+:DRNAME                             # 6: a name
+  &"Save it as (a name, or a folder and a name):" &"The new name:" PMODE F K 1 E PICK2 C
+  LEFT C K 50 TS C WIDE C K 0xF0F6FF WRAP C BXY T
+  LEFT C BXY F WIDE C K 28 TS C K 0x2A1F4A FILLRECT
+  LEFT C UI_TS F A  BXY F UI_TS F A  WIDE C K 2 TS C S  K 26 TS C  K 0x050308 FILLRECT
+  LINEB UI_NEW C  PB QSKIP C UI_ADD C K '_' UI_ADDC C
+  LINEB LEFT C K 8 TS C A BXY F K 6 TS C A K 0x39FF14 UI_PUT C
+  BXY F K 36 TS C A BXY T  LEFT C EXX T
+  &"OK" K 10 BTNR C  &"Cancel" K 27 BTNR C
+  MSG f DN_MSG *
+  &"A name alone is kept in /dna/ncbi. With a folder, such as /work/my-gene, it goes there, and the folder is made if it is not there. The .fa at the end is added for you."
+  &"The file stays in its folder. The .fa at the end is added for you." PMODE F K 1 E PICK2 C
+  LEFT C BXY F K 34 TS C A WIDE C K 0x5A6488 WRAP C ! DN_BAR B
+:DN_MSG
+  MSG LEFT C BXY F K 34 TS C A WIDE C K 0xFF9A3C WRAP C !
+:DN_BAR
+  &"type \xC2\xB7 Enter: OK \xC2\xB7 Esc: cancel" UI_BAR C R
+
+:DRSURE                             # 7: really?
+  CTEXT F LEFT C K 60 TS C WIDE C K 0xFF9A3C WRAP C K 10 TS C A BXY T
+  LEFT C EXX T  &"Yes" K 'Y' BTNR C  &"No" K 'N' BTNR C
+  &"Y: yes \xC2\xB7 N or Esc: no" UI_BAR C R
+
 # ---------------------------------------------------------------------
 # keys and the mouse
 # ---------------------------------------------------------------------
@@ -775,15 +1245,21 @@
   D K 2000 E N KE_1 *
   ! HITKEY C D N KE_E *
 :KE_1
-  K 1 DIRTY T
+  K 1 DIRTY T  K 0 NOTE t
   D K 1011 E KE_HELP *
+  D K 1012 E KE_MINE *
   MODE F K 3 < KEYT A F C
   QUITS F N KEYS *
   R
 :KE_E
   ! R
+:KE_MINE                            # (not while a name or an answer is wanted)
+  !
+  MODE F K 6 E MODE F K 7 E O KEYS *
+  K 0 MSG t MYFILES C KEYS B
 :KE_HELP
   !
+  MODE F K 6 E MODE F K 7 E O KEYS *
   MODE F K 3 E KEYS *
   MODE F HBACK T  K 0 HPAGE T  K 3 MODE T KEYS B
 
@@ -809,33 +1285,124 @@
   UPC1 C
   D K 27 E KL_B *
   D K 'N' E KL_N *
+  D K 'A' E KL_ALL *
   D K 1001 E KL_UP *
   D K 1002 E KL_DN *
   D K 10 E U K 13 E O KL_GO *
   D K 3100 S NHIT F ULT KL_CLICK *
+  D K 4000 S NHIT F ULT KL_BTN *
   ! R
+:KL_ALL    ! K 0 MSG t GETALL C R
+:KL_BTN    K 4000 S SEL T K 0 MSG t GETSEL C R
 :KL_B      ! BACKTO0 C R
 :KL_N      ! NEWQ C R
 :KL_UP     ! K 0 MSG t SEL F K 1 S K 0 MAX SEL T R
 :KL_DN     ! K 0 MSG t SEL F K 1 A NHIT F K 1 S MIN SEL T R
-:KL_GO     ! FETCHIT C R
+:KL_GO     ! K 0 MSG t GETSEL C R
 :KL_CLICK                           # a second click on the same one gets it
   K 3100 S D SEL F E KL_GO *
   SEL T K 0 MSG t R
 
 :KDONE                              # (key --)  2
-  UPC1 C
+  UPC1 C  K 0 MSG t
   D K 27 E KD_B *
   D K 'N' E KL_N *
+  D K 'S' E KD_S *
+  D K 'R' E KD_R *
+  D K 'D' E KD_D *
   D K 'L' E KD_L *
+  D K 10 E U K 13 E O KD_GO *
+  D K 1001 E KD_UP *
+  D K 1002 E KD_DN *
+  D K 1003 E KD_RT *
+  D K 1004 E KD_LF *
+  D K 6900 E KD_MORE *
+  D K 6000 S NPROG ULT KD_CLICK *
   ! R
-:KD_L      ! TOLENS C R
+:KD_S      ! K 1 ASKNAME C R
+:KD_R      ! K 2 ASKNAME C R
+:KD_D      ! ASKDEL C R
+:KD_L      ! K 0 LAUNCH C R
+:KD_GO     ! PSEL F LAUNCH C R
+:KD_CLICK  K 6000 S D PSEL T LAUNCH C R
+:KD_UP     ! GR_C F K 0 Z S PMOVE B
+:KD_DN     ! GR_C F PMOVE B
+:KD_RT     ! K 1 PMOVE B
+:KD_LF     ! K -1 PMOVE B
+:PMOVE                              # (by --)
+  PSEL F A D K 0 L U NPROG K 1 S G O PM_NO *
+  PSEL T R
+:PM_NO
+  ! R
+:KD_MORE                            # a page on; after the last one, the first
+  ! GR_T F GR_R F A GR_C F M D NPROG L KM_1 *
+  ! K 0
+:KM_1
+  D PSEL T GR_C F V GR_T T R
 :KD_B                               # back to the list it came from, if there was one
-  ! K 0 MSG t
+  !
   HOWB f N NHIT F N O KD_B0 *
   K 1 MODE T R
 :KD_B0
-  BACKTO0 C R
+  MYFILES C R
+
+:KFILES                             # (key --)  5
+  UPC1 C  K 0 MSG t
+  D K 27 E KF_B *
+  D K 'N' E KF_N *
+  D K 1001 E KF_UP *
+  D K 1002 E KF_DN *
+  NFILES F N KF_X *
+  D K 10 E U K 13 E O KF_GO *
+  D K 3100 S NFILES F ULT KF_CLICK *
+  D K 4000 S NFILES F ULT KF_OPEN *
+  PICKS F KF_X *
+  D K 'R' E KF_R *
+  D K 'D' E KF_D *
+  D K 4500 S NFILES F ULT KF_RB *
+  D K 5000 S NFILES F ULT KF_DB *
+:KF_X      ! R
+:KF_B      ! PICKS F N KF_B0 *
+  K 0 PICKS T K 2 MODE T R
+:KF_B0     HOWB f N NHIT F N O BACKTO0 *
+  K 1 MODE T R
+:KF_N      ! K 0 PICKS T NEWQ C R
+:KF_UP     ! FSEL F K 1 S K 0 MAX FSEL T R
+:KF_DN     ! FSEL F K 1 A NFILES F K 1 S MIN K 0 MAX FSEL T R
+:KF_GO     ! FSEL F FOPEN C R
+:KF_CLICK  K 3100 S D FSEL F E KF_GO *
+  FSEL T R
+:KF_OPEN   K 4000 S D FSEL T FOPEN C R
+:KF_RB     K 4500 S FSEL T K 0
+:KF_R      ! FSEL F FILE FPATH C K 2 ASKNAME C R
+:KF_DB     K 5000 S FSEL T K 0
+:KF_D      ! FSEL F FILE FPATH C ASKDEL C R
+
+:KNAME                              # (key --)  6
+  K 0 MSG t
+  D K 27 E KN_B *
+  D K 10 E U K 13 E O KN_GO *
+  D K 8 E U K 127 E O KN_BS *
+  D K 32 E N KN_1 *
+  ! K '-'                           # (a space would end the name for the other programs)
+:KN_1
+  D K 33 L U K 126 G O KN_X *
+  PN F K 62 L N KN_X *
+  PB PN F A t  PN F K 1 A PN T  K 0 PB PN F A t R
+:KN_X      ! R
+:KN_B      ! RETM F MODE T R
+:KN_GO     ! NAMEOK C R
+:KN_BS     ! PN F N KN_R *
+  PN F K 1 S PN T  K 0 PB PN F A t
+:KN_R      R
+
+:KSURE                              # (key --)  7
+  UPC1 C
+  D K 'Y' E KS_Y *
+  D K 'N' E U K 27 E O KS_N *
+  ! R
+:KS_Y      ! YES C R
+:KS_N      ! NO C R
 
 :KHELP                              # (key --)  3
   D K 27 E KH_X *
@@ -844,10 +1411,10 @@
   ! R
 :KH_X      ! HBACK F MODE T R
 :KH_P      ! HPAGE F K 1 S K 0 MAX HPAGE T R
-:KH_N      ! HPAGE F K 1 A K 2 MIN HPAGE T R
+:KH_N      ! HPAGE F K 1 A NHELP K 1 S MIN HPAGE T R
 :KBUSY     ! R
 
-:NEWQ      K 0 QN T  K 0 QB t  K 0 HOWB t BACKTO0 C R
+:NEWQ      K 0 NHIT T  K 0 QN T  K 0 QB t  K 0 HOWB t BACKTO0 C R
 :UPC1                               # (key -- key)  only letters: the arrows are numbers over 1000
   D K 256 L N U1_R *
   UPC C
@@ -858,10 +1425,140 @@
 # data
 # ---------------------------------------------------------------------
 .align 8
-:VIEWS    .quad DRASK DRLIST DRDONE DRHELP DRBUSY
-:KEYT     .quad KASK KLIST KDONE KHELP KBUSY
-:HELPS    .quad HELP1 HELP2 HELP3
+:VIEWS    .quad DRASK DRLIST DRDONE DRHELP DRBUSY DRFILES DRNAME DRSURE
+:KEYT     .quad KASK KLIST KDONE KHELP KBUSY KFILES KNAME KSURE
+:HELPS    .quad HELP1 HELP2 HELP3 HELP4 HELP5
 :HOWT     .quad HO_T0 HO_T1 HO_T1 HO_T3
+# the programs a file can be opened with: its button, the button's colour (COLT),
+# the program, a few words, then what it needs: bases, 1 = a gene of 20 amino
+# acids, the biggest file (0: any) -- and what it is given: 0 the file, 1 that
+# and another one, 2 the folder (two files or more), 3 the folder (three), 4 as
+# world wants them, 6 the file, and there must be a sound card
+:PROGS
+  .quad PL_0 0 PP_0 PD_0 20 0 0 0
+  .quad PL_1 0 PP_1 PD_1 20 0 0 1
+  .quad PL_2 0 PP_2 PD_2 1 1 0 0
+  .quad PL_3 0 PP_3 PD_3 1 1 0 0
+  .quad PL_4 0 PP_4 PD_4 1 1 0 1
+  .quad PL_5 0 PP_5 PD_5 60 0 0 0
+  .quad PL_6 0 PP_6 PD_6 1 0 0 0
+  .quad PL_7 0 PP_7 PD_7 1 1 0 0
+  .quad PL_8 0 PP_8 PD_8 10 0 0 0
+  .quad PL_9 0 PP_9 PD_9 12 0 0 0
+  .quad PL_10 0 PP_10 PD_10 1 0 0 0
+  .quad PL_11 1 PP_11 PD_11 3 0 0 6
+  .quad PL_12 2 PP_12 PD_12 30 0 2097152 0
+  .quad PL_13 2 PP_13 PD_13 60 0 0 0
+  .quad PL_14 2 PP_14 PD_14 3 0 0 0
+  .quad PL_15 2 PP_15 PD_15 3 0 0 0
+  .quad PL_16 2 PP_16 PD_16 1 0 0 2
+  .quad PL_17 2 PP_17 PD_17 60 1 0 4
+  .quad PL_18 3 PP_18 PD_18 3 0 0 0
+  .quad PL_19 3 PP_19 PD_19 3 0 0 0
+  .quad PL_20 3 PP_20 PD_20 1 0 0 0
+  .quad PL_21 3 PP_21 PD_21 1 0 0 0
+  .quad PL_22 3 PP_22 PD_22 1 1 0 0
+  .quad PL_23 3 PP_23 PD_23 3 0 0 0
+  .quad PL_24 3 PP_24 PD_24 1 0 0 3
+  .quad PL_25 4 PP_25 PD_25 1 1 0 0
+  .quad PL_26 4 PP_26 PD_26 1 0 131072 0
+  .quad PL_27 4 PP_27 PD_27 0 0 0 0
+:PL_0 .string "lens"
+:PP_0 .string "lens"
+:PD_0 .string "four pictures"
+:PL_1 .string "lens x2"
+:PP_1 .string "lens"
+:PD_1 .string "compare two genes"
+:PL_2 .string "garden"
+:PP_2 .string "garden"
+:PD_2 .string "genes as plants"
+:PL_3 .string "creatures"
+:PP_3 .string "creatures"
+:PD_3 .string "an animal"
+:PL_4 .string "breed"
+:PP_4 .string "creatures"
+:PD_4 .string "two have a child"
+:PL_5 .string "landscape"
+:PP_5 .string "landscape"
+:PD_5 .string "fly over it"
+:PL_6 .string "strand"
+:PP_6 .string "strand"
+:PD_6 .string "the double helix"
+:PL_7 .string "ribosome"
+:PP_7 .string "ribosome"
+:PD_7 .string "make protein"
+:PL_8 .string "fold"
+:PP_8 .string "fold"
+:PD_8 .string "an RNA folds up"
+:PL_9 .string "gel"
+:PP_9 .string "gel"
+:PD_9 .string "cut it with enzymes"
+:PL_10 .string "badge"
+:PP_10 .string "badge"
+:PD_10 .string "its icon and jingle"
+:PL_11 .string "dnasong"
+:PP_11 .string "dnasong"
+:PD_11 .string "hear it as music"
+:PL_12 .string "helix"
+:PP_12 .string "games/helix"
+:PD_12 .string "3-D game: its levels"
+:PL_13 .string "racer"
+:PP_13 .string "racer"
+:PD_13 .string "race along it"
+:PL_14 .string "codonfall"
+:PP_14 .string "codonfall"
+:PD_14 .string "codons fall"
+:PL_15 .string "arcade"
+:PP_15 .string "arcade"
+:PD_15 .string "three games"
+:PL_16 .string "battle"
+:PP_16 .string "battle"
+:PD_16 .string "downloads fight"
+:PL_17 .string "world"
+:PP_17 .string "world"
+:PD_17 .string "walk about in it"
+:PL_18 .string "oracle"
+:PP_18 .string "oracle"
+:PD_18 .string "a poem out of it"
+:PL_19 .string "translate"
+:PP_19 .string "translate"
+:PD_19 .string "into protein"
+:PL_20 .string "gc"
+:PP_20 .string "gc"
+:PD_20 .string "count the letters"
+:PL_21 .string "orf"
+:PP_21 .string "orf"
+:PD_21 .string "list its genes"
+:PL_22 .string "codonuse"
+:PP_22 .string "codonuse"
+:PD_22 .string "codons it likes"
+:PL_23 .string "kmers"
+:PP_23 .string "kmers"
+:PD_23 .string "words it repeats"
+:PL_24 .string "family"
+:PP_24 .string "family"
+:PD_24 .string "a family tree"
+:PL_25 .string "secret"
+:PP_25 .string "secret"
+:PD_25 .string "hide a message"
+:PL_26 .string "vault"
+:PP_26 .string "vault"
+:PD_26 .string "keep a file as DNA"
+:PL_27 .string "edit"
+:PP_27 .string "edit"
+:PD_27 .string "change the letters"
+.align 8
+:COLT     .quad 0x2A1F4A 0x4A1F3A 0x14402A 0x1F3A5A 0x4A3A14
+:WHYT     .quad WT_0 WT_1 WT_0 WT_3 WT_4 WT_5 WT_6 WT_7 WT_8
+:WT_0     .string ""
+:WT_1     .string "That program is not on this disk."
+:WT_3     .string "That program needs a gene of 20 amino acids or more, and there is none in this DNA. Pick an NM_ record: those are genes."
+:WT_4     .string "This file is too big for that program."
+:WT_5     .string "That needs two genes. Download another one first."
+:WT_6     .string "That uses all your downloads together, and needs two or more. Download another gene first."
+:WT_7     .string "That draws a family tree of all your downloads, and needs three or more: the same gene from three animals is best."
+:WT_8     .string "That plays music, and this machine has no sound card."
+.align 8
 :EXS      .quad EX_1 EX_2 EX_3 EX_4
 :EX_1     .string "insulin"
 :EX_2     .string "LEP mouse"
@@ -871,8 +1568,10 @@
 :HO_T1    .string "Genes whose names begin with "
 :HO_T3    .string "Genes about "
 :HELP1    .string "HOW TO SEARCH\nNCBI is a public library in the USA that keeps the DNA scientists have read. This program finds a gene there and saves it on your disk.\n\nType one of these, then press Enter:\nINS           a gene, from a human\nLEP mouse     a gene, then the animal\nzika virus    a virus, all of its DNA\nNM_000207     the number of one record\n\nYou need the internet for a new search."
-:HELP2    .string "PICKING A RECORD\nA search gives a list, with the best match at the top. Each record has a number, a length and a name. A base is one letter of DNA: A, C, G or T.\n\nMove with the up and down arrows and press Enter, or click a record twice.\n\nNM_ numbers are genes, NC_ numbers are whole genomes. \"Transcript variant\" means one of several versions of a gene. If you are not sure, take the top one."
-:HELP3    .string "AFTER THE DOWNLOAD\nThe DNA is saved in the folder /dna/ncbi, in a file named after its number, like NM_000207.fa. It opens again without the internet.\n\nPress L to see it as pictures in lens, or N for a new search.\n\nOn the desktop, open the dna folder and then ncbi to find your files. To take one away, use the files program."
+:HELP2    .string "DOWNLOADING\nA search gives a list, the best match at the top. Each record has a number, a length and a name. A base is one letter of DNA: A, C, G or T.\n\nClick Download beside a record, or press Enter. When it is here, the button says Open. Download all (or A) gets the whole list.\n\nNM_ numbers are genes, NC_ numbers are whole genomes. If you are not sure, take the top one."
+:HELP3    .string "OPEN IT WITH\nOpen a download and pick a program: click its button, or use the arrows and Enter. When you quit that program (Q or Esc), you come back here.\n\nPurple: see it. Red: hear it. Green: play it. Blue: read about it. Brown: change or hide it.\n\nA grey button cannot open this file; click it to see why. lens x2 and breed ask for a second download. battle and family use them all."
+:HELP4    .string "YOUR FILES\nEvery download is kept in the folder /dna/ncbi, in a file named after its number. F2, or My downloads, lists them. You need no internet for that.\n\nSave as (S) makes a copy with a name you choose. With a folder, like /work/my-gene, it goes there.\nRename (R) gives the file another name.\nDelete (D) takes it away, after asking you."
+:HELP5    .string "IF SOMETHING GOES WRONG\nNothing found: use the gene's short name, or another animal. Mice have Ins1 and Ins2, not INS.\n\nCould not reach NCBI: check that the computer is online. In VirtualBox the network card must be on.\n\nNCBI is busy: wait a few seconds and try again.\n\nThe window's X closes everything at once. To come back here from another program, press Q or Esc in it."
 .align 8
 :QN       .quad 0
 :QUITS    .quad 0
@@ -894,7 +1593,6 @@
 :NBASE    .quad 0
 :RLEN     .quad 0
 :CEND     .quad 0
-:FRESH    .quad 0
 :GOTN     .quad 0
 :HPAGE    .quad 0
 :HBACK    .quad 0
@@ -921,7 +1619,36 @@
 :WRY      .quad 0
 :WRP      .quad 0
 :WRS      .quad 0
-:ATAB     .zero 1280
+:GA_N      .quad 0
+:GA_X      .quad 0
+:GA_I      .quad 0
+:FLEN      .quad 0
+:LONGEST   .quad 0
+:NFILES    .quad 0
+:LF_T      .quad 0
+:FSEL      .quad 0
+:FTOP      .quad 0
+:PICKS     .quad 0
+:PSEL      .quad 0
+:PMODE     .quad 0
+:PN        .quad 0
+:RETM      .quad 0
+:CTEXT     .quad 0
+:CACT      .quad 0
+:GR_R      .quad 0
+:GR_C      .quad 0
+:GR_W      .quad 0
+:GR_T      .quad 0
+:GX        .quad 0
+:GY        .quad 0
+:GWHY      .quad 0
+:GCOL      .quad 0
+:WP        .quad 0
+:BC        .quad 0
+:PW_C      .quad 0
+:PW_W      .quad 0
+:WHY      .zero 224
+:ATAB     .zero 6400
 :QB       .zero 64
 :CQ       .zero 64
 :GB       .zero 64
@@ -933,7 +1660,14 @@
 :HOWB     .zero 256
 :STAGE    .zero 128
 :STAGE2   .zero 128
-:NAMEB    .zero 208
+:FILE2    .zero 64
+:NEWF     .zero 128
+:PB       .zero 64
+:PROGP    .zero 64
+:ARGSB    .zero 256
+:NOTE     .zero 160
+:CBUF     .zero 256
+:LINEB2   .zero 128
 :MSG      .zero 512
 :IDS      .zero 1024
 :HTMP     .zero 256

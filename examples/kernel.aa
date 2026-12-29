@@ -409,23 +409,58 @@
   RUNPROG C R
 
 :RUNPROG                          # ( name -- )
-  K 0 __RN_ON T
+  K 0 __RN_ON T  K 0 __RB_ON T
 :RP_GO
+  RP_ONE C
+  __RN_ON F RP_NEXT *
+  R
+:RP_NEXT                          # the program asked for another to follow it (RUNNEXT)
+  K 0 __RN_ON T
+  __GM_KILLED C RP_OUT *          # (not if its window has been closed)
+  __RN_ARGS __ARGS T
+  __GM_RENAME C                   # (its window takes the new name)
+  __RB_ON F RP_THERE *
+  __RN_NAME RP_GO B
+:RP_THERE                         # ... and to be run again after that one (RUNBACK)
+  K 0 __RB_ON T
+  "\e[0m\e[2J\e[H"  K 0 __GFX_USED T  K -200 __RB_AT T
+  __RN_NAME RP_NAMED C
+  K 0 __RN_ON T
+  __GM_KILLED C RP_OUT *
+  __GFX_USED F  __TICKS F __RB_AT F S K 200 L  P RP_BACK *      # pixels, and a key ended it: it has been seen
+  __T_CX F __T_CY F O N RP_BACK * # it left text here: time to read it
+  "\e[0m\e[?25h\n[press a key to go back]"
+  __ED_KEY C !
+  __GM_KILLED C RP_OUT *
+:RP_BACK
+  "\e[0m\e[2J\e[H"
+  __RB_NAME __RN_NAME K 64 MOVE  __RB_ARGS __RN_ARGS K 192 MOVE
+  RP_NEXT B
+:RP_OUT
+  R
+:RP_NAMED                         # ( name -- )  a program, or the editor
+  D &"edit" STREQ RP_EDIT *
+  RP_ONE B
+:RP_EDIT
+  !
+  __GM_EDTAKE C N RP_EDBUSY *
+  __RN_ARGS __EDIT C
+  __GM_EDGIVE C R
+:RP_EDBUSY
+  "The editor is open in another window. Close that one first, then try again." CR R
+
+:RP_ONE                           # ( name -- )  run it, and say what went wrong
   EXEC
   __GATC_END C                    # close what a converted GATC program left open
   __HV_PIT C                      # a program may have changed the timer
-  D N __RN_ON F P RP_NEXT *       # it asked for another to follow it (RUNNEXT)
   D N RP_OK *
+  K 0 __RN_ON T                   # (it did not end well: nothing follows it)
   D K -1 E RP_NF *
   D K -2 E RP_NP *
   D K -4 E RP_BIG *
   D K -5 E RP_CRASH *
   D K -7 E RP_BUILD *              # the assembler already said what is wrong
   ! "disk read error" R
-:RP_NEXT
-  ! K 0 __RN_ON T  __RN_ARGS __ARGS T
-  __GM_RENAME C                   # (its window takes the new name)
-  __RN_NAME RP_GO B
 :RP_OK
   ! R
 :RP_BUILD

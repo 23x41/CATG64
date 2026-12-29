@@ -1826,6 +1826,24 @@
   K 1 __GM_FRDIRTY T R
 :__GMRE_0
   ! R
+:__GM_KILLED                   # (-- flag)  has the window this program runs in been closed?
+  __TK_CUR F D N __GMKD_0 *
+  __TK_REC C K 48 A F K 0 E N R
+:__GMKD_0                      # (no tasks: the desktop's only window, or the shell)
+  ! __GU_WRUN F K 0 E N __GU_WKILL F K 0 E N P  __GU_MT F N P R
+:__GM_EDTAKE                   # (-- ok)  a program's window wants the editor, whose memory only one can use
+  __TK_CUR F N __GMET_Y *
+  __GU_ED F  K 1 __GU_ED T  __GM_FINDKIND C  Z __GU_ED T  N __GMET_1 *
+  K 0 R
+:__GMET_1                      # its window counts as the editor's meanwhile
+  K 1 __TK_CUR F __GM_REC C K 104 A T
+:__GMET_Y
+  K 1 R
+:__GM_EDGIVE                   # (--)
+  __TK_CUR F N __GMEG_R *
+  K 0 __TK_CUR F __GM_REC C K 104 A T
+:__GMEG_R
+  R
 :__GM_LAST                     # (text c -- text')  what comes after the last c
   __GM_LC T D
 :__GMLA_L                       # ( start p )

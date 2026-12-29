@@ -350,7 +350,7 @@ through the API table as <code>FSMKDIR</code>, <code>FSCOPY</code>, <code>FSMOVE
 pictures in the panel again in Python &mdash; the chaos game and the decoded PNG &mdash; to compare them with the program's own buffer, pixel for pixel.</p>
 
 <h3 id="ncbi">Any gene in the world: ncbi</h3>
-<shot name="ncbi"><code>ncbi</code> in its window on the desktop, after a search for <i>insulin</i>: every record with its number, its length and its name, the best match first.</shot>
+<shot name="ncbi"><code>ncbi</code> in its window on the desktop, with human insulin just downloaded: a button for every program that can open it.</shot>
 <p>NCBI is a public library in the USA that keeps the DNA scientists have read. <code>ncbi</code> finds a gene there and saves it on your disk. It needs the internet.</p>
 <ol>
 <li><b>Open it.</b> On the desktop, open the <b>apps</b> folder and click the <b>ncbi</b> tile. In the shell, type <code>apps/ncbi</code>.</li>
@@ -361,16 +361,31 @@ pictures in the panel again in Python &mdash; the chaos game and the decoded PNG
 <li><code>zika virus</code>: a virus, all of its DNA;</li>
 <li><code>NM_000207</code>: the number of one exact record.</li>
 </ul></li>
-<li><b>Pick a record</b> with the up and down arrows and <kbd>Enter</kbd>, or click it twice. The best match is at the top; if you are not sure, take that one.</li>
-<li><b>Look at it.</b> The DNA is saved as <code>/dna/ncbi/NM_000207.fa</code>. Press <b>L</b> to see it in <a href="#lens"><code>lens</code></a>, or <b>N</b> for a new search.</li>
+<li><b>Download it.</b> Click <b>Download</b> beside a record, or pick it with the arrows and press <kbd>Enter</kbd>. The best match is at the top; if you are not sure, take that one.
+<b>Download all</b>, or <kbd>A</kbd>, gets the whole list. A record that is on your disk has a green <b>Open</b> button instead.</li>
+<li><b>Open it with a program.</b> <b>Open</b> shows a button for each. Click one, or use the arrows and <kbd>Enter</kbd>. When you quit that program with <kbd>Q</kbd> or <kbd>Esc</kbd>, you are
+back here, at the same gene.</li>
 </ol>
-<p><kbd>F1</kbd>, or the <b>Help</b> button, says all this on three pages inside the program, and the bottom row always shows the keys that work. <kbd>Esc</kbd> goes back, and stops a
-search or a download that is under way. A record that is on the disk already opens without the internet. To take one away, use <a href="#files"><code>files</code></a>.</p>
+<div class="tbl"><table>
+<tr><th>button</th><th>what for</th><th>programs</th></tr>
+<tr><td>purple</td><td>see it</td><td class="m">lens, garden, creatures, landscape, strand, ribosome, fold, gel, badge</td></tr>
+<tr><td>red</td><td>hear it</td><td class="m">dnasong</td></tr>
+<tr><td>green</td><td>play it</td><td class="m">helix, racer, codonfall, arcade, battle, world</td></tr>
+<tr><td>blue</td><td>read about it</td><td class="m">oracle, translate, gc, orf, codonuse, kmers, family</td></tr>
+<tr><td>brown</td><td>change it or hide things in it</td><td class="m">secret, vault, edit</td></tr>
+</table></div>
+<p>A grey button cannot open this file, and a click on it says why: the DNA is too short, say, or has no gene in it. <b>lens x2</b> and <b>breed</b> ask for a second download, to compare
+two genes or to give two animals a child. <b>battle</b> and <b>family</b> use all your downloads together.</p>
+<p><b>Your files.</b> Every download is in <code>/dna/ncbi</code>, named after its number, like <code>NM_000207.fa</code>. <kbd>F2</kbd>, or <b>My downloads</b>, lists them, and needs no internet.
+<b>Save as</b> makes a copy under a name you choose; with a folder, as in <code>/work/my-gene</code>, it goes there. <b>Rename</b> and <b>Delete</b> do what they say, and Delete asks first.</p>
+<p><kbd>F1</kbd>, or the <b>Help</b> button, says all this on five pages inside the program, and the bottom row always shows the keys that work. <kbd>Esc</kbd> goes back, and stops a
+search or a download that is under way. The X of the window closes everything at once, also while another program is open in it.</p>
 <p>If nothing is found, try the gene's short name. Animals name their genes differently: a mouse has <code>Ins1</code> and <code>Ins2</code>, not <code>INS</code>. Records of more than 3,000,000
 bases, such as whole human chromosomes, are refused, because the DNA programs read no more than that.</p>
 <p>Under the hood it asks NCBI's E-utilities three things: which records match, their names and lengths, and the DNA of the one you picked. It uses the OS's own TLS 1.3 and leaves a pause between
-requests, since NCBI allows three a second. The DNA comes without a length, so the program counts the bases and compares them with the record's: a download that broke off is not saved. Two
-kernel routines made for it are there for any program: <code>WEBGET</code>, a download into memory, and <code>RUNNEXT</code>, which has another program take this one's place in its window.</p>
+requests, since NCBI allows three a second. The DNA comes without a length, so the program counts the bases and compares them with the record's: a download that broke off is not saved. Three
+kernel routines made for it are there for any program: <code>WEBGET</code>, a download into memory, <code>RUNNEXT</code>, which has another program take this
+one's place in its window, and <code>RUNBACK</code>, which brings this one back afterwards.</p>
 <p><code>tests/ncbiapptest.py</code> puts a fake NCBI in front of it and compares its searches, and the order of its list, with the playground's.</p>
 
 <h3 id="sheet">Sums over cells, and over genomes: sheet</h3>

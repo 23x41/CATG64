@@ -255,6 +255,10 @@
   __RN_ARGS K 191 __RN_COPY C  # place (whoever called __EXEC looks at __RN_ON: the kernel's RUNPROG)
   __RN_NAME K 63 __RN_COPY C
   K 1 __RN_ON T R
+:__RUN_BACK                    # (name args --)  RUNBACK: and when that one has ended, run this one.
+  __RB_ARGS K 191 __RN_COPY C  # The screen is cleared between them; if that program left text and
+  __RB_NAME K 63 __RN_COPY C   # did not end because of a key, one is waited for first.  With this, RUNNEXT takes the name
+  K 1 __RB_ON T R              # `edit` too: the editor
 :__RN_COPY                     # (src dst max --)  a text, cut at max
   __RN_MAX T
   U __STRLEN C __RN_MAX F __MIN C                  # ( src dst n )
@@ -385,6 +389,10 @@
 :__RN_MAX      .quad 0
 :__RN_NAME     .zero 64
 :__RN_ARGS     .zero 192
+:__RB_ON       .quad 0             # 1: and after that one, __RB_NAME runs (RUNBACK)
+:__RB_NAME     .zero 64
+:__RB_ARGS     .zero 192
+:__RB_AT       .quad 0             # when a program last got a key or the mouse (lib/term.aa __TERM_EVENT)
 :__EX_NAME     .quad 0
 :__APP_ID      .quad 0             # the program running in this task: 1, 2, 3 ... (0 = none)
 :__APP_HOOK    .quad 0             # (--) called just before a program starts, or 0

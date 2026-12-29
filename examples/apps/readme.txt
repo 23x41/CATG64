@@ -74,8 +74,8 @@ DNA (try the genes in /dna: ls dna/small):
   scores [NAME]      the best scores every game keeps; scores clear NAME empties one
   files [FOLDER]     look through the disk: copy, move, rename, make and take away,
                      with pictures and DNA shown in a panel (needs a graphics screen)
-  ncbi [NAME]        find a gene or a virus at NCBI, save its DNA in /dna/ncbi and look
-                     at it: ncbi insulin, ncbi LEP mouse, ncbi zika virus, ncbi NM_000207
+  ncbi [NAME]        find a gene or a virus at NCBI, save its DNA in /dna/ncbi and open
+                     it in 26 programs: ncbi insulin, ncbi LEP mouse, ncbi zika virus, ncbi NM_000207
                      (needs the internet and a graphics screen; F1 is help)
   sheet [FILE [DIR]] a spreadsheet of whole numbers: = starts a formula, with
                      SUM AVG MIN MAX COUNT over ranges; Ctrl+D fills it from a

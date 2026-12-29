@@ -214,6 +214,11 @@
 :__FO_PLACE                    # (rec --)  its box onto the page, like a word
   __FO_PR T
   __BR_FLUSH C
+  __FO_PR F K 96 A F __CS_OF C SO_W A F D CSS_AUTO E __FOP_W *   # as wide as the style says
+  D __CS_PCT C N N __BL_MM F P __FOP_W *
+  D __BR_RM F __BR_LM F S __CS_RES C K 16 __MAX C __FO_PR F K 56 A T
+:__FOP_W
+  !
   __FO_PR F K 56 A D F __BR_RM F __BR_LM F S __MIN C K 16 __MAX C Z T
   __BL_MM F N __FOP_M *
   __FO_PR F K 56 A F __BL_MTHING C K 1 __BR_SP T R
@@ -221,7 +226,7 @@
   K 0 __FO_G T
   __BR_LINEW F N __FOP_FIT *
   K 8 __FO_G T
-  __BR_X F K 8 A __FO_PR F K 56 A F A __BR_RM F G N __FOP_FIT *
+  __BR_X F K 8 A __FO_PR F K 56 A F A __BL_RIGHT C G N __FOP_FIT *
   __BR_NL C K 0 __FO_G T
 :__FOP_FIT
   __BR_NRUN F BR_RSZ M BR_RUNS A D BR_RUNEND ULT N __FOP_NO0 *

@@ -114,8 +114,9 @@
 .const SO_COLL    496            # border-collapse: collapse
 .const SO_BSP     504            # border-spacing
 .const SO_JSELF   512            # justify-self / justify-items, as SO_SELF
-.const CSS_SSZ    520
-.const CSS_SQ     65             # ... in quads
+.const SO_CLEAR   520            # clear: below the floats at its left (1), right (2)
+.const CSS_SSZ    528
+.const CSS_SQ     66             # ... in quads
 
 .const DI_NONE    0
 .const DI_INLINE  1
@@ -1896,8 +1897,12 @@
   D K 16 A F D &"center" __BR_PFX C Z &"CENTER" __BR_PFX C O N __CSAT_AL1 *
   K 3 CSS_WK SO_ALIGN A T __CSAT_N B
 :__CSAT_AL1
+  __CS_EL F K 32 A F &"img" __STREQ C __CSAT_FL *
   K 5 U D K 16 A F Z K 24 A F __CS_AV C __CSAT_N B
+:__CSAT_FL                     # align=left or right: words go beside it
+  D K 16 A F FETCH8 K 32 O  D K 'l' E Z K 'r' E K 1 < O CSS_WK SO_FLOAT A T __CSAT_N B
 :__CSAT_TB
+  D K 16 A F FETCH8 K 32 O D K 'l' E Z K 'r' E O __CSAT_FL *
   D K 16 A F D &"center" __BR_PFX C Z &"CENTER" __BR_PFX C O N __CSAT_N *
   CSS_AUTO CSS_WK SO_ML A T CSS_AUTO CSS_WK SO_MR A T __CSAT_N B
 :__CSAT_SZ                     # <font size=1..7, +1, -1>
@@ -2029,7 +2034,7 @@
 .string "justify-content" .string "align-items" .string "align-self" .string "justify-items" .string "justify-self"
 .string "place-items" .string "gap" .string "grid-gap" .string "row-gap" .string "grid-row-gap" .string "column-gap"
 .string "grid-column-gap" .string "grid-template-columns" .string "grid-column" .string "border-collapse"
-.string "border-spacing" 
+.string "border-spacing" .string "clear" 
 .byte 0
 .align 8
 :CSS_PT                       # where in a style it goes, what the reader needs, how many cells "inherit" copies
@@ -2135,7 +2140,8 @@
 .quad __CS_SPAN SO_GSPAN 0 0                 # grid-column
 .quad __CS_KWD SO_COLL CSS_COLL 1            # border-collapse
 .quad __CS_ONE SO_BSP __CS_VLEN0 1           # border-spacing
-:CSS_PH .zero 816
+.quad __CS_KWD SO_CLEAR CSS_CLR 1             # clear
+:CSS_PH .zero 824
 :CSS_NOBLK .quad 0 0
 
 :CSS_UNIT   .string "px" .byte 1 .string "em" .byte 2 .string "rem" .byte 3 .string "vw" .byte 4 .string "vh" .byte 5
@@ -2180,6 +2186,7 @@
            .string "contents" .byte 13 .string "inline-table" .byte 14 .string "table-column" .byte 0
            .string "table-column-group" .byte 0 .byte 0      # DI_...
 :CSS_BOXS   .string "content-box" .byte 0 .string "border-box" .byte 1 .byte 0
+:CSS_CLR   .string "none" .byte 0 .string "left" .byte 1 .string "inline-start" .byte 1 .string "right" .byte 2 .string "inline-end" .byte 2 .string "both" .byte 3 .byte 0
 :CSS_FLT    .string "none" .byte 0 .string "left" .byte 1 .string "right" .byte 2 .string "inline-start" .byte 1
            .string "inline-end" .byte 2 .byte 0
 :CSS_POSN   .string "static" .byte 0 .string "relative" .byte 1 .string "sticky" .byte 1
@@ -2219,7 +2226,7 @@
            .string "th" .byte 8 .string "tr" .byte 16 .string "tbody" .byte 16 .string "thead" .byte 16
            .string "tfoot" .byte 16 .string "div" .byte 32 .string "p" .byte 32 .string "h1" .byte 32
            .string "h2" .byte 32 .string "h3" .byte 32 .string "h4" .byte 32 .string "h5" .byte 32
-           .string "h6" .byte 32 .string "hr" .byte 32 .byte 0
+           .string "h6" .byte 32 .string "hr" .byte 32 .string "img" .byte 64 .byte 0
 
 :CSS_UA                       # the browser's own sheet
 .ascii "html,body,div,p,h1,h2,h3,h4,h5,h6,ul,ol,menu,dir,dl,dt,dd,pre,listing,xmp,blockquote,hr,form,fieldset,legend,address{display:block}"
@@ -2305,7 +2312,7 @@
 .byte 0
 :CSS_ATTS   .string "color" .byte 1 .string "text" .byte 1 .string "bgcolor" .byte 2 .string "align" .byte 3 .string "width" .byte 4
            .string "height" .byte 5 .string "valign" .byte 6 .string "nowrap" .byte 7 .string "size" .byte 8 .byte 0
-:CSS_ATON   .byte 0 3 29 60 12 12 24 8 2   # on which elements each is good: the bits above
+:CSS_ATON   .byte 0 3 29 124 12 12 24 8 2   # on which elements each is good: the bits above
 :CSS_ATID   .byte 0 2 3 5 6 7 8     # the properties of 1..6 (their places in CSS_PT)
 :CSS_FSN    .byte 0 10 13 16 18 24 32 48     # <font size=n>
 .align 8
@@ -2407,8 +2414,8 @@
 :CSS_SL       .zero 1024           # the sheets in use: text, length
 :CSS_FT       .zero 2048           # the linked ones fetched: hash of the address, text, length
 :CSS_MT       .zero 3840           # what applies to an element: order, block
-:CSS_W0       .zero 520            # a style as it begins
-:CSS_WK       .zero 520            # the one being made
+:CSS_W0       .zero 528            # a style as it begins
+:CSS_WK       .zero 528            # the one being made
 :__CS_T1      .zero 512
 :__CS_T2      .zero 512
 :__CS_URLK    .zero 2560

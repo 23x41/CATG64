@@ -1779,7 +1779,7 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   AES-128-GCM, with an RSA, ECDSA P-256 or ECDSA P-384 certificate chain
   (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and
   servers that insist on P-384 or another key exchange don't work); the editor holds
-  up to 15 MB and has no undo
+  up to 15 MB
 * the browser applies no CSS, and its JavaScript lacks some of the language and
   of what browsers offer, so many modern sites only partly work
 * networking: one network card (Intel e1000), IPv4 only, one TCP connection

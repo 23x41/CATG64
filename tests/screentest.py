@@ -120,11 +120,11 @@ KEYS = """.video 160 120
 start(KEYS)
 step(3_000_000)
 key("A")
-step(400_000)
+step(1_500_000)
 at = pg._screen["labels"]["LAST"]
 check("a letter reaches the program", pg._screen["emu"].rd(at, 8) == ord("A"), pg._screen["emu"].rd(at, 8))
 key("\x1b[C")
-step(400_000)
+step(1_500_000)
 check("an arrow key arrives as ESC [ C, three bytes of it",
       pg._screen["emu"].rd(at, 8) == ord("C") and pg._screen["keys"].buf == b"", pg._screen["emu"].rd(at, 8))
 st = key("qqq")

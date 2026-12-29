@@ -1728,9 +1728,10 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `biotest.js` `ncbitest.js` `crisprtest.js` | the playground's biology, NCBI loading and CRISPR |
 | `trainer/test.py` | the Android app's stepper (after `trainer/data.py`) |
 
-`.github/workflows/tests.yml` runs nearly all of them on every pull request and
-every push to `main`, in fifteen jobs side by side. The desktop tests are the
-slowest, at over half an hour.
+`.github/workflows/tests.yml` runs nearly all of them on every push to `main`, in
+fifteen jobs side by side. The desktop tests are the slowest, at over half an hour.
+A pull request runs only the tests of what it changed: `python3 tools/picktests.py`
+lists them for your branch, and `python3 tools/picktests.py FILE...` for some files.
 
 `HV_GUESTS=guests.img python3 tests/hvtest.py` also starts PwnSlopSy and InvisOS from
 that packed disk, alone and together.

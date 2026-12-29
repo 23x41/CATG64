@@ -22,7 +22,7 @@
 # and attribute names are kept once each (__DM_NAME): two nodes with the
 # same name hold the same pointer.
 #
-# A node, 56 bytes:
+# A node, 72 bytes:
 #   +0  kind | flags << 8      kind 0 the document, 1 an element,
 #                              2 text, 3 an end tag that closed nothing
 #                              flags 1 closed by an end tag, 2 written
@@ -31,6 +31,7 @@
 #   +32 the name (element, end tag) | the text (not 0-terminated)
 #   +40 the first attribute (element) | the text's length
 #   +48 its JavaScript object, once a script has asked for it (lib/jsdom.aa)
+#   +56 an element's style (lib/css.aa)  +64 for the layout (lib/browse.aa)
 # An attribute, 32 bytes: +0 next  +8 name  +16 value (0: none)  +24 length
 #
 # The tree is not quite as written: as in HTML, <br> <img> <input> ...
@@ -42,12 +43,12 @@
 # the next page.
 #
 # Memory: 0x3C80000 .. 0x4000000 (past the assembler's tables, below a
-# gene that is run): about 65000 nodes.  When it is full the rest of the
+# gene that is run): about 50000 nodes.  When it is full the rest of the
 # page is left out.
 # =====================================================================
 .const DM_HEAP   0x3C80000
 .const DM_END    0x3FFFF00
-.const DM_NSZ    56
+.const DM_NSZ    72
 .const DM_ASZ    32
 
 # ---------------------------------------------------------------------

@@ -15,7 +15,7 @@
 # Size: width= and height= (in pixels) as the page gives them, one of
 # them keeping the shape, else the picture's own; never wider than the
 # page (it is scaled down, nearest pixel).  The pixels are kept as shown,
-# already over the page's background, so drawing is one copy.
+# already over the background they stand on, so drawing is one copy.
 #
 # Memory: from 224 MB (above lib/js.aa's big arena) to 1 MB below the top
 # of RAM: 64 records, the file as it comes (4 MB), then the pictures as
@@ -30,6 +30,7 @@
 .const BI_STORE  0xE410000      # the pictures as shown
 .const BI_RAMMIN 0xF000000
 
+:__BI_BG     .quad BRC_BG    # what it is seen against
 :__BI_N      .quad 0
 :__BI_TOP    .quad 0         # where the next picture's pixels go
 :__BI_VERB   .quad 0         # 1: say on the console what is fetched (while a page loads)
@@ -121,7 +122,8 @@
 :__BI_KBUILD                   # __BI_URL, a space, and width x height as asked: __BI_KB
   __BI_URL __BI_KB __FX_SCPY C
   &" " __BI_KB __HG_CAT C __BI_AW F __BI_KB __BI_CATN C
-  &"x" __BI_KB __HG_CAT C __BI_AH F __BI_KB __BI_CATN B
+  &"x" __BI_KB __HG_CAT C __BI_AH F __BI_KB __BI_CATN C
+  &" " __BI_KB __HG_CAT C __BI_BG F __BI_KB __BI_CATN B
 
 :__BI_FIND                     # (-- rec | 0)  __BI_KB kept already
   BI_TAB __BI_N F
@@ -144,7 +146,7 @@
   K 0 R
 
 :__BI_FOR                      # (node -- rec | 0)
-  __BI_NODE T
+  D __BI_NODE T __CS_OF C SO_EBG A F __BI_BG T
   __BI_ON C N __BIF_NO *
   &"src" __BI_ATTR C D N __BIF_NO1 *
   D &"data:" __BR_PFX C __BIF_NO1 *              # not yet
@@ -250,13 +252,13 @@
   D K 24 > D K 255 E __BIB_OP *
   D N __BIB_BG *
   __BI_A T
-  D K 16 > K 255 P BRC_BG K 16 > K 255 P __BI_MIX C K 16 <
-  U K 8 > K 255 P BRC_BG K 8 > K 255 P __BI_MIX C K 8 < O
-  Z K 255 P BRC_BG K 255 P __BI_MIX C O R
+  D K 16 > K 255 P __BI_BG F K 16 > K 255 P __BI_MIX C K 16 <
+  U K 8 > K 255 P __BI_BG F K 8 > K 255 P __BI_MIX C K 8 < O
+  Z K 255 P __BI_BG F K 255 P __BI_MIX C O R
 :__BIB_OP
   ! K 0xFFFFFF P R
 :__BIB_BG
-  ! ! BRC_BG R
+  ! ! __BI_BG F R
 :__BI_MIX                      # (s b -- c)  (s a + b (255 - a)) / 255
   K 255 __BI_A F S M Z __BI_A F M A K 255 V R
 
@@ -281,10 +283,11 @@
   K 0 __BR_Q F K 32 A T
   __BR_LINK F __BR_Q F K 40 A T
   __BR_EL F __BR_Q F K 48 A T
+  __BR_LSTART C K 0 __BR_Q F K 56 A T
   __BR_NRUN __BR_INC C
   __BR_X F __BI_G F A __BI_PR F F A __BR_X T
   __BI_PR F K 8 A F K 4 A __BR_LH F __MAX C __BR_LH T
-  K 1 __BR_LINEW T K 0 __BR_BLANK T K 0 __BR_RUN T K 0 __BR_SP T R
+  K 0 __BR_BLANK T K 0 __BR_RUN T K 0 __BR_SP T R
 :__BIP_NO0
   ! R
 
@@ -318,7 +321,7 @@
 :__BI_PAGE                     # BR_SRC (__BR_SLEN bytes, from __BR_NEW) shown as a page
   __BI_RESET C K 1 __BI_DIRECT T
   __BR_NEW __BR_URL __FX_SCPY C                  # so its address resolves as the page's will
-  K 0 __BI_NODE T K 0 __BI_AW T K 0 __BI_AH T
+  BRC_BG __BI_BG T K 0 __BI_NODE T K 0 __BI_AW T K 0 __BI_AH T
   __BR_NEW __BI_KEY C __BI_KBUILD C
   __BI_ON C N __BIPG_HTML *
   __BI_NEWREC C N __BIPG_HTML *

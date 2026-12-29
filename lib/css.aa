@@ -1,0 +1,2366 @@
+# =====================================================================
+# css.aa  --  style sheets for the web browser (lib/browse.aa)
+#
+#   __CS_PREPARE  (--)          before a page is laid out: its sheets are
+#                               found (<style>, <link rel=stylesheet>,
+#                               @import), read into rules when they are
+#                               not the ones read last time, and every
+#                               element of the tree gets its style
+#   __CS_NEWPAGE  (--)          another page: nothing kept
+#   __CS_OF       (node -- S)   a node's style (a text's: its parent's)
+#   __CS_RES      (len base -- px)   a length, percentages of base
+#   __CS_ON                     0: the page's own sheets are left out
+#   __CS_LIGHT                  1: the page has colours of its own, so it
+#                               gets white paper and black text, as it was
+#                               written for; 0: the browser's dark colours
+#
+# How it goes.  A sheet is cut into rules, one for each selector:
+# a rule is kept under the id, class or tag its last part names, so an
+# element is held only against the rules that could be meant for it
+# (lib/jsdom.aa's selectors decide).  The declarations that apply are
+# sorted (origin, specificity, order, then !important) and applied to a
+# copy of what the element inherits: a style, CSS_SSZ bytes, SO_... below.
+# Equal styles are kept once.  The browser's own look is a sheet too
+# (CSS_UA and one of CSS_NEON, CSS_PAPER).
+#
+# Read: selectors as querySelector has them, @media (width, height,
+# screen, prefers-...), @supports, @layer (in page order), @import,
+# var(), calc() min() max() clamp(), px em rem % pt vw vh and so on, names
+# # rgb() hsl() colours.  Not read: ::before and ::after, :hover and the
+# like (rules for them are left out), @font-face, @keyframes, oklch().
+#
+# A length is one number: pixels in the low 32 bits, percent * 1000 in
+# the high 32, so calc(100% - 20px) is one too.  CSS_AUTO: auto or none.
+#
+# Memory: 11 MB below the hypervisor's when there is the RAM (384 MB),
+# else 1.5 MB between TLS's buffers and the assembler's: the linked
+# sheets, then the rules, then the styles.  What does not fit is left out.
+# =====================================================================
+.const CSS_LO     0x2A70000
+.const CSS_LOEND  0x2BFFF00
+.const CSS_HI     0x17500000
+.const CSS_HIEND  0x17FFFF00
+.const CSS_AUTO   0x7FFFFFFF00000000
+.const CSS_NONE   -1             # no colour (transparent)
+.const CSS_CUR    -2             # the text's colour
+.const CSS_NBK    512            # buckets of rules
+.const CSS_MAXSH  64             # sheets of a page
+.const CSS_MAXMT  240            # rules for one element
+
+# a style: first what children inherit ...
+.const SO_COL     0              # colour of the text
+.const SO_FS      8              # font size, in 1/100 pixel
+.const SO_BOLD    16
+.const SO_ITAL    24
+.const SO_ALIGN   32             # 0 left  1 centre  2 right
+.const SO_WS      40             # 0 normal  1 nowrap  2 pre  3 pre-wrap
+.const SO_VIS     48             # 1: hidden, its place kept
+.const SO_DECO    56             # 2 underlined  0x40 struck through
+.const SO_LH      64             # line height: 0 normal, > 0 1/100 pixel, < 0 -1000 * a factor
+.const SO_CASE    72             # 1 capitals  2 small letters  3 Capitalised
+.const SO_LIST    80             # 0 a bullet  1 numbers  2 nothing
+.const SO_EBG     88             # the colour behind the text
+.const SO_IBG     96             # an inline element's own background, or CSS_NONE
+.const SO_VARS    104            # custom properties: a chain, the nearest first
+.const SO_INDENT  112
+.const SO_INHN    120            # ... up to here; the rest starts afresh
+.const SO_DISP    120            # DI_...
+.const SO_BG      128
+.const SO_MT      136            # margins: top right bottom left
+.const SO_MR      144
+.const SO_MB      152
+.const SO_ML      160
+.const SO_PT      168            # paddings
+.const SO_PR      176
+.const SO_PB      184
+.const SO_PL      192
+.const SO_BT      200            # borders: widths (0 when there is no line)
+.const SO_BR      208
+.const SO_BB      216
+.const SO_BL      224
+.const SO_BCT     232            # ... colours
+.const SO_BCR     240
+.const SO_BCB     248
+.const SO_BCL     256
+.const SO_BST     264            # ... 1 a line, 0 none
+.const SO_BSR     272
+.const SO_BSB     280
+.const SO_BSL     288
+.const SO_W       296
+.const SO_MINW    304
+.const SO_MAXW    312
+.const SO_H       320
+.const SO_MINH    328
+.const SO_BOX     336            # 1 border-box
+.const SO_FLOAT   344            # 1 left  2 right
+.const SO_POS     352            # 1 relative or sticky  2 absolute  3 fixed
+.const SO_FDIR    360            # 0 row  1 column  2 row-reverse  3 column-reverse
+.const SO_FWRAP   368
+.const SO_JUST    376            # 0 start  1 centre  2 end  3 between  4 around  5 evenly
+.const SO_ITEMS   384            # 0 stretch  1 centre  2 end  3 start
+.const SO_SELF    392            # the same, -1 as the container says
+.const SO_GROW    400            # * 1000
+.const SO_SHRINK  408
+.const SO_BASIS   416
+.const SO_GAPR    424
+.const SO_GAPC    432
+.const SO_GCOLS   440            # grid-template-columns: its text, and how long
+.const SO_GCOLN   448
+.const SO_GSPAN   456            # columns a grid item takes (0: one; -1: all)
+.const SO_VAL     464            # vertical-align: 0 baseline  1 top  2 middle  3 bottom
+.const SO_OPAC    472            # 0: opacity 0
+.const SO_LEFT    480
+.const SO_CLIP    488            # 1: clipped to nothing
+.const SO_COLL    496            # border-collapse: collapse
+.const SO_BSP     504            # border-spacing
+.const SO_JSELF   512            # justify-self / justify-items, as SO_SELF
+.const CSS_SSZ    520
+.const CSS_SQ     65             # ... in quads
+
+.const DI_NONE    0
+.const DI_INLINE  1
+.const DI_BLOCK   2
+.const DI_ITEM    3
+.const DI_IBLOCK  4
+.const DI_TABLE   5
+.const DI_TROWG   6
+.const DI_TROW    7
+.const DI_TCELL   8
+.const DI_TCAP    9
+.const DI_FLEX    10
+.const DI_GRID    11
+.const DI_IFLEX   12
+.const DI_CONT    13             # contents
+.const DI_ITABLE  14
+
+:__CS_NEWPAGE
+  K 0 __CS_NFT T K 0 __CS_SIG T K 0 __CS_LIGHT T K 0 __CS_SEEN T K 0 __CS_WARN T
+  __CS_PLACE C __CS_BASE F __CS_TP T R
+
+:__CS_PLACE                    # where the memory is
+  __CS_BASE F __CSPL_R *
+  CSS_LO __CS_BASE T CSS_LOEND __CS_END T
+  __AS_RAMTOP C CSS_HIEND L __CSPL_R *
+  CSS_HI __CS_BASE T CSS_HIEND __CS_END T
+:__CSPL_R
+  R
+
+:__CS_OF                       # (node -- S)
+  D N __CSOF_R *
+  D F K 255 P K 1 E __CSOF_EL *
+  K 8 A F D N __CSOF_R *
+  D F K 255 P K 1 E __CSOF_EL *
+:__CSOF_R
+  ! __CS_ROOTS F R
+:__CSOF_EL
+  K 56 A F D N __CSOF_R *
+  R
+
+:__CS_PREPARE
+  __CS_PLACE C __CS_INIT C
+  __GFX_W C D __CSPR_W *
+  ! K 1024
+:__CSPR_W
+  __CS_VW T
+  __GFX_H C K 48 S D K 0 G __CSPR_H *
+  ! K 720
+:__CSPR_H
+  __CS_VH T
+  __CS_COLLECT C
+  __CS_SG F __CS_SIG F E __CSPR_SAME *         # the same sheets as last time
+  __CS_SG F __CS_SIG T
+  __CS_BUILD C
+:__CSPR_SAME
+  __CS_STYLES B
+
+# ---------------------------------------------------------------------
+# hashes: names, classes, ids
+# ---------------------------------------------------------------------
+:__CS_HASHL                    # (p n -- h)  small and capital letters alike
+  Z { K 5381
+:__CSHL_L                      # ( n h ) R: p
+  U N __CSHL_E *
+  K 31 M } D K 1 A { FETCH8 __NK_LC C A
+  Z K 1 S Z __CSHL_L B
+:__CSHL_E
+  Z ! } ! R
+:__CS_HASHC                    # (p n -- h)
+  Z { K 5381
+:__CSHC_L
+  U N __CSHL_E *
+  K 31 M } D K 1 A { FETCH8 A
+  Z K 1 S Z __CSHC_L B
+:__CS_HASHS                    # (cstr -- h)
+  D __STRLEN C __CS_HASHC B
+
+:__CS_INIT                     # the property names' hashes, once
+  __CS_READY F __CSPL_R *
+  K 1 __CS_READY T
+  CSS_PN K 0
+:__CSIN_L                      # ( name i )
+  U FETCH8 N __CSIN_E *
+  U __CS_HASHS C U K 3 < CSS_PH A T
+  Z D __STRLEN C A K 1 A Z K 1 A __CSIN_L B
+:__CSIN_E
+  __CS_NPN T ! R
+
+# ---------------------------------------------------------------------
+# the page's sheets
+# ---------------------------------------------------------------------
+:__CS_COLLECT                  # the list CSS_SL, and __CS_SG, what tells it from another
+  K 0 __CS_NSL T K 7 __CS_SG T
+  __CS_ON F __CS_SG F A __CS_SG T
+  __DM_ROOT F
+:__CSCO_L
+  __DM_ROOT F __DM_NEXTIN C D N __CSCO_E *
+  D __DM_ISEL C N __CSCO_L *
+  D K 32 A F FETCH8 D K 's' E U K 'l' E O U K 'b' E O U K 't' E O Z K 'f' E O __CSCO_1 *
+  __CS_SEEN F __CSCO_L *
+  D &"style" __DM_GETATTR C N __CSCO_L *
+:__CSCO_1
+  __CS_SEEN F __CSCO_2 *                       # colours in attributes: only as the page comes
+  D __CS_ATTCOL C
+:__CSCO_2
+  D K 32 A F &"style" __STREQ C __CSCO_ST *
+  D K 32 A F &"link" __STREQ C N __CSCO_L *
+  __CS_ON F N __CSCO_L *
+  D __CS_LINK C __CSCO_L B
+:__CSCO_ST
+  __CS_ON F N __CSCO_L *
+  D __CS_MEDOK C N __CSCO_L *
+  D K 16 A F
+:__CSCO_T                      # ( node text )  each text in it is a sheet
+  D N __CSCO_TE *
+  D F K 255 P K 2 E N __CSCO_TN *
+  D K 32 A F U K 40 A F
+  U U __CS_BLANK C
+  U U __BR_URL __CS_IMPORTS C
+  __CS_ADDSH C
+:__CSCO_TN
+  K 24 A F __CSCO_T B
+:__CSCO_TE
+  ! __CSCO_L B
+:__CSCO_E
+  ! K 1 __CS_SEEN T R
+
+:__CS_ADDSH                    # (p n --)  a sheet onto the list
+  __CS_NSL F CSS_MAXSH L N __CSAS_NO *
+  U __CS_SG F K 31 M A K 0xFFFFFFFFFFFF P __CS_SG T
+  D __CS_SG F K 31 M A K 0xFFFFFFFFFFFF P __CS_SG T
+  __CS_NSL F K 4 < CSS_SL A                      # ( p n rec )
+  U U K 8 A T Z ! T
+  __CS_NSL F K 1 A __CS_NSL T R
+:__CSAS_NO
+  ! ! R
+
+:__CS_MEDOK                    # (node -- flag)  its media= fits this screen
+  &"media" __JSD_ATTRP C D N __CSMO_Y *
+  U A __CS_MEDIA B
+:__CSMO_Y
+  ! ! K 1 R
+
+:__CS_ATTCOL                   # (node --)  a colour in style=, bgcolor= or <body text=>: light paper
+  D &"bgcolor" __DM_GETATTR C __CSAC_Y *
+  D K 32 A F &"body" __STREQ C N __CSAC_S *
+  D &"text" __DM_GETATTR C __CSAC_Y *
+:__CSAC_S
+  &"style" __DM_GETATTR C D N __CSAC_R *
+  K 16 A F D N __CSAC_R *
+  D &"color" __NK_FIND C __CSAC_Y *
+  &"background" __NK_FIND C N __CSAC_R1 *
+  K 1 __CS_LIGHT T
+:__CSAC_R1
+  R
+:__CSAC_Y
+  K 1 __CS_LIGHT T
+:__CSAC_R
+  ! R
+
+:__CS_LINK                     # (node --)  <link rel=stylesheet href=...>
+  D &"rel" __JSD_ATTRP C &"stylesheet" __JSD_HASTOK C N __CSAC_R *
+  D &"rel" __JSD_ATTRP C &"alternate" __JSD_HASTOK C __CSAC_R *
+  D &"disabled" __DM_GETATTR C __CSAC_R *
+  D __CS_MEDOK C N __CSAC_R *
+  &"href" __JSD_ATTRP C D N __CSAS_NO *
+  K 480 __MIN C __CS_T1 __BR_HCPY C !
+  __CS_T1 __BR_URL __CS_SHEET B
+
+:__CS_SHEET                    # (href base --)  a linked sheet, what it imports before it
+  __CS_IDEP F K 4 L N __CSAS_NO *
+  __CS_IDEP __BR_INC C
+  __BR_URL __CS_URLK __CS_IDEP F K 9 < A __FX_SCPY C     # addresses are taken against __BR_URL
+  Z __CS_T2 __FX_SCPY C
+  D __BR_URL E __CSSH_B *
+  D __BR_URL __FX_SCPY C
+:__CSSH_B
+  ! __CS_T2 __BI_KEY C                           # -> __BI_URL
+  __BI_URL __CS_HASHS C __CS_FH T
+  CSS_FT __CS_NFT F
+:__CSSH_L                      # ( rec n )  fetched already?
+  D N __CSSH_NEW *
+  U F __CS_FH F E __CSSH_HAVE *
+  K 1 S Z K 32 A Z __CSSH_L B
+:__CSSH_HAVE
+  ! __CSSH_USE B
+:__CSSH_NEW
+  ! !
+  __CS_NFT F CSS_MAXSH L N __CSSH_X *
+  __CS_NFT F K 5 < CSS_FT A                      # ( rec )
+  __CS_FH F U T  __CS_TP F U K 8 A T  K 0 U K 16 A T
+  __CS_NFT __BR_INC C
+  &"browse: sheet " __BR_SER C __BI_URL __BR_SER C &"\n" __BR_SER C
+  __BI_VERB F N __CSSH_Q *
+  "\e[38;2;90;100;140m  style sheet " __BI_URL PUTS "\e[0m" CR
+:__CSSH_Q
+  __CS_TP F __CS_END F __CS_TP F S K 2 V __CS_GET C      # ( rec n )  half of what is left at most
+  K 0 __MAX C
+  __CS_TP F U __CS_BLANK C
+  D __CS_TP F A K 16 A K -8 P __CS_TP T
+  U K 16 A T
+:__CSSH_USE                    # ( rec )
+  D K 8 A F Z K 16 A F D N __CSSH_X2 *
+  U U __BI_URL __CS_IMPORTS C
+  __CS_ADDSH C __CSSH_X B
+:__CSSH_X2
+  ! !
+:__CSSH_X
+  __CS_URLK __CS_IDEP F K 9 < A __BR_URL __FX_SCPY C
+  __CS_IDEP __BR_DEC C R
+
+:__CS_GET                      # (buf max -- n | -1)  what __BI_URL names
+  __BI_URL &"file:" __BR_PFX C __CSGT_FILE *
+  __BI_URL &"://" __NK_FIND C N __CSGT_D0 *
+  __NET_UP C N __CSGT_NO *
+  { { __BI_URL } } __HTTP_GET C
+  __HG_STATUS F K 400 L N __CSGT_NO1 *
+  __HG_CT &"html" __NK_FIND C __CSGT_NO1 *       # an error page
+  R
+:__CSGT_FILE
+  __BI_URL K 5 A __BI_T1 __FX_SCPY C
+  __BI_T1 K '?' __AS_STRCHR C D N __CSGT_NQ *
+  K 0 Z STORE8 K 0
+:__CSGT_NQ
+  ! __BI_T1 __CSGT_DISK B
+:__CSGT_D0
+  __BI_URL
+:__CSGT_DISK                   # ( buf max path )
+  __FS_READY C N __CSGT_NO0 *
+  __FS_FIND C D N __CSGT_NO0 *
+  __CS_K3 T __CS_K2 T __CS_K1 T
+  __CS_K3 F K 0 __CS_K1 F __CS_K2 F __FS_READ B
+:__CSGT_NO0
+  !
+:__CSGT_NO
+  !
+:__CSGT_NO1
+  ! K -1 R
+
+:__CS_BLANK                    # (p n --)  its comments to spaces
+  U A __CS_BE T
+:__CSBL_L                      # ( p )
+  D __CS_BE F ULT N __CSBL_R *
+  D FETCH8 D K 34 E U K 39 E O __CSBL_STR *
+  K '/' E N __CSBL_N *
+  D K 1 A FETCH8 K '*' E N __CSBL_N *
+  K 32 U STORE8 K 1 A K 32 U STORE8 K 1 A
+:__CSBL_C
+  D __CS_BE F ULT N __CSBL_R *
+  D FETCH8 K '*' E U K 1 A FETCH8 K '/' E P __CSBL_CE *
+  K 32 U STORE8 K 1 A __CSBL_C B
+:__CSBL_CE
+  K 32 U STORE8 K 1 A K 32 U STORE8
+:__CSBL_N
+  K 1 A __CSBL_L B
+:__CSBL_STR                    # ( p quote )  a string, up to its end or the line's
+  __CS_Q T
+:__CSBL_S1
+  K 1 A D __CS_BE F ULT N __CSBL_R *
+  D FETCH8 D __CS_Q F E Z K 10 E O __CSBL_N *
+  D FETCH8 K 92 E N __CSBL_S1 *
+  K 1 A __CSBL_S1 B
+:__CSBL_R
+  ! R
+
+:__CS_IMPORTS                  # (p n base --)  the @import lines a sheet begins with
+  __CS_PE F { __CS_PP F { __CS_IB F {
+  __CS_IDEP F K 9 < __CS_IBB A D __CS_IB T __FX_SCPY C
+  U A __CS_PE T __CS_PP T
+:__CSIM_L
+  __CS_WS C
+  __CS_PP F __CS_PE F ULT N __CSIM_E *
+  __CS_PP F &"@charset" __BR_PFX C __CSIM_SK *
+  __CS_PP F &"@layer" __BR_PFX C __CSIM_SK *
+  __CS_PP F &"@import" __BR_PFX C N __CSIM_E *
+  __CS_PP F K 7 A __CS_PP T __CS_WS C
+  __CS_PP F __CS_SCAN C K ';' E N __CSIM_E1 *    # ( p )
+  __CS_PP F __CS_VE T __CS_VP T
+  __CS_NEXT C N __CSIM_SK *
+  __CS_IMPURL C                                  # ( s )  CSS_TB without url( ) and quotes
+  __CS_VP F __CS_VE F U U ULT N __CSIM_NM *
+  __CS_MEDIA C __CSIM_GO *
+  ! __CSIM_SK B
+:__CSIM_NM
+  ! !
+:__CSIM_GO
+  __CS_IB F __CS_SHEET C
+:__CSIM_SK
+  __CS_SCAN C K ';' E N __CSIM_E *
+  __CS_PP __BR_INC C __CSIM_L B
+:__CSIM_E1
+  !
+:__CSIM_E
+  } __CS_IB T } __CS_PP T } __CS_PE T R
+
+:__CS_IMPURL                   # (-- s)  the address in the text __CS_NEXT just took (as written, not CSS_TB's small letters)
+  __CS_TS F D &"url(" __BR_PFX C K 2 < A
+  D FETCH8 D K 34 E Z K 39 E O A
+  CSS_VB                                         # ( s d )
+:__CSIU_L
+  U FETCH8 D K 34 E U K 39 E O U K ')' E O Z K 33 L O __CSIU_E *
+  U U ! __CS_VE F ULT N __CSIU_E *
+  D CSS_VB K 480 A ULT N __CSIU_E *
+  U FETCH8 U STORE8 K 1 A Z K 1 A Z __CSIU_L B
+:__CSIU_E
+  K 0 Z STORE8 ! CSS_VB R
+
+# ---------------------------------------------------------------------
+# sheets into rules
+# ---------------------------------------------------------------------
+:__CS_BUILD
+  __CS_TP F __CS_RP T
+  __CS_END F K 12288 S __CS_END T                # (kept for __CS_STYLES)
+  __CS_RP F CSS_NBK K 3 < K 0 z  __CS_RP F __CS_BK T
+  __CS_RP F CSS_NBK K 3 < A __CS_RP T
+  K 0 __CS_ORD T K 0 __CS_NRULE T
+  K 1 __CS_ORIG T
+  K 0
+:__CSBU_L                      # ( i )
+  D __CS_NSL F L N __CSBU_E *
+  D K 4 < CSS_SL A D F Z K 8 A F __CS_PARSE C
+  K 1 A __CSBU_L B
+:__CSBU_E
+  !
+  K 0 __CS_ORIG T
+  __CS_LIGHT F __CS_ON F P __CS_PAP T
+  CSS_UA D __STRLEN C __CS_PARSE C
+  CSS_NEON __CS_PAP F N __CSBU_1 *
+  ! CSS_PAPER
+:__CSBU_1
+  D __STRLEN C __CS_PARSE C
+  __CS_END F K 12288 A __CS_END T
+  __CS_RP F __CS_RE T R
+
+:__CS_PARSE                    # (p n --)  one sheet
+  U A __CS_PE T __CS_PP T
+:__CSPA_L
+  __CS_PP F __CS_PE F ULT N __CSPA_R *
+  __CS_RULES C __CSPA_L B
+:__CSPA_R
+  R
+
+:__CS_WS                       # past spaces at __CS_PP
+  __CS_PP F __CS_PE F ULT N __CSPA_R *
+  __CS_PP F FETCH8 K 33 L N __CSPA_R *
+  __CS_PP F K 1 A __CS_PP T __CS_WS B
+
+:__CS_SCAN                     # (-- c)  on to the next { ; or } outside ( ) [ ] and strings; 0: the end
+  K 0 __CS_SD T
+:__CSSC_L
+  __CS_PP F __CS_PE F ULT N __CSSC_0 *
+  __CS_PP F FETCH8
+  D K 34 E U K 39 E O __CSSC_Q *
+  D K 92 E __CSSC_B *
+  D K '{' E U K '}' E O __CSSC_H *
+  D K ';' E __CS_SD F N P __CSSC_R *
+  D K '(' E U K '[' E O __CSSC_O *
+  D K ')' E Z K ']' E O N __CSSC_N *
+  __CS_SD F K 1 S K 0 __MAX C __CS_SD T
+:__CSSC_N
+  __CS_PP F K 1 A __CS_PP T __CSSC_L B
+:__CSSC_B
+  ! __CS_PP F K 2 A __CS_PP T __CSSC_L B
+:__CSSC_O
+  ! __CS_SD F K 1 A __CS_SD T __CSSC_N B
+:__CSSC_Q
+  ! __CS_STR C __CSSC_L B
+:__CSSC_H                      # a brace ends it even in a ( left open
+:__CSSC_R
+  R
+:__CSSC_0
+  K 0 R
+
+:__CS_STR                      # past the string at __CS_PP
+  __CS_PP F FETCH8 __CS_Q T
+:__CSST_L
+  __CS_PP F K 1 A D __CS_PP T
+  D __CS_PE F ULT N __CSST_R *
+  FETCH8 D __CS_Q F E __CSST_E *
+  D K 10 E __CSST_E *
+  K 92 E N __CSST_L *
+  __CS_PP F K 1 A __CS_PP T __CSST_L B
+:__CSST_E
+  ! __CS_PP F K 1 A __CS_PP T R
+:__CSST_R
+  ! R
+
+:__CS_SKIPB                    # past the { ... } at __CS_PP
+  K 0
+:__CSSB_L                      # ( depth )
+  __CS_SCAN C
+  D N __CSSB_E *
+  __CS_PP F K 1 A __CS_PP T
+  D K ';' E __CSSB_S *
+  K '{' E K 1 < K 1 S A
+  D K 0 G __CSSB_L *
+  ! R
+:__CSSB_S
+  ! __CSSB_L B
+:__CSSB_E
+  ! ! R
+
+:__CS_RULES                    # rules at __CS_PP, up to and past the } that ends them (or the end)
+  __CS_WS C
+  __CS_PP F __CS_PE F ULT N __CSPA_R *
+  __CS_PP F FETCH8
+  D K '}' E __CSRU_END *
+  D K '@' E __CSRU_AT *
+  D K ';' E __CSRU_SEMI *
+  D K '<' E __CSRU_CDO *
+  K '-' E __CSRU_CDC *
+  __CS_PP F __CS_S0 T
+  __CS_SCAN C
+  D N __CSRU_R0 *
+  K '{' E N __CSRU_NX *                          # no { : on past the ; (or to the })
+  __CS_PP F __CS_S1 T  __CS_PP F K 1 A __CS_PP T
+  __CS_DECLS C __CS_BL T
+  __CS_BL F F N __CS_RULES *                     # nothing in it that we know
+  __CS_SELS C
+  __CS_RULES B
+:__CSRU_NX
+  __CS_PP F FETCH8 K ';' E N __CS_RULES *
+  __CS_PP F K 1 A __CS_PP T __CS_RULES B
+:__CSRU_CDO                    # <!--
+  ! __CS_PP F K 4 A __CS_PP T __CS_RULES B
+:__CSRU_CDC                    # -->
+  __CS_PP F K 3 A __CS_PP T __CS_RULES B
+:__CSRU_SEMI
+  ! __CS_PP F K 1 A __CS_PP T __CS_RULES B
+:__CSRU_END
+  __CS_PP F K 1 A __CS_PP T
+:__CSRU_R0
+  ! R
+:__CSRU_AT                     # @media ... { rules }
+  ! __CS_PP F K 1 A __CS_PP T
+  __CS_PP F __CS_S0 T
+:__CSRU_AN
+  __CS_PP F FETCH8 __BR_ISNAME C __CS_PP F FETCH8 K '-' E O N __CSRU_AN1 *
+  __CS_PP F K 1 A __CS_PP T __CSRU_AN B
+:__CSRU_AN1
+  __CS_S0 F __CS_PP F __CS_S0 F S __CS_HASHL C { # the at-word
+  __CS_PP F __CS_S0 T
+  __CS_SCAN C D N __CSRU_AE *
+  K '{' E N __CSRU_AX *
+  }
+  D &"media" __CS_HASHS C E __CSRU_MED *
+  D &"supports" __CS_HASHS C E __CSRU_SUP *
+  &"layer" __CS_HASHS C E __CSRU_IN *
+:__CSRU_OUT
+  __CS_SKIPB C __CS_RULES B
+:__CSRU_AE
+  ! } ! R
+:__CSRU_AX
+  } ! __CSRU_NX B
+:__CSRU_MED
+  ! __CS_S0 F __CS_PP F __CS_MEDIA C N __CSRU_OUT *
+  __CSRU_IN B
+:__CSRU_SUP                    # we are easily pleased, but "not" means the others
+  ! __CS_S0 F __CS_PP F &"not" __CS_HASW C __CSRU_OUT *
+:__CSRU_IN
+  __CS_PP F K 1 A __CS_PP T
+  __CS_RULES C __CS_RULES B
+
+:__CS_HASW                     # (p e cstr -- at | 0)  where cstr is in p..e
+  __CS_K3 T __CS_K2 T
+:__CSHW_L
+  D __CS_K2 F ULT N __CSHW_NO *
+  D __CS_K3 F __BR_PFX C __CSHW_R *
+  K 1 A __CSHW_L B
+:__CSHW_NO
+  ! K 0
+:__CSHW_R
+  R
+
+# ---- a block of declarations -----------------------------------------
+# +0 how many  +8 1 has custom properties, 2 a font size, 4 !important ones,
+# 8 others; then 32 bytes each: +0 the property | 0x100 var() in it | 0x10000
+# !important  +8 its value  +16 how long  +24 a custom property's hash
+:__CS_DECLS                    # (-- block)  from __CS_PP (past the {) to past the }
+  __CS_RP F K 256 A __CS_END F ULT N __CSDE_FULL *
+  __CS_RP F D __CS_BLK T K 16 K 0 z
+  __CS_RP F K 16 A __CS_RP T
+:__CSDE_L
+  __CS_WS C
+  __CS_PP F __CS_PE F ULT N __CSDE_E *
+  __CS_PP F FETCH8
+  D K '}' E __CSDE_END *
+  D K ';' E __CSDE_SEMI *
+  D K '@' E Z K '{' E O __CSDE_AT *
+  __CS_PP F __CS_N0 T
+:__CSDE_N                      # the name, up to its :
+  __CS_PP F __CS_PE F ULT N __CSDE_E *
+  __CS_PP F FETCH8
+  D K ':' E __CSDE_C *
+  D K ';' E U K '}' E O Z K '{' E O __CSDE_L *
+  __CS_PP F K 1 A __CS_PP T __CSDE_N B
+:__CSDE_C
+  ! __CS_N0 F __CS_PP F __JSD_RTRIM C U S __CS_NN T !
+  __CS_PP F K 1 A __CS_PP T __CS_WS C
+  __CS_PP F __CS_V0 T
+  __CS_SCAN C K '{' E __CSDE_AT *                # a:hover { ... : a rule in a rule, left out
+  __CS_V0 F __CS_PP F __JSD_RTRIM C __CS_V1 T !
+  __CS_PUTD C __CSDE_L B
+:__CSDE_AT
+  __CS_SCAN C K '{' E N __CSDE_L *
+  __CS_SKIPB C __CSDE_L B
+:__CSDE_SEMI
+  ! __CS_PP F K 1 A __CS_PP T __CSDE_L B
+:__CSDE_END
+  ! __CS_PP F K 1 A __CS_PP T
+:__CSDE_E
+  __CS_BLK F R
+:__CSDE_FULL
+  K 1 __CS_WARN T
+  K 1 __CSSB_L C CSS_NOBLK R
+
+:__CS_PUTD                     # one of them: __CS_N0 (__CS_NN bytes) : __CS_V0 .. __CS_V1
+  K 0 __CS_DI T
+  __CS_V1 F
+:__CSPD_I                      # ( p )  !important at its end
+  K 1 S D __CS_V0 F ULT __CSPD_I0 *
+  D __CS_V1 F K 16 S ULT __CSPD_I0 *
+  D FETCH8 K '!' E N __CSPD_I *
+  __CS_V0 F Z __JSD_RTRIM C __CS_V1 T
+  K 0x10000 __CS_DI T
+:__CSPD_I0
+  !
+  __CS_RP F K 40 A __CS_END F ULT N __CSPD_R *
+  __CS_N0 F FETCH8 K '-' E __CS_N0 F K 1 A FETCH8 K '-' E P __CSPD_CU *
+  __CS_V0 F __CS_V1 F ULT N __CSPD_R *
+  __CS_N0 F __CS_NN F __CS_HASHL C __CS_PROP C
+  D K 0 L __CSPD_R0 *
+  D K 2 S K 3 ULT __CS_ORIG F P N __CSPD_NC *    # color, background...: the page has colours
+  __CS_V0 F FETCH8 K 32 O D K 'n' E U K 't' E O Z K 'i' E O __CSPD_NC *
+  K 1 __CS_LIGHT T
+:__CSPD_NC
+  D K 2 L K 1 < __CS_DI F N K 3 < O __CS_DI F K 14 > O __CSPD_FL C
+  __CS_V0 F __CS_V1 F &"var(" __CS_HASW C N N K 8 < O __CS_DI F O __CS_RP F T
+  K 0 __CS_RP F K 24 A T
+:__CSPD_V
+  __CS_V0 F __CS_RP F K 8 A T
+  __CS_V1 F __CS_V0 F S __CS_RP F K 16 A T
+  __CS_RP F K 32 A __CS_RP T
+  __CS_BLK F __BR_INC C R
+:__CSPD_CU                     # --name: anything
+  K 1 __CSPD_FL C
+  K 255 __CS_RP F T
+  __CS_N0 F __CS_NN F __CS_HASHC C __CS_RP F K 24 A T
+  __CSPD_V B
+:__CSPD_FL                     # (flags --)  onto the block's
+  __CS_BLK F K 8 A D F @ O Z T R
+:__CSPD_R0
+  !
+:__CSPD_R
+  R
+
+:__CS_PROP                     # (hash -- which | -1)
+  K 0
+:__CSPR_L                      # ( h i )
+  D __CS_NPN F L N __CSPR_NO *
+  D K 3 < CSS_PH A F K 2 ' E __CSPR_Y *
+  K 1 A __CSPR_L B
+:__CSPR_Y
+  Z ! R
+:__CSPR_NO
+  ! ! K -1 R
+
+# ---- selectors into rules --------------------------------------------
+# A rule, 48 bytes: +0 the next in its bucket  +8 the selector's text  +16 its end
+#   +24 the block  +32 what it sorts by  +40 the hash it is kept under
+:__CS_SELS                     # each of __CS_S0 .. __CS_S1, for the block __CS_BL
+  __CS_S0 F D
+:__CSSE_L                      # ( a p )
+  K 0 __CS_SD T
+:__CSSE_P
+  D __CS_S1 F ULT N __CSSE_E *
+  D FETCH8
+  D D K '(' E Z K '[' E O __CSSE_O *
+  D D K ')' E Z K ']' E O __CSSE_C *
+  K ',' E __CS_SD F N P __CSSE_G *
+:__CSSE_N
+  K 1 A __CSSE_P B
+:__CSSE_O
+  ! __CS_SD F K 1 A __CS_SD T __CSSE_N B
+:__CSSE_C
+  ! __CS_SD F K 1 S __CS_SD T __CSSE_N B
+:__CSSE_G
+  D { __JSD_TRIM C __CS_SEL1 C } K 1 A D __CSSE_L B
+:__CSSE_E
+  __JSD_TRIM C __CS_SEL1 B
+
+:__CS_ADDSP                    # (n --)  onto the specificity, but for what is in a :where()
+  __CS_WH F N __CSSA_1 *
+  ! R
+:__CSSA_1
+  __CS_SPC F A __CS_SPC T R
+
+:__CS_NAME                     # (lower --)  the name at __CS_P into JSD_SB, and past it
+  __CS_P F __JSD_CP T __CS_SB F __JSD_CE T
+  __JSD_IDENT C __JSD_CP F __CS_P T R
+
+:__CS_ARGS                     # past ( ... ) if it is at __CS_P
+  __CS_P F FETCH8 K '(' E N __CSPD_R *
+  __CS_P F K 1 A __JSD_CLOSEP C K 1 A __CS_P T R
+
+:__CS_SEL1                     # (a b --)  one selector
+  __CS_SB T __CS_SA T
+  __CS_SA F __CS_SB F ULT N __CSPD_R *
+  K 0 __CS_SPC T K 0 __CS_SD T K 0 __CS_WH T
+  __CS_SA F __CS_P T
+:__CSSP_L
+  __CS_P F __CS_SB F ULT N __CSSP_E *
+  __CS_P F FETCH8
+  D K '#' E __CSSP_ID *
+  D K '.' E __CSSP_CL *
+  D K '[' E __CSSP_AT *
+  D K ':' E __CSSP_PS *
+  D K ')' E __CSSP_CP *
+  D K ',' E __CSSP_CM *
+  D __JSD_ISCSS C Z K 92 E O __CSSP_TG *
+:__CSSP_N
+  __CS_P F K 1 A __CS_P T __CSSP_L B
+:__CSSP_ID
+  ! K 0x10000 __CS_ADDSP C __CS_P __BR_INC C K 0 __CS_NAME C __CSSP_L B
+:__CSSP_CL
+  ! K 0x100 __CS_ADDSP C __CS_P __BR_INC C K 0 __CS_NAME C __CSSP_L B
+:__CSSP_TG
+  K 1 __CS_ADDSP C
+  __CS_P F K 0 __CS_NAME C __CS_P F E __CSSP_N * __CSSP_L B
+:__CSSP_AT
+  ! K 0x100 __CS_ADDSP C
+:__CSSP_AL
+  __CS_P F __CS_SB F ULT N __CSSP_E *
+  __CS_P F FETCH8 K ']' E __CSSP_N *
+  __CS_P F K 1 A __CS_P T __CSSP_AL B
+:__CSSP_PS
+  ! __CS_P F K 1 A __CS_P T
+  __CS_P F FETCH8 K ':' E __CSPD_R *             # ::before ...: no such boxes
+  K 1 __CS_NAME C
+  JSD_SB CSS_PSEU __CS_KW C N __CSSP_PO *
+  D K 1 E __CSSP_DR *
+  __CS_P F FETCH8 K '(' E N __CSSP_PO *          # 2 :is :not :has, 3 :where: what is in the ( ) counts
+  __CS_SD __BR_INC C __CS_P __BR_INC C
+  K 3 E N __CSSP_L *
+  __CS_WH F __CSSP_L *
+  __CS_SD F __CS_WH T __CSSP_L B
+:__CSSP_DR                     # :hover ... never holds: no use for the rule (in a :not( ) it does)
+  __CS_SD F N __CSPD_R0 *
+:__CSSP_PO
+  ! K 0x100 __CS_ADDSP C __CS_ARGS C __CSSP_L B
+:__CSSP_CP
+  ! __CS_WH F __CS_SD F E N __CSSP_CP1 *
+  K 0 __CS_WH T
+:__CSSP_CP1
+  __CS_SD __BR_DEC C __CSSP_N B
+:__CSSP_CM                     # in :is(a, b) the first counts
+  ! __CS_P F __JSD_CLOSEP C __CS_P T __CSSP_L B
+
+:__CSSP_E                      # what it is kept under: an id, else a class, else the tag of its last part
+  __CS_SA F __CS_SB F __JSD_CSTART C __CS_P T
+  K 0 __CS_KH T K 0 __CS_KT T
+  __CS_P F FETCH8 D __JSD_ISCSS C Z K 92 E O N __CSSK_L *
+  K 1 __CS_NAME C JSD_SB __CS_HASHS C K 2 < K 3 A __CS_KH T
+:__CSSK_L
+  __CS_P F __CS_SB F ULT N __CSSK_E *
+  __CS_P F FETCH8
+  D K '(' E __CSSK_PA *
+  D K '[' E __CSSK_BR *
+  D K '#' E __CSSK_ID *
+  K '.' E __CS_KT F N P __CSSK_CL *
+  __CS_P F K 1 A __CS_P T __CSSK_L B
+:__CSSK_PA
+  ! __CS_ARGS C __CSSK_L B
+:__CSSK_BR
+  ! __CS_P F __CS_SB F ULT N __CSSK_E *
+  __CS_P F K 1 A D __CS_P T K 1 S FETCH8 K ']' E __CSSK_L *
+  K 0 __CSSK_BR B
+:__CSSK_CL
+  __CS_P __BR_INC C K 0 __CS_NAME C JSD_SB __CS_HASHS C K 2 < K 2 A __CS_KH T K 1 __CS_KT T __CSSK_L B
+:__CSSK_ID
+  ! __CS_P __BR_INC C K 0 __CS_NAME C JSD_SB __CS_HASHS C K 2 < K 1 A __CS_KH T
+:__CSSK_E
+  __CS_RP F K 56 A __CS_END F ULT N __CSPD_R *
+  __CS_KH F CSS_NBK K 1 S P K 3 < __CS_BK F A    # ( bucket )
+  D F __CS_RP F T  __CS_RP F Z T
+  __CS_SA F __CS_RP F K 8 A T  __CS_SB F __CS_RP F K 16 A T  __CS_BL F __CS_RP F K 24 A T
+  __CS_ORIG F K 52 < __CS_SPC F K 26 < A __CS_ORD F A __CS_RP F K 32 A T
+  __CS_KH F __CS_RP F K 40 A T
+  __CS_ORD __BR_INC C __CS_NRULE __BR_INC C
+  __CS_RP F K 48 A __CS_RP T R
+
+:__CS_KW                       # (cstr table -- value ok)  a table: "name" value ... ""
+  D FETCH8 N __CSKW_NO *
+  U U __STREQ C __CSKW_Y *
+  D __STRLEN C A K 2 A __CS_KW B
+:__CSKW_Y
+  Z ! D __STRLEN C A K 1 A FETCH8 K 1 R
+:__CSKW_NO
+  ! ! K 0 K 0 R
+
+# ---------------------------------------------------------------------
+# @media
+# ---------------------------------------------------------------------
+:__CS_MEDIA                    # (p e -- flag)  does the list fit this screen
+  __CS_FS F { K 1600 __CS_FS T
+  U S K 1000 __MIN C { CSS_MB }                  # into CSS_MB, small letters, spaces kept as one kind
+:__CSME_CP                     # ( p d n )
+  D N __CSME_CE *
+  K 2 ' FETCH8 __NK_LC C D K 33 L N __CSME_C1 *
+  ! K 32
+:__CSME_C1
+  K 2 ' STORE8
+  K 1 S Z K 1 A Z @ K 1 A @ @ __CSME_CP B
+:__CSME_CE
+  ! K 0 Z STORE8 !
+  CSS_MB __CS_MP T K 0 __CS_MR T
+:__CSME_Q                      # a query, up to the ,
+  K 1 __CS_MF T K 0 __CS_MN T
+:__CSME_L
+  __CS_MP F FETCH8
+  D N __CSME_QE *
+  D K ',' E __CSME_QE *
+  D K '(' E __CSME_FE *
+  K 32 E N __CSME_W *
+:__CSME_N
+  __CS_MP __BR_INC C __CSME_L B
+:__CSME_W                      # a word
+  CSS_FB
+:__CSME_W1                     # ( d )
+  __CS_MP F FETCH8 D __BR_ISNAME C U K '-' E O N __CSME_WE *
+  U STORE8 K 1 A __CS_MP __BR_INC C __CSME_W1 B
+:__CSME_WE
+  ! D CSS_FB E __CSME_BAD *
+  K 0 Z STORE8
+  CSS_FB CSS_MWORD __CS_KW C N __CSME_NO *
+  D K 1 E __CSME_NEG *
+  D K 2 E __CSME_OR *
+  ! __CSME_L B
+:__CSME_BAD                    # a character no query has
+  ! __CSME_N B
+:__CSME_NO                     # print, speech ...
+  ! K 0 __CS_MF T __CSME_L B
+:__CSME_NEG
+  ! K 1 __CS_MN T __CSME_L B
+:__CSME_OR
+  ! __CS_MF F __CS_MN F X __CS_MR F O __CS_MR T __CSME_Q B
+:__CSME_QE                     # ( c )
+  __CS_MF F __CS_MN F X __CS_MR F O __CS_MR T
+  N __CSME_E *
+  __CS_MP __BR_INC C __CSME_Q B
+:__CSME_E
+  } __CS_FS T __CS_MR F R
+:__CSME_FE                     # (a feature: what it asks)
+  ! __CS_MP F K 1 A D __JSD_CLOSEP C             # ( a e )
+  U FETCH8 K '(' E __CSME_NEST *
+  D K 1 A __CS_MP T
+  CSS_FB { 
+:__CSME_F1                     # ( a e )  without its spaces
+  U U ULT N __CSME_F2 *
+  U FETCH8 D K 32 E __CSME_F0 *
+  } U U STORE8 K 1 A { 
+:__CSME_F0
+  ! Z K 1 A Z __CSME_F1 B
+:__CSME_F2
+  ! ! K 0 } STORE8
+  CSS_FB __CS_FEAT C __CS_MF F P __CS_MF T __CSME_L B
+:__CSME_NEST                   # ((a) and (b)): as if the outer ones were not there
+  K 32 Z STORE8 ! __CSME_N B
+
+:__CS_FEAT                     # (cstr -- flag)
+  D &"width" __NK_FIND C D N __CSFE_0 *          # 400px <= width <= 700px: the first half
+  U U E __CSFE_0 *
+  D K 1 S FETCH8 D K '=' E Z K '<' E O N __CSFE_0 *
+  U K '<' __AS_STRCHR C K 0 Z STORE8             # ( s w )
+  Z __CS_LEN C ! __CS_PX C __CS_VW F G __CSFE_NO *
+  K 0
+:__CSFE_0
+  !
+  CSS_MFEAT
+:__CSFE_L                      # ( s t )
+  D FETCH8 N __CSFE_NO2 *
+  U U __BR_PFX C __CSFE_Y *
+  D __STRLEN C A K 2 A __CSFE_L B
+:__CSFE_Y
+  D __STRLEN C D { A K 1 A FETCH8 Z } A          # ( kind rest )
+  U K 9 E __CSFE_YES *
+  __CS_LEN C N __CSFE_NO2 *
+  __CS_PX C                                      # ( kind px )
+  Z D K 5 E __CSFE_MINH *
+  D K 6 E __CSFE_MAXH *
+  D K 1 E __CSFE_MIN *
+  D K 2 E __CSFE_MAX *
+  K 3 E __CSFE_LT *
+  __CS_VW F L R
+:__CSFE_LT    __CS_VW F G R
+:__CSFE_MIN   ! __CS_VW F G N R
+:__CSFE_MAX   ! __CS_VW F L N R
+:__CSFE_MINH  ! __CS_VH F G N R
+:__CSFE_MAXH  ! __CS_VH F L N R
+:__CSFE_YES
+  ! ! K 1 R
+:__CSFE_NO2
+  !
+:__CSFE_NO
+  ! K 0 R
+# ---------------------------------------------------------------------
+# numbers and lengths
+# ---------------------------------------------------------------------
+:__CS_NUM                      # (-- n ok)  a number at __CS_P, times 1000
+  K 0 __CS_ND T K 1 __CS_NG T K 0 __CS_NV T
+  __CS_P F FETCH8
+  D K '-' E __CSNU_NEG *
+  K '+' E N __CSNU_I *
+  __CS_P __BR_INC C __CSNU_I B
+:__CSNU_NEG
+  ! K -1 __CS_NG T __CS_P __BR_INC C
+:__CSNU_I
+  __CS_P F FETCH8 K 48 S D K 10 ULT N __CSNU_D *
+  __CS_NV F K 10 M A K 10000000 __MIN C __CS_NV T K 1 __CS_ND T
+  __CS_P __BR_INC C __CSNU_I B
+:__CSNU_D
+  ! __CS_NV F K 1000 M __CS_NV T
+  __CS_P F FETCH8 K '.' E N __CSNU_E *
+  __CS_P F K 1 A FETCH8 K 48 S K 10 ULT N __CSNU_E *
+  __CS_P __BR_INC C K 100 __CS_NW T
+:__CSNU_F
+  __CS_P F FETCH8 K 48 S D K 10 ULT N __CSNU_F0 *
+  __CS_NW F M __CS_NV F A __CS_NV T  __CS_NW F K 10 V __CS_NW T  K 1 __CS_ND T
+  __CS_P __BR_INC C __CSNU_F B
+:__CSNU_F0
+  !
+:__CSNU_E
+  __CS_NV F __CS_NG F M __CS_ND F R
+
+:__CS_SP                       # past spaces at __CS_P
+  __CS_P F FETCH8 K 32 E N __CSNU_R *
+  __CS_P __BR_INC C __CS_SP B
+:__CSNU_R
+  R
+
+:__CS_WORD                     # letters at __CS_P into CSS_UB (at most 15), and past them
+  CSS_UB
+:__CSWO_L
+  __CS_P F FETCH8 D __BR_ISALPHA C N __CSWO_E *
+  U CSS_UB K 15 A ULT N __CSWO_E *
+  K 32 O U STORE8 K 1 A __CS_P __BR_INC C __CSWO_L B
+:__CSWO_E
+  ! K 0 Z STORE8 R
+
+# An expression's value is ( px pc n ): pixels and percent, both * 1000;
+# n = 1: a plain number (in px).  __CS_BAD: it was none
+:__CS_FACT
+  __CS_SP C
+  __CS_P F FETCH8
+  D K '(' E __CSFA_PAR0 *
+  __BR_ISALPHA C __CSFA_FN *
+  __CS_NUM C N __CSFA_BAD1 *                     # ( v )
+  __CS_P F FETCH8
+  D K '%' E __CSFA_PC *
+  __BR_ISALPHA C N __CSFA_RAW *
+  __CS_WORD C
+  CSS_UB CSS_UNIT __CS_KW C N __CSFA_BAD2 *      # ( v kind )
+  __CS_USZ C M K 1000 V K 0 K 0 R
+:__CSFA_RAW
+  K 0 K 1 R
+:__CSFA_PC
+  ! __CS_P __BR_INC C K 0 Z K 0 R
+:__CSFA_FN                     # calc( min( max( clamp(
+  __CS_WORD C
+  __CS_P F FETCH8 K '(' E N __CSFA_BAD0 *
+  CSS_UB CSS_FN __CS_KW C N __CSFA_BAD1 *
+  D N __CSFA_PAR0 *
+  __CSFA_LIST B
+:__CSFA_PAR0
+  !
+  __CS_P __BR_INC C __CS_EXPR C __CS_SP C
+  __CS_P F FETCH8 K ')' E N __CSFA_BAD3 *
+  __CS_P __BR_INC C R
+:__CSFA_LIST                   # ( 1 min, 2 max, 3 clamp )
+  { __CS_P __BR_INC C __CS_EXPR C !              # ( px pc ) R: which
+:__CSFL_L
+  __CS_BAD F __CSFL_BAD *
+  __CS_SP C __CS_P F FETCH8 K ',' E N __CSFL_E *
+  __CS_P __BR_INC C __CS_EXPR C !                # ( px pc px pc )
+  } D K 3 E __CSFL_CL *
+  D { __CS_PICK C __CSFL_L B
+:__CSFL_CL                     # clamp: the greater of the first two, then the smaller
+  ! K 1 { K 2 __CS_PICK C __CSFL_L B
+:__CSFL_E
+  } ! __CS_P F FETCH8 K ')' E N __CSFA_BADP *
+  __CS_P __BR_INC C K 0 R
+:__CSFL_BAD
+  } ! K 0 R
+:__CSFA_BADP
+  K 0 __CSFA_BAD3 B
+:__CSFA_BAD2
+  !
+:__CSFA_BAD1
+  !
+:__CSFA_BAD0
+  K 0 K 0 K 0
+:__CSFA_BAD3
+  K 1 __CS_BAD T R
+
+:__CS_USZ                      # (kind -- px * 1000)  a unit
+  D K 1 E __CSUS_PX *
+  D K 2 E __CSUS_EM *
+  D K 3 E __CSUS_REM *
+  D K 4 E __CSUS_VW *
+  D K 5 E __CSUS_VH *
+  D K 6 E __CSUS_CH *
+  D K 7 E __CSUS_PT *
+  D K 8 E __CSUS_IN *
+  D K 9 E __CSUS_CM *
+  D K 10 E __CSUS_MM *
+  ! K 16000 R                                    # pc
+:__CSUS_PX   ! K 1000 R
+:__CSUS_EM   ! __CS_FS F K 10 M R
+:__CSUS_REM  ! __CS_RFS F K 10 M R
+:__CSUS_VW   ! __CS_VW F K 10 M R
+:__CSUS_VH   ! __CS_VH F K 10 M R
+:__CSUS_CH   ! __CS_FS F K 5 M R
+:__CSUS_PT   ! K 1333 R
+:__CSUS_IN   ! K 96000 R
+:__CSUS_CM   ! K 37795 R
+:__CSUS_MM   ! K 3780 R
+
+:__CS_EV                       # (px pc -- v)  against the window, to compare two
+  __CS_VW F M K 100 V A R
+:__CS_PICK                     # (px pc px pc use -- px pc)  the smaller (1) or the greater (2)
+  __CS_K1 T __CS_K5 T __CS_K4 T __CS_K3 T __CS_K2 T
+  __CS_K2 F __CS_K3 F __CS_EV C  __CS_K4 F __CS_K5 F __CS_EV C  L
+  __CS_K1 F K 1 E  E __CSPI_1 *
+  __CS_K4 F __CS_K5 F R
+:__CSPI_1
+  __CS_K2 F __CS_K3 F R
+
+:__CS_TERM                     # (-- px pc n)
+  __CS_FACT C
+:__CSTE_L
+  __CS_BAD F __CSNU_R *
+  __CS_SP C __CS_P F FETCH8
+  D K '*' E __CSTE_M *
+  K '/' E N __CSNU_R *
+  __CS_P __BR_INC C __CS_FACT C                  # ( a b n c d m )
+  ! ! D __CSTE_D1 *
+  ! K 1 __CS_BAD T K 1
+:__CSTE_D1
+  __CS_K1 T __CS_K4 T __CS_K2 T
+  K 1000 M __CS_K1 F V  __CS_K2 F K 1000 M __CS_K1 F V  __CS_K4 F __CSTE_L B
+:__CSTE_M
+  ! __CS_P __BR_INC C __CS_FACT C
+  __CSTE_M2 *
+  __CS_K2 T __CS_K1 T ! ! __CS_K3 T              # a number times a length
+  __CS_K1 F __CS_K3 F M K 1000 V  __CS_K2 F __CS_K3 F M K 1000 V  K 0 __CSTE_L B
+:__CSTE_M2
+  ! __CS_K1 T __CS_K4 T __CS_K2 T
+  __CS_K1 F M K 1000 V  __CS_K2 F __CS_K1 F M K 1000 V  __CS_K4 F __CSTE_L B
+
+:__CS_EXPR                     # (-- px pc n)
+  __CS_TERM C
+:__CSEX_L
+  __CS_BAD F __CSNU_R *
+  __CS_SP C __CS_P F FETCH8
+  D K '+' E __CSEX_A *
+  K '-' E N __CSNU_R *
+  __CS_P __BR_INC C __CS_TERM C                  # ( a b n c d m )
+  { ~ Z ~ Z } __CSEX_S B
+:__CSEX_A
+  ! __CS_P __BR_INC C __CS_TERM C
+:__CSEX_S
+  __CS_K1 T __CS_K5 T __CS_K4 T __CS_K3 T __CS_K2 T
+  __CS_K4 F A  __CS_K2 F __CS_K5 F A  __CS_K3 F __CS_K1 F P __CSEX_L B
+
+:__CS_RND                      # (v -- v / 1000)  rounded
+  D K 0 L __CSRO_N *
+  K 500 A K 1000 V R
+:__CSRO_N
+  K 500 S K 1000 V R
+
+:__CS_LEN                      # (cstr -- len ok)
+  __CS_P T K 0 __CS_BAD T
+  __CS_EXPR C                                    # ( px pc n )
+  __CS_SP C __CS_P F FETCH8 __CSLE_B *           # something is left
+  __CS_BAD F __CSLE_B *
+  N __CSLE_U *
+  U N __CS_UNL F O N __CSLE_B1 *                 # no unit: only 0 (and width="100")
+:__CSLE_U
+  K 32 < Z __CS_RND C A K 1 R
+:__CSLE_B
+  !
+:__CSLE_B1
+  ! ! K 0 K 0 R
+
+:__CS_PX                       # (len -- px)  its pixels
+  K 32 < K 32 a R
+:__CS_PCT                      # (len -- percent * 1000)
+  D __CS_PX C S K 32 a R
+:__CS_RES                      # (len base -- px)
+  U __CS_PCT C M K 100000 V Z __CS_PX C A R
+
+# ---------------------------------------------------------------------
+# colours: 0xRRGGBB (solid), with an alpha of 1..254 above it, CSS_NONE, CSS_CUR
+# ---------------------------------------------------------------------
+:__CS_COLOR                    # (cstr -- colour ok)  cstr in small letters
+  D FETCH8 K '#' E __CSCL_HEX *
+  D &"rgb" __BR_PFX C __CSCL_RGB *
+  D &"hsl" __BR_PFX C __CSCL_HSL *
+  D &"light-dark(" __BR_PFX C __CSCL_LD *
+  D &"transparent" __STREQ C __CSCL_TR *
+  D &"currentcolor" __STREQ C __CSCL_CU *
+  D CSS_COLS
+:__CSCL_NL                     # ( s s t )  the names
+  D FETCH8 N __CSCL_NO *
+  U U __STREQ C __CSCL_NY *
+  D __STRLEN C A K 4 A __CSCL_NL B
+:__CSCL_NY
+  D __STRLEN C A K 1 A
+  D FETCH8 K 16 < U K 1 A FETCH8 K 8 < O Z K 2 A FETCH8 O
+  Z ! Z ! K 1 R
+:__CSCL_NO
+  ! !
+  __CS_UNL F N __CSCL_BAD *                      # bgcolor="ffffff"
+  D __STRLEN C K 6 E N __CSCL_BAD *
+  K 1 S __CSCL_HEX B
+:__CSCL_TR
+  ! CSS_NONE K 1 R
+:__CSCL_CU
+  ! CSS_CUR K 1 R
+:__CSCL_LD                     # light-dark(a, b): a
+  K 11 A D K ',' __AS_STRCHR C D N __CSCL_BAD2 *
+  K 0 Z STORE8 __CS_COLOR B
+:__CSCL_BAD2
+  !
+:__CSCL_BAD
+  ! K 0 K 0 R
+:__CSCL_HEX
+  K 1 A D __STRLEN C __CS_K1 T
+  K 0 Z
+:__CSCL_HL                     # ( v s )
+  D FETCH8 D N __CSCL_HE *
+  __HG_HEXV C D K 0 L __CSCL_HB *
+  @ K 4 < O Z K 1 A __CSCL_HL B
+:__CSCL_HB
+  ! __CSCL_BAD2 B
+:__CSCL_HE
+  ! !
+  __CS_K1 F D K 6 E __CSCL_H6 *
+  D K 3 E __CSCL_H3 *
+  D K 8 E __CSCL_H8 *
+  K 4 E __CSCL_H4 *
+  __CSCL_BAD B
+:__CSCL_H6
+  ! K 1 R
+:__CSCL_H3
+  ! __CSCL_X3 C K 1 R
+:__CSCL_X3                     # (rgb -- rrggbb)
+  D K 8 > K 0x110000 M  U K 4 > K 15 P K 0x1100 M O  Z K 15 P K 0x11 M O R
+:__CSCL_H4
+  D K 15 P K 17 M Z K 4 > __CSCL_X3 C Z __CSCL_AL B
+:__CSCL_H8
+  ! D K 255 P Z K 8 > Z
+:__CSCL_AL                     # ( rgb a )
+  D N __CSCL_AL0 *
+  D K 254 G __CSCL_AL1 *
+  K 24 < O K 1 R
+:__CSCL_AL1
+  ! K 1 R
+:__CSCL_AL0
+  ! ! CSS_NONE K 1 R
+
+:__CSCL_ARGS                   # (cstr --)  the numbers in its ( ) into CSS_CA: +0 value * 1000 +8 in percent
+  K '(' __AS_STRCHR C D N __CSCL_AR *
+  K 1 A __CS_P T
+  CSS_CA K 64 K 0 z  K 0 __CS_K1 T  K 1 __CS_BAD T
+:__CSCL_AN                     # the next number
+  __CS_P F FETCH8 D N __CSCL_AR *
+  D K ')' E __CSCL_AR *
+  D K 48 S K 10 ULT U K '-' E O Z K '.' E O __CSCL_AV *
+  __CS_P __BR_INC C __CSCL_AN B
+:__CSCL_AV
+  __CS_P F FETCH8 K '.' E N __CSCL_AV1 *         # .5: as 0.5
+  __CS_P F K 1 S K '0' U STORE8 __CS_P T
+:__CSCL_AV1
+  __CS_NUM C !
+  __CS_K1 F K 4 L N __CSCL_AR *
+  __CS_K1 F K 4 < CSS_CA A T
+  __CS_P F FETCH8 K '%' E __CS_K1 F K 4 < CSS_CA A K 8 A T
+  __CS_K1 F K 1 A D __CS_K1 T K 3 L __CS_BAD T
+  __CS_P F FETCH8 __BR_ISALPHA C N __CSCL_AN *
+  __CS_WORD C __CSCL_AN B
+:__CSCL_AR
+  ! R
+:__CSCL_CH                     # (i -- 0..255)  a red, green or blue
+  K 4 < CSS_CA A D F Z K 8 A F N __CSCL_CH1 *
+  K 255 M K 100 V
+:__CSCL_CH1
+  K 500 A K 1000 V K 0 __MAX C K 255 __MIN C R
+:__CSCL_ALPHA                  # (-- 0..255)
+  __CS_K1 F K 4 L __CSCL_A1 *
+  CSS_CA K 48 A F K 255 M  CSS_CA K 56 A F N __CSCL_A2 *
+  K 100 V
+:__CSCL_A2
+  K 500 A K 1000 V K 0 __MAX C K 255 __MIN C R
+:__CSCL_A1
+  K 255 R
+:__CSCL_RGB
+  __CSCL_ARGS C
+  __CS_BAD F __CSCL_BAD0 *
+  K 0 __CSCL_CH C K 16 < K 1 __CSCL_CH C K 8 < O K 2 __CSCL_CH C O
+  __CSCL_ALPHA C __CSCL_AL B
+:__CSCL_BAD0
+  K 0 K 0 R
+:__CSCL_HSL
+  __CSCL_ARGS C
+  __CS_BAD F __CSCL_BAD0 *
+  CSS_CA F K 360000 % K 360000 A K 360000 % __CS_K2 T          # h in 1/1000 degree
+  CSS_CA K 16 A F K 100 V K 1000 __MIN C __CS_K3 T             # s, l: 0..1000
+  CSS_CA K 32 A F K 100 V K 1000 __MIN C __CS_K4 T
+  K 0 __CSCL_HC C K 16 < K 8 __CSCL_HC C K 8 < O K 4 __CSCL_HC C O
+  __CSCL_ALPHA C __CSCL_AL B
+:__CSCL_HC                     # (n -- 0..255)  l - s min(l, 1-l) max(-1, min(k-3, 9-k, 1)), k = (n + h/30) mod 12
+  K 1000 M __CS_K2 F K 30 V A K 12000 %                        # ( k )
+  D K 3000 S Z K 9000 Z S __MIN C K 1000 __MIN C K -1000 __MAX C
+  __CS_K4 F K 1000 __CS_K4 F S __MIN C M K 1000 V __CS_K3 F M K 1000 V
+  __CS_K4 F Z S K 255 M K 500 A K 1000 V K 0 __MAX C K 255 __MIN C R
+
+:__CS_SOLID                    # (colour under -- rgb)  what is seen of it over under
+  U K 24 > D N __CSSO_0 *
+  __CS_K1 T                                      # ( colour under )
+  U K 16 > K 255 P U K 16 > K 255 P __CSSO_C C K 16 < { 
+  U K 8 > K 255 P U K 8 > K 255 P __CSSO_C C K 8 < {
+  K 255 P Z K 255 P Z __CSSO_C C } O } O R
+:__CSSO_0
+  ! ! R
+:__CSSO_C                      # (over under -- c)
+  K 255 __CS_K1 F S M Z __CS_K1 F M A K 255 V R
+
+:__CS_LUM                      # (rgb -- 0..255)
+  D K 16 > K 255 P K 3 M U K 8 > K 255 P K 6 M A Z K 255 P A K 10 V R
+
+# ---------------------------------------------------------------------
+# a value's pieces
+# ---------------------------------------------------------------------
+:__CS_NEXT                     # (-- flag)  the next piece of __CS_VP .. __CS_VE into CSS_TB, small letters
+  __CS_VP F __CS_VE F ULT N __CSNX_0 *
+  __CS_VP F FETCH8 D K 33 L Z K ',' E O N __CSNX_1 *
+  __CS_VP __BR_INC C __CS_NEXT B
+:__CSNX_0
+  K 0 R
+:__CSNX_1
+  __CS_VP F __CS_TS T K 0 __CS_ND T
+  __CS_VP F FETCH8 K '/' E N __CSNX_2 *
+  __CS_VP __BR_INC C K '/' CSS_TB STORE8 K 0 CSS_TB K 1 A STORE8 K 1 R
+:__CSNX_2
+  CSS_TB
+:__CSNX_L                      # ( d )
+  __CS_VP F __CS_VE F ULT N __CSNX_E *
+  __CS_VP F FETCH8
+  __CS_ND F __CSNX_IN *
+  D K 33 L U K ',' E O U K '/' E O __CSNX_E0 *
+:__CSNX_IN
+  D K '(' E __CS_ND F A U K ')' E S __CS_ND T
+  D K 33 L N __CSNX_P *
+  ! K 32
+:__CSNX_P
+  U CSS_TB K 1000 A ULT N __CSNX_P0 *
+  __NK_LC C U STORE8 K 1 A D
+:__CSNX_P0
+  ! __CS_VP __BR_INC C __CSNX_L B
+:__CSNX_E0
+  !
+:__CSNX_E
+  K 0 Z STORE8 K 1 R
+
+:__CS_SUBST                    # var(--x) in __CS_VP .. __CS_VE replaced: the text in CSS_VB (-- ok)
+  CSS_VB __CS_VO T K 0 __CS_INV T K 0 __CS_VD T
+  __CS_VP F __CS_VE F __CS_SUB C
+  K 0 __CS_VO F STORE8 CSS_VB __CS_VP T __CS_VO F __CS_VE T
+  __CS_INV F N R
+:__CS_SUB                      # (p e --)  onto the text
+  __CS_VD __BR_INC C
+  __CS_VD F K 16 G __CSSU_DEEP *
+:__CSSU_L
+  U U ULT N __CSSU_E *
+  U &"var(" __BR_PFX C __CSSU_V *
+  __CS_VO F CSS_VB K 4000 A ULT N __CSSU_N *
+  U FETCH8 __CS_VO F STORE8 __CS_VO __BR_INC C
+:__CSSU_N
+  Z K 1 A Z __CSSU_L B
+:__CSSU_DEEP
+  K 1 __CS_INV T
+:__CSSU_E
+  ! ! __CS_VD F K 1 S __CS_VD T R
+:__CSSU_V                      # ( p e )
+  Z K 4 A D __JSD_CLOSEP C                       # ( e a c )  c: its )
+  Z __CSSU_WS C D
+:__CSSU_NM                     # ( e c n q )
+  D FETCH8 __JSD_ISCSS C N __CSSU_NE *
+  K 1 A __CSSU_NM B
+:__CSSU_NE
+  D { U S __CS_HASHC C } __CSSU_WS C             # ( e c h q )
+  D FETCH8 K ',' E N __CSSU_NOF *
+  K 1 A Z __CS_LOOK C                            # ( e c f v )
+  D __CSSU_HAVE *
+  ! U __CS_SUB C __CSSU_NX B                     # what comes after the ,
+:__CSSU_NOF
+  Z __CS_LOOK C D __CSSU_HAVE *
+  ! ! K 1 __CS_INV T __CSSU_NX B
+:__CSSU_HAVE
+  Z ! D K 16 A F D @ K 24 A F A __CS_SUB C
+:__CSSU_NX                     # ( e c )
+  K 1 A Z __CSSU_L B
+:__CSSU_WS                     # (p -- p)  past spaces
+  D FETCH8 D N __CSSU_WE *
+  K 33 L N __CSNU_R *
+  K 1 A __CSSU_WS B
+:__CSSU_WE
+  ! R
+
+:__CS_LOOK                     # (hash -- var | 0)  a custom property of the element
+  CSS_WK SO_VARS A F
+:__CSLO_L                      # ( h v )
+  D N __CSLO_R *
+  D K 8 A F K 2 ' E __CSLO_R *
+  F __CSLO_L B
+:__CSLO_R
+  Z ! R
+
+# ---------------------------------------------------------------------
+# applying a declaration to CSS_WK
+# ---------------------------------------------------------------------
+:__CS_APPLY                    # (declaration --)
+  D F K 255 P __CS_ID T
+  D K 8 A F __CS_VP T
+  D K 16 A F __CS_VP F A __CS_VE T
+  F K 0x100 P N __CSAP_1 *
+  __CS_SUBST C N __CSNU_R *
+:__CSAP_1
+  __CS_ID F K 5 < CSS_PT A D __CS_PE1 T
+  D K 8 A F CSS_WK A __CS_OUT T  K 16 A F __CS_ARG T
+  __CS_VP F FETCH8 K 32 O D K 'i' E U K 'u' E O Z K 'r' E O __CSAP_WIDE *
+:__CSAP_GO
+  __CS_PE1 F F B
+:__CSAP_WIDE                   # inherit, initial, unset, revert
+  __CS_PE1 F K 24 A F N __CSAP_GO *
+  __CS_VP F __CS_NEXT C N __CSAP_W0 *            # ( vp )
+  CSS_TB CSS_WIDE __CS_KW C N __CSAP_W1 *
+  Z !
+  K 1 E __CSAP_INH *
+  __CS_PE1 F K 8 A F SO_INHN L __CSAP_INH *      # unset, of something inherited
+  CSS_W0 __CSAP_CP B
+:__CSAP_INH
+  __CS_PS F
+:__CSAP_CP
+  __CS_PE1 F K 8 A F A __CS_OUT F __CS_PE1 F K 24 A F K 3 < MOVE R
+:__CSAP_W1
+  !
+:__CSAP_W0
+  __CS_VP T __CSAP_GO B
+
+# what the table CSS_PT names: __CS_OUT where it goes, __CS_ARG its own
+:__CS_KWD                      # one of the words in the table __CS_ARG
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB __CS_ARG F __CS_KW C N __CSPD_R0 *
+  __CS_OUT F T R
+:__CS_ONE                      # one value, read by __CS_ARG (cstr -- v ok)
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB __CS_ARG F C N __CSPD_R0 *
+  __CS_OUT F T R
+:__CS_TWO                      # margin-inline ...: here, and __CS_ARG further on
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB __CS_VLEN C N __CSPD_R0 *
+  D __CS_OUT F T __CS_OUT F __CS_ARG F A T
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB __CS_VLEN C N __CSPD_R0 *
+  __CS_OUT F __CS_ARG F A T R
+:__CS_FOUR                     # top right bottom left, those left out as CSS has it
+  K 0 __CS_K9 T
+:__CSFO_L
+  __CS_K9 F K 4 L N __CSFO_E *
+  __CS_NEXT C N __CSFO_E *
+  CSS_TB __CS_ARG F C N __CSPD_R0 *
+  __CS_K9 F K 3 < CSS_CA A T
+  __CS_K9 F K 1 A __CS_K9 T __CSFO_L B
+:__CSFO_E
+  __CS_K9 F N __CSNU_R *
+  CSS_CA F __CS_OUT F T
+  __CS_K9 F K 1 G K 1 P __CSFO_G C __CS_OUT F K 8 A T
+  __CS_K9 F K 2 G K 1 < __CSFO_G C __CS_OUT F K 16 A T
+  __CS_K9 F K 3 G K 3 M __CS_K9 F K 3 G N __CS_K9 F K 1 G P O __CSFO_G C __CS_OUT F K 24 A T R
+:__CSFO_G
+  K 3 < CSS_CA A F R
+
+:__CS_VLEN                     # (cstr -- len ok)  or auto, none ...
+  D CSS_AUTOS __CS_KW C Z ! __CSVL_A *
+  __CS_LEN B
+:__CSVL_A
+  ! CSS_AUTO K 1 R
+:__CS_VLEN0                    # ... none is 0 (a gap)
+  __CS_VLEN C U CSS_AUTO E N __CSVB_R *
+  Z ! K 0 Z R
+:__CS_VOFF                     # top: -9999px hides as left does; other tops do not matter
+  __CS_LEN C N __CSVO_N *
+  D __CS_PX C K -400 L N __CSVO_N *
+  K 1 R
+:__CSVO_N
+  ! K 0 K 0 R
+:__CS_GAPS                     # gap: rows columns
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB __CS_VLEN0 C N __CSPD_R0 *
+  D __CS_OUT F T __CS_OUT F K 8 A T
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB __CS_VLEN0 C N __CSPD_R0 *
+  __CS_OUT F K 8 A T R
+:__CS_BGIMG                    # background-image: only a gradient has a colour we can use
+  __CS_VP F __CS_VE F &"gradient(" __CS_HASW C __CSBG_L * R
+:__CS_VBW                      # (cstr -- px ok)  a border's width
+  D CSS_BWID __CS_KW C __CSVB_K *
+  ! __CS_LEN C D N __CSVB_R *
+  ! __CS_PX C D K 1 L N __CSVB_1 *
+  __CS_NV F K 0 G P                              # thinner than a pixel: one
+  __CS_NV F K 0 G O
+:__CSVB_1
+  K 1
+:__CSVB_R
+  R
+:__CSVB_K
+  Z ! K 1 R
+:__CS_VBS                      # (cstr -- 0 1 ok)  a border's style
+  CSS_BSTY __CS_KW B
+:__CS_VNUM                     # (cstr -- n * 1000 ok)
+  __CS_P T __CS_NUM B
+:__CS_VOPAC                    # (cstr -- 0 1 ok)
+  __CS_P T __CS_NUM C Z K 0 G Z R
+:__CS_FSIZE                    # font-size
+  __CS_NEXT C N __CSNU_R *
+:__CS_FSIZ1                    # ... in CSS_TB
+  CSS_TB CSS_FSZ __CS_KW C __CSFS_K *
+  ! CSS_TB __CS_LEN C N __CSPD_R0 *
+  D __CS_PX C K 100 M Z __CS_PCT C __CS_FS F M K 100000 V A
+:__CSFS_P
+  K 0 __MAX C K 20000 __MIN C CSS_WK SO_FS A T R
+:__CSFS_K                      # a word: pixels; 1 smaller, 2 larger
+  D K 1 E __CSFS_S *
+  D K 2 E __CSFS_L *
+  K 100 M __CSFS_P B
+:__CSFS_S
+  ! __CS_FS F K 5 M K 6 V __CSFS_P B
+:__CSFS_L
+  ! __CS_FS F K 6 M K 5 V __CSFS_P B
+:__CS_WGHT                     # font-weight
+  __CS_NEXT C N __CSNU_R *
+:__CS_WGH1
+  CSS_TB CSS_FWT __CS_KW C __CSWG_P *
+  ! CSS_TB __CS_VNUM C N __CSPD_R0 *
+  K 599000 G
+:__CSWG_P
+  CSS_WK SO_BOLD A T R
+:__CS_LHT                      # line-height
+  __CS_NEXT C N __CSNU_R *
+:__CS_LHT1
+  CSS_TB &"normal" __STREQ C __CSLH_N *
+  CSS_TB __CS_P T __CS_NUM C N __CSPD_R0 *
+  __CS_P F FETCH8 N __CSLH_F *
+  ! CSS_TB __CS_LEN C N __CSPD_R0 *
+  D __CS_PX C K 100 M Z __CS_PCT C CSS_WK SO_FS A F M K 100000 V A __CSLH_P B
+:__CSLH_F
+  ~ __CSLH_P B
+:__CSLH_N
+  K 0
+:__CSLH_P
+  CSS_WK SO_LH A T R
+:__CS_FONT                     # font: bold 14px/1.5 name
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB CSS_FWT __CS_KW C Z ! __CSFN_B *
+  CSS_TB &"italic" __STREQ C __CSFN_I *
+  CSS_TB &"/" __STREQ C __CSFN_LH *
+  CSS_TB FETCH8 D K 48 S K 10 ULT Z K '.' E O N __CSFN_W *
+  CSS_TB __CS_LEN C Z ! N __CS_FONT *            # 700: a weight, when no size came yet
+  __CS_FSIZ1 C __CS_FONT B
+:__CSFN_W
+  CSS_TB CSS_FSZ __CS_KW C Z ! N __CS_FONT *
+  __CS_FSIZ1 C __CS_FONT B
+:__CSFN_B
+  __CS_WGH1 C __CS_FONT B
+:__CSFN_I
+  K 1 CSS_WK SO_ITAL A T __CS_FONT B
+:__CSFN_LH
+  __CS_LHT C __CS_FONT B
+:__CS_DECOR                    # text-decoration
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB CSS_DECO __CS_KW C N __CSDC_N *
+  __CS_OUT F T __CS_DECOR B
+:__CSDC_N
+  ! __CS_DECOR B
+:__CS_BGND                     # background: its colour (a gradient: its first)
+  CSS_NONE __CS_OUT F T
+:__CSBG_L
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB &"gradient(" __NK_FIND C __CSBG_G *
+  CSS_TB &"url(" __BR_PFX C __CSBG_L *
+  CSS_TB __CS_COLOR C N __CSBG_N *
+  __CS_OUT F T R
+:__CSBG_N
+  ! __CSBG_L B
+:__CSBG_G
+  __CS_TS F K '(' __AS_STRCHR C D N __CSPD_R0 *
+  K 1 A __CS_VP T
+  __CSBG_L B                                     # its pieces, up to the first colour
+:__CS_BORD                     # border: 1px solid red; __CS_ARG the sides, 1 2 4 8
+  K 3 __CS_K7 T K 0 __CS_K8 T CSS_CUR __CS_K9 T
+:__CSBO_L
+  __CS_NEXT C N __CSBO_E *
+  CSS_TB __CS_VBS C __CSBO_S *
+  !
+  CSS_TB __CS_VBW C __CSBO_W *
+  !
+  CSS_TB __CS_COLOR C __CSBO_C *
+  ! __CSBO_L B
+:__CSBO_S    __CS_K8 T __CSBO_L B
+:__CSBO_W    __CS_K7 T __CSBO_L B
+:__CSBO_C    __CS_K9 T __CSBO_L B
+:__CSBO_E
+  __CS_ARG F CSS_WK SO_BT A
+:__CSBO_A                      # ( sides at )
+  U N __CSBO_R *
+  U K 1 P N __CSBO_N *
+  __CS_K7 F U T  __CS_K9 F U K 32 A T  __CS_K8 F U K 64 A T
+:__CSBO_N
+  K 8 A Z K 1 > Z __CSBO_A B
+:__CSBO_R
+  ! ! R
+:__CS_FLEXP                    # flex: none | auto | grow shrink basis
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB &"none" __STREQ C __CSFX_NONE *
+  CSS_TB &"auto" __STREQ C __CSFX_AUTO *
+  K 1000 CSS_WK SO_GROW A T K 1000 CSS_WK SO_SHRINK A T K 0 CSS_WK SO_BASIS A T
+  K 0 __CS_K9 T
+:__CSFX_L
+  CSS_TB __CS_P T __CS_NUM C N __CSFX_LEN0 *
+  __CS_P F FETCH8 __CSFX_LEN0 *
+  __CS_K9 F D K 2 L N __CSFX_LEN1 *
+  K 3 < CSS_WK SO_GROW A A T __CS_K9 __BR_INC C
+  __CSFX_NX B
+:__CSFX_LEN1
+  !
+:__CSFX_LEN0
+  ! CSS_TB __CS_VLEN C N __CSFX_BAD *
+  CSS_WK SO_BASIS A T __CSFX_NX B
+:__CSFX_BAD
+  !
+:__CSFX_NX
+  __CS_NEXT C __CSFX_L * R
+:__CSFX_NONE
+  K 0 K 0 __CSFX_P B
+:__CSFX_AUTO
+  K 1000 K 1000
+:__CSFX_P
+  CSS_WK SO_SHRINK A T CSS_WK SO_GROW A T CSS_AUTO CSS_WK SO_BASIS A T R
+:__CS_FLOW                     # flex-flow: a direction, wrap
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB CSS_FDIR __CS_KW C __CSFW_D *
+  ! CSS_TB CSS_WRAP __CS_KW C __CSFW_W *
+  ! __CS_FLOW B
+:__CSFW_D    CSS_WK SO_FDIR A T __CS_FLOW B
+:__CSFW_W    CSS_WK SO_FWRAP A T __CS_FLOW B
+:__CS_LISTS                    # list-style
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB CSS_LSTY __CS_KW C N __CSLS_N *
+  __CS_OUT F T R
+:__CSLS_N
+  ! __CS_LISTS B
+:__CS_RAW                      # kept as it is written
+  __CS_VE F __CS_VP F S
+  __CS_VP F CSS_VB E N __CSRW_1 *                # it went through var(): a copy that stays
+  D K 16 A __CS_RP F A __CS_END F ULT N __CSPD_R0 *
+  D CSS_VB __CS_RP F @ MOVE
+  __CS_RP F __CS_VP T
+  D K 15 A K -8 P __CS_RP F A __CS_RP T
+  K 0 __CS_VP F K 2 ' A STORE8
+:__CSRW_1
+  __CS_VP F FETCH8 K 32 O K 'n' E __CSPD_R0 *    # none
+  __CS_OUT F K 8 A T __CS_VP F __CS_OUT F T R
+:__CS_SPAN                     # grid-column: span 2, 1 / 3, 1 / -1
+  K 0 __CS_K7 T K 0 __CS_K8 T K 0 __CS_K9 T      # is it a span, the first number, the last
+:__CSSN_L
+  __CS_NEXT C N __CSSN_E *
+  CSS_TB &"span" __STREQ C __CSSN_S *
+  CSS_TB __CS_VNUM C N __CSSN_N *
+  K 1000 V
+  __CS_K8 F __CSSN_2 *
+  D __CS_K8 T
+:__CSSN_2
+  __CS_K9 T __CSSN_L B
+:__CSSN_N
+  ! __CSSN_L B
+:__CSSN_S
+  K 1 __CS_K7 T __CSSN_L B
+:__CSSN_E
+  __CS_K7 F __CSSN_SP *
+  __CS_K9 F K 0 L __CSSN_ALL *
+  __CS_K9 F __CS_K8 F S __CS_OUT F T R
+:__CSSN_SP
+  __CS_K9 F __CS_OUT F T R
+:__CSSN_ALL
+  K -1 __CS_OUT F T R
+:__CS_CLIPP                    # clip, clip-path: nothing left of it?
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB &"rect(" __BR_PFX C CSS_TB &"inset(50%" __BR_PFX C O CSS_TB &"inset(100%" __BR_PFX C O __CS_OUT F T R
+:__CS_PLACEI                   # place-items / place-content / place-self: two words of __CS_ARG
+  __CS_NEXT C N __CSNU_R *
+  CSS_TB __CS_ARG F __CS_KW C N __CSPD_R0 *
+  D __CS_OUT F T
+  __CS_NEXT C N __CSPL_2 *
+  ! CSS_TB __CS_ARG F __CS_KW C N __CSPD_R0 *
+:__CSPL_2
+  __CS_OUT F SO_ITEMS CSS_WK A E __CSPL_IT *
+  CSS_WK SO_JSELF A T R
+:__CSPL_IT
+  CSS_WK SO_JUST A T R
+
+# ---------------------------------------------------------------------
+# an element's style
+# ---------------------------------------------------------------------
+:__CS_STYLES                   # every element's
+  __CS_RE F __CS_RP T
+  __CS_RP F D __CS_IT T K 2048 K 0 z  __CS_RP F K 2048 A __CS_RP T
+  __CS_RP F __CS_INL T  __CS_RP F K 8192 A __CS_RP T
+  JSD_MSTK __JSD_MF T
+  K 1600 __CS_RFS T K 1600 __CS_FS T
+  __CS_BASE0 C
+  __CS_ROOTS F SO_EBG A F __CS_PAPER T K 0 __CS_CANV T
+  __DM_ROOT F
+:__CSST2_L
+  __DM_ROOT F __DM_NEXTIN C D N __CSST2_E *
+  D __DM_ISEL C N __CSST2_L *
+  D __CS_STYLE C __CSST2_L B
+:__CSST2_E
+  ! R
+
+:__CS_BASE0                    # what a style begins as, and the page's own (__CS_ROOTS)
+  CSS_W0 CSS_SSZ K 0 z
+  K 1600 CSS_W0 SO_FS A T
+  __CS_PAP F __CSBA_L *
+  BRC_TEXT CSS_W0 SO_COL A T BRC_BG CSS_W0 SO_EBG A T __CSBA_1 B
+:__CSBA_L
+  K 0x111111 CSS_W0 SO_COL A T K 0xFFFFFF CSS_W0 SO_EBG A T
+:__CSBA_1
+  CSS_NONE CSS_W0 SO_IBG A T
+  DI_INLINE CSS_W0 SO_DISP A T
+  CSS_NONE CSS_W0 SO_BG A T
+  CSS_CUR CSS_W0 SO_BCT A T CSS_CUR CSS_W0 SO_BCR A T CSS_CUR CSS_W0 SO_BCB A T CSS_CUR CSS_W0 SO_BCL A T
+  K 3 CSS_W0 SO_BT A T K 3 CSS_W0 SO_BR A T K 3 CSS_W0 SO_BB A T K 3 CSS_W0 SO_BL A T
+  CSS_AUTO CSS_W0 SO_W A T CSS_AUTO CSS_W0 SO_MAXW A T CSS_AUTO CSS_W0 SO_H A T
+  CSS_AUTO CSS_W0 SO_BASIS A T
+  K 1000 CSS_W0 SO_SHRINK A T
+  K -1 CSS_W0 SO_SELF A T K -1 CSS_W0 SO_JSELF A T
+  K 1 CSS_W0 SO_OPAC A T K 2 CSS_W0 SO_BSP A T
+  CSS_W0 CSS_WK CSS_SSZ MOVE
+  K 0 CSS_WK SO_BT A T K 0 CSS_WK SO_BR A T K 0 CSS_WK SO_BB A T K 0 CSS_WK SO_BL A T
+  __BR_PLAIN F N __CSBA_2 *
+  K 2 CSS_WK SO_WS A T
+:__CSBA_2
+  CSS_WK __CS_PS T
+  __CS_INTERN C __CS_ROOTS T R
+
+:__CS_STYLE                    # (node --)  its style, into node +56
+  D __CS_EL T
+  K 8 A F __CS_OF C __CS_PS T
+  __CS_PS F SO_DISP A F DI_NONE E __CSSY_HID *   # nothing in it shows
+  __CS_MATCH C
+  CSS_W0 CSS_WK CSS_SSZ MOVE
+  __CS_PS F CSS_WK SO_INHN MOVE
+  __CS_VARSIN C
+  __CS_PS F SO_FS A F __CS_FS T
+  K 1 __CS_PASS C
+  CSS_WK SO_FS A F __CS_FS T
+  __CS_EL F K 32 A F &"html" __STREQ C N __CSSY_1 *
+  __CS_FS F __CS_RFS T
+:__CSSY_1
+  K 2 __CS_PASS C
+  __CS_FINISH C
+  __CS_INTERN C __CS_EL F K 56 A T R
+:__CSSY_HID
+  __CS_PS F __CS_EL F K 56 A T R
+
+:__CS_MATCH                    # the blocks that apply to __CS_EL into CSS_MT, in order
+  K 0 __CS_NMT T
+  __CS_EL F &"id" __JSD_ATTRP C D N __CSMT_1 *
+  U U __CS_HASHC C K 2 < K 1 A __CS_TRY C
+:__CSMT_1
+  ! !
+  __CS_EL F &"class" __JSD_ATTRP C U A           # ( p e )
+:__CSMT_C
+  U U ULT N __CSMT_CE *
+  U FETCH8 K 33 L __CSMT_CS *
+  U                                              # ( p e q )
+:__CSMT_CW
+  D K 2 ' ULT N __CSMT_CG *
+  D FETCH8 K 33 L __CSMT_CG *
+  K 1 A __CSMT_CW B
+:__CSMT_CG                     # ( p e q )
+  @ U U S __CS_HASHC C K 2 < K 2 A { Z } __CS_TRY C __CSMT_C B
+:__CSMT_CS
+  Z K 1 A Z __CSMT_C B
+:__CSMT_CE
+  ! !
+  __CS_EL F K 32 A F __CS_HASHS C K 2 < K 3 A __CS_TRY C
+  K 0 __CS_TRY C
+  __CS_ON F N __CSNU_R *
+  __CS_EL F &"style" __JSD_ATTRP C D N __CSAS_NO *
+  U A __CS_PE T __CS_PP T                        # style="...": a block of its own, over all rules
+  __CS_RP F { __CS_END F { __CS_INL F D __CS_RP T K 8192 A __CS_END T
+  __CS_ORIG F K 0 __CS_ORIG T
+  __CS_DECLS C Z __CS_ORIG T
+  } __CS_END T } __CS_RP T
+  K 3 K 52 < Z __CS_ADDM B
+
+:__CS_TRY                      # (hash --)  the rules kept under it
+  __CS_TH T
+  __CS_TH F CSS_NBK K 1 S P K 3 < __CS_BK F A F
+:__CSTR_L                      # ( rule )
+  D N __CSPD_R0 *
+  D K 40 A F __CS_TH F E N __CSTR_N *
+  D __CS_EL F Z D K 8 A F Z K 16 A F __JSD_MATCHCX C N __CSTR_N *
+  D K 32 A F U K 24 A F __CS_ADDM C
+:__CSTR_N
+  F __CSTR_L B
+
+:__CS_ADDM                     # (order block --)  into CSS_MT, sorted
+  __CS_NMT F CSS_MAXMT L N __CSAS_NO *
+  __CS_NMT F K 4 < CSS_MT A                      # ( order block at )
+:__CSAM_L
+  D CSS_MT E __CSAM_P *
+  D K 16 S F K 3 ' G N __CSAM_P *                # the one before sorts after it: up it goes
+  D K 16 S U K 16 MOVE K 16 S __CSAM_L B
+:__CSAM_P
+  D { K 8 A T } T
+  __CS_NMT __BR_INC C R
+
+:__CS_VARSIN                   # its custom properties, before those it inherits
+  K 0
+:__CSVI_L                      # ( i )
+  D __CS_NMT F L N __CSPD_R0 *
+  D K 4 < CSS_MT A K 8 A F D K 8 A F K 1 P __CSVI_B *
+  !
+:__CSVI_N
+  K 1 A __CSVI_L B
+:__CSVI_B                      # ( i block )
+  CSS_WK SO_VARS A F D N __CSVI_B1 *
+  K 32 A F U E __CSVI_S *                        # the same block as its parent's: * { --x: ... }
+  K 0
+:__CSVI_B1
+  !
+  D F U K 16 A                                   # ( i block n d )
+:__CSVI_D
+  U N __CSVI_DE *
+  D F K 255 P K 255 E N __CSVI_DN *
+  __CS_RP F K 40 A __CS_END F ULT N __CSVI_DN *
+  CSS_WK SO_VARS A F __CS_RP F T
+  D K 24 A F __CS_RP F K 8 A T  D K 8 A F __CS_RP F K 16 A T  D K 16 A F __CS_RP F K 24 A T
+  K 2 ' __CS_RP F K 32 A T
+  __CS_RP F CSS_WK SO_VARS A T  __CS_RP F K 40 A __CS_RP T
+:__CSVI_DN
+  K 32 A Z K 1 S Z __CSVI_D B
+:__CSVI_DE
+  ! ! ! __CSVI_N B
+:__CSVI_S
+  ! __CSVI_N B
+
+:__CS_PASS                     # (which --)  1 the font size, 2 the rest; !important after all others
+  __CS_PC T K 0 __CS_HOOK T
+  K 0 __CS_IMP T __CSPS_1 C
+  __CS_HOOK F __CSPS_2 *
+  __CS_ATTRS C
+:__CSPS_2
+  K 1 __CS_IMP T
+:__CSPS_1
+  K 0
+:__CSPS_L                      # ( i )
+  D __CS_NMT F L N __CSPD_R0 *
+  __CS_HOOK F __CS_IMP F O __CSPS_NH *
+  D K 4 < CSS_MT A F K 52 > N __CSPS_NH *        # after the browser's own sheet, before the page's: attributes
+  K 1 __CS_HOOK T __CS_ATTRS C
+:__CSPS_NH
+  D K 4 < CSS_MT A K 8 A F
+  D K 8 A F __CS_IMP F __CSPS_WI *
+  K 8 __CS_PC F K 1 E K 6 M S P __CSPS_DO *
+  ! K 1 A __CSPS_L B
+:__CSPS_WI
+  K 4 P __CSPS_DO *
+  ! K 1 A __CSPS_L B
+:__CSPS_DO                     # ( i block )
+  D F Z K 16 A
+:__CSPS_D                      # ( i n d )
+  U N __CSPS_DE *
+  D F D K 255 P K 255 E __CSPS_DN *
+  D K 0x10000 P N N __CS_IMP F E N __CSPS_DN *
+  K 255 P K 2 L __CS_PC F K 1 E E N __CSPS_DM *
+  D __CS_APPLY C
+:__CSPS_DM
+  K 32 A Z K 1 S Z __CSPS_D B
+:__CSPS_DN
+  ! __CSPS_DM B
+:__CSPS_DE
+  ! ! K 1 A __CSPS_L B
+
+:__CS_AV                       # (which p n --)  a declaration out of an attribute: numbers need no unit
+  __CS_VA K 16 A T __CS_VA K 8 A T __CS_VA T
+  __CS_VA K 16 A F N __CSNU_R *
+  K 1 __CS_UNL T __CS_VA __CS_APPLY C K 0 __CS_UNL T R
+
+:__CS_ATTRS                    # bgcolor= width= align= ... of __CS_EL
+  __CS_EL F K 40 A F
+:__CSAT_L                      # ( attribute )
+  D N __CSPD_R0 *
+  D K 8 A F CSS_ATTS __CS_KW C N __CSAT_N0 *     # ( a which )
+  U K 16 A F N __CSAT_N0 *
+  __CS_EL F K 32 A F CSS_ATAG __CS_KW C !        # ( a which kind )  the kinds of element it is good on
+  U CSS_ATON A FETCH8 P N __CSAT_N0 *
+  __CS_PC F K 1 E U K 8 E E N __CSAT_N0 *
+  D K 8 E __CSAT_SZ *
+  D K 3 E __CSAT_AL *
+  D K 7 E __CSAT_NW *
+  CSS_ATID A FETCH8 U D K 16 A F Z K 24 A F __CS_AV C
+:__CSAT_N
+  F __CSAT_L B
+:__CSAT_N0
+  ! __CSAT_N B
+:__CSAT_NW
+  ! K 1 CSS_WK SO_WS A T __CSAT_N B
+:__CSAT_AL                     # align=: of a table, where it stands
+  ! __CS_EL F K 32 A F &"table" __STREQ C __CSAT_TB *
+  K 5 U D K 16 A F Z K 24 A F __CS_AV C __CSAT_N B
+:__CSAT_TB
+  D K 16 A F D &"center" __BR_PFX C Z &"CENTER" __BR_PFX C O N __CSAT_N *
+  CSS_AUTO CSS_WK SO_ML A T CSS_AUTO CSS_WK SO_MR A T __CSAT_N B
+:__CSAT_SZ                     # <font size=1..7, +1, -1>
+  ! D K 16 A F D FETCH8 Z __CS_P T __CS_NUM C N __CSAT_SZ0 *
+  K 1000 V Z D K '+' E Z K '-' E O N __CSAT_SZ1 *
+  K 3 A
+:__CSAT_SZ1
+  K 1 __MAX C K 7 __MIN C CSS_FSN A FETCH8 K 100 M CSS_WK SO_FS A T __CSAT_N B
+:__CSAT_SZ0
+  ! ! __CSAT_N B
+
+:__CS_FINISH                   # what depends on several of them
+  CSS_WK SO_INDENT A F D CSS_AUTO E N Z __CS_PX C K -400 L P N __CSFI_0 *
+  K 1 CSS_WK SO_VIS A T                          # text-indent: -9999px, a picture stands for the words
+:__CSFI_0
+  CSS_WK SO_DISP A F DI_INLINE E __CSFI_00 *     # (blocks do not draw a background yet)
+  __CS_EL F K 32 A F D &"html" __STREQ C Z &"body" __STREQ C O __CSFI_00 *
+  CSS_NONE CSS_WK SO_BG A T
+:__CSFI_00
+  CSS_WK SO_BG A F
+  D CSS_CUR E __CSFI_BC *
+  D CSS_NONE E __CSFI_BN *
+  __CS_PS F SO_EBG A F __CS_SOLID C D CSS_WK SO_BG A T
+  CSS_WK SO_EBG A T __CSFI_1 B
+:__CSFI_BC
+  ! CSS_WK SO_COL A F D CSS_WK SO_BG A T CSS_WK SO_EBG A T __CSFI_1 B
+:__CSFI_BN
+  !
+:__CSFI_1
+  CSS_WK SO_COL A F K 0 L N __CSFI_C *           # transparent (its background is to show through), currentcolor
+  __CS_PS F SO_COL A F CSS_WK SO_COL A T
+:__CSFI_C
+  CSS_WK SO_COL A F CSS_WK SO_EBG A F __CS_SOLID C CSS_WK SO_COL A T
+  __CS_PAP F N __CSFI_2 *                        # too close to what is behind it to be read:
+  CSS_WK SO_COL A F __CS_LUM C CSS_WK SO_EBG A F __CS_LUM C S
+  D K 36 L Z K -36 G P N __CSFI_2 *              # (a picture there, most often) black or white
+  K 0x111111
+  CSS_WK SO_EBG A F __CS_LUM C K 128 L N __CSFI_CB *
+  ! K 0xF4F4F4
+:__CSFI_CB
+  CSS_WK SO_COL A T
+:__CSFI_2                      # an inline element's own background, or that of the one around it
+  CSS_WK SO_DISP A F DI_INLINE E __CSFI_IN *
+  CSS_NONE CSS_WK SO_IBG A T __CSFI_3 B
+:__CSFI_IN
+  CSS_WK SO_BG A F D CSS_NONE E __CSFI_IN0 *
+  D CSS_WK SO_IBG A T
+:__CSFI_IN0
+  !
+:__CSFI_3
+  CSS_WK SO_BT A K 4
+:__CSFI_B                      # ( at n )  borders: no line, no width
+  D N __CSFI_BE *
+  U K 64 A F __CSFI_B1 *
+  K 0 K 2 ' T
+  CSS_NONE K 2 ' K 32 A T __CSFI_B2 B
+:__CSFI_B1
+  U K 32 A F D CSS_CUR E N __CSFI_B3 *
+  ! CSS_WK SO_COL A F
+:__CSFI_B3
+  D CSS_NONE E __CSFI_B4 *
+  __CS_PS F SO_EBG A F __CS_SOLID C
+:__CSFI_B4
+  K 2 ' K 32 A T
+:__CSFI_B2
+  K 1 S Z K 8 A Z __CSFI_B B
+:__CSFI_BE
+  ! !
+  CSS_WK SO_POS A F K 2 L __CSFI_4 *             # taken out of the page and not to be seen: not there
+  CSS_WK SO_OPAC A F N  CSS_WK SO_VIS A F O  CSS_WK SO_CLIP A F O
+  CSS_WK SO_LEFT A F __CS_PX C K -400 L O N __CSFI_4 *
+  DI_NONE CSS_WK SO_DISP A T
+:__CSFI_4
+  __CS_EL F K 32 A F
+  D &"html" __STREQ C Z &"body" __STREQ C O N __CSNU_R *
+  CSS_WK SO_BG A F D CSS_NONE E __CSPD_R0 *      # the page's paper: <html>'s background, else <body>'s
+  __CS_CANV F __CSPD_R0 *
+  __CS_PAPER T K 1 __CS_CANV T R
+
+:__CS_INTERN                   # (-- S)  the style in CSS_WK, kept once
+  K 0 CSS_WK CSS_SQ
+:__CSNT_H                      # ( h at n )
+  D N __CSNT_HE *
+  { D K 8 A { F Z K 31 M A } } K 1 S __CSNT_H B
+:__CSNT_HE
+  ! !
+  D D K 23 > X D K 11 > X K 255 P K 3 < __CS_IT F A       # ( h bucket )
+  D F
+:__CSNT_L                      # ( h bucket s )
+  D N __CSNT_NEW *
+  D K 8 A F K 3 ' E N __CSNT_N *
+  D K 16 A CSS_WK CSS_SSZ __JS_MEMEQ C N __CSNT_N *
+  K 16 A Z ! Z ! R
+:__CSNT_N
+  F __CSNT_L B
+:__CSNT_NEW
+  !
+  __CS_RP F CSS_SSZ K 32 A A __CS_END F ULT N __CSNT_FULL *
+  D F __CS_RP F T  __CS_RP F Z T                 # ( h )
+  __CS_RP F K 8 A T
+  CSS_WK __CS_RP F K 16 A CSS_SSZ MOVE
+  __CS_RP F K 16 A
+  __CS_RP F CSS_SSZ K 16 A A __CS_RP T R
+:__CSNT_FULL                   # no room: as its parent
+  ! ! K 1 __CS_WARN T __CS_PS F R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:CSS_PN                       # the properties: their names, and in the same order in CSS_PT what reads each,
+.string "font-size" .string "font" .string "color" .string "background-color" .string "background"
+.string "text-align" .string "width" .string "height" .string "vertical-align" .string "background-image"
+.string "font-weight" .string "font-style" .string "white-space" .string "visibility" .string "text-decoration"
+.string "text-decoration-line" .string "line-height" .string "text-transform" .string "list-style"
+.string "list-style-type" .string "text-indent" .string "display" .string "margin" .string "margin-top"
+.string "padding-top" .string "border-top-width" .string "border-top-style" .string "border-top-color"
+.string "border-top" .string "margin-right" .string "padding-right" .string "border-right-width"
+.string "border-right-style" .string "border-right-color" .string "border-right" .string "margin-bottom"
+.string "padding-bottom" .string "border-bottom-width" .string "border-bottom-style" .string "border-bottom-color"
+.string "border-bottom" .string "margin-left" .string "padding-left" .string "border-left-width"
+.string "border-left-style" .string "border-left-color" .string "border-left" .string "padding"
+.string "margin-inline" .string "margin-block" .string "padding-inline" .string "padding-block"
+.string "margin-inline-start" .string "margin-inline-end" .string "margin-block-start" .string "margin-block-end"
+.string "padding-inline-start" .string "padding-inline-end" .string "padding-block-start" .string "padding-block-end"
+.string "border" .string "border-block-end" .string "border-block-start" .string "border-width"
+.string "border-style" .string "border-color" .string "min-width" .string "max-width" .string "min-height"
+.string "inline-size" .string "max-inline-size" .string "box-sizing" .string "float" .string "position"
+.string "left" .string "top" .string "opacity" .string "clip" .string "clip-path" .string "flex" .string "flex-grow"
+.string "flex-shrink" .string "flex-basis" .string "flex-direction" .string "flex-wrap" .string "flex-flow"
+.string "justify-content" .string "align-items" .string "align-self" .string "justify-items" .string "justify-self"
+.string "place-items" .string "gap" .string "grid-gap" .string "row-gap" .string "grid-row-gap" .string "column-gap"
+.string "grid-column-gap" .string "grid-template-columns" .string "grid-column" .string "border-collapse"
+.string "border-spacing" 
+.byte 0
+.align 8
+:CSS_PT                       # where in a style it goes, what the reader needs, how many cells "inherit" copies
+.quad __CS_FSIZE SO_FS 0 1                   # font-size
+.quad __CS_FONT SO_FS 0 0                    # font
+.quad __CS_ONE SO_COL __CS_COLOR 1           # color
+.quad __CS_ONE SO_BG __CS_COLOR 1            # background-color
+.quad __CS_BGND SO_BG 0 0                    # background
+.quad __CS_KWD SO_ALIGN CSS_ALGN 1           # text-align
+.quad __CS_ONE SO_W __CS_VLEN 1              # width
+.quad __CS_ONE SO_H __CS_VLEN 1              # height
+.quad __CS_KWD SO_VAL CSS_VALN 1             # vertical-align
+.quad __CS_BGIMG SO_BG 0 0                   # background-image
+.quad __CS_WGHT SO_BOLD 0 1                  # font-weight
+.quad __CS_KWD SO_ITAL CSS_ITLC 1            # font-style
+.quad __CS_KWD SO_WS CSS_WSPC 1              # white-space
+.quad __CS_KWD SO_VIS CSS_VISB 1             # visibility
+.quad __CS_DECOR SO_DECO 0 1                 # text-decoration
+.quad __CS_DECOR SO_DECO 0 1                 # text-decoration-line
+.quad __CS_LHT SO_LH 0 1                     # line-height
+.quad __CS_KWD SO_CASE CSS_CASE 1            # text-transform
+.quad __CS_LISTS SO_LIST 0 1                 # list-style
+.quad __CS_LISTS SO_LIST 0 1                 # list-style-type
+.quad __CS_ONE SO_INDENT __CS_VLEN 1         # text-indent
+.quad __CS_KWD SO_DISP CSS_DISP 1            # display
+.quad __CS_FOUR SO_MT __CS_VLEN 4            # margin
+.quad __CS_ONE SO_MT __CS_VLEN 1             # margin-top
+.quad __CS_ONE SO_PT __CS_VLEN 1             # padding-top
+.quad __CS_ONE SO_BT __CS_VBW 1              # border-top-width
+.quad __CS_ONE SO_BST __CS_VBS 1             # border-top-style
+.quad __CS_ONE SO_BCT __CS_COLOR 1           # border-top-color
+.quad __CS_BORD SO_BT 1 0                    # border-top
+.quad __CS_ONE SO_MR __CS_VLEN 1             # margin-right
+.quad __CS_ONE SO_PR __CS_VLEN 1             # padding-right
+.quad __CS_ONE SO_BR __CS_VBW 1              # border-right-width
+.quad __CS_ONE SO_BSR __CS_VBS 1             # border-right-style
+.quad __CS_ONE SO_BCR __CS_COLOR 1           # border-right-color
+.quad __CS_BORD SO_BT 2 0                    # border-right
+.quad __CS_ONE SO_MB __CS_VLEN 1             # margin-bottom
+.quad __CS_ONE SO_PB __CS_VLEN 1             # padding-bottom
+.quad __CS_ONE SO_BB __CS_VBW 1              # border-bottom-width
+.quad __CS_ONE SO_BSB __CS_VBS 1             # border-bottom-style
+.quad __CS_ONE SO_BCB __CS_COLOR 1           # border-bottom-color
+.quad __CS_BORD SO_BT 4 0                    # border-bottom
+.quad __CS_ONE SO_ML __CS_VLEN 1             # margin-left
+.quad __CS_ONE SO_PL __CS_VLEN 1             # padding-left
+.quad __CS_ONE SO_BL __CS_VBW 1              # border-left-width
+.quad __CS_ONE SO_BSL __CS_VBS 1             # border-left-style
+.quad __CS_ONE SO_BCL __CS_COLOR 1           # border-left-color
+.quad __CS_BORD SO_BT 8 0                    # border-left
+.quad __CS_FOUR SO_PT __CS_VLEN 4            # padding
+.quad __CS_TWO SO_ML -16 0                   # margin-inline
+.quad __CS_TWO SO_MT 16 0                    # margin-block
+.quad __CS_TWO SO_PL -16 0                   # padding-inline
+.quad __CS_TWO SO_PT 16 0                    # padding-block
+.quad __CS_ONE SO_ML __CS_VLEN 1             # margin-inline-start
+.quad __CS_ONE SO_MR __CS_VLEN 1             # margin-inline-end
+.quad __CS_ONE SO_MT __CS_VLEN 1             # margin-block-start
+.quad __CS_ONE SO_MB __CS_VLEN 1             # margin-block-end
+.quad __CS_ONE SO_PL __CS_VLEN 1             # padding-inline-start
+.quad __CS_ONE SO_PR __CS_VLEN 1             # padding-inline-end
+.quad __CS_ONE SO_PT __CS_VLEN 1             # padding-block-start
+.quad __CS_ONE SO_PB __CS_VLEN 1             # padding-block-end
+.quad __CS_BORD SO_BT 15 0                   # border
+.quad __CS_BORD SO_BT 4 0                    # border-block-end
+.quad __CS_BORD SO_BT 1 0                    # border-block-start
+.quad __CS_FOUR SO_BT __CS_VBW 4             # border-width
+.quad __CS_FOUR SO_BST __CS_VBS 4            # border-style
+.quad __CS_FOUR SO_BCT __CS_COLOR 4          # border-color
+.quad __CS_ONE SO_MINW __CS_VLEN 1           # min-width
+.quad __CS_ONE SO_MAXW __CS_VLEN 1           # max-width
+.quad __CS_ONE SO_MINH __CS_VLEN 1           # min-height
+.quad __CS_ONE SO_W __CS_VLEN 1              # inline-size
+.quad __CS_ONE SO_MAXW __CS_VLEN 1           # max-inline-size
+.quad __CS_KWD SO_BOX CSS_BOXS 1             # box-sizing
+.quad __CS_KWD SO_FLOAT CSS_FLT 1            # float
+.quad __CS_KWD SO_POS CSS_POSN 1             # position
+.quad __CS_ONE SO_LEFT __CS_VLEN 1           # left
+.quad __CS_ONE SO_LEFT __CS_VOFF 0           # top
+.quad __CS_ONE SO_OPAC __CS_VOPAC 1          # opacity
+.quad __CS_CLIPP SO_CLIP 0 1                 # clip
+.quad __CS_CLIPP SO_CLIP 0 1                 # clip-path
+.quad __CS_FLEXP SO_GROW 0 0                 # flex
+.quad __CS_ONE SO_GROW __CS_VNUM 1           # flex-grow
+.quad __CS_ONE SO_SHRINK __CS_VNUM 1         # flex-shrink
+.quad __CS_ONE SO_BASIS __CS_VLEN 1          # flex-basis
+.quad __CS_KWD SO_FDIR CSS_FDIR 1            # flex-direction
+.quad __CS_KWD SO_FWRAP CSS_WRAP 1           # flex-wrap
+.quad __CS_FLOW SO_FDIR 0 0                  # flex-flow
+.quad __CS_KWD SO_JUST CSS_JUST 1            # justify-content
+.quad __CS_KWD SO_ITEMS CSS_ITMS 1           # align-items
+.quad __CS_KWD SO_SELF CSS_ITMS 1            # align-self
+.quad __CS_KWD SO_JSELF CSS_ITMS 1           # justify-items
+.quad __CS_KWD SO_JSELF CSS_ITMS 1           # justify-self
+.quad __CS_PLACEI SO_ITEMS CSS_ITMS 0        # place-items
+.quad __CS_GAPS SO_GAPR 0 0                  # gap
+.quad __CS_GAPS SO_GAPR 0 0                  # grid-gap
+.quad __CS_ONE SO_GAPR __CS_VLEN0 1          # row-gap
+.quad __CS_ONE SO_GAPR __CS_VLEN0 1          # grid-row-gap
+.quad __CS_ONE SO_GAPC __CS_VLEN0 1          # column-gap
+.quad __CS_ONE SO_GAPC __CS_VLEN0 1          # grid-column-gap
+.quad __CS_RAW SO_GCOLS 0 0                  # grid-template-columns
+.quad __CS_SPAN SO_GSPAN 0 0                 # grid-column
+.quad __CS_KWD SO_COLL CSS_COLL 1            # border-collapse
+.quad __CS_ONE SO_BSP __CS_VLEN0 1           # border-spacing
+:CSS_PH .zero 816
+:CSS_NOBLK .quad 0 0
+
+:CSS_UNIT   .string "px" .byte 1 .string "em" .byte 2 .string "rem" .byte 3 .string "vw" .byte 4 .string "vh" .byte 5
+           .string "ch" .byte 6 .string "ex" .byte 6 .string "pt" .byte 7 .string "in" .byte 8 .string "cm" .byte 9
+           .string "mm" .byte 10 .string "pc" .byte 11 .string "dvw" .byte 4 .string "svw" .byte 4
+           .string "lvw" .byte 4 .string "dvh" .byte 5 .string "svh" .byte 5 .string "lvh" .byte 5
+           .string "vmin" .byte 5 .string "vmax" .byte 4 .string "vi" .byte 4 .string "vb" .byte 5
+           .string "cqw" .byte 4 .string "cqi" .byte 4 .string "lh" .byte 2 .string "rlh" .byte 3 .byte 0
+:CSS_FN     .string "calc" .byte 0 .string "min" .byte 1 .string "max" .byte 2 .string "clamp" .byte 3 .byte 0
+:CSS_AUTOS  .string "auto" .byte 1 .string "none" .byte 1 .string "normal" .byte 1 .string "fit-content" .byte 1
+           .string "max-content" .byte 1 .string "min-content" .byte 1 .string "content" .byte 1
+           .string "stretch" .byte 1 .string "-webkit-fill-available" .byte 1 .byte 0
+:CSS_BWID   .string "thin" .byte 1 .string "medium" .byte 3 .string "thick" .byte 5 .byte 0
+:CSS_BSTY   .string "none" .byte 0 .string "hidden" .byte 0 .string "solid" .byte 1 .string "dashed" .byte 1
+           .string "dotted" .byte 1 .string "double" .byte 1 .string "groove" .byte 1 .string "ridge" .byte 1
+           .string "inset" .byte 1 .string "outset" .byte 1 .byte 0
+:CSS_FSZ    .string "smaller" .byte 1 .string "larger" .byte 2 .string "xx-small" .byte 9 .string "x-small" .byte 10
+           .string "small" .byte 13 .string "medium" .byte 16 .string "large" .byte 18 .string "x-large" .byte 24
+           .string "xx-large" .byte 32 .string "xxx-large" .byte 48 .byte 0
+:CSS_FWT    .string "bold" .byte 1 .string "bolder" .byte 1 .string "normal" .byte 0 .string "lighter" .byte 0 .byte 0
+:CSS_ITLC   .string "italic" .byte 1 .string "oblique" .byte 1 .string "normal" .byte 0 .byte 0
+:CSS_WSPC   .string "normal" .byte 0 .string "nowrap" .byte 1 .string "pre" .byte 2 .string "pre-wrap" .byte 3
+           .string "pre-line" .byte 0 .string "break-spaces" .byte 3 .byte 0
+:CSS_VISB   .string "visible" .byte 0 .string "hidden" .byte 1 .string "collapse" .byte 1 .byte 0
+:CSS_DECO   .string "none" .byte 0 .string "underline" .byte 2 .string "line-through" .byte 0x40 .byte 0
+:CSS_CASE   .string "none" .byte 0 .string "uppercase" .byte 1 .string "lowercase" .byte 2
+           .string "capitalize" .byte 3 .byte 0
+:CSS_LSTY   .string "none" .byte 2 .string "disc" .byte 0 .string "circle" .byte 0 .string "square" .byte 0
+           .string "decimal" .byte 1 .string "decimal-leading-zero" .byte 1 .string "lower-alpha" .byte 1
+           .string "upper-alpha" .byte 1 .string "lower-latin" .byte 1 .string "upper-latin" .byte 1
+           .string "lower-roman" .byte 1 .string "upper-roman" .byte 1 .byte 0
+:CSS_ALGN   .string "left" .byte 0 .string "start" .byte 0 .string "justify" .byte 0 .string "center" .byte 1
+           .string "-webkit-center" .byte 1 .string "middle" .byte 1 .string "right" .byte 2 .string "end" .byte 2 .byte 0
+:CSS_VALN   .string "baseline" .byte 0 .string "top" .byte 1 .string "text-top" .byte 1 .string "middle" .byte 2
+           .string "center" .byte 2 .string "bottom" .byte 3 .string "text-bottom" .byte 3 .byte 0
+:CSS_DISP   .string "none" .byte 0 .string "inline" .byte 1 .string "block" .byte 2 .string "flow-root" .byte 2
+           .string "list-item" .byte 3 .string "inline-block" .byte 4 .string "table" .byte 5
+           .string "table-row-group" .byte 6 .string "table-header-group" .byte 6 .string "table-footer-group" .byte 6
+           .string "table-row" .byte 7 .string "table-cell" .byte 8 .string "table-caption" .byte 9
+           .string "flex" .byte 10 .string "-webkit-box" .byte 2 .string "-webkit-flex" .byte 10
+           .string "grid" .byte 11 .string "inline-flex" .byte 12 .string "inline-grid" .byte 11
+           .string "contents" .byte 13 .string "inline-table" .byte 14 .string "table-column" .byte 0
+           .string "table-column-group" .byte 0 .byte 0      # DI_...
+:CSS_BOXS   .string "content-box" .byte 0 .string "border-box" .byte 1 .byte 0
+:CSS_FLT    .string "none" .byte 0 .string "left" .byte 1 .string "right" .byte 2 .string "inline-start" .byte 1
+           .string "inline-end" .byte 2 .byte 0
+:CSS_POSN   .string "static" .byte 0 .string "relative" .byte 1 .string "sticky" .byte 1
+           .string "-webkit-sticky" .byte 1 .string "absolute" .byte 2 .string "fixed" .byte 3 .byte 0
+:CSS_FDIR   .string "row" .byte 0 .string "column" .byte 1 .string "row-reverse" .byte 2
+           .string "column-reverse" .byte 3 .byte 0
+:CSS_WRAP   .string "nowrap" .byte 0 .string "wrap" .byte 1 .string "wrap-reverse" .byte 1 .byte 0
+:CSS_JUST   .string "flex-start" .byte 0 .string "start" .byte 0 .string "left" .byte 0 .string "normal" .byte 0
+           .string "center" .byte 1 .string "flex-end" .byte 2 .string "end" .byte 2 .string "right" .byte 2
+           .string "space-between" .byte 3 .string "space-around" .byte 4 .string "space-evenly" .byte 5 .byte 0
+:CSS_ITMS   .string "stretch" .byte 0 .string "normal" .byte 0 .string "center" .byte 1 .string "flex-end" .byte 2
+           .string "end" .byte 2 .string "self-end" .byte 2 .string "flex-start" .byte 3 .string "start" .byte 3
+           .string "self-start" .byte 3 .string "baseline" .byte 3 .byte 0
+:CSS_COLL   .string "collapse" .byte 1 .string "separate" .byte 0 .byte 0
+:CSS_WIDE   .string "inherit" .byte 1 .string "initial" .byte 2 .string "unset" .byte 3 .string "revert" .byte 3
+           .string "revert-layer" .byte 3 .byte 0
+:CSS_PSEU   .string "hover" .byte 1 .string "focus" .byte 1 .string "active" .byte 1 .string "visited" .byte 1
+           .string "before" .byte 1 .string "after" .byte 1 .string "focus-visible" .byte 1
+           .string "focus-within" .byte 1 .string "target" .byte 1 .string "first-line" .byte 1
+           .string "first-letter" .byte 1 .string "is" .byte 2 .string "not" .byte 2 .string "has" .byte 2
+           .string "where" .byte 3 .string "matches" .byte 2 .byte 0      # 1: rules for it are left out
+:CSS_MWORD  .string "and" .byte 0 .string "only" .byte 0 .string "all" .byte 0 .string "screen" .byte 0
+           .string "not" .byte 1 .string "or" .byte 2 .byte 0
+:CSS_MFEAT  .string "min-width:" .byte 1 .string "max-width:" .byte 2 .string "min-device-width:" .byte 1
+           .string "max-device-width:" .byte 2 .string "width>=" .byte 1 .string "width<=" .byte 2
+           .string "width>" .byte 4 .string "width<" .byte 3 .string "min-height:" .byte 5
+           .string "max-height:" .byte 6 .string "height>=" .byte 5 .string "height<=" .byte 6
+           .string "prefers-color-scheme:light" .byte 9 .string "prefers-reduced-motion:reduce" .byte 9
+           .string "hover:hover" .byte 9 .string "any-hover:hover" .byte 9 .string "pointer:fine" .byte 9
+           .string "any-pointer:fine" .byte 9 .string "orientation:landscape" .byte 9
+           .string "scripting:enabled" .byte 9 .byte 0      # 1 window >=  2 <=  3 <  4 >  5, 6 its height  9 so it is
+
+# attributes that are style
+#   1 colour 2 background 3 align 4 width 5 height 6 valign 7 nowrap 8 size
+#   elements: 1 body  2 font  4 table  8 td th  16 tr and the like  32 blocks
+:CSS_ATAG   .string "body" .byte 1 .string "font" .byte 2 .string "table" .byte 4 .string "td" .byte 8
+           .string "th" .byte 8 .string "tr" .byte 16 .string "tbody" .byte 16 .string "thead" .byte 16
+           .string "tfoot" .byte 16 .string "div" .byte 32 .string "p" .byte 32 .string "h1" .byte 32
+           .string "h2" .byte 32 .string "h3" .byte 32 .string "h4" .byte 32 .string "h5" .byte 32
+           .string "h6" .byte 32 .string "hr" .byte 32 .byte 0
+
+:CSS_UA                       # the browser's own sheet
+.ascii "html,body,div,p,h1,h2,h3,h4,h5,h6,ul,ol,menu,dir,dl,dt,dd,pre,listing,xmp,blockquote,hr,form,fieldset,legend,address{display:block}"
+.ascii "section,article,header,footer,nav,main,aside,figure,figcaption,center,details,summary,hgroup,search,dialog,optgroup{display:block}"
+.ascii "li{display:list-item} [hidden],script,style,template,noscript,svg,math,meta,link,base,col,colgroup,datalist,param,source,track,area,map{display:none}"
+.ascii "dialog:not([open]){display:none}"
+.ascii "table{display:table} tr{display:table-row} thead,tbody,tfoot{display:table-row-group} caption{display:table-caption;text-align:center}"
+.ascii "td,th{display:table-cell;vertical-align:middle}"
+.ascii "h1{font-size:2em} h2{font-size:1.5em} h3{font-size:1.17em} small,sub,sup{font-size:.83em}"
+.ascii "b,strong,th,h1,h2,h3,h4,h5,h6{font-weight:bold} i,em,cite,var,dfn,address{font-style:italic}"
+.ascii "a:link{text-decoration:underline} u,ins{text-decoration:underline} s,strike,del{text-decoration:line-through}"
+.ascii "pre,listing,xmp{white-space:pre} nobr{white-space:nowrap} center,th{text-align:center}"
+.ascii "ol{list-style:decimal} ul,menu,dir{list-style:disc}"
+.ascii "input,select,textarea,button{text-align:left;text-decoration:none;text-transform:none}"
+.byte 0
+:CSS_NEON                     # a page without colours of its own: the browser's
+.ascii "h1{color:#ff2bd6} h2{color:#ffe45e} h3{color:#39ff14} h4,h5,h6,b,strong,th{color:#fff} i,em,cite,var,dfn,address{color:#c8a2ff}"
+.ascii "code,tt,kbd,samp,pre,listing,xmp{color:#9cffb0} mark{background:#5a4a00} a:link{color:#00f0ff}"
+.ascii ":is(h1,h2,h3,h4,h5,h6,a:link,code,tt,kbd,samp,pre) :is(b,strong,i,em,cite,var,code,tt,kbd,samp){color:inherit}"
+.byte 0
+:CSS_PAPER                    # a page with colours: black on white, as it expects
+.ascii "a:link{color:#0a48c4} mark{background:#ff0;color:#000}"
+.byte 0
+:CSS_COLS                     # the colours with names: red, green, blue
+.string "aliceblue" .byte 240 248 255 .string "antiquewhite" .byte 250 235 215 .string "aqua" .byte 0 255 255
+.string "aquamarine" .byte 127 255 212 .string "azure" .byte 240 255 255 .string "beige" .byte 245 245 220
+.string "bisque" .byte 255 228 196 .string "black" .byte 0 0 0 .string "blanchedalmond" .byte 255 235 205
+.string "blue" .byte 0 0 255 .string "blueviolet" .byte 138 43 226 .string "brown" .byte 165 42 42
+.string "burlywood" .byte 222 184 135 .string "cadetblue" .byte 95 158 160 .string "chartreuse" .byte 127 255 0
+.string "chocolate" .byte 210 105 30 .string "coral" .byte 255 127 80 .string "cornflowerblue" .byte 100 149 237
+.string "cornsilk" .byte 255 248 220 .string "crimson" .byte 220 20 60 .string "cyan" .byte 0 255 255
+.string "darkblue" .byte 0 0 139 .string "darkcyan" .byte 0 139 139 .string "darkgoldenrod" .byte 184 134 11
+.string "darkgray" .byte 169 169 169 .string "darkgreen" .byte 0 100 0 .string "darkgrey" .byte 169 169 169
+.string "darkkhaki" .byte 189 183 107 .string "darkmagenta" .byte 139 0 139 .string "darkolivegreen" .byte 85 107 47
+.string "darkorange" .byte 255 140 0 .string "darkorchid" .byte 153 50 204 .string "darkred" .byte 139 0 0
+.string "darksalmon" .byte 233 150 122 .string "darkseagreen" .byte 143 188 143
+.string "darkslateblue" .byte 72 61 139 .string "darkslategray" .byte 47 79 79 .string "darkslategrey" .byte 47 79 79
+.string "darkturquoise" .byte 0 206 209 .string "darkviolet" .byte 148 0 211 .string "deeppink" .byte 255 20 147
+.string "deepskyblue" .byte 0 191 255 .string "dimgray" .byte 105 105 105 .string "dimgrey" .byte 105 105 105
+.string "dodgerblue" .byte 30 144 255 .string "firebrick" .byte 178 34 34 .string "floralwhite" .byte 255 250 240
+.string "forestgreen" .byte 34 139 34 .string "fuchsia" .byte 255 0 255 .string "gainsboro" .byte 220 220 220
+.string "ghostwhite" .byte 248 248 255 .string "gold" .byte 255 215 0 .string "goldenrod" .byte 218 165 32
+.string "gray" .byte 128 128 128 .string "green" .byte 0 128 0 .string "greenyellow" .byte 173 255 47
+.string "grey" .byte 128 128 128 .string "honeydew" .byte 240 255 240 .string "hotpink" .byte 255 105 180
+.string "indianred" .byte 205 92 92 .string "indigo" .byte 75 0 130 .string "ivory" .byte 255 255 240
+.string "khaki" .byte 240 230 140 .string "lavender" .byte 230 230 250 .string "lavenderblush" .byte 255 240 245
+.string "lawngreen" .byte 124 252 0 .string "lemonchiffon" .byte 255 250 205 .string "lightblue" .byte 173 216 230
+.string "lightcoral" .byte 240 128 128 .string "lightcyan" .byte 224 255 255
+.string "lightgoldenrodyellow" .byte 250 250 210 .string "lightgray" .byte 211 211 211
+.string "lightgreen" .byte 144 238 144 .string "lightgrey" .byte 211 211 211 .string "lightpink" .byte 255 182 193
+.string "lightsalmon" .byte 255 160 122 .string "lightseagreen" .byte 32 178 170
+.string "lightskyblue" .byte 135 206 250 .string "lightslategray" .byte 119 136 153
+.string "lightslategrey" .byte 119 136 153 .string "lightsteelblue" .byte 176 196 222
+.string "lightyellow" .byte 255 255 224 .string "lime" .byte 0 255 0 .string "limegreen" .byte 50 205 50
+.string "linen" .byte 250 240 230 .string "magenta" .byte 255 0 255 .string "maroon" .byte 128 0 0
+.string "mediumaquamarine" .byte 102 205 170 .string "mediumblue" .byte 0 0 205
+.string "mediumorchid" .byte 186 85 211 .string "mediumpurple" .byte 147 112 219
+.string "mediumseagreen" .byte 60 179 113 .string "mediumslateblue" .byte 123 104 238
+.string "mediumspringgreen" .byte 0 250 154 .string "mediumturquoise" .byte 72 209 204
+.string "mediumvioletred" .byte 199 21 133 .string "midnightblue" .byte 25 25 112
+.string "mintcream" .byte 245 255 250 .string "mistyrose" .byte 255 228 225 .string "moccasin" .byte 255 228 181
+.string "navajowhite" .byte 255 222 173 .string "navy" .byte 0 0 128 .string "oldlace" .byte 253 245 230
+.string "olive" .byte 128 128 0 .string "olivedrab" .byte 107 142 35 .string "orange" .byte 255 165 0
+.string "orangered" .byte 255 69 0 .string "orchid" .byte 218 112 214 .string "palegoldenrod" .byte 238 232 170
+.string "palegreen" .byte 152 251 152 .string "paleturquoise" .byte 175 238 238
+.string "palevioletred" .byte 219 112 147 .string "papayawhip" .byte 255 239 213
+.string "peachpuff" .byte 255 218 185 .string "peru" .byte 205 133 63 .string "pink" .byte 255 192 203
+.string "plum" .byte 221 160 221 .string "powderblue" .byte 176 224 230 .string "purple" .byte 128 0 128
+.string "rebeccapurple" .byte 102 51 153 .string "red" .byte 255 0 0 .string "rosybrown" .byte 188 143 143
+.string "royalblue" .byte 65 105 225 .string "saddlebrown" .byte 139 69 19 .string "salmon" .byte 250 128 114
+.string "sandybrown" .byte 244 164 96 .string "seagreen" .byte 46 139 87 .string "seashell" .byte 255 245 238
+.string "sienna" .byte 160 82 45 .string "silver" .byte 192 192 192 .string "skyblue" .byte 135 206 235
+.string "slateblue" .byte 106 90 205 .string "slategray" .byte 112 128 144 .string "slategrey" .byte 112 128 144
+.string "snow" .byte 255 250 250 .string "springgreen" .byte 0 255 127 .string "steelblue" .byte 70 130 180
+.string "tan" .byte 210 180 140 .string "teal" .byte 0 128 128 .string "thistle" .byte 216 191 216
+.string "tomato" .byte 255 99 71 .string "turquoise" .byte 64 224 208 .string "violet" .byte 238 130 238
+.string "wheat" .byte 245 222 179 .string "white" .byte 255 255 255 .string "whitesmoke" .byte 245 245 245
+.string "yellow" .byte 255 255 0 .string "yellowgreen" .byte 154 205 50 
+.byte 0
+:CSS_ATTS   .string "color" .byte 1 .string "text" .byte 1 .string "bgcolor" .byte 2 .string "align" .byte 3 .string "width" .byte 4
+           .string "height" .byte 5 .string "valign" .byte 6 .string "nowrap" .byte 7 .string "size" .byte 8 .byte 0
+:CSS_ATON   .byte 0 3 29 60 12 12 24 8 2   # on which elements each is good: the bits above
+:CSS_ATID   .byte 0 2 3 5 6 7 8     # the properties of 1..6 (their places in CSS_PT)
+:CSS_FSN    .byte 0 10 13 16 18 24 32 48     # <font size=n>
+.align 8
+:__CS_READY   .quad 0
+:__CS_BASE    .quad 0
+:__CS_END     .quad 0
+:__CS_TP      .quad 0
+:__CS_RE      .quad 0
+:__CS_RP      .quad 0
+:__CS_BK      .quad 0
+:__CS_IT      .quad 0
+:__CS_INL     .quad 0
+:__CS_ON      .quad 1
+:__CS_LIGHT   .quad 0
+:__CS_PAP     .quad 0
+:__CS_SEEN    .quad 0
+:__CS_SIG     .quad 0
+:__CS_SG      .quad 0
+:__CS_WARN    .quad 0
+:__CS_VW      .quad 0
+:__CS_VH      .quad 0
+:__CS_NSL     .quad 0
+:__CS_NFT     .quad 0
+:__CS_FH      .quad 0
+:__CS_IDEP    .quad 0
+:__CS_IB      .quad 0
+:__CS_BE      .quad 0
+:__CS_Q       .quad 0
+:__CS_PP      .quad 0
+:__CS_PE      .quad 0
+:__CS_SD      .quad 0
+:__CS_S0      .quad 0
+:__CS_S1      .quad 0
+:__CS_BL      .quad 0
+:__CS_BLK     .quad 0
+:__CS_N0      .quad 0
+:__CS_NN      .quad 0
+:__CS_V0      .quad 0
+:__CS_V1      .quad 0
+:__CS_DI      .quad 0
+:__CS_ORIG    .quad 0
+:__CS_ORD     .quad 0
+:__CS_NRULE   .quad 0
+:__CS_SA      .quad 0
+:__CS_SB      .quad 0
+:__CS_SPC     .quad 0
+:__CS_WH      .quad 0
+:__CS_P       .quad 0
+:__CS_KH      .quad 0
+:__CS_KT      .quad 0
+:__CS_MP      .quad 0
+:__CS_MR      .quad 0
+:__CS_MF      .quad 0
+:__CS_MN      .quad 0
+:__CS_FS      .quad 0
+:__CS_RFS     .quad 0
+:__CS_ND      .quad 0
+:__CS_NG      .quad 0
+:__CS_NV      .quad 0
+:__CS_NW      .quad 0
+:__CS_BAD     .quad 0
+:__CS_UNL     .quad 0
+:__CS_VP      .quad 0
+:__CS_VE      .quad 0
+:__CS_TS      .quad 0
+:__CS_VO      .quad 0
+:__CS_VD      .quad 0
+:__CS_INV     .quad 0
+:__CS_ID      .quad 0
+:__CS_OUT     .quad 0
+:__CS_ARG     .quad 0
+:__CS_PE1     .quad 0
+:__CS_EL      .quad 0
+:__CS_PS      .quad 0
+:__CS_NMT     .quad 0
+:__CS_TH      .quad 0
+:__CS_PC      .quad 0
+:__CS_IMP     .quad 0
+:__CS_HOOK    .quad 0
+:__CS_ROOTS   .quad 0
+:__CS_PAPER   .quad 0
+:__CS_CANV    .quad 0
+:__CS_NPN     .quad 0
+:__CS_K1      .quad 0
+:__CS_K2      .quad 0
+:__CS_K3      .quad 0
+:__CS_K4      .quad 0
+:__CS_K5      .quad 0
+:__CS_K7      .quad 0
+:__CS_K8      .quad 0
+:__CS_K9      .quad 0
+:__CS_VA     .zero 32
+:CSS_CA       .zero 64
+:CSS_UB       .zero 16
+:CSS_FB       .zero 512
+:CSS_MB       .zero 1008
+:CSS_TB       .zero 1008
+:CSS_VB       .zero 4104
+:CSS_SL       .zero 1024           # the sheets in use: text, length
+:CSS_FT       .zero 2048           # the linked ones fetched: hash of the address, text, length
+:CSS_MT       .zero 3840           # what applies to an element: order, block
+:CSS_W0       .zero 520            # a style as it begins
+:CSS_WK       .zero 520            # the one being made
+:__CS_T1      .zero 512
+:__CS_T2      .zero 512
+:__CS_URLK    .zero 2560
+:__CS_IBB     .zero 3072

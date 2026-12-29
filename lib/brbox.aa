@@ -383,11 +383,15 @@
   __BL_LINEEND C
   __BL_FP F BL_FSZ S __BL_K T
   __BL_HOLD C
-  __BL_K F BF_VB A F N N  __BL_K F BF_NEED A F N N  __BL_K F BF_TOP A F K -1 E P  O
-  __BL_K F BF_TOP A F K -1 E __BL_WAITS C P  O N __BLX_2 *
+  __BL_K F BF_VB A F N N  __BL_K F BF_NEED A F N N  __BL_K F BF_TOP A F K -1 E P  O N __BLX_2 *
   __BL_COMMIT C                                  # (its top may only be known now)
 :__BLX_2
-  __BL_K F BF_TOP A F K -1 E __BLX_3 *           # nothing in it: its margins are one
+  __BL_K F BF_TOP A F K -1 E N __BLX_21 *        # nothing in it: its margins are one
+  __BL_K F BF_RUN A F D N __BLX_20 *
+  __BR_Y F __BR_PM F A Z K 8 A T __BLX_3 B       # (what is placed by it goes by where it is)
+:__BLX_20
+  ! __BLX_3 B
+:__BLX_21
   __BR_Y F __BL_K F BF_VB A F A
   __BL_K F BF_TOP A F __BL_K F BF_NEED A F A
   U U L N __BLX_H *                              # ( bottom needed )
@@ -742,9 +746,9 @@
 # ---------------------------------------------------------------------
 # one element on its own
 # ---------------------------------------------------------------------
-.const BL_VARSN  688             # bytes of them
+.const BL_VARSN  704             # bytes of them
 :BL_VARS
-.quad __BLQ_R __BLQ_X __BLQ_Y __BLQ_W __BLQ_H __BLQ_M __BLQ_N __BXG_NR __BLQ_K __BLQ_PX __BLQ_PY
+.quad __BLQ_R __BLQ_X __BLQ_Y __BLQ_W __BLQ_H __BLQ_M __BLQ_N __BXG_NR __BLQ_K __BLQ_PX __BLQ_PY __BXG_RT __BXG_RK
 .quad __BR_LM __BR_RM __BR_X __BR_Y __BR_LH __BR_LINEW __BR_RUN __BR_SP
 .quad __BR_LAL __BR_L0 __BR_PM __BR_EL __BR_ND __BR_WR __BL_MM __BL_FW
 .quad __BL_FP __BL_SCP __BL_MKN __BL_ND __BL_S __BL_CW __BL_ML __BL_MR
@@ -1425,7 +1429,7 @@
 .const FI_SZ     112             # an item: +0 node +8 width to begin with +16 min +24 max-width +32 grow +40 shrink
                                  #   +48 width +56 1: settled +64 its first run +72 past its last +80 height
                                  #   +88 +96 +104 +112 margins: left right top bottom  (+120 align-self)
-.const FI_SIZE   168             # (the rest is for grids)
+.const FI_SIZE   160             # (the rest is for grids)
 :__BXF_ITEM                    # (i -- item)
   FI_SIZE M __BXF_I F A R
 :__BXF_LIST                    # (node --)  its items, after those there are
@@ -1767,58 +1771,183 @@
 .const GK_FIX    0               # what it says
 .const GK_MIN    1               # as narrow as its words let it
 .const GK_AUTO   2               # as its contents, wider when there is room
+.const GK_LEN    4               # minmax(0, 48rem): up to that when there is room
 .const GK_FR     3               # a share, not narrower than its words
 .const GI_C      128             # an item: its column, its row, how many of each
 .const GI_R      136
 .const GI_CN     144
 .const GI_RN     152
-.const GI_Y      160             # where it begins
 :__BXG_LAY                     # (node -- done)
   __BL_SCP F Z
   BG_MAXC GT_SZ M __BL_TAKE C D N __BXG_NO *
   __BXG_T T
   __BXF_START C
   __BR_NRUN F __BXF_R0 T
-  __BXG_COLS C __BXG_PUT C __BXG_WIDTHS C
-  K 0 __BXF_L T
-:__BXG_ROW                     # row __BXF_L
-  __BXF_L F __BXG_NR F L N __BXG_E *
-  K 0 __BXF_H T
+  __BXG_ROWS C __BXG_COLS C __BXG_PUT C __BXG_WIDTHS C
   K 0
-:__BXG_1                       # those that begin in it
+:__BXG_1                       # ( i )  all of them laid out, at the top
   D __BXF_N F L N __BXG_1E *
   D __BXF_ITEM C __BXF_C T
-  __BXF_C F GI_R A F __BXF_L F E N __BXG_1N *
-  __BR_Y F __BXF_C F GI_Y A T
   __BXG_CELL C __BXF_C F __BXF_PLACE C
-:__BXG_1N
   K 1 A __BXG_1 B
 :__BXG_1E
-  ! K 0
-:__BXG_2                       # those that end in it: so high it must be
-  D __BXF_N F L N __BXG_2E *
-  D __BXF_ITEM C D __BXG_LAST1 C N __BXG_2N *
-  D GI_Y A F Z K 80 A F A __BR_Y F S __BXF_H F __MAX C __BXF_H T K 0
+  !
+  __BXG_NR F K 4 < __BL_TAKE C D __BXG_RH T N __BXG_E *
+  K 0
+:__BXG_2                       # ( row )  how high each row is: what it says, or its highest item
+  D __BXG_NR F L N __BXG_2E *
+  __BXG_RT F N __BXG_2N *
+  D __BXG_RK F L N __BXG_2N *
+  D GT_SZ M __BXG_RT F A K 8 A F U __BXG_RP C T
 :__BXG_2N
-  ! K 1 A __BXG_2 B
+  K 1 A __BXG_2 B
 :__BXG_2E
-  ! __BXF_H F K 0
-:__BXG_3                       # ( height i )  ... stretched, or moved in it
+  ! K 0
+:__BXG_3
   D __BXF_N F L N __BXG_3E *
-  D __BXF_ITEM C D __BXG_LAST1 C N __BXG_3N *
-  __BR_Y F K 3 ' A U GI_Y A F S __BXF_H T
-  D __BXF_CROSS C
+  D __BXF_ITEM C __BXF_C T
+  __BXF_C F GI_RN A F K 1 E N __BXG_3N *
+  __BXF_C F GI_R A F D __BXG_KD C N __BXG_3M *
+  __BXG_RP C D F __BXF_C F K 80 A F __MAX C Z T K 0
+:__BXG_3M
+  !
 :__BXG_3N
-  ! K 1 A __BXG_3 B
+  K 1 A __BXG_3 B
 :__BXG_3E
-  ! __BR_Y F A __BXF_GR C A __BR_Y T
-  __BXF_L __BR_INC C __BXG_ROW B
+  ! K 0
+:__BXG_4                       # those over several rows: what these lack
+  D __BXF_N F L N __BXG_4E *
+  D __BXF_ITEM C __BXF_C T
+  __BXF_C F GI_RN A F K 1 E __BXG_4N *
+  __BXF_C F K 80 A F __BXF_C F GI_R A F __BXF_C F GI_RN A F __BXG_HIGH C S
+  __BXF_C F GI_R A F Z __BXF_C F GI_RN A F Z __BXG_SPREAD C
+:__BXG_4N
+  K 1 A __BXG_4 B
+:__BXG_4E
+  !
+  K 0 __BXG_NR F  __BXF_NH F K 0 __BXG_NR F __BXG_HIGH C S  __BXG_SPREAD C    # a box higher than its rows
+  __BR_Y F K 0
+:__BXG_5                       # ( y row )  where each begins
+  D __BXG_NR F L N __BXG_5E *
+  U U __BXG_RP C K 8 A T
+  D __BXG_RP C F @ A __BXF_GR C A Z K 1 A __BXG_5 B
+:__BXG_5E
+  ! K 0
+:__BXG_6                       # ( end i )  each to its row, as high as that if it can be
+  D __BXF_N F L N __BXG_6E *
+  D __BXF_ITEM C __BXF_C T
+  __BXF_C F GI_R A F __BXG_RP C K 8 A F __BR_Y F S  __BXF_C F K 64 A F __BXF_C F K 72 A F __BL_SHIFT C
+  __BXF_C F GI_R A F __BXF_C F GI_RN A F __BXG_HIGH C __BXF_H T
+  __BXF_C F __BXF_CROSS C
+  K 1 A __BXG_6 B
+:__BXG_6E
+  ! __BR_Y T
 :__BXG_E
   __BXFY_END B
 :__BXG_NO
   ! ! __BL_SCP T K 0 R
-:__BXG_LAST1                   # (item -- flag)  it ends in this row
-  D GI_R A F Z GI_RN A F A K 1 S __BXF_L F E R
+:__BXG_RP                      # (row -- p)  its height, where it begins
+  K 4 < __BXG_RH F A R
+:__BXG_KD                      # (row -- kind)  0 it says how high  1 as its contents  2 a share of what is left
+  D __BXG_RK F L N __BXKD_1 *
+  GT_SZ M __BXG_RT F A D F __BXKD_2 *
+  K 24 A F GK_FIX E N R
+:__BXKD_2
+  ! K 2 R
+:__BXKD_1
+  ! K 1 R
+:__BXG_KW                      # (row -- n)  its share, or 1
+  D __BXG_KD C K 2 E N __BXKD_1 *
+  GT_SZ M __BXG_RT F A F R
+:__BXG_HIGH                    # (row n -- px)  so many rows, and what is between them
+  D K 1 S K 0 __MAX C __BXF_GR C M { K 0         # ( row n sum )
+:__BXGH_L
+  U N __BXGH_E *
+  K 2 ' __BXG_RP C F A
+  { K 1 S Z K 1 A Z } __BXGH_L B
+:__BXGH_E
+  Z ! Z ! } A R
+:__BXG_SPREAD                  # (row n lack --)  rows made higher: those that share, else those as their contents
+  D K 1 L __BXSP_R *
+  __BXS_L T __BXS_N T __BXS_R T
+  K 2 __BXG_COUNT C D N __BXSP_NFR *
+  __BXSP_WHOLE C __BXSP_GO B
+:__BXSP_NFR
+  ! K 1 __BXG_COUNT C D __BXSP_GO *
+  !
+:__BXSP_E
+  R
+:__BXSP_R
+  ! ! ! R
+:__BXSP_GO                     # ( how many )
+  __BXS_C T K 0
+:__BXSP_L                      # ( i )
+  D __BXS_N F L N __BXSP_R0 *
+  D __BXS_R F A
+  D __BXG_KD C __BXS_K F E N __BXSP_N *
+  D __BXG_KW C D __BXS_L F M __BXS_C F V         # ( i row weight share )
+  D __BXS_L F Z S __BXS_L T  Z __BXS_C F Z S __BXS_C T
+  U __BXG_RP C __BR_ADDTO C
+:__BXSP_N
+  ! K 1 A __BXSP_L B
+:__BXSP_R0
+  ! R
+:__BXSP_WHOLE                  # (n -- n)  what they have goes in with what is left, if each then gets that much again
+  __BXS_L F __BXS_W T K 0
+:__BXSW_1
+  D __BXS_N F L N __BXSW_1E *
+  D __BXS_R F A D __BXG_KD C K 2 E N __BXSW_1N *
+  D __BXG_RP C F __BXS_W F A __BXS_W T
+:__BXSW_1N
+  ! K 1 A __BXSW_1 B
+:__BXSW_1E
+  ! K 0
+:__BXSW_2                      # ( n i )
+  D __BXS_N F L N __BXSW_2E *
+  D __BXS_R F A D __BXG_KD C K 2 E N __BXSW_2N *
+  D __BXG_KW C __BXS_W F M K 3 ' V U __BXG_RP C F L __BXSW_NO *
+:__BXSW_2N
+  ! K 1 A __BXSW_2 B
+:__BXSW_NO
+  ! ! R
+:__BXSW_2E
+  ! K 0
+:__BXSW_3
+  D __BXS_N F L N __BXSW_3E *
+  D __BXS_R F A D __BXG_KD C K 2 E N __BXSW_3N *
+  K 0 U __BXG_RP C T
+:__BXSW_3N
+  ! K 1 A __BXSW_3 B
+:__BXSW_3E
+  ! __BXS_W F __BXS_L T R
+:__BXG_COUNT                   # (kind -- n)  how much they count for together
+  __BXS_K T K 0 K 0
+:__BXCN_L                      # ( n i )
+  D __BXS_N F L N __BXCN_E *
+  D __BXS_R F A D __BXG_KD C __BXS_K F E Z __BXG_KW C M @ A Z K 1 A __BXCN_L B
+:__BXCN_E
+  ! R
+:__BXG_ROWS                    # what grid-template-rows says: __BXG_RT, __BXG_RK of them
+  K 0 __BXG_RK T K 0 __BXG_RT T
+  __BXF_NEED C __BXF_NH T
+  __BXF_S F SO_GROWN A F N __BXSP_E *
+  __BXG_T F { K 0 __BXG_N T
+  BG_MAXC GT_SZ M __BL_TAKE C D __BXG_RT T N __BXGR0_NO *
+  __BXG_RT F __BXG_T T
+  __BXF_S F SO_GROWS A F D __CS_VP T __BXF_S F SO_GROWN A F A __CS_VE T
+  __BXF_S F SO_FS A F __CS_FS T
+  __BXG_PARSE C  __BXG_N F __BXG_RK T
+:__BXGR0_NO
+  } __BXG_T T K 0 __BXG_N T R
+:__BXS_L     .quad 0
+:__BXS_W     .quad 0
+:__BXS_N     .quad 0
+:__BXS_R     .quad 0
+:__BXS_C     .quad 0
+:__BXS_K     .quad 0
+:__BXG_RT    .quad 0
+:__BXG_RK    .quad 0
+:__BXG_RH    .quad 0
 :__BXG_CELL                    # (-- x)  where __BXF_C goes, and +48: how wide
   __BXF_C F GI_C A F __BXG_X C __BXG_CX T
   __BXF_C F GI_C A F __BXF_C F GI_CN A F A __BXG_X C __BXG_CX F S __BXF_G F S D __BXG_CW T
@@ -1854,7 +1983,7 @@
 # ---- where each item goes: __BXG_NR rows
 :__BXG_PUT
   __BXG_N F __BXG_NE T  K 0 __BXG_NR T
-  K 0 __BXG_AREA C __BXA_NR F __BXG_NX T         # how many rows and columns the areas make
+  K 0 __BXG_AREA C __BXA_NR F __BXG_RK F __MAX C __BXG_NX T         # how many rows and columns the areas make
   __BXA_NC F __BXG_GROW C __BXG_N F __BXG_NE T
   __BXF_N F BG_XROW A D __BXG_RM T K 3 < __BL_TAKE C D __BXG_M T N __BXGP0_NO *
   K 0
@@ -2019,6 +2148,7 @@
 :__BXG_M     .quad 0             # for each row which cells are taken
 :__BXG_CR    .quad 0
 :__BXG_CC    .quad 0
+:__BXG_LIM   .quad 0
 :__BXG_CX    .quad 0
 :__BXG_CW    .quad 0
 :__BXG_CO    .quad 0
@@ -2051,19 +2181,22 @@
   __BXG_N F __BXGC_R *
   K 0
 :__BXGC_NONE
-  ! GK_FIX __BXG_K T K 1000 K 0 __BXG_ADDC C
+  ! GK_AUTO __BXG_K T K 0 K 0 __BXG_ADDC C
 :__BXGC_R
   R
 :__BXG_ADDC                    # (share least --)
   __BXG_N F BG_MAXC L N __BLO_NO *
   __BXG_N F __BXG_COL C __BL_Q T
-  __BL_Q F K 8 A T __BL_Q F T  __BXG_K F __BL_Q F K 24 A T
+  __BL_Q F K 8 A T __BL_Q F T  __BXG_K F __BL_Q F K 24 A T  __BXG_LIM F __BL_Q F K 32 A T
   __BXG_N __BR_INC C R
 :__BXG_PARSE                   # the columns from __CS_VP to __CS_VE
   __CS_NEXT C N __BXGC_R *
-  CSS_TB FETCH8 K '[' E __BXG_PARSE *
+  CSS_TB FETCH8 K '[' E __BXGP_NAME *
   CSS_TB &"repeat(" __BR_PFX C __BXGP_REP *
   CSS_TB __BXG_TRACK C __BXG_ADDC C __BXG_PARSE B
+:__BXGP_NAME                   # [names]: up to the ]
+  CSS_TB K ']' __AS_STRCHR C __BXG_PARSE *
+  __CS_NEXT C __BXGP_NAME * R
 :__BXGP_REP
   __CS_VP F __CS_VE F                            # ( vp ve )  after it we go on here
   __CS_VP F K ')' __BXG_LAST C __CS_VE T  __CS_TS F K 7 A __CS_VP T
@@ -2075,6 +2208,9 @@
   __CS_VP F
   __CS_NEXT C !
   CSS_TB __BXG_TRACK C Z !                       # ( fit vp least )
+  __BXG_K F GK_LEN E N __BXGP_AU1 *
+  ! __BXG_LIM F
+:__BXGP_AU1
   Z __CS_VP T
   K 16 __MAX C __BXF_G F A __BXF_A F __BXF_G F A Z V K 1 __MAX C BG_MAXC __MIN C
   Z N __BXGP_N *
@@ -2129,7 +2265,13 @@
   __BXG_B1 __CS_LEN C N __BXGT_AUTO *
   __BXF_A F __CS_RES C K 0 Z R
 :__BXGT_BL                     # up to a length: that, when there is room
-  Z ! __BXF_A F __CS_RES C K 0 Z R
+  Z ! __BXF_A F __CS_RES C __BXG_LIM T
+  __BXG_B1 __CS_LEN C N __BXGT_AUTO *            # ( least )
+  __BXF_A F __CS_RES C
+  D __BXG_LIM F L N __BXGT_BF *
+  GK_LEN __BXG_K T
+:__BXGT_BF
+  K 0 Z R
 :__BXGT_B0
   Z !
   __BXG_B1 __CS_LEN C N __BXGT_A0 *
@@ -2143,7 +2285,11 @@
   K 0 __BXG_N F
 :__BXGNE_0
   D N __BXGNE_1 *
-  K 1 S D __BXG_COL C D K 8 A F U K 16 A T D K 8 A F Z K 32 A T __BXGNE_0 B
+  K 1 S D __BXG_COL C D K 8 A F U K 16 A T
+  D K 24 A F GK_LEN E __BXGNE_00 *               # (that has its limit there)
+  D K 8 A F U K 32 A T
+:__BXGNE_00
+  ! __BXGNE_0 B
 :__BXGNE_1                     # ( 0 0 )
   !
 :__BXGNE_L                     # ( i )
@@ -2151,8 +2297,12 @@
   D __BXF_ITEM C __BXF_C T
   __BXF_C F GI_CN A F K 1 E N __BXGNE_N *
   __BXF_C F GI_C A F __BXG_COL C                 # ( i column )
+  D K 24 A F GK_LEN E __BXGNE_X *
   D K 16 A F __BXF_C F K 16 A F __MAX C U K 16 A T
   D K 32 A F __BXF_C F K 8 A F __BXF_C F K 24 A F __MIN C __MAX C U K 16 A F __MAX C Z K 32 A T
+  __BXGNE_N B
+:__BXGNE_X
+  !
 :__BXGNE_N
   K 1 A __BXGNE_L B
 :__BXGNE_E
@@ -2170,15 +2320,15 @@
   __BXF_A F __BXG_N F K 1 S __BXF_G F M S K 1 __MAX C __BXF_F T
   __BXG_NEEDS C
   __BXF_F F K 8 GK_FIX __BXG_ALL C S K 0 __MAX C __BXF_SS T      # for all but those that say how wide
-  K 16 GK_MIN __BXG_ALL C K 16 GK_AUTO __BXG_ALL C A __BXF_AU T  # those as their contents: together at least
-  K 16 GK_MIN __BXG_ALL C K 32 GK_AUTO __BXG_ALL C A __BXF_X T   # ... as they would like
+  K 16 GK_MIN __BXG_ALL C K 16 GK_AUTO __BXG_ALL C A K 16 GK_LEN __BXG_ALL C A __BXF_AU T  # those as their contents: together at least
+  K 16 GK_MIN __BXG_ALL C K 32 GK_AUTO __BXG_ALL C A K 32 GK_LEN __BXG_ALL C A __BXF_X T   # ... as they would like
   K 0
 :__BXGW_1                      # ( i )
   D __BXG_N F L N __BXGW_1E *
   D __BXG_COL C __BL_Q T
   __BL_Q F K 24 A F
   D GK_MIN E __BXGW_MIN *
-  D GK_AUTO E __BXGW_AUTO *
+  D GK_AUTO E U GK_LEN E O __BXGW_AUTO *
   ! __BXGW_1N B
 :__BXGW_MIN
   ! __BL_Q F K 16 A F __BXGW_SET B

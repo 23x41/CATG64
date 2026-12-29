@@ -26,8 +26,8 @@
 # Read: selectors as querySelector has them, @media (width, height,
 # screen, prefers-...), @supports, @layer (in page order), @import,
 # var(), calc() min() max() clamp(), px em rem % pt vw vh and so on, names
-# # rgb() hsl() colours.  Not read: ::before and ::after, :hover and the
-# like (rules for them are left out), @font-face, @keyframes, oklch().
+# # rgb() hsl() oklch() oklab() color-mix() colours.  Not read: ::before and ::after, :hover and the
+# like (rules for them are left out), @font-face, @keyframes.
 #
 # A length is one number: pixels in the low 32 bits, percent * 1000 in
 # the high 32, so calc(100% - 20px) is one too.  CSS_AUTO: auto or none.
@@ -128,8 +128,10 @@
 .const SO_BOTTOM  600
 .const SO_LEFT    608
 .const SO_ZI      616            # z-index * 1000
-.const CSS_SSZ    624
-.const CSS_SQ     78             # ... in quads
+.const SO_GROWS   624            # grid-template-rows, as SO_GCOLS
+.const SO_GROWN   632
+.const CSS_SSZ    640
+.const CSS_SQ     80             # ... in quads
 
 .const DI_NONE    0
 .const DI_INLINE  1
@@ -1193,6 +1195,10 @@
   D &"rgb" __BR_PFX C __CSCL_RGB *
   D &"hsl" __BR_PFX C __CSCL_HSL *
   D &"light-dark(" __BR_PFX C __CSCL_LD *
+  D &"oklch(" __BR_PFX C __CSCL_LCH *
+  D &"oklab(" __BR_PFX C __CSCL_LAB *
+  D &"color(srgb" __BR_PFX C __CSCL_SR *
+  D &"color-mix(" __BR_PFX C __CSCL_MIX *
   D &"transparent" __STREQ C __CSCL_TR *
   D &"currentcolor" __STREQ C __CSCL_CU *
   D CSS_COLS
@@ -1214,7 +1220,7 @@
 :__CSCL_CU
   ! CSS_CUR K 1 R
 :__CSCL_LD                     # light-dark(a, b): a
-  K 11 A D K ',' __AS_STRCHR C D N __CSCL_BAD2 *
+  K 11 A D __CS_COMMA C D N __CSCL_BAD2 *
   K 0 Z STORE8 __CS_COLOR B
 :__CSCL_BAD2
   !
@@ -1310,6 +1316,138 @@
   D K 3000 S Z K 9000 Z S __MIN C K 1000 __MIN C K -1000 __MAX C
   __CS_K4 F K 1000 __CS_K4 F S __MIN C M K 1000 V __CS_K3 F M K 1000 V
   __CS_K4 F Z S K 255 M K 500 A K 1000 V K 0 __MAX C K 255 __MIN C R
+
+:__CS_COMMA                    # (cstr -- p | 0)  its first comma that is not in brackets
+  K 0 Z
+:__CSCM_L                      # ( depth p )
+  D FETCH8 D N __CSCM_NO *
+  D K ',' E K 3 ' N P __CSCM_Y *
+  D K '(' E Z K ')' E S K 2 ' A Z K 1 A @ ! __CSCM_L B
+:__CSCM_Y
+  ! Z ! R
+:__CSCM_NO
+  ! ! ! K 0 R
+:__CSCL_SR                     # color(srgb r g b)
+  __CSCL_ARGS C
+  __CS_BAD F __CSCL_BAD0 *
+  K 0 __CSCL_SRC C K 16 < K 1 __CSCL_SRC C K 8 < O K 2 __CSCL_SRC C O
+  __CSCL_ALPHA C __CSCL_AL B
+:__CSCL_SRC                    # (i -- 0..255)  0 to 1, or percent
+  K 4 < CSS_CA A D F Z K 8 A F __CSCL_SR1 *
+  K 255 M __CSCL_A2 B
+:__CSCL_SR1
+  K 255 M K 100 V __CSCL_A2 B
+
+# oklab: how light, and two colour axes; in millionths
+:__CSCL_OKL                    # (-- l)  the first number: how light
+  CSS_CA F CSS_CA K 8 A F __CSCL_OK1 *
+  K 1000 M K 0 __MAX C K 1000000 __MIN C R
+:__CSCL_OK1
+  K 10 M K 0 __MAX C K 1000000 __MIN C R
+:__CSCL_OKC                    # (i -- c)  the others: 100% is 0.4
+  K 4 < CSS_CA A D F Z K 8 A F __CSCL_OK2 *
+  K 1000 M R
+:__CSCL_OK2
+  K 4 M R
+:__CSCL_LCH                    # oklch(light chroma hue)
+  __CSCL_ARGS C
+  __CS_BAD F __CSCL_BAD0 *
+  CSS_CA K 32 A F K 500 A K 1000 V K 360 % K 360 A K 360 % __CS_K2 T
+  K 1 __CSCL_OKC C
+  D __CS_K2 F K 90 A __CS_SIN C M K 32767 V __CS_K3 T
+  __CS_K2 F __CS_SIN C M K 32767 V __CS_K4 T __CSCL_OK B
+:__CSCL_LAB
+  __CSCL_ARGS C
+  __CS_BAD F __CSCL_BAD0 *
+  K 1 __CSCL_OKC C __CS_K3 T K 2 __CSCL_OKC C __CS_K4 T
+:__CSCL_OK                     # __CS_K3 __CS_K4 the axes
+  K 396338 K 215804 __CSCL_CUB C  K -105561 K -63854 __CSCL_CUB C  K -89484 K -1291486 __CSCL_CUB C
+  CSS_LMS K 16 A T CSS_LMS K 8 A T CSS_LMS T
+  K 4076742 K -3307712 K 230970 __CSCL_LIN C K 16 <
+  K -1268438 K 2609757 K -341319 __CSCL_LIN C K 8 < O
+  K -4196 K -703419 K 1707615 __CSCL_LIN C O
+  __CSCL_ALPHA C __CSCL_AL B
+:__CSCL_CUB                    # (x y -- n)  (light + x * axis + y * axis) cubed
+  __CS_K4 F M Z __CS_K3 F M A K 1000000 V __CSCL_OKL C A
+  D D M K 1000000 V M K 1000000 V R
+:__CSCL_LIN                    # (l m s -- 0..255)  a red, green or blue from the cones, as a screen wants it
+  CSS_LMS K 16 A F M Z CSS_LMS K 8 A F M A Z CSS_LMS F M A K 1000000 V
+  K 65535 M K 1000000 V K 0                      # ( linear i )
+:__CSCL_LI
+  D K 255 E __CSCL_LIE *
+  D K 1 < CSS_GAM A FETCH16 K 2 ' G __CSCL_LIE *
+  K 1 A __CSCL_LI B
+:__CSCL_LIE
+  Z ! R
+:__CS_SIN                      # (degrees -- sin * 32767)
+  K 360 % D K 180 L N __CSSI_NEG *
+  D K 90 G N __CSSI_1 *
+  K 180 Z S
+:__CSSI_1
+  K 1 < CSS_SINT A FETCH16 R
+:__CSSI_NEG
+  K 180 S __CS_SIN C ~ R
+
+:__CSCL_MIX                    # color-mix(in srgb, red 30%, blue): whatever space it names, mixed in srgb
+  K 10 A D __STRLEN C U A K 1 S K 0 Z STORE8     # (without its last bracket)
+  D __CS_COMMA C D N __CSCL_BAD2 *
+  Z ! K 1 A                                      # ( "red 30%, blue" )
+  D __CS_COMMA C D N __CSCL_BAD2 *
+  K 0 U STORE8 K 1 A                             # ( first second )
+  K 0 __CS_MXB T
+  __CSCL_PART C { { __CSCL_PART C } }            # ( colour share colour share )
+  __CS_MXB F __CSCM_BAD *
+  __CS_MX2 T Z __CS_MX1 T
+  __CS_MX1 F K 0 L N __CSCM_1 *
+  __CS_MX2 F K 0 L N __CSCM_2 *
+  K 50000 __CS_MX1 T K 50000 __CS_MX2 T
+:__CSCM_1
+  __CS_MX2 F K 0 L N __CSCM_3 *
+  K 100000 __CS_MX1 F S K 0 __MAX C __CS_MX2 T __CSCM_3 B
+:__CSCM_2
+  K 100000 __CS_MX2 F S K 0 __MAX C __CS_MX1 T
+:__CSCM_3                      # ( colour1 colour2 )  how much each counts: its share, as solid as it is
+  __CS_MX1 F __CS_MX2 F A K 1 __MAX C __CS_MXT T
+  D __CSCL_AOF C __CS_MX2 F M __CS_MXT F V __CS_MX2 T
+  U __CSCL_AOF C __CS_MX1 F M __CS_MXT F V __CS_MX1 T
+  __CS_MX1 F __CS_MX2 F A N __CSCL_AL0 *
+  K 16 __CSCL_MCH C K 16 < {  K 8 __CSCL_MCH C K 8 < {  K 0 __CSCL_MCH C } O } O
+  Z ! Z !
+  __CS_MX1 F __CS_MX2 F A K 500 A K 1000 V __CSCL_AL B
+:__CSCM_BAD
+  ! ! ! ! K 0 K 0 R
+:__CSCL_AOF                    # (colour -- 0..255000)  how solid
+  D K 0 L __CSAO_0 *
+  K 24 > D N __CSAO_1 *
+  K 1000 M R
+:__CSAO_1
+  ! K 255000 R
+:__CSAO_0
+  ! K 0 R
+:__CSCL_MCH                    # (c1 c2 shift -- c1 c2 0..255)
+  __CS_MXS T
+  U __CS_MXS F > K 255 P __CS_MX1 F M  U __CS_MXS F > K 255 P __CS_MX2 F M  A
+  __CS_MX1 F __CS_MX2 F A D K 2 V @ A Z V R
+:__CSCL_PART                   # (cstr -- colour share)  "red 30%"; without a share: -1
+  D FETCH8 K 32 E N __CSCP_1 *
+  K 1 A __CSCL_PART B
+:__CSCP_1
+  D D __STRLEN C A                               # ( s end )
+:__CSCP_T
+  K 1 S D FETCH8 K 33 L __CSCP_T *
+  K 0 U K 1 A STORE8
+  D FETCH8 K '%' E N __CSCP_NO *
+:__CSCP_B
+  K 1 S D FETCH8 D K 48 S K 10 ULT Z K '.' E O __CSCP_B *
+  K 0 U STORE8 K 1 A __CS_P T __CS_NUM C !       # ( s share )
+  Z __CSCP_C C Z R
+:__CSCP_NO
+  ! __CSCP_C C K -1 R
+:__CSCP_C                      # (cstr -- colour)
+  __CS_COLOR C __CSCP_OK *
+  K 1 __CS_MXB T
+:__CSCP_OK
+  D CSS_CUR E __CS_MXB F O __CS_MXB T R          # (currentcolor is not known yet)
 
 :__CS_SOLID                    # (colour under -- rgb)  what is seen of it over under
   U K 24 > D N __CSSO_0 *
@@ -1725,7 +1863,7 @@
   __CS_OUT F SO_ITEMS CSS_WK A E __CSPL_IT *
   CSS_WK SO_JSELF A T R
 :__CSPL_IT
-  CSS_WK SO_JUST A T R
+  CSS_WK SO_JSELF A T R
 
 # ---------------------------------------------------------------------
 # an element's style
@@ -2157,7 +2295,7 @@
 .string "grid-column-gap" .string "grid-template-columns" .string "grid-column" .string "border-collapse"
 .string "border-spacing" .string "clear" .string "right" .string "bottom" .string "inset" .string "z-index"
 .string "grid-row" .string "grid-column-start" .string "grid-column-end" .string "grid-row-start"
-.string "grid-row-end" .string "grid-area" .string "grid-template-areas"
+.string "grid-row-end" .string "grid-area" .string "grid-template-areas" .string "grid-template-rows"
 .byte 0
 .align 8
 :CSS_PT                       # where in a style it goes, what the reader needs, how many cells "inherit" copies
@@ -2275,6 +2413,7 @@
 .quad __CS_LINES SO_GRS 2 0                  # grid-row-end
 .quad __CS_AREA SO_GAREA 0 0                 # grid-area
 .quad __CS_RAW SO_GAREAS 0 2                 # grid-template-areas
+.quad __CS_RAW SO_GROWS 0 2                  # grid-template-rows
 :CSS_PH .zero 1024
 :CSS_ARO .quad SO_GRS SO_GCS SO_GRE SO_GCE
 :CSS_NOBLK .quad 0 0
@@ -2449,6 +2588,30 @@
            .string "height" .byte 5 .string "valign" .byte 6 .string "nowrap" .byte 7 .string "size" .byte 8 .byte 0
 :CSS_ATON   .byte 0 3 29 124 12 12 24 8 2   # on which elements each is good: the bits above
 :CSS_ATID   .byte 0 2 3 5 6 7 8     # the properties of 1..6 (their places in CSS_PT)
+:CSS_GAM                      # up to which light (of 65535) a screen's 0, 1, 2 ... go
+.byte 10 0 30 0 50 0 70 0 90 0 109 0 129 0 149 0 169 0 189 0 209 0 230 0 252 0 20 1 44 1 70 1
+.byte 97 1 126 1 155 1 186 1 219 1 252 1 31 2 68 2 106 2 145 2 185 2 227 2 15 3 60 3 106 3 154 3
+.byte 203 3 254 3 51 4 105 4 160 4 217 4 20 5 80 5 142 5 205 5 14 6 81 6 149 6 219 6 34 7 108 7
+.byte 183 7 3 8 82 8 162 8 244 8 71 9 156 9 243 9 76 10 167 10 3 11 98 11 194 11 35 12 135 12 237 12
+.byte 84 13 189 13 40 14 149 14 4 15 117 15 231 15 92 16 210 16 75 17 197 17 65 18 192 18 64 19 194 19 70 20
+.byte 205 20 85 21 223 21 107 22 249 22 138 23 28 24 176 24 71 25 223 25 122 26 23 27 181 27 86 28 249 28 158 29
+.byte 70 30 239 30 154 31 72 32 248 32 170 33 94 34 20 35 205 35 135 36 68 37 3 38 197 38 136 39 78 40 22 41
+.byte 224 41 172 42 123 43 76 44 31 45 245 45 205 46 167 47 131 48 98 49 67 50 38 51 12 52 244 52 222 53 203 54
+.byte 186 55 172 56 159 57 150 58 142 59 137 60 134 61 134 62 136 63 141 64 148 65 157 66 169 67 183 68 200 69 219 70
+.byte 240 71 8 73 35 74 64 75 95 76 129 77 166 78 205 79 246 80 34 82 81 83 130 84 181 85 235 86 36 88 95 89
+.byte 157 90 221 91 32 93 101 94 173 95 248 96 69 98 149 99 231 100 60 102 148 103 238 104 75 106 170 107 12 109 113 110
+.byte 216 111 66 113 175 114 30 116 144 117 5 119 124 120 246 121 115 123 242 124 116 126 249 127 129 129 11 131 152 132 40 134
+.byte 186 135 79 137 231 138 130 140 31 142 191 143 98 145 8 147 176 148 92 150 10 152 186 153 110 155 36 157 222 158 154 160
+.byte 88 162 26 164 223 165 166 167 112 169 61 171 13 173 224 174 181 176 141 178 105 180 71 182 40 184 12 186 242 187 220 189
+.byte 201 191 184 193 171 195 160 197 152 199 147 201 145 203 146 205 150 207 157 209 167 211 179 213 195 215 214 217 235 219 4 222
+.byte 31 224 62 226 95 228 132 230 171 232 214 234 3 237 51 239 103 241 157 243 215 245 19 248 83 250 149 252 219 254
+:CSS_SINT                     # the sine of 0 to 90 degrees, of 32767
+.byte 0 0 60 2 120 4 179 6 238 8 40 11 97 13 153 15 208 17 6 20 58 22 108 24 157 26 203 28 247 30 33 33
+.byte 72 35 108 37 142 39 172 41 199 43 223 45 243 47 3 50 16 52 24 54 28 56 28 58 23 60 14 62 255 63 236 65
+.byte 212 67 182 69 147 71 106 73 60 75 8 77 205 78 141 80 70 82 249 83 165 85 75 87 234 88 130 90 19 92 156 93
+.byte 31 95 154 96 13 98 121 99 221 100 57 102 141 103 217 104 29 106 89 107 140 108 183 109 217 110 243 111 4 113 12 114
+.byte 11 115 1 116 238 116 210 117 173 118 127 119 71 120 6 121 187 121 103 122 10 123 162 123 50 124 183 124 51 125 165 125
+.byte 13 126 108 126 192 126 11 127 75 127 130 127 175 127 210 127 235 127 250 127 255 127
 :CSS_FSN    .byte 0 10 13 16 18 24 32 48     # <font size=n>
 .align 8
 :__CS_READY   .quad 0
@@ -2547,6 +2710,12 @@
 :__CS_K7      .quad 0
 :__CS_K8      .quad 0
 :__CS_K9      .quad 0
+:__CS_MX1     .quad 0
+:__CS_MX2     .quad 0
+:__CS_MXT     .quad 0
+:__CS_MXB     .quad 0
+:__CS_MXS     .quad 0
+:CSS_LMS      .quad 0 0 0
 :__CS_VA     .zero 32
 :CSS_CA       .zero 64
 :CSS_UB       .zero 16
@@ -2557,8 +2726,8 @@
 :CSS_SL       .zero 1024           # the sheets in use: text, length
 :CSS_FT       .zero 2048           # the linked ones fetched: hash of the address, text, length
 :CSS_MT       .zero 3840           # what applies to an element: order, block
-:CSS_W0       .zero 624            # a style as it begins
-:CSS_WK       .zero 624            # the one being made
+:CSS_W0       .zero 640            # a style as it begins
+:CSS_WK       .zero 640            # the one being made
 :__CS_T1      .zero 512
 :__CS_T2      .zero 512
 :__CS_URLK    .zero 2560

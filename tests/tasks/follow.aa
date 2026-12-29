@@ -1,0 +1,4 @@
+# follow.aa -- for tests/runnexttest.py: ends, and asks for hello to take its place
+  "follow was here" CR
+  &"/hello" &"some words" RUNNEXT
+  "and still is" CR R

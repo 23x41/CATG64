@@ -398,6 +398,7 @@
 .string "epidemic" .string "A virus spreads and mutates on a map of hosts, and its strains form a live family tree."
 .string "settings" .string "How this machine looks, sounds and starts: colours, wallpaper, volume, clock, start-up program."
 .string "files" .string "Look through the disk: copy, move, rename and take away, with pictures and DNA shown in a panel."
+.string "ncbi" .string "Find any gene or virus at NCBI, save its DNA on this disk and open it in other programs. F1 is help."
 .string "sheet" .string "A spreadsheet of whole numbers: = begins a formula, and Ctrl+D fills it from a folder of DNA."
 .string "notes" .string "A month at a time, with a note on any day of it. They are kept in /notes.txt, a line to a day."
 .string "view" .string "Look at a picture, full screen: PNG, GIF or JPEG, with N and P for the others in the folder."

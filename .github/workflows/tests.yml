@@ -1,4 +1,5 @@
-# Runs the test suite on every pull request and every push to main.
+# A pull request runs the core job and the tests of what it changed (tools/picktests.py
+# says which); a push to main, or a run started by hand, runs all of them.
 # Each test is its own step, so a failure names the test that broke. The
 # slow emulator tests have jobs of their own and run side by side; the
 # desktop test alone takes over half an hour on GitHub's machines.
@@ -14,6 +15,28 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  pick:
+    name: which tests this change needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.pick.outputs.tests }}
+      jobs: ${{ steps.pick.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 tools/picktests.py --check
+      - id: pick
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE" ]; then
+            git diff --name-only "origin/$BASE...HEAD" > changed.txt
+            xargs -d '\n' python3 tools/picktests.py --github -- < changed.txt | tee -a "$GITHUB_OUTPUT"
+          else
+            python3 tools/picktests.py --github --all | tee -a "$GITHUB_OUTPUT"
+          fi
   core:
     name: the toolchain, the OS and the playground
     runs-on: ubuntu-latest
@@ -76,6 +99,8 @@ jobs:
           python3 tools/mkplayground.py
           python3 playground/pg.py playground/examples/1-hello.aa
   games:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' games ')
     name: the disk programs and the games
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -85,18 +110,26 @@ jobs:
         with:
           python-version: "3.13"
       - name: the disk programs calc, date and games/snake, driven on the emulator's clock
+        if: contains(needs.pick.outputs.tests, ' apptest ')
         run: python3 tests/apptest.py
       - name: the twelve games, judged by a nim-sum, a negamax and the genetic code
+        if: contains(needs.pick.outputs.tests, ' gametest ')
         run: python3 tests/gametest.py
       - name: world played in the browser playground (the OS booted in pg.py, the island drawn)
+        if: contains(needs.pick.outputs.tests, ' worldpgtest ')
         run: python3 tests/worldpgtest.py
       - name: the sound driver, measured in the samples the emulated card played
+        if: contains(needs.pick.outputs.tests, ' soundtest ')
         run: python3 tests/soundtest.py
       - name: songs in the background, every note on its tick; FSSAVE
+        if: contains(needs.pick.outputs.tests, ' musictest ')
         run: python3 tests/musictest.py
       - name: "tasks: two programs at once, each with its own memory at APP_BASE"
+        if: contains(needs.pick.outputs.tests, ' tasktest ')
         run: python3 tests/tasktest.py
   helix:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' helix ')
     name: the 3-D game
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -106,28 +139,41 @@ jobs:
         with:
           python-version: "3.13"
       - name: "games/helix: its walls against a raycaster in Python, a bot that plays every level; levels out of genes; KEYDOWN in the shell and in windows"
+        if: contains(needs.pick.outputs.tests, ' helixtest ')
         run: python3 tests/helixtest.py
       - name: "solid 3-D (g3d.inc) pixel by pixel against a ray caster in Python; strand, the double helix"
+        if: contains(needs.pick.outputs.tests, ' g3dtest ')
         run: python3 tests/g3dtest.py
       - name: "lens: DNA as a fractal, a walk, dot plots and stained glass, pixel by pixel against Python"
+        if: contains(needs.pick.outputs.tests, ' lenstest ')
         run: python3 tests/lenstest.py
       - name: "garden: plants grown from genes, and from mutated genes, against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' gardentest ')
         run: python3 tests/gardentest.py
       - name: "creatures: animals made by genes, their children and mutants, against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' creaturestest ')
         run: python3 tests/creaturestest.py
       - name: "landscape: genomes as islands, every height, river, gene and house against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' landscapetest ')
         run: python3 tests/landscapetest.py
       - name: "ribosome: genes, notes and every bead of the chain against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' ribosometest ')
         run: python3 tests/ribosometest.py
       - name: "fold: the least energy of every piece of an RNA against the same rules in Python; the protein puzzle"
+        if: contains(needs.pick.outputs.tests, ' foldtest ')
         run: python3 tests/foldtest.py
       - name: "family: genes, alignment, distances and every branch of the tree against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' familytest ')
         run: python3 tests/familytest.py
       - name: "secret: messages hidden in genes, every saved file and every codon against the same code in Python"
+        if: contains(needs.pick.outputs.tests, ' secrettest ')
         run: python3 tests/secrettest.py
       - name: "vault: a file kept as DNA, its Reed-Solomon code and every strand against the same code in Python"
+        if: contains(needs.pick.outputs.tests, ' vaulttest ')
         run: python3 tests/vaulttest.py
   pictures:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' pictures ')
     name: the picture and sound programs
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -137,14 +183,20 @@ jobs:
         with:
           python-version: "3.13"
       - name: "gel: every piece EcoRI and BamHI make, and every band in the picture, against Python"
+        if: contains(needs.pick.outputs.tests, ' geltest ')
         run: python3 tests/geltest.py
       - name: "badge: a file's icon and jingle, in the program and on the desktop, against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' badgetest ')
         run: python3 tests/badgetest.py
       - name: "oracle: poems and stories out of genes, word for word against the same grammar in Python"
+        if: contains(needs.pick.outputs.tests, ' oracletest ')
         run: python3 tests/oracletest.py
       - name: "phage: every rule of the game against Python, and a bot that clears all three drops"
+        if: contains(needs.pick.outputs.tests, ' phagetest ')
         run: python3 tests/phagetest.py
   music:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' music ')
     name: the music programs
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -154,22 +206,32 @@ jobs:
         with:
           python-version: "3.13"
       - name: "tracker: a music editor, every byte of its songs and of their DNA against the same in Python"
+        if: contains(needs.pick.outputs.tests, ' trackertest ')
         run: python3 tests/trackertest.py
       - name: "dnasong: styles, scales and duets, every sound against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' songtest ')
         run: python3 tests/songtest.py
       - name: "piano: every key's pitch, a recording against the clock, the tune as DNA"
+        if: contains(needs.pick.outputs.tests, ' pianotest ')
         run: python3 tests/pianotest.py
       - name: "wav, scope: every sample the card played against the file, the spectrum against Python's"
+        if: contains(needs.pick.outputs.tests, ' wavtest ')
         run: python3 tests/wavtest.py
       - name: "the box that says what a tile on the desktop is"
+        if: contains(needs.pick.outputs.tests, ' tiptest ')
         run: python3 tests/tiptest.py
       - name: "the desktop's sounds, and the volume in its taskbar"
+        if: contains(needs.pick.outputs.tests, ' desksoundtest ')
         run: python3 tests/desksoundtest.py
       - name: "settings: the file, the program, the desktop that follows it, and the start-up command"
+        if: contains(needs.pick.outputs.tests, ' settingstest ')
         run: python3 tests/settingstest.py
       - name: "files: the file manager -- the listing, copy, move, delete, and the two pictures in its panel"
+        if: contains(needs.pick.outputs.tests, ' filestest ')
         run: python3 tests/filestest.py
   desk:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' desk ')
     name: the desk programs
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -179,12 +241,29 @@ jobs:
         with:
           python-version: "3.13"
       - name: "sheet: the spreadsheet -- whole sheets of formulas against the same grammar in Python, and the DNA fill"
+        if: contains(needs.pick.outputs.tests, ' sheettest ')
         run: python3 tests/sheettest.py
       - name: "notes: the calendar against Python's datetime, every square of a month, and /notes.txt byte for byte"
+        if: contains(needs.pick.outputs.tests, ' notestest ')
         run: python3 tests/notestest.py
       - name: "view: the picture viewer -- fitted, one to one, zoomed and moved, dot for dot against Python"
+        if: contains(needs.pick.outputs.tests, ' viewtest ')
         run: python3 tests/viewtest.py
+      - name: "ncbi: the gene finder against a fake NCBI -- its searches and their order as playground/ncbi.js has them"
+        if: contains(needs.pick.outputs.tests, ' ncbiapptest ')
+        run: python3 tests/ncbiapptest.py
+      - name: "ncbi: a downloaded gene in other programs, and back"
+        if: contains(needs.pick.outputs.tests, ' ncbiapptest ')
+        run: python3 tests/ncbiapptest.py open
+      - name: "WEBGET: a program's downloads -- whole, cut short, stopped, refused"
+        if: contains(needs.pick.outputs.tests, ' webgettest ')
+        run: python3 tests/webgettest.py
+      - name: "RUNNEXT and RUNBACK: one program ends, another takes its place and the first comes back, at the shell and in a window"
+        if: contains(needs.pick.outputs.tests, ' runnexttest ')
+        run: python3 tests/runnexttest.py
   play:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' play ')
     name: the DNA games
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -194,28 +273,41 @@ jobs:
         with:
           python-version: "3.13"
       - name: "racer: track, ride and music against Python, and a bot that wins"
+        if: contains(needs.pick.outputs.tests, ' racertest ')
         run: python3 tests/racertest.py
       - name: "battle: 64 fighters and whole matches against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' battletest ')
         run: python3 tests/battletest.py
       - name: "crispr: guides, off-targets, cutting and repair against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' crisprtest ')
         run: python3 tests/crisprtest.py
       - name: "codonfall: the well, all 64 codons and the little stack against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' codonfalltest ')
         run: python3 tests/codonfalltest.py
       - name: "arcade: the wall, the rings and the climb tick by tick against the same rules in Python, and spr.inc"
+        if: contains(needs.pick.outputs.tests, ' arcadetest ')
         run: python3 tests/arcadetest.py
       - name: "tank: a soup of self-copying genomes, tick by tick against the same rules in Python, and soup.inc"
+        if: contains(needs.pick.outputs.tests, ' tanktest ')
         run: python3 tests/tanktest.py
       - name: "war: whole core-war battles, tick by tick against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' wartest ')
         run: python3 tests/wartest.py
       - name: "breeder: whole evolutionary runs, generation by generation against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' breedertest ')
         run: python3 tests/breedertest.py
       - name: "epidemic: whole epidemics, tick by tick against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' epidemictest ')
         run: python3 tests/epidemictest.py
       - name: "world: the island, plants and animals, every step of a walk, and the menus against the same rules in Python"
+        if: contains(needs.pick.outputs.tests, ' worldtest ')
         run: python3 tests/worldtest.py
       - name: "scores: the best scores and the game put by on the disk, and helix on easy, normal and hard"
+        if: contains(needs.pick.outputs.tests, ' scoretest ')
         run: python3 tests/scoretest.py
   rpg:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' rpg ')
     name: the game in world
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -225,8 +317,11 @@ jobs:
         with:
           python-version: "3.13"
       - name: "world as a game: the hero out of a protein, levels, saves, the info screen, the island's genes as creatures, turn-based fights, the bag and what is made out of bases"
+        if: contains(needs.pick.outputs.tests, ' rpgtest ')
         run: python3 tests/rpgtest.py
   crypto:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' crypto ')
     name: the cryptography
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -236,10 +331,14 @@ jobs:
         with:
           python-version: "3.13"
       - name: the crypto primitives against RFC 8439, 5869, 8446, 7748, FIPS 180-4 and OpenSSL's RSA signatures
+        if: contains(needs.pick.outputs.tests, ' cryptotest ')
         run: python3 tests/cryptotest.py
       - name: AES-128-GCM against FIPS 197 and the GCM test cases, ECDSA on P-256 and P-384
+        if: contains(needs.pick.outputs.tests, ' gcmecdsatest ')
         run: python3 tests/gcmecdsatest.py
   certificates:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' certificates ')
     name: the certificates
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -249,8 +348,11 @@ jobs:
         with:
           python-version: "3.13"
       - name: X.509 parsing, host names, dates and whole chains (lib/x509.aa, lib/roots.aa)
+        if: contains(needs.pick.outputs.tests, ' x509test ')
         run: python3 tests/x509test.py
   tls:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' tls ')
     name: the TLS 1.3 client
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -260,8 +362,11 @@ jobs:
         with:
           python-version: "3.13"
       - name: TLS 1.3 handshakes and fetches against a server in Python (ChaCha20 + RSA, AES-GCM + ECDSA), and six servers that misbehave
+        if: contains(needs.pick.outputs.tests, ' tlstest ')
         run: python3 tests/tlstest.py
   javascript:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' javascript ')
     name: the page tree and JavaScript
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -271,12 +376,17 @@ jobs:
         with:
           python-version: "3.13"
       - name: "the browser's page tree (lib/dom.aa): nesting, implied ends, stray end tags, raw script text, attributes"
+        if: contains(needs.pick.outputs.tests, ' domtest ')
         run: python3 tests/domtest.py
       - name: "JavaScript (lib/js.aa): the language, built-ins, errors and the garbage collector, against node's output"
+        if: contains(needs.pick.outputs.tests, ' jstest ')
         run: python3 tests/jstest.py
       - name: "JavaScript in the browser (lib/jsdom.aa): the DOM from scripts, events, clicks, relayout and timers"
+        if: contains(needs.pick.outputs.tests, ' jsdomtest ')
         run: python3 tests/jsdomtest.py
   graphics:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' graphics ')
     name: DNA output and the graphics calls
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -288,16 +398,23 @@ jobs:
       - name: Pillow (the picture tests compare with it)
         run: pip install pillow
       - name: dna X.aa writes the program as DNA that decodes to the same bytes (shell and desktop)
+        if: contains(needs.pick.outputs.tests, ' dnatest ')
         run: python3 tests/dnatest.py
       - name: the graphics calls, pixel by pixel on the emulator's framebuffer
+        if: contains(needs.pick.outputs.tests, ' gfxtest ')
         run: python3 tests/gfxtest.py
       - name: "pictures (lib/img.aa): PNG in every colour type, depth, filter and Adam7; GIF palettes, transparency, interlacing, LZW"
+        if: contains(needs.pick.outputs.tests, ' imgtest ')
         run: python3 tests/imgtest.py
       - name: "JPEG (lib/img.aa): 4:4:4, 4:2:2, 4:2:0, grey, restart markers, 16-bit tables, Adobe RGB, one scan per component, against libjpeg"
+        if: contains(needs.pick.outputs.tests, ' jpegtest ')
         run: python3 tests/jpegtest.py
       - name: "pictures over the network: a real web server, the browser's fetch (lib/http.aa) and decoder on the emulator"
+        if: contains(needs.pick.outputs.tests, ' imgnettest ')
         run: python3 tests/imgnettest.py
   desktop:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' desktop ')
     name: the desktop
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -307,8 +424,11 @@ jobs:
         with:
           python-version: "3.13"
       - name: the desktop, driven with keys and the mouse
+        if: contains(needs.pick.outputs.tests, ' guitest ')
         run: python3 tests/guitest.py
   windows:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' windows ')
     name: several windows at once
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -318,4 +438,5 @@ jobs:
         with:
           python-version: "3.13"
       - name: "the desktop with tasks: two programs in two windows, focus, keys, closing and stopping"
+        if: contains(needs.pick.outputs.tests, ' multiwintest ')
         run: python3 tests/multiwintest.py

@@ -1767,6 +1767,7 @@
   __GU_COMPOSE C
   __GU_PHIDE C __GU_WFRAME C __GU_PSHOW B
 :__GM_EK  .quad 0
+:__GM_LC  .quad 0
 :__GMRN_FULL                  # ( name -1 )  no room: a finished window makes way, or none can
   ! __GM_REAP C __GMRN_NEW *
   ! &"gui: full\n" __GU_SER C __GU_OOPS B
@@ -1815,6 +1816,44 @@
   "\e[?1049l"
 :__GMTE_MAIN
   "\e[0m\e[?25l\e[?1000l\e[?1002l\e[?1003l\e[?1006l" R
+
+:__GM_RENAME                   # (--)  the program in this window has made way for another (RUNNEXT)
+  __TK_CUR F D N __GMRE_0 *
+  __GM_REC C K 128 A                               # ( the window's name )
+  D K 112 K 0 FILL
+  __RN_NAME K '/' __GM_LAST C D __STRLEN C K 39 __MIN C  K 2 ' Z MOVE
+  K 48 A  __RN_ARGS D __STRLEN C GUI_ARGMAX K 1 S __MIN C  K 2 ' Z MOVE  !
+  K 1 __GM_FRDIRTY T R
+:__GMRE_0
+  ! R
+:__GM_KILLED                   # (-- flag)  has the window this program runs in been closed?
+  __TK_CUR F D N __GMKD_0 *
+  __TK_REC C K 48 A F K 0 E N R
+:__GMKD_0                      # (no tasks: the desktop's only window, or the shell)
+  ! __GU_WRUN F K 0 E N __GU_WKILL F K 0 E N P  __GU_MT F N P R
+:__GM_EDTAKE                   # (-- ok)  a program's window wants the editor, whose memory only one can use
+  __TK_CUR F N __GMET_Y *
+  __GU_ED F  K 1 __GU_ED T  __GM_FINDKIND C  Z __GU_ED T  N __GMET_1 *
+  K 0 R
+:__GMET_1                      # its window counts as the editor's meanwhile
+  K 1 __TK_CUR F __GM_REC C K 104 A T
+:__GMET_Y
+  K 1 R
+:__GM_EDGIVE                   # (--)
+  __TK_CUR F N __GMEG_R *
+  K 0 __TK_CUR F __GM_REC C K 104 A T
+:__GMEG_R
+  R
+:__GM_LAST                     # (text c -- text')  what comes after the last c
+  __GM_LC T D
+:__GMLA_L                       # ( start p )
+  D FETCH8 D N __GMLA_E *
+  __GM_LC F E N __GMLA_N *
+  & D K 1 A Z                  # ( p+1 p )
+:__GMLA_N
+  K 1 A __GMLA_L B
+:__GMLA_E
+  ! ! R
 
 :__GM_ONKILL                   # (--)  in a task whose window was closed (lib/task.aa __TK_ONKILL)
   __APP_ON F __GMOK_APP *

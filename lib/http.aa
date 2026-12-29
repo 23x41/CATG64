@@ -12,6 +12,12 @@
 #                          urlencoded); a 301, 302 or 303 after it is
 #                          followed with a GET, as browsers do
 #
+#   __WEB_GET (url buf max hook -- n | -1 | -2)   __HTTP_GET for a program that has
+#                          a screen of its own (WEBGET): the network is brought up, nothing is
+#                          printed, and hook (bytes so far --), if it is not 0, is called every
+#                          second.  -1: nothing came, or not all of it; -2: Esc or Ctrl-C.
+#                          __WEB_WHY is then the last line it would have printed
+#
 # HTTP/1.0 GET (or POST), up to 5 redirects; a chunked body (some servers send one
 # even to HTTP/1.0: github.com) is de-chunked on the way.  http://
 # and https:// (TLS 1.3 in lib/tls.aa: the server's certificate must
@@ -42,21 +48,57 @@
   __HGW_AGAIN B
 
 :__HTTP_POST                   # (url body blen buf max -- n | -1)
+  __NET_LOCK C                 # (one task at a time: the variables here are everybody's)
   __HG_MMAX T __HG_MBUF T __HG_PLEN T __HG_PBODY T
   K 1 __HG_POST T __HGG_GO B
 :__HTTP_GET                    # (url buf max -- n | -1)
+  __NET_LOCK C
+  K 0 __WEB_HOOK T             # (a program closed in the middle of a __WEB_GET leaves its own)
+:__HGG_MEM
   __HG_MMAX T __HG_MBUF T K 0 __HG_POST T
 :__HGG_GO
   __HG_URL __FX_SCPY C
   K 0 __HG_HOPS T K 0 __HG_WERR T K -1 __HG_ID T K 0 __HG_MN T
   K 1 __HG_TOSCR T K 1 __HG_TOMEM T K -1 __HG_GOT T
-  K 0 __HG_CT STORE8 K 0 __HG_STATUS T
+  K 0 __HG_CT STORE8 K 0 __HG_STATUS T K 0 __HG_STOP T
   __HGW_AGAIN C
   K 0 __HG_TOMEM T
+  __NET_FREEIDLE C
   __HG_GOT F K 0 L __HGG_NONE *
   __HG_MN F R
 :__HGG_NONE
   K -1 R
+
+:__WEB_GET                     # (url buf max hook -- n | -1 | -2)
+  __NET_LOCK C
+  __WEB_HOOK T
+  K 0 __WEB_WHY STORE8 K 0 __WEB_N T K 0 __WEB_NL T
+  __OUTHOOK F {  __WEB_OUT __OUTHOOK T
+  __NET_UP C N __WBG_NONET *
+  __NET_LOCK C __HGG_MEM C
+  __HG_STOP F N __WBG_E *
+  ! __HG_STOP F K 1 E ~ K 1 S  # 1, stopped by a key: -2; 2, it went quiet: -1
+  __WBG_E B
+:__WBG_NONET
+  ! ! ! K -1
+:__WBG_E
+  } __OUTHOOK T
+  K 0 __WEB_HOOK T R
+
+:__WEB_OUT                     # (c --)  __OUTHOOK meanwhile: keep the last line
+  D K 10 E __WBO_NL *
+  D K 32 L __WBO_X *
+  __WEB_NL F N __WBO_1 *
+  K 0 __WEB_N T K 0 __WEB_NL T
+:__WBO_1
+  __WEB_N F K 158 G __WBO_X *
+  __WEB_WHY __WEB_N F A STORE8
+  __WEB_N F K 1 A __WEB_N T
+  K 0 __WEB_WHY __WEB_N F A STORE8 R
+:__WBO_NL
+  K 1 __WEB_NL T
+:__WBO_X
+  ! R
 :__HGW_AGAIN
   __HG_PARSE C N __HGW_R *
   "connecting to " __HG_HOSTP F __PUTS C ":" __HG_PORT F __PUTN C " ... "
@@ -114,6 +156,7 @@
 :__HGW_LOST
   __TCP_CLOSE C K 0 __TQ_RXN T "connection lost" CR R
 :__HGW_INT0
+  K 1 __HG_STOP T
   __TCP_CLOSE C K 0 __TQ_RXN T "interrupted" CR R
 
 :__HGW_GOTH                    # the head is in: status, length, redirect
@@ -236,16 +279,21 @@
   __TICKS F __HG_END F L N __HGW_TIMEOUT *
   __TICKS F __HG_PT F L __HGW_BL *
   __TICKS F K 100 A __HG_PT T
-  __HG_TOSCR F __HGW_BL *
+  __HG_TOSCR F __HGW_HOOK *
   __HG_PROGRESS C __HGW_BL B
+:__HGW_HOOK
+  __WEB_HOOK F N __HGW_BL *
+  __HG_GOT F __TQ_RXN F A __WEB_HOOK F C __HGW_BL B
 :__HGW_FLUSH
   __TQ_RX __TQ_RXN F __HG_PUT C K 0 __TQ_RXN T K 0 __HG_LASTN T __HGW_BL B
 :__HGW_LAST
   __TQ_RX __TQ_RXN F __HG_PUT C __HGW_DONE B
 :__HGW_TIMEOUT
+  K 2 __HG_STOP T
   __TQ_RX __TQ_RXN F __HG_PUT C
   __HGW_END C "\nwget: the server went quiet for 30 s; kept " __HG_GOT F __PUTN C " bytes" CR R
 :__HGW_INT
+  K 1 __HG_STOP T
   __TQ_RX __TQ_RXN F __HG_PUT C
   __HGW_END C "\nwget: interrupted; kept " __HG_GOT F __PUTN C " bytes" CR R
 :__HGW_WERR
@@ -461,10 +509,15 @@
 :__HG_DK      .quad 0
 :__HG_CTP     .quad 0
 :__HG_CTN     .quad 0
+:__HG_STOP    .quad 0           # 1: a key stopped it, 2: the server went quiet
+:__WEB_HOOK   .quad 0
+:__WEB_N      .quad 0
+:__WEB_NL     .quad 0
+:__WEB_WHY    .zero 160
 :__HG_CT      .zero 64
-:__HG_URL     .zero 512
-:__HG_U       .zero 512
-:__HG_PATH    .zero 512
+:__HG_URL     .zero 1024
+:__HG_U       .zero 1024
+:__HG_PATH    .zero 1024
 :__HG_LOC     .zero 416
 :__HG_FNAME   .zero 48
 :__HG_NUM     .zero 24

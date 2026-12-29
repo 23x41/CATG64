@@ -240,7 +240,7 @@ def runs():
     rs = []
     for i in range(q(lab("__BR_NRUN"))):
         x, y, t, st, col, ln, el = struct.unpack_from("<7q", em.mem, 0x7D80000 + 64 * i)
-        rs.append(dict(x=x, y=y, st=st, link=ln, el=el, text=None if st & 4 else cstr(t)))
+        rs.append(dict(x=x, y=y, st=st, link=ln, el=el, text=None if st & 0x34 else cstr(t)))
     return rs
 
 
@@ -250,9 +250,10 @@ def find(s): return next((r for r in runs() if r["text"] == s), None)
 until("catg> ")
 if PART == "os":
     ok(press("browse js.html\n", "browse: drawn"), "browse js.html draws the page")
+    steps += 60_000_000; em.run(steps)          # its timer lays it out again: not in the middle of that
     ok(find("After script") and not find("Before"), "a script changed the heading before the layout")
     ok(not find("Secret line"), "style display:none is not laid out")
-    ok(not any("enable" in r["text"] for r in runs()), "<noscript> shows nothing: scripts run here")
+    ok(not any("enable" in (r["text"] or "") for r in runs()), "<noscript> shows nothing: scripts run here")
     ok(find("Clicked 0") and find("click me")["el"] != 0, "the runs know their elements")
     ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 1, "Tab: the link has the focus")
     ok(press("\n", "browse: drawn") and find("Clicked 1"), "Enter: its onclick ran, the page was laid out again")

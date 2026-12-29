@@ -1863,11 +1863,11 @@
 # ---- from the browser ------------------------------------------------
 :__JSD_CLICKAT0                 # (-- taken)  the element under __BR_MX __BR_MY (page)
   __JSD_ON F N __JSDCA0_NO *
-  BR_RUNS __BR_NRUN F
-:__JSDCK_L                     # ( rec n )
+  __BR_NRUN F D BR_RSZ M BR_RUNS A Z             # the last drawn first: words before the box they are in
+:__JSDCK_L                     # ( rec-after n )
   D N __JSDCK_NO *
-  U __BR_HIT C __JSDCK_GOT *
-  K 1 S Z BR_RSZ A Z __JSDCK_L B
+  K 1 S Z BR_RSZ S Z
+  U __BR_HIT C N __JSDCK_L *
 :__JSDCK_GOT
   ! K 48 A F D N __JSDCK_NO1 *
 :__JSD_CLICKEL                 # (node -- taken)

@@ -432,6 +432,9 @@ jobs:
       - name: "pictures over the network: a real web server, the browser's fetch (lib/http.aa) and decoder on the emulator"
         if: contains(needs.pick.outputs.tests, ' imgnettest ')
         run: python3 tests/imgnettest.py
+      - name: "cookies (lib/cookie.aa): whose they are, where they go, how long they stay, over HTTP and from scripts"
+        if: contains(needs.pick.outputs.tests, ' cookietest ')
+        run: python3 tests/cookietest.py
   desktop:
     needs: pick
     if: contains(needs.pick.outputs.jobs, ' desktop ')

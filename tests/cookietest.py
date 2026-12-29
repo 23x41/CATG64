@@ -25,7 +25,7 @@ def ok(cond, what):
     if not cond: bad += 1
 
 
-SET, SEND, DOCSET, DOCGET, DATE, SITE, SAVE, RELOAD, PAGE, CLEAR, GET, POST, EMPTY = range(13)
+SET, SEND, DOCSET, DOCGET, DATE, SITE, SAVE, RELOAD, PAGE, CLEAR, GET, POST, EMPTY, JS = range(14)
 THIRD, TYPED, LINK = 0, 1, 2                            # __CK_WHO
 jobs = []                                              # (op, who, post, page, url, text), (check)
 
@@ -68,6 +68,7 @@ put(A, "s=stolen"); sent("s=1; __Host-b=1", S, "http cannot replace a Secure one
 
 fresh(); put(A, "h=1; HttpOnly"); put(A, "v=2"); doc("v=2", A, "document.cookie: without the HttpOnly ones")
 job(DOCSET, A, text="h=evil"); job(DOCSET, A, text="w=3; path=/"); job(DOCSET, A, text="o=1; HttpOnly"); sent("h=1; v=2; w=3", A, "a script sets w, cannot touch h or make an HttpOnly one")
+job(JS, A, text="document.cookie='j=5; max-age=99'; var s=document.cookie; document.cookie='j=; max-age=0'; console.log(s+'|'+document.cookie)"); sent("h=1; v=2; w=3", A, "a real script, document.cookie = ... and back")
 job(DOCSET, "file:page.html", text="f=1"); doc("", "file:page.html", "a page from the disk has none")
 
 fresh(); T = "https://tracker.net/"
@@ -149,7 +150,7 @@ STUB = """
   R
 """
 JOBS, OUT, OSZ = 0x7000000, 0x8000000, 32768
-NAMES = "SET SEND DOCSET DOCGET DATE SITE SAVE RELOAD PAGE CLEAR GET POST EMPTY".split()
+NAMES = "SET SEND DOCSET DOCGET DATE SITE SAVE RELOAD PAGE CLEAR GET POST EMPTY JS".split()
 src = "MAIN B\n" + STUB + ":IX .quad 0\n:JP .quad 0\n:DEEP .quad 0\n:OPS .quad " + " ".join("OP_" + n for n in NAMES) + f"""
 :JOUT IX F K {OSZ} M K {OUT} A R
 :MAIN
@@ -180,6 +181,11 @@ src = "MAIN B\n" + STUB + ":IX .quad 0\n:JP .quad 0\n:DEEP .quad 0\n:OPS .quad "
 :OP_PAGE JOUT C __CK_PAGE B
 :OP_CLEAR __CK_CLEAR B
 :OP_EMPTY K 0 __CK_N T K 1 __CK_LOADED T R
+:OP_JS
+  K 0 __BR_PLAIN T __BR_PARSE C __JSD_PAGE C K 1 __JSD_LOADING T
+  JTEXT C __JS_SRCCOPY C __JSD_IN C __JS_RUNSRC __JS_PROTECT C N OPJ_1 * __JS_UNCAUGHT C
+:OPJ_1
+  __JSD_OUT C R
 :OP_GET
   JP F K 1048 A JOUT C K 4000 __HTTP_GET C OPG_E B
 :OP_POST
@@ -209,6 +215,10 @@ for i, ((op, who, post, page, url, line), _, _) in enumerate(jobs):
     struct.pack_into("<3q", em.mem, p, op, who, post)
     for o, t in ((24, page), (1048, url), (2072, line)): em.mem[p + o:p + o + len(t) + 1] = t.encode() + b"\0"
 
+BR_SRC = int(re.search(r"^\.const BR_SRC\s+(\w+)", open(os.path.join(ROOT, "lib", "browse.aa"), encoding="utf-8").read(), re.M)[1], 0)
+page = b"<html><body><p>x</p><script>var a=1</script></body></html>\0"
+em.mem[BR_SRC:BR_SRC + len(page)] = page
+
 # ---- run it, carrying the bytes ------------------------------------
 sock, conns, done, pending, eof, steps = None, 0, 0, b"", False, 0
 while True:
@@ -233,6 +243,9 @@ while True:
 srv.shutdown()
 ok(why == "halted" and q("IX") == len(jobs) and not q("DEEP"), f"all {len(jobs)} jobs done ({why}, {q('IX')}, {steps // 1000000} million steps" +
    (f"; job {q('DEEP') - 1} left something on the stack: {jobs[q('DEEP') - 1][0]}" if q("DEEP") else "") + ")")
+console = em.out.getvalue().decode("latin-1")
+line = console.split("\n")[0]
+ok(line == "v=2; w=3; j=5|v=2; w=3", f"document.cookie in a script: {line!r}")
 for i, (_, want, say) in enumerate(jobs[:q("IX")]):
     if want is None: continue
     p = OUT + OSZ * i; got = bytes(em.mem[p:em.mem.index(b"\0", p)]).decode("latin-1")

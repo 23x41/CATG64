@@ -28,7 +28,7 @@ WINDOWS = "guitest multiwintest"
 LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "browsetest jsdomtest", "brimg": "browsetest imgnettest", "browse": "browsetest jsdomtest imgnettest", "conf": "settingstest", "brbox": "boxtest browsetest jsdomtest", "css": "csstest boxtest browsetest jsdomtest",
        "cookie": "cookietest imgnettest", "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
        "gatc": "apptest", "gatcfs": "apptest", "gatchex": "apptest", "gatcnet": "apptest", "gatcrt": "apptest", "gfx": "gfxtest", "gui": WINDOWS,
-       "http": "webgettest imgnettest browsetest", "img": "imgtest jpegtest viewtest", "js": "jstest jsdomtest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",
+       "http": "webgettest imgnettest browsetest cookietest", "img": "imgtest jpegtest viewtest", "js": "jstest jsdomtest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",
        "jsparse": "jstest", "jsrx": "jstest", "jsprelude": "jstest", "jsregex": "jstest", "jsweb": "jsdomtest", "mon": "", "music": "musictest desksoundtest",
        "net": "webgettest imgnettest", "roots": "x509test tlstest", "sound": "soundtest desksoundtest", "std": "apptest", "svm": "", "task": "tasktest multiwintest",
        "term": "apptest guitest", "tips": "tiptest", "tls": "tlstest", "x509": "x509test"}

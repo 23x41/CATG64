@@ -53,7 +53,8 @@
 # Memory (only while a script runs; the same as a program that is run):
 #   0x4000000  tokens (4 MB)          0x4400000  the arena: AST, names
 #              (with 224 MB of RAM or more, __JS_PLACE puts them at
-#              0x8000000, 32 MB of tokens, and 0xA000000, a 64 MB arena)
+#              0x8000000, 32 MB of tokens, and 0xA000000, a 56 MB arena,
+#              and scripts get a return stack of 8 MB, down from 0xE000000)
 #   0x4800000  the heap (16 MB)       0x5800000  object-start bitmap
 #   0x5820000  the mark stack         0x5E00000  scratch for strings
 # =====================================================================
@@ -71,8 +72,9 @@
 .const JS_NEED    0x6000000
 .const JS_BTOK    0x8000000      # with 224 MB of RAM or more: 1M tokens (32 MB) ...
 .const JS_BTOKEND 0x9FFFF00
-.const JS_BARENA  0xA000000      # ... and a 64 MB arena
-.const JS_BAEND   0xDFFFF00
+.const JS_BARENA  0xA000000      # ... and a 56 MB arena
+.const JS_BAEND   0xD7FFF00
+.const JS_RTOP    0xE000000      # ... less 8 MB: the return stack for scripts, down from here
 .const JS_BIGEND  0xE000000
 .const JS_ARES    0x40000        # arena kept back while a script is copied and parsed
 
@@ -211,7 +213,7 @@
 # starting
 # ---------------------------------------------------------------------
 :__JS_RESET                    # (--)  everything forgotten
-  __JS_ROOTS __JS_ROOTEND U S K 0 z
+  __JS_ROOTS __JS_ROOTEND U S K 0 z  K 0 __JS_NEST T K 0 __JS_RSPO T
   K 0 __JS_SCRNN T K 0 __JS_SCRID T K 0 __JS_UNCHOOK T K 0 __JS_UNREJ T K 0 __JS_MODN T
   __JS_PLACE C __JS_ARB F __JS_AP T  JS_HEAP __JS_HTOP T
   JS_BITS K 0x20000 K 0 z
@@ -257,18 +259,27 @@
 :__JSRN_OK
   __JX_DRAIN C                               # lib/jsnet.aa: what promises queued
   __JX_NETWAIT C __JSRN_OK *                 # ... and what is still to come over the network
-  __JS_LEAVE B
+  __JS_LEAVE C R
 :__JSRN_NO
   ! R
 
 :__JS_ENTER                    # the stacks' bottoms, for the collector (outermost entry only)
   __JS_NEST F __JSEN_IN *
+  K 180 __JS_MAXD T
+  __JS_ARE F JS_BAEND E N __JSEN_ST *            # enough memory: a return stack of their own, for 2000 calls
+  K 2000 __JS_MAXD T
+  } K 16 GETREG __JS_RSPO T JS_RTOP K 16 SETREG {
+:__JSEN_ST
   K 17 GETREG __JS_DSP0 T  K 16 GETREG __JS_RSP0 T
   K 0 __JS_NFR T K 0 __JS_DEPTH T K 0 __JS_CT T K 0 __JS_CO T
 :__JSEN_IN
   __JS_NEST F K 1 A __JS_NEST T R
-:__JS_LEAVE
-  __JS_NEST F K 1 S __JS_NEST T R
+:__JS_LEAVE                    # (always called, never jumped to: the caller's return address is on the other stack)
+  __JS_NEST F K 1 S D __JS_NEST T __JSLV_R *
+  __JS_RSPO F N __JSLV_R *
+  } __JS_RSPO F K 16 SETREG { K 0 __JS_RSPO T
+:__JSLV_R
+  R
 
 :__JS_COPYRUN                  # (cstr --)  under __JS_PROTECT: the text into the arena (which may be
   __JS_SRCCOPY C               # full: a RangeError, caught like the script's own errors), then run
@@ -812,7 +823,7 @@
 # ---------------------------------------------------------------------
 :__JS_PROTECT                  # (arg routine -- status)  routine (arg --); 1: a throw, the value in __JS_EXC
   __JS_PR T __JS_PA T
-  __JS_NFR F K 63 L N __JSPR_DEEP *
+  __JS_NFR F K 255 L N __JSPR_DEEP *
   __JS_NFR F K 5 < __JS_FRAMES A __JS_FP T
   __JS_ENV F __JS_FP F K 16 A T  __JS_DEPTH F __JS_FP F K 24 A T
   K 16 GETREG __JS_FP F K 8 A T
@@ -996,7 +1007,16 @@
 :__JSTS_DBL
   ! K 8 A F __JS_NBUF __FP_DTOA C __JS_NBUF __JS_CSTR B
 :__JSTS_FN
-  ! ! &"function () { [code] }" __JS_CSTR B
+  !
+:__JS_FNTEXT                   # (function -- s)  its text, or that it is ours
+  D __JS_TYPE C K 4 E N __JSFT_N *
+  D K 8 A F K 64 A D F N __JSFT_N0 *
+  Z ! D F Z K 8 A F U S __JS_NEWSTR B
+:__JSFT_N0
+  !
+:__JSFT_N
+  __JS_S_NAME F __JS_GETPROP C __JS_TOSTR C &"function " __JS_CSTR C Z __JS_CONCAT C
+  &"() { [native code] }" __JS_CSTR C __JS_CONCAT B
 :__JSTS_OBJ                    # its toString, if it has one that can be called
   ! D __JS_S_TOSTR F __JS_GETPROP C D __JS_ISFN C N __JSTS_OO *
   Z __JS_NEWARR C __JS_CALLV C
@@ -1025,6 +1045,7 @@
 
 :__JS_TOPRIM                   # (v -- v)  an object: as __JS_TOPRIMN, but a Date as its string
   D __JS_ISOBJ C N __JSTP_R *
+  D __JS_TYPE C K 2 E N __JS_TOPRIMN *
   D __JS_S_HT F __JS_PFIND C __JSTP_S *
 :__JS_TOPRIMN                  # (v -- v)  an object: its valueOf() if that is no object, else its string
   D __JS_ISOBJ C N __JSTP_R *
@@ -1100,9 +1121,9 @@
   D __JS_IDXKEY C D K 0 L N __JSGP_AK *
   !
   U K 32 A F D __JSGP_AP *
-  ! Z ! __JS_APROTO F Z __JS_OGET B
-:__JSGP_AP
-  @ ! Z __JS_OGET B
+  ! __JS_APROTO F
+:__JSGP_AP                     # ( a key where )
+  __JSOG_L B
 :__JSGP_AK                     # ( a key i )
   Z ! __JS_AGET B
 :__JS_IDXKEY                   # (interned name -- i | -1)  "0", "17": an index
@@ -1133,7 +1154,7 @@
   __JS_TOKEY C D __JS_S_LENGTH F E __JSGP_SL *
   D __JS_IDXKEY C D K 0 L N __JSGP_SK *
   !
-  Z ! __JS_SPROTO F Z __JS_OGET B
+  __JS_SPROTO F __JSOG_L B
 :__JSGP_SK
   Z ! __JS_CHARAT B
 :__JSGP_SI
@@ -1148,14 +1169,14 @@
 :__JSGP_N8
   !
 :__JSGP_NUM
-  Z ! __JS_TOKEY C __JS_NPROTO F Z __JS_OGET B
+  __JS_TOKEY C __JS_NPROTO F __JSOG_L B
 :__JSGP_FUN
   ! __JS_TOKEY C
   U K 8 A F __JCN_PXCALL E __JSGF_PX *
   D __JS_S_PROTOTYPE F E __JSGF_PR *
   D __JS_S_NAME F E U __JS_S_LENGTH F E O __JSGF_NL *
 :__JSGF_OWN
-  Z __JS_FPROPS C Z __JS_OGET B
+  U __JS_FPROPS C __JSOG_L B
 :__JSGF_NL                     # .name, .length: unless it has one of its own (static name)
   U __JS_FPROPS C U __JS_PFIND C __JSGF_OWN *
   __JS_S_NAME F E Z                              # ( name? f )
@@ -1237,7 +1258,7 @@
   ! D __JS_S_STACK F E __JSOG_STK *
 :__JSOG_UL
   D K 8 __JS_LAZYK C N __JSOG_UU *
-  __JS_OGET B
+  __JS_GETPROP B
 :__JSOG_STK
   U __JS_ISERR C N __JSOG_UL *
   ! __JS_ERRSTACK B
@@ -1314,6 +1335,7 @@
   Z __JS_TOKEY C Z
   __JS_NACC F N __JS_PSET *                      # no accessor was ever made
   K 2 ' K 2 ' __JS_FINDACC C D N __JSSP_NA *
+:__JSSP_SETR
   K 16 A F D N __JSSP_NS *
   Z { Z ! Z } __JS_CALL1 C ! R
 :__JSSP_NA
@@ -1326,7 +1348,17 @@
   Z __JS_TOKEY C D __JS_IDXKEY C D K 0 L __JSSP_AP *        # ( a v key i )
   Z ! Z __JS_ASET B
 :__JSSP_AP
-  ! Z @ __JS_APROPS C @ @ __JS_PSET B
+  ! Z
+:__JSSP_HOLD                   # ( o key v )  an array's or a function's named property
+  __JS_NACC F N __JSSP_HP *
+  K 2 ' __JS_HOLDER C K 2 ' __JS_FINDACC C D __JSSP_SETR *
+  !
+:__JSSP_HP
+  @ __JS_HOLDER C @ @ __JS_PSET B
+:__JS_HOLDER                   # (o -- object)  where its named properties are
+  D __JS_ISFN C __JS_FPROPS *
+  D __JS_TYPE C K 3 E __JS_APROPS *
+  R
 :__JSSP_AI
   Z K 1 a Z __JS_ASET B
 :__JSSP_AL                     # length = n: cut, or grown with undefined
@@ -1337,7 +1369,7 @@
   K 1 S JV_UNDEF __JS_ASET B
 :__JSSP_FUN
   ! K 2 ' K 8 A F __JCN_PXCALL E __PX_SET *
-  @ __JS_FPROPS C @ @ Z __JS_TOKEY C Z __JS_PSET B
+  Z __JS_TOKEY C Z __JSSP_HOLD B
 
 # ---------------------------------------------------------------------
 # calling
@@ -1356,8 +1388,20 @@
 :__JSCV_NAT
   K 0 __JS_CALLN T
   U __JS_ISPROXY C __JSCV_PX *
+
 :__JSCV_NAT1
+  K 2 ' K 40 A F __JSCV_ARR *
+:__JSCV_NAT2
   @ D __JS_CALLEE T K 8 A F B
+:__JSCV_ARR                    # an array's method, called on something else with a length: jQuery's objects ...
+  U __JS_TYPE C D K 1 E Z K 2 E O N __JSCV_NAT2 *
+  __JS_NEWARR C { K 2 ' } D { Z __JS_APUSH C } D { K 2 ' __JS_APUSH C } D { U __JS_APUSH C }
+  Z ! Z ! Z ! &"__alike" __JS_CALLLIB B
+:__JS_CALLLIB                  # (args cstr -- v)  a function of lib/jsprelude.js
+  __JS_NAME C D __JS_LOOKUP C D __JSCB_GOT *
+  ! D K 0 __JS_LAZYK C ! D __JS_LOOKUP C
+:__JSCB_GOT
+  Z ! F JV_UNDEF @ __JS_CALLV B
 :__JSCV_PX                     # a built-in method called on a proxy: it works on the target
   K 2 ' K 8 A F __JCN_PXCALL E __JSCV_NAT1 *
   Z __PX_TARGET C Z __JSCV_NAT1 B
@@ -1384,7 +1428,7 @@
 :__JS_CALLJS                   # (f this args -- v)  a function written in JavaScript
   K 2 ' K 8 A F K 40 A F K 160 P __CO_CALL *     # async, or a generator: lib/jsco.aa
 :__JS_CALLJS0
-  __JS_DEPTH F K 180 G __JSCJ_DEEP *
+  __JS_DEPTH F __JS_MAXD F G __JSCJ_DEEP *
   __JS_DEPTH F K 1 A __JS_DEPTH T
   __JS_ENV F {
   K 2 ' K 8 A F K 40 A F K 256 P __JSCJ_MOD *
@@ -1542,7 +1586,7 @@
   __JS_ENV F { __JS_LASTV F { __JS_CT F { __JS_SCRID F { __JS_CO F {
   K 0 __JS_SCRID T K 0 __JS_CO T
   __JS_GENV F __JS_ENV T
-  __JS_PARSE C __JS_EXECPROG C
+  K 1 __JS_INPRE T __JS_PARSE C K 0 __JS_INPRE T __JS_EXECPROG C
   } __JS_CO T } __JS_SCRID T } __JS_CT T } __JS_LASTV T } __JS_ENV T R
 :__JSLD_R
   ! R
@@ -1657,6 +1701,8 @@
   K 24 A F __JS_EVAL C K 2 ' Z __JS_COPYLISTED C F __JSEO_L B
 
 :__JS_COPYLISTED               # (dst src --)  for ... and Object.assign: only what Object.keys lists
+  D __JS_ISFN C N __JSCL9_1 * __JS_FPROPS C      # ( to from )
+:__JSCL9_1
   D __JS_ISERR C __JSCP_PX *
 :__JS_COPYPROPS                # (dst src --)  src's own properties set on dst
   D __JS_TYPE C K 3 E __JSCP_A *
@@ -2117,7 +2163,7 @@
   D __JS_FPROPS C __JS_S_PROTOTYPE F K 3 ' __JS_PSET C
   U __JS_S_CTOR F K 2 ' __JS_PSET C
   K 2 ' __JS_ISFN C N __JSCE_NI *                # statics inherited
-  D __JS_FPROPS C K 3 ' __JS_FPROPS C Z K 8 A T
+  D K 3 ' __JS_EXTENDFN C
 :__JSCE_NI
   K 3 ' K 16 A F D N __JSCE_NN *
   __JS_ENV F Z K 2 ' __JS_PSET C __JSCE_NN0 B
@@ -2886,17 +2932,17 @@
 :JS_LAZYN                      # the globals lib/jsprelude.js makes
 .string "Map" .string "Set" .string "WeakMap" .string "WeakSet" .string "WeakRef" .string "queueMicrotask"
 .string "structuredClone" .string "Reflect" .string "encodeURIComponent" .string "decodeURIComponent"
-.string "encodeURI" .string "decodeURI" .string "atob" .string "btoa"
+.string "encodeURI" .string "decodeURI" .string "atob" .string "btoa" .string "__alike" .string "__arrof" .string "__defs"
 .byte 0
 :JS_LAZYP                      # and the methods it adds to the built-in objects
 .string "at" .string "flat" .string "flatMap" .string "findLast" .string "findLastIndex" .string "entries"
 .string "keys" .string "values" .string "fill" .string "reduceRight" .string "lastIndexOf" .string "copyWithin"
 .string "toSorted" .string "toReversed" .string "toSpliced" .string "with" .string "of" .string "fromEntries"
 .string "defineProperties" .string "is" .string "isFrozen" .string "isSealed" .string "seal" .string "groupBy"
-.string "preventExtensions" .string "isExtensible"
+.string "preventExtensions" .string "isExtensible" .string "hasOwn" .string "getOwnPropertyDescriptor" .string "getOwnPropertyDescriptors"
 .string "revocable" .string "raw" .string "allSettled" .string "race" .string "any" .string "withResolvers" .string "isPrototypeOf"
 .string "propertyIsEnumerable" .string "toLocaleString" .string "codePointAt" .string "normalize"
-.string "localeCompare" .string "fromCodePoint" .string "#@iterator"
+.string "localeCompare" .string "fromCodePoint" .string "#@iterator" .string "#@toStringTag"
 .byte 0
 :JS_LAZYN2                     # lib/jsregex.js's
 .string "RegExp" .string "__regexp"
@@ -2926,6 +2972,8 @@
 .string "clientWidth" .string "clientHeight" .string "clientTop" .string "clientLeft" .string "scrollWidth" .string "scrollHeight"
 .string "scrollTop" .string "scrollLeft" .string "namespaceURI" .string "outerHTML" .string "attributes"
 .string "defaultValue" .string "defaultChecked" .string "form" .string "select" .string "setSelectionRange"
+.string "options" .string "selectedIndex" .string "selectedOptions" .string "selected" .string "multiple" .string "elements"
+.string "forms" .string "images" .string "links" .string "scripts" .string "index"
 .string "hasChildNodes" .string "normalize" .string "location" .string "write" .string "writeln"
 .byte 0
 :JS_LAZYN4                     # lib/jsmod.js's
@@ -2947,6 +2995,8 @@
 
 .align 8
 :__JS_READY  .quad 0
+:__JS_RSPO   .quad 0            # the kernel's return stack, while scripts have their own
+:__JS_MAXD   .quad 180
 :__JS_NEST   .quad 0
 :__JS_DSP0   .quad 0
 :__JS_RSP0   .quad 0
@@ -3114,7 +3164,7 @@
 :__RX_CA          .quad 0
 :__RX_B           .quad 0
 :__JS_LIBV   .zero 256
-:__JS_FRAMES .zero 2048
+:__JS_FRAMES .zero 8192
 :__JS_FL     .zero 1040
 # lib/jsdom.aa: the page's objects
 :__JS_DOCO    .quad 0

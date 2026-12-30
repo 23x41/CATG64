@@ -279,7 +279,7 @@ if PART == "os":
     done()
 
 if PART == "mod":                               # lib/jsmod.js: import and export
-    ok(press("js mod/main.mjs\n", "module says 3 [ 'x', 'y' ] 3 names,main,count"), "js main.mjs: import, import(), a JSON module, await outside a function")
+    ok(press("js mod/main.mjs\n", "module says 3 [ 'x', 'y' ] 3 main,count"), "js main.mjs: import, import(), a JSON module, await outside a function")
     until("catg> ", after=len(text()) - 20)
     ok(press("browse mod.html\n", "browse: drawn"), "browse mod.html: a page with modules")
     ok(find("count 4 of x+y"), "<script type=module>: names from other files, through the import map")

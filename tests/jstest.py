@@ -6,7 +6,7 @@
 The expected outputs are what node prints for the same lines, except where
 this JavaScript differs on purpose (strings are bytes, so "\u00e9".length is 2).
 """
-import io, os, sys
+import concurrent.futures, io, multiprocessing, os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import CATG64 as C  # noqa: E402
@@ -116,15 +116,15 @@ CASES = [
     ("console.log(\"é\".length, \"日本\".length)",
      "2 6\n"),
     ("let x = ;",
-     "Uncaught SyntaxError: line 1: unexpected ;\n"),
+     "Uncaught SyntaxError: line 1, column 9: unexpected ;\n"),
     ("console.log(1)\nfoo(",
-     "Uncaught SyntaxError: line 2: unexpected end of input\n"),
+     "Uncaught SyntaxError: line 2, column 5: unexpected end of input\n"),
     ("console.log(String(-2), -15 + \"\", [3, -40].join(), (-7).toString(), `${-1}`)",
      "-2 -15 3,-40 -7 -1\n"),
     ("throw 5",
-     "Uncaught 5 (line 1)\n"),
+     "Uncaught 5 (line 1, column 7)\n"),
     ("var a = 1;\nfunction f(o) {\n  try { return o.x.y }\n  finally { a = 2 }\n}\nf({})",
-     "Uncaught TypeError: cannot read a property of undefined or null: y (line 3)\n"),
+     "Uncaught TypeError: cannot read a property of undefined or null: y (line 3, column 20)\n"),
     # the collector: ~130 KB strings made and dropped, far more than the 16 MB heap holds
     ("let s=\"x\"; for(let i=0;i<17;i++) s=s+s; let keep=[], objs=[]; for(let i=0;i<300;i++){ let t=s+i; if(i%50==0){ keep.push(t.slice(-4)); objs.push({n:i, a:[i,\"q\"+i]}) } } console.log(s.length, keep, objs[5].a[1], objs.length)",
      "131072 [ 'xxx0', 'xx50', 'x100', 'x150', 'x200', 'x250' ] q250 6\n"),
@@ -276,6 +276,86 @@ CASES = [
      "a=9&b=hello+world&c=%26&d=x+y [ '9' ] hello world & false [ 'a', 'b', 'c', 'd' ] p=1&q=r+s\n"),
     ('const u2 = new URL("http://h.com/p?a=1"); u2.searchParams.append("b", "2"); u2.hash = "#h"; console.log(u2.href, String(u2), JSON.stringify(u2))',
      'http://h.com/p?a=1&b=2#h http://h.com/p?a=1&b=2#h "http://h.com/p?a=1&b=2#h"\n'),
+ ('console.log(Array.from({length:3},(_, i)=>i*i), Array.from([1,2],x=>x+1), Array.from({length:2,0:"a"}), Array.from("héy"), Array.from(new Set([1,1])))', "[ 0, 1, 4 ] [ 2, 3 ] [ 'a', undefined ] [ 'h', 'é', 'y' ] [ 1 ]\n"),
+ # generators, async generators, labels, tagged templates, Proxy, Reflect, stack
+ ('function* g(){ yield 1; const x = yield 2; console.log("got", x); return 5 } const i=g(); console.log(i.next(), i.next(), i.next("hi"), i.next())',
+  'got hi\n{ value: 1, done: false } { value: 2, done: false } { value: 5, done: true } { value: undefined, done: true }\n'),
+ ('function* n(){ let i=0; while(true) yield i++ } for (const x of n()) { if (x>4) break; console.log(x) } const [a,b,c]=n(); console.log(a,b,c)',
+  '0\n1\n2\n3\n4\n0 1 2\n'),
+ ('function* g(){ try { yield 1; yield 2 } finally { console.log("fin") } } for (const x of g()) { console.log(x); break } const j=g(); j.next(); console.log(j.return(7), j.next())',
+  '1\nfin\nfin\n{ value: 7, done: true } { value: undefined, done: true }\n'),
+ ('function* g(){ while(true) { try { yield 1 } catch(e) { console.log("caught", e) } } } const i=g(); i.next(); console.log(i.throw("x"), i.next())',
+  'caught x\n{ value: 1, done: false } { value: 1, done: false }\n'),
+ ('function* a(){ const r = yield* b(); console.log("r", r); yield* [7,8]; yield* "hi" } function* b(){ yield 1; yield 2; return 3 } console.log([...a()])',
+  "r 3\n[ 1, 2, 7, 8, 'h', 'i' ]\n"),
+ ('const o={ *it(){ yield* [1,2] }, async am(){ return 4 }, [Symbol.iterator]: function*(){ yield "s" } }; console.log([...o.it()], [...o]); o.am().then(v=>console.log(v))',
+  "[ 1, 2 ] [ 's' ]\n4\n"),
+ ('class T { constructor(){ this.l=[3,4] } *[Symbol.iterator](){ for (const x of this.l) yield x*2 } static *s(){ yield 9 } } console.log([...new T()], [...T.s()], Math.max(...new T()))',
+  '[ 6, 8 ] [ 9 ] 8\n'),
+ ('function fib(n){ function* f(){ let [a,b]=[0,1]; for(;;){ yield a; [a,b]=[b,a+b] } } const out=[]; for (const x of f()) { if (out.length>=n) return out; out.push(x) } } console.log(fib(12).join())',
+  '0,1,1,2,3,5,8,13,21,34,55,89\n'),
+ ('console.log("1"); (async()=>{ console.log("2"); await null; console.log("5"); await 1; console.log("7") })(); console.log("3"); Promise.resolve().then(()=>console.log("6")); console.log("4")',
+  '1\n2\n3\n4\n5\n6\n7\n'),
+ ('async function f(x){ if (x<0) throw new Error("neg"); await null; return x*2 } (async()=>{ try { console.log(await f(3)); await f(-1) } catch(e) { console.log(e.message) } finally { console.log("done") } })()',
+  '6\nneg\ndone\n'),
+ ('const wait=(v)=>new Promise(r=>queueMicrotask(()=>r(v))); async function s(){ let t=0; for (let i=0;i<5;i++) t+=await wait(i); return t } s().then(v=>console.log("sum",v)); Promise.all([s(),s()]).then(v=>console.log(v))',
+  'sum 10\n[ 10, 10 ]\n'),
+ ('async function* ag(){ yield 1; await null; yield Promise.resolve(2); return 3 } (async()=>{ for await (const x of ag()) console.log(x); const i=ag(); console.log(await i.next(), await i.next(), await i.next(), await i.next()) })()',
+  '1\n2\n{ value: 1, done: false } { value: 2, done: false } { value: 3, done: true } { value: undefined, done: true }\n'),
+ ('(async()=>{ for await (const x of [Promise.resolve(1),2]) console.log(x); const it={ [Symbol.asyncIterator](){ let n=0; return { next: async()=>({ value:n, done:n++>=2 }), return(){ console.log("closed"); return {} } } } }; for await (const x of it) { console.log(x); if (x==1) break } })()',
+  '1\n2\n0\n1\nclosed\n'),
+ ('outer: for (let i=0;i<4;i++) { for (let j=0;j<4;j++) { if (j==2) continue outer; if (i==2) break outer; console.log(i,j) } } console.log("end")',
+  '0 0\n0 1\n1 0\n1 1\nend\n'),
+ ('a: { console.log(1); { break a } console.log(2) } b: c: while(true) { do { switch(1) { case 1: break b } } while(1) } x: for (const k in {p:1,q:2}) { for(;;) continue x } console.log("ok")',
+  '1\nok\n'),
+ ('l: for (const x of [1,2,3]) { try { if (x==2) continue l; console.log(x) } finally { console.log("f", x) } } function f(){ z: for(;;) { for(;;) { return 5 } } } console.log(f())',
+  '1\nf 1\nf 2\n3\nf 3\n5\n'),
+ ('function tag(s,...v){ return s.join("|")+" "+s.raw.join("|")+" "+v.join(",") } const x=5; console.log(tag`a${x}b\\n${x+1}c`, tag`plain`, String.raw`\\d+${x}\\n`)',
+  'a|b\n|c a|b\\n|c 5,6 plain plain  \\d+5\\n\n'),
+ ('const id=s=>s; const f=()=>id`q${1}`; console.log(f()===f(), id`a`===id`a`, `n${`i${1+1}`}n`); const o={t(s,v){ return this.k+s[0]+v }, k:"K"}; console.log(o.t`-${`x`}`, id`${{a:1}.a}`.length)',
+  'true false ni2n\nK-x 2\n'),
+ ('const p=new Proxy({a:1},{ get(t,k,r){ return k in t ? t[k] : "no "+String(k) }, set(t,k,v){ t[k]=v*2; return true }, has(t,k){ return k=="z"||k in t }, deleteProperty(t,k){ console.log("del",k); delete t[k]; return true }, ownKeys(t){ return Reflect.ownKeys(t) } }); p.b=5; console.log(p.a,p.b,p.c,"z" in p,"y" in p); delete p.a; console.log(Object.keys(p), JSON.stringify(p))',
+  '1 10 no c true false\ndel a\n[ \'b\' ] {"b":10}\n'),
+ ('const log=[]; const f=new Proxy(function(a,b){ return a+b },{ apply(t,th,args){ log.push(args.length); return t(...args)*10 }, construct(t,args){ return { made: args } } }); console.log(f(1,2), typeof f, new f(7).made, log)',
+  '30 function [ 7 ] [ 2 ]\n'),
+ ('const arr=new Proxy([1,2,3],{ get(t,k,r){ return Reflect.get(t,k,r) } }); console.log(arr.length, arr[1], Array.isArray(arr), arr.map(x=>x*2), [...arr]); arr.push(4); console.log(arr.length)',
+  '3 2 true [ 2, 4, 6 ] [ 1, 2, 3 ]\n4\n'),
+ ('console.log(Reflect.has({a:1},"a"), Reflect.ownKeys({x:1,y:2}), Reflect.apply(Math.max,null,[1,3,2]), Reflect.construct(Date,[0]).getTime(), Reflect.getPrototypeOf([])===Array.prototype); class A{}; class B{ constructor(){ this.v=1 } } const q=Reflect.construct(B,[],A); console.log(q instanceof A, q.v)',
+  "true [ 'x', 'y' ] 3 0 true\ntrue 1\n"),
+ ('const e=new Error("hey"); console.log(typeof e.stack, e.stack.split("\\n")[0], Object.keys(e)); try { null.x } catch(x) { console.log(x.stack.includes("TypeError")) }',
+  'string Error: hey []\ntrue\n'),
+ ('function* g(){ yield } const i=g(); console.log(i[Symbol.iterator]()===i, i.next(), typeof i.next, i.next()); var yield_=1; function h(){ var yield1=2; return yield1 } console.log(h())',
+  'true { value: undefined, done: false } function { value: undefined, done: true }\n2\n'),
+ ('function* deep(n){ if (n>0) yield* deep(n-1); yield n } console.log([...deep(20)].length); function* t(){ try { yield 1 } finally { yield "late" } } const k=t(); k.next(); console.log(k.return(3), k.next(), k.next())',
+  "21\n{ value: 'late', done: false } { value: 3, done: true } { value: undefined, done: true }\n"),
+ ('const gs=[]; function* m(id){ for (let i=0;i<30;i++) { const junk=[]; for (let j=0;j<20;j++) junk.push("s"+i+j); yield id+i+junk.length } } for (let i=0;i<20;i++) gs.push(m("g"+i+"_")); let n=0; for (let r=0;r<30;r++) for (const g of gs) { const v=g.next(); if (!v.done && v.value.startsWith("g")) n++ } console.log(n)',
+  '600\n'),
+ ('async function a(){ await b(); console.log("a") } async function b(){ await null; console.log("b") } a(); (async()=>{ const r=await Promise.allSettled([a(),Promise.reject(1)]); console.log(r[1].reason, r[0].status) })()',
+  'b\nb\na\na\n1 fulfilled\n'),
+ ('var r=/x/g, s=`a`+`b`; console.log(s, [`q`].length, (`w`), typeof `z`); const {length}=`four`; console.log(length)',
+  'ab 1 w string\n4\n'),
+ ('const a=[1,2,3]; console.log(a["1"], a["01"], "2" in a, "abc"["1"], "3" in a); a["3"]=9; for (const k in a) a[k]*=2; console.log(a, a.length); a.x=1; console.log(a.x, a["x"], a[-1])',
+  '2 undefined true b false\n[ 2, 4, 6, 18 ] 4\n1 1 undefined\n'),
+ ('const e=new TypeError("m"); console.log(Object.keys(e), JSON.stringify(e), e.name, e.message, {...e}); class E2 extends Error { constructor(m){ super(m); this.code=5 } } const z=new E2("q"); console.log(Object.keys(z), z.message, z instanceof E2, z instanceof Error, z.code)',
+  "[] {} TypeError m {}\n[ 'code' ] q true true 5\n"),
+ ('console.log(JSON.stringify(new Proxy([1,{a:2}],{})), JSON.stringify({q:new Proxy({z:1},{})}))',
+  '[1,{"a":2}] {"q":{"z":1}}\n'),
+ ('function f(){ g() } function g(){ h.i.j() } const h={}; try { f() } catch(e) { console.log(e instanceof TypeError) } try { h.nope() } catch(e) { console.log(e.message) }',
+  'true\nh.nope is not a function\n'),
+ ('let r=[]; for (var i of [1,2,3]) { r.push(()=>i) } var y=(function*(){ var z = yield (yield 1, yield 2); return z })(); console.log(y.next().value,y.next().value,y.next("k").value, y.next(4).value);',
+  '1 2 k 4\n'),
+ ('const it={from:1,to:4,*[Symbol.iterator](){ for(let i=this.from;i<=this.to;i++) yield i }}; console.log([...it], Array.from(it), new Set(it).size, Math.max(...it)); const [p,...q]=it; console.log(p,q); const m=new Map([["a",1],["b",2]]); for (const [k,v] of m) console.log(k,v); for (const k of m.keys()) console.log(k)',
+  '[ 1, 2, 3, 4 ] [ 1, 2, 3, 4 ] 4 4\n1 [ 2, 3, 4 ]\na 1\nb 2\na\nb\n'),
+ ('class N{ async *walk(){ for (let i=0;i<3;i++){ await null; yield i } } static async make(){ return new N } } (async()=>{ const n=await N.make(); let s=""; for await (const v of n.walk()) s+=v; console.log(s) })()',
+  '012\n'),
+ ('function* e(){ try { yield 1 } catch(x){ yield "c"+x } } function* o(){ yield* e(); yield "after" } const k=o(); k.next(); console.log(k.throw("!").value, k.next().value, k.next().done)',
+  'c! after true\n'),
+ ('const h={ get(t,p){ return typeof p==="symbol"?t[p]:(...a)=>p+"("+a+")" } }; const api=new Proxy({},h); console.log(api.users(1,2), api["x y"]()); let seen=[]; const w=new Proxy({n:{}},{set(t,k,v,r){ seen.push(k); return Reflect.set(t,k,v,r) }}); w.a=1; w["b"]=2; w.n.z=3; Object.assign(w,{c:3}); console.log(seen, w.n.z, {...w}.c); for (const k in w) seen.push(k); console.log(seen.length)',
+  "users(1,2) x y()\n[ 'a', 'b', 'c' ] 3 3\n7\n"),
+ ('let c=0; const slow={ [Symbol.iterator]: ()=>({ next(){ return { value:c++, done:false } }, return(){ console.log("ret",c); return {} } }) }; const [aa,bb]=slow; console.log(aa,bb); try { for (const x of slow) throw new Error("t"+x) } catch(e) { console.log(e.message) }',
+  'ret 2\n0 1\nret 3\nt2\n'),
+ ('var o1 = { async: 1, get: 2, yield: 3, async *gen(){}, async async(){ return 1 }, *yield2(){} }; console.log(Object.keys(o1).join()); var async=5; console.log(async+1); loop1: for(;;) { switch(1){ default: { break loop1 } } } console.log("x")',
+  'async,get,yield,gen,yield2\n6\nx\n'),
 ]
 
 
@@ -288,13 +368,18 @@ def run(src):
     return why, out.getvalue().decode("utf-8", "replace")
 
 
-bad = 0
-for src, want in CASES:
-    why, got = run(src)
-    good = why == "halted" and got == want
-    print(("  ok    " if good else "  FAIL  ") + src.replace("\n", " ")[:90])
-    if not good:
-        bad += 1
-        print("        want " + repr(want) + "\n        got  " + repr(got) + " (" + why + ")")
-print("%d of %d failed" % (bad, len(CASES)) if bad else "all %d passed" % len(CASES))
-sys.exit(1 if bad else 0)
+def case(i):
+    return run(CASES[i][0])
+
+
+if __name__ == "__main__":
+    bad = 0
+    with concurrent.futures.ProcessPoolExecutor(min(8, os.cpu_count() or 1), mp_context=multiprocessing.get_context("fork")) as pool:
+        for (src, want), (why, got) in zip(CASES, pool.map(case, range(len(CASES)))):
+            good = why == "halted" and got == want
+            print(("  ok    " if good else "  FAIL  ") + src.replace("\n", " ")[:90], flush=True)
+            if not good:
+                bad += 1
+                print("        want " + repr(want) + "\n        got  " + repr(got) + " (" + why + ")")
+    print("%d of %d failed" % (bad, len(CASES)) if bad else "all %d passed" % len(CASES))
+    sys.exit(1 if bad else 0)

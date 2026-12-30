@@ -47,9 +47,10 @@
   JV_NULL __JS_NEWOBJ C __JS_SYMREG T
   &"Symbol.iterator" __JS_CSTR C &"#@iterator" __JS_CSTR C __JS_MKSYM C D __JS_SYMITER T
   __JS_LSYMBOL F Z &"iterator" __JS_NAME C Z __JS_PSET C
-  &"Symbol.asyncIterator" __JS_CSTR C &"#@asyncIterator" __JS_CSTR C __JS_MKSYM C
+  &"Symbol.asyncIterator" __JS_CSTR C &"#@asyncIterator" __JS_CSTR C __JS_MKSYM C D __JS_SYMASYNC T
   __JS_LSYMBOL F Z &"asyncIterator" __JS_NAME C Z __JS_PSET C
   JS_NATIVES __JS_DEFTAB C
+  __CO_INIT C                                    # lib/jsco.aa: generators, Proxy
   JS_NUMCONST                                # constants: Math.PI, Number.EPSILON, NaN ...
 :__JZNC_L
   D F D N __JZNC_E *
@@ -348,9 +349,9 @@
 :__JZOB_R
   R
 :__JSN_OKEYS
-  Z ! K 0 __JS_AGET C __JS_KEYS B
+  Z ! K 0 __JS_AGET C __JS_OWNKEYS B
 :__JSN_OVALUES
-  Z ! K 0 __JS_AGET C D __JS_KEYS C __JS_NEWARR C K 0
+  Z ! K 0 __JS_AGET C D __JS_OWNKEYS C __JS_NEWARR C K 0
 :__JZOV_L                      # ( o keys res i )
   D K 3 ' K 24 A F L N __JZOV_E *
   U K 4 ' K 4 ' K 3 ' __JS_AGET C __JS_GETPROP C __JS_APUSH C
@@ -358,7 +359,7 @@
 :__JZOV_E
   ! Z ! Z ! R
 :__JSN_OENTRIES
-  Z ! K 0 __JS_AGET C D __JS_KEYS C __JS_NEWARR C K 0
+  Z ! K 0 __JS_AGET C D __JS_OWNKEYS C __JS_NEWARR C K 0
 :__JZOE_L
   D K 3 ' K 24 A F L N __JZOV_E *
   __JS_NEWARR C
@@ -370,7 +371,7 @@
   Z ! D K 0 __JS_AGET C Z K 1
 :__JZOA_L                      # ( target args i )
   D K 2 ' K 24 A F L N __JZOA_E *
-  K 2 ' K 2 ' K 2 ' __JS_AGET C __JS_COPYPROPS C K 1 A __JZOA_L B
+  K 2 ' K 2 ' K 2 ' __JS_AGET C __JS_COPYLISTED C K 1 A __JZOA_L B
 :__JZOA_E
   ! ! R
 :__JSN_SYMBOL                  # Symbol(description): a new one
@@ -419,9 +420,34 @@
 :__JZAR_R
   R
 :__JSN_ISARRAY
-  Z ! K 0 __JS_AGET C __JS_TYPE C K 3 E __JS_BOOL B
+  Z ! K 0 __JS_AGET C __PX_TARGET C __JS_TYPE C K 3 E __JS_BOOL B
 :__JSN_AFROM
-  Z ! K 0 __JS_AGET C __JS_ITERARR C __JS_NEWARR C D { Z __JS_AAPPEND C } R
+  Z ! D K 0 __JS_AGET C                          # ( args v )
+  D __JS_TYPE C K 2 E N __JZAF_IT *
+  D __JS_SYMITER F __JS_GETPROP C JV_UNDEF E __JZAF_LEN *
+:__JZAF_IT
+  __JS_ITERARR C
+:__JZAF_ARR                    # ( args a )  a copy, each through the function given
+  __JS_NEWARR C D { Z __JS_AAPPEND C }
+  U K 1 __JS_AGET C D __JS_ISFN C N __JZAF_R *   # ( args a f )
+  K 0
+:__JZAF_ML                     # ( args a f i )
+  K 2 ' K 24 A F U G N __JZAF_ME *
+  U JV_UNDEF K 4 ' K 3 ' __JS_AGET C K 3 ' __JS_INT C __JS_CALL2 C
+  K 3 ' K 2 ' @ __JS_ASET C
+  K 1 A __JZAF_ML B
+:__JZAF_ME
+  !
+:__JZAF_R
+  ! Z ! R
+:__JZAF_LEN                    # { length: 5, 0: ... }
+  __JS_NEWARR C U __JS_S_LENGTH F __JS_GETPROP C __JS_TOINT C K 0 __MAX C K 1000000 __MIN C K 0   # ( args o a n i )
+:__JZAF_LL
+  U U G N __JZAF_LE *
+  K 2 ' K 4 ' K 2 ' __JS_INT C __JS_GETPROP C __JS_APUSH C
+  K 1 A __JZAF_LL B
+:__JZAF_LE
+  ! ! Z ! __JZAF_ARR B
 
 :__JSN_PUSH
   U Z __JS_AAPPEND C K 24 A F __JS_INT B

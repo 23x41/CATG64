@@ -281,12 +281,15 @@ garbage collector (`lib/js.aa`), and doubles in software (`lib/float.aa`),
 because the machine has no floating-point opcodes.
 
 * **Language**: closures, classes, destructuring, getters and setters,
-  iterators, `async`/`await`, exceptions and regular expressions.
+  iterators, generators, `async`/`await`, labels, tagged templates, `Proxy`,
+  exceptions and regular expressions.
 * **Built in**: `Math`, `JSON`, `Date` (UTC), `Map`, `Set`, `Symbol`,
-  `Promise`, and the usual string and array methods.
+  `Promise`, `Reflect`, and the usual string and array methods.
+* **Errors** say where: `(app.js:12:34)` is a file, a line and a column. A page
+  hears of them through `window.onerror`, and `error.stack` has the place too.
 * **In a page** (`lib/jsdom.aa`, `lib/jsweb.js`): the DOM, CSS selectors,
   events, timers, `fetch`, `XMLHttpRequest`, `localStorage`, `history`, `URL`.
-* **Missing**: `document.write`, modules and generators. `fetch` holds
+* **Missing**: modules. `fetch` holds
   everything else up until its answer has arrived. Many large sites need more
   than this engine has.
 

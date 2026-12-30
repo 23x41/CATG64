@@ -40,7 +40,7 @@ PAGE = '''<html><head><title>Test page</title></head><body>
 <select id="s"><option value="1">One</option><option value="2" selected>Two</option></select>
 <textarea id="ta">some text</textarea></form>
 </div>
-<script>var log = []; document.addEventListener("DOMContentLoaded", function(){ log.push("dcl") });
+<script>document.write("<i id=w1>w", "1</i>"); document.write("<script>window.w2 = document.currentScript.tagName<\\/script><u id=w3></u>")</script><script>var log = []; document.addEventListener("DOMContentLoaded", function(){ log.push("dcl") });
 window.addEventListener("load", function(){ log.push("load") });</script>
 </body></html>'''
 CASES = [
@@ -67,9 +67,12 @@ CASES = [
  ('var id=setTimeout(function(){}, 100); var id2=setInterval(function(){}, 50); clearTimeout(id); clearInterval(id2); console.log(id, id2, typeof requestAnimationFrame)', '1 2 function'),
  ('var m=document.getElementById("main"); console.log(m.contains(document.querySelector("b")), document.querySelector("b").closest(".box").id, document.querySelector("li").matches("ul > .a"), m.matches("p"))', 'true main true false'),
  ('document.getElementById("h").append("x", document.createElement("hr")); console.log(document.getElementById("h").innerHTML)', 'Hello <b>world</b>x<hr>'),
+ ('console.log(w2, document.currentScript, document.getElementById("w1").textContent, document.getElementById("w1").nextSibling.tagName, document.getElementById("w3").nextSibling.tagName); document.write("no")', 'SCRIPT null w1 SCRIPT SCRIPT'),
+ ('window.onerror = (m, s, l, c, e) => console.log("told", m, s, l, c, e.message); window.addEventListener("error", e => console.log("event", e.lineno, e.error.name));\nsetTimeout(() => { null.x }, 10)', 'Uncaught TypeError: cannot read a property of undefined or null: x (line 2, column 25)\nevent 2 TypeError\ntold Uncaught TypeError: cannot read a property of undefined or null: x  2 25 cannot read a property of undefined or null: x'),
+ ('window.addEventListener("unhandledrejection", e => console.log("reason", e.reason)); Promise.reject(7); Promise.reject(8).catch(() => 0); (async () => { throw 9 })()', 'Uncaught (in promise) 7\nreason 7\nUncaught (in promise) 9\nreason 9'),
  ('try { document.getElementById("h").appendChild({}) } catch(e) { console.log(e.name) }', 'TypeError'),
  ('(async () => { await new Promise(r => setTimeout(r, 5000)); document.title = "waited"; console.log("after", document.title) })()', 'after waited'),
- ('document.getElementById("h").addEventListener("click", function(){ throw new Error("boom") }); document.getElementById("h").addEventListener("click", function(){ console.log("second still runs") }); document.getElementById("h").click()', 'Uncaught Error: boom (line 1)\nsecond still runs'),
+ ('document.getElementById("h").addEventListener("click", function(){ throw new Error("boom") }); document.getElementById("h").addEventListener("click", function(){ console.log("second still runs") }); document.getElementById("h").click()', 'Uncaught Error: boom (line 1, column 78)\nsecond still runs'),
  ('var m=document.getElementById("main"); m.dataset.fooBar="7"; console.log(m.getAttribute("data-foo-bar"), m.dataset.fooBar, m.dataset.nope)', '7 7 undefined'),
  ('var h=document.getElementById("h"), got=[]; h.addEventListener("hey", e => got.push("h:"+e.detail+":"+(e.target===h))); document.body.addEventListener("hey", e => got.push("body")); h.dispatchEvent(new CustomEvent("hey",{detail:1})); h.dispatchEvent(new CustomEvent("hey",{detail:2,bubbles:true})); console.log(got.join(","))', 'h:1:true,h:2:true,body'),
  ('var h=document.getElementById("h"); h.addEventListener("x", e => e.preventDefault()); var e=new Event("x",{cancelable:true}); console.log(h.dispatchEvent(e), e.defaultPrevented, e instanceof Event, h instanceof HTMLElement)', 'false true true true'),
@@ -117,6 +120,7 @@ prog = C.assemble("""MAIN B
   K 0x7000000 __JS_SRCCOPY C __JSD_IN C __JS_RUNSRC __JS_PROTECT C N OKAY * __JS_UNCAUGHT C
 :OKAY
   __JSD_OUT C
+  __TICKS F K 600 A __TICKS T __JSD_TICK C       # six seconds later: timers
 :DONE
   H
 """, "<jsdomtest>")

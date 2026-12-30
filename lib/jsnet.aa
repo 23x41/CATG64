@@ -23,7 +23,7 @@
 # 1 fulfilled, 2 rejected.  A reaction is [kind, a, b, promise]: kind 0
 # then (a, b the callbacks), 1 finally (a), 2 one of Promise.all's (a
 # [results, how many to come], b its index), 3 follow (the promise takes
-# the same state).  A Response has host class 9 and its body (a string)
+# the same state), 4 an await (a the coroutine, lib/jsco.aa).  A Response has host class 9 and its body (a string)
 # at +32.
 #
 # Memory (only while a script runs): 0x6000000 a JSON text being built
@@ -178,6 +178,10 @@
   U __JS_NEWARR C __JS_CALLV C Z ! __JX_STR1 B
 :__JXSO_NT
   !
+  D __JS_ISPROXY C U __JS_ISERR C O N __JXSO_PLAIN *
+  D __PX_TARGET C __JS_TYPE C K 3 E __JXSO_PA *
+  __JS_OPROTO F __JS_NEWOBJ C D { Z __JS_COPYLISTED C }     # a proxy: what its traps give
+:__JXSO_PLAIN
   __JX_DEEPER C K 123 __JX_PUTB C
   D K 16 A F K 16 A Z K 24 A F K 0                # ( p n written )
 :__JXSO_L
@@ -196,7 +200,9 @@
 :__JXSO_N                      # ( p n written )
   @ K 16 A @ K 1 S @ __JXSO_L B
 :__JXSO_E
-  Z ! Z ! K 125
+  Z ! Z ! K 125 __JXS_CLOSE B
+:__JXSO_PA
+  __JS_ITERARR C K 0 __JXS_ARR B
 :__JXS_CLOSE                   # (written bracket --)
   __JX_SHALLOW C Z N __JXSC_0 *
   __JX_NL C
@@ -450,7 +456,7 @@
 :__JX_NEWP                     # (-- promise)  pending
   __JS_PPROTO F __JS_NEWOBJ C
   __JS_NEWARR C
-  D K 0 __JS_APUSH C  D JV_UNDEF __JS_APUSH C  D __JS_NEWARR C __JS_APUSH C
+  D K 0 __JS_APUSH C  D JV_UNDEF __JS_APUSH C  D __JS_NEWARR C __JS_APUSH C  D JV_FALSE __JS_APUSH C
   U K 32 A T K 8 U K 40 A T R
 
 :__JX_ISP                      # (v -- flag)  a promise
@@ -482,7 +488,13 @@
   U U __JS_AGET C K 4 ' __JX_ENQ C
   K 1 A __JXSE_L B
 :__JXSE_E
-  ! K 0 Z K 24 A T
+  ! K 0 Z K 24 A T                               # ( v rec )
+  __JX_ST F K 2 E N __JXSE_NO *
+  D K 3 __JS_AGET C JV_TRUE E __JXSE_NO *
+  __JS_REJS F __JXSE_R *
+  __JS_NEWARR C __JS_REJS T
+:__JXSE_R
+  __JS_REJS F U __JS_APUSH C
 :__JXSE_NO
   ! ! R
 
@@ -506,6 +518,7 @@
 :__JX_REACT                    # (record a b kind -- promise)  a reaction, and the promise it settles
   __JX_NEWP C
 :__JX_REACT2                   # (record a b kind p -- p)
+  K 4 ' K 3 JV_TRUE __JS_ASET C                  # somebody asked
   __JS_NEWARR C                                  # ( rec a b kind p r )
   D K 3 ' __JS_APUSH C
   D K 5 ' __JS_APUSH C
@@ -528,6 +541,20 @@
 :__JXDR_E
   K 0 __JX_JH T K 0 __JS_JOBS F K 24 A T
 :__JXDR_R
+  __JS_REJS F D N __JXDR_X *
+  K 0 __JS_REJS T K 0                            # ( records i )  still nobody: told like an exception
+:__JXDR_J
+  U K 24 A F U G N __JXDR_JE *
+  U U __JS_AGET C D K 3 __JS_AGET C JV_TRUE E __JXDR_JN *
+  __JS_EXC F { K 1 __JS_AGET C __JS_EXC T K 0 __JS_EXCLINE T
+  K 1 __JS_UNREJ T __JS_UNCAUGHT C K 0 __JS_UNREJ T } __JS_EXC T
+  K 1 A __JXDR_J B
+:__JXDR_JN
+  ! K 1 A __JXDR_J B
+:__JXDR_JE
+  ! ! __JX_DRAIN B
+:__JXDR_X
+  !
   R
 
 :__JX_CALLH                    # (f v -- result threw)  f(v), an exception caught
@@ -548,9 +575,14 @@
   D N __JXJ_THEN *
   D K 1 E __JXJ_FIN *
   D K 2 E __JXJ_ALL *
+  D K 4 E __JXJ_CO *
   !
 :__JXJ_FOLLOW                  # ( v reaction )  its promise: the same state and value
   K 3 __JS_AGET C Z __JX_ST F Z __JX_SETTLE B
+:__JXJ_CO                      # ( v reaction kind )  an await's: its function goes on
+  ! K 1 __JS_AGET C                              # ( v co )
+  __JX_ST F K 2 E U CO_MODE A T
+  Z U CO_VAL A T __CO_STEP B
 :__JXJ_THEN                    # ( v reaction kind )
   ! D __JX_ST F __JS_AGET C                      # ( v reaction callback )
   D __JS_ISFN C N __JXJ_PASS *

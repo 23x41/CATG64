@@ -185,5 +185,22 @@ for i, f in enumerate(FILES):
     else:
         ok(w > 0 and h > 0, f"{f}: {w}x{h} (no Pillow here to compare the pixels)")
 
+# ---- where pictures must stop, on a computer with much memory -------
+C.LIB_DIR = os.path.join(ROOT, "lib")
+prog = C.assemble("""MAIN B
+.align 8
+:LIM .quad 0
+:STY .quad 0
+:MAIN
+  K 0x100000 K 0x600 T K 0xBFF00000 K 0x608 T K 1 K 0x610 k K 1 K 0x504 k      # 3 GB, says the BIOS
+  __BI_END C LIM T  CSS_HI STY T
+H
+""", "<imgnettest: limit>")
+em = C.Emulator(prog.items, out=io.BytesIO(), inp=io.BytesIO())
+_, addrs = C.codegen(prog.items, C.PROGRAM_BASE)
+why = em.run(1_000_000)
+lim, sty = (struct.unpack_from("<q", em.mem, addrs[prog.labels[n]])[0] for n in ("LIM", "STY"))
+ok(why == "halted" and 0xF000000 < lim <= sty, f"with 3 GB of memory, pictures stop at {lim:#x}, below the styles at {sty:#x}")
+
 print("failures:", bad)
 sys.exit(1 if bad else 0)

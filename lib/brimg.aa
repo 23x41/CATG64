@@ -19,7 +19,7 @@
 # already over the background they stand on, so drawing is one copy.
 #
 # Memory: from 224 MB (above lib/js.aa's big arena) to 1 MB below the top
-# of RAM: 256 records, the file as it comes (4 MB), then the pictures as
+# of RAM, or below the styles at CSS_HI (lib/css.aa): 256 records, the file as it comes (4 MB), then the pictures as
 # shown, with the next one decoded after them.  With less than 240 MB of
 # RAM there are no pictures, only their alt text.
 # =====================================================================
@@ -73,8 +73,8 @@
 :__BI_ON                       # (-- flag)  enough RAM for pictures
   __AS_RAMTOP C BI_RAMMIN L N R
 
-:__BI_END                      # (-- addr)  where they must stop: below the tasks' memory
-  __AS_RAMTOP C  __TK_ON F N __BIE_R *             # (lib/task.aa, from TK_PHYS) when there are tasks
+:__BI_END                      # (-- addr)  where they must stop: below the styles (lib/css.aa), and below
+  __AS_RAMTOP C CSS_HI __MIN C  __TK_ON F N __BIE_R *  # the tasks' memory (lib/task.aa, from TK_PHYS) when there are tasks
   TK_PHYS __MIN C
 :__BIE_R
   K 0x100000 S R

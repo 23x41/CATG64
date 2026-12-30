@@ -1137,7 +1137,7 @@
   __NET_POLL C
   __TQ_ST F K 2 E __TQL_OK *
   __N_CANCEL C __TQL_CAN *
-  __TICKS F __TQL_END F __TQ_ST F K 8 E __TQ_SRV F N N P K 300 M A L __TQL_W *   # (who began to connect gets 3 s more)
+  __TICKS F __TQL_END F __TQ_ST F K 8 E K 300 M A L __TQL_W *   # (who began to connect gets 3 s more)
   K 0 __TQ_ST T K 0 R
 :__TQL_OK
   K 1 R

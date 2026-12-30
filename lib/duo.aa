@@ -1,0 +1,607 @@
+# =====================================================================
+# duo.aa  --  two computers: a chat, and games for two
+#
+#   __DUO (host port --)   no host: wait for the other one here; else join it.
+#                          port 0 is 6464
+#
+# One of the two types `duo` and waits, the other `duo 10.0.3.5`.  What is
+# typed goes to the other screen.  /ttt /four and /reversi begin a game: who
+# begins it is X and moves first, and a move is typed like a line of chat.
+#
+# What goes over the wire is lines of text, over TCP:
+#     H1 NAME      hello, the first line from either side
+#     C TEXT       said           N NAME   another name
+#     G KIND N     a game begins: 1 tic-tac-toe 2 four in a row 3 reversi; N counts the games
+#     M N MOVE     a move in game N, a number from 0     Q   bye
+# Nobody is the referee.  Both hold the board, know the rules, and check the
+# other's moves; what is not allowed changes nothing.  If both begin a game in the
+# same moment (the same N), the one that waited has the say.  Nothing the
+# other side sends reaches the screen but letters, digits and signs: no escape codes.
+# =====================================================================
+.const DU_PORT0  6464
+.const DU_ROWS   18              # of the board, and of what was said
+.const DU_CW     46              # a line of that: +0 whose  +1 the text (40)
+.const DU_CT     40
+
+
+:__DUO                         # (host port --)
+  D K 1 L U K 65535 G O N __DUO_1 *
+  ! DU_PORT0
+:__DUO_1
+  __DU_PORT T __DU_HOST T
+  __NET_UP C N __DUO_NONET *
+  __DU_VARS K 1888 K 0 z
+  __DU_HOST F FETCH8 __DUO_JOIN *
+  "waiting for the other computer; type there:  \e[38;2;0;240;255mduo " __N_IP F __N_PIP C
+  __DU_PORT F DU_PORT0 E __DUO_W0 *
+  " " __DU_PORT F PUTN
+:__DUO_W0
+  "\e[0m      Esc stops\n"
+  __N_IP F K 8 > K 0x0A0002 E N __DUO_W1 *
+  "(This is a virtual machine's private address: see \"duo\" in the README.)\n"
+:__DUO_W1
+  &"duo: waiting\n" __BR_SER C
+:__DUO_W
+  __DU_PORT F K 300 __TCP_LISTEN C
+  D K -3 E __DUO_WX *
+  N __DUO_W2 *
+  &"Adenine" __DU_ME __FX_SCPY C  &"Thymine" __DU_YOU __FX_SCPY C  K 1 __DU_HOSTS T
+  __DU_TALK B
+:__DUO_W2
+  __NET_FREE C __DUO_W B
+:__DUO_WX
+  ! __NET_FREE C "nobody came" CR R
+:__DUO_NONET
+  "no network" CR R
+:__DUO_JOIN
+  __DU_HOST F __N_RESOLVE C N __DUO_NOHOST *
+  __DU_PORT F K 8000 __TCP_CONNECT C
+  D K 1 E __DUO_IN *
+  K 0 __TQ_ST T __NET_FREE C
+  D K -3 E __DUO_WX *
+  K -1 E __DUO_REF *
+  "no answer from there" CR R
+:__DUO_REF
+  "nobody is waiting there: type  duo  on the other computer first" CR R
+:__DUO_NOHOST
+  ! "no such computer" CR R
+:__DUO_IN
+  ! &"Thymine" __DU_ME __FX_SCPY C  &"Adenine" __DU_YOU __FX_SCPY C
+  __DU_TALK B
+
+# ---------------------------------------------------------------------
+# while we are connected
+# ---------------------------------------------------------------------
+:__DU_TALK
+  &"H1 " __DU_ME __DU_SAY C
+  K 2 &"connected to " __DU_NOTE C  __TQ_RIP F __DU_IPTXT C
+  __TICKS F K 1000 A __DU_END T
+  "\e[2J" K 1 __DU_NEW T
+:__DUT_L
+  __NET_POLL C
+  __DU_RECV C
+  __DU_NEW F N __DUT_1 *
+  K 0 __DU_NEW T __DU_DRAW C
+:__DUT_1
+  __POLLC C D K 0 G N __DUT_NOKEY *
+  __DU_KEY C __DUT_2 B
+:__DUT_NOKEY
+  !
+:__DUT_2
+  __DU_BYE F __DUT_E *
+  __TQ_FIN F __TQ_RST F O __TCP_OPEN C N O __DUT_LOST *
+  __DU_HI F __DUT_L *
+  __TICKS F __DU_END F L __DUT_L *
+:__DUT_BAD
+  K 3 __DU_BYE T __DUT_E B
+:__DUT_LOST
+  K 2 __DU_BYE T
+:__DUT_E
+  __TCP_OPEN C N __DUT_E1 *
+  &"Q" &"" __DU_SAY C
+:__DUT_E1
+  __TCP_CLOSE C
+  "\e[0m\e[24;1H\e[2K"
+  __DU_BYE F K 1 E __DUT_ME *
+  __DU_BYE F K 3 E __DUT_NOT *
+  __DU_YOU PUTS " has gone" CR __DUT_SER B
+:__DUT_ME
+  "you left" CR __DUT_SER B
+:__DUT_NOT
+  "that was not a duo at the other end" CR
+:__DUT_SER
+  &"duo: over\n" __BR_SER B
+
+:__DU_IPTXT                    # (ip --)  at the end of the last line of the chat
+  D K 24 > K 255 P __DU_IPN C &"." __DU_NADD C
+  D K 16 > K 255 P __DU_IPN C &"." __DU_NADD C
+  D K 8 > K 255 P __DU_IPN C &"." __DU_NADD C
+  K 255 P
+:__DU_IPN                      # (n --)
+  __HG_NUM __NK_ITOA C __HG_NUM
+:__DU_NADD                     # (s --)
+  __DU_CHAT K 783 A __HG_CAT B
+
+# ---- lines out --------------------------------------------------------
+:__DU_SAY                      # (what text --)
+  Z __DU_O __FX_SCPY C __DU_O __HG_CAT C
+:__DU_FLUSH                    # what is in __DU_O, as a line
+  &"\n" __DU_O __HG_CAT C
+  __DU_O D __STRLEN C __TCP_SEND C __DUF_R *
+  __DU_BYE F __DUF_R *
+  K 2 __DU_BYE T
+:__DUF_R
+  R
+:__DU_NUMS                     # (what a b --)  "M 3 17"
+  { {
+  __DU_O __FX_SCPY C
+  } __HG_NUM __NK_ITOA C __HG_NUM __DU_O __HG_CAT C
+  &" " __DU_O __HG_CAT C
+  } __HG_NUM __NK_ITOA C __HG_NUM __DU_O __HG_CAT C
+  __DU_FLUSH B
+
+# ---- lines in ---------------------------------------------------------
+:__DU_RECV
+  __DU_P F __TQ_RXN F L N __DUR_E *
+  __TQ_RX __DU_P F A FETCH8  __DU_P F K 1 A __DU_P T
+  D K 10 E __DUR_LINE *
+  D K 32 L U K 126 G O N __DUR_OK *
+  ! K '?'                                        # (what could be a code for the screen)
+:__DUR_OK
+  __DU_LN F K 200 L N __DUR_FULL *
+  __DU_LINE __DU_LN F A STORE8  __DU_LN F K 1 A __DU_LN T __DU_RECV B
+:__DUR_FULL
+  ! __DU_RECV B
+:__DUR_LINE
+  ! K 0 __DU_LINE __DU_LN F A STORE8  K 0 __DU_LN T
+  __DU_GOT C __DU_BYE F N __DU_RECV *
+:__DUR_E
+  K 0 __DU_P T K 0 __TQ_RXN T R
+
+:__DU_GOT                      # a line is in __DU_LINE
+  K 1 __DU_NEW T
+  __DU_HI F __DUG_1 *
+  __DU_LINE &"H1 " __BR_PFX C N __DUG_BAD *
+  K 1 __DU_HI T  __DU_LINE K 3 A __DU_NAMED C
+  &"duo: connected\n" __BR_SER B
+:__DUG_BAD
+  K 3 __DU_BYE T R
+:__DUG_1
+  __DU_LINE K 1 A FETCH8 D K 32 E Z N O N __DUG_R *
+  __DU_LINE FETCH8
+  D K 'C' E __DUG_C *
+  D K 'N' E __DUG_N *
+  D K 'G' E __DUG_G *
+  D K 'M' E __DUG_M *
+  D K 'Q' E __DUG_Q *
+  !
+:__DUG_R
+  R
+:__DUG_C
+  ! K 1 __DU_LINE K 2 A __DU_NOTE C
+  &"duo: they said\n" __BR_SER B
+:__DUG_N
+  ! __DU_LINE K 2 A __DU_NAMED B
+:__DUG_Q
+  ! K 2 __DU_BYE T R
+:__DUG_G
+  ! __DU_LINE K 1 A __DU_Q T
+  __DU_NUM C __DU_NUM C                          # ( kind n )
+  D __DU_SN F G  U __DU_SN F E __DU_HOSTS F N P O N __DUG_G0 *    # the same number: we both began one
+  U K 1 S K 3 ULT N __DUG_G0 *
+  __DU_SN T K 2 __DU_START C
+  K 2 __DU_YOU __DU_NOTE C &" begins a game" __DU_NADD B
+:__DUG_G0
+  ! ! R
+:__DUG_M
+  ! __DU_LINE K 1 A __DU_Q T
+  __DU_NUM C __DU_NUM C                          # ( n move )
+  Z __DU_SN F E __DU_KIND F N N P __DU_OVER F N P __DU_TURN F __DU_MINE F E N P N __DUG_M0 *
+  __DU_PLAY C N __DUG_M1 *
+  &"duo: they moved\n" __BR_SER B
+:__DUG_M0
+  !
+:__DUG_M1
+  K 2 &"(a move that is not allowed)" __DU_NOTE B
+
+:__DU_NAMED                    # (s --)  the other one's name, 12 letters of it
+  D FETCH8 N __DUN_R *
+  __DU_YOU K 12 __FX_NCPY0 C R
+:__DUN_R
+  ! R
+:__FX_NCPY0                    # (s dst n --)  at most n characters and a 0
+  { U __STRLEN C } __MIN C                       # ( s dst n )
+  U U A K 0 Z STORE8 m R
+:__DU_NUM                      # (-- n)  the next number at __DU_Q, at most 4 digits; none: 0
+  K 0
+:__DUM_S
+  __DU_Q F FETCH8 K 32 E N __DUM_D *
+  __DU_Q F K 1 A __DU_Q T __DUM_S B
+:__DUM_D                       # ( n )
+  __DU_Q F FETCH8 K 48 S D K 10 ULT N __DUM_E *
+  U K 999 G __DUM_E *
+  Z K 10 M A  __DU_Q F K 1 A __DU_Q T __DUM_D B
+:__DUM_E
+  ! R
+
+# ---- what was said ----------------------------------------------------
+:__DU_NOTE                     # (who text --)  0 us 1 them 2 neither; as many lines as it takes
+  __DU_CHAT DU_CW A __DU_CHAT K 782 m
+  __DU_CHAT K 782 A                        # ( who text line )
+  K 2 ' U STORE8
+  K 1 A U U DU_CT __FX_NCPY0 C !               # ( who text )
+  D __STRLEN C DU_CT G N __DUO_NE *
+  DU_CT A __DU_NOTE B
+:__DUO_NE
+  ! ! K 1 __DU_NEW T R
+
+# ---------------------------------------------------------------------
+# the keyboard
+# ---------------------------------------------------------------------
+:__DU_KEY                      # (c --)
+  D K 3 E U K 27 E O __DUK_QUIT *
+  D K 10 E U K 13 E O __DUK_ENTER *
+  D K 8 E U K 127 E O __DUK_BS *
+  D K 32 L U K 126 G O __DUK_R *
+  __DU_IN __STRLEN C D K 110 L N __DUK_R1 *
+  __DU_IN A                                      # ( c at )
+  K 0 U K 1 A STORE8 STORE8 __DU_DRIN B
+:__DUK_R1
+  !
+:__DUK_R
+  ! R
+:__DUK_QUIT
+  ! K 1 __DU_BYE T R
+:__DUK_BS
+  ! __DU_IN __STRLEN C D N __DUK_R *
+  K 1 S __DU_IN A K 0 Z STORE8 __DU_DRIN B
+:__DUK_ENTER
+  ! __DU_IN FETCH8 N __DUK_E *
+  __DU_IN __DU_T K 120 m  K 0 __DU_IN STORE8  K 1 __DU_NEW T
+  __DU_T FETCH8 K '/' E __DU_CMD *
+  __DU_KIND F N __DU_OVER F O __DUK_SAY *
+  __DU_PARSE C D K 0 L __DUK_SAY0 *              # ( move )
+  __DU_TURN F __DU_MINE F E N __DUK_NOTYET *
+  D __DU_PLAY C N __DUK_NO *
+  &"M " __DU_SN F @ __DU_NUMS B
+:__DUK_NO
+  ! K 2 &"(you can't move there)" __DU_NOTE B
+:__DUK_NOTYET
+  ! K 2 &"(it is not your turn)" __DU_NOTE B
+:__DUK_SAY0
+  !
+:__DUK_SAY
+  K 0 __DU_T __DU_NOTE C
+  &"C " __DU_T __DU_SAY C
+:__DUK_E
+  R
+
+:__DU_CMD
+  __DU_T &"/ttt" __STREQ C __DUC_1 *
+  __DU_T &"/four" __STREQ C __DUC_2 *
+  __DU_T &"/reversi" __STREQ C __DUC_3 *
+  __DU_T &"/quit" __STREQ C __DUC_Q *
+  __DU_T &"/name " __BR_PFX C __DUC_N *
+  K 2 &"/ttt /four /reversi: a game     /name X  what you are called     /quit" __DU_NOTE B
+:__DUC_1  K 1 __DUC_GO B
+:__DUC_2  K 2 __DUC_GO B
+:__DUC_3  K 3
+:__DUC_GO                      # ( kind )
+  __DU_SN F K 1 A __DU_SN T
+  D K 1 __DU_START C
+  &"G " Z __DU_SN F __DU_NUMS B
+:__DUC_Q
+  K 1 __DU_BYE T R
+:__DUC_N
+  __DU_T K 6 A D FETCH8 N __DUN_R *
+  __DU_ME K 12 __FX_NCPY0 C
+  &"N " __DU_ME __DU_SAY B
+
+:__DU_PARSE                    # (-- move | -1)  is __DU_T one?
+  __DU_T FETCH8 K 48 S                           # ( digit )
+  __DU_KIND F K 3 E __DUP_REV *
+  __DU_T K 1 A FETCH8 __DUP_NO *
+  K 1 S D __DU_KIND F K 1 E K 2 M K 7 A ULT N __DUP_NO *      # 9 squares, or 7 columns
+  R
+:__DUP_NO
+  ! K -1 R
+:__DUP_REV                     # d3
+  ! __DU_T __STRLEN C K 2 E N __DUP_NO1 *
+  __DU_T FETCH8 K 32 O K 'a' S  __DU_T K 1 A FETCH8 K '1' S     # ( col row )
+  U K 8 ULT U K 8 ULT P N __DUP_NO2 *
+  K 3 < A R
+:__DUP_NO2
+  !
+  ! K -1 R
+:__DUP_NO1
+  K -1 R
+
+# ---------------------------------------------------------------------
+# the games.  __DU_B: 8 bytes a row whatever the game: 0 empty 1 X 2 O
+# ---------------------------------------------------------------------
+:__DU_START                    # (kind whose --)  1: we are X and move first
+  __DU_MINE T __DU_KIND T
+  __DU_B K 100 K 0 z  K 1 __DU_TURN T  K 0 __DU_OVER T  K 0 __DU_MV T  K -1 __DU_LAST T
+  __DU_KIND F K 3 E N __DUS_R *
+  K 2 __DU_B K 27 A STORE8  K 1 __DU_B K 28 A STORE8  K 1 __DU_B K 35 A STORE8  K 2 __DU_B K 36 A STORE8
+:__DUS_R
+  K 1 __DU_NEW T R
+
+:__DU_PLAY                     # (move -- ok)  whoever's turn it is
+  D K 0 L __DUY_NO *
+  __DU_KIND F K 2 E __DUY_FOUR *
+  __DU_KIND F K 3 E __DUY_REV *
+  D K 9 L N __DUY_NO *
+  D K 3 V K 3 < Z K 3 % A                        # ( cell )
+  D __DU_B A FETCH8 __DUY_NO *
+:__DUY_PUT                     # ( cell )
+  D __DU_LAST T  __DU_TURN F Z __DU_B A STORE8
+  __DU_MV F K 1 A __DU_MV T
+  __DU_WON C __DUY_WIN *
+  __DU_MV F  __DU_KIND F K 1 E K -33 M K 42 A  E __DUY_DRAW *      # 9 squares, or 42
+  K 3 __DU_TURN F S __DU_TURN T K 1 R
+:__DUY_WIN
+  __DU_TURN F __DU_ENDED C K 1 R
+:__DUY_DRAW
+  K 3 __DU_ENDED C K 1 R
+:__DUY_NO
+  ! K 0 R
+:__DUY_FOUR                    # ( column )  it falls
+  D K 7 L N __DUY_NO *
+  K 40 A
+:__DUYF_L                      # ( cell )
+  D K 0 L __DUY_NO *
+  D __DU_B A FETCH8 N __DUY_PUT *
+  K 8 S __DUYF_L B
+:__DUY_REV
+  D K 64 L N __DUY_NO *
+  D __DU_TURN F K 1 __DU_FLIPS C N __DUY_NO *
+  __DU_LAST T
+  K 3 __DU_TURN F S D __DU_CAN C __DUYR_T *
+  ! __DU_TURN F __DU_CAN C N __DUYR_END *
+  K 2 &"(no move there: the turn stays)" __DU_NOTE C K 1 R
+:__DUYR_T
+  __DU_TURN T K 1 R
+:__DUYR_END                    # neither can: who has more
+  K 1 __DU_COUNT C K 2 __DU_COUNT C              # ( x o )
+  U U E __DUYR_DR *
+  L K 1 A __DU_ENDED C K 1 R
+:__DUYR_DR
+  ! ! K 3 __DU_ENDED C K 1 R
+
+:__DU_ENDED                    # (who --)  1 2, or 3 a draw
+  D __DU_OVER T
+  D __DU_MINE F E __DU_W1 F A __DU_W1 T
+  K 3 __DU_MINE F S E __DU_W2 F A __DU_W2 T
+  &"duo: game over\n" __BR_SER B
+
+:__DU_WON                      # (-- flag)  are there three (four) of a kind in a line?
+  K 0
+:__DUW_L                       # ( cell )
+  D K 64 L N __DUW_NO *
+  D __DU_B A FETCH8 D N __DUW_N *                # ( cell who )
+  U K 1 __DU_RUN C  K 2 ' K 8 __DU_RUN C O  K 2 ' K 9 __DU_RUN C O  K 2 ' K 7 __DU_RUN C O __DUW_YES *
+:__DUW_N
+  ! K 1 A __DUW_L B
+:__DUW_YES
+  ! ! K 1 R
+:__DUW_NO
+  ! K 0 R
+:__DU_RUN                      # (cell step -- flag)  (rows are 8 wide and at most 7 used: a line can't go round the edge)
+  __DU_STEP T
+  __DU_KIND F K 2 A __DU_K T                     # 3 or 4
+  D __DU_B A FETCH8 __DU_V T
+:__DUU_L                       # ( cell )
+  D __DU_B A FETCH8 __DU_V F E N __DUU_NO *
+  __DU_K F K 1 S D __DU_K T N __DUU_YES *
+  __DU_STEP F A __DUU_L B
+:__DUU_YES
+  ! K 1 R
+:__DUU_NO
+  ! K 0 R
+
+:__DU_COUNT                    # (who -- n)  reversi
+  __DU_V T K 0 K 0
+:__DUQ_L                       # ( n cell )
+  D K 64 L N __DUQ_E *
+  D __DU_B A FETCH8 __DU_V F E @ A Z K 1 A __DUQ_L B
+:__DUQ_E
+  ! R
+:__DU_CAN                      # (who -- flag)  has a move?
+  K 0
+:__DUA_L                       # ( who cell )
+  D K 64 L N __DUA_NO *
+  U U Z K 0 __DU_FLIPS C __DUA_YES *
+  K 1 A __DUA_L B
+:__DUA_YES
+  ! ! K 1 R
+:__DUA_NO
+  ! ! K 0 R
+:__DU_FLIPS                    # (cell who do -- how many it turns over)
+  __DU_DO T __DU_V T __DU_C T
+  __DU_C F __DU_B A FETCH8 __DUX_NONE *
+  K 0 __DU_TOT T K 0 __DU_D T
+:__DUX_D                       # a direction
+  K 0 __DU_K T  __DU_C F K 3 > __DU_R T  __DU_C F K 7 P __DU_CC T
+:__DUX_W
+  __DU_R F __DU_D F K 3 V K 1 S A __DU_R T
+  __DU_CC F __DU_D F K 3 % K 1 S A __DU_CC T
+  __DU_R F K 8 ULT __DU_CC F K 8 ULT P N __DUX_N *
+  __DU_R F K 3 < __DU_CC F A __DU_B A FETCH8     # ( what is there )
+  D __DU_V F E __DUX_OWN *
+  N __DUX_N *
+  __DU_K F K 1 A __DU_K T __DUX_W B
+:__DUX_OWN
+  !
+  __DU_TOT F __DU_K F A __DU_TOT T
+  __DU_DO F N __DUX_N *
+:__DUX_B                       # back again, turning them
+  __DU_K F N __DUX_N *
+  __DU_R F __DU_D F K 3 V K 1 S S __DU_R T
+  __DU_CC F __DU_D F K 3 % K 1 S S __DU_CC T
+  __DU_V F __DU_R F K 3 < __DU_CC F A __DU_B A STORE8
+  __DU_K F K 1 S __DU_K T __DUX_B B
+:__DUX_N
+  __DU_D F K 1 A D __DU_D T K 9 L __DUX_D *
+  __DU_DO F __DU_TOT F N N P N __DUX_E *
+  __DU_V F __DU_C F __DU_B A STORE8
+:__DUX_E
+  __DU_TOT F R
+:__DUX_NONE
+  K 0 R
+
+# ---------------------------------------------------------------------
+# the screen: the board on the left, what was said on the right
+# ---------------------------------------------------------------------
+:__DU_AT                       # (col row --)
+  "\e[" PUTN ";" PUTN "H" R
+:__DU_DRAW
+  "\e[?25l\e[0m" K 1 K 1 __DU_AT C "\e[2K\e[1;38;2;255;43;214m duo \e[0m  \e[38;2;0;240;255m" __DU_ME PUTS " " __DU_W1 F PUTN "\e[0m : \e[38;2;57;255;20m" __DU_W2 F PUTN " " __DU_YOU PUTS "\e[0m"
+  K 0
+:__DUD_L                       # ( row )
+  D DU_ROWS L N __DUD_E *
+  K 1 U K 3 A __DU_AT C "\e[2K"
+  D __DU_BROW C
+  K 38 U K 3 A __DU_AT C
+  D DU_CW M __DU_CHAT A                        # ( row line )
+  D K 1 A FETCH8 N __DUD_N *
+  D FETCH8
+  D N __DUD_ME *
+  K 1 E __DUD_YOU *
+  "\e[38;2;122;132;168m" __DUD_T B
+:__DUD_ME
+  ! "\e[38;2;0;240;255m" __DUD_T B
+:__DUD_YOU
+  "\e[38;2;57;255;20m"
+:__DUD_T
+  D K 1 A PUTS "\e[0m"
+:__DUD_N
+  ! K 1 A __DUD_L B
+:__DUD_E
+  !
+  K 1 K 22 __DU_AT C "\e[2K\e[38;2;255;228;94m " __DU_STATUS C "\e[0m"
+:__DU_DRIN                     # the line that is typed: the end of it
+  K 1 K 24 __DU_AT C "\e[2K\e[38;2;255;43;214m>\e[0m "
+  __DU_IN D __STRLEN C K 70 S K 0 __MAX C A PUTS "\e[?25h" R
+
+:__DU_STATUS
+  __DU_KIND F N __DUZ_NONE *
+  __DU_OVER F D __DUZ_OVER *
+  !
+  __DU_TURN F __DU_MINE F E N __DUZ_WAIT *
+  "your move, " __DU_MINE F __DU_XO C ": "
+  __DU_KIND F K 1 E __DUZ_1 *
+  __DU_KIND F K 2 E __DUZ_2 *
+  "a square, like d3" R
+:__DUZ_1
+  "a square, 1 to 9" R
+:__DUZ_2
+  "a column, 1 to 7" R
+:__DUZ_WAIT
+  __DU_YOU PUTS " is thinking" R
+:__DUZ_NONE
+  "type something, or begin a game:  /ttt  /four  /reversi        /quit" R
+:__DUZ_OVER                    # ( who )
+  __DU_KIND F K 3 E N __DUZ_O1 *
+  "X " K 1 __DU_COUNT C PUTN ", O " K 2 __DU_COUNT C PUTN ".  "
+:__DUZ_O1
+  D K 3 E __DUZ_DRAW *
+  __DU_MINE F E __DUZ_WIN *
+  __DU_YOU PUTS " wins.  Another one?" R
+:__DUZ_WIN
+  "you win!  Another one?" R
+:__DUZ_DRAW
+  ! "a draw.  Another one?" R
+:__DU_XO                       # (who --)
+  K 1 E __DUZ_X * "O" R
+:__DUZ_X
+  "X" R
+
+:__DU_BROW                     # (line --)  of the board: its heading, then a row and a blank one in turn
+  __DU_KIND F N __DUB_R *
+  D N __DUB_HEAD *
+  D K 1 P N __DUB_R *
+  K 1 >                                          # ( row )
+  D __DU_KIND F K 8 M __DU_SIZE A F L N __DUB_R *
+  __DU_KIND F K 3 E N __DUB_1 *
+  D K 1 A PUTN " " __DUB_2 B
+:__DUB_1
+  "  "
+:__DUB_2
+  K 0
+:__DUB_L                       # ( row col )
+  D __DU_KIND F K 8 M __DU_SIZE A K 32 A F L N __DUB_E *
+  U K 3 < U A                                    # ( row col cell )
+  D __DU_LAST F E __DU_ISL T
+  D __DU_B A FETCH8
+  D K 1 E __DUB_X *
+  D K 2 E __DUB_O *
+  !
+  __DU_KIND F K 1 E __DUB_NUM *
+  "\e[38;2;90;100;140m .  \e[0m" ! __DUB_N B
+:__DUB_NUM
+  "\e[38;2;90;100;140m " D K 3 > K 3 M Z K 7 P A K 1 A PUTN "  \e[0m" __DUB_N B
+:__DUB_X
+  ! ! "\e[48;2;0;150;170;1m" __DU_ISL F __DUB_XL * " X \e[0m " __DUB_N B
+:__DUB_XL
+  "[X]\e[0m " __DUB_N B
+:__DUB_O
+  ! ! "\e[48;2;170;20;140;1m" __DU_ISL F __DUB_OL * " O \e[0m " __DUB_N B
+:__DUB_OL
+  "[O]\e[0m "
+:__DUB_N
+  K 1 A __DUB_L B
+:__DUB_E
+  ! ! R
+:__DUB_R
+  ! R
+:__DUB_HEAD
+  ! __DU_KIND F K 2 E __DUB_H2 *
+  __DU_KIND F K 3 E __DUB_H3 *
+  R
+:__DUB_H2
+  "\e[38;2;90;100;140m   1   2   3   4   5   6   7\e[0m" R
+:__DUB_H3
+  "\e[38;2;90;100;140m   a   b   c   d   e   f   g   h\e[0m" R
+
+.align 8
+:__DU_SIZE  .quad 0 3 6 8        # rows
+            .quad 0 3 7 8        # columns
+:__DU_HOST  .quad 0
+:__DU_PORT  .quad 0
+:__DU_VARS                       # all of this is 0 when a duo begins
+:__DU_HOSTS  .quad 0
+:__DU_HI     .quad 0
+:__DU_BYE    .quad 0
+:__DU_NEW    .quad 0
+:__DU_END    .quad 0
+:__DU_P      .quad 0
+:__DU_LN     .quad 0
+:__DU_Q      .quad 0
+:__DU_KIND   .quad 0
+:__DU_SN     .quad 0
+:__DU_MINE   .quad 0
+:__DU_TURN   .quad 0
+:__DU_OVER   .quad 0
+:__DU_MV     .quad 0
+:__DU_LAST   .quad 0
+:__DU_W1     .quad 0
+:__DU_W2     .quad 0
+:__DU_STEP   .quad 0
+:__DU_K      .quad 0
+:__DU_V      .quad 0
+:__DU_DO     .quad 0
+:__DU_C      .quad 0
+:__DU_D      .quad 0
+:__DU_R      .quad 0
+:__DU_CC     .quad 0
+:__DU_TOT    .quad 0
+:__DU_ISL    .quad 0
+:__DU_ME     .zero 16
+:__DU_YOU    .zero 16
+:__DU_B      .zero 104
+:__DU_IN     .zero 120
+:__DU_T      .zero 120
+:__DU_LINE   .zero 208
+:__DU_O      .zero 256
+:__DU_CHAT   .zero 832

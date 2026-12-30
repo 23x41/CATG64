@@ -444,6 +444,9 @@ jobs:
       - name: "the web server (lib/webserve.aa): folders, files, pictures of DNA, many at once, and what it must refuse"
         if: contains(needs.pick.outputs.tests, ' servetest ')
         run: python3 tests/servetest.py
+      - name: "duo (lib/duo.aa): a chat and three games over TCP, against a player written in Python"
+        if: contains(needs.pick.outputs.tests, ' duotest ')
+        run: python3 tests/duotest.py
       - name: "cookies (lib/cookie.aa): whose they are, where they go, how long they stay, over HTTP and from scripts"
         if: contains(needs.pick.outputs.tests, ' cookietest ')
         run: python3 tests/cookietest.py

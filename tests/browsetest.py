@@ -113,8 +113,8 @@ if PART == "chunked":
         mn = struct.unpack_from("<q", em.mem, at("__HG_MN"))[0]
         cst = struct.unpack_from("<q", em.mem, at("__HG_CST"))[0]
         got = bytes(em.mem[at("MB"):at("MB") + mn])
-        ok(why == "halted" and got == payload and cst == 4,
-           f"{len(pieces)} piece(s): {mn} bytes back, {'the same' if got == payload else 'DIFFERENT'}, at the end: {cst == 4}")
+        ok(why == "halted" and got == payload and cst == 5,      # 5: the trailer after the last chunk has come too
+           f"{len(pieces)} piece(s): {mn} bytes back, {'the same' if got == payload else 'DIFFERENT'}, at the end: {cst == 5}")
 
 if PART in ("links", "chunked"):
     print(f"failures: {bad}")

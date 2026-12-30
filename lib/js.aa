@@ -53,7 +53,7 @@
 # Memory (only while a script runs; the same as a program that is run):
 #   0x4000000  tokens (4 MB)          0x4400000  the arena: AST, names
 #              (with 224 MB of RAM or more, __JS_PLACE puts them at
-#              0x8000000, 32 MB of tokens, and 0xA000000, a 56 MB arena,
+#              0x8000000, 32 MB of tokens, and 0xA000000, a 52 MB arena,
 #              and scripts get a return stack of 8 MB, down from 0xE000000)
 #   0x4800000  the heap (16 MB)       0x5800000  object-start bitmap
 #   0x5820000  the mark stack         0x5E00000  scratch for strings
@@ -66,14 +66,16 @@
 .const JS_HEND    0x5800000
 .const JS_BITS    0x5800000
 .const JS_MSTK    0x5820000
-.const JS_MEND    0x5DFFF00
+.const JS_MEND    0x5CFFF00
+.const JS_CODE    0x5D00000      # compiled functions (lib/jsjit.aa), 1 MB ...
 .const JS_SCR     0x5E00000
 .const JS_SCREND  0x5FFFF00
 .const JS_NEED    0x6000000
 .const JS_BTOK    0x8000000      # with 224 MB of RAM or more: 1M tokens (32 MB) ...
 .const JS_BTOKEND 0x9FFFF00
-.const JS_BARENA  0xA000000      # ... and a 56 MB arena
-.const JS_BAEND   0xD7FFF00
+.const JS_BARENA  0xA000000      # ... and a 52 MB arena
+.const JS_BAEND   0xD3FFF00
+.const JS_BCODE   0xD400000      # ... or, with the big arena, 4 MB
 .const JS_RTOP    0xE000000      # ... less 8 MB: the return stack for scripts, down from here
 .const JS_BIGEND  0xE000000
 .const JS_ARES    0x40000        # arena kept back while a script is copied and parsed
@@ -82,6 +84,7 @@
 .const JV_NULL    4
 .const JV_FALSE   6
 .const JV_TRUE    8
+.const JV_SKIP    10            # inside a chain only: a ?. found nothing, the rest is not looked at
 
 .const JT_STR     1
 .const JT_OBJ     2
@@ -135,6 +138,7 @@
 .const JN_SWITCH  44
 .const JN_EMPTY   45
 .const JN_LABEL   46
+.const JN_CHAIN   48            # a.b?.c.d: +16 all of it; a JV_SKIP from inside is undefined
 .const JN_TMPL    47            # the strings of tag`...`
 
 # punctuators: their characters packed, the first in the low byte
@@ -229,9 +233,14 @@
 
 :__JS_PLACE                    # (--)  the tokens and the arena: big ones above 128 MB if there is the RAM
   __AS_RAMTOP C JS_BIGEND L __JSPL_LOW *
-  JS_BTOK __JS_TOKB T JS_BTOKEND __JS_TOKE T JS_BARENA __JS_ARB T JS_BAEND __JS_ARE T R
+  JS_BTOK __JS_TOKB T JS_BTOKEND __JS_TOKE T JS_BARENA __JS_ARB T JS_BAEND __JS_ARE T
+  JS_BCODE K 0x400000 __JSPL_CODE B
 :__JSPL_LOW
-  JS_TOK __JS_TOKB T JS_TOKEND __JS_TOKE T JS_ARENA __JS_ARB T JS_AEND __JS_ARE T R
+  JS_TOK __JS_TOKB T JS_TOKEND __JS_TOKE T JS_ARENA __JS_ARB T JS_AEND __JS_ARE T
+  JS_CODE K 0x100000
+:__JSPL_CODE                   # (from bytes --)  where lib/jsjit.aa writes
+  U A __JIT_E T  D __JIT_B T  JIT_CODE A __JIT_P T
+  K 0 __JIT_NC T  __JIT_EP F K 1 A __JIT_EP T R
 
 :__JS_RAMOK                    # (-- flag)  enough memory for a script; says so if not
   __AS_RAMTOP C JS_NEED L N R
@@ -412,6 +421,7 @@
   K 16 GETREG __JS_RSP0 F __JS_SCAN C
   __JS_DRAIN C
   __JS_SWEEP C
+  __JIT_EP F K 1 A __JIT_EP T                    # what lib/jsjit.aa kept of places may be gone
   __JS_NGC F K 1 A __JS_NGC T R
 
 :__JS_SCAN                     # (from to --)  each word that is an object: marked
@@ -746,6 +756,7 @@
   K 0 __JS_PH T K 0 __JS_PK T K 0 __JS_PV T R
 
 :__JS_PDEL                     # (holder key --)  the pair taken out (the last pair moves into its place)
+  U __JS_GENV F E __JIT_EP F A __JIT_EP T
   U Z __JS_PFIND C D N __JSPD_NO *
   K 8 S __JS_K1 T __JS_K2 T
   __JS_K2 F K 16 A F K 16 A __JS_K2 F K 24 A F K 1 S K 4 < A
@@ -826,12 +837,13 @@
   __JS_NFR F K 255 L N __JSPR_DEEP *
   __JS_NFR F K 5 < __JS_FRAMES A __JS_FP T
   __JS_ENV F __JS_FP F K 16 A T  __JS_DEPTH F __JS_FP F K 24 A T
+  __JIT_FP F {
   K 16 GETREG __JS_FP F K 8 A T
   K 17 GETREG __JS_FP F T
   __JS_NFR F K 1 A __JS_NFR T
   __JS_PA F __JS_PR F C
   __JS_NFR F K 1 S __JS_NFR T
-  K 0 R
+  } __JIT_FP T K 0 R
 :__JSPR_DEEP
   &"too many nested try blocks" &"RangeError" __JS_ERRTHROW B
 
@@ -851,7 +863,7 @@
   K 0 __JS_CT T
   __JS_FP F F K 17 SETREG
   K 1
-  __JS_FP F K 8 A F K 16 SETREG R
+  __JS_FP F K 8 A F K 16 SETREG } __JIT_FP T R
 :__JSTH_TOP                    # no one to catch it (cannot happen inside __JS_RUN, or the browser's __JSD_GUARD)
   "js: uncaught exception" __JSTH_IN F __JSTHT_H *
   K 1 __JSTH_IN T ": " __JS_EXC F __JS_SHOWERR C   # what it was (a throw while showing it: just halt)
@@ -1431,6 +1443,17 @@
   __JS_DEPTH F __JS_MAXD F G __JSCJ_DEEP *
   __JS_DEPTH F K 1 A __JS_DEPTH T
   __JS_ENV F {
+:__JSCJ_WAY                    # compiled, never, called the first time, or the second: then it is compiled
+  K 2 ' K 8 A F K 80 A F D K 4096 G __JSCJ_JIT *
+  D K 1 E __JSCJ_COLD *
+  K 2 E K 3 ' K 8 A F K 88 A F K 2 E O N __JSCJ_ONCE *
+  K 2 ' K 8 A F __JIT_FN C __JSCJ_WAY B
+:__JSCJ_JIT                    # ( f this args code )
+  K 3 ' K 16 A F __JS_ENV T C __JSCJ_DONE B
+:__JSCJ_ONCE
+  K 2 K 3 ' K 8 A F K 80 A T K 0
+:__JSCJ_COLD
+  !
   K 2 ' K 8 A F K 40 A F K 256 P __JSCJ_MOD *
   K 2 ' K 16 A F __JS_NEWENV C __JS_ENV T
   K 2 ' K 8 A F K 40 A F K 1 P __JSCJ_ARROW *    # arrows see the this and arguments around them
@@ -1779,7 +1802,10 @@
   D K 16 A F __JS_LAZY C __JSEU_T1 *
   ! __JS_S_UNDEF F R
 :__JSEU_DEL
-  K 24 A F D F D JN_MEMBER E Z JN_INDEX E O N __JSEU_DT *
+  K 24 A F D F JN_CHAIN E N __JSEU_DEL1 *
+  K 16 A F                                       # delete a?.b
+:__JSEU_DEL1
+  D F D JN_MEMBER E Z JN_INDEX E O N __JSEU_DT *
   __JS_EVREF C __JS_DELPROP C __JS_BOOL B
 :__JS_DELPROP                  # (obj key -- flag)
   __JS_TOKEY C
@@ -1849,7 +1875,10 @@
   __FP_SUB __JS_FOP B
 :__JSOP_MUL
   ! __JS_NUM2 C __JS_SMALL2 C N __JSOP_MULF *
-  K 1 a Z K 1 a M __JS_INT B
+  K 1 a Z K 1 a U U M D __JSOP_MULN *
+  ! X K 0 L D __JSEU_NZ * __JS_INT B             # 0 * -5 is -0
+:__JSOP_MULN
+  Z ! Z ! __JS_INT B
 :__JSOP_MULF
   __FP_MUL __JS_FOP B
 :__JSOP_DIV                    # whole when it divides exactly
@@ -1863,7 +1892,8 @@
 :__JSOP_MOD
   ! __JS_NUM2 C U U P K 1 P N __JSOP_MODF *
   D K 1 E __JSOP_MODF *
-  K 1 a Z K 1 a Z % __JS_INT B
+  K 1 a Z K 1 a Z U { % D N } K 0 L P __JSEU_NZ *
+  __JS_INT B                                     # -4 % 2 is -0
 :__JSOP_MODF
   __FP_FMOD __JS_FOP B
 :__JSOP_POW
@@ -2068,17 +2098,25 @@
 :__JSE_CALL
   D K 16 A F D F JN_SUPER E __JSEC_SUP *
   D F JN_MEMBER E U F JN_INDEX E O __JSEC_M *
-  __JS_EVAL C JV_UNDEF
+  __JS_EVAL C D JV_SKIP E __JSEM_S * JV_UNDEF
 :__JSEC_GO                     # ( node f this )  f?.(): nothing called if f is null or undefined
   K 2 ' K 32 A F N __JSEC_G2 *
   U __JS_NULLISH C __JSEC_U *
 :__JSEC_G2                     # the callee's node in __JS_CALLN, for "x.y is not a function"
   @ D { K 24 A F __JS_EVARGS C } D __JS_CURST T K 16 A F __JS_CALLN T __JS_CALLV B
 :__JSEC_U
-  ! ! ! JV_UNDEF R
+  ! ! ! JV_SKIP R
 :__JSEC_M
   D K 16 A F F JN_SUPER E __JSEC_SM *
-  __JS_EVREF C U Z __JS_GETPROP C Z __JSEC_GO B
+  D K 16 A F __JS_EVAL C                         # ( node callee base )
+  D JV_SKIP E __JSEC_U *
+  D __JS_NULLISH C K 2 ' K 32 A F P __JSEC_U *
+  Z D F JN_MEMBER E __JSEC_MM *
+  K 24 A F __JS_EVAL C __JSEC_MG B
+:__JSEC_MM
+  K 24 A F
+:__JSEC_MG
+  U Z __JS_GETPROP C Z __JSEC_GO B
 :__JSEC_SM                     # super.m(...): m from the parent, called on this
   __JS_EVREF C __JS_GETPROP C
   __JS_S_THIS F __JS_LOOKUP C D N __JSEC_SMU *
@@ -2224,16 +2262,25 @@
 
 :__JSE_MEMBER
   D K 16 A F __JS_EVAL C
+  D JV_SKIP E __JSEM_S *
   U K 32 A F N __JSEM_G *
   D __JS_NULLISH C __JSEM_U *
 
 :__JSEM_G
   U __JS_CURST T Z K 24 A F __JS_GETPROP B
 :__JSEM_U
-  ! ! JV_UNDEF R
+  ! ! JV_SKIP R
+:__JSEM_S
+  Z ! R
+:__JSE_CHAIN
+  K 16 A F __JS_EVAL C D JV_SKIP E N __JSEM_R *
+  ! JV_UNDEF
+:__JSEM_R
+  R
 
 :__JSE_INDEX
   D K 16 A F __JS_EVAL C
+  D JV_SKIP E __JSEM_S *
   U K 32 A F N __JSEX_G *
   D __JS_NULLISH C __JSEM_U *
 :__JSEX_G
@@ -2852,7 +2899,7 @@
 .quad __JSEV_U __JSEV_U __JSEV_U __JSEV_U __JSEV_U __JSEV_U
 .quad __JSX_VAR __JSX_EXPR __JSX_BLOCK __JSX_IF __JSX_FOR __JSX_FORIN __JSX_WHILE __JSX_DO
 .quad __JSX_RETURN __JSX_BREAK __JSX_CONT __JSX_THROW __JSX_TRY __JSX_NOP __JSX_SWITCH __JSX_NOP
-.quad __JSX_LABEL __JSE_TMPL __JSEV_U __JSEV_U
+.quad __JSX_LABEL __JSE_TMPL __JSE_CHAIN __JSEV_U
 
 :JS_SNAMES                     # variable, its text
 .quad __JS_S_LENGTH S_JS_LENGTH  __JS_S_PROTOTYPE S_JS_PROTOTYPE  __JS_S_CTOR S_JS_CTOR
@@ -3069,6 +3116,8 @@
 :__JS_CURST  .quad 0                 # the statement running (0: none, as while parsing)
 :__JSTH_IN   .quad 0         # __JSTH_TOP is showing the error
 :__JS_LASTV  .quad 0
+:__JS_NLOOP  .quad 0                 # loops, functions parsed
+:__JS_NFUN   .quad 0
 :__JS_ENV    .quad 0
 :__JS_GENV   .quad 0
 :__JS_CALLEE .quad 0

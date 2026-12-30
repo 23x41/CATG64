@@ -129,6 +129,14 @@
 .const __OP_JZ 30
 .const __OP_JNZ 31
 .const __OP_RET 33
+.const __OP_STORE 36
+.const __OP_DUP 2
+.const __OP_SWAP 4
+.const __OP_TOR 8
+.const __OP_RFROM 9
+.const __OP_GETREG 59
+.const __OP_EQ 24
+.const __OP_NOT 28
 .const __API_EXIT 3072
 .const __API_PUTS 3096
 .const __GENE_SANDBOX 14675968

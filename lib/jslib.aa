@@ -711,25 +711,48 @@
 :__JZRD_E
   ! Z ! Z ! R
 
-:__JSN_SORT                    # in place: insertion sort, by cmp or as strings
-  K 0 __JS_AGET C K 1
-:__JZSO_L                      # ( arr cmp i )
-  D K 3 ' K 24 A F L N __JZSO_E *
-  D
-:__JZSO_J                      # ( arr cmp i j )
-  D N __JZSO_N *
-  K 3 ' D K 2 ' K 1 S __JS_AGET C Z K 2 ' __JS_AGET C
-  K 4 ' __JS_SORTCMP C
-  K 0 G N __JZSO_N *
-  K 3 ' K 1 ' D K 1 S Z __JS_AXCH C
-  K 1 S __JZSO_J B
-:__JZSO_N
-  ! K 1 A __JZSO_L B
-:__JZSO_E
+:__JSN_SORT                    # in place, a merge sort (equal ones keep their order), by cmp or as strings
+  K 0 __JS_AGET C                                # ( arr cmp )
+  U D K 24 A F K 0 Z __JS_ASLICE C Z             # ( arr room cmp )
+  K 2 ' K 2 ' K 2 ' K 0 K 6 ' K 24 A F __JZSO_R C
   ! ! R
+:__JZSO_R                      # (a room cmp from to --)
+  U K 2 A U G __JZSO_0 *
+  U U A K 1 >                                    # ( a room cmp from to mid )
+  K 5 ' K 5 ' K 5 ' K 5 ' K 4 ' __JZSO_R C
+  K 5 ' K 5 ' K 5 ' K 3 ' K 5 ' __JZSO_R C
+  K 5 ' U K 1 S __JS_AGET C K 6 ' K 2 ' __JS_AGET C K 5 ' __JS_SORTCMP C
+  K 0 G N __JZSO_1 *                             # in order as they are
+  K 2 ' U U                                      # ( ... from to mid i j k )
+:__JZSO_L
+  D K 5 ' L N __JZSO_C *
+  K 2 ' K 4 ' L N __JZSO_J *
+  U K 5 ' L N __JZSO_I *
+  K 8 ' K 3 ' __JS_AGET C K 9 ' K 3 ' __JS_AGET C K 8 ' __JS_SORTCMP C K 0 G __JZSO_J *
+:__JZSO_I
+  K 7 ' U K 10 ' K 5 ' __JS_AGET C __JS_ASET C
+  @ K 1 A @ @ K 1 A __JZSO_L B
+:__JZSO_J
+  K 7 ' U K 10 ' K 4 ' __JS_AGET C __JS_ASET C
+  Z K 1 A Z K 1 A __JZSO_L B
+:__JZSO_C                      # back into a
+  ! ! ! K 2 '
+:__JZSO_B
+  D K 3 ' L N __JZSO_E *
+  K 6 ' U K 7 ' U __JS_AGET C __JS_ASET C
+  K 1 A __JZSO_B B
+:__JZSO_E
+  !
+:__JZSO_1
+  !
+:__JZSO_0
+  ! ! ! ! ! R
 :__JS_SORTCMP                  # (x y cmp -- n)  > 0: x goes after y
+  K 2 ' JV_UNDEF E K 2 ' JV_UNDEF E O __JZSC_U *
   D __JS_ISFN C N __JZSC_D *
   @ @ { { JV_UNDEF } } __JS_CALL2 C __JS_NUMSIGN B
+:__JZSC_U                      # undefined goes last, without asking
+  ! JV_UNDEF E Z JV_UNDEF E Z S R
 :__JZSC_D
   ! __JS_TOSTR C Z __JS_TOSTR C Z __JS_CMP B
 

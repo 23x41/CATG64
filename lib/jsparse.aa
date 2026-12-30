@@ -446,11 +446,14 @@
   __JS_TP F K 16 A F R
 :__JS_NLB                      # (-- flag)  a line ended before this token
   __JS_TP F K 24 A F K 1 P R
-:__JS_FNODE                    # (-- func)  80 bytes: +64 its text's start  +72 end, for toString
-  JN_FUNC __JS_NODE C K 16 __JS_AALLOC C ! R
+:__JS_FNODE                    # (-- func)  96 bytes: +64 its text's start  +72 end, for toString
+  JN_FUNC __JS_NODE C K 32 __JS_AALLOC C !       # +80 its code (lib/jsjit.aa)  +88 2: it has a loop
+  __JS_NFUN F K 1 A __JS_NFUN T
+  __JS_NLOOP F K 1 < K 1 O U K 88 A T R
 :__JS_FSTART                   # (-- p)  where the function here begins, at its async if there was one
   __JS_TP F __JS_PASYNC F K 5 < S K 24 A F K 1 > R
 :__JS_RANGE                    # (func p -- func)  its text: from p to the token here, less the space before that
+  U __JS_LOOPS C
   __JS_INPRE F __JSRG_NO *
   U K 64 A T
   __JS_TP F K 32 S D K 8 A F K '}' E Z F K 5 E P __JSRG_BR *
@@ -458,6 +461,11 @@
 :__JSRG_L
   D K 1 S FETCH8 K 33 L N __JSRG_E *
   K 1 S __JSRG_L B
+:__JS_LOOPS                    # (func --)  parsed: were there loops in it?
+  K 88 A D F D K 1 P N __JSRG_LK *
+  K 1 > __JS_NLOOP F E N K 1 < Z T R
+:__JSRG_LK
+  ! ! R
 :__JSRG_BR
   __JS_TP F K 8 S F K 1 > K 1 A
 :__JSRG_E                      # ( func end )
@@ -808,6 +816,7 @@
   __JS_NEXT C __JS_NEXT C __JS_PSTMT C K 16 __JS_SETF C
   __JS_LBLS F F __JS_LBLS T R
 :__JS_LTAKE                    # (loop -- loop)  the labels just before it are its own
+  __JS_NLOOP F K 1 A __JS_NLOOP T
   __JS_LBLS F
 :__JSLB_L
   D N __JSLB_E *
@@ -903,7 +912,7 @@
 :__JSST_THROW
   ! __JS_NEXT C JN_THROW __JS_NODE C __JS_PEXPR C K 16 __JS_SETF C __JS_SEMI C R
 :__JSST_TRY
-  ! __JS_NEXT C JN_TRY __JS_NODE C
+  ! __JS_NEXT C JN_TRY __JS_NODE C __JS_NFUN F K 48 __JS_SETF C
   __JS_PBLOCK C K 16 __JS_SETF C
   JK_CATCH __JS_EATK C N __JSTR_F *
   K '(' __JS_EATP C N __JSTR_CB *
@@ -913,15 +922,15 @@
 :__JSTR_F
   JK_FINALLY __JS_EATK C N __JSTR_R *
   __JS_PBLOCK C K 40 __JS_SETF C
-:__JSTR_R
-  R
-:__JSST_SWITCH                 # cases: 24-byte records, +8 the test (0: default)  +16 the statements
+:__JSTR_R                      # +48: there are functions in it
+  __JS_NFUN F U K 48 A F E N K 48 __JS_SETF B
+:__JSST_SWITCH                 # cases: 32-byte records, +8 the test (0: default)  +16 the statements
   ! __JS_NEXT C JN_SWITCH __JS_NODE C
   K '(' __JS_NEEDP C __JS_PEXPR C K 16 __JS_SETF C K ')' __JS_NEEDP C K '{' __JS_NEEDP C
   K 0 K 0
 :__JSSX_CL
   K '}' __JS_EATP C __JSSX_E *
-  K 24 __JS_AALLOC C
+  K 32 __JS_AALLOC C
   JK_CASE __JS_EATK C N __JSSX_DEF *
   __JS_PEXPR C U K 8 A T __JSSX_COL B
 :__JSSX_DEF
@@ -1249,7 +1258,15 @@
   K '[' __JS_EATP C __JSCM_IDX *
   K '(' __JS_EATP C __JSCM_CALL *
   JP_TAG __JS_EATP C __JSCM_TAG *
-  R
+  D
+:__JSCM_CH                     # ( node n )  was there a ?. in it: a chain
+  D F D JN_MEMBER E U JN_INDEX E O Z JN_CALL E O N __JSCM_CN *
+  D K 32 A F __JSCM_CY *
+  K 16 A F __JSCM_CH B
+:__JSCM_CY
+  ! JN_CHAIN __JS_NODE C Z K 16 __JS_SETF B
+:__JSCM_CN
+  ! R
 :__JS_LADDF                    # (node item -- node)  onto the list at +24, whose end is at +40
   U K 24 A F K 2 ' K 40 A F @ __JS_LADD C        # ( node h t )
   K 2 ' K 40 A T K 24 __JS_SETF B

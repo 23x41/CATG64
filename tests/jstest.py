@@ -376,6 +376,11 @@ MODULES = [
  ({'/main.mjs': "import {f} from './u.mjs'; try { f() } catch(e) { console.log(e.name) } export let late = 1; f(); late = 9; f()", '/u.mjs': "import {late} from './main.mjs'; export const f=()=>console.log(late); try { f() } catch(e) { console.log(e.name) }"},
   'ReferenceError\nReferenceError\n1\n9\n'),
 ]
+CASES += [                                      # globalThis is the global scope itself
+ ("globalThis.zq=[1]; function f(){ return typeof zq } console.log(f(), zq); zz=5; console.log(globalThis.zz, 'zz' in globalThis); var a=1; console.log(globalThis.a)", "object [ 1 ]\n5 true\n1\n"),
+ ("for (const k of ['x1','y1']) globalThis[k]=k+'!'; console.log(x1+y1); delete globalThis.x1; console.log(typeof x1, globalThis===globalThis.globalThis)", "x1!y1!\nundefined true\n"),
+ ("console.log(typeof nope, typeof toString); try { nope } catch(e) { console.log(e.name) }", "undefined function\nReferenceError\n"),
+]
 CASES += [("const F = " + json.dumps(files) + "; __modtext = u => F[u] === undefined ? undefined : [F[u], u]; __modmain('/main.mjs')", want)
           for files, want in MODULES]
 

@@ -219,8 +219,10 @@
   K 32768 __JS_AALLOC C __JS_ITAB T          # interned strings: 4096 buckets
   K 2048 __JS_AALLOC C __JS_CHRS T           # one-character strings, made when asked for
   __JS_STRINIT C
-  K 0 __JS_NEWENV C __JS_GENV T  __JS_GENV F __JS_ENV T
+  K 0 __JS_NEWOBJ C __JS_GENV T  __JS_GENV F __JS_ENV T      # (an object: it is globalThis; a scope has the same first fields)
   __JS_LIBINIT C                             # lib/jslib.aa: prototypes, console, Math ...
+  __JS_OPROTO F __JS_GENV F K 8 A T
+  __JS_GENV F &"globalThis" __JS_NAME C __JS_GENV F __JS_PSET C     # (in a page: window, lib/jsdom.aa)
   K 1 __JS_READY T R
 
 :__JS_PLACE                    # (--)  the tokens and the arena: big ones above 128 MB if there is the RAM
@@ -1556,14 +1558,15 @@
 :__JS_LOOKUP                   # (name -- slot | 0)  up the scopes
   __JS_LN T __JS_ENV F
 :__JSLK_L
-  D N __JSLK_R *
+  D K 5 L __JSLK_NO *                            # (past the global object: Object.prototype, then null)
   D __JS_LN F __JS_PFIND C D __JSLK_Y *
   ! K 8 A F __JSLK_L B
 :__JSLK_Y
   Z !
   __JS_MODN F __JS_LINKED *
-:__JSLK_R
   R
+:__JSLK_NO
+  ! K 0 R
 :__JS_LINKED                   # (slot -- slot)  an imported name's is in the scope of the module it comes from:
   D F D __JS_TYPE C K 9 E N __JSLN_R *           # an accessor with that scope at +8 and the name there at +16
   D K 8 A F __JS_TYPE C JT_ENV E N __JSLN_R *
@@ -2881,7 +2884,7 @@
 :S_JS_VALUEOF   .string "valueOf"
 :JS_LAZYN                      # the globals lib/jsprelude.js makes
 .string "Map" .string "Set" .string "WeakMap" .string "WeakSet" .string "WeakRef" .string "queueMicrotask"
-.string "globalThis" .string "structuredClone" .string "Reflect" .string "encodeURIComponent" .string "decodeURIComponent"
+.string "structuredClone" .string "Reflect" .string "encodeURIComponent" .string "decodeURIComponent"
 .string "encodeURI" .string "decodeURI" .string "atob" .string "btoa"
 .byte 0
 :JS_LAZYP                      # and the methods it adds to the built-in objects

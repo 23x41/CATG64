@@ -272,7 +272,7 @@ HTTP or HTTPS; `browse page.html` opens a file on the disk. The code is
 | arrows, PgUp PgDn Space, Home End, mouse wheel, scroll bar | scroll |
 | Tab, Enter | next link or field, follow it |
 | Backspace | back |
-| `r` | load the page again |
+| `r` | load the page again, asking the server about every picture, style sheet and script |
 | `c` | the page's own style sheets, off or on |
 | `q`, Esc | leave |
 
@@ -1335,12 +1335,23 @@ in cyan. Anything else is left in the terminal's own colours.
 
 It holds up to 15 MB.
 
+### What the browser keeps
+
+`lib/webcache.aa` keeps the pictures, style sheets and scripts of the pages you
+open in 64 MB of memory, when the machine has half a gigabyte to spare (nothing
+goes to the disk, and it is gone when the OS stops). A file is used again for as
+long as its server says (`Cache-Control`, a day at most), or ten minutes when it
+does not say, and never kept when it says `no-store`. After that the server is
+asked whether it has changed (`ETag`, `Last-Modified`), and need not send it
+again. Pages themselves are always loaded.
+
 ## Networking
 
 `lib/net.aa` + `lib/gatcnet.aa`: an Intel e1000 driver
 (polled, its interrupt masked), Ethernet, ARP, IPv4, ICMP echo, UDP, a DHCP
 client (falls back to VirtualBox's NAT defaults), DNS, and TCP (one connection,
-with retransmission). The receive path sends replies from its own buffer and
+with retransmission). For the browser it stays open: the next request to the same
+server goes out on it (HTTP/1.1), with no new TCP and TLS handshake. The receive path sends replies from its own buffer and
 never polls. The kernel commands are `net`, `ping HOST [N]`, `host NAME` and
 `dig NAME [TYPE] [@SERVER]`, and `netkit` has all 12 of its tools: ping, dig,
 whois (following referrals), nc, listen, http (HEAD), tcp port checks, resolve
@@ -1739,6 +1750,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `settingstest` | the settings: the file read with comments, odd spaces, a negative number and a name the OS does not know; the file written and read back; every setting changed by its own step and stopped at its limits; typing the text ones; the desktop's colours, wallpaper, volume, sounds, clock and tz taken from it; the wallpaper drawn from a gene, every dot of the chaos game against Python; the start-up command the kernel runs; `W` in `lens`; the OS's own build of it |
 | `filestest` | the file manager: the listing sorted folders first and then by name; going in and out of folders; new, copy, move and delete, each checked against the bytes on the disk afterwards; the mouse, its five buttons and the second click; the panel for DNA, a PNG, text and a program; the chaos game and the decoded picture pixel for pixel against the same in Python; a folder that is not there and a name too long; the OS's own build of it |
 | `ncbiapptest` | `ncbi`, against a fake NCBI: the searches it sends, what it takes for a record's number and the order of its list, all compared with `playground/ncbi.js` run in node; the file saved byte for byte, opened again without asking, on to `lens` and back; download all; save as, rename and delete; which programs are grey, and why; `ncbiapptest.py open`: other programs with the file, and back; no network, NCBI busy or in trouble, downloads cut short, records too big; the help pages, the mouse, the pixels; the OS's own build of it |
+| `webcachetest` | connections that stay open: which requests share one, in chunks, after redirects, when the server hangs up; what is kept between pages, for how long, `r`, 304 |
 | `webgettest` | `WEBGET`: files in pieces, chunked ones, error pages, Esc before and during a download, a server that goes quiet, none at all; nothing printed meanwhile |
 | `runnexttest` | `RUNNEXT`: a program that has another take its place, at the shell and in a window, whose title changes too; `RUNBACK`: the first one comes back, after the editor as well, but not when its window was closed |
 | `sheettest` | the spreadsheet: whole sheets of formulas -- numbers, brackets, cells, the five functions, ranges, lists and nesting, every way of writing one wrongly -- against the same grammar and the same truncating division written out again in Python; rings of cells; typing, the cursor and the edges of the sheet; the file saved and read again, byte for byte; the DNA fill against the bases counted in Python; the highlight in the pixels; the OS's own build of it |

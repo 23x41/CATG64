@@ -461,7 +461,8 @@
 :__BRK_Q     K 1 __BR_QUIT T R
 :__BRK_RL
   __BR_URL __BR_TGT __FX_SCPY C
-  __BR_TGT __BR_LOAD C __BRG_R *
+  K 1 __WC_SKIP T                                # not from what is kept: ask the server
+  __BR_TGT __BR_LOAD C K 0 __WC_SKIP T __BRG_R *
   __BRG_F B
 
 :__BRK_CSS                     # c: with the page's own style sheets, or without

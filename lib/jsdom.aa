@@ -350,7 +350,7 @@
 :__JSDRS_SRC                   # ( node attr )  <script src=...>: fetched (lib/jsnet.aa), then run
   Z ! D K 16 A F Z K 24 A F K 1000 __MIN C       # ( p n )
   D { JX_T2 Z MOVE } JX_T2 A K 0 Z STORE8
-  JX_T2 __JX_LOADC C D K 0 L __JSDRS_BAD *
+  K 1 __JX_KEEP T JX_T2 __JX_LOADC C K 0 __JX_KEEP T D K 0 L __JSDRS_BAD *
   ! __JX_FST F K 400 L N __JSDRS_BAD0 *
   JX_T2 D                                        # its file's name: after the last slash, before a ?
 :__JSDRS_NM                    # ( start p )

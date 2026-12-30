@@ -57,12 +57,12 @@ STUB = """
   ! K 0x0100007F K 1 R
 :__TCP_CONNECT                 # (ip port ms -- 1)  the test opens a socket when it sees __CONNS change
   ! ! !
-  K 0 __TQ_FIN T K 0 __TQ_RST T K 0 __TQ_RXN T K 0 __RXINN T K 0 __TXN T K 4 __TQ_ST T
+  K 0 __TQ_FIN T K 0 __TQ_RST T K 0 __TQ_RXN T K 0 __RXINN T K 0 __TXN T K 2 __TQ_ST T
   __CONNS F K 1 A __CONNS T K 1 R
 :__TCP_SEND                    # (buf n -- ok)  into __TXB for the test to take
   D { __TXB __TXN F A Z m } __TXN F A __TXN T K 1 R
-:__TCP_CLOSE
-  K 0 __TQ_ST T R
+:__TCP_CLOSE0
+  K 0 __TCP_KEPT T K 0 __TQ_ST T R
 :__NET_POLL                    # what the test put in __RXIN arrives
   __RXINN F N __NP_R *
   __RXIN __TQ_RX __TQ_RXN F A __RXINN F MOVE
@@ -150,9 +150,9 @@ srv.shutdown()
 
 console = em.out.getvalue().decode("latin-1")
 ok(len(requests) == len(URLS), f"one connection per picture ({len(requests)})")
-ok(all(r.startswith(b"GET /" + f.encode() + b" HTTP/1.0\r\n") and
+ok(all(r.startswith(b"GET /" + f.encode() + b" HTTP/1.1\r\n") and
        f"Host: 127.0.0.1:{PORT}\r\n".encode() in r for r, f in zip(requests, FILES)),
-   "each request: GET /name HTTP/1.0, with the Host and port")
+   "each request: GET /name HTTP/1.1, with the Host and port")
 
 
 def res(i): return struct.unpack_from("<6q", em.mem, at["RES"] + 48 * i)

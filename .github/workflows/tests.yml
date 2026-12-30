@@ -435,6 +435,9 @@ jobs:
       - name: "pictures over the network: a real web server, the browser's fetch (lib/http.aa) and decoder on the emulator"
         if: contains(needs.pick.outputs.tests, ' imgnettest ')
         run: python3 tests/imgnettest.py
+      - name: "connections that stay open and files kept between pages (lib/http.aa, lib/webcache.aa), against a server that counts"
+        if: contains(needs.pick.outputs.tests, ' webcachetest ')
+        run: python3 tests/webcachetest.py
       - name: "cookies (lib/cookie.aa): whose they are, where they go, how long they stay, over HTTP and from scripts"
         if: contains(needs.pick.outputs.tests, ' cookietest ')
         run: python3 tests/cookietest.py

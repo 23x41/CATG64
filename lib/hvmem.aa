@@ -4,6 +4,7 @@
 #   __HVM_TAKE (n -- addr | 0)  n pages in a row, or 0 if there is no such row
 #   __HVM_GIVE (addr n --)      give them back
 #   __HVM_FREE (-- n)           how many are left
+#   __HVM_SPARE (-- addr | 0)   64 MB to keep, when more than half a gigabyte is free
 #
 # Everything from 0x18200000 up is for them: the kernel, its desktop, the
 # browser and the editor all stay below (see the README's memory map), so
@@ -47,6 +48,13 @@
 :HVMT_NO0
   !
 :HVMT_NO
+  K 0 R
+
+:__HVM_SPARE                   # (-- addr | 0)  __SPAREHOOK: 64 MB for good, if that leaves plenty
+  __AS_RAMTOP C HVM_FIRST K 21 < L __HVMS_NO *   # (HVM_MAP itself is up there)
+  __HVM_FREE C K 256 L __HVMS_NO *
+  K 32 __HVM_TAKE B
+:__HVMS_NO
   K 0 R
 
 :__HVM_GIVE

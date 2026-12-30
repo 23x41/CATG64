@@ -18,7 +18,12 @@
 #                          second.  -1: nothing came, or not all of it; -2: Esc or Ctrl-C.
 #                          __WEB_WHY is then the last line it would have printed
 #
-# HTTP/1.0 GET (or POST), up to 5 redirects; a chunked body (some servers send one
+# A page's many files mostly come from one server: __HTTP_GET asks with
+# HTTP/1.1 and leaves the connection open (__TCP_KEPT, lib/net.aa), and
+# the next request to the same server goes out on it, with no new TCP and
+# TLS handshake.  If the server has hung up meanwhile, a new one is made.
+#
+# HTTP/1.0 GET (or POST) otherwise, up to 5 redirects; a chunked body (some servers send one
 # even to HTTP/1.0: github.com) is de-chunked on the way.  http://
 # and https:// (TLS 1.3 in lib/tls.aa: the server's certificate must
 # lead to one of Mozilla's roots and name the host).  The body goes to the file
@@ -62,7 +67,9 @@
   K 0 __HG_HOPS T K 0 __HG_WERR T K -1 __HG_ID T K 0 __HG_MN T
   K 1 __HG_TOSCR T K 1 __HG_TOMEM T K -1 __HG_GOT T
   K 0 __HG_CT STORE8 K 0 __HG_STATUS T K 0 __HG_STOP T
+  __NET_HOLD F { K 1 __NET_HOLD T              # (redirects close and open: it stays ours)
   __HGW_AGAIN C
+  } __NET_HOLD T
   K 0 __HG_TOMEM T
   __NET_FREEIDLE C
   __HG_GOT F K 0 L __HGG_NONE *
@@ -102,11 +109,15 @@
   ! R
 :__HGW_AGAIN
   __HG_PARSE C N __HGW_R *
+  __HG_CANREUSE C __HGW_REUSE *
   "connecting to " __HG_HOSTP F __PUTS C ":" __HG_PORT F __PUTN C " ... "
   __TCP_CLOSE C K 0 __TQ_RXN T
   __HG_HOSTP F __HG_PORT F K 10 __NK_OPEN C D K 1 E __HGW_CON0 *
   K -1 E __HGW_NORES *
   "failed: " __NKO_WHY F __PUTS C CR R
+:__HGW_REUSE                   # the connection the last request left open
+  K 0 __TCP_KEPT T K 1 __HG_REUSED T K 0 __TQ_RXN T
+  "asking " __HG_HOSTP F __PUTS C " again" CR __HGW_CON B
 :__HGW_NORES
   "cannot resolve " __HG_HOSTP F __PUTS C CR R
 :__HGW_NOFS
@@ -130,11 +141,22 @@
   &"GET " __HG_POST F N __HGW_GET *
   ! &"POST "
 :__HGW_GET
-  __HG_QS C __HG_PATH __HG_QS C &" HTTP/1.0\r\nHost: " __HG_QS C __HG_HOSTP F __HG_QS C
+  __HG_QS C __HG_PATH __HG_QS C
+  &" HTTP/1.0\r\nHost: " __HG_KEEPS C N __HGW_V10 *
+  ! &" HTTP/1.1\r\nHost: "
+:__HGW_V10
+  __HG_QS C __HG_HOSTP F __HG_QS C
   __HG_PORT F __HG_DPORT C E __HGW_H80 *
   &":" __HG_QS C __HG_PORT F __HG_NUM __NK_ITOA C __HG_NUM __HG_QS C
 :__HGW_H80
-  &"\r\nUser-Agent: CATG64-wget/1.0\r\nAccept: */*\r\nConnection: close\r\n" __HG_QS C
+  &"\r\nUser-Agent: CATG64-wget/1.0\r\nAccept: */*\r\nConnection: " __HG_QS C
+  &"close\r\n" __HG_KEEPS C N __HGW_KA *
+  ! &"keep-alive\r\n"
+:__HGW_KA
+  __HG_QS C
+  __HG_COND FETCH8 N __HGW_NCOND *
+  __HG_COND __HG_QS C                            # lib/webcache.aa: only if it has changed
+:__HGW_NCOND
   __CK_SEND C                                    # lib/cookie.aa
   __HG_POST F N __HGW_NOB *
   &"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " __HG_QS C
@@ -154,9 +176,13 @@
   __N_CANCEL C __HGW_INT0 *
   __TICKS F __HG_END F L __HGW_HEAD *
 :__HGW_NOHEAD
+  __HG_REUSED F __TQ_RXN F N P __HGW_AFRESH *    # it had hung up: not the server's answer
   __TCP_CLOSE C K 0 __TQ_RXN T "no HTTP response" CR R
 :__HGW_LOST
+  __HG_REUSED F __HGW_AFRESH *
   __TCP_CLOSE C K 0 __TQ_RXN T "connection lost" CR R
+:__HGW_AFRESH
+  __TCP_CLOSE C K 0 __TQ_RXN T __HGW_AGAIN B
 :__HGW_INT0
   K 1 __HG_STOP T
   __TCP_CLOSE C K 0 __TQ_RXN T "interrupted" CR R
@@ -165,7 +191,9 @@
   __NKH_HL F K 4 A __HG_BODY T
   __TQ_RX __HG_HDR __NKH_HL F K 16000 __MIN C D __HG_N T MOVE
   K 0 __HG_HDR __HG_N F A STORE8
+  &"\netag:" __HG_ETAG __HG_FIELD C &"\nlast-modified:" __HG_LMOD __HG_FIELD C
   __HG_HDR __NK_LOWER C
+  &"\ncache-control:" __HG_CC __HG_FIELD C
   "  " __TQ_RX
 :__HGW_SL                      # the status line   ( p )
   D FETCH8 D K 32 L __HGW_SE *
@@ -188,6 +216,12 @@
   __HG_HDR &"chunked" __NK_FIND C N __HGW_NOCH *
   K 1 __HG_CHUNK T "  chunked" CR
 :__HGW_NOCH
+  __HG_STATUS F K 304 E __HG_STATUS F K 204 E O N __HGW_BODY *
+  K 0 __HG_CLEN T K 0 __HG_CHUNK T               # these have no body, whatever they say
+:__HGW_BODY
+  __HG_CHUNK F N __HGW_CL *
+  K -1 __HG_CLEN T
+:__HGW_CL
   K 0 __HG_CT STORE8
   __HG_HDR &"\ncontent-type:" __NK_FIND C D N __HGW_NOCT0 *
   K 14 A __HG_CTP T K 0 __HG_CTN T
@@ -249,7 +283,7 @@
   __HG_STATUS F K 304 L N __HGR_KEEP *
   K 0 __HG_POST T                                # 301 302 303: on with a GET
 :__HGR_KEEP
-  __TCP_CLOSE C K 0 __TQ_RXN T
+  __TQ_RXN F __HG_BODY F S __HG_CLEN F E __HG_CLEN F K -1 E N P __HG_ENDCON C     # all of it is in: the connection can stay
   "redirected to " __HG_URL __PUTS C CR
   __HG_HOPS F K 1 A __HG_HOPS T __HGW_AGAIN B
 :__HGW_NOLOC
@@ -269,10 +303,14 @@
 :__HGW_BL
   __HG_WERR F __HGW_WERR *
   __HG_CLEN F K 0 L __HGW_B1 *
-  __HG_GOT F __TQ_RXN F A __HG_CLEN F L N __HGW_LAST *    # all of it
+  __HG_GOT F __TQ_RXN F A __HG_CLEN F L N __HGW_ALL *     # all of it
 :__HGW_B1
   __NET_POLL C
   __TQ_RXN F K 0x80000 G __HGW_FLUSH *
+  __HG_CHUNK F __HG_TOMEM F P N __HGW_NCH *      # chunks say themselves where they end
+  __HG_CST F K 5 E __HGW_ALL *
+  __TQ_RXN F __HGW_FLUSH *
+:__HGW_NCH
   __TQ_FIN F __TQ_RST F O __HGW_LAST *
   __TQ_ST F N __HGW_LAST *
   __N_CANCEL C __HGW_INT *
@@ -289,6 +327,8 @@
   __HG_GOT F __TQ_RXN F A __WEB_HOOK F C __HGW_BL B
 :__HGW_FLUSH
   __TQ_RX __TQ_RXN F __HG_PUT C K 0 __TQ_RXN T K 0 __HG_LASTN T __HGW_BL B
+:__HGW_ALL
+  K 1 __HG_WHOLE T
 :__HGW_LAST
   __TQ_RX __TQ_RXN F __HG_PUT C __HGW_DONE B
 :__HGW_TIMEOUT
@@ -318,13 +358,67 @@
 :__HGW_D2
   CR R
 
-:__HGW_END                     # close the connection, write the file out
-  __TCP_CLOSE C K 0 __TQ_RXN T
+:__HGW_END                     # close the connection (or leave it for the next request), write the file out
+  __HG_WHOLE F __HG_ENDCON C
   __HG_TOSCR F __HGE_R *
   __FS_SYNC C __HGE_R *
   K 1 __HG_WERR T
 :__HGE_R
   R
+
+:__HG_KEEPS                    # (-- flag)  this request may leave the connection open
+  __HG_TOMEM F __HG_POST F N P R
+:__HG_ENDCON                   # (whole --)  after an answer: keep the connection if both sides want to, else close it
+  __HG_KEEPS C P __HG_HDR &"http/1.1" __NK_FIND C __HG_HDR E P
+  __HG_HDR &"\nconnection: close" __NK_FIND C N P __HG_HDR &"\nconnection:close" __NK_FIND C N P
+  __TQ_ST F K 2 E P __TL_CLOSED F __TL_ON F P N P N __HGEC_NO *
+  __HG_HOSTP F __HG_KHOST __FX_SCPY C __HG_PORT F __HG_KPORT T __HG_TLS F __HG_KTLS T
+  __TICKS F K 6000 A __HG_KEND T
+  K 0 __TQ_RXN T K 1 __TCP_KEPT T R
+:__HGEC_NO
+  __TCP_CLOSE C K 0 __TQ_RXN T R
+:__HG_CANREUSE                 # (-- flag)  the open connection goes where this request does
+  K 0 __HG_REUSED T K 0 __HG_WHOLE T
+  __NET_LOCK C
+  __TCP_KEPT F __HG_KEEPS C P N __HGCR_NO *
+  __NET_POLL C
+  __TQ_ST F K 2 E __TQ_FIN F __TQ_RST F O N P  __TL_CLOSED F __TL_ON F P N P
+  __HG_PORT F __HG_KPORT F E P __HG_TLS F __HG_KTLS F E P __TICKS F __HG_KEND F L P N __HGCR_NO *
+  __HG_HOSTP F __HG_KHOST __STREQ C R
+:__HGCR_NO
+  K 0 R
+:__HG_FIELD                    # (name dst --)  a header's value from __HG_HDR, up to 250 bytes ("" if it is not there)
+  __HG_FD T K 0 __HG_FD F STORE8
+  __HG_HDR Z __HG_FINDI C D N __HGFD_NO *
+:__HGFD_SP                     # ( p )
+  D FETCH8 K 32 E N __HGFD_V *
+  K 1 A __HGFD_SP B
+:__HGFD_V
+  K 0
+:__HGFD_L                      # ( p n )
+  U U A FETCH8 D K 32 L __HGFD_E *
+  U __HG_FD F A STORE8
+  K 1 A D K 250 L __HGFD_L *
+  D
+:__HGFD_E
+  ! __HG_FD F A K 0 Z STORE8
+:__HGFD_NO
+  ! R
+:__HG_FINDI                    # (text name -- after it | 0)  name in small letters, the text as it comes
+  __HG_FN T
+:__HGFI_L                      # ( p )
+  D FETCH8 N __HGFI_NO *
+  D __HG_FN F
+:__HGFI_C                      # ( p q n )
+  D FETCH8 N __HGFI_Y *
+  U FETCH8 D K 65 S K 26 ULT K 5 < O U FETCH8 E N __HGFI_NX *
+  K 1 A Z K 1 A Z __HGFI_C B
+:__HGFI_NX
+  ! ! K 1 A __HGFI_L B
+:__HGFI_Y
+  ! Z ! R
+:__HGFI_NO
+  ! K 0 R
 
 :__HG_PROGRESS                 # "\r  123 KB of 456 KB"
   "\r\e[K  " __HG_GOT F __TQ_RXN F A K 10 > __PUTN C " KB"
@@ -364,22 +458,33 @@
 # hex (maybe ";extensions"), the bytes, and CR LF; length 0 ends it.
 #   __HG_CST  0 the length   1 the rest of the length line
 #             2 inside a chunk (__HG_CSZ bytes to go)
-#             3 the CR LF after a chunk   4 the end (trailers ignored)
+#             3 the CR LF after a chunk   4 lines after the last (ignored), up
+#             to an empty one   5 the end
 # ---------------------------------------------------------------------
 :__HG_DECH                     # (buf n --)
   __HG_DN T __HG_DP T
 :__HGD_L
   __HG_DN F N __HGD_R *
   __HG_CST F K 2 E __HGD_DATA *
-  __HG_CST F K 4 E __HGD_R *
+  __HG_CST F K 5 E __HGD_R *
   __HG_DP F FETCH8
   __HG_DP F K 1 A __HG_DP T  __HG_DN F K 1 S __HG_DN T
   __HG_CST F N __HGD_SIZE *
+  __HG_CST F K 4 E __HGD_TRAIL *
   K 10 E N __HGD_L *                           # 1 and 3: to the end of the line
   __HG_CST F K 3 E __HGD_NEXT *
 :__HGD_EOL                     # the length line is over
   __HG_CSZ F __HGD_TODATA *
-  K 4 __HG_CST T __HGD_L B
+  K 4 __HG_CST T K 0 __HG_CTL T __HGD_L B
+:__HGD_TRAIL                   # ( c )
+  D K 10 E __HGD_TLF *
+  K 13 E __HGD_L *
+  K 1 __HG_CTL T __HGD_L B
+:__HGD_TLF
+  ! __HG_CTL F N __HGD_TEND *
+  K 0 __HG_CTL T __HGD_L B
+:__HGD_TEND
+  K 5 __HG_CST T __HGD_L B
 :__HGD_TODATA
   K 2 __HG_CST T __HGD_L B
 :__HGD_NEXT
@@ -513,6 +618,19 @@
 :__HG_DK      .quad 0
 :__HG_CTP     .quad 0
 :__HG_CTN     .quad 0
+:__HG_CTL     .quad 0
+:__HG_REUSED  .quad 0           # this request went out on the connection of the one before
+:__HG_WHOLE   .quad 0           # all of the answer came
+:__HG_KPORT   .quad 0
+:__HG_KTLS    .quad 0
+:__HG_KEND    .quad 0
+:__HG_FD      .quad 0
+:__HG_FN      .quad 0
+:__HG_KHOST   .zero 1024
+:__HG_COND    .zero 512         # a header line for a request that may be answered 304
+:__HG_ETAG    .zero 256
+:__HG_LMOD    .zero 256
+:__HG_CC      .zero 256
 :__HG_STOP    .quad 0           # 1: a key stopped it, 2: the server went quiet
 :__WEB_HOOK   .quad 0
 :__WEB_N      .quad 0

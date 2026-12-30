@@ -1,0 +1,580 @@
+# =====================================================================
+# jsco.aa  --  coroutines for lib/js.aa: generators, async functions, yield,
+#              await, for-of a step at a time; and Proxy
+#
+# The evaluator walks the tree with the codon stacks, so a function that is to
+# stop in the middle has to take its part of both stacks with it.  __CO_RUN
+# notes where the stacks are and starts the function; __CO_SUSPEND copies what
+# has been put on them since into the heap, puts the stacks back, and is
+# then back in __CO_RUN; the next __CO_RUN copies it all onto the stacks as
+# they are now, and returns to where __CO_SUSPEND was called.  Nothing on the
+# stacks points into the stacks but the try blocks in __JS_FRAMES: those are kept
+# as distances from the start.
+#
+# A coroutine is a buffer (heap type 7) with the CO_... below.  A generator is an
+# object of host class 20 with it at +32.  An async function's promise is settled
+# when it ends; its awaits are reactions of kind 4 (lib/jsnet.aa).  An async
+# generator keeps the next() calls that came in CO_Q: [mode value promise].
+#
+# A throw of a heap buffer (type 7, which no script can hold) is a generator's
+# return(v): the try blocks on the way run their finally, not their catch.
+# =====================================================================
+.const CO_STATE  16            # 0 not begun, 1 suspended, 2 running, 3 over
+.const CO_F      24            # the function, its this and arguments
+.const CO_THIS   32
+.const CO_ARGS   40
+.const CO_DS     48            # its data stack, and how many bytes
+.const CO_DN     56
+.const CO_RS     64            # its return stack
+.const CO_RN     72
+.const CO_FR     80            # its try blocks, and how many
+.const CO_FN     88
+.const CO_ENV    96
+.const CO_DEP    104
+.const CO_CUR    112
+.const CO_VAL    120           # what goes in or came out
+.const CO_MODE   128           # 0 a value, 1 thrown, 2 return(v)
+.const CO_PROM   136           # an async function's promise
+.const CO_DB     144           # where the stacks, the try blocks and the depth were when it was run
+.const CO_RB     152
+.const CO_NB     160
+.const CO_DPB    168
+.const CO_PREV   176           # the coroutine that ran it
+.const CO_WHY    184           # suspended by 0 an await, 1 a yield
+.const CO_KIND   192           # 0 a generator, 1 an async function, 2 an async generator
+.const CO_Q      200
+.const CO_SLOTS  26
+.const JC_GEN    20            # host classes (+40 of an object)
+.const JC_PROXY  21
+
+# ---------------------------------------------------------------------
+# running and stopping
+# ---------------------------------------------------------------------
+:__CO_NEW                      # (f this args kind -- co)
+  CO_SLOTS __JS_NEWBUF C
+  D { CO_KIND A T } D { CO_ARGS A T } D { CO_THIS A T } D { CO_F A T } R
+
+:__CO_RUN                      # (co -- over)  until it stops: what came is in its CO_VAL, CO_MODE
+  __JS_NFR F U CO_FN A F A K 61 G __COR_DEEP *
+  __JS_CO F U CO_PREV A T  D __JS_CO T
+  __JS_NFR F U CO_NB A T  __JS_DEPTH F U CO_DPB A T
+  D CO_STATE A F  K 2 K 2 ' CO_STATE A T         # ( co old )
+  __JS_ENV F { __JS_CURST F { __JS_CT F {
+  __CO_GO C
+  } __JS_CT T } __JS_CURST T } __JS_ENV T
+  __JS_CO F
+  D CO_PREV A F __JS_CO T  K 0 U CO_PREV A T
+  D CO_DPB A F __JS_DEPTH T
+  CO_STATE A F K 3 E R
+:__COR_DEEP
+  ! &"too much recursion" &"RangeError" __JS_ERRTHROW B
+
+:__CO_GO                       # (co old --)  returns when it stops
+  K 16 GETREG K 2 ' CO_RB A T
+  K 17 GETREG K 16 A K 2 ' CO_DB A T
+  __CO_RESUME *
+  K 0 __JS_CT T
+  D __CO_BODY __JS_PROTECT C                     # ( co threw )
+  Z K 3 U CO_STATE A T Z
+  N __COG_R0 *
+  __JS_EXC F __JS_TYPE C K 7 E __COG_RET *
+  __JS_EXC F U CO_VAL A T  K 1 Z CO_MODE A T R
+:__COG_RET
+  __JS_EXC F K 16 A F U CO_VAL A T  K 0 Z CO_MODE A T R
+:__COG_R0
+  ! R
+:__CO_BODY                     # (co --)
+  D CO_F A F U CO_THIS A F K 2 ' CO_ARGS A F __JS_CALLJS0 C
+  U CO_VAL A T  K 0 Z CO_MODE A T R
+
+:__CO_SUSPEND                  # (--)  back to __CO_RUN's caller; returns when the coroutine is run again
+  K 17 GETREG __CO_D T  K 16 GETREG __CO_R T
+  __JS_CO F CO_DB A F __CO_D F S  __JS_CO F CO_RB A F __CO_R F S  # ( dn rn )
+  D __JS_CO F CO_RN A T  K 3 > __JS_NEWBUF C __JS_CO F CO_RS A T
+  D __JS_CO F CO_DN A T  K 3 > __JS_NEWBUF C __JS_CO F CO_DS A T
+  __JS_NFR F __JS_CO F CO_NB A F S D __JS_CO F CO_FN A T
+  K 2 < __JS_NEWBUF C __JS_CO F CO_FR A T
+  K 0
+:__COS_F                       # ( i )  the try blocks
+  D __JS_CO F CO_FN A F L N __COS_FE *
+  D __JS_CO F CO_NB A F A K 5 < __JS_FRAMES A __CO_P T
+  D K 5 < __JS_CO F CO_FR A F K 16 A A __CO_Q T
+  __CO_P F F __JS_CO F CO_DB A F S __CO_Q F T
+  __CO_P F K 8 A F __JS_CO F CO_RB A F S __CO_Q F K 8 A T
+  __CO_P F K 16 A F __CO_Q F K 16 A T
+  __CO_P F K 24 A F __JS_CO F CO_DPB A F S __CO_Q F K 24 A T
+  K 1 A __COS_F B
+:__COS_FE
+  !
+  __JS_ENV F __JS_CO F CO_ENV A T  __JS_CURST F __JS_CO F CO_CUR A T
+  __JS_DEPTH F __JS_CO F CO_DPB A F S __JS_CO F CO_DEP A T
+  __JS_CO F CO_NB A F __JS_NFR T
+  K 1 __JS_CO F CO_STATE A T
+  __CO_D F __JS_CO F CO_DS A F K 16 A __JS_CO F CO_DN A F MOVE
+  __CO_R F __JS_CO F CO_RS A F K 16 A __JS_CO F CO_RN A F MOVE
+  __JS_CO F CO_DB A F K 17 SETREG
+  __JS_CO F CO_RB A F K 16 SETREG R
+
+:__CO_RESUME                   # (co --)  in __CO_GO: its stacks onto ours
+  __CO_X T K 0
+:__CORE_F
+  D __CO_X F CO_FN A F L N __CORE_FE *
+  D __CO_X F CO_NB A F A K 5 < __JS_FRAMES A __CO_P T
+  D K 5 < __CO_X F CO_FR A F K 16 A A __CO_Q T
+  __CO_Q F F __CO_X F CO_DB A F A __CO_P F T
+  __CO_Q F K 8 A F __CO_X F CO_RB A F A __CO_P F K 8 A T
+  __CO_Q F K 16 A F __CO_P F K 16 A T
+  __CO_Q F K 24 A F __CO_X F CO_DPB A F A __CO_P F K 24 A T
+  K 1 A __CORE_F B
+:__CORE_FE
+  !
+  __CO_X F CO_NB A F __CO_X F CO_FN A F A __JS_NFR T
+  __CO_X F CO_ENV A F __JS_ENV T  __CO_X F CO_CUR A F __JS_CURST T
+  __CO_X F CO_DPB A F __CO_X F CO_DEP A F A __JS_DEPTH T  K 0 __JS_CT T
+  __CO_X F CO_DB A F __CO_X F CO_DN A F S K 17 SETREG      # below what is copied, then the copy
+  __CO_X F CO_RB A F __CO_X F CO_RN A F S K 16 SETREG
+  __CO_X F CO_DS A F K 16 A  __CO_X F CO_DB A F __CO_X F CO_DN A F S  __CO_X F CO_DN A F MOVE
+  __CO_X F CO_RS A F K 16 A  __CO_X F CO_RB A F __CO_X F CO_RN A F S  __CO_X F CO_RN A F MOVE
+  K 0 __CO_X F CO_DS A T K 0 __CO_X F CO_RS A T K 0 __CO_X F CO_FR A T K 0 __CO_X F CO_FN A T R
+
+:__CO_GOT                      # (-- v)  what the coroutine was run again with
+  __JS_CO F CO_VAL A F  __JS_CO F CO_MODE A F
+  D N __COGT_V *
+  K 1 E __JS_THROW *
+  __JS_CO F CO_KIND A F K 2 E N __CO_RETTHROW *
+  __JS_AWAIT C
+:__CO_RETTHROW                 # (v --)  the function returns v from here
+  K 1 __JS_NEWBUF C U U K 16 A T Z ! __JS_THROW B
+:__COGT_V
+  ! R
+
+# ---------------------------------------------------------------------
+# await and yield
+# ---------------------------------------------------------------------
+:__JS_AWAIT                    # (v -- v)  a promise's value, or its reason thrown
+  __JS_CO F D N __JSAW_TOP *
+  CO_KIND A F N __JSAW_TOP1 *
+  __JX_TOP C K 32 A F __JS_CO F JV_UNDEF K 4 JV_UNDEF __JX_REACT2 C !
+  K 0 __JS_CO F CO_WHY A T
+  __CO_SUSPEND C __CO_GOT B
+:__JSAW_TOP
+  !
+:__JSAW_TOP1                   # outside any async function: jobs run until it is settled
+  D __JX_ISP C N __JSAW_R *
+  __JX_DRAIN C
+:__JSAW_L
+  D K 32 A F K 0 __JS_AGET C
+  D N __JSAW_P *
+  K 1 E __JSAW_OK *
+  K 32 A F K 1 __JS_AGET C __JS_THROW B
+:__JSAW_OK
+  K 32 A F K 1 __JS_AGET C
+:__JSAW_R
+  R
+:__JSAW_P                      # still pending: the browser runs its soonest timer, if there is one
+  ! __JS_AWAITHOOK F D N __JSAW_U *
+  C N __JSAW_U0 *
+  __JX_DRAIN C __JSAW_L B
+:__JSAW_U
+  !
+:__JSAW_U0
+  ! JV_UNDEF R
+
+:__CO_YIELDRAW                 # (v --)  handed out; what came back is in CO_VAL, CO_MODE
+  __JS_CO F D N __COY_BAD *
+  CO_VAL A T  K 1 __JS_CO F CO_WHY A T K 0 __JS_CO F CO_MODE A T __CO_SUSPEND B
+:__COY_BAD
+  ! ! &"yield outside a generator" &"SyntaxError" __JS_ERRTHROW B
+:__JS_YIELD                    # (v -- v)
+  __JS_CO F D N __COY_1 *
+  D CO_KIND A F K 2 E N __COY_1 *
+  ! __JS_AWAIT C __JS_CO F
+:__COY_1
+  ! __CO_YIELDRAW C __CO_GOT B
+
+:__JS_YIELDALL                 # (iterable -- v)  yield*: everything it gives, one after another
+  __JS_CO F D N __COY_BAD *
+  CO_KIND A F K 2 E __JS_GETITER C               # ( it )
+  JV_UNDEF K 0
+:__COA_L                       # ( it v mode )
+  D N __COA_NEXT *
+  K 1 E __COA_THROW *
+  U &"return" __JS_NAME C __JS_GETPROP C D __JS_ISFN C N __COA_NORET *
+  K 2 ' K 2 ' __JS_CALL1 C __COA_AW C            # ( it v result )
+  D __JS_S_DONE F __JS_GETPROP C __JS_TOBOOL C N __COA_GIVE *
+  __JS_S_VALUE F __JS_GETPROP C __CO_RETTHROW B
+:__COA_NORET
+  ! Z ! __CO_RETTHROW B
+:__COA_THROW
+  U &"throw" __JS_NAME C __JS_GETPROP C D __JS_ISFN C N __COA_NOTHR *
+  K 2 ' K 2 ' __JS_CALL1 C __COA_RES B
+:__COA_NOTHR
+  ! __JS_THROW B
+:__COA_NEXT
+  ! U __JS_S_NEXT F __JS_GETPROP C K 2 ' K 2 ' __JS_CALL1 C
+:__COA_RES
+  __COA_AW C
+  D __JS_S_DONE F __JS_GETPROP C __JS_TOBOOL C __COA_E *
+:__COA_GIVE                    # ( it v result )
+  Z ! __JS_S_VALUE F __JS_GETPROP C __CO_YIELDRAW C
+  __JS_CO F CO_VAL A F __JS_CO F CO_MODE A F __COA_L B
+:__COA_E
+  Z ! Z ! __JS_S_VALUE F __JS_GETPROP B
+:__COA_AW                      # (result -- result)  an async generator waits for it
+  __JS_CO F CO_KIND A F K 2 E __JS_AWAIT *
+  R
+
+# ---------------------------------------------------------------------
+# calling an async function or a generator
+# ---------------------------------------------------------------------
+:__CO_CALL                     # (f this args -- promise | generator)  for __JS_CALLJS
+  K 2 ' K 8 A F K 40 A F                         # flags: 32 async, 128 a generator
+  D K 128 P N __COC_ASYNC *
+  K 32 P K 4 > __CO_NEW C                        # ( co )
+  D CO_KIND A F __COC_AG *
+  __JS_GPROTO F __COC_OBJ B
+:__COC_AG
+  __JS_NEWARR C U CO_Q A T
+  __JS_AGPROTO F
+:__COC_OBJ
+  __JS_NEWOBJ C Z U K 32 A T JC_GEN U K 40 A T R
+:__COC_ASYNC
+  ! K 1 __CO_NEW C
+  __JX_NEWP C D K 2 ' CO_PROM A T Z __CO_STEP B
+
+:__CO_STEP                     # (co --)  run it on, and tell who waits for it
+  D __CO_RUN C                                   # ( co over )
+  U CO_KIND A F K 2 E __COP_AG *
+  N __COP_R *                                    # (an await: its reaction brings it back)
+  D CO_PROM A F Z __CO_OUT C __COP_END B
+:__COP_END                     # (p v threw --)
+  __COP_REJ *
+  __JX_RESOLVE B
+:__COP_REJ
+  K 2 Z __JX_SETTLE B
+:__COP_R
+  ! R
+:__CO_OUT                      # (co -- v threw)
+  D CO_VAL A F Z CO_MODE A F K 1 E R
+:__COP_AG                      # an async generator
+  __COP_AGE *
+  D CO_WHY A F N __COP_R *
+  D __CO_QTAKE C U CO_VAL A F K 0 __CO_RESULT C __JX_RESOLVE C       # a yield: the oldest next() has its answer
+:__COP_AGN                     # ( co )  another waiting?
+  D CO_Q A F K 24 A F N __COP_R *
+  D CO_Q A F K 0 __JS_AGET C                     # ( co request )
+  D K 1 __JS_AGET C K 2 ' CO_VAL A T  K 0 __JS_AGET C U CO_MODE A T
+  D CO_STATE A F K 3 E __COP_LATE *
+  D CO_STATE A F N U CO_MODE A F N N P __COP_NEW *
+  __CO_STEP B
+:__COP_NEW                     # return() or throw() before the first next()
+  K 3 U CO_STATE A T
+:__COP_LATE                    # it is over: { undefined, done }, or the value or reason given
+  D __CO_QTAKE C U __CO_OUT C __COP_LT *
+  K 2 ' CO_MODE A F K 2 E __COP_LV *
+  ! JV_UNDEF
+:__COP_LV
+  K 1 __CO_RESULT C __JX_RESOLVE C __COP_AGN B
+:__COP_LT
+  K 2 Z __JX_SETTLE C __COP_AGN B
+:__COP_AGE                     # ( co )  it ended
+  D __CO_QTAKE C U __CO_OUT C __COP_LT *
+  K 1 __CO_RESULT C __JX_RESOLVE C __COP_AGN B
+:__CO_QTAKE                    # (co -- promise)  the oldest request's, taken off
+  CO_Q A F D K 0 __JS_AGET C K 2 __JS_AGET C Z   # ( p q )
+  D K 16 A F K 16 A D K 8 A Z K 2 ' K 24 A F K 3 < K 8 S K 0 __MAX C MOVE
+  K 24 A D F K 1 S Z T R
+
+:__CO_RESULT                   # (v done -- { value, done })
+  __JS_BOOL C __JS_OPROTO F __JS_NEWOBJ C        # ( v done o )
+  D __JS_S_VALUE F K 4 ' __JS_PSET C
+  D __JS_S_DONE F K 3 ' __JS_PSET C
+  Z ! Z ! R
+
+:__JCN_NEXT   K 0 __CO_SEND B  # generator.next(v), .throw(e), .return(v): (this args -- result)
+:__JCN_THROW  K 1 __CO_SEND B
+:__JCN_RETURN K 2
+:__CO_SEND                     # (this args mode -- result)
+  { K 0 __JS_AGET C Z                            # ( v this )
+  D __JS_TYPE C K 2 E N __COSD_BAD *
+  D K 40 A F JC_GEN E N __COSD_BAD *
+  K 32 A F                                       # ( v co )
+  D CO_KIND A F __COSD_AG *
+  D CO_STATE A F K 2 E __COSD_RUN *
+  } U CO_STATE A F K 3 E __COSD_OVER *
+  U CO_STATE A F N U N N P N __COSD_GO *
+:__COSD_OVER                   # ( v co mode )
+  K 3 K 2 ' CO_STATE A T
+  Z !
+  D K 1 E __COSD_THR *
+  N __COSD_U *
+  K 1 __CO_RESULT B
+:__COSD_U
+  ! JV_UNDEF K 1 __CO_RESULT B
+:__COSD_THR
+  ! __JS_THROW B
+:__COSD_GO                     # ( v co mode )  mode 0, or it is suspended
+  U CO_MODE A T  Z U CO_VAL A T                  # ( co )
+  D __CO_RUN C                                   # ( co over )
+  U __CO_OUT C __COSD_THR1 *                     # ( co over v )
+  Z __CO_RESULT C Z ! R
+:__COSD_THR1
+  __JS_THROW B
+:__COSD_RUN
+  &"Generator is already running" __JS_TYPEERR B
+:__COSD_BAD
+  &"next() called on something that is no generator" __JS_TYPEERR B
+:__COSD_AG                     # ( v co )  a request: a promise of { value, done }
+  __JX_NEWP C                                    # ( v co p )
+  __JS_NEWARR C D } __JS_APUSH C D K 4 ' __JS_APUSH C D K 2 ' __JS_APUSH C
+  K 2 ' CO_Q A F Z __JS_APUSH C                  # ( v co p )
+  U CO_Q A F K 24 A F K 1 E N __COSD_AGR *       # others before it
+  U __COP_AGN C
+:__COSD_AGR
+  Z ! Z ! R
+
+:__JCN_SELF                    # [Symbol.iterator]() of an iterator: itself
+  ! R
+
+:__CO_INIT                     # from __JS_LIBINIT, and lib/jsnet.aa's
+  __JS_OPROTO F __JS_NEWOBJ C __JS_GPROTO T  __JS_OPROTO F __JS_NEWOBJ C __JS_AGPROTO T
+  __JS_NEWARR C __JS_TMPLS T
+  JCO_NATIVES __JS_DEFTAB C
+  __JS_GENV F &"Proxy" __JCN_PROXY __JS_DEFN C ! R
+
+# ---------------------------------------------------------------------
+# iterating
+# ---------------------------------------------------------------------
+:__JS_GETITER                  # (v async? -- iterator)
+  __CO_AS T
+  D __JS_ISSTR C N __COI_1 *
+  __JS_ITERARR C
+:__COI_1
+  D __JS_NULLISH C __COI_NO *
+  __CO_AS F N __COI_S *
+  D __JS_SYMASYNC F __JS_GETPROP C D __JS_ISFN C __COI_CALL *
+  !
+:__COI_S
+  D __JS_SYMITER F __JS_GETPROP C D __JS_ISFN C N __COI_NO1 *
+:__COI_CALL
+  Z __JS_CALL0 C
+  D __JS_ISOBJ C __COI_R *
+:__COI_NO
+  &" is not iterable" &"TypeError" __JS_ERR2 B
+:__COI_NO1
+  ! __COI_NO B
+:__COI_R
+  R
+
+:__JS_ITNEXT                   # (iterator -- result)
+  D __JS_S_NEXT F __JS_GETPROP C Z __JS_CALL0 B
+:__JS_ITCLOSE                  # (iterator --)  its return(), as a loop left early calls it
+  D &"return" __JS_NAME C __JS_GETPROP C D __JS_ISFN C N __COIC_NO *
+  __JS_CT F { __JS_RV F { K 0 __JS_CT T
+  Z __JS_CALL0 C !
+  } __JS_RV T } __JS_CT T R
+:__COIC_NO
+  ! ! R
+
+:__JS_ITERN                    # (v max -- array)  the first max things it gives
+  U __JS_TYPE C K 3 E __COIN_R *
+  U __JS_ISSTR C __COIN_S *
+  { K 0 __JS_GETITER C
+  D __JS_TYPE C K 3 E __COIN_R1 *
+  D __JS_TYPE C K 2 E N __COIN_G *
+  D __JS_S_HA F __JS_PFIND C __COIN_L *          # one of lib/jsprelude.js's: its list
+:__COIN_G
+  __JS_NEWARR C                                  # ( it arr )
+:__COIN_1
+  D K 24 A F } D { L N __COIN_FULL *
+  U __JS_ITNEXT C
+  D __JS_S_DONE F __JS_GETPROP C __JS_TOBOOL C __COIN_E *
+  __JS_S_VALUE F __JS_GETPROP C U Z __JS_APUSH C __COIN_1 B
+:__COIN_E
+  ! Z ! } ! R
+:__COIN_FULL
+  Z __JS_ITCLOSE C } ! R
+:__COIN_L
+  __JSIA_LIST C
+:__COIN_R1
+  } ! R
+:__COIN_S
+  ! __JS_ITERARR B
+:__COIN_R
+  ! R
+
+:__JS_FOROF                    # (node v --)  for (x of v), one step at a time; the scope is the caller's to put back
+  U K 56 A F __JS_GETITER C                      # ( node it )
+  D __JS_TYPE C K 3 E __JSXN_GO *
+  D __JS_TYPE C K 2 E N __COF_L *
+  U K 56 A F __COF_L *
+  D __JS_S_HA F __JS_PFIND C N __COF_L *
+  __JSIA_LIST C __JSXN_GO B
+:__COF_L                       # ( node it )
+  D __JS_ITNEXT C
+  K 2 ' K 56 A F N __COF_S *
+  __JS_AWAIT C
+:__COF_S
+  D __JS_S_DONE F __JS_GETPROP C __JS_TOBOOL C __COF_E0 *
+  __JS_S_VALUE F __JS_GETPROP C
+  K 2 ' K 56 A F N __COF_V *
+  __JS_AWAIT C
+:__COF_V
+  K 2 ' __JS_FORBIND C
+  U K 40 A F __JS_EXEC __JS_PROTECT C __COF_THR *
+  U __JS_LOOPCT C N __COF_L *
+  D __JS_ITCLOSE C __COF_E B
+:__COF_THR                     # the body threw: the iterator is closed, and the throw goes on
+  __JS_EXC F { D __COF_CL __JS_PROTECT C ! } __JS_THROW B
+:__COF_CL
+  __JS_ITCLOSE B
+:__COF_E0
+  !
+:__COF_E
+  ! ! } __JS_ENV T R
+
+# ---------------------------------------------------------------------
+# Proxy: an object (host class 21) or, for a function, a native; [target, handler] at +32
+# ---------------------------------------------------------------------
+:__JCN_PROXY                   # new Proxy(target, handler)
+  Z !
+  D K 0 __JS_AGET C D __JS_ISOBJ C N __JCP_BAD * ! D K 1 __JS_AGET C D __JS_ISOBJ C N __JCP_BAD * !
+  D K 0 __JS_AGET C __JS_ISFN C __JCP_FN *
+  D K 0 __JS_AGET C __JCP_PROTO C __JS_NEWOBJ C
+  JC_PROXY U K 40 A T Z U K 32 A T R
+:__JCP_FN
+  K 48 JT_NAT __JS_ALLOC C __JCN_PXCALL U K 8 A T __JS_S_EMPTY F U K 16 A T Z U K 32 A T R
+:__JCP_BAD
+  &"Cannot create proxy with a non-object as target or handler" __JS_TYPEERR B
+:__JCP_PROTO                   # (target -- proto)
+  D __JS_TYPE C K 3 E __JCP_PA *
+  K 8 A F R
+:__JCP_PA
+  ! __JS_APROTO F R
+
+:__JS_ISPROXY                  # (v -- flag)
+  D __JS_TYPE C
+  D K 2 E __JCIP_O *
+  K 5 E N __JCIP_NO *
+  K 8 A F __JCN_PXCALL E R
+:__JCIP_O
+  ! K 40 A F JC_PROXY E R
+:__JCIP_NO
+  ! K 0 R
+:__PX_TARGET                   # (v -- v)  a proxy's target, or what was given
+  D __JS_ISPROXY C N __PXT_R *
+  K 32 A F K 0 __JS_AGET C __PX_TARGET B
+:__PXT_R
+  R
+:__PX_TRAP                     # (proxy cname -- target handler trap | target 0 0)
+  { K 32 A F D K 0 __JS_AGET C Z K 1 __JS_AGET C
+  D } __JS_NAME C __JS_GETPROP C
+  D __JS_ISFN C __PXT_R *
+  ! ! K 0 K 0 R
+:__PX_KEY                      # (key -- v)  as a trap gets it: a symbol for the well-known ones
+  D __JS_SYMITER F K 8 A F E __PXK_I *
+  D __JS_SYMASYNC F K 8 A F E __PXK_A *
+  R
+:__PXK_I
+  ! __JS_SYMITER F R
+:__PXK_A
+  ! __JS_SYMASYNC F R
+:__PX_HIDDEN                   # (key -- flag)  "#...", but no symbol: not for traps
+  K 16 A D FETCH8 K 35 E Z K 1 A FETCH8 K 64 E N P R
+
+:__PX_GET                      # (receiver key proxy -- v)
+  U __PX_HIDDEN C __PXG_HID *
+  &"get" __PX_TRAP C D N __PXG_NO *              # ( receiver key target handler trap )
+  Z K 2 ' K 4 ' __PX_KEY C K 6 ' __JS_CALL3 C    # trap(target, key, receiver) on the handler
+  { ! ! ! } R
+:__PXG_NO                      # ( receiver key target 0 0 )
+  ! ! Z __JS_GETPROP C Z ! R
+:__PXG_HID
+  __PX_TARGET C Z __JS_GETPROP C Z ! R
+:__PX_SET                      # (proxy key v --)
+  U __JS_TOKEY C __PX_HIDDEN C __PXS_HID *
+  K 2 ' &"set" __PX_TRAP C D N __PXS_NO *        # ( proxy key v target handler trap )
+  Z __JS_NEWARR C D K 4 ' __JS_APUSH C D K 6 ' __JS_TOKEY C __PX_KEY C __JS_APUSH C
+  D K 5 ' __JS_APUSH C D K 7 ' __JS_APUSH C __JS_CALLV C
+  ! ! ! ! ! R                                    # (false is an error in strict code only: let be)
+:__PXS_NO
+  ! ! @ @ __JS_SETPROP C ! R
+:__PXS_HID
+  @ __PX_TARGET C @ @ __JS_SETPROP B
+:__PX_HAS                      # (proxy key -- flag)
+  Z &"has" __PX_TRAP C D N __PXH_NO *            # ( key target handler trap )
+  Z K 2 ' K 4 ' __PX_KEY C __JS_CALL2 C __JS_TOBOOL C { ! ! } R
+:__PXH_NO
+  ! ! Z __JS_HAS B
+:__PX_DEL                      # (proxy key -- flag)
+  Z &"deleteProperty" __PX_TRAP C D N __PXD_NO *
+  Z K 2 ' K 4 ' __PX_KEY C __JS_CALL2 C __JS_TOBOOL C { ! ! } R
+:__PXD_NO
+  ! ! Z __JS_DELPROP B
+:__PX_KEYS                     # (proxy -- array of strings)
+  &"ownKeys" __PX_TRAP C D N __PXY_NO *          # ( target handler trap )
+  Z K 2 ' __JS_CALL1 C Z ! __JS_ITERARR B
+:__PXY_NO
+  ! ! __JS_KEYS B
+:__JCN_PXCALL                  # calling a proxy of a function: (this args -- v)
+  __JS_CALLEE F &"apply" __PX_TRAP C D N __PXC_NO *        # ( this args target handler trap )
+  Z K 2 ' K 5 ' K 5 ' __JS_CALL3 C { ! ! ! } R
+:__PXC_NO
+  ! ! @ @ __JS_CALLV B
+:__PX_NEW                      # (proxy args -- object)
+  U &"construct" __PX_TRAP C D N __PXN_NO *      # ( proxy args target handler trap )
+  Z K 2 ' K 4 ' K 6 ' __JS_CALL3 C { ! ! ! } R
+:__PXN_NO
+  ! ! Z @ ! __JS_CONSTRUCT B
+
+# ---------------------------------------------------------------------
+# tag`a${x}b`: the array of strings, made once for each place
+# ---------------------------------------------------------------------
+:__JSE_TMPL
+  D K 32 A F D __COT_R *
+  ! __JS_NEWARR C __JS_NEWARR C K 2 ' K 24 A F   # ( node cooked raw cell )
+:__COT_L
+  D N __COT_E *
+  K 2 ' U K 8 A F __JS_APUSH C
+  U U K 16 A F __JS_APUSH C
+  F __COT_L B
+:__COT_E
+  ! U __JS_APROPS C &"raw" __JS_NAME C K 2 ' __JS_PSET C !
+  __JS_TMPLS F U __JS_APUSH C                    # (the collector does not look in the tree)
+  U K 32 A U Z T
+:__COT_R
+  Z ! R
+
+.align 8
+:JCO_NATIVES
+.quad __JS_GPROTO __JCN_NEXT
+.string "next"
+.align 8
+.quad __JS_GPROTO __JCN_THROW
+.string "throw"
+.align 8
+.quad __JS_GPROTO __JCN_RETURN
+.string "return"
+.align 8
+.quad __JS_GPROTO __JCN_SELF
+.string "#@iterator"
+.align 8
+.quad __JS_AGPROTO __JCN_NEXT
+.string "next"
+.align 8
+.quad __JS_AGPROTO __JCN_THROW
+.string "throw"
+.align 8
+.quad __JS_AGPROTO __JCN_RETURN
+.string "return"
+.align 8
+.quad __JS_AGPROTO __JCN_SELF
+.string "#@asyncIterator"
+.align 8
+.quad 0
+:__CO_D      .quad 0
+:__CO_R      .quad 0
+:__CO_P      .quad 0
+:__CO_Q      .quad 0
+:__CO_X      .quad 0
+:__CO_AS     .quad 0

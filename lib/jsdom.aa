@@ -106,6 +106,7 @@
 
 :__JSD_INIT
   __JSD_GET __JS_HOOKGET T  __JSD_SET __JS_HOOKSET T  __JSD_AWAITT __JS_AWAITHOOK T
+  __JSD_ONERR __JS_UNCHOOK T K 0 __JSD_ERRING T
   __JS_NEWARR C __JS_WRAPS T  __JS_NEWARR C __JS_LIS T  __JS_NEWARR C __JS_TIMERS T
   K 0 __JSD_TID T K 0 __JSD_DIRTY T K 0 __JSD_DEPTH T JSD_MSTK __JSD_MF T
   JSD_NAMES __JSD_INTERN C
@@ -249,6 +250,37 @@
 :__JSD_TOUCH                   # the tree changed
   K 1 __JSD_DIRTY T R
 
+:__JSD_ONERR                   # (--)  __JS_UNCAUGHT told of __JS_EXC: the page's own handlers, if it has any
+  __JSD_ERRING F __JSDOE_R *
+  __JS_LIS F K 24 A F
+:__JSDOE_L
+  K 1 S D K 0 L __JSDOE_R0 *
+  D __JSD_LISREC C D K 2 __JS_AGET C JV_UNDEF E __JSDOE_N *
+  K 1 __JS_AGET C D &"error" __JS_NAME C E Z &"unhandledrejection" __JS_NAME C E O N __JSDOE_L *
+  ! K 1 __JSD_ERRING T
+  K 0 __JSDOE_1 __JS_PROTECT C !
+  K 0 __JSD_ERRING T R
+:__JSDOE_N
+  ! __JSDOE_L B
+:__JSDOE_R0
+  !
+:__JSDOE_R
+  R
+:__JSDOE_1                     # (0 --)  __onerror(in a promise?, value, script, line, column): lib/jsweb.js
+  &"__onerror" __JS_NAME C __JSD_PKEY T __JSDG_WIN C N __JSDOE_R *
+  __JS_NEWARR C
+  D __JS_UNREJ F __JS_BOOL C __JS_APUSH C
+  D __JS_EXC F __JS_APUSH C
+  D __JS_EXCLINE F K 44 > D N __JSDOE_2 *
+  K 3 < __JS_SCRNAMES A F
+:__JSDOE_2
+  D __JSDOE_3 * ! &""
+:__JSDOE_3
+  __JS_CSTR C __JS_APUSH C
+  D __JS_EXCLINE F K 0xFFFFFF P __JS_INT C __JS_APUSH C
+  D __JS_EXCLINE F K 24 > K 0xFFFFF P __JS_INT C __JS_APUSH C
+  JV_UNDEF Z __JS_CALLV C ! R
+
 :__JSD_RUNALL                  # each <script> in page order
   __DM_ROOT F
 :__JSDRA_L
@@ -271,6 +303,8 @@
   ! K 0 R
 
 :__JSD_RUNSCRIPT               # (node --)  its text, run
+  D __JSD_CURSC T __JSD_RUNSC1 C K 0 __JSD_CURSC T R
+:__JSD_RUNSC1
   D &"src" __DM_GETATTR C D __JSDRS_SRC *
   ! JSD_SCR __JSD_SP T
   K 16 A F
@@ -282,10 +316,10 @@
   K 24 A F __JSDRS_L B
 :__JSDRS_GO
   ! K 0 __JSD_SP F STORE8
-  JSD_SCR
-:__JSDRS_RUN                   # ( text )
-  __JSD_IN C
-  __JS_COPYRUN __JS_PROTECT C N __JSDRS_OK *
+  JSD_SCR &"inline"
+:__JSDRS_RUN                   # ( text name )  the name is for error messages
+  __JSD_IN C __JS_SCRIPT C
+  __JS_COPYRUN __JS_PROTECT C K 0 __JS_SCRID T N __JSDRS_OK *
   __JS_UNCAUGHT C
 :__JSDRS_OK
   __JSD_OUT B
@@ -294,7 +328,14 @@
   D { JX_T2 Z MOVE } JX_T2 A K 0 Z STORE8
   JX_T2 __JX_LOADC C D K 0 L __JSDRS_BAD *
   ! __JX_FST F K 400 L N __JSDRS_BAD0 *
-  JX_FBUF __JSDRS_RUN B
+  JX_T2 D                                        # its file's name: after the last slash, before a ?
+:__JSDRS_NM                    # ( start p )
+  D FETCH8 D N U K 63 E O __JSDRS_NE *
+  Z K 1 A Z K 47 E N __JSDRS_NM *
+  D FETCH8 N __JSDRS_NM *
+  Z ! D __JSDRS_NM B
+:__JSDRS_NE
+  ! K 0 Z STORE8 JX_FBUF Z __JSDRS_RUN B
 :__JSDRS_BAD
   !
 :__JSDRS_BAD0
@@ -1457,7 +1498,8 @@
   Z ! F K 1 R
 :__JSDGW_LZ                    # ( key 0 )
   ! D __JS_LAZY C __JSDGW_L *
-  ! K 0 R
+  __JSD_PKEY T __JSD_ONTYPE C D N __JSD_NO0 *    # onload, onerror ...
+  K 1 Z __JSD_INLGET C K 1 R
 :__JSD_NO0
   ! K 0 R
 
@@ -1559,6 +1601,8 @@
   ! __JSD_N F &"checked" __DM_GETATTR C N N __JS_BOOL C K 1 R
 
 # ---- the document's own ---------------------------------------------
+:__JSDD_CURSC
+  __JSD_CURSC F __JSD_WRAP C K 1 R
 :__JSDD_BODY
   __DM_ROOT F &"body" __JSD_FINDTAG C __JSDE_WR B
 :__JSDD_HEAD
@@ -1636,10 +1680,13 @@
   __JSD_V F __JSD_GO C K 1 R
 
 :__JSDS_WIN                    # window.x = v: the global x; window.onload = f: a listener
-  ! __JSD_ONTYPE C D N __JSDS_WG *
+  ! __JSD_V F D __JS_ISFN C Z JV_NULL E O N __JSDS_WG0 *
+  __JSD_ONTYPE C D N __JSDS_WG *
   K 1 Z __JSD_V F __JSD_INLSET C K 1 R
 :__JSDS_WG
-  ! __JS_GENV F __JSD_PKEY F __JSD_V F __JS_PSET C K 1 R
+  !
+:__JSDS_WG0
+  __JS_GENV F __JSD_PKEY F __JSD_V F __JS_PSET C K 1 R
 
 :__JSD_GO                      # (v --)  a script goes to an address (when the browser is next idle)
   __JS_TOSTR C K 16 A JSD_NAV K 500 __JSD_SCPYN C K 1 __JSD_NAVP T R
@@ -2402,7 +2449,7 @@
 :JSDI_38 .quad 0
 .quad 0
 :JSD_DGET
-.quad __JSDD_BODY __JSDD_HEAD __JSDD_HTML __JSDD_TITLE __JSDD_READY __JSDD_COOK __JSDD_VIEW __JSDD_URL
+.quad __JSDD_BODY __JSDD_HEAD __JSDD_HTML __JSDD_TITLE __JSDD_READY __JSDD_COOK __JSDD_VIEW __JSDD_URL __JSDD_CURSC
 :JSD_DIDS
 :JSDJ_0 .quad 0
 :JSDJ_1 .quad 0
@@ -2412,6 +2459,7 @@
 :JSDJ_5 .quad 0
 :JSDJ_6 .quad 0
 :JSDJ_7 .quad 0
+:JSDJ_8 .quad 0
 .quad 0
 
 :JSD_NAMES                     # variable, name: interned at the start
@@ -2555,6 +2603,9 @@
 .align 8
 .quad JSDJ_7
 .string "URL"
+.align 8
+.quad JSDJ_8
+.string "currentScript"
 .align 8
 .quad __JSD_S_TYPE
 .string "type"
@@ -2845,6 +2896,8 @@
 :__JSD_S_VALUE   .quad 0
 :__JSD_S_HREF    .quad 0
 :__JSD_S_TITLE   .quad 0
+:__JSD_ERRING    .quad 0
+:__JSD_CURSC     .quad 0       # the <script> running
 :__JSD_S_COOKIE  .quad 0
 :JSD_MSTK      .zero 1280
 :JSD_MSEND     .quad 0

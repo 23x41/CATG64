@@ -132,6 +132,8 @@
 .const JN_FUNDECL 43
 .const JN_SWITCH  44
 .const JN_EMPTY   45
+.const JN_LABEL   46
+.const JN_TMPL    47            # the strings of tag`...`
 
 # punctuators: their characters packed, the first in the low byte
 .const JP_EQ3     0x3D3D3D
@@ -168,6 +170,8 @@
 .const JP_SAR     0x3E3E
 .const JP_POW     0x2A2A
 .const JP_IN      0x10011
+.const JP_TAG     0x10012       # tag`...`: this, then for each piece its text and raw text, ( x ) between, and TAGE
+.const JP_TAGE    0x10013
 .const JP_INSTOF  0x10010
 
 # keywords (lib/jsparse.aa JS_KWS, in this order)
@@ -208,6 +212,7 @@
 # ---------------------------------------------------------------------
 :__JS_RESET                    # (--)  everything forgotten
   __JS_ROOTS __JS_ROOTEND U S K 0 z
+  K 0 __JS_SCRNN T K 0 __JS_SCRID T K 0 __JS_UNCHOOK T K 0 __JS_UNREJ T
   __JS_PLACE C __JS_ARB F __JS_AP T  JS_HEAP __JS_HTOP T
   JS_BITS K 0x20000 K 0 z
   __JS_FL K 1040 K 0 z
@@ -256,7 +261,7 @@
 :__JS_ENTER                    # the stacks' bottoms, for the collector (outermost entry only)
   __JS_NEST F __JSEN_IN *
   K 17 GETREG __JS_DSP0 T  K 16 GETREG __JS_RSP0 T
-  K 0 __JS_NFR T K 0 __JS_DEPTH T K 0 __JS_CT T
+  K 0 __JS_NFR T K 0 __JS_DEPTH T K 0 __JS_CT T K 0 __JS_CO T
 :__JSEN_IN
   __JS_NEST F K 1 A __JS_NEST T R
 :__JS_LEAVE
@@ -275,13 +280,20 @@
   K 0 __JS_CT T R
 
 :__JS_UNCAUGHT                 # an exception reached the top: what, and the line of the statement that threw it
-  K 0x0C __SETCOLOR C "Uncaught " __JS_EXC F __JS_SHOWERR C
-  __JS_EXCLINE F D N __JSUC_0 *
-  " (line " __PUTU C ")" __JSUC_E B
+  K 0x0C __SETCOLOR C "Uncaught " __JS_UNREJ F N __JSUC_1 *
+  "(in promise) "
+:__JSUC_1
+  __JS_EXC F __JS_SHOWERR C
+  __JS_EXCLINE F D K 0xFFFFFF P N __JSUC_0 *
+  " (" __JS_POSSTR C K 16 A __PUTS C ")" __JSUC_E B
 :__JSUC_0
   !
 :__JSUC_E
-  K 0x07 __SETCOLOR C CR R
+  K 0x07 __SETCOLOR C CR
+  __JS_UNCHOOK F D N __JSUC_R *
+  C R                                            # lib/jsdom.aa: window.onerror
+:__JSUC_R
+  ! R
 
 :__JS_SHOWERR                  # (v --)  an Error as "Name: message", anything else as console.log shows it
   D __JS_ISERR C N __JSSE_V *
@@ -841,7 +853,34 @@
   __JS_EPROTO F __JS_NEWOBJ C __JS_EO T
   __JS_EO F __JS_S_NAME F __JS_EK F __JS_PSET C
   __JS_EO F __JS_S_MSG F __JS_EM F __JS_PSET C
+  __JS_EO F __JS_S_HPOS F __JS_POSNOW C __JS_INT C __JS_PSET C     # where it was made
   __JS_EO F R
+
+# a place in a script: line | column << 24 | script << 44 (which of __JS_SCRNAMES; 0: no name)
+:__JS_POSNOW                   # (-- place)  the statement or call running
+  __JS_CURST F D N __JSTH_NLR *
+  K 8 A F
+:__JSTH_NLR
+  R
+:__JS_POSSTR                   # (place -- s)  "name:12:34", or "line 12, column 34"
+  D K 44 > D N __JSPO_NO *
+  K 3 < __JS_SCRNAMES A F __JS_CSTR C &":" __JS_CSTR C __JS_CONCAT C
+  U K 0xFFFFFF P __JS_INT C __JS_TOSTR C __JS_CONCAT C &":" __JS_CSTR C __JS_CONCAT C
+  Z K 24 > K 0xFFFFF P __JS_INT C __JS_TOSTR C __JS_CONCAT B
+:__JSPO_NO
+  ! D K 0xFFFFFF P __JS_INT C __JS_TOSTR C &"line " __JS_CSTR C Z __JS_CONCAT C
+  &", column " __JS_CSTR C __JS_CONCAT C
+  Z K 24 > K 0xFFFFF P __JS_INT C __JS_TOSTR C __JS_CONCAT B
+:__JS_ERRSTACK                 # (error -- s)  "Name: message\n    at name:12:34"
+  D __JS_TOSTR C
+  Z __JS_S_HPOS F __JS_GETPROP C D __JS_ISINT C N __JSOG_NG1 *
+  K 1 a __JS_POSSTR C &"\n    at " __JS_CSTR C Z __JS_CONCAT C __JS_CONCAT B
+:__JSOG_NG1
+  ! R
+:__JS_SCRIPT                   # (cstr --)  the name of the script parsed next
+  __JS_SCRNN F K 1 A K 255 __MIN C D __JS_SCRNN T D __JS_SCRID T
+  U __STRLEN C K 1 A __JS_AALLOC C                         # ( name i copy )
+  D @ K 3 < __JS_SCRNAMES A T  __FX_SCPY B
 
 :__JS_TYPEERR                  # (msg --)  C string
   &"TypeError" __JS_ERRTHROW B
@@ -1055,10 +1094,33 @@
 :__JSGP_ARR
   ! D __JS_ISINT C __JSGP_AI *
   __JS_TOKEY C D __JS_S_LENGTH F E __JSGP_AL *
+  D __JS_IDXKEY C D K 0 L N __JSGP_AK *
+  !
   U K 32 A F D __JSGP_AP *
   ! Z ! __JS_APROTO F Z __JS_OGET B
 :__JSGP_AP
   @ ! Z __JS_OGET B
+:__JSGP_AK                     # ( a key i )
+  Z ! __JS_AGET B
+:__JS_IDXKEY                   # (interned name -- i | -1)  "0", "17": an index
+  D K 8 A F D K 1 L Z K 9 G O __JSIK_NO *
+  K 16 A D FETCH8 K '0' E __JSIK_0 *
+  K 0 Z
+:__JSIK_L                      # ( n p )
+  D FETCH8 D N __JSIK_E *
+  K 48 S D K 10 ULT N __JSIK_NO2 *
+  @ K 10 M A Z K 1 A __JSIK_L B
+:__JSIK_E
+  ! ! R
+:__JSIK_0
+  K 1 A FETCH8 __JSIK_NO1 *
+  K 0 R
+:__JSIK_NO2
+  ! !
+:__JSIK_NO
+  !
+:__JSIK_NO1
+  K -1 R
 :__JSGP_AI
   K 1 a __JS_AGET B
 :__JSGP_AL
@@ -1066,7 +1128,11 @@
 :__JSGP_STR
   ! D __JS_ISINT C __JSGP_SI *
   __JS_TOKEY C D __JS_S_LENGTH F E __JSGP_SL *
+  D __JS_IDXKEY C D K 0 L N __JSGP_SK *
+  !
   Z ! __JS_SPROTO F Z __JS_OGET B
+:__JSGP_SK
+  Z ! __JS_CHARAT B
 :__JSGP_SI
   K 1 a __JS_CHARAT B
 :__JSGP_SL
@@ -1082,8 +1148,11 @@
   Z ! __JS_TOKEY C __JS_NPROTO F Z __JS_OGET B
 :__JSGP_FUN
   ! __JS_TOKEY C
+  U K 8 A F __JCN_PXCALL E __JSGF_PX *
   D __JS_S_PROTOTYPE F E __JSGF_PR *
   Z __JS_FPROPS C Z __JS_OGET B
+:__JSGF_PX
+  U Z U __PX_GET B
 :__JSGF_PR                     # .prototype: made the first time it is asked for
   ! D __JS_FPROPS C __JS_S_PROTOTYPE F __JS_PFIND C D __JSGF_HAS *
   ! __JS_OPROTO F __JS_NEWOBJ C
@@ -1110,7 +1179,8 @@
 :__JSOG_L
   D N __JSOG_U *
   D __JS_TYPE C K 2 E N __JSOG_U *
-  D K 40 A F N __JSOG_OWN *
+  D K 40 A F D N __JSOG_OWN0 *
+  JC_PROXY E __PX_GET *
   __JS_HOOKGET F N __JSOG_OWN *
   D K 2 ' __JS_HOOKGET F C __JSOG_HY *
 :__JSOG_OWN
@@ -1125,11 +1195,18 @@
   Z __JS_CALL0 B
 :__JSOG_NG
   ! ! JV_UNDEF R
+:__JSOG_OWN0
+  ! __JSOG_OWN B
 :__JSOG_HY
   Z ! Z ! Z ! R
 :__JSOG_U                      # ( receiver key o )  not found: a lazily run file may add it
-  ! D K 8 __JS_LAZYK C N __JSOG_UU *
+  ! D __JS_S_STACK F E __JSOG_STK *
+:__JSOG_UL
+  D K 8 __JS_LAZYK C N __JSOG_UU *
   __JS_OGET B
+:__JSOG_STK
+  U __JS_ISERR C N __JSOG_UL *
+  ! __JS_ERRSTACK B
 :__JSOG_UU
   ! ! JV_UNDEF R
 
@@ -1161,6 +1238,7 @@
   U __JS_TYPE C K 3 E __JSHA_A *
   __JS_TOKEY C
 :__JSHA_L
+  U __JS_ISPROXY C __PX_HAS *
   U __JS_TYPE C K 2 E N __JSHA_FN *
   U U __JS_PFIND C __JSHA_Y *
   Z K 8 A F Z U __JSHA_L *
@@ -1176,6 +1254,10 @@
   K 1 a Z K 24 A F ULT R
 :__JSHA_AK
   __JS_TOKEY C D __JS_S_LENGTH F E __JSHA_Y *
+  D __JS_IDXKEY C D K 0 L __JSHA_AN *
+  Z ! Z K 24 A F ULT R
+:__JSHA_AN
+  !
   Z ! __JS_APROTO F Z __JSHA_L B
 
 :__JS_SETPROP                  # (obj key v --)
@@ -1190,6 +1272,7 @@
   &"TypeError" __JS_CSTR C Z __JS_ERRTHROWS B
 :__JSSP_OBJ
   ! K 2 ' K 40 A F N __JSSP_O1 *
+  K 2 ' K 40 A F JC_PROXY E __PX_SET *
   __JS_HOOKSET F N __JSSP_O1 *
   K 2 ' K 2 ' K 2 ' __JS_HOOKSET F C N __JSSP_O1 *
   ! ! ! R
@@ -1206,7 +1289,10 @@
 :__JSSP_ARR
   ! U __JS_ISINT C __JSSP_AI *
   U __JS_S_LENGTH F E __JSSP_AL *
-  @ __JS_APROPS C @ @ Z __JS_TOKEY C Z __JS_PSET B
+  Z __JS_TOKEY C D __JS_IDXKEY C D K 0 L __JSSP_AP *        # ( a v key i )
+  Z ! Z __JS_ASET B
+:__JSSP_AP
+  ! Z @ __JS_APROPS C @ @ __JS_PSET B
 :__JSSP_AI
   Z K 1 a Z __JS_ASET B
 :__JSSP_AL                     # length = n: cut, or grown with undefined
@@ -1216,7 +1302,8 @@
 :__JSSP_GROW
   K 1 S JV_UNDEF __JS_ASET B
 :__JSSP_FUN
-  ! @ __JS_FPROPS C @ @ Z __JS_TOKEY C Z __JS_PSET B
+  ! K 2 ' K 8 A F __JCN_PXCALL E __PX_SET *
+  @ __JS_FPROPS C @ @ Z __JS_TOKEY C Z __JS_PSET B
 
 # ---------------------------------------------------------------------
 # calling
@@ -1234,7 +1321,12 @@
   ! &" is not a function" &"TypeError" __JS_ERR2 B
 :__JSCV_NAT
   K 0 __JS_CALLN T
+  U __JS_ISPROXY C __JSCV_PX *
+:__JSCV_NAT1
   @ D __JS_CALLEE T K 8 A F B
+:__JSCV_PX                     # a built-in method called on a proxy: it works on the target
+  K 2 ' K 8 A F __JCN_PXCALL E __JSCV_NAT1 *
+  Z __PX_TARGET C Z __JSCV_NAT1 B
 :__JSCV_FUN
   K 0 __JS_CALLN T
   ! __JS_CALLJS B
@@ -1256,7 +1348,7 @@
   ! &"this." __JS_CSTR C Z __JS_CONCAT B
 
 :__JS_CALLJS                   # (f this args -- v)  a function written in JavaScript
-  K 2 ' K 8 A F K 40 A F K 32 P __JSCJ_ASYNC *
+  K 2 ' K 8 A F K 40 A F K 160 P __CO_CALL *     # async, or a generator: lib/jsco.aa
 :__JS_CALLJS0
   __JS_DEPTH F K 180 G __JSCJ_DEEP *
   __JS_DEPTH F K 1 A __JS_DEPTH T
@@ -1315,21 +1407,9 @@
 :__JSCJ_DEEP
   &"too much recursion" &"RangeError" __JS_ERRTHROW B
 
-:__JSCJ_ASYNC                  # ( f this args )  async: the body run now, under a catch; a promise of its result
-  __JS_NEWARR C
-  D K 4 ' __JS_APUSH C  D K 3 ' __JS_APUSH C  D K 2 ' __JS_APUSH C
-  { ! ! ! }
-  D __JS_ASYNC1 __JS_PROTECT C
-  __JX_NEWP C Z __JSCJ_AREJ *
-  D @ K 3 __JS_AGET C __JX_RESOLVE C R
-:__JSCJ_AREJ
-  Z ! D K 2 __JS_EXC F __JX_SETTLE C R
-:__JS_ASYNC1                   # ([f this args] --)  its result put after them
-  D K 0 __JS_AGET C U K 1 __JS_AGET C K 2 ' K 2 __JS_AGET C __JS_CALLJS0 C
-  K 3 Z __JS_ASET B
-
 :__JS_CONSTRUCT                # (ctor args -- object)  new
   U __JS_TYPE C K 4 E __JSCO_JS *
+  U __JS_ISPROXY C __PX_NEW *
   JV_UNDEF Z __JS_CALLV B
 :__JSCO_JS
   U __JS_S_PROTOTYPE F __JS_GETPROP C
@@ -1416,10 +1496,11 @@
   JS_LAZYT __JS_LOADX C
 :__JSLD_1
   K 1 U K 24 A F T  K 16 A F
-  __JS_ENV F { __JS_LASTV F { __JS_CT F {
+  __JS_ENV F { __JS_LASTV F { __JS_CT F { __JS_SCRID F { __JS_CO F {
+  K 0 __JS_SCRID T K 0 __JS_CO T
   __JS_GENV F __JS_ENV T
   __JS_PARSE C __JS_EXECPROG C
-  } __JS_CT T } __JS_LASTV T } __JS_ENV T R
+  } __JS_CO T } __JS_SCRID T } __JS_CT T } __JS_LASTV T } __JS_ENV T R
 :__JSLD_R
   ! R
 
@@ -1490,24 +1571,11 @@
   ! Z ! R
 :__JSIA_OB                     # an object with [Symbol.iterator]: next() until done
   D __JS_ISOBJ C N __JSIA_NO *
-  D __JS_SYMITER F K 8 A F __JS_GETPROP C D __JS_ISFN C N __JSIA_NO1 *
-  Z __JS_CALL0 C
-  D __JS_TYPE C K 3 E __JSIA_R *
-  D __JS_TYPE C K 2 E N __JSIA_NO *
-  D __JS_S_HA F __JS_PFIND C __JSIA_LIST *       # one of lib/jsprelude.js's: its list
-  __JS_NEWARR C Z D __JS_S_NEXT F __JS_GETPROP C  # ( arr it next )
-:__JSIA_GL
-  D K 2 ' __JS_CALL0 C
-  D __JS_S_DONE F __JS_GETPROP C __JS_TOBOOL C __JSIA_GE *
-  __JS_S_VALUE F __JS_GETPROP C K 3 ' Z __JS_APUSH C __JSIA_GL B
-:__JSIA_GE
-  ! ! ! R
+  K 0x40000000 __JS_ITERN B                      # lib/jsco.aa
 :__JSIA_LIST                   # ( it )  the rest of its list, and it is used up
   D __JS_S_HA F __JS_GETPROP C U __JS_S_HP F __JS_GETPROP C K 1 a  # ( it a p )
   U K 24 A F D { __MIN C } __JS_ASLICE C
   Z __JS_S_HP F K 0x40000000 __JS_INT C __JS_PSET C R
-:__JSIA_NO1
-  !
 :__JSIA_NO
   &" is not iterable" &"TypeError" __JS_ERR2 B
 :__JSIA_R
@@ -1531,11 +1599,14 @@
 :__JSEO_COMP
   D K 16 A F __JS_EVAL C __JS_TOKEY C __JSEO_SET B
 :__JSEO_SPR
-  K 24 A F __JS_EVAL C K 2 ' Z __JS_COPYPROPS C F __JSEO_L B
+  K 24 A F __JS_EVAL C K 2 ' Z __JS_COPYLISTED C F __JSEO_L B
 
+:__JS_COPYLISTED               # (dst src --)  for ... and Object.assign: only what Object.keys lists
+  D __JS_ISERR C __JSCP_PX *
 :__JS_COPYPROPS                # (dst src --)  src's own properties set on dst
   D __JS_TYPE C K 3 E __JSCP_A *
   D __JS_TYPE C K 2 E N __JSCP_NO *
+  D __JS_ISPROXY C __JSCP_PX *
   D K 24 A F U K 16 A F D N __JSCP_NO2 *       # src stays on the stack: its buffer must live
   K 16 A Z                                       # ( dst src p n )
 :__JSCP_L
@@ -1544,6 +1615,14 @@
   K 3 ' K 2 ' F K 3 ' K 8 A F __JS_SETPROP C
 :__JSCP_SK
   K 1 S Z K 16 A Z __JSCP_L B
+:__JSCP_PX                     # a proxy: what its traps give
+  D __JS_OWNKEYS C K 0                           # ( dst src keys i )
+:__JSCP_PXL
+  D K 2 ' K 24 A F L N __JSCP_PXE *
+  U U __JS_AGET C                                # ( dst src keys i key )
+  K 4 ' U K 5 ' U __JS_GETPROP C __JS_SETPROP C ! K 1 A __JSCP_PXL B
+:__JSCP_PXE
+  ! ! ! ! R
 :__JSCP_NO2
   ! !
 :__JSCP_NO
@@ -1567,9 +1646,15 @@
   D K '+' E __JSEU_POS *
   D K '~' E __JSEU_INV *
   D K 'w' E __JSEU_AWAIT *
+  D K 'y' E __JSEU_YIELD *
+  D K 'Y' E __JSEU_YALL *
   ! ! JV_UNDEF R
 :__JSEU_AWAIT
   ! __JS_AWAIT B
+:__JSEU_YIELD
+  ! __JS_YIELD B
+:__JSEU_YALL
+  ! __JS_YIELDALL B
 :__JSEU_NOT
   ! __JS_TOBOOL C N __JS_BOOL B
 :__JSEU_NEG
@@ -1594,11 +1679,14 @@
   ! __JS_S_UNDEF F R
 :__JSEU_DEL
   K 24 A F D F D JN_MEMBER E Z JN_INDEX E O N __JSEU_DT *
-  __JS_EVREF C
+  __JS_EVREF C __JS_DELPROP C __JS_BOOL B
+:__JS_DELPROP                  # (obj key -- flag)
+  __JS_TOKEY C
+  U __JS_ISPROXY C __PX_DEL *
   U __JS_TYPE C K 2 E N __JSEU_DT0 *
-  __JS_TOKEY C __JS_PDEL C JV_TRUE R
+  __JS_PDEL C K 1 R
 :__JSEU_DT0
-  !
+  ! ! K 1 R
 :__JSEU_DT
   ! JV_TRUE R
 
@@ -1884,7 +1972,7 @@
   K 2 ' K 32 A F N __JSEC_G2 *
   U __JS_NULLISH C __JSEC_U *
 :__JSEC_G2                     # the callee's node in __JS_CALLN, for "x.y is not a function"
-  @ D { K 24 A F __JS_EVARGS C } K 16 A F __JS_CALLN T __JS_CALLV B
+  @ D { K 24 A F __JS_EVARGS C } D __JS_CURST T K 16 A F __JS_CALLN T __JS_CALLV B
 :__JSEC_U
   ! ! ! JV_UNDEF R
 :__JSEC_M
@@ -2015,27 +2103,6 @@
 :__JSCE_BAD
   ! ! } __JS_ENV T &"Class extends value is not a constructor or null" __JS_TYPEERR B
 
-:__JS_AWAIT                    # (v -- v)  a promise: jobs run until it is settled; its value, or its reason thrown
-  D __JX_ISP C N __JSAW_R *
-  __JX_DRAIN C
-:__JSAW_L
-  D K 32 A F K 0 __JS_AGET C
-  D N __JSAW_P *
-  K 1 E __JSAW_OK *
-  K 32 A F K 1 __JS_AGET C __JS_THROW B
-:__JSAW_OK
-  K 32 A F K 1 __JS_AGET C
-:__JSAW_R
-  R
-:__JSAW_P                      # still pending: the browser runs its soonest timer, if there is one
-  ! __JS_AWAITHOOK F D N __JSAW_U *
-  C N __JSAW_U0 *
-  __JX_DRAIN C __JSAW_L B
-:__JSAW_U
-  !
-:__JSAW_U0
-  ! JV_UNDEF R
-
 :__JS_MKSYM                    # (description key -- symbol)  description: a string or undefined
   __JS_INTERN C K 32 JT_SYM __JS_ALLOC C D { K 8 A T }
   U U K 24 A T
@@ -2052,14 +2119,15 @@
   ! JV_UNDEF R
 
 :__JSE_NEW
-  D K 16 A F __JS_EVAL C Z K 24 A F __JS_EVARGS C __JS_CONSTRUCT B
+  D { D K 16 A F __JS_EVAL C Z K 24 A F __JS_EVARGS C } __JS_CURST T __JS_CONSTRUCT B
 
 :__JSE_MEMBER
   D K 16 A F __JS_EVAL C
   U K 32 A F N __JSEM_G *
   D __JS_NULLISH C __JSEM_U *
+
 :__JSEM_G
-  Z K 24 A F __JS_GETPROP B
+  U __JS_CURST T Z K 24 A F __JS_GETPROP B
 :__JSEM_U
   ! ! JV_UNDEF R
 
@@ -2138,29 +2206,36 @@
 :__JSXI_T
   K 24 A F __JS_EXEC B
 
-:__JS_LOOPCT                   # (-- leave)  after a loop body: break and continue taken here
-  __JS_CT F D N __JSLC_R *
-  D K 3 E __JSLC_CONT *
-  D K 2 E __JSLC_BRK *
-  ! K 1 R
+:__JS_LOOPCT                   # (loop -- leave)  after its body: break and continue taken here
+  __JS_CT F D N __JSLC_R0 *
+  D K 3 E __JSLC_CONT0 *
+  D K 2 E __JSLC_BRK0 *
+  Z K 2 < K 3 O E N __JSLC_LV *                  # continue with this loop's label
+  K 0 __JS_CT T K 0 R
+:__JSLC_LV                     # for a loop, or a label, further out
+  K 1 R
+:__JSLC_R0
+  Z ! R
+:__JSLC_CONT0
+  Z ! __JSLC_CONT B
+:__JSLC_BRK0
+  Z ! __JSLC_BRK B
 :__JSLC_CONT
   ! K 0 __JS_CT T K 0 R
 :__JSLC_BRK
   ! K 0 __JS_CT T K 1 R
-:__JSLC_R
-  R
 
 :__JSX_WHILE
   D K 16 A F __JS_EVAL C __JS_TOBOOL C N __JSXW_E *
   D K 24 A F __JS_EXEC C
-  __JS_LOOPCT C __JSXW_E *
+  D __JS_LOOPCT C __JSXW_E *
   __JSX_WHILE B
 :__JSXW_E
   ! R
 
 :__JSX_DO
   D K 16 A F __JS_EXEC C
-  __JS_LOOPCT C __JSXW_E *
+  D __JS_LOOPCT C __JSXW_E *
   D K 24 A F __JS_EVAL C __JS_TOBOOL C N __JSXW_E *
   __JSX_DO B
 
@@ -2187,7 +2262,7 @@
   !
 :__JSXF_B
   D K 40 A F __JS_EXEC C
-  __JS_LOOPCT C __JSXF_E *
+  D __JS_LOOPCT C __JSXF_E *
   D K 16 A F __JS_ISLET C N __JSXF_U *
   __JS_ENV F __JS_COPYENV C __JS_ENV T           # each turn its own let bindings (closures keep theirs)
 :__JSXF_U
@@ -2205,8 +2280,9 @@
 :__JSXN_1
   D K 32 A F __JS_EVAL C
   U K 48 A F __JSXN_OF *
-  __JS_KEYS C __JSXN_GO B
+  __JS_OWNKEYS C __JSXN_GO B
 :__JSXN_OF
+  D __JS_TYPE C K 3 E U __JS_ISSTR C O N __JS_FOROF *         # lib/jsco.aa
   __JS_ITERARR C
 :__JSXN_GO                     # ( node array )
   K 0
@@ -2218,7 +2294,7 @@
 :__JSXN_NA
   K 3 ' __JS_FORBIND C
   K 2 ' K 40 A F __JS_EXEC C
-  __JS_LOOPCT C __JSXN_E *
+  K 2 ' __JS_LOOPCT C __JSXN_E *
   K 1 A __JSXN_L B
 :__JSXN_E
   ! ! ! } __JS_ENV T R
@@ -2257,7 +2333,7 @@
 :__JSBD_D1
   @ K 24 A F @ __JS_BIND B
 :__JSBD_ARR
-  ! { Z __JS_ITERARR C Z K 16 A F K 0              # ( arr cell i )
+  ! { Z U __JS_PATLEN C __JS_ITERN C Z K 16 A F K 0              # ( arr cell i )
 :__JSBA_L
   U N __JSBA_E *
   U K 8 A F D N __JSBA_H *
@@ -2292,6 +2368,19 @@
   K 3 ' K 3 ' __JS_RESTOBJ C
   Z K 24 A F } D { __JS_BIND C
   F __JSBJ_L B
+:__JS_PATLEN                   # (array pattern -- how many it takes)
+  K 16 A F K 0 Z
+:__JSPL2_L                     # ( n cell )
+  D N __JSPL2_E *
+  D K 8 A F D N __JSPL2_1 *
+  F JN_SPREAD E __JSPL2_ALL *
+  K 0
+:__JSPL2_1
+  ! F Z K 1 A Z __JSPL2_L B
+:__JSPL2_ALL
+  ! ! K 0x40000000 R
+:__JSPL2_E
+  ! R
 :__JS_RESTOBJ                  # (src pattern-list -- object)  src's own properties the pattern does not name
   __JS_OPROTO F __JS_NEWOBJ C
   K 2 ' __JS_TYPE C K 2 E N __JSRO_X *
@@ -2318,7 +2407,10 @@
 :__JSPH_NO
   ! ! K 0 R
 
-:__JS_KEYS                     # (v -- array)  own enumerable keys, as strings
+:__JS_OWNKEYS                  # (v -- array)  own enumerable keys, as strings; a proxy says which
+  D __JS_ISPROXY C __PX_KEYS *
+:__JS_KEYS
+  __PX_TARGET C
   __JS_NEWARR C Z
   D __JS_TYPE C K 3 E __JSKY_A *
   D __JS_TYPE C K 1 E __JSKY_S *
@@ -2326,11 +2418,15 @@
   K 24 A F D N __JSKY_E *
 :__JSKY_O
   D __JS_TYPE C K 2 E N __JSKY_E *
+  D __JS_ISERR C __JS_KERR T
   D K 24 A F U K 16 A F D N __JSKY_E2 *
   K 16 A Z                                       # ( arr v p n )
 :__JSKY_L
   D N __JSKY_E2 *
   U F K 16 A FETCH8 K 35 E __JSKY_SK *          # #private fields are not listed
+  __JS_KERR F N __JSKY_L1 *                      # nor an error's name and message
+  U F D __JS_S_NAME F E Z __JS_S_MSG F E O __JSKY_SK *
+:__JSKY_L1
   K 3 ' K 2 ' F __JS_APUSH C
 :__JSKY_SK
   K 1 S Z K 16 A Z __JSKY_L B
@@ -2355,10 +2451,14 @@
 
 :__JSX_RETURN
   K 16 A F __JS_EVAL C __JS_RV T K 1 __JS_CT T R
-:__JSX_BREAK
-  ! K 2 __JS_CT T R
-:__JSX_CONT
-  ! K 3 __JS_CT T R
+:__JSX_BREAK                   # __JS_CT 2; to a label: 2 and the label's node
+  K 16 A F K 2 < K 2 O __JS_CT T R
+:__JSX_CONT                    # 3; and the loop's node
+  K 16 A F K 2 < K 3 O __JS_CT T R
+:__JSX_LABEL
+  D K 16 A F __JS_EXEC C
+  K 2 < K 2 O __JS_CT F E N __JSXS_RR *
+  K 0 __JS_CT T R
 :__JSX_THROW
   K 16 A F __JS_EVAL C __JS_THROW B
 
@@ -2366,6 +2466,7 @@
   D K 16 A F __JS_EXEC __JS_PROTECT C
   N __JSXT_OK *
   D K 32 A F N __JSXT_UNC *
+  __JS_EXC F __JS_TYPE C K 7 E __JSXT_UNC *      # a generator's return(): only finally
   D __JS_CATCHRUN __JS_PROTECT C __JSXT_FIN0 B
 :__JSXT_OK
   K 0 __JSXT_FIN0 B
@@ -2638,7 +2739,7 @@
 .quad __JSEV_U __JSEV_U __JSEV_U __JSEV_U __JSEV_U __JSEV_U
 .quad __JSX_VAR __JSX_EXPR __JSX_BLOCK __JSX_IF __JSX_FOR __JSX_FORIN __JSX_WHILE __JSX_DO
 .quad __JSX_RETURN __JSX_BREAK __JSX_CONT __JSX_THROW __JSX_TRY __JSX_NOP __JSX_SWITCH __JSX_NOP
-.quad __JSEV_U __JSEV_U __JSEV_U __JSEV_U
+.quad __JSX_LABEL __JSE_TMPL __JSEV_U __JSEV_U
 
 :JS_SNAMES                     # variable, its text
 .quad __JS_S_LENGTH S_JS_LENGTH  __JS_S_PROTOTYPE S_JS_PROTOTYPE  __JS_S_CTOR S_JS_CTOR
@@ -2653,6 +2754,7 @@
 .quad __JS_S_DONE S_JS_DONE  __JS_S_VALUE S_JS_VALUE  __JS_S_HA S_JS_HA  __JS_S_HP S_JS_HP
 .quad __JS_S_HK S_JS_HK  __JS_S_HV S_JS_HV  __JS_S_HN S_JS_HN  __JS_S_MAPN S_JS_MAPN  __JS_S_SETN S_JS_SETN
 .quad __JS_S_GONE S_JS_GONE  __JS_S_AWAIT S_JS_AWAIT  __JS_S_HC S_JS_HC
+.quad __JS_S_STACK S_JS_STACK  __JS_S_HPOS S_JS_HPOS  __JS_S_YIELD S_JS_YIELD
 .quad __JS_S_HT S_JS_HT  __JS_S_VALUEOF S_JS_VALUEOF
 .quad 0 0
 :S_JS_LENGTH    .string "length"
@@ -2702,10 +2804,13 @@
 :S_JS_AWAIT     .string "await"
 :S_JS_HC        .string "#c"
 :S_JS_HT        .string "#t"
+:S_JS_STACK     .string "stack"
+:S_JS_HPOS      .string "#pos"
+:S_JS_YIELD     .string "yield"
 :S_JS_VALUEOF   .string "valueOf"
 :JS_LAZYN                      # the globals lib/jsprelude.js makes
 .string "Map" .string "Set" .string "WeakMap" .string "WeakSet" .string "WeakRef" .string "queueMicrotask"
-.string "globalThis" .string "structuredClone" .string "encodeURIComponent" .string "decodeURIComponent"
+.string "globalThis" .string "structuredClone" .string "Reflect" .string "encodeURIComponent" .string "decodeURIComponent"
 .string "encodeURI" .string "decodeURI" .string "atob" .string "btoa"
 .byte 0
 :JS_LAZYP                      # and the methods it adds to the built-in objects
@@ -2714,7 +2819,7 @@
 .string "toSorted" .string "toReversed" .string "toSpliced" .string "with" .string "of" .string "fromEntries"
 .string "defineProperties" .string "is" .string "isFrozen" .string "isSealed" .string "seal" .string "groupBy"
 .string "preventExtensions" .string "isExtensible"
-.string "allSettled" .string "race" .string "any" .string "withResolvers" .string "isPrototypeOf"
+.string "revocable" .string "raw" .string "allSettled" .string "race" .string "any" .string "withResolvers" .string "isPrototypeOf"
 .string "propertyIsEnumerable" .string "toLocaleString" .string "codePointAt" .string "normalize"
 .string "localeCompare" .string "fromCodePoint" .string "#@iterator"
 .byte 0
@@ -2731,7 +2836,7 @@
 .quad 0
 :JS_LAZYN3                     # lib/jsweb.js's
 .string "Date" .string "localStorage" .string "sessionStorage" .string "Storage" .string "history"
-.string "XMLHttpRequest" .string "URL" .string "URLSearchParams" .string "Event" .string "CustomEvent"
+.string "XMLHttpRequest" .string "URL" .string "URLSearchParams" .string "__onerror" .string "Event" .string "CustomEvent"
 .string "performance" .string "innerWidth" .string "innerHeight" .string "screen" .string "devicePixelRatio"
 .string "matchMedia" .string "getComputedStyle" .string "TextEncoder" .string "TextDecoder" .string "AbortController"
 .string "MutationObserver" .string "IntersectionObserver" .string "ResizeObserver" .string "scrollTo" .string "scrollBy"
@@ -2745,7 +2850,7 @@
 .string "clientWidth" .string "clientHeight" .string "clientTop" .string "clientLeft" .string "scrollWidth" .string "scrollHeight"
 .string "scrollTop" .string "scrollLeft" .string "namespaceURI" .string "outerHTML" .string "attributes"
 .string "defaultValue" .string "defaultChecked" .string "form" .string "select" .string "setSelectionRange"
-.string "hasChildNodes" .string "normalize" .string "location"
+.string "hasChildNodes" .string "normalize" .string "location" .string "write" .string "writeln"
 .byte 0
 :JS_PRELUDE
 .incbin "jsprelude.js"
@@ -2819,6 +2924,12 @@
 :__JS_RV     .quad 0
 :__JS_EXC    .quad 0
 :__JS_EXCLINE .quad 0                # the line of the statement running when __JS_EXC was thrown (0: none)
+.align 8
+:__JS_SCRNAMES .zero 2048
+:__JS_SCRNN  .quad 0
+:__JS_UNCHOOK .quad 0           # called when an exception was reported (0: nobody)
+:__JS_UNREJ  .quad 0            # and it is a promise's
+:__JS_SCRID  .quad 0
 :__JS_CURST  .quad 0                 # the statement running (0: none, as while parsing)
 :__JSTH_IN   .quad 0         # __JSTH_TOP is showing the error
 :__JS_LASTV  .quad 0
@@ -2871,6 +2982,15 @@
 :__JS_S_SET       .quad 0
 :__JS_S_ASYNC     .quad 0
 :__JS_NACC        .quad 0
+:__JS_KERR        .quad 0
+:__JS_S_STACK     .quad 0
+:__JS_S_HPOS      .quad 0
+:__JS_S_YIELD     .quad 0
+:__JS_CO          .quad 0       # the coroutine running (0: none)
+:__JS_GPROTO      .quad 0
+:__JS_AGPROTO     .quad 0
+:__JS_TMPLS       .quad 0
+:__JS_SYMASYNC    .quad 0
 :__JS_S_SYMBOL    .quad 0
 :__JS_S_DESC      .quad 0
 :__JS_S_NEXT      .quad 0
@@ -2920,6 +3040,7 @@
 :__JS_DV1     .quad 0
 # lib/jsnet.aa: promises, JSON, fetch
 :__JS_JOBS    .quad 0
+:__JS_REJS    .quad 0           # rejected promises (their records) that nobody has asked about
 :__JS_PPROTO  .quad 0
 :__JS_RPROTO  .quad 0
 :__JS_LPROMISE .quad 0

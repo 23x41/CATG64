@@ -14,15 +14,16 @@
 # +0 type (JN_..., lib/js.aa)  +8 line  +16 ... their parts.  Lists are
 # chains of 32-byte cells: +0 next  +8 the item.
 #
-# Not understood (a SyntaxError): classes, regular expressions,
-# destructuring, getters and setters, generators, async/await, labels
-# that break or continue an outer loop (a label is skipped).
+# tag`a${x}b` becomes TAG "a" "raw a" ( x ) "b" "raw b" TAGE.
+#
+# A line number, in a token and in a node, has the column in bits 24-43
+# and the script's number in bits 44 up (lib/js.aa, __JS_POSSTR).
 # =====================================================================
 
 :__JS_PARSE                    # (src -- program)
   JS_ARES __JS_ARES T
   K 0 __JS_CURST T                               # a SyntaxError says its own line
-  __JS_LEX C
+  __JS_LEX C K 0 __JS_LBLS T K 0 __JS_INGEN T
   __JS_TOKB F __JS_TP T
   __JS_PPROGRAM C
   K 0 __JS_ARES T R
@@ -32,8 +33,9 @@
 # ---------------------------------------------------------------------
 :__JS_LEX                      # (src --)
   __JS_LP T K 1 __JS_LNO T K 0 __JS_NTOK T K 0 __JS_TDEP T K 0 __JS_BDEP T K 1 __JS_NLF T
+  __JS_LP F __JS_LSP T
 :__JSLX_L
-  __JS_SKIPWS C
+  __JS_SKIPWS C __JS_LP F __JS_TSP T
   __JS_LP F FETCH8
   D N __JSLX_EOF *
   D __JS_ISDIG C __JSLX_NUM *
@@ -50,18 +52,25 @@
   ! K 0 K 0 __JS_EMIT B
 
 :__JSLX_RB                     # ( c )  a } that ends a template's ${ ... }?
-  __JS_TDEP F K 1 S K 3 < __JS_TSTK A F __JS_BDEP F E N __JSLX_P *
+  __JS_TDEP F K 1 S K 3 < __JS_TSTK A F K 1 > __JS_BDEP F E N __JSLX_P *
   ! __JS_LP F K 1 A __JS_LP T
   __JS_TDEP F K 1 S __JS_TDEP T
-  K 5 K ')' __JS_EMIT C K 5 K '+' __JS_EMIT C
+  __JS_TDEP F K 3 < __JS_TSTK A F K 1 P __JS_TTAG T
+  K 5 K ')' __JS_EMIT C __JS_TTAG F __JSRB_T *
+  K 5 K '+' __JS_EMIT C
+:__JSRB_T
   __JS_TPLCHUNK C __JSLX_L B
-:__JSLX_TPL
+:__JSLX_TPL                    # after a value it is tagged
   ! __JS_LP F K 1 A __JS_LP T
+  __JS_RXOK C N D __JS_TTAG T __JSLT_T *
   K 5 K '(' __JS_EMIT C
+  __JS_TPLCHUNK C __JSLX_L B
+:__JSLT_T
+  K 5 JP_TAG __JS_EMIT C
   __JS_TPLCHUNK C __JSLX_L B
 
 :__JS_TPLCHUNK                 # template text up to ` (then a ")") or ${ (then "+ (")
-  JS_SCR __JS_SQ T
+  JS_SCR __JS_SQ T __JS_LP F __JS_RAW0 T
 :__JSTC_L
   __JS_LP F FETCH8
   D N __JSTC_EOF *
@@ -69,17 +78,28 @@
   D K '$' E __JS_LP F K 1 A FETCH8 K '{' E P __JSTC_SUB *
   D K 92 E __JSTC_ESC *
   D K 10 E N __JSTC_PUT *
-  __JS_LNO F K 1 A __JS_LNO T
+  __JS_NEWLN C
 :__JSTC_PUT
   __JS_SPUT C __JS_LP F K 1 A __JS_LP T __JSTC_L B
 :__JSTC_ESC
   ! __JS_LESC C __JSTC_L B
+:__JSTC_RAW                    # tagged: the text as it is written, too
+  __JS_RAW0 F __JS_LP F U S __JS_NEWSTR C __JS_PIN C K 2 Z __JS_EMIT B
+:__JSTC_TE
+  __JSTC_RAW C __JS_LP F K 1 A __JS_LP T K 5 JP_TAGE __JS_EMIT B
 :__JSTC_END
-  ! __JS_LP F K 1 A __JS_LP T __JS_SEMIT C K 5 K ')' __JS_EMIT B
+  ! __JS_SEMIT C __JS_TTAG F __JSTC_TE *
+  __JS_LP F K 1 A __JS_LP T K 5 K ')' __JS_EMIT B
 :__JSTC_SUB
-  ! __JS_LP F K 2 A __JS_LP T __JS_SEMIT C K 5 K '+' __JS_EMIT C K 5 K '(' __JS_EMIT C
+  ! __JS_SEMIT C
+  __JS_TTAG F N __JSTC_S1 *
+  __JSTC_RAW C __JSTC_S2 B
+:__JSTC_S1
+  K 5 K '+' __JS_EMIT C
+:__JSTC_S2
+  __JS_LP F K 2 A __JS_LP T K 5 K '(' __JS_EMIT C
   __JS_TDEP F K 15 L N __JSTC_DEEP *
-  __JS_BDEP F __JS_TDEP F K 3 < __JS_TSTK A T  __JS_TDEP F K 1 A __JS_TDEP T R
+  __JS_BDEP F K 1 < __JS_TTAG F O __JS_TDEP F K 3 < __JS_TSTK A T  __JS_TDEP F K 1 A __JS_TDEP T R
 :__JSTC_DEEP
   &"templates nested too deep" __JS_LXERR B
 :__JSTC_EOF
@@ -88,10 +108,16 @@
 :__JS_EMIT                     # (type value --)
   __JS_NTOK F K 5 < __JS_TOKB F A D __JS_TOKE F ULT N __JSEM_FULL *
   D { K 8 A T } D { T }
-  __JS_LNO F U K 16 A T  __JS_NLF F Z K 24 A T
+  __JS_PLACE1 C U K 16 A T  __JS_NLF F Z K 24 A T
   K 0 __JS_NLF T __JS_NTOK F K 1 A __JS_NTOK T R
 :__JSEM_FULL
   ! ! ! &"script too big" &"RangeError" __JS_ERRTHROW B
+
+:__JS_PLACE1                   # (-- place)  of the token being read
+  __JS_LNO F K 0xFFFFFF P  __JS_TSP F __JS_LSP F S K 1 A K 1 __MAX C K 0xFFFFF __MIN C K 24 < O
+  __JS_SCRID F K 44 < O R
+:__JS_NEWLN                    # at the end of a line
+  __JS_LNO F K 1 A __JS_LNO T __JS_LP F K 1 A __JS_LSP T R
 
 :__JS_SKIPWS                   # spaces, line ends (remembered), // and /* */ comments
   __JS_LP F FETCH8
@@ -104,7 +130,7 @@
 :__JSWS_R0
   R
 :__JSWS_NL
-  ! K 1 __JS_NLF T __JS_LNO F K 1 A __JS_LNO T
+  ! K 1 __JS_NLF T __JS_NEWLN C
   __JSWS_SP1 B
 :__JSWS_SP
   !
@@ -124,7 +150,7 @@
   __JS_LP F FETCH8
   D N __JSWS_R1 *
   D K 10 E N __JSWS_B1 *
-  K 1 __JS_NLF T __JS_LNO F K 1 A __JS_LNO T
+  K 1 __JS_NLF T __JS_NEWLN C
 :__JSWS_B1
   K '*' E __JS_LP F K 1 A FETCH8 K '/' E P __JSWS_BE *
   __JS_LP F K 1 A __JS_LP T __JSWS_BL B
@@ -245,7 +271,7 @@
   ! __JS_LP F FETCH8 K 10 E N __JPLE_R0 *
   __JS_LP F K 1 A __JS_LP T
 :__JPLE_NL
-  __JS_LNO F K 1 A __JS_LNO T
+  __JS_LNO F K 1 A __JS_LNO T __JS_LP F __JS_LSP T
 :__JPLE_R0
   R
 :__JPLE_EOF
@@ -402,10 +428,9 @@
 :__JSSY_EOF
   &"unexpected end of input" __JS_SYNMSG B
 :__JS_LXERR                    # (cstr --)  at the lexer's line
-  __JS_LNO F __JS_ELINE T
+  __JS_PLACE1 C __JS_ELINE T
 :__JS_SYNMSG                   # (cstr --)  "line N: ...", a SyntaxError
-  &"line " __JS_EBUF __FX_SCPY C
-  __JS_ELINE F __JS_EBUF K 300 A __NK_ITOA C  __JS_EBUF K 300 A __JS_EBUF __HG_CAT C
+  __JS_ELINE F __JS_POSSTR C K 16 A __JS_EBUF K 180 __JSD_SCPYN C
   &": " __JS_EBUF __HG_CAT C  __JS_EBUF __HG_CAT C
   __JS_EBUF &"SyntaxError" __JS_ERRTHROW B
 
@@ -523,7 +548,27 @@
   __JS_ISASYNCFN C __JSST_AFN *
   __JS_TT C K 3 E N __JSST_EXPR *
   __JS_TP F K 32 A D F K 5 E Z K 8 A F K ':' E P N __JSST_EXPR *
-  __JS_NEXT C __JS_NEXT C __JS_PSTMT B           # label: skipped
+  JN_LABEL __JS_NODE C                           # name: statement
+  K 32 __JS_AALLOC C __JS_LBLS F U T D __JS_LBLS T  # what is known of it: +8 name +16 this node +24 its loop
+  __JS_TV C U K 8 A T U Z K 16 A T
+  __JS_NEXT C __JS_NEXT C __JS_PSTMT C K 16 __JS_SETF C
+  __JS_LBLS F F __JS_LBLS T R
+:__JS_LTAKE                    # (loop -- loop)  the labels just before it are its own
+  __JS_LBLS F
+:__JSLB_L
+  D N __JSLB_E *
+  D K 24 A F __JSLB_E *
+  U U K 24 A T F __JSLB_L B
+:__JSLB_E
+  ! R
+:__JS_LFIND                    # (-- label record)  of the name here
+  __JS_LBLS F
+:__JSLB_F
+  D N __JS_SYNTAX *
+  D K 8 A F __JS_TV C E __JSLB_R *
+  F __JSLB_F B
+:__JSLB_R
+  R
 :__JSST_AFN                    # async function f() {}
   __JS_NEXT C K 1 __JS_PASYNC T JK_FUNCTION __JSST_FUN B
 :__JSST_EMPTY
@@ -566,11 +611,11 @@
 :__JSIF_R
   R
 :__JSST_WHILE
-  ! __JS_NEXT C JN_WHILE __JS_NODE C
+  ! __JS_NEXT C JN_WHILE __JS_NODE C __JS_LTAKE C
   K '(' __JS_NEEDP C __JS_PEXPR C K 16 __JS_SETF C K ')' __JS_NEEDP C
   __JS_PSTMT C K 24 __JS_SETF C R
 :__JSST_DO
-  ! __JS_NEXT C JN_DO __JS_NODE C __JS_PSTMT C K 16 __JS_SETF C
+  ! __JS_NEXT C JN_DO __JS_NODE C __JS_LTAKE C __JS_PSTMT C K 16 __JS_SETF C
   JK_WHILE __JS_ISK C N __JS_SYNTAX *
   __JS_NEXT C K '(' __JS_NEEDP C __JS_PEXPR C K 24 __JS_SETF C K ')' __JS_NEEDP C
   K ';' __JS_EATP C ! R
@@ -584,12 +629,16 @@
 :__JSRT_E
   __JS_SEMI C R
 :__JSST_BRK
-  ! __JS_NEXT C JN_BREAK __JS_NODE C __JSBR_L B
+  ! __JS_NEXT C JN_BREAK __JS_NODE C
+  __JS_LHERE C N __JSRT_E *
+  __JS_LFIND C K 16 A F K 16 __JS_SETF C __JS_NEXT C __JSRT_E B
 :__JSST_CONT
   ! __JS_NEXT C JN_CONT __JS_NODE C
-:__JSBR_L                      # a label after it: ignored
-  __JS_TT C K 3 E __JS_NLB C N P N __JSRT_E *
-  __JS_NEXT C __JSRT_E B
+  __JS_LHERE C N __JSRT_E *
+  __JS_LFIND C K 24 A F D N __JS_SYNTAX *
+  K 16 __JS_SETF C __JS_NEXT C __JSRT_E B
+:__JS_LHERE                    # (-- flag)  a name, on the same line
+  __JS_TT C K 3 E __JS_NLB C N P R
 :__JSST_THROW
   ! __JS_NEXT C JN_THROW __JS_NODE C __JS_PEXPR C K 16 __JS_SETF C __JS_SEMI C R
 :__JSST_TRY
@@ -633,7 +682,7 @@
   ! __JS_NEXT C __JS_S_AWAIT F __JS_ISNAME C D N __JSFR_0 *
   __JS_NEXT C                                    # for await (... of ...): +56 1
 :__JSFR_0
-  K '(' __JS_NEEDP C JN_FOR __JS_NODE C Z K 56 __JS_SETF C
+  K '(' __JS_NEEDP C JN_FOR __JS_NODE C __JS_LTAKE C Z K 56 __JS_SETF C
   K ';' __JS_EATP C __JSFR_T *
   K 1 __JS_NOIN T
   __JS_ISDECL C __JSFR_D *
@@ -690,6 +739,9 @@
   R
 
 :__JS_PASSIGN
+  __JS_INGEN F N __JSPA_0 *
+  __JS_S_YIELD F __JS_ISNAME C __JS_PYIELD *
+:__JSPA_0
   __JS_S_ASYNC F __JS_ISNAME C __JSPA_ASY *
 :__JSPA_N
   __JS_ISARROW C __JS_PARROW *
@@ -703,6 +755,21 @@
 :__JSPA_NO
   ! R
 
+:__JS_PYIELD                   # yield, yield x, yield* x
+  JN_UNARY __JS_NODE C K 'y' K 16 __JS_SETF C __JS_NEXT C
+  __JS_NLB C __JSIW_R *
+  K '*' __JS_EATP C __JSPY_A *
+  __JS_TT C N __JSIW_R *
+  JK_IN __JS_ISK C __JSIW_R *
+  __JS_TT C K 5 E N __JSPY_V *
+  __JS_TV C D K ')' E U K ']' E O U K '}' E O U K ',' E O U K ';' E O Z K ':' E O __JSIW_R *
+  __JSPY_V B
+:__JSPY_A
+  K 'Y' K 16 __JS_SETF C
+:__JSPY_V
+  __JS_PASSIGN C K 24 __JS_SETF C
+:__JSIW_R
+  R
 :__JSPA_ASY                    # async function () {}, async x => ..., async (x) => ...
   __JS_ISASYNCFN C __JSPA_AF *
   __JS_TP F __JS_NEXT C __JS_ISARROW C __JSPA_AA *
@@ -720,7 +787,10 @@
 :__JSAF_N
   ! K 0 R
 
-:__JS_TAKEASYNC                # (func -- func)  marked async (+40 32) if async came before it
+:__JS_TAKEASYNC                # (func -- func)  marked async (+40 32) if async came before it, 128 a generator
+  __JS_PGEN F N __JSTA_1 *
+  K 0 __JS_PGEN T D K 40 A D F K 128 O Z T
+:__JSTA_1
   __JS_PASYNC F N __JSTA_R *
   K 0 __JS_PASYNC T D K 40 A D F K 32 O Z T
 :__JSTA_R
@@ -799,14 +869,15 @@
   ! R
 
 :__JS_PFBODY                   # (func -- func)  { statements }, with the function's own vars
-  __JS_FVH F { __JS_FVT F { __JS_NOIN F {
+  __JS_FVH F { __JS_FVT F { __JS_NOIN F { __JS_INGEN F {
+  D K 40 A F K 128 P __JS_INGEN T
   K 0 __JS_FVH T K 0 __JS_FVT T K 0 __JS_NOIN T
   K '{' __JS_NEEDP C __JS_PSTMTS C K 32 __JS_SETF C
   __JS_FVH F K 48 __JS_SETF C
-  } __JS_NOIN T } __JS_FVT T } __JS_FVH T R
+  } __JS_INGEN T } __JS_NOIN T } __JS_FVT T } __JS_FVH T R
 
 :__JS_PFUNC                    # (-- func)  function name(params) { body }
-  __JS_NEXT C K 0
+  __JS_NEXT C K '*' __JS_EATP C __JS_PGEN T K 0
   __JS_TT C K 3 E N __JSPF_A *
   ! __JS_TV C __JS_NEXT C
 :__JSPF_A
@@ -898,7 +969,22 @@
   JP_OPT __JS_EATP C __JSCM_OPT *
   K '[' __JS_EATP C __JSCM_IDX *
   K '(' __JS_EATP C __JSCM_CALL *
+  JP_TAG __JS_EATP C __JSCM_TAG *
   R
+:__JS_LADDF                    # (node item -- node)  onto the list at +24, whose end is at +40
+  U K 24 A F K 2 ' K 40 A F @ __JS_LADD C        # ( node h t )
+  K 2 ' K 40 A T K 24 __JS_SETF B
+:__JSCM_TAG                    # f`a${x}b`: f(strings, x)
+  JN_CALL __JS_NODE C Z K 16 __JS_SETF C
+  JN_TMPL __JS_NODE C                            # ( call strings )
+  U U __JS_LADDF C !
+:__JSTG_L
+  __JS_TV C __JS_LADDF C __JS_NEXT C
+  __JS_TV C U K 40 A F K 16 A T __JS_NEXT C
+  JP_TAGE __JS_EATP C __JSTG_E *
+  K '(' __JS_NEEDP C U __JS_PEXPR C __JS_LADDF C ! K ')' __JS_NEEDP C __JSTG_L B
+:__JSTG_E
+  ! __JSCM_L B
 :__JSCM_DOT
   JN_MEMBER __JS_NODE C Z K 16 __JS_SETF C __JS_PPROP C K 24 __JS_SETF C __JSCM_L B
 :__JSCM_OPT
@@ -1031,7 +1117,7 @@
   JN_PROP __JS_NODE C
   JP_DOTS __JS_EATP C __JSPD_SPR *
   __JS_PACC C
-  K '*' __JS_EATP C !
+  __JS_METHKIND C
   K '[' __JS_EATP C __JSPD_COMP *
   __JS_TT C K 3 E __JS_KID T
   __JS_PKEY C K 16 __JS_SETF C
@@ -1047,6 +1133,7 @@
 :__JSPD_VAL
   __JS_PASSIGN C K 24 __JS_SETF C R
 :__JSPD_METH
+  __JS_METHTAKE C
   __JS_PFUNCREST C K 24 __JS_SETF C R
 :__JSPD_COMP
   K 1 K 32 __JS_SETF C __JS_PASSIGN C K 16 __JS_SETF C K ']' __JS_NEEDP C
@@ -1118,6 +1205,11 @@
 :__JSAC_N
   ! R
 
+:__JS_METHKIND                 # (prop -- prop)  async and * before a method's name: kept at +56 (the name may hold functions)
+  __JS_PASYNC F K '*' __JS_EATP C K 1 < O K 56 __JS_SETF C K 0 __JS_PASYNC T R
+:__JS_METHTAKE                 # (prop -- prop)
+  D K 56 A F D K 1 P __JS_PASYNC T K 1 > __JS_PGEN T R
+
 :__JS_PCLASS                   # (-- class)  +16 name  +24 superclass  +32 constructor  +40 members
   __JS_NEXT C JN_CLASS __JS_NODE C
   __JS_TT C K 3 E N __JSCL_1 *
@@ -1155,7 +1247,7 @@
   K '{' __JS_ISP C __JSPM_SB *
 :__JSPM_1
   __JS_PACC C
-  K '*' __JS_EATP C !
+  __JS_METHKIND C
   K '[' __JS_EATP C __JSPM_COMP *
   __JS_PKEY C K 16 __JS_SETF C
 :__JSPM_V
@@ -1166,6 +1258,7 @@
 :__JSPM_F0
   __JS_SEMI C R
 :__JSPM_METH
+  __JS_METHTAKE C
   __JS_PFUNCREST C K 24 __JS_SETF C R
 :__JSPM_COMP
   K 1 K 32 __JS_SETF C __JS_PASSIGN C K 16 __JS_SETF C K ']' __JS_NEEDP C __JSPM_V B
@@ -1305,6 +1398,13 @@
 :__JS_ELINE  .quad 0
 :__JS_EQB    .quad 0
 .quad 0
+:__JS_TTAG   .quad 0            # the template being read is tagged
+:__JS_RAW0   .quad 0
+:__JS_TSP    .quad 0            # where the token being read starts, and its line
+:__JS_LSP    .quad 0
+:__JS_LBLS   .quad 0
+:__JS_INGEN  .quad 0            # in a generator's body: yield is a word of its own
+:__JS_PGEN   .quad 0
 :__JS_TSTK   .zero 128
 :__JS_EBUF   .zero 400
 :__JS_EBUF2  .zero 400

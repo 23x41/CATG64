@@ -46,7 +46,7 @@ def cstr(mem, a): return bytes(mem[a:mem.index(0, a)]).decode("utf-8", "replace"
 def sdata(name, s): return f":{name} .byte " + " ".join(str(b) for b in s.encode()) + " 0\n"
 
 
-PARTS = ["links", "chunked", "page", "styles", "keys", "long", "pictures", "picture"]
+PARTS = ["links", "chunked", "page", "styles", "keys", "long", "pictures", "picture", "kinds"]
 if len(sys.argv) < 2:                          # each part in a process of its own, a few at a time
     with concurrent.futures.ThreadPoolExecutor(max(1, min(len(PARTS), (os.cpu_count() or 2) - 1))) as pool:
         for r in pool.map(lambda p: subprocess.run([sys.executable, os.path.abspath(__file__), p], capture_output=True, text=True), PARTS):
@@ -333,7 +333,8 @@ if PART in ("pictures", "picture"):
     print("pictures (lib/brimg.aa: 256 MB of RAM, PNG, GIF and JPEG from the disk)")
     C.EMU_MEM = 256 << 20
     DISK2 = E.disk_of("tests/browse/pics.html", "tests/browse/page2.html", "tests/browse/red.png",
-                      "tests/browse/dots.gif", "tests/browse/wide.png", "tests/browse/photo.jpg", "tests/browse/sky.jpg")
+                      "tests/browse/dots.gif", "tests/browse/wide.png", "tests/browse/photo.jpg", "tests/browse/sky.jpg",
+                      "tests/browse/kinds.html", "tests/browse/star.svg", "tests/browse/kinds.css")
     feed, out = Feed(), io.BytesIO()
     em = C.Emulator(items, out=out, inp=feed, timer=5000, disk=DISK2, bundle=bundle, video=(W, H))
     steps = 0
@@ -382,6 +383,30 @@ if PART == "picture":
         def near(a, b): return all(abs((a >> k & 255) - (b >> k & 255)) <= 8 for k in (0, 8, 16))
         ok(near(px(x + 12, y + 3), 0x3060C0) and near(px(x + 12, y + 13), 0x30A040),
            f"its pixels: blue above, green below ({px(x + 12, y + 3):06x} {px(x + 12, y + 13):06x})")
+    press("q", "browse: bye")
+
+if PART == "kinds":                             # lib/brpic.aa, lib/svg.aa, lib/webp.aa
+    ok(press("browse kinds.html\n", "browse: drawn"), "browse kinds.html: SVG, data: pictures, WebP, backgrounds, a GIF that moves")
+    ps = pics(); sizes = [rec(p)[:2] for p in ps]
+    ok(sizes == [(40, 40), (8, 8), (30, 30), (16, 16), (24, 24)], f"the five pictures, their sizes ({sizes})")
+    if len(ps) == 5:
+        at = lambda i, dx, dy: px(on_screen(ps[i])[0] + dx, on_screen(ps[i])[1] + dy)
+        ok(at(0, 20, 20) == 0x008000 and at(0, 1, 1) == 0xFFFFFF, f"star.svg from the disk, on the page's white ({at(0, 20, 20):06x} {at(0, 1, 1):06x})")
+        ok(at(1, 4, 4) == 0x112233, f"a data: WebP ({at(1, 4, 4):06x})")
+        ok(at(2, 15, 15) == 0xCC0033, f"an <svg> in the page, currentColor from the style sheet ({at(2, 15, 15):06x})")
+        ok(at(4, 12, 12) == 0x0066CC, f"<use> of a symbol in another <svg>, fill from the style sheet ({at(4, 12, 12):06x})")
+        seen = set()
+        for _ in range(60):
+            seen.add(at(3, 8, 8)); steps += 5_000_000; em.run(steps)
+            if len(seen) == 2: break
+        ok(seen == {0xFF0000, 0x0000FF}, f"the GIF moves: red, blue ({sorted(map(hex, seen))})")
+    box = next((r for r in runs() if r["st"] & 0x20 and r["t"] == 104), None)
+    ok(box is not None, "the box with a background")
+    if box:
+        x, y = box["x"] + 2, on_screen(box)[1] + 2     # inside its border
+        ok(px(x + 99 - 20, y + 59 - 10) == 0xFF0000 and px(x + 99 - 20, y + 59 - 18) == 0x0000FF and px(x + 5, y + 5) == 0xFFFF88,
+           f"red.png at its right foot, named in kinds.css, on the box's yellow ({px(x + 79, y + 49):06x} {px(x + 79, y + 41):06x} {px(x + 5, y + 5):06x})")
+    ok(cstr(em.mem, lab("__BR_TITLE")) == "Kinds", "an <svg>'s <title> is not the page's")
     press("q", "browse: bye")
 
 print(f"failures: {bad}")

@@ -4,7 +4,7 @@
 #   __BI_FOR   (node -- rec | 0)  an <img>'s picture: fetched (http,
 #                                 https or the disk) and decoded the first
 #                                 time this page names it (lib/img.aa: PNG,
-#                                 GIF, JPEG, SVG), sized, scaled; 0: show its alt
+#                                 GIF, JPEG, WebP, SVG), sized, scaled; 0: show its alt
 #   __BI_PLACE (rec --)           it in the line, as a run (style 0x10)
 #   __BI_DRAW  (run --)           it on the screen, at __BR_RY
 #   __BI_HIT   (run -- flag)      __BR_MX __BR_MY (page) on it

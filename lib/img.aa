@@ -1,5 +1,5 @@
 # =====================================================================
-# lib/img.aa -- pictures: PNG, GIF, JPEG and SVG files into pixels
+# lib/img.aa -- pictures: PNG, GIF, JPEG, WebP and SVG files into pixels
 #
 #   __IMG_INFO   (src n -- ok)          the size only: __IMG_W __IMG_H
 #   __IMG_DECODE (src n out max -- ok)  the pixels into out, 4 bytes each,
@@ -27,7 +27,7 @@
 
 :__IMG_W     .quad 0         # the picture's size, after __IMG_INFO or __IMG_DECODE
 :__IMG_H     .quad 0
-:__IMG_KIND  .quad 0         # 1 PNG, 2 GIF, 3 JPEG, 4 SVG
+:__IMG_KIND  .quad 0         # 1 PNG, 2 GIF, 3 JPEG, 4 SVG, 5 WebP
 :__SVG_WW    .quad 0         # the size an SVG is to be drawn (0: its own)
 :__SVG_WH    .quad 0
 :__IMG_SRC   .quad 0
@@ -48,9 +48,12 @@
   __IMG_SRC F k K 0x474E5089 E __IMGI_PNG *       # 89 P N G
   __IMG_SRC F k K 0x38464947 E __IMGI_GIF *       # G I F 8
   __IMG_SRC F h K 0xD8FF E __IMGI_JPG *            # FF D8: JPEG
+  __IMG_SRC F __IMG_N F __WP_INFO C __IMGI_WEBP *
   __IMG_SRC F __IMG_N F __SVG_INFO C __IMGI_SVG *
 :__IMGI_NO
   K 0 R
+:__IMGI_WEBP
+  K 5 __IMG_KIND T __IMGI_SIZE B
 :__IMGI_SVG
   K 4 __IMG_KIND T
   __SVG_WW F N __IMGI_SIZE *
@@ -72,10 +75,13 @@
 
 :__IMG_NEED                    # (-- bytes)  after __IMG_INFO: what __IMG_DECODE's max must be (at most)
   __IMG_KIND F K 4 E __IMNE_SVG *
+  __IMG_KIND F K 5 E __IMNE_WEBP *
   __IMG_W F __IMG_H F M K 3 <                     # the pixels
   __IMG_KIND F K 3 E N __IMNE_P *
   __IMG_W F K 32 A __IMG_H F K 32 A M __JP_PROG F K 6 M K 5 A M A K 16 A R
                                # JPEG: three planes (whole MCUs), two upsampled; progressive: coefficients
+:__IMNE_WEBP
+  __IMG_W F __IMG_H F __WP_NEED B
 :__IMNE_SVG
   __IMG_W F __IMG_H F __SVG_NEED B
 :__IMNE_P
@@ -92,8 +98,12 @@
   __IMG_KIND F K 2 E __GIF_DECODE *
   __IMG_KIND F K 3 E __JPG_DECODE *
   __IMG_KIND F K 4 E __IMGD_SVG *
+  __IMG_KIND F K 5 E __IMGD_WEBP *
 :__IMGD_NO
   K 0 R
+:__IMGD_WEBP
+  __IMG_NEED C __IMG_MAX F G __IMGD_NO *
+  __IMG_OUT F __IMG_MAX F __WP_DECODE B
 :__IMGD_SVG
   __IMG_NEED C __IMG_MAX F G __IMGD_NO *
   __IMG_W F __IMG_H F __IMG_OUT F __SVG_DECODE B

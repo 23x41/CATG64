@@ -429,6 +429,9 @@ jobs:
       - name: "JPEG (lib/img.aa): 4:4:4, 4:2:2, 4:2:0, grey, restart markers, 16-bit tables, Adobe RGB, one scan per component, against libjpeg"
         if: contains(needs.pick.outputs.tests, ' jpegtest ')
         run: python3 tests/jpegtest.py
+      - name: "WebP and SVG (lib/webp.aa, lib/svg.aa): every pixel against libwebp's; shapes, gradients, broken files"
+        if: contains(needs.pick.outputs.tests, ' webptest ')
+        run: python3 tests/webptest.py
       - name: "pictures over the network: a real web server, the browser's fetch (lib/http.aa) and decoder on the emulator"
         if: contains(needs.pick.outputs.tests, ' imgnettest ')
         run: python3 tests/imgnettest.py

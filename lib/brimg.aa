@@ -4,7 +4,7 @@
 #   __BI_FOR   (node -- rec | 0)  an <img>'s picture: fetched (http,
 #                                 https or the disk) and decoded the first
 #                                 time this page names it (lib/img.aa: PNG,
-#                                 GIF, JPEG), sized, scaled; 0: show its alt
+#                                 GIF, JPEG, WebP, SVG), sized, scaled; 0: show its alt
 #   __BI_PLACE (rec --)           it in the line, as a run (style 0x10)
 #   __BI_DRAW  (run --)           it on the screen, at __BR_RY
 #   __BI_HIT   (run -- flag)      __BR_MX __BR_MY (page) on it
@@ -19,7 +19,7 @@
 # already over the background they stand on, so drawing is one copy.
 #
 # Memory: from 224 MB (above lib/js.aa's big arena) to 1 MB below the top
-# of RAM: 256 records, the file as it comes (4 MB), then the pictures as
+# of RAM, or below the styles at CSS_HI (lib/css.aa): 256 records, the file as it comes (4 MB), then the pictures as
 # shown, with the next one decoded after them.  With less than 240 MB of
 # RAM there are no pictures, only their alt text.
 # =====================================================================
@@ -45,6 +45,7 @@
 :__BI_DW     .quad 0
 :__BI_DH     .quad 0
 :__BI_MW     .quad 0
+:__BI_FITM   .quad 0
 :__BI_OPQ    .quad 0         # 0xFF000000: what is scaled has no alpha of its own
 :__BI_WORK   .quad 0
 :__BI_Y      .quad 0
@@ -67,13 +68,13 @@
 :__BI_NB     .zero 24
 
 :__BI_RESET
-  K 0 __BI_N T BI_STORE __BI_TOP T R
+  K 0 __BI_N T BI_STORE __BI_TOP T __BP_RESET B
 
 :__BI_ON                       # (-- flag)  enough RAM for pictures
   __AS_RAMTOP C BI_RAMMIN L N R
 
-:__BI_END                      # (-- addr)  where they must stop: below the tasks' memory
-  __AS_RAMTOP C  __TK_ON F N __BIE_R *             # (lib/task.aa, from TK_PHYS) when there are tasks
+:__BI_END                      # (-- addr)  where they must stop: below the styles (lib/css.aa), and below
+  __AS_RAMTOP C CSS_HI __MIN C  __TK_ON F N __BIE_R *  # the tasks' memory (lib/task.aa, from TK_PHYS) when there are tasks
   TK_PHYS __MIN C
 :__BIE_R
   K 0x100000 S R
@@ -96,6 +97,7 @@
   R
 
 :__BI_NUM                      # (name -- n)  a number of pixels (0: none, or a percentage)
+  __BP_KIND F K 2 E __BIN_SVG *                  # (an <svg> reads its own)
   __BI_ATTR C D N __BIN_R *
   K 0 Z
 :__BIN_L                       # ( n p )
@@ -106,6 +108,8 @@
   ! K 0
 :__BIN_R
   R
+:__BIN_SVG
+  ! K 0 R
 
 :__BI_KEY                      # (cstr --)  its address against the page's, to __BI_URL
   D __BR_RESOLVE C N __BIK_RAW *
@@ -150,10 +154,17 @@
 :__BI_FOR                      # (node -- rec | 0)
   D __BI_NODE T __CS_OF C SO_EBG A F __BI_BG T
   __BI_ON C N __BIF_NO *
-  &"src" __BI_ATTR C D N __BIF_NO1 *
-  D &"data:" __BR_PFX C __BIF_NO1 *              # not yet
-  __BI_KEY C
-  __BI_SIZE C
+  K 0 __BP_KIND T
+  __BI_NODE F K 32 A F &"svg" __STREQ C __BIF_SVG *
+  __BI_NODE F __BP_ISDATA C __BIF_GO *
+  &"src" __BI_ATTR C D __BIF_SRC *
+  ! &"data-src" __BI_ATTR C D N __BIF_NO1 *      # one a script would load when it is scrolled to
+:__BIF_SRC
+  __BI_KEY C __BIF_GO B
+:__BIF_SVG
+  __BI_NODE F __BP_INLINE C
+:__BIF_GO
+  __BI_SIZE C __BP_WIDE C
   __BI_KBUILD C
   __BI_FIND C D __BIF_HAVE *
   ! __BI_NEWREC C N __BIF_NO *
@@ -208,6 +219,7 @@
   K 0 R
 
 :__BI_FETCH                    # (-- n | -1)  __BI_URL into BI_FBUF
+  __BP_KIND F __BP_FETCH *
   &"browse: picture " __BR_SER C __BI_URL __BR_SER C &"\n" __BR_SER C
   __BI_VERB F N __BIFE_Q *
   "\e[38;2;90;100;140m  picture " __BI_URL PUTS "\e[0m" CR
@@ -236,6 +248,12 @@
 :__BI_SHOW                     # (n --)  the file at __BI_FSRC decoded, sized and scaled into __BI_REC
   __BI_FN T
   __BI_FSRC F __BI_FN F __IMG_INFO C N __BIS_NO *
+  __BI_FITM F N __BIS_NF *                       # cover (1), contain (2) __BI_AW x __BI_AH: one of them counts
+  __BI_AW F __IMG_H F M __BI_AH F __IMG_W F M G __BI_FITM F K 1 E E __BIS_FW *
+  K 0 __BI_AW T __BIS_NF B
+:__BIS_FW
+  K 0 __BI_AH T
+:__BIS_NF
   __IMG_W F __BI_DW T __IMG_H F __BI_DH T
   __BI_AW F N __BIS_NOW *
   __BI_AW F __BI_DW T
@@ -255,17 +273,26 @@
   __BI_DW F K 1 __MAX C __BI_DW T
   __BI_DH F K 1 __MAX C K 8192 __MIN C __BI_DH T
   __BI_TOP F __BI_DW F __BI_DH F M K 2 < A K 15 A K -16 P __BI_WORK T
+  __IMG_KIND F K 4 E N __BIS_3 *                 # an SVG is drawn as large as it is shown
+  __BI_DW F __SVG_WW T __BI_DH F __SVG_WH T
+  __BI_DW F __IMG_W T __BI_DH F __IMG_H T
+:__BIS_3
   __IMG_NEED C __BI_WORK F A __BI_END C G __BIS_ROOM *
   __BI_FSRC F __BI_FN F __BI_WORK F __IMG_NEED C __IMG_DECODE C N __BIS_NO *
+  K 0 __SVG_WW T
   __BI_SCALE C
   __BI_KEEP C
-  __BI_WORK F __BI_TOP T R
+  __BI_WORK F __BI_TOP T
+  __IMG_KIND F K 2 E N __BIS_R *
+  __BI_FSRC F __BI_FN F __BP_FRAMES B            # a GIF may move
 :__BIS_ROOM
+  K 0 __SVG_WW T
   __BI_VERB F N __BIS_R *
   "\e[38;2;90;100;140m    (no room left for it)\e[0m" CR R
 :__BIS_NO
+  K 0 __SVG_WW T
   __BI_VERB F N __BIS_R *
-  "\e[38;2;90;100;140m    (not shown: not a PNG, GIF or JPEG picture this browser reads)\e[0m" CR
+  "\e[38;2;90;100;140m    (not shown: not a picture this browser reads)\e[0m" CR
 :__BIS_R
   R
 
@@ -365,7 +392,7 @@
   BR_SRC __BR_SLEN F __IMG_INFO B
 
 :__BI_PAGE                     # BR_SRC (__BR_SLEN bytes, from __BR_NEW) shown as a page
-  __BI_RESET C K 1 __BI_DIRECT T
+  __BI_RESET C K 1 __BI_DIRECT T K 0 __BP_KIND T
   __BR_NEW __BR_URL __FX_SCPY C                  # so its address resolves as the page's will
   BRC_BG __BI_BG T K 0 __BI_NODE T K 0 __BI_AW T K 0 __BI_AH T
   __BR_NEW __BI_KEY C __BI_KBUILD C

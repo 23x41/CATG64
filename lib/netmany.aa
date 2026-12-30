@@ -191,6 +191,7 @@
   K 0 Z T R
 
 :__NM_ABORT                    # (--)  only the program's own variables and memory are left
+  K 0 __TQ_SRV T                                 # (a window that served the disk was closed)
   __NM_B F K 1 G N __NMAB_R *
   __NM_CUR F N __NMAB_0 *                        # (its task was closed in the middle of a turn)
   K 0 K 0x600000 __NM_AT C K 0 __NM_COPY C

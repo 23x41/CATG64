@@ -33,7 +33,7 @@
   __FS_READY C N __WSS_NOFS *
   __NET_UP C N __WSS_NONET *
   K 0 __WS_COUNT T  K 0 __TQ_STOP T  __WS_PENDQ K 1024 K 0 z
-  __WS_KNOCK __TQ_KNOCKH T  __WS_NEXT __TQ_NEXTH T  __WS_PORT F __TQ_SRV T
+  __WS_KNOCK __TQ_KNOCKH T  __WS_NEXT __TQ_NEXTH T
   "\e[38;2;57;255;20mserving this disk\e[0m, for reading only, at \e[38;2;0;240;255mhttp://" __N_IP F __N_PIP C
   __WS_PORT F K 80 E __WSS_P80 *
   ":" __WS_PORT F PUTN
@@ -44,14 +44,15 @@
 :__WSS_OUT
   &"serve: ready\n" __BR_SER C
 :__WSS_L
+  __NET_LOCK C  __WS_PORT F __TQ_SRV T           # (the port is ours only while the network is: another window may want it)
   __N_CANCEL C __WSS_END *
   __WS_PORT F K 300 __TCP_LISTEN C               # ( 1 | 0 | -3 )
   D K -3 E __WSS_END0 *
   N __WSS_NONE *
   __WS_ONE C
-  __TCP_CLOSE C __WSS_L B
+  __TCP_CLOSE C  K 0 __TQ_SRV T  __WSS_L B
 :__WSS_NONE
-  __NET_FREE C __WSS_L B
+  K 0 __TQ_SRV T  __NET_FREE C __WSS_L B
 :__WSS_END0
   !
 :__WSS_END

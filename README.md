@@ -216,7 +216,7 @@ that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.
 | **Files** | `disk` `ls [FOLDER]` `cd [FOLDER]` `pwd` `cat NAME` `edit FILE` `sector N` |
 | **Programs** | `gui` `programs` `NAME ARGS` (or `run NAME ARGS`) `X.aa ARGS` `X.fa` `asm X.aa [NAME]` `dna X.aa [Y.fa]` `debug NAME` `mon` |
 | **Virtual PCs** | `vm` `vm start NAME` `vm show NAME` `vm stop NAME` `vm log` (see [Virtual PCs](#virtual-pcs-amd-v)) |
-| **Network** | `net` `ping HOST [N]` `host NAME` `dig NAME [TYPE] [@SERVER]` `wget URL [FILE]` `browse URL\|FILE` `js [FILE]` `serve [PORT]` |
+| **Network** | `net` `ping HOST [N]` `host NAME` `dig NAME [TYPE] [@SERVER]` `wget URL [FILE]` `browse URL\|FILE` `js [FILE]` `serve [PORT]` `duo [HOST] [PORT]` |
 
 Six programs are built into the kernel (`programs` lists them). They were
 converted from GATC and their source is in `gatc/`:
@@ -1452,6 +1452,32 @@ natpf1 delete serve` takes it away again.
 TCP here has one connection at a time, and a browser opens several. Whoever
 comes while one is being served is written down (up to 32) and answered in turn.
 
+### duo: talk and play with another computer
+
+One of the two types **`duo`** and waits; the other types **`duo ADDRESS`**, and
+the first one's screen says which address that is. What you type then goes to the
+other screen (`lib/duo.aa`).
+
+| typed | |
+|---|---|
+| `/ttt` `/four` `/reversi` | begin a game: tic-tac-toe, four in a row, reversi. Who begins it is X and moves first |
+| `5`, or `d3` in reversi | a move, when it is your turn |
+| `/name X` | what you are called |
+| `/quit`, Esc | leave |
+
+Neither computer is the referee: both hold the board, know the rules and check the
+other's moves. The talk is lines of plain text over TCP, port 6464, not encrypted.
+Nothing from the other side but letters, digits and signs reaches the screen.
+
+Two VMs on VirtualBox's NAT Network (above) reach each other directly. If both are on
+plain NAT, forward a port to the one that waits, and join through the host:
+
+```sh
+VBoxManage controlvm CATG64 natpf1 "duo,tcp,127.0.0.1,6464,,6464"
+```
+
+Then `duo` in that VM and `duo 10.0.2.2` in the other.
+
 ## Cryptography: lib/crypto.aa
 
 The primitives a TLS 1.3 client needs, written in codon assembly and
@@ -1806,6 +1832,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `filestest` | the file manager: the listing sorted folders first and then by name; going in and out of folders; new, copy, move and delete, each checked against the bytes on the disk afterwards; the mouse, its five buttons and the second click; the panel for DNA, a PNG, text and a program; the chaos game and the decoded picture pixel for pixel against the same in Python; a folder that is not there and a name too long; the OS's own build of it |
 | `ncbiapptest` | `ncbi`, against a fake NCBI: the searches it sends, what it takes for a record's number and the order of its list, all compared with `playground/ncbi.js` run in node; the file saved byte for byte, opened again without asking, on to `lens` and back; download all; save as, rename and delete; which programs are grey, and why; `ncbiapptest.py open`: other programs with the file, and back; no network, NCBI busy or in trouble, downloads cut short, records too big; the help pages, the mouse, the pixels; the OS's own build of it |
 | `servetest` | the web server: folders, files, pictures of DNA, twenty browsers at once, and all it must refuse, asked by a client written in Python |
+| `duotest` | `duo`: a chat and whole games of all three kinds against a player written in Python with rules of its own; moves that aren't allowed, both beginning at once, codes for the screen in what they say |
 | `manytest` | several connections at once: the real TCP and HTTP against a peer written in Python, their segments mixed up; answers handed to a script; a refused port; Esc |
 | `webcachetest` | connections that stay open: which requests share one, in chunks, after redirects, when the server hangs up; what is kept between pages, for how long, `r`, 304 |
 | `webgettest` | `WEBGET`: files in pieces, chunked ones, error pages, Esc before and during a download, a server that goes quiet, none at all; nothing printed meanwhile |

@@ -36,6 +36,8 @@
 # buttons, drop-down lists and buttons; Enter or a button sends the form
 # with GET or POST.  While a box has the focus the keys type in it; Esc
 # gives them back to the browser.
+# Forward, bookmarks, find in the page, saving a link and the source are in
+# lib/brmore.aa: f, b, B, /, s, u.
 # Mouse: click a link to follow it, a field to use it; the wheel scrolls; the scroll bar on
 # the right can be dragged by its thumb, or clicked above or below it to
 # page.  Outside the desktop the browser draws the pointer itself.
@@ -114,6 +116,7 @@
   __NM_ABORT C                                 # what the page before was still asking for
   __BR_POSTF F __BR_PL2 T K 0 __BR_POSTF T       # a form sent with POST
   __BR_NEW __FX_SCPY C
+  __BM_VS C                                    # view-source: (lib/brmore.aa)
   __BR_NEW K '#' __AS_STRCHR C D N __BRL_NF *
   K 0 Z STORE8 K 0
 :__BRL_NF
@@ -142,6 +145,7 @@
   __BR_NEW &"about:cookies" __STREQ C N __BRL_AB2 *
   BR_SRC __CK_PAGE C
 :__BRL_AB2
+  __BM_ABOUT C
   BR_SRC __STRLEN C __BR_SLEN T __BRL_OK B
 :__BRL_FERR
   ! "cannot read it" CR K 0 R
@@ -187,6 +191,7 @@
 :__BRL_OK
   K 0 BR_SRC __BR_SLEN F A STORE8
   __BR_NEW __BR_URL __FX_SCPY C
+  __BM_VSDONE C K -1 __BF_CUR T
   __BI_DIRECT F __BRL_KEEP *                   # a new page: its own pictures
   __BI_RESET C
 :__BRL_KEEP
@@ -339,6 +344,7 @@
   __BR_URL __BR_PREV __FX_SCPY C
   __BR_TYPED F N __BR_FROM T K 0 __BR_TYPED T
   __BR_LOAD C K 0 __BR_FROM T N __BRG_F *
+  K 0 __BR_NF T                                  # nothing is ahead any more
   __BR_PREV FETCH8 N __BRG_R *
   __BR_PREV __BR_PUSH C __BRG_R B
 :__BRG_F
@@ -348,9 +354,12 @@
 
 :__BR_BACK
   __BR_NH F N __BRB_NONE *
+  __BR_URL __BR_PREV __FX_SCPY C
   __BR_NH F K 1 S D __BR_NH T K 9 < BR_HIST A __BR_TGT __FX_SCPY C
-  __BR_TGT __BR_LOAD C __BRG_R *
+  __BR_TGT __BR_LOAD C __BRB_OK *
   __BR_NH F K 1 A __BR_NH T __BRG_F B
+:__BRB_OK
+  __BM_WENTBACK C __BRG_R B
 :__BRB_NONE
   &"this is the first page" __BR_MSG T K 1 __BR_DIRTY T R
 
@@ -418,6 +427,7 @@
   __BR_K F K 2000 L N __BRK_NM *
   K 0 __BR_MSG T K 1 __BR_DIRTY T              # a key: the message goes
 :__BRK_NM
+  __BF_ON F __BF_KEYS *                          # typing what to find
   __BR_UE F __BR_UKEY *                          # typing in the address bar
   __BR_K F K 12 E __BR_UOPEN *                   # Ctrl+L: the address bar
 :__BRK_NUE
@@ -428,6 +438,7 @@
   __BR_K F K 2000 L N __BRK_NF *
   __FO_KEY C __BRK_RET *                         # a form field has the focus
 :__BRK_NF
+  __BM_KEY C __BRK_RET *                         # lib/brmore.aa: forward, bookmarks, find ...
   __BR_K F K 1001 E __BRK_UP *
   __BR_K F K 1002 E __BRK_DN *
   __BR_K F K 2002 E __BRK_UP *
@@ -608,7 +619,7 @@
 
 :__BR_CLICK                    # a left click: the scroll bar, or a link under the pointer?
   __GFX_MOUSE C ! __BR_MY T __BR_MX T
-  __BR_MY F BR_BARH L __BR_UOPEN *              # the top bar: type an address
+  __BR_MY F BR_BARH L __BM_BAR *                # the top bar: a button, or type an address
   __BR_MY F __GFX_H C BR_BARH S L N __BRCL_R *
   __BR_MX F __GFX_W C BR_SBW S L N __BR_SBCLICK *
   __BR_MY F BR_BARH S __BR_TOP F A __BR_MY T   # in page coordinates
@@ -738,6 +749,7 @@
   __BR_DR F K 40 A F __BR_FOC F E N __BRDR_NF *
   __BR_DR F F K 2 S __BR_RY F K 1 S __BR_RW F K 4 A __BR_RS F K 4 < K 2 A BRC_FOCUS __GFX_RECT C
 :__BRDR_NF
+  __BR_DR F __BF_MARK C
   __BR_DR F K 16 A F __BR_DR F F __BR_RY F __BR_DR F K 32 A F K -1 __BR_RS F __GFX_TEXTS C
   __BR_RF F K 1 P N __BRDR_NB *
   __BR_DR F K 16 A F __BR_DR F F K 1 A __BR_RY F __BR_DR F K 32 A F K -1 __BR_RS F __GFX_TEXTS C
@@ -764,22 +776,24 @@
   K 0 __GFX_H C BR_BARH S __GFX_W C BR_BARH BRC_BAR __GFX_RECT C
   __GFX_W C K 3 > K 4 S __BR_COLS T
   __BR_UE F __BRDR_UED *
+  __BM_DRAW C
   __BR_TITLE FETCH8 N __BRDR_NT *
   __BR_TITLE __BR_LINE __BR_COLS F K 2 V __BR_CLIP C
-  __BR_LINE K 8 K 4 BRC_H1 K -1 __GFX_TEXT C
-  __BR_LINE __BR_CHARS C K 3 < K 24 A __BR_DX T
-  __BR_COLS F __BR_LINE __BR_CHARS C S K 3 S __BR_K2 T __BRDR_U B
+  __BR_LINE BR_BTNW K 4 BRC_H1 K -1 __GFX_TEXT C
+  __BR_LINE __BR_CHARS C K 3 < BR_BTNW K 16 A A __BR_DX T
+  __BR_COLS F __BR_LINE __BR_CHARS C S K 10 S __BR_K2 T __BRDR_U B
 :__BRDR_NT
-  K 8 __BR_DX T __BR_COLS F __BR_K2 T
+  BR_BTNW __BR_DX T __BR_COLS F K 7 S __BR_K2 T
 :__BRDR_U
   __BR_DX F K 4 S K 2 __GFX_W C __BR_DX F S BR_BARH K 4 S BRC_UBOX __GFX_RECT C
   __BR_URL __BR_LINE __BR_K2 F K 1 __MAX C __BR_CLIP C
   __BR_LINE __BR_DX F K 4 BRC_DIM K -1 __GFX_TEXT C
+  __BF_ON F __BRDR_BF *
   __BR_MSG F __BRDR_MSG *
   __FO_POP F __BRDR_PH *
   __FO_FOCREC C __BRDR_FH *
   __BR_FOC F __BRDR_LNK *
-  &"click a link   wheel \xE2\x86\x91\xE2\x86\x93 PgUp PgDn scroll   Tab next link or field   Enter open   Bksp back   g or a click on the address: go to   r reload   c page styles on/off   q quit"
+  &"click a link   wheel PgUp PgDn scroll   Tab next   Enter open   Bksp back   f forward   g address   / find   b bookmark   B bookmarks   s save   u source   r reload   c styles   q quit"
   __BR_LINE __BR_COLS F __BR_CLIP C BRC_DIM __BRDR_ST B
 :__BRDR_UED                    # typing an address: a box across the bar, a cursor in it
   K 3 K 1 __GFX_W C K 6 S BR_BARH K 2 S BRC_LINK __GFX_RECT C
@@ -799,6 +813,8 @@
   __BR_UC F __BR_UV F S K 3 < K 10 A K 4 K 2 K 16 BRC_LINK __GFX_RECT C
   &"type an address: example.com, https://..., page.html   Enter go   Esc cancel   \xE2\x86\x90\xE2\x86\x92 Home End move   Ctrl+U clear"
   __BR_LINE __BR_COLS F __BR_CLIP C BRC_H3 __BRDR_ST B
+:__BRDR_BF
+  __BF_DRAWBAR C BRC_H3 __BRDR_ST B
 :__BRDR_PH
   &"\xE2\x86\x91\xE2\x86\x93 choose   Enter or a click picks   Esc closes the list" __BR_LINE __BR_COLS F __BR_CLIP C BRC_H3 __BRDR_ST B
 :__BRDR_FH

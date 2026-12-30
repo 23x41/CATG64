@@ -271,7 +271,11 @@ HTTP or HTTPS; `browse page.html` opens a file on the disk. The code is
 |---|---|
 | arrows, PgUp PgDn Space, Home End, mouse wheel, scroll bar | scroll |
 | Tab, Enter | next link or field, follow it |
-| Backspace | back |
+| Backspace, `f` | back, forward again |
+| `/` or Ctrl+F | find a word on the page: Enter or `n` the next place, `N` the one before, Esc ends |
+| `b`, `B` | bookmark this page (or take it out), all the bookmarks; they are kept in `/bookmarks.txt` |
+| `s`, `S` | save the focused link, or this page, on the disk (a click with the right button picks a link without opening it) |
+| `u` | the page's source, and back |
 | `r` | load the page again, asking the server about every picture, style sheet and script |
 | `c` | the page's own style sheets, off or on |
 | `q`, Esc | leave |

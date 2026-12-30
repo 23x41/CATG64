@@ -46,7 +46,7 @@ def cstr(mem, a): return bytes(mem[a:mem.index(0, a)]).decode("utf-8", "replace"
 def sdata(name, s): return f":{name} .byte " + " ".join(str(b) for b in s.encode()) + " 0\n"
 
 
-PARTS = ["links", "chunked", "page", "styles", "keys", "long", "pictures", "picture", "kinds"]
+PARTS = ["links", "chunked", "page", "styles", "keys", "tools", "long", "pictures", "picture", "kinds"]
 if len(sys.argv) < 2:                          # each part in a process of its own, a few at a time
     with concurrent.futures.ThreadPoolExecutor(max(1, min(len(PARTS), (os.cpu_count() or 2) - 1))) as pool:
         for r in pool.map(lambda p: subprocess.run([sys.executable, os.path.abspath(__file__), p], capture_output=True, text=True), PARTS):
@@ -309,6 +309,41 @@ if PART == "keys":
        and q(lab("__BR_NH")) == 1 and q(lab("__BR_UE")) == 0, "Enter opens the typed address, the last page on the history")
     press("\x7f", "browse: drawn")
     ok(press("q", "browse: bye") and until("catg> ", after=len(text()) - 200), "q: back to the shell")
+
+if PART == "tools":                             # lib/brmore.aa
+    until("catg> ")
+    ok(press("browse page.html\n", "browse: drawn"), "browse page.html")
+    press("\t", "browse: drawn"); press2("\n", "browse: page file:page2.html", "browse: drawn")
+    press2("\x7f", "browse: page page.html", "browse: drawn")
+    ok(q(lab("__BR_NF")) == 1, "back on page.html, there is a page to go forward to")
+    ok(press2("f", "browse: page file:page2.html", "browse: drawn") and q(lab("__BR_NF")) == 0 and q(lab("__BR_NH")) == 1, "f: forward again")
+    ok(press2("b", "browse: bookmarked", "browse: drawn") and cstr(em.mem, 0x7EE8000).startswith("file:page2.html\t"), "b: bookmarked")
+    ok(px(48, 10) != 0x1C1036 or any(px(44 + i, 4 + j) == 0xFFE45E for i in range(8) for j in range(16)), "the star is lit")
+    ok(press2("B", "browse: page about:bookmarks", "browse: drawn") and find(runs(), "Bookmarks") and any("take it out" in (r["text"] or "") for r in runs()),
+       "B: the list of them")
+    ok(press("\t", "browse: drawn") and press2("\n", "browse: page file:page2.html", "browse: drawn"), "Enter on one opens it")
+    press2("\x7f", "browse: page about:bookmarks", "browse: drawn"); press("\t", "browse: drawn"); press("\t", "browse: drawn")
+    ok(press2("\n", "browse: page about:bookmarks", "browse: drawn") and cstr(em.mem, 0x7EE8000) == "", "(take it out): gone")
+    press2("\x7f", "browse: page", "browse: drawn"); press2("gpage.html\n", "browse: page page.html", "browse: drawn")
+    press("/", "browse: drawn")
+    ok(press2("LINK", "browse: found 1 of", "browse: drawn"), "/ and LINK: found, in letters of either case")
+    n = q(lab("__BF_N")); c1 = q(lab("__BF_CUR")); words = sum(r["text"].lower().count("link") for r in runs() if not r["st"] & 0xBC)
+    until("found 1 of %d: LINK" % n)
+    ok(n == q(lab("__BF_N")) and q(lab("__BF_N")) == words, f"all {words} of them counted")
+    r = runs()[q(lab("__BF_CUR")) >> 24]; o = q(lab("__BF_CUR")) & 0xFFFFFF
+    press("\n", "browse: drawn"); x, y = on_screen(r); sc = r["st"] >> 8 & 255
+    ok(any(px(x + 8 * sc * o + i, y + j) in (0x7A5A00, 0xFFD84A) for i in range(8) for j in range(16)), "it is lit up")
+    if words > 1:
+        ok(press2("n", "browse: found 2 of", "browse: drawn") and q(lab("__BF_CUR")) != c1, "n: the next one")
+        ok(press2("N", "browse: found 1 of", "browse: drawn") and q(lab("__BF_CUR")) == c1, "N: the one before")
+        ok(press2("N", f"browse: found {words} of", "browse: drawn"), "N again: round to the last")
+    press("\x1b", "browse: drawn"); ok(q(lab("__BF_CUR")) == -1 and not q(lab("__BR_QUIT")), "Esc: nothing is lit, the browser stays")
+    press("/", "browse: drawn"); ok(press2("zebra crossing", "not on this page: zebra crossing", "browse: drawn"), "what is not there is not found")
+    press("\x1b", "browse: drawn")
+    ok(press2("u", "browse: page view-source:page.html", "browse: drawn") and any("<title>" in (r["text"] or "") for r in runs()), "u: the page's source")
+    ok(press2("u", "browse: page page.html", "browse: drawn") and find(runs(), "Big Title"), "u again: the page")
+    press("s", "browse: drawn"); ok("on the disk" in cstr(em.mem, q(lab("__BR_MSG"))), "s on a page from the disk: says it is there already")
+    ok(press("q", "browse: bye"), "q")
 
 if PART == "long":
     until("catg> ")

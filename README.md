@@ -257,9 +257,13 @@ HTTP or HTTPS; `browse page.html` opens a file on the disk. The code is
   sheets and scripts from other sites get none. Those with a date are kept in
   `/cookies.txt`; `about:cookies` in the address bar lists them all and can
   forget them.
-* **Pictures** (`lib/img.aa`, `lib/brimg.aa`): PNG, GIF (the first frame) and
-  JPEG, progressive ones too. They need 240 MB of RAM; with less, the page
-  shows their alt text.
+* **Pictures** (`lib/img.aa`, `lib/brimg.aa`, `lib/brpic.aa`): PNG, JPEG
+  (progressive too), WebP (`lib/webp.aa`; of one that moves, the first frame),
+  GIFs that move, and SVG (`lib/svg.aa`), as files or written in the page.
+  A `data:` address holds the picture itself. A box can have a background
+  picture, placed, repeated and sized by its style sheet. They need 240 MB of
+  RAM; with less, the page shows their alt text. SVG leaves out clipping,
+  masks, filters, patterns and what moves.
 * **JavaScript**: scripts run, can change the page, and get clicks, keys, form
   events and timers. See below.
 
@@ -576,7 +580,7 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | WEBGET | `( url buffer max hook -- n )` a page or a file off the web, http or https, into memory: how many bytes came (`__HG_STATUS F` is the server's answer, 200 is good), -1 if nothing or not all of it came, -2 if Esc or Ctrl-C stopped it; `__WEB_WHY` is then a text that says why. Nothing is printed. `hook ( bytes -- )`, unless it is 0, is called every second (`lib/http.aa`, `examples/apps/ncbi.aa`) |
 | RUNNEXT | `( name args -- )` when this program ends, run that one in its place, in the same window (`lib/disk.aa`) |
 | RUNBACK | `( name args -- )` beside `RUNNEXT`: and when that one has ended, run this one. Text it left on the screen waits for a key first, unless a key ended it. With `RUNBACK`, `RUNNEXT` takes the name `edit` too: the editor |
-| IMGINFO IMGDECODE IMGNEED | `( src n -- ok )` is it a PNG, GIF or JPEG, and how big (`__IMG_W F` `__IMG_H F` `__IMG_KIND F`); `( src n out max -- ok )` its pixels, 4 bytes each; `( -- bytes )` how big out must be (`lib/img.aa`) |
+| IMGINFO IMGDECODE IMGNEED | `( src n -- ok )` is it a PNG, GIF, JPEG, WebP or SVG, and how big (`__IMG_W F` `__IMG_H F` `__IMG_KIND F`); `( src n out max -- ok )` its pixels, 4 bytes each; `( -- bytes )` how big out must be (`lib/img.aa`) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
 `__NAMES`, and only then.
@@ -1136,8 +1140,8 @@ goes into a folder and the left arrow (or Backspace) comes back out, with the fo
 `M` moves or renames, `N` makes a folder and `D` takes something away -- a file, or a folder and everything in it, after
 a second `D`. A name or a whole path can be typed, so `M` with `/dna/mine.fa` moves a file into another folder. The mouse
 does the same: a click picks a row, a second click on it opens a folder, and the five buttons under the list are **up**,
-**new**, **copy**, **move** and **delete**. The panel on the right shows what the file holds: a **picture** (PNG, GIF or
-JPEG, through `lib/img.aa`) fitted to the panel; **DNA** (`.fa`, `.fna`, `.fasta`, or any file beginning with `>`) as its
+**new**, **copy**, **move** and **delete**. The panel on the right shows what the file holds: a **picture** (PNG, GIF,
+JPEG, WebP or SVG, through `lib/img.aa`) fitted to the panel; **DNA** (`.fa`, `.fna`, `.fasta`, or any file beginning with `>`) as its
 title, its length, how much of it is G or C and the chaos game of its first 100,000 bases; a program as its size; and
 anything else as its first lines of text. The disk work itself is the kernel's: `FSMKDIR`, `FSCOPY`, `FSMOVE` and `FSDEL`
 in `lib/fs.aa`, which any other program can use too.
@@ -1174,7 +1178,7 @@ whole diary and the editor can read it. The calendar itself is Howard Hinnant's 
 `view` is the picture viewer: `view cat.png` shows that picture and lists the others in its folder, `view /pics` the first picture
 of a folder, `view` the folder you are in. `N`, `P` or space walk them round and round (a click on the left or right half does the
 same), `F` fits the picture to the screen and `1` draws it dot for dot, `+` and `-` go nearer and further, the arrows move about in
-a picture bigger than the screen, `I` says what it is and `S` runs a slide show of three seconds a picture. PNG, GIF and JPEG are
+a picture bigger than the screen, `I` says what it is and `S` runs a slide show of three seconds a picture. PNG, GIF, JPEG, WebP and SVG are
 read by `lib/img.aa`, the browser's own decoder; the picture is drawn by walking the screen rather than the picture, with the
 screen-to-picture sum worked out once into a table, so shrinking leaves no gaps and holding a key still answers.
 
@@ -1749,7 +1753,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `csstest` | style sheets: the cascade, selectors, lengths, `calc()`, custom properties, `@media`, colours and shorthands, element by element; `--chromium` puts the same questions to Chromium |
 | `boxtest` | where the browser puts things: the place and size of every box on pages of margins, widths, heights, tables, flex rows, grids, floats and inline-blocks, equal to Chromium's (`--chromium` asks it again) |
 | `browsetest` `domtest` `jstest` `jsdomtest` | the browser, the page tree, JavaScript (against node's output), scripts in pages |
-| `imgtest` `jpegtest` `imgnettest` | PNG and GIF, JPEG, pictures over the network (need Pillow) |
+| `imgtest` `jpegtest` `webptest` `imgnettest` | PNG and GIF, JPEG, WebP and SVG, pictures over the network (some need Pillow) |
 | `machinetest` `debugtest` `x86test` `x86debugtest` | the playground's machine state, debugger and x86 interpreter |
 | `biotest.js` `ncbitest.js` `crisprtest.js` | the playground's biology, NCBI loading and CRISPR |
 | `trainer/test.py` | the Android app's stepper (after `trainer/data.py`) |

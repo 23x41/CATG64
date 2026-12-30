@@ -355,11 +355,21 @@
   __FO_BTN F __FO_R T K 0 __FO_BTN T
   __FO_CN F N __FOBC_NL *
   __FO_CB __FO_SSTR C __FO_R F K 80 A T __FO_BTNW B
-:__FOBC_NL                     # no words (a picture): its value, or Submit
+:__FOBC_NL                     # no words (a picture): what it says for those who cannot see it, its value, or Submit
+  __BR_ND F &"aria-label" __DM_GETATTR C D __FOBC_AL *
+  ! __BR_ND F &"title" __DM_GETATTR C D __FOBC_AL *
+  !
+:__FOBC_NV
   __FO_R F K 24 A F D FETCH8 N N __FOBC_V *
   ! &"Submit"
 :__FOBC_V
   __FO_R F K 80 A T __FO_BTNW B
+:__FOBC_AL                     # ( attribute )
+  K 16 A F D N __FOBC_ANO *
+  D FETCH8 N __FOBC_ANO *
+  __FO_SSTR C __FOBC_V B
+:__FOBC_ANO
+  ! __FOBC_NV B
 
 :__FO_TAO                      # <textarea cols= rows=>: the text up to </textarea> goes in it
   __FO_TA F __FOTA_R *

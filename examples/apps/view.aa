@@ -117,6 +117,8 @@
   D &".gif" ENDS C IP_Y *
   D &".jpg" ENDS C IP_Y *
   D &".jpeg" ENDS C IP_Y *
+  D &".webp" ENDS C IP_Y *
+  D &".svg" ENDS C IP_Y *
   ! K 0 R
 :IP_Y
   ! K 1 R

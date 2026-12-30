@@ -216,7 +216,7 @@ that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.
 | **Files** | `disk` `ls [FOLDER]` `cd [FOLDER]` `pwd` `cat NAME` `edit FILE` `sector N` |
 | **Programs** | `gui` `programs` `NAME ARGS` (or `run NAME ARGS`) `X.aa ARGS` `X.fa` `asm X.aa [NAME]` `dna X.aa [Y.fa]` `debug NAME` `mon` |
 | **Virtual PCs** | `vm` `vm start NAME` `vm show NAME` `vm stop NAME` `vm log` (see [Virtual PCs](#virtual-pcs-amd-v)) |
-| **Network** | `net` `ping HOST [N]` `host NAME` `dig NAME [TYPE] [@SERVER]` `wget URL [FILE]` `browse URL\|FILE` `js [FILE]` |
+| **Network** | `net` `ping HOST [N]` `host NAME` `dig NAME [TYPE] [@SERVER]` `wget URL [FILE]` `browse URL\|FILE` `js [FILE]` `serve [PORT]` |
 
 Six programs are built into the kernel (`programs` lists them). They were
 converted from GATC and their source is in `gatc/`:
@@ -1425,6 +1425,33 @@ catg> wget http://10.0.2.2:8000/ebola.fa
 catg> edit hello.aa
 ```
 
+### serve: the disk as web pages
+
+**`serve [PORT]`** answers another computer's browser (`lib/webserve.aa`,
+port 80 unless you name one) until `q` or Esc. Nothing listens before that or
+after it. The first page is the disk's folder; every folder is a page, every file
+can be opened or downloaded, and *its DNA* shows a file as a picture: a coloured
+square for each base, 128 in a row. A file of A C G T has its letters drawn, any
+other file its bytes, four bases each, up to 32768 bases.
+
+It only reads: anything but GET and HEAD is refused, and so are the browser's
+own `/cookies.txt` and `/bookmarks.txt`. There is no password and no
+encryption: while it runs, whoever can reach the address can read the disk.
+
+A VM on VirtualBox's NAT can't be reached from outside, not even from your own
+machine, until you forward a port to it. With the VM running:
+
+```sh
+VBoxManage controlvm CATG64 natpf1 "serve,tcp,127.0.0.1,8080,,80"
+```
+
+Then type `serve` in the VM and open `http://localhost:8080/` on your machine.
+The `127.0.0.1` keeps it to your own machine. `VBoxManage controlvm CATG64
+natpf1 delete serve` takes it away again.
+
+TCP here has one connection at a time, and a browser opens several. Whoever
+comes while one is being served is written down (up to 32) and answered in turn.
+
 ## Cryptography: lib/crypto.aa
 
 The primitives a TLS 1.3 client needs, written in codon assembly and
@@ -1778,6 +1805,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `settingstest` | the settings: the file read with comments, odd spaces, a negative number and a name the OS does not know; the file written and read back; every setting changed by its own step and stopped at its limits; typing the text ones; the desktop's colours, wallpaper, volume, sounds, clock and tz taken from it; the wallpaper drawn from a gene, every dot of the chaos game against Python; the start-up command the kernel runs; `W` in `lens`; the OS's own build of it |
 | `filestest` | the file manager: the listing sorted folders first and then by name; going in and out of folders; new, copy, move and delete, each checked against the bytes on the disk afterwards; the mouse, its five buttons and the second click; the panel for DNA, a PNG, text and a program; the chaos game and the decoded picture pixel for pixel against the same in Python; a folder that is not there and a name too long; the OS's own build of it |
 | `ncbiapptest` | `ncbi`, against a fake NCBI: the searches it sends, what it takes for a record's number and the order of its list, all compared with `playground/ncbi.js` run in node; the file saved byte for byte, opened again without asking, on to `lens` and back; download all; save as, rename and delete; which programs are grey, and why; `ncbiapptest.py open`: other programs with the file, and back; no network, NCBI busy or in trouble, downloads cut short, records too big; the help pages, the mouse, the pixels; the OS's own build of it |
+| `servetest` | the web server: folders, files, pictures of DNA, twenty browsers at once, and all it must refuse, asked by a client written in Python |
 | `manytest` | several connections at once: the real TCP and HTTP against a peer written in Python, their segments mixed up; answers handed to a script; a refused port; Esc |
 | `webcachetest` | connections that stay open: which requests share one, in chunks, after redirects, when the server hangs up; what is kept between pages, for how long, `r`, 304 |
 | `webgettest` | `WEBGET`: files in pieces, chunked ones, error pages, Esc before and during a download, a server that goes quiet, none at all; nothing printed meanwhile |

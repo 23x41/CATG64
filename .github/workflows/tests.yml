@@ -441,6 +441,9 @@ jobs:
       - name: "several connections at once (lib/netmany.aa): the real TCP and HTTP against a peer on the wire, segments mixed up, Esc"
         if: contains(needs.pick.outputs.tests, ' manytest ')
         run: python3 tests/manytest.py
+      - name: "the web server (lib/webserve.aa): folders, files, pictures of DNA, many at once, and what it must refuse"
+        if: contains(needs.pick.outputs.tests, ' servetest ')
+        run: python3 tests/servetest.py
       - name: "cookies (lib/cookie.aa): whose they are, where they go, how long they stay, over HTTP and from scripts"
         if: contains(needs.pick.outputs.tests, ' cookietest ')
         run: python3 tests/cookietest.py

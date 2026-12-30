@@ -1,0 +1,534 @@
+# =====================================================================
+# webserve.aa  --  a web server: the disk, seen from another computer's browser
+#
+#   __WS_SERVE (port --)   until q, Esc or Ctrl+C; port 0 is 80
+#
+# Nothing listens before `serve` is typed, and nothing after it ends.  It
+# only reads: GET and HEAD are answered, everything else is refused, and the
+# browser's cookies (/cookies.txt) and bookmarks are never sent.  There is no
+# password: while it runs, whoever can reach this computer can read the disk.
+#
+#   /                 the disk's folders and files, as a page
+#   /some/file.txt    a file
+#   /~dna/some/file   a picture of its DNA (BMP): a square a base, 128 in a
+#                     row.  A file of A C G T (.fa .fasta .dna .gene .txt) has
+#                     its letters drawn, any other its bytes, four bases each
+#
+# One connection at a time (lib/net.aa has one): a browser asks for several
+# things at once, so who knocks while we are busy is written down in __WS_PENDQ
+# by the receive path and answered when it is their turn.
+# =====================================================================
+.const WS_BUF     0x2680000      # what is sent (512 KB: the end of the receive buffer)
+.const WS_BUFN    0x60000
+.const WS_DIR     0x26E0000      # a folder's entries, or a piece of the file whose DNA is drawn
+.const WS_DIRN    2000
+.const WS_CHUNK   0x4000
+.const WS_BASES   32768          # as many are drawn
+
+:__WS_SERVE                    # (port --)
+  D N __WSS_80 *
+:__WSS_GO
+  D K 65535 G __WSS_BADP *
+  __WS_PORT T
+  __FS_READY C N __WSS_NOFS *
+  __NET_UP C N __WSS_NONET *
+  K 0 __WS_COUNT T  K 0 __TQ_STOP T  __WS_PENDQ K 1024 K 0 z
+  __WS_KNOCK __TQ_KNOCKH T  __WS_NEXT __TQ_NEXTH T
+  "\e[38;2;57;255;20mserving this disk\e[0m, for reading only, at \e[38;2;0;240;255mhttp://" __N_IP F __N_PIP C
+  __WS_PORT F K 80 E __WSS_P80 *
+  ":" __WS_PORT F PUTN
+:__WSS_P80
+  "/\e[0m\nWhoever can reach that address can read the files.   q or Esc stops it\n"
+  __N_IP F K 8 > K 0x0A0002 E N __WSS_OUT *
+  "(This is a virtual machine's private address: forward a port of the host to it first, see the README.)\n"
+:__WSS_OUT
+  &"serve: ready\n" __BR_SER C
+:__WSS_L
+  __NET_LOCK C  __WS_PORT F __TQ_SRV T           # (the port is ours only while the network is: another window may want it)
+  __N_CANCEL C __WSS_END *
+  __WS_PORT F K 300 __TCP_LISTEN C               # ( 1 | 0 | -3 )
+  D K -3 E __WSS_END0 *
+  N __WSS_NONE *
+  __WS_ONE C
+  __TCP_CLOSE C  K 0 __TQ_SRV T  __WSS_L B
+:__WSS_NONE
+  K 0 __TQ_SRV T  __NET_FREE C __WSS_L B
+:__WSS_END0
+  !
+:__WSS_END
+  K 0 __TQ_SRV T __WS_PENDQ K 1024 K 0 z
+  __NET_FREE C
+  "no longer serving; " __WS_COUNT F PUTN " requests answered" CR
+  &"serve: stopped\n" __BR_SER C R
+:__WSS_80
+  ! K 80 __WSS_GO B
+:__WSS_BADP
+  ! "usage: serve [PORT]   the disk as web pages (PORT 1 to 65535, else 80)" CR R
+:__WSS_NOFS
+  "there is no disk to serve" CR R
+:__WSS_NONET
+  "no network" CR R
+
+# ---------------------------------------------------------------------
+# one request
+# ---------------------------------------------------------------------
+:__WS_ONE
+  __TICKS F K 300 A __WS_END T  __TICKS F K 30 A __WS_SOON T
+:__WS1_W                       # until the empty line that ends it
+  __NET_POLL C
+  K 0 __TQ_RX __TQ_RXN F K 0x4000 __MIN C A STORE8
+  __TQ_RX &"\r\n\r\n" __NK_FIND C __WS1_GO *
+  __TQ_RXN F K 0x4000 L N __WS1_BIG *
+  __TQ_FIN F __TQ_RST F O __WS1_R *
+  __TICKS F __WS_END F G __WS1_R *
+  __TQ_RXN F N __TICKS F __WS_SOON F G P __WS_WAITING C P __WS1_R *   # says nothing, and others wait
+  __WS1_W B
+:__WS1_R
+  R
+:__WS1_BIG
+  &"431 Request Header Fields Too Large" __WS_ERR B
+:__WS1_GO
+  __WS_COUNT F K 1 A __WS_COUNT T
+  K 0 __WS_HEAD T
+  __TQ_RX &"GET " __BR_PFX C __WS1_GET *
+  K 1 __WS_HEAD T
+  __TQ_RX &"HEAD " __BR_PFX C __WS1_HD *
+  K 0 __WS_HEAD T K 0 __WS_PATH STORE8
+  &"405 Method Not Allowed" __WS_ERR B
+:__WS1_GET
+  __TQ_RX K 4 A __WS1_P B
+:__WS1_HD
+  __TQ_RX K 5 A
+:__WS1_P                       # ( p )
+  __WS_TAKE C N __WS1_BAD *
+  __WS_PATH &"/~dna/" __BR_PFX C __WS_DNA *
+  __WS_PATH __WS_FIND C D __WS1_ID *
+  !
+  __WS_PATH __WS_FOLDER B                        # (the root has no entry)
+:__WS1_ID
+  D __WS_SECRET C __WS1_NO *
+  D __FS_GETE C
+  __FS_E K 40 A FETCH8 K 2 E __WS1_F *
+  __WS_FILE B
+:__WS1_F
+  ! __WS_PATH __WS_FOLDER B
+:__WS1_NO
+  ! &"403 Forbidden" __WS_ERR B
+:__WS1_BAD
+  &"400 Bad Request" __WS_ERR B
+
+:__WS_TAKE                     # (p -- ok)  the address there -> __WS_PATH, its %41 undone
+  __WS_PATH K 1 S __WS_Q T
+  D FETCH8 K '/' E N __WST_NO *
+:__WST_L
+  D FETCH8
+  D K 33 L U K '?' E O U K '#' E O __WST_E *
+  D K '%' E __WST_HEX *
+  Z K 1 A Z
+:__WST_PUT                     # ( p c )
+  D K 32 L U K 127 E O __WST_NO0 *               # no such name, and it would go to the screen
+  __WS_Q F K 1 A D __WS_Q T D __WS_PATH K 500 A L N __WST_NO1 *
+  STORE8 __WST_L B
+:__WST_HEX
+  ! K 1 A D __WS_HEX C U K 1 A __WS_HEX C        # ( p h l )
+  U K 0 L U K 0 L O __WST_NO1 *
+  Z K 4 < O Z K 2 A Z __WST_PUT B
+:__WST_E
+  ! ! K 0 __WS_Q F K 1 A STORE8
+  __WS_PATH &"/../" __NK_FIND C __WST_NOQ *
+  __WS_PATH __STRLEN C D K 3 L __WST_OK *
+  __WS_PATH A K 3 S &"/.." __STREQ C N R
+:__WST_OK
+  ! K 1 R
+:__WST_NOQ
+  K 0 R
+:__WST_NO1
+  !
+:__WST_NO0
+  !
+:__WST_NO
+  ! K 0 __WS_PATH STORE8 K 0 R
+:__WS_HEX                      # (p -- 0..15 | -1)
+  FETCH8 D K 48 S D K 10 ULT __WSH_9 *
+  ! K 0xDF P K 65 S D K 6 ULT __WSH_A *
+  ! K -1 R
+:__WSH_9
+  Z ! R
+:__WSH_A
+  K 10 A R
+
+:__WS_FIND                     # (path -- id | 0)  a / at the end does not matter
+  D __WS_P2 __FX_SCPY C
+  __WS_P2 __STRLEN C D K 1 G N __WSF_1 *
+  D __WS_P2 A K 1 S FETCH8 K '/' E N __WSF_1 *
+  D __WS_P2 A K 1 S K 0 Z STORE8
+:__WSF_1
+  ! ! __WS_P2 FETCH8 N __WSF_ROOT *
+  __WS_P2 &"/" __STREQ C __WSF_ROOT *
+  __WS_P2 __FS_FIND B
+:__WSF_ROOT
+  K 0 R
+:__WS_SECRET                   # (id -- flag)  the browser's own notes: cookies are as good as passwords
+  D &"/cookies.txt" __FS_FIND C E Z &"/bookmarks.txt" __FS_FIND C E O R
+
+# ---------------------------------------------------------------------
+# answers
+# ---------------------------------------------------------------------
+:__WS_LOG                      # (status --)  who, what, how it went
+  "  " __TQ_RIP F __N_PIP C "  " __WS_PUT3 C "  " __WS_PATH __PUTS C CR R
+:__WS_PUT3                     # (s --)  the number a status begins with
+  D FETCH8 __PUTC C D K 1 A FETCH8 __PUTC C K 2 A FETCH8 __PUTC C R
+:__WS_HDR                      # (status type length --)  the lines before the body
+  __WS_LEN T __WS_TYPE T
+  D __WS_LOG C
+  WS_BUF __CK_W T                                # (lib/cookie.aa's pen)
+  &"HTTP/1.1 " __CK_STR C __CK_STR C
+  &"\r\nServer: CATG64\r\nConnection: close\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nContent-Type: " __CK_STR C
+  __WS_TYPE F __CK_STR C
+  &"\r\nContent-Length: " __CK_STR C __WS_LEN F __HG_NUM __NK_ITOA C __HG_NUM __CK_STR C
+  &"\r\n\r\n" __CK_STR C
+  WS_BUF __CK_W F U S __TCP_SEND C __WS_UP T R
+:__WS_SEND                     # (addr n --)  in pieces, unless only the head was asked for
+  __WS_HEAD F __WS_UP F N O __WSD_R *
+:__WSD_L
+  D N __WSD_R *
+  U U WS_CHUNK __MIN C D { __TCP_SEND C } Z N __WSD_BAD *       # ( addr n m )
+  U U S { Z ! A } __WSD_L B
+:__WSD_BAD
+  ! K 0 __WS_UP T
+:__WSD_R
+  ! ! R
+:__WS_ERR                      # (status --)
+  __CK_W F {
+  D __WS_E T
+  WS_DIR __CK_W T
+  &"<!DOCTYPE html><title>" __CK_STR C D __CK_STR C &"</title><h1>" __CK_STR C __CK_STR C &"</h1><p><a href='/'>the disk</a></p>" __CK_STR C
+  __CK_W F WS_DIR S __WS_N T
+  __WS_E F &"text/html; charset=utf-8" __WS_N F __WS_HDR C
+  WS_DIR __WS_N F __WS_SEND C
+  } __CK_W T R
+
+# ---------------------------------------------------------------------
+# a file
+# ---------------------------------------------------------------------
+:__WS_FILE                     # (id --)  __FS_E is its entry
+  __WS_ID T  __FS_E K 48 A F __WS_SIZE T
+  &"200 OK" __WS_PATH __WS_MIME C __WS_SIZE F __WS_HDR C
+  __WS_HEAD F __WSL_R *
+  K 0
+:__WSL_L                       # ( pos )
+  D __WS_SIZE F L __WS_UP F P N __WSL_E *
+  __WS_ID F U WS_BUF WS_CHUNK __FS_READ C        # ( pos got )
+  D K 1 L __WSL_E0 *
+  WS_BUF U __WS_SEND C A __WSL_L B
+:__WSL_E0
+  !
+:__WSL_E
+  !
+:__WSL_R
+  R
+:__WS_MIME                     # (path -- type)  by the end of its name
+  __WS_P2 __FX_SCPY C __WS_P2 __NK_LOWER C
+  __WS_P2 __STRLEN C __WS_P2 A __WS_Q T
+  WS_TYPES
+:__WSM_L                       # ( row )
+  D F N __WSM_E *
+  D F D __STRLEN C __WS_Q F Z S D __WS_P2 L __WSM_N0 *
+  __STREQ C __WSM_E *
+  K 16 A __WSM_L B
+:__WSM_N0
+  ! ! K 16 A __WSM_L B
+:__WSM_E
+  K 8 A F R
+
+# ---------------------------------------------------------------------
+# a folder
+# ---------------------------------------------------------------------
+:__WS_FOLDER                   # (path --)
+  __WS_P2 __FX_SCPY C
+  __WS_P2 WS_DIR WS_DIRN __FS_DIR C D K 0 L __WSO_NO *
+  __WS_N T
+  __WS_P2 __STRLEN C D N __WSO_1 *               # a / at the end from here on
+  __WS_P2 A K 1 S FETCH8 K '/' E __WSO_2 *
+  &"/" __WS_P2 __HG_CAT C __WSO_2 B
+:__WSO_1
+  ! &"/" __WS_P2 __FX_SCPY C
+:__WSO_2
+  __CK_W F {
+  WS_BUF K 0x1000 A __CK_W T
+  &"<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>" __CK_STR C
+  __WS_P2 __CK_ESC C
+  &" - CATG64</title><style>body{background:#0a0814;color:#d8dee9;font:16px monospace;margin:2em}a{color:#00f0ff}h1{color:#ff2bd6;font-size:1.4em}td{padding:.15em 1.5em .15em 0}.d{color:#39ff14}.n{color:#7a84a8;text-align:right}</style></head><body><h1>" __CK_STR C
+  __WS_P2 __CK_ESC C &"</h1><table>" __CK_STR C
+  __WS_P2 &"/" __STREQ C __WSO_3 *
+  &"<tr><td><a href='../'>../</a></td></tr>" __CK_STR C
+:__WSO_3
+  K 0
+:__WSO_L                       # ( i )
+  D __WS_N F L N __WSO_E *
+  __CK_W F WS_BUF S K 0x5F000 G __WSO_E *
+  D K 6 < WS_DIR A                               # ( i entry )
+  D __WS_HIDE C __WSO_N *
+  D K 40 A FETCH8 K 2 E __WS_ISF T
+  &"<tr><td><a href='" __CK_STR C D __WS_URL C
+  __WS_ISF F N __WSO_4 * &"/" __CK_STR C
+:__WSO_4
+  &"'" __CK_STR C __WS_ISF F N __WSO_5 * &" class='d'" __CK_STR C
+:__WSO_5
+  &">" __CK_STR C D __CK_ESC C __WS_ISF F N __WSO_6 * &"/" __CK_STR C
+:__WSO_6
+  &"</a></td>" __CK_STR C
+  __WS_ISF F __WSO_7 *
+  &"<td class='n'>" __CK_STR C D K 48 A F __HG_NUM __NK_ITOA C __HG_NUM __CK_STR C
+  &"</td><td><a href='/~dna" __CK_STR C __WS_P2 __WS_URL C D __WS_URL C &"'>its DNA</a></td>" __CK_STR C
+:__WSO_7
+  &"</tr>\n" __CK_STR C
+:__WSO_N
+  ! K 1 A __WSO_L B
+:__WSO_E
+  ! &"</table><p class='n' style='text-align:left'>served by CATG64, an operating system written in DNA</p></body></html>" __CK_STR C
+  __CK_W F WS_BUF K 0x1000 A S __WS_N T
+  &"200 OK" &"text/html; charset=utf-8" __WS_N F __WS_HDR C
+  WS_BUF K 0x1000 A __WS_N F __WS_SEND C
+  } __CK_W T R
+:__WSO_NO
+  ! &"404 Not Found" __WS_ERR B
+:__WS_HIDE                     # (entry -- flag)  what is never sent, in the root folder
+  __WS_P2 &"/" __STREQ C N __WSHI_NO *
+  D &"cookies.txt" __STREQ C Z &"bookmarks.txt" __STREQ C O R
+:__WSHI_NO
+  ! K 0 R
+:__WS_URL                      # (s --)  written as part of an address
+  D FETCH8 D N __WSU_E *
+  D __BR_ISNAME C U K '/' E O U K '.' E O U K '-' E O U K '_' E O __WSU_C *
+  &"%" __CK_STR C
+  D K 4 > __WS_HEXD C K 15 P __WS_HEXD C
+  K 1 A __WS_URL B
+:__WSU_C
+  __WS_PUT C K 1 A __WS_URL B
+:__WSU_E
+  ! ! R
+:__WS_HEXD                     # (0..15 --)
+  D K 9 G K 7 M A K 48 A
+:__WS_PUT                      # (c --)
+  __CK_W F STORE8 __CK_W F K 1 A D __CK_W T K 0 Z STORE8 R
+
+# ---------------------------------------------------------------------
+# a picture of DNA: BMP, 16 colours, 512 across, 4 x 4 a base
+# ---------------------------------------------------------------------
+:__WS_DNA
+  __WS_PATH K 5 A __WS_PATH U __STRLEN C K 1 A MOVE    # /~dna/x -> /x
+  __WS_PATH __WS_FIND C D N __WSN_NO *
+  D __WS_SECRET C __WSN_NOT *
+  D __FS_GETE C __FS_E K 40 A FETCH8 K 1 E N __WSN_NO *
+  __WS_ID T
+  __WS_ID F K 0 WS_DIR K 0x10000 __FS_READ C K 0 __MAX C __WS_N T
+  WS_BUF K 0x1000 A K 0x41000 K 0 z              # (0 is the ground)
+  K 0 __WS_BN T
+  __WS_LETTERS C __WSN_TXT *
+  K 0                                            # its bytes, the high bits first
+:__WSN_B
+  D __WS_N F L __WS_BN F WS_BASES L P N __WSN_DONE *
+  D WS_DIR A FETCH8
+  D K 6 > __WS_BASE C  D K 4 > K 3 P __WS_BASE C  D K 2 > K 3 P __WS_BASE C  K 3 P __WS_BASE C
+  K 1 A __WSN_B B
+:__WSN_TXT                     # its letters; lines that begin with > are names
+  K 0 __WS_SKIP T K 0
+:__WSN_T
+  D __WS_N F L __WS_BN F WS_BASES L P N __WSN_DONE *
+  D WS_DIR A FETCH8
+  D K 10 E N __WSN_T1 *
+  K 0 __WS_SKIP T
+:__WSN_T1
+  D K '>' E N __WSN_T2 *
+  K 1 __WS_SKIP T
+:__WSN_T2
+  __WS_ACGT C D K 4 L __WS_SKIP F N P N __WSN_T3 *
+  D __WS_BASE C
+:__WSN_T3
+  ! K 1 A __WSN_T B
+:__WSN_DONE
+  !
+  __WS_BN F K 127 A K 7 > K 1 __MAX C K 2 < __WS_ROWS T
+  WS_DIR K 128 K 0 z                             # the head of a BMP
+  K 0x4D42 WS_DIR STORE16
+  __WS_ROWS F K 8 < K 118 A WS_DIR K 2 A STORE32
+  K 118 WS_DIR K 10 A STORE32  K 40 WS_DIR K 14 A STORE32
+  K 512 WS_DIR K 18 A STORE32  __WS_ROWS F ~ WS_DIR K 22 A STORE32    # (less than 0: the top row first)
+  K 1 WS_DIR K 26 A STORE16  K 4 WS_DIR K 28 A STORE16
+  __WS_ROWS F K 8 < WS_DIR K 34 A STORE32
+  K 0x0A0814 WS_DIR K 54 A STORE32  K 0x39FF14 WS_DIR K 58 A STORE32
+  K 0x00F0FF WS_DIR K 62 A STORE32  K 0xFFE45E WS_DIR K 66 A STORE32  K 0xFF2BD6 WS_DIR K 70 A STORE32
+  &"200 OK" &"image/bmp" __WS_ROWS F K 8 < K 118 A __WS_HDR C
+  WS_DIR K 118 __WS_SEND C
+  WS_BUF K 0x1000 A __WS_ROWS F K 8 < __WS_SEND B
+:__WSN_NOT
+  ! &"403 Forbidden" __WS_ERR B
+:__WSN_NO
+  ! &"404 Not Found" __WS_ERR B
+:__WS_ACGT                     # (c -- 0..3 | 4)
+  K 0xDF P
+  D K 'A' E __WSA_0 *
+  D K 'C' E __WSA_1 *
+  D K 'G' E __WSA_2 *
+  D K 'T' E Z K 'U' E O __WSA_3 *
+  K 4 R
+:__WSA_0  ! K 0 R
+:__WSA_1  ! K 1 R
+:__WSA_2  ! K 2 R
+:__WSA_3  K 3 R
+:__WS_LETTERS                  # (-- flag)  the file says it is DNA in letters: how many of its first 512 are
+  K 0 __WS_SKIP T K 0 __WS_E T K 0 __WS_Q T K 0
+:__WSX_L
+  D __WS_N F K 512 __MIN C L N __WSX_E *
+  D WS_DIR A FETCH8
+  D K 10 E N __WSX_1 * K 0 __WS_SKIP T
+:__WSX_1
+  D K '>' E N __WSX_2 * K 1 __WS_SKIP T
+:__WSX_2
+  __WS_SKIP F U K 33 L O __WSX_N *
+  __WS_Q F K 1 A __WS_Q T
+  __WS_ACGT C K 4 L __WS_E F A __WS_E T K 0
+:__WSX_N
+  ! K 1 A __WSX_L B
+:__WSX_E                       # nine of ten
+  ! __WS_Q F N N __WS_E F K 10 M __WS_Q F K 9 M L N P R
+:__WS_BASE                     # (0..3 --)  the next square
+  __WS_BN F WS_BASES L N __WSB_FULL *
+  K 1 A D K 4 < O D K 8 < O                      # four pixels of 4 bits
+  __WS_BN F D K 127 P K 1 < Z K 7 > K 10 < A WS_BUF K 0x1000 A A     # ( pixels p )
+  U U STORE16  U U K 256 A STORE16  U U K 512 A STORE16  K 768 A STORE16
+  __WS_BN F K 1 A __WS_BN T R
+:__WSB_FULL
+  ! R
+
+# ---------------------------------------------------------------------
+# who knocks while we are busy: 32 x 32 bytes: +0 address +8 port +16 its number +24 its MAC
+# ---------------------------------------------------------------------
+:__WS_KNOCK                    # (-- flag)  receive path (lib/net.aa): a segment for __TQ_SRV; 0: go on with it
+  __TQI_FL F K 0x12 P K 2 E __WSK_SYN *
+  __TQ_ST F D N Z K 7 E O __WSK_OLD *
+  __NII_SRC F __TQ_RIP F E __TQI_SP F __TQ_RPORT F E P __WSK_NOT *
+:__WSK_OLD                     # of a connection that is over: say so, or it is sent again and again
+  __TQI_FL F K 4 P __WSK_SEEN *
+  __TQ_RIP F __TQ_RPORT F __TQ_RCV F __TQ_RMAC F {{{{
+  __NII_SRC F __TQ_RIP T  __TQI_SP F __TQ_RPORT T  __NF_B F K 6 A __TQ_RMAC K 6 MOVE
+  __TQI_SEQ F __TQI_DL F A __TQI_FL F K 1 P __TQ_ADD C __TQ_RCV T
+  __N_FB2 K 0x14 __TQI_ACK F K 0 __TQ_SEG C
+  } __TQ_RIP T } __TQ_RPORT T } __TQ_RCV T } __TQ_RMAC T
+:__WSK_SEEN
+  K 1 R
+:__WSK_NOT
+  K 0 R
+:__WSK_SYN
+  __TQ_ST F K 7 E __WSK_NOT *
+  __WS_PUTQ C K 1 R
+:__WS_PUTQ
+  __WS_PENDQ
+:__WSK_L                       # ( e )  the same one again, or the first that is free
+  D __WS_PENDQ K 1024 A E __WSK_FULL *
+  D F N __WSK_PUT *
+  D F __NII_SRC F E U K 8 A F __TQI_SP F E P __WSK_PUT *
+  K 32 A __WSK_L B
+:__WSK_PUT
+  __NII_SRC F U T  __TQI_SP F U K 8 A T  __TQI_SEQ F U K 16 A T
+  __NF_B F K 6 A Z K 24 A K 6 MOVE R
+:__WSK_FULL
+  ! R
+:__WS_WAITING                  # (-- flag)
+  __WS_PENDQ F N N R
+:__WS_NEXT                     # (-- flag)  __TCP_LISTEN: the first of them, as if its SYN came now
+  __WS_PENDQ F N __WSK_NONE *
+  __WS_PENDQ F __TQ_RIP T  __WS_PENDQ K 8 A F __TQ_RPORT T  __WS_PENDQ K 16 A F __TQI_SEQ T
+  __WS_PENDQ K 24 A __TQ_RMAC K 6 MOVE
+  __WS_PENDQ K 32 A __WS_PENDQ K 992 MOVE  K 0 __WS_PENDQ K 992 A T
+  K 1 R
+:__WSK_NONE
+  K 0 R
+
+.align 8
+:WS_TYPES
+.quad S_WSX0 S_WST0
+.quad S_WSX1 S_WST0
+.quad S_WSX2 S_WST1
+.quad S_WSX3 S_WST2
+.quad S_WSX4 S_WST3
+.quad S_WSX5 S_WST4
+.quad S_WSX6 S_WST5
+.quad S_WSX7 S_WST6
+.quad S_WSX8 S_WST6
+.quad S_WSX9 S_WST7
+.quad S_WSX10 S_WST8
+.quad S_WSX11 S_WST9
+.quad S_WSX12 S_WST10
+.quad S_WSX13 S_WST11
+.quad S_WSX14 S_WST12
+.quad S_WSX15 S_WST12
+.quad S_WSX16 S_WST12
+.quad S_WSX17 S_WST12
+.quad S_WSX18 S_WST12
+.quad S_WSX19 S_WST12
+.quad S_WSX20 S_WST12
+.quad S_WSX21 S_WST12
+.quad S_WSX22 S_WST12
+.quad S_WSX23 S_WST12
+.quad 0 S_WSTB
+:S_WST0 .string "text/html; charset=utf-8"
+:S_WSX0 .string ".html"
+:S_WSX1 .string ".htm"
+:S_WST1 .string "text/css"
+:S_WSX2 .string ".css"
+:S_WST2 .string "text/javascript"
+:S_WSX3 .string ".js"
+:S_WST3 .string "application/json"
+:S_WSX4 .string ".json"
+:S_WST4 .string "image/svg+xml"
+:S_WSX5 .string ".svg"
+:S_WST5 .string "image/png"
+:S_WSX6 .string ".png"
+:S_WST6 .string "image/jpeg"
+:S_WSX7 .string ".jpg"
+:S_WSX8 .string ".jpeg"
+:S_WST7 .string "image/gif"
+:S_WSX9 .string ".gif"
+:S_WST8 .string "image/bmp"
+:S_WSX10 .string ".bmp"
+:S_WST9 .string "image/webp"
+:S_WSX11 .string ".webp"
+:S_WST10 .string "audio/wav"
+:S_WSX12 .string ".wav"
+:S_WST11 .string "application/pdf"
+:S_WSX13 .string ".pdf"
+:S_WST12 .string "text/plain; charset=utf-8"
+:S_WSX14 .string ".txt"
+:S_WSX15 .string ".md"
+:S_WSX16 .string ".aa"
+:S_WSX17 .string ".fa"
+:S_WSX18 .string ".fasta"
+:S_WSX19 .string ".dna"
+:S_WSX20 .string ".gene"
+:S_WSX21 .string ".csv"
+:S_WSX22 .string ".cfg"
+:S_WSX23 .string ".gatc"
+:S_WSTB .string "application/octet-stream"
+.align 8
+:__WS_PORT   .quad 0
+:__WS_COUNT  .quad 0
+:__WS_END    .quad 0
+:__WS_SOON   .quad 0
+:__WS_HEAD   .quad 0             # only the head of the answer is wanted
+:__WS_UP     .quad 0             # the connection still takes what we send
+:__WS_LEN    .quad 0
+:__WS_TYPE   .quad 0
+:__WS_ID     .quad 0
+:__WS_SIZE   .quad 0
+:__WS_N      .quad 0
+:__WS_Q      .quad 0
+:__WS_E      .quad 0
+:__WS_ISF    .quad 0
+:__WS_BN     .quad 0
+:__WS_ROWS   .quad 0
+:__WS_SKIP   .quad 0
+:__WS_PENDQ  .zero 1024
+:__WS_PATH   .zero 512
+:__WS_P2     .zero 520

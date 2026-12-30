@@ -92,6 +92,7 @@
   K 0 __BR_NH T K 0 __BR_QUIT T K 0 __BR_NRUN T K 0 __BR_URL STORE8 K 0 __BR_UE T
   __BR_LOAD C N __BRW_R *
   __BR_VIEW C
+  __CK_SAVE C
   &"browse: bye\n" __BR_SER C
 :__BRW_R
   R
@@ -120,6 +121,7 @@
   "\e[0m\n\e[38;2;0;240;255mbrowse \e[38;2;240;246;255m" __BR_NEW PUTS "\e[0m" CR
   K 0 __BR_PLAIN T
   __BR_NEW &"://" __NK_FIND C __BRL_NET *
+  __BR_NEW &"about:" __BR_PFX C __BRL_ABOUT *
   __BR_NEW &"file:" __BR_PFX C __BRL_FILE *
   __FS_READY C N __BRL_HTTPS *
   __BR_NEW __FS_FIND C D N __BRL_HTTPS0 *
@@ -130,6 +132,16 @@
   K 1 __BR_PLAIN T
   __BR_NEW &".htm" __NK_FIND C N __BRL_OK *
   K 0 __BR_PLAIN T __BRL_OK B
+
+:__BRL_ABOUT                   # about:cookies, and about:forget-cookies from a link on it
+  __BR_NEW &"about:forget-cookies" __STREQ C __BR_URL &"about:cookies" __STREQ C P N __BRL_AB1 *
+  __CK_CLEAR C &"about:cookies" __BR_NEW __FX_SCPY C
+:__BRL_AB1
+  K 0 BR_SRC STORE8
+  __BR_NEW &"about:cookies" __STREQ C N __BRL_AB2 *
+  BR_SRC __CK_PAGE C
+:__BRL_AB2
+  BR_SRC __STRLEN C __BR_SLEN T __BRL_OK B
 :__BRL_FERR
   ! "cannot read it" CR K 0 R
 :__BRL_FILE                    # file:path (a link on a page from the disk): no ?query
@@ -150,9 +162,11 @@
   &"https://" __BR_NEW __FX_SCPY C  __BR_T2 __BR_NEW __HG_CAT C
 :__BRL_NET
   __NET_UP C N __BRL_NONET *
+  __BR_FROM F K 1 A __CK_WHO T                 # (which cookies: lib/cookie.aa)
   __BR_PL2 F __BRL_POST *
   __BR_NEW BR_SRC BR_SRCMAX __HTTP_GET C
 :__BRL_GOT
+  K 0 __CK_WHO T
   D K 0 L __BRL_NONE *
   __BR_SLEN T
   __HG_URL __BR_NEW __FX_SCPY C                # where the redirects ended
@@ -179,6 +193,7 @@
   "laying out " __BR_SLEN F PUTN " bytes ..." CR
   __BR_PARSE C
   __JSD_PAGE C                                 # lib/jsdom.aa: its scripts run
+  __CK_SAVE C
   K 1 __BI_VERB T __BR_LAYOUT C K 0 __BI_VERB T
   K 0 __BR_TOP T K 0 __BR_FOC T K 0 __BR_MSG T K 1 __BR_DIRTY T
   &"browse: page " __BR_SER C __BR_URL __BR_SER C &"\n" __BR_SER C
@@ -239,6 +254,7 @@
   __BR_H F K 8 __BR_T2 __BR_NCPY C  __BR_T2 __NK_LOWER C
   __BR_T2 &"http://" __BR_PFX C __BRR_ABS1 *
   __BR_T2 &"https://" __BR_PFX C __BRR_ABS1 *
+  __BR_T2 &"about:" __BR_PFX C __BR_URL &"about:" __BR_PFX C P __BRR_ABS1 *
   K 0 R
 :__BRR_ABS1
   __BR_H F __BR_TGT __FX_SCPY C K 1 R
@@ -319,7 +335,8 @@
 
 :__BR_GOTO                     # (url --)  open it; the page before goes on the history
   __BR_URL __BR_PREV __FX_SCPY C
-  __BR_LOAD C N __BRG_F *
+  __BR_TYPED F N __BR_FROM T K 0 __BR_TYPED T
+  __BR_LOAD C K 0 __BR_FROM T N __BRG_F *
   __BR_PREV FETCH8 N __BRG_R *
   __BR_PREV __BR_PUSH C __BRG_R B
 :__BRG_F
@@ -533,7 +550,7 @@
 :__BRU_GO
   K 0 __BR_UE T
   __BR_IN FETCH8 N __BRU_R *
-  __BR_IN __BR_GOTO B
+  K 1 __BR_TYPED T __BR_IN __BR_GOTO B
 :__BRU_LEFT
   K 0 __BR_UFR T __BR_UC F N __BRU_R *
   __BR_UC F K 1 S __BR_UC T R
@@ -1734,6 +1751,8 @@
 :__BR_TOP    .quad 0
 :__BR_FOC    .quad 0
 :__BR_POSTF  .quad 0
+:__BR_FROM    .quad 0           # a link or a form on this page leads there
+:__BR_TYPED   .quad 0           # its address was typed
 :__BR_PL2    .quad 0
 :__BR_PLEN   .quad 0
 :__BR_DOCH   .quad 0

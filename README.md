@@ -252,6 +252,11 @@ HTTP or HTTPS; `browse page.html` opens a file on the disk. The code is
 * **Address bar**: click it, or press `g`, `o` or Ctrl+L, then type an address.
 * **Forms** (`lib/brform.aa`): text boxes, text areas, checkboxes, radio
   buttons, drop-down lists and buttons, sent with GET or POST.
+* **Cookies** (`lib/cookie.aa`): a site that asks can remember a login or a
+  basket. Each cookie goes back only to the site it came from, and pictures,
+  sheets and scripts from other sites get none. Those with a date are kept in
+  `/cookies.txt`; `about:cookies` in the address bar lists them all and can
+  forget them.
 * **Pictures** (`lib/img.aa`, `lib/brimg.aa`): PNG, GIF (the first frame) and
   JPEG, progressive ones too. They need 240 MB of RAM; with less, the page
   shows their alt text.

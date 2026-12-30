@@ -73,6 +73,15 @@
   __IMG_H F K 1 L __IMGI_NO *  __IMG_H F IMG_MAXDIM G __IMGI_NO *
   K 1 R
 
+:__IMG_PFX                     # (p cstr -- flag)  the text at p begins with it
+  D FETCH8 N __IMPF_Y *
+  U FETCH8 U FETCH8 E N __IMPF_N *
+  K 1 A Z K 1 A Z __IMG_PFX B
+:__IMPF_N
+  ! ! K 0 R
+:__IMPF_Y
+  ! ! K 1 R
+
 :__IMG_NEED                    # (-- bytes)  after __IMG_INFO: what __IMG_DECODE's max must be (at most)
   __IMG_KIND F K 4 E __IMNE_SVG *
   __IMG_KIND F K 5 E __IMNE_WEBP *

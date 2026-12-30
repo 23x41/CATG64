@@ -61,7 +61,8 @@ def main():
     cb = [C.NAME_TO_BYTE[C.CODON_TO_OP[C.value_codon(v)]] for v in range(64)]
     out.append(".byte " + " ".join(str(x) for x in cb))
     out.append(f".const __OP_LIT {C.NAME_TO_BYTE['LIT']}")
-    for n in ("FETCH", "CALL", "DROP", "AND", "ADD", "PICK", "START", "INT", "HALT", "JMP", "JZ", "JNZ", "RET"):
+    for n in ("FETCH", "CALL", "DROP", "AND", "ADD", "PICK", "START", "INT", "HALT", "JMP", "JZ", "JNZ", "RET",
+              "STORE", "DUP", "SWAP", "TOR", "RFROM", "GETREG", "EQ", "NOT"):
         out.append(f".const __OP_{n} {C.NAME_TO_BYTE[n]}")
     out.append(f".const __API_EXIT {C.API_SLOT['__EXIT']}")
     out.append(f".const __API_PUTS {C.API_SLOT['__PUTS']}")

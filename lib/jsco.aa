@@ -59,9 +59,9 @@
   __JS_CO F U CO_PREV A T  D __JS_CO T
   __JS_NFR F U CO_NB A T  __JS_DEPTH F U CO_DPB A T
   D CO_STATE A F  K 2 K 2 ' CO_STATE A T         # ( co old )
-  __JS_ENV F { __JS_CURST F { __JS_CT F {
+  __JS_ENV F { __JS_CURST F { __JS_CT F { __JIT_FP F {
   __CO_GO C
-  } __JS_CT T } __JS_CURST T } __JS_ENV T
+  } __JIT_FP T } __JS_CT T } __JS_CURST T } __JS_ENV T
   __JS_CO F
   D CO_PREV A F __JS_CO T  K 0 U CO_PREV A T
   D CO_DPB A F __JS_DEPTH T

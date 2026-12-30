@@ -296,6 +296,11 @@ because the machine has no floating-point opcodes.
 * **jQuery** 3.7.1 runs as it is, and other libraries that ask what a value is
   or borrow an array's methods. With 224 MB of memory or more, functions can call
   each other 2000 deep, else 180.
+* **Busy functions are compiled.** A function that is called a second time, or that
+  has a loop, is turned into codon code (`lib/jsjit.aa`) with the same 64 templates
+  the assembler in the OS uses, so it is DNA like any other program. Loops over whole
+  numbers and arrays run 10 to 20 times faster, calls about 3 times. Functions that
+  hold other functions, generators and `async` functions are still walked.
 * **Modules**: `import` and `export` in `<script type="module">` and in
   `js NAME.mjs`, `import()`, `import.meta`, import maps, JSON modules, and
   `await` outside a function (`lib/jsmod.js`).

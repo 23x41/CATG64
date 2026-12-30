@@ -1,0 +1,1016 @@
+# =====================================================================
+# jsjit.aa  --  the busy JavaScript functions, compiled to codon code
+#
+#   __JIT_FN   (func --)   compile a FUNC node; its +80 is then the code's
+#                          address, or 1: this one stays with the evaluator
+#
+# lib/js.aa walks the tree; for a function that is called again, or that has a
+# loop, that is slow: every turn goes through the same tests to find out what
+# each node is, and every name is searched for in the scopes.  Here the tree is
+# walked once, and what the evaluator would have done is written down as opcodes,
+# each one the template lib/asmtab.aa has for it, the ones lib/asm.aa writes.
+# (So the code can be read as DNA, like every other program.)
+#
+# What stays the same all the time is decided while compiling: which local a
+# name is, where a break goes.  What depends on the values is a call to one of
+# the routines at the end, which try the usual case first (two integers, an
+# array and an index, a property where it was the last time) and else go to
+# the evaluator's own routine, so a compiled function cannot compute anything
+# else than a walked one.
+#
+# A call: ( f this args -- v ).  __JIT_FP is where args is on the data stack:
+#     FP+16 f   FP+8 this   FP args   FP-8 FP-16 ... the locals   then the rest
+# The collector looks through the data stack anyway, so it sees the locals.  The
+# caller's __JIT_FP is on the return stack; __JS_PROTECT and __CO_RUN keep it too.
+#
+# Not compiled: a function with functions or classes in it (they need its
+# variables in a scope), generators, async functions, destructuring, tagged
+# templates, super.  A try, or a for-of over something that is not an array, is
+# given to the evaluator with a scope that has the locals (__JIT_INTERP).
+#
+# A name that is no local is looked up the first time and its place kept in a
+# cell of 48 bytes: +0 name  +8 the scope it was asked from  +16 its holder
+# +24 the holder's buffer  +32 the slot  +40 __JIT_EP, which a collection and a
+# delete change.
+# The memory: names (256 x 16), jump targets (64 x 32), then the code going up
+# and the cells coming down from the end (__JS_PLACE says where).
+# =====================================================================
+.const JIT_SYMS   0
+.const JIT_TGS    0x1000
+.const JIT_CODE   0x2000
+.const JIT_NONE   1                 # no local (their places are multiples of 8)
+
+:__JIT_FN                      # (func --)
+  D K 40 A F K 444 P __JITF_NO *                 # generator, async, class, module
+  __JIT_B F N __JITF_NO *
+  D __JIT_NODE T
+  K 0 __JIT_NS T K 0 __JIT_NX T K 0 __JIT_NT T
+  __JIT_P F __JIT_P0 T  __JIT_E F __JIT_E0 T
+  K 17 GETREG __JIT_DSP T
+  K 16 GETREG __JIT_RSP T
+  D __JIT_FUNC C
+  __JIT_NC F K 1 A __JIT_NC T
+  __JIT_P0 F Z K 80 A T R
+:__JITF_NO
+  K 80 A K 1 Z T R
+:__JIT_BAIL                    # from anywhere in here: this function cannot be compiled
+  __JIT_P0 F __JIT_P T  __JIT_E0 F __JIT_E T
+  __JIT_DSP F K 17 SETREG
+  __JIT_RSP F K 16 SETREG
+  __JITF_NO B
+
+# ---------------------------------------------------------------------
+# writing code
+# ---------------------------------------------------------------------
+:__JIT_O                       # (opcode byte --)  its template
+  K 4 < __OPT A
+  D K 8 A FETCH16 __OPBLOB A
+  Z K 10 A FETCH8                                # ( from n )
+  __JIT_P F U A __JIT_E F G __JIT_BAIL *
+  D { __JIT_P F Z MOVE }
+  __JIT_P F A __JIT_P T R
+:__JIT_L                       # (value --)  push it
+  __OP_LIT __JIT_O C
+  __JIT_P F K 15 S T R
+:__JIT_C                       # (routine --)  call it
+  __JIT_L C __OP_CALL __JIT_O B
+:__JIT_LC                      # (value routine --)
+  Z __JIT_L C __JIT_C B
+:__JIT_J                       # (jump opcode -- at)  a jump forward, to be filled in
+  K 0 __JIT_L C __JIT_P F K 15 S Z __JIT_O B
+:__JIT_HERE                    # (at --)  it goes here
+  __JIT_P F Z T R
+:__JIT_JB                      # (target opcode --)  a jump back
+  Z __JIT_L C __JIT_O B
+:__JIT_JL                      # (list opcode --)  a jump put on a list: each holds the one before
+  U F __JIT_L C
+  __JIT_P F K 15 S @ T __JIT_O B
+:__JIT_FIX                     # (at --)  a list of jumps go here
+  D N __JITX_E *
+  D F Z __JIT_HERE C __JIT_FIX B
+:__JITX_E
+  ! R
+:__JIT_CELL                    # (bytes -- p)  zeroed
+  __JIT_E F Z S D __JIT_P F L __JIT_BAIL *
+  D __JIT_E F U S K 0 z
+  D __JIT_E T R
+
+# ---------------------------------------------------------------------
+# names and locals
+# ---------------------------------------------------------------------
+:__JIT_NEW                     # (name -- off)  a new local
+  __JIT_NX F K 200 G __JIT_BAIL *
+  __JIT_NX F K 1 A D __JIT_NX T K -8 M           # ( name off )
+  D { __JIT_ADDS C } R
+:__JIT_ADDS                    # (name off --)
+  __JIT_NS F K 254 G __JIT_BAIL *
+  __JIT_NS F K 4 < __JIT_B F A
+  D { K 8 A T } T
+  __JIT_NS F K 1 A __JIT_NS T R
+:__JIT_FIND                    # (name -- off | JIT_NONE)  the innermost
+  __JIT_NS F
+:__JITD_L                      # ( name i )
+  D N __JITD_NO *
+  K 1 S D K 4 < __JIT_B F A
+  D F K 3 ' E __JITD_Y *
+  ! __JITD_L B
+:__JITD_Y
+  K 8 A F Z ! Z ! R
+:__JITD_NO
+  ! ! JIT_NONE R
+:__JIT_FPA                     # (off --)  code: the local's address
+  __JIT_FP __JIT_L C __OP_FETCH __JIT_O C
+  __JIT_L C __OP_ADD __JIT_O B
+:__JIT_GET                     # (off --)  code ( -- v )
+  __JIT_FPA C __OP_FETCH __JIT_O B
+:__JIT_SET                     # (off --)  code ( v -- )
+  __JIT_FPA C __OP_STORE __JIT_O B
+:__JIT_ISLOC                   # (off -- off flag)
+  D JIT_NONE E N R
+:__JIT_GCELL                   # (name -- cell)
+  K 48 __JIT_CELL C D { T } R
+:__JIT_GETN                    # (name --)  code ( -- v )
+  D __JIT_FIND C __JIT_ISLOC C __JITG_L *
+  ! __JIT_GCELL C __JIT_GVAR __JIT_LC B
+:__JITG_L
+  Z ! __JIT_GET B
+:__JIT_SETN                    # (name --)  code ( v -- )
+  D __JIT_FIND C __JIT_ISLOC C __JITS_L *
+  ! __JIT_GCELL C __JIT_GPUT __JIT_LC B
+:__JITS_L
+  Z ! __JIT_SET B
+
+# ---------------------------------------------------------------------
+# the function
+# ---------------------------------------------------------------------
+:__JIT_FUNC                    # (func --)
+  __JIT_FP __JIT_L C __OP_FETCH __JIT_O C __OP_TOR __JIT_O C
+  K 17 __JIT_L C __OP_GETREG __JIT_O C __JIT_FP __JIT_L C __OP_STORE __JIT_O C
+  K 0 __JIT_L C __JIT_P F K 15 S {                # how many locals: known at the end
+  __JIT_ENTER __JIT_C C
+  D K 40 A F K 1 P __JITU_ARR *
+  __JS_S_THIS F K 8 __JIT_ADDS C
+  __JS_S_ARGS F K 0 __JIT_ADDS C
+:__JITU_ARR
+  D K 24 A F K 0                                 # ( func param i )
+:__JITU_P
+  U N __JITU_PE *
+  U K 24 A F __JITU_REST *
+  D __JIT_ARG __JIT_LC C
+  U K 16 A F D N __JITU_ND *
+  __OP_DUP __JIT_O C JV_UNDEF __JIT_L C __OP_EQ __JIT_O C __OP_JZ __JIT_J C
+  __OP_DROP __JIT_O C Z __JIT_X C __JIT_HERE C K 0
+:__JITU_ND
+  !
+  U K 8 A F __JIT_PNAME C __JIT_NEW C __JIT_SET C
+  K 1 A Z F Z __JITU_P B
+:__JITU_REST                   # ...rest
+  D __JIT_REST __JIT_LC C
+  U K 8 A F __JIT_PNAME C __JIT_NEW C __JIT_SET C
+:__JITU_PE
+  ! !
+  D K 40 A F K 64 P __JITU_NN *                  # a named function expression sees its own name
+  D K 16 A F D N __JITU_NN0 *
+  D __JIT_FIND C __JIT_ISLOC C Z ! __JITU_NN0 *
+  K 16 __JIT_GET C __JIT_NEW C __JIT_SET C K 0
+:__JITU_NN0
+  !
+:__JITU_NN
+  D K 48 A F
+:__JITU_V                      # ( func cell )  var
+  D N __JITU_VE *
+  D K 8 A F D __JIT_FIND C __JIT_ISLOC C Z ! __JITU_VN *
+  __JIT_NEW C
+:__JITU_VN
+  ! F __JITU_V B
+:__JITU_VE
+  !
+  D K 32 A F Z K 40 A F K 2 P __JITU_EX *
+  __JIT_LIST C JV_UNDEF __JIT_L C __JITU_END B
+:__JITU_EX
+  __JIT_X C
+:__JITU_END
+  __JIT_LEAVE C
+  __JIT_NX F } T R
+
+:__JIT_PNAME                   # (target -- name)  a name; a pattern is not compiled
+  D __JS_ISNODE C N __JITN_R *
+  D F JN_IDENT E N __JIT_BAIL *
+  K 16 A F
+:__JITN_R
+  R
+:__JIT_LEAVE                   # (--)  code ( v -- ), out of the function with v
+  __JIT_OUT __JIT_C C
+  __OP_RFROM __JIT_O C __JIT_FP __JIT_L C __OP_STORE __JIT_O C
+  __OP_RET __JIT_O B
+
+# ---------------------------------------------------------------------
+# statements
+# ---------------------------------------------------------------------
+:__JIT_LIST                    # (cell --)
+  D N __JITL_E *
+  D K 8 A F __JIT_ST C
+  F __JIT_LIST B
+:__JITL_E
+  ! R
+:__JIT_ST                      # (node | 0 --)
+  D N __JITL_E *
+  D F D JN_BLOCK E Z JN_EMPTY E O __JITT_GO *
+  D __JIT_L C __JS_CURST __JIT_L C __OP_STORE __JIT_O C    # an uncaught error says where
+:__JITT_GO
+  D F K 3 < JIT_TAB A F B
+:__JIT_NO
+  __JIT_BAIL B
+
+:__JIT_EXPR                    # an expression as a statement
+  K 16 A F
+:__JIT_EFF                     # (node --)  code ( -- ), for what it does only
+  D F JN_UPDATE E __JITE_UPD *
+  D F JN_ASSIGN E __JITE_ASN *
+:__JITE_X
+  __JIT_X C __OP_DROP __JIT_O B
+:__JITE_UPD                    # x++ alone: x = x + 1
+  D K 32 A F D F JN_IDENT E N __JITE_X0 *
+  K 16 A F __JIT_FIND C __JIT_ISLOC C N __JITE_X0 *
+  D __JIT_GET C
+  U K 16 A F __JS_INT C __JIT_L C __JIT_INC __JIT_C C
+  __JIT_SET C ! R
+:__JITE_X0
+  ! __JITE_X B
+:__JITE_ASN
+  D K 40 A F __JITE_X *
+  D K 16 A F D JP_AND E U JP_OR E O Z JP_NULL2 E O __JITE_X *
+  D K 24 A F D F JN_IDENT E N __JITE_X0 *
+  K 16 A F                                       # ( node name )
+  U K 16 A F K 1 E __JITE_AS *
+  D __JIT_GETN C U K 32 A F __JIT_X C U K 16 A F __JIT_OP C
+  __JIT_SETN C ! R
+:__JITE_AS
+  Z K 32 A F __JIT_X C __JIT_SETN B
+
+:__JIT_VAR
+  D K 16 A F Z K 24 A F                          # ( kind cell )
+:__JITV_L
+  D N __JITV_E *
+  D K 16 A F D N __JITV_NI *
+  __JIT_X C
+:__JITV_S                      # code has the value
+  D K 8 A F __JIT_PNAME C K 2 ' K 1 E __JITV_V *
+  __JIT_LET C __JITV_N B
+:__JITV_V
+  __JIT_SETN C
+:__JITV_N
+  F __JITV_L B
+:__JITV_NI
+  ! U K 1 E __JITV_N *
+  JV_UNDEF __JIT_L C __JITV_S B
+:__JITV_E
+  ! ! R
+:__JIT_LET                     # (name --)  code ( v -- ), a new local
+  __JIT_NEW C __JIT_SET B
+
+:__JIT_BLOCK
+  __JIT_NS F {
+  K 16 A F __JIT_LIST C
+  } __JIT_NS T R
+
+:__JIT_IF
+  D K 16 A F __JIT_COND C
+  __OP_JZ __JIT_J C                              # ( node at )
+  U K 24 A F __JIT_ST C
+  U K 32 A F N __JITI_1 *
+  __OP_JMP __JIT_J C Z __JIT_HERE C              # ( node at2 )
+  Z K 32 A F __JIT_ST C __JIT_HERE B
+:__JITI_1
+  Z ! __JIT_HERE B
+
+# jump targets: +0 node  +8 1 a loop, 2 a switch, 3 a label  +16 +24 the jumps out, the jumps on
+:__JIT_TPUSH                   # (node kind --)
+  __JIT_NT F K 62 G __JIT_BAIL *
+  __JIT_NT F K 1 A __JIT_NT T
+  __JIT_TTOP C D { K 8 A T } D { T }
+  D K 16 A K 0 Z T K 24 A K 0 Z T R
+:__JIT_TTOP                    # (-- target)
+  __JIT_NT F K 1 S K 5 < __JIT_B F JIT_TGS A A R
+:__JIT_TPOP                    # (--)  the jumps out go here
+  __JIT_TTOP C K 16 A F __JIT_FIX C
+  __JIT_NT F K 1 S __JIT_NT T R
+:__JIT_TCONT                   # (--)  the jumps to the next turn go here
+  __JIT_TTOP C K 24 A F __JIT_FIX B
+:__JIT_TFIND                   # (node mask -- target | 0)  node 0: the nearest of these kinds (1 loop, 2 switch)
+  __JIT_NT F
+:__JITH_L                      # ( node mask i )
+  D N __JITH_NO *
+  K 1 S D K 5 < __JIT_B F JIT_TGS A A            # ( node mask i t )
+  K 3 ' N __JITH_ANY *
+  D F K 4 ' E __JITH_Y *
+  ! __JITH_L B
+:__JITH_ANY
+  D K 8 A F K 3 ' P U K 8 A F K 3 E N P __JITH_Y *
+  ! __JITH_L B
+:__JITH_Y
+  Z ! Z ! Z ! R
+:__JITH_NO
+  ! ! ! K 0 R
+
+:__JIT_BREAK
+  K 16 A F K 3 __JIT_TFIND C D N __JIT_BAIL *
+  K 16 A __OP_JMP __JIT_JL B
+:__JIT_CONT
+  K 16 A F K 1 __JIT_TFIND C D N __JIT_BAIL *
+  K 24 A __OP_JMP __JIT_JL B
+:__JIT_LABEL
+  D K 3 __JIT_TPUSH C
+  K 16 A F __JIT_ST C __JIT_TPOP B
+
+:__JIT_WHILE
+  D K 1 __JIT_TPUSH C
+  __JIT_P F Z                                    # ( top node )
+  D K 16 A F __JIT_COND C
+  __JIT_TTOP C K 16 A __OP_JZ __JIT_JL C
+  K 24 A F __JIT_ST C
+  __JIT_TCONT C
+  __OP_JMP __JIT_JB C __JIT_TPOP B
+:__JIT_DO
+  D K 1 __JIT_TPUSH C
+  __JIT_P F Z
+  D K 16 A F __JIT_ST C
+  __JIT_TCONT C
+  K 24 A F __JIT_COND C
+  __OP_JNZ __JIT_JB C __JIT_TPOP B
+:__JIT_FOR
+  __JIT_NS F {
+  D K 16 A F __JIT_ST C
+  D K 1 __JIT_TPUSH C
+  __JIT_P F Z                                    # ( top node )
+  D K 24 A F D N __JITR_1 *
+  __JIT_COND C __JIT_TTOP C K 16 A __OP_JZ __JIT_JL C K 0
+:__JITR_1
+  !
+  D K 40 A F __JIT_ST C
+  __JIT_TCONT C
+  K 32 A F D N __JITR_2 *
+  __JIT_EFF C K 0
+:__JITR_2
+  !
+  __OP_JMP __JIT_JB C __JIT_TPOP C
+  } __JIT_NS T R
+
+:__JIT_FORIN                   # for (x in o), for (x of o)
+  D K 56 A F __JIT_BAIL *                        # for await
+  D K 16 A F D F JN_VAR E __JITO_V *
+  F JN_IDENT E N __JIT_BAIL * K 0
+:__JITO_V
+  !
+  __JIT_NS F {
+  D K 32 A F __JIT_X C
+  D K 48 A F __JITO_OF *
+  __JS_OWNKEYS __JIT_C C
+  __JITO_FAST C } __JIT_NS T R
+:__JITO_OF                     # not an array or a string: the evaluator does it, on a copy of the node with the value in it
+  __OP_DUP __JIT_O C __JIT_ISARR __JIT_C C
+  __OP_JNZ __JIT_J C                             # ( node at )
+  K 128 __JIT_CELL C                             # ( node at copy )
+  K 2 ' U K 64 MOVE
+  D K 64 A JN_CONST U T  U K 32 A T              # its object: a constant ...
+  __OP_DUP __JIT_O C D K 80 A __JIT_L C __OP_STORE __JIT_O C    # ... that is what came
+  __JIT_EVALST C __OP_DROP __JIT_O C __JIT_AFTER C
+  __OP_JMP __JIT_J C                             # ( node at end )
+  Z __JIT_HERE C Z                               # ( end node )
+  __JS_ITERARR __JIT_C C
+  __JITO_FAST C __JIT_HERE C } __JIT_NS T R
+:__JITO_FAST                   # (node --)  code ( array -- )
+  __JIT_ANON __JIT_NEW C __JIT_ANON __JIT_NEW C                # ( node arr idx )
+  U __JIT_SET C K 0 __JIT_L C D __JIT_SET C
+  K 2 ' K 1 __JIT_TPUSH C
+  __JIT_P F {
+  U __JIT_GET C D __JIT_GET C __JIT_NEXT __JIT_C C
+  __JIT_TTOP C K 16 A __OP_JZ __JIT_JL C
+  K 2 ' K 16 A F
+  D F JN_IDENT E __JITO_ID *
+  D K 16 A F K 1 E __JITO_VAR *
+  K 24 A F K 8 A F __JIT_PNAME C __JIT_LET C __JITO_B B
+:__JITO_VAR
+  K 24 A F K 8 A F __JIT_PNAME C __JIT_SETN C __JITO_B B
+:__JITO_ID
+  K 16 A F __JIT_SETN C
+:__JITO_B
+  K 2 ' K 40 A F __JIT_ST C
+  __JIT_TCONT C
+  D __JIT_GET C K 1 __JIT_L C __OP_ADD __JIT_O C D __JIT_SET C
+  } __OP_JMP __JIT_JB C __JIT_TPOP C
+  ! ! ! R
+
+:__JIT_SWITCH                  # the tests, then the statements one after the other
+  D K 16 A F __JIT_X C
+  D K 2 __JIT_TPUSH C
+  __JIT_ANON __JIT_NEW C D __JIT_SET C                  # ( node d )
+  Z K 24 A F                                     # ( d cell )
+  D {
+:__JITW_T
+  D N __JITW_TE *
+  D K 8 A F D K 8 A F D N __JITW_TD *
+  __JIT_X C K 2 ' __JIT_GET C __JS_STRICTEQ __JIT_C C
+  __OP_JNZ __JIT_J C Z K 24 A T F __JITW_T B
+:__JITW_TD                     # default: tried last
+  ! ! F __JITW_T B
+:__JITW_TE
+  ! ! } D
+:__JITW_D                      # ( cells cell )
+  D N __JITW_ND *
+  D K 8 A F K 8 A F N __JITW_DF *
+  F __JITW_D B
+:__JITW_DF
+  K 8 A F __OP_JMP __JIT_J C Z K 24 A T __JITW_B B
+:__JITW_ND
+  ! __JIT_TTOP C K 16 A __OP_JMP __JIT_JL C
+:__JITW_B                      # ( cell )
+  D N __JITW_E *
+  D K 8 A F D K 24 A F __JIT_HERE C K 16 A F __JIT_LIST C
+  F __JITW_B B
+:__JITW_E
+  ! __JIT_TPOP B
+
+:__JIT_RETURN
+  K 16 A F D N __JITQ_U *
+  __JIT_X C __JIT_LEAVE B
+:__JITQ_U
+  ! JV_UNDEF __JIT_L C __JIT_LEAVE B
+:__JIT_THROW
+  K 16 A F __JIT_X C __JS_THROW __JIT_C B
+
+:__JIT_TRY                     # the evaluator runs it, with the locals in a scope
+  D K 48 A F __JIT_BAIL *                        # functions in it keep that scope
+  __JIT_EVALST C __JIT_AFTER B
+:__JIT_EVALST                  # (node --)  code ( -- ): the evaluator's __JS_EXEC of node
+  K 3 __JIT_HASLBL C __JIT_BAIL *                # (a break to a label out here)
+  __JIT_SNAP C __JIT_L C __JIT_L C __JIT_INTERP __JIT_C B
+:__JIT_HASLBL                  # (kind -- flag)  inside one
+  __JIT_NT F
+:__JITY_L
+  D N __JITY_E *
+  K 1 S U U K 5 < __JIT_B F JIT_TGS A A K 8 A F E N __JITY_L *
+  ! ! K 1 R
+:__JITY_E
+  ! ! K 0 R
+:__JIT_SNAP                    # (-- p)  which locals there are: how many, then name, place
+  __JIT_NS F K 4 < K 8 A __JIT_CELL C            # ( p )
+  D { K 8 A K 0                                  # ( q i )
+:__JITZ_L
+  D __JIT_NS F L N __JITZ_E *
+  D K 4 < __JIT_B F A                            # ( q i s )
+  D F D __JIT_ANON E __JITZ_N *                         # one of ours
+  D __JIT_FIND C K 2 ' K 8 A F E N __JITZ_N *    # hidden by a nearer one
+  K 3 ' T  K 8 A F K 2 ' K 8 A T
+  Z K 16 A Z K 1 A __JITZ_L B
+:__JITZ_N
+  ! ! K 1 A __JITZ_L B
+:__JITZ_E                      # ( q i )
+  ! } D { K 8 A S K 4 > } D { T } R
+:__JIT_AFTER                   # (--)  code: on from __JIT_INTERP: a return, a break, a continue
+  __JIT_CTV __JIT_L C __OP_FETCH __JIT_O C K 1 __JIT_L C __OP_EQ __JIT_O C
+  __OP_JZ __JIT_J C
+  __JS_RV __JIT_L C __OP_FETCH __JIT_O C __JIT_LEAVE C
+  __JIT_HERE C
+  K 0 K 3 __JIT_TFIND C D N __JITA_1 *
+  __JIT_CTV __JIT_L C __OP_FETCH __JIT_O C K 2 __JIT_L C __OP_EQ __JIT_O C
+  K 16 A __OP_JNZ __JIT_JL C K 0
+:__JITA_1
+  !
+  K 0 K 1 __JIT_TFIND C D N __JITA_2 *
+  __JIT_CTV __JIT_L C __OP_FETCH __JIT_O C K 3 __JIT_L C __OP_EQ __JIT_O C
+  K 24 A __OP_JNZ __JIT_JL C K 0
+:__JITA_2
+  ! R
+
+# ---------------------------------------------------------------------
+# expressions: code ( -- v )
+# ---------------------------------------------------------------------
+:__JIT_X                       # (node --)
+  D N __JIT_BAIL *
+  D F K 3 < JIT_TAB A F B
+:__JIT_LIT
+  K 16 A F __JIT_L B
+:__JIT_IDENT
+  K 16 A F __JIT_GETN B
+:__JIT_THIS
+  __JS_S_THIS F __JIT_FIND C __JIT_ISLOC C __JITK_L *
+  ! __JSE_THIS __JIT_LC B                        # an arrow: the one around it
+:__JITK_L
+  Z ! __JIT_GET B
+
+:__JIT_ARRAY
+  K 16 A F
+:__JIT_ELEMS                   # (cell --)  code ( -- array )
+  __JS_NEWARR __JIT_C C
+:__JITB_L
+  D N __JITL_E *
+  D K 8 A F D N __JITB_H *
+  D F JN_SPREAD E __JITB_S *
+  __JIT_X C
+:__JITB_P
+  __JIT_PUSH __JIT_C C F __JITB_L B
+:__JITB_H
+  ! JV_UNDEF __JIT_L C __JITB_P B
+:__JITB_S
+  K 16 A F __JIT_X C __JS_ITERARR __JIT_C C __JIT_SPR __JIT_C C F __JITB_L B
+
+:__JIT_OBJECT
+  __JIT_OBJ __JIT_C C K 16 A F
+:__JITJ_L                      # ( cell )
+  D N __JITL_E *
+  D K 8 A F
+  D K 40 A F __JIT_BAIL *
+  D K 32 A F K 2 E __JITJ_S *
+  D K 32 A F __JITJ_C *
+  D K 16 A F __JIT_L C
+:__JITJ_V
+  K 24 A F __JIT_X C __JIT_OSET __JIT_C C F __JITJ_L B
+:__JITJ_C
+  D K 16 A F __JIT_X C __JS_TOKEY __JIT_C C __JITJ_V B
+:__JITJ_S
+  K 24 A F __JIT_X C __JIT_OSPR __JIT_C C F __JITJ_L B
+
+:__JIT_COND                    # (node --)  code ( -- 0 | 1 )
+  D F JN_BINARY E __JITC_B *
+  D F JN_LOGICAL E __JITC_L *
+  D F JN_UNARY E U K 16 A F K '!' E P __JITC_N *
+:__JITC_X
+  __JIT_X C __JS_TOBOOL __JIT_C B
+:__JITC_N
+  K 24 A F __JIT_COND C __OP_NOT __JIT_O B
+:__JITC_B
+  D K 16 A F __JIT_BIN C D N __JITC_BX *
+  D K 16 A F N __JITC_BX *
+  Z D K 24 A F __JIT_X C K 32 A F __JIT_X C
+  K 8 A F __JIT_C B
+:__JITC_BX
+  ! __JITC_X B
+:__JITC_L
+  D K 16 A F D JP_AND E __JITC_AND *
+  JP_OR E N __JITC_X * __OP_JNZ __JITC_AO B
+:__JITC_AND
+  ! __OP_JZ
+:__JITC_AO                     # ( node jump )
+  U K 24 A F __JIT_COND C __OP_DUP __JIT_O C __JIT_J C
+  __OP_DROP __JIT_O C Z K 32 A F __JIT_COND C __JIT_HERE B
+
+:__JIT_BIN                     # (op -- row | 0)  of the table
+  JIT_BINT
+:__JITM_L
+  D F D N __JITM_NO *
+  K 2 ' E __JITM_Y *
+  K 24 A __JITM_L B
+:__JITM_NO
+  ! ! ! K 0 R
+:__JITM_Y
+  Z ! R
+:__JIT_OP                      # (op --)  code ( l r -- v )
+  D __JIT_BIN C D N __JITP_G *
+  Z ! D K 8 A F __JIT_C C K 16 A F __JITP_F * R
+:__JITP_F
+  __JS_BOOL __JIT_C B
+:__JITP_G
+  ! __JS_OP __JIT_LC B
+:__JIT_BINARY
+  D K 24 A F __JIT_X C D K 32 A F __JIT_X C K 16 A F __JIT_OP B
+
+:__JIT_LOGICAL
+  D K 24 A F __JIT_X C
+  D K 16 A F __JIT_KEEP C                        # ( node at )
+  Z K 32 A F __JIT_X C __JIT_HERE B
+:__JIT_KEEP                    # (op -- at)  code ( v -- v ) and a jump, or ( v -- ): for || && ??
+  __OP_DUP __JIT_O C
+  D JP_NULL2 E __JITKP_N *
+  __JS_TOBOOL __JIT_C C
+  JP_OR E __JITKP_O *
+  __OP_JZ __JITKP_J B
+:__JITKP_O
+  __OP_JNZ __JITKP_J B
+:__JITKP_N
+  ! __JS_NULLISH __JIT_C C __OP_JZ
+:__JITKP_J
+  __JIT_J C __OP_DROP __JIT_O B
+
+:__JIT_COND3                   # a ? b : c
+  D K 16 A F __JIT_COND C __OP_JZ __JIT_J C      # ( node at )
+  U K 24 A F __JIT_X C __OP_JMP __JIT_J C Z __JIT_HERE C
+  Z K 32 A F __JIT_X C __JIT_HERE B
+:__JIT_SEQ
+  D K 16 A F __JIT_EFF C K 24 A F __JIT_X B
+
+:__JIT_UNARY
+  D K 16 A F
+  D JK_TYPEOF E __JITN_T *
+  D JK_DELETE E __JITN_D *
+  D K 'w' E U K 'y' E O U K 'Y' E O __JIT_BAIL *
+  U K 24 A F __JIT_X C Z !                       # ( op )
+  D K '!' E __JITN_N *
+  D K '-' E __JITN_M *
+  D K '+' E __JITN_P *
+  D K '~' E __JITN_I *
+  ! __OP_DROP __JIT_O C JV_UNDEF __JIT_L B
+:__JITN_N
+  ! __JS_TOBOOL __JIT_C C __OP_NOT __JIT_O C __JS_BOOL __JIT_C B
+:__JITN_M
+  ! __JIT_NEG __JIT_C B
+:__JITN_P
+  ! __JS_TONUM __JIT_C B
+:__JITN_I
+  ! __JIT_INV __JIT_C B
+:__JITN_T                      # typeof x, where x may not exist
+  ! D K 24 A F D F JN_IDENT E N __JITN_T1 *
+  D K 16 A F __JIT_FIND C __JIT_ISLOC C Z ! __JITN_T1 *
+  ! __JSE_UNARY __JIT_LC B
+:__JITN_T1
+  __JIT_X C ! __JS_TYPEOF __JIT_C B
+:__JITN_D
+  ! K 24 A F D F JN_CHAIN E __JIT_BAIL *
+  D F D JN_MEMBER E Z JN_INDEX E O N __JITN_DT *
+  __JIT_REF C __JS_DELPROP __JIT_C C __JS_BOOL __JIT_C B
+:__JITN_DT
+  ! JV_TRUE __JIT_L B
+
+:__JIT_REF                     # (member or index node --)  code ( -- base key )
+  D K 16 A F __JIT_X C
+  D F JN_MEMBER E __JITRF_M *
+  K 24 A F __JIT_X B
+:__JITRF_M
+  K 24 A F __JIT_L B
+:__JIT_ISREF                   # (node -- flag)  x.y or x[y]
+  F D JN_MEMBER E Z JN_INDEX E O R
+
+:__JIT_UPDATE                  # ++x x++
+  D K 32 A F D __JIT_ISREF C __JITUP_R *
+  D F JN_IDENT E N __JIT_BAIL *
+  K 16 A F                                       # ( node name )
+  D __JIT_GETN C __JS_TONUM __JIT_C C
+  U K 24 A F __JITUP_1 * __OP_DUP __JIT_O C
+:__JITUP_1
+  U K 16 A F __JS_INT C __JIT_L C __JIT_INC __JIT_C C
+  U K 24 A F N __JITUP_2 * __OP_DUP __JIT_O C
+:__JITUP_2
+  __JIT_SETN C ! R
+:__JITUP_R
+  __JIT_REF C
+  D K 16 A F __JS_INT C __JIT_L C K 24 A F __JIT_L C __JIT_UPD __JIT_C B
+
+:__JIT_ASSIGN
+  D K 40 A F __JIT_BAIL *                        # destructuring
+  D K 24 A F D __JIT_ISREF C __JITAS_R *
+  D F JN_IDENT E N __JIT_BAIL *
+  K 16 A F                                       # ( node name )
+  U K 16 A F D K 1 E __JITAS_S *
+  D JP_AND E U JP_OR E O U JP_NULL2 E O __JITAS_L *
+  U __JIT_GETN C K 2 ' K 32 A F __JIT_X C __JIT_OP C
+  __JITAS_P B
+:__JITAS_S
+  ! U K 32 A F __JIT_X C
+:__JITAS_P
+  __OP_DUP __JIT_O C __JIT_SETN C ! R
+:__JITAS_L                     # ( node name op )  x ||= v
+  U __JIT_GETN C __JIT_KEEP C                    # ( node name at )
+  @ K 32 A F __JIT_X C __OP_DUP __JIT_O C Z __JIT_SETN C __JIT_HERE B
+:__JITAS_R                     # ( node ref )
+  D __JIT_REF C F JN_INDEX E {
+  D K 16 A F D K 1 E __JITAR_S *
+  D JP_AND E U JP_OR E O U JP_NULL2 E O __JITAR_L *
+  __JIT_GET2 __JIT_C C U K 32 A F __JIT_X C __JIT_OP C __JITAR_P B
+:__JITAR_S
+  ! D K 32 A F __JIT_X C
+:__JITAR_P
+  ! } __JITAR_I *
+  __JIT_PUT __JIT_C B
+:__JITAR_I
+  __JIT_IPUT __JIT_C B
+:__JITAR_L                     # ( node op )
+  __JIT_GET2 __JIT_C C __JIT_KEEP C              # ( node at )
+  Z K 32 A F __JIT_X C __JIT_PUT __JIT_C C
+  __OP_JMP __JIT_J C Z __JIT_HERE C
+  __JIT_NIP2 __JIT_C C __JIT_HERE C } ! R
+
+:__JIT_CHAIN                   # a?.b.c: from any ?. in it that finds nothing, a jump to the end
+  __JIT_CH F { K 0 __JIT_CH T
+  K 16 A F __JIT_X C
+  __JIT_CH F __JIT_FIX C } __JIT_CH T R
+:__JIT_OPT                     # (node --)  code ( v -- v ): if it is a ?.
+  K 32 A F N __JITOP_R *
+  __JIT_UNULL __JIT_C C __JIT_CH __OP_JNZ __JIT_JL C
+:__JITOP_R
+  R
+:__JIT_MEMBER
+  D K 16 A F __JIT_X C D __JIT_OPT C
+  __JIT_MEM __JIT_LC B
+:__JIT_INDEX
+  D K 16 A F __JIT_X C D __JIT_OPT C
+  K 24 A F __JIT_X C __JIT_IDX __JIT_C B
+
+:__JIT_CALL
+  D K 16 A F
+  D F JN_SUPER E __JIT_BAIL *
+  D __JIT_ISREF C __JITCL_M *
+  __JIT_X C JV_UNDEF __JIT_L C __JITCL_GO B
+:__JITCL_M                     # x.m(...): this is x
+  D K 16 A F D F JN_SUPER E __JIT_BAIL * __JIT_X C
+  D __JIT_OPT C
+  __OP_DUP __JIT_O C
+  D F JN_MEMBER E __JITCL_MM *
+  K 24 A F __JIT_X C __JIT_IDX __JIT_C C __JITCL_MS B
+:__JITCL_MM
+  __JIT_MEM __JIT_LC C
+:__JITCL_MS
+  __OP_SWAP __JIT_O C
+:__JITCL_GO                    # ( node )  code has ( f this )
+  D K 32 A F N __JITCL_1 *
+  __JIT_UNULLF __JIT_C C __JIT_CH __OP_JNZ __JIT_JL C
+:__JITCL_1
+  D K 24 A F __JIT_ELEMS C
+  __JIT_CALLN __JIT_LC B
+:__JIT_NEWX
+  D K 16 A F __JIT_X C D K 24 A F __JIT_ELEMS C __JIT_CONS __JIT_LC B
+
+# ---------------------------------------------------------------------
+# what the code calls
+# ---------------------------------------------------------------------
+:__JIT_ENTER                   # (n -- n x undefined)
+  K 17 GETREG DSTACK_BASE S K 0x8000 ULT __JITEN_DEEP *
+:__JITEN_L
+  D N __JITEN_E *
+  JV_UNDEF Z K 1 S __JITEN_L B
+:__JITEN_E
+  ! R
+:__JITEN_DEEP
+  &"too much recursion" &"RangeError" __JS_ERRTHROW B
+:__JIT_OUT                     # (f this args ... v -- v)
+  __JIT_FP F K 16 A D { T } K 17 SETREG R
+:__JIT_ARG                     # (i -- v)
+  __JIT_FP F F Z __JS_AGET B
+:__JIT_REST                    # (i -- array)
+  __JIT_FP F F Z U K 24 A F U U G N __JITRS_1 * Z !
+  D
+:__JITRS_1
+  __JS_ASLICE B
+
+:__JIT_GVAR                    # (cell -- v)
+  D K 8 A F __JS_ENV F E N __JITGV_S *
+  D K 40 A F __JIT_EP F E N __JITGV_S *
+  D K 16 A F K 16 A F U K 24 A F E N __JITGV_S *
+  K 32 A F F R
+:__JITGV_S
+  D F __JSEI_L C                                 # ( cell v )  the evaluator's own search
+  Z __JIT_LOOK C R
+:__JIT_GPUT                    # (v cell --)
+  D K 8 A F __JS_ENV F E N __JITGP_S *
+  D K 40 A F __JIT_EP F E N __JITGP_S *
+  D K 16 A F K 16 A F U K 24 A F E N __JITGP_S *
+  K 32 A F T R
+:__JITGP_S
+  D { F K 0 Z @ __JS_PUTREF C } __JIT_LOOK B
+:__JIT_LOOK                    # (cell --)  where its name is, kept
+  K 0 U K 8 A T
+  __JS_MODN F __JITLK_E *                        # (an imported name's place is another module's)
+  __JS_ENV F
+:__JITLK_L                     # ( cell scope )
+  D K 5 L __JITLK_NO *
+  D K 2 ' F __JS_PFIND C D __JITLK_Y *
+  ! K 8 A F __JITLK_L B
+:__JITLK_Y                     # ( cell holder slot )
+  U __JS_TYPE C JT_ENV E K 2 ' __JS_GENV F E O N __JITLK_N2 *
+  K 2 ' K 32 A T
+  D K 2 ' K 16 A T  K 16 A F U K 24 A T
+  __JIT_EP F U K 40 A T
+  __JS_ENV F Z K 8 A T R
+:__JITLK_N2
+  !
+:__JITLK_NO
+  !
+:__JITLK_E
+  ! R
+
+:__JIT_MEM                     # (o node -- v)  o.name; node+40 is where in o it was the last time
+  U __JS_TYPE C K 2 E N __JITME_G *
+  U K 40 A F __JITME_G *                         # one of the page's, a proxy ...
+  D K 40 A F                                     # ( o node at )
+  D K 3 ' K 24 A F K 4 < ULT N __JITME_M *
+  K 2 ' K 16 A F A K 16 A                        # ( o node pair )
+  D F K 2 ' K 24 A F E N __JITME_M *
+  K 8 A F D __JS_TYPE C K 9 E __JITME_M *        # a getter
+  Z ! Z ! R
+:__JITME_M                     # somewhere else
+  ! D __JS_CURST T
+  U U K 24 A F __JS_PFIND C D N __JITME_U *      # ( o node slot )
+  D K 24 S K 3 ' K 16 A F S K 2 ' K 40 A T
+  F D __JS_TYPE C K 9 E __JITME_P *
+  Z ! Z ! R
+:__JITME_P                     # a getter
+  ! K 24 A F U __JSOG_L B
+:__JITME_U                     # up the prototypes
+  ! K 24 A F U K 8 A F __JSOG_L B
+:__JITME_G
+  D __JS_CURST T K 24 A F __JS_GETPROP B
+
+:__JIT_IDX                     # (o k -- v)
+  D K 1 P N __JS_GETPROP *
+  U __JS_TYPE C K 3 E N __JS_GETPROP *
+  K 1 a __JS_AGET B
+:__JIT_PUT                     # (o k v -- v)
+  D { __JS_SETPROP C } R
+:__JIT_IPUT                    # (o k v -- v)
+  U K 1 P N __JIT_PUT *
+  K 2 ' __JS_TYPE C K 3 E N __JIT_PUT *
+  U K 1 a K 3 ' K 24 A F ULT N __JIT_PUT *       # past the end: it grows
+  D { Z K 1 a K 3 < @ K 16 A F K 16 A A T } R
+:__JIT_GET2                    # (o k -- o k v)
+  U U __JIT_IDX B
+:__JIT_NIP2                    # (o k v -- v)
+  Z ! Z ! R
+:__JIT_UPD                     # (o k step prefix -- v)
+  { {
+  U U __JIT_IDX C __JS_TONUM C
+  D } __JIT_INC C                                # ( o k old new )
+  } __JITUD_P *
+  Z { __JIT_IPUT C ! } R
+:__JITUD_P
+  Z ! __JIT_IPUT B
+:__JIT_PUSH                    # (array v -- array)
+  U Z __JS_APUSH B
+:__JIT_SPR                     # (array array2 -- array)
+  U Z __JS_AAPPEND B
+:__JIT_OBJ                     # (-- object)
+  __JS_OPROTO F __JS_NEWOBJ B
+:__JIT_OSET                    # (o k v -- o)
+  K 2 ' @ @ __JS_SETPROP B
+:__JIT_OSPR                    # (o v -- o)
+  U Z __JS_COPYLISTED B
+:__JIT_ISARR                   # (v -- flag)
+  D __JS_TYPE C K 3 E Z __JS_ISSTR C O R
+:__JIT_NEXT                    # (array i -- v 1 | 0)
+  D K 2 ' K 24 A F L N __JITNX_E *
+  __JS_AGET C K 1 R
+:__JITNX_E
+  ! ! K 0 R
+:__JIT_UNULL                   # (v -- v 0 | undefined 1)
+  D __JS_NULLISH C __JITUN_Y *
+  K 0 R
+:__JITUN_Y
+  ! JV_UNDEF K 1 R
+:__JIT_UNULLF                  # (f this -- f this 0 | undefined 1)
+  U __JS_NULLISH C __JITUF_Y *
+  K 0 R
+:__JITUF_Y
+  ! ! JV_UNDEF K 1 R
+:__JIT_CALLN                   # (f this args node -- v)
+  D __JS_CURST T K 16 A F __JS_CALLN T __JS_CALLV B
+:__JIT_CONS                    # (f args node -- object)
+  __JS_CURST T __JS_CONSTRUCT B
+
+:__JIT_INTERP                  # (locals node --)  the evaluator runs node in a scope with the locals
+  __JS_ENV F {
+  __JS_ENV F __JS_NEWENV C D __JS_ENV T          # ( locals node env )
+  K 2 ' D F Z K 8 A                              # ( locals node env n p )
+:__JITIN_L
+  U N __JITIN_E *
+  K 2 ' U F K 2 ' K 8 A F __JIT_FP F A F __JS_PSET C
+  K 16 A Z K 1 S Z __JITIN_L B
+:__JITIN_E
+  ! ! Z __JIT_FP F { __JS_EXEC C } __JIT_FP T    # ( locals env )
+  Z D F Z K 8 A                                  # ( env n p )  and back
+:__JITIN_B
+  U N __JITIN_BE *
+  K 2 ' U F __JS_PFIND C F U K 8 A F __JIT_FP F A T
+  K 16 A Z K 1 S Z __JITIN_B B
+:__JITIN_BE
+  ! ! !
+  } __JS_ENV T
+  __JS_CT F __JIT_CTV T K 0 __JS_CT T R
+
+:__JIT_ADD                     # (l r -- v)
+  U U P K 1 P N __JS_ADD *
+  A K 1 S
+:__JIT_RNG                     # (n -- v)  a tagged sum, still below 2^53?
+  D K 0x40000000000000 A K 0x80000000000000 ULT N __JITRG_B * R
+:__JITRG_B
+  K 1 a __JS_INTV B
+:__JIT_SUB
+  U U P K 1 P N __JITSB_S *
+  S K 1 A __JIT_RNG B
+:__JITSB_S
+  K 0 __JSOP_SUB B
+:__JIT_INC                     # (v step -- v)  ++ and --: v as a number
+  U K 1 P __JIT_ADD *
+  Z __JS_TONUM C Z __JIT_ADD B
+:__JIT_MUL
+  K 0 __JSOP_MUL B
+:__JIT_DIV
+  K 0 __JSOP_DIV B
+:__JIT_MOD
+  U U P K 1 P N __JITMD_S *
+  U K 1 L U K 3 L O __JITMD_S *                  # both above 0
+  K 1 a Z K 1 a Z % __JS_INT B
+:__JITMD_S
+  K 0 __JSOP_MOD B
+:__JIT_NEG
+  K 0 __JSEU_NEG B
+:__JIT_INV
+  D K 1 P N __JITNV_S *
+  K 1 a \ __JS_I32 C __JS_INT B
+:__JITNV_S
+  K 0 __JSEU_INV B
+:__JIT_AND
+  U U P K 1 P N __JITBW_A *
+  P K 31 < K 31 a R
+:__JITBW_A
+  K 0 __JSOP_BAND B
+:__JIT_OR
+  U U P K 1 P N __JITBW_O *
+  O K 31 < K 31 a R
+:__JITBW_O
+  K 0 __JSOP_BOR B
+:__JIT_XOR
+  U U P K 1 P N __JITBW_X *
+  X K 1 O K 31 < K 31 a R
+:__JITBW_X
+  K 0 __JSOP_BXOR B
+:__JIT_SHL
+  U U P K 1 P N __JITBW_L *
+  K 1 a K 31 P Z K 1 a Z < __JS_I32 C __JS_INT B
+:__JITBW_L
+  K 0 __JSOP_SHL B
+:__JIT_SAR
+  U U P K 1 P N __JITBW_S *
+  K 1 a K 31 P Z K 1 a __JS_I32 C Z a __JS_INT B
+:__JITBW_S
+  K 0 __JSOP_SAR B
+:__JIT_SHR
+  U U P K 1 P N __JITBW_R *
+  K 1 a K 31 P Z K 1 a K 32 < K 32 > Z > __JS_INT B
+:__JITBW_R
+  K 0 __JSOP_SHR B
+:__JIT_LT                      # (l r -- flag)
+  U U P K 1 P N __JITCM_LT *
+  L R
+:__JITCM_LT
+  K '<' __JITCM_OP B
+:__JIT_GT
+  U U P K 1 P N __JITCM_GT *
+  G R
+:__JITCM_GT
+  K '>' __JITCM_OP B
+:__JIT_LE
+  U U P K 1 P N __JITCM_LE *
+  G N R
+:__JITCM_LE
+  JP_LE __JITCM_OP B
+:__JIT_GE
+  U U P K 1 P N __JITCM_GE *
+  L N R
+:__JITCM_GE
+  JP_GE
+:__JITCM_OP
+  __JS_OP C JV_TRUE E R
+:__JIT_SEQ3
+  U U P K 1 P N __JS_STRICTEQ *
+  E R
+:__JIT_SNE
+  __JIT_SEQ3 C N R
+:__JIT_EQ
+  U U P K 1 P N __JS_LOOSEEQ *
+  E R
+:__JIT_NE
+  __JIT_EQ C N R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:JIT_TAB                       # by node type (lib/js.aa, JN_...)
+.quad __JIT_NO __JIT_LIT __JIT_LIT __JIT_IDENT __JIT_THIS __JIT_LIT __JIT_ARRAY __JIT_OBJECT
+.quad __JIT_NO __JIT_UNARY __JIT_UPDATE __JIT_BINARY __JIT_LOGICAL __JIT_ASSIGN __JIT_COND3 __JIT_CALL
+.quad __JIT_NEWX __JIT_MEMBER __JIT_INDEX __JIT_SEQ __JIT_NO __JIT_NO __JIT_NO __JIT_NO
+.quad __JIT_NO __JIT_NO __JIT_NO __JIT_NO __JIT_NO __JIT_NO
+.quad __JIT_VAR __JIT_EXPR __JIT_BLOCK __JIT_IF __JIT_FOR __JIT_FORIN __JIT_WHILE __JIT_DO
+.quad __JIT_RETURN __JIT_BREAK __JIT_CONT __JIT_THROW __JIT_TRY __JIT_NO __JIT_SWITCH __JITL_E
+.quad __JIT_LABEL __JIT_NO __JIT_CHAIN __JIT_NO
+:JIT_BINT                      # operator, routine, 1: it gives a flag
+.quad 0x2B __JIT_ADD 0  0x2D __JIT_SUB 0  0x2A __JIT_MUL 0  0x2F __JIT_DIV 0  0x25 __JIT_MOD 0
+.quad 0x26 __JIT_AND 0  0x7C __JIT_OR 0  0x5E __JIT_XOR 0
+.quad 0x3C3C __JIT_SHL 0  0x3E3E __JIT_SAR 0  0x3E3E3E __JIT_SHR 0
+.quad 0x3C __JIT_LT 1  0x3E __JIT_GT 1  0x3D3C __JIT_LE 1  0x3D3E __JIT_GE 1
+.quad 0x3D3D3D __JIT_SEQ3 1  0x3D3D21 __JIT_SNE 1  0x3D3D __JIT_EQ 1  0x3D21 __JIT_NE 1
+.quad 0 0 0
+:__JIT_B    .quad 0                   # the memory (0: none)
+:__JIT_P    .quad 0                   # the next byte of code
+:__JIT_E    .quad 0                   # the lowest cell
+:__JIT_P0   .quad 0
+:__JIT_E0   .quad 0
+:__JIT_FP   .quad 0                   # the compiled function running: where its args are
+:__JIT_EP   .quad 0                   # counts what makes the cells stale
+:__JIT_NC   .quad 0                   # functions compiled
+:__JIT_NODE .quad 0
+:__JIT_NS   .quad 0                   # names
+:__JIT_NX   .quad 0                   # locals
+:__JIT_NT   .quad 0                   # jump targets
+:__JIT_DSP  .quad 0
+:__JIT_RSP  .quad 0
+:__JIT_CTV  .quad 0
+:__JIT_CH   .quad 0                   # the jumps out of the ?. chain
+:__JIT_ANON .quad 0                   # the name of a local the script does not know

@@ -878,7 +878,7 @@ def resolve(prog: Program):
     return missing
 
 LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "music.aa", "badge.aa", "task.aa", "edit.aa",
-             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "webcache.aa", "netmany.aa", "cookie.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsco.aa", "jsrx.aa", "jsdom.aa", "img.aa", "svg.aa", "webp.aa", "css.aa", "browse.aa", "brbox.aa", "brform.aa", "brimg.aa", "brpic.aa", "brahead.aa", "conf.aa", "gui.aa", "tips.aa", "hv.aa"]   # auto-included, in this order
+             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "webcache.aa", "netmany.aa", "cookie.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsco.aa", "jsjit.aa", "jsrx.aa", "jsdom.aa", "img.aa", "svg.aa", "webp.aa", "css.aa", "browse.aa", "brbox.aa", "brform.aa", "brimg.aa", "brpic.aa", "brahead.aa", "conf.aa", "gui.aa", "tips.aa", "hv.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):

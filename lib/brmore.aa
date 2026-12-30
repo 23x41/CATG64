@@ -1,0 +1,532 @@
+# =====================================================================
+# brmore.aa  --  the browser's tools (lib/browse.aa): forward, bookmarks, find
+#                in the page, saving a link to the disk, the page's source
+#
+#   f          forward again, after going back
+#   b  B       bookmark this page, or take it out; about:bookmarks, all of them
+#   /  Ctrl+F  find: the first place lights up while it is typed; Enter
+#              or n goes to the next one, N to the one before
+#   s  S       save the focused link, or this page, as a file on the disk
+#   u          the page's source (view-source:...), and back
+#
+# The left end of the top bar has the same for the mouse: back, forward, and
+# a star that is lit when the page is bookmarked.  A click with the right button
+# picks a link without opening it.
+#
+# The bookmarks are kept in /bookmarks.txt, a line each: address, tab, title.
+# =====================================================================
+.const BR_FWD     0x7EE4000      # the pages gone back from: 32 x 512 bytes
+.const BR_BMK     0x7EE8000      # /bookmarks.txt (32 KB)
+.const BR_BMMAX   0x7C00
+.const BR_BTNW    60             # how much of the top bar the buttons take
+.const BRC_MARK   0x7A5A00       # behind what was found
+.const BRC_MARKL  0xFFD84A
+
+# ---------------------------------------------------------------------
+# keys and clicks: (-- flag)  1: it was one of ours
+# ---------------------------------------------------------------------
+:__BM_KEY
+  __BR_K F K 'f' E __BMK_FWD *
+  __BR_K F K 'b' E __BMK_MARK *
+  __BR_K F K 'B' E __BMK_LIST *
+  __BR_K F K '/' E __BR_K F K 6 E O __BMK_FIND *
+  __BR_K F K 'n' E __BMK_NEXT *
+  __BR_K F K 'N' E __BMK_PREV *
+  __BR_K F K 's' E __BMK_SAVE *
+  __BR_K F K 'S' E __BMK_SAVEP *
+  __BR_K F K 'u' E __BMK_SRC *
+  __BR_K F K 2000 E __BR_KB F K 2 E P __BMK_PICK *
+  __BR_K F K 27 E __BF_CUR F K 0 L N P __BMK_UNFIND *
+  K 0 R
+:__BMK_UNFIND K -1 __BF_CUR T K 1 R            # Esc: what was found is no longer lit
+:__BMK_FWD    __BM_FORWARD C K 1 R
+:__BMK_MARK   __BM_TOGGLE C K 1 R
+:__BMK_LIST   &"about:bookmarks" __BR_GOTO C K 1 R
+:__BMK_FIND   __BF_OPEN C K 1 R
+:__BMK_NEXT   K 1 __BF_GO C K 1 R
+:__BMK_PREV   K 0 __BF_GO C K 1 R
+:__BMK_SAVE   __BM_SAVE C K 1 R
+:__BMK_SAVEP  __BR_URL __BM_SAVEU C K 1 R
+:__BMK_SRC    __BM_SOURCE C K 1 R
+:__BMK_PICK                    # the right button: the link there has the focus
+  __GFX_MOUSE C ! __BR_MY T __BR_MX T
+  __BR_MY F BR_BARH L __BR_MY F __GFX_H C BR_BARH S L N O __BMP_R *
+  __BR_MY F BR_BARH S __BR_TOP F A __BR_MY T
+  K 1 __BR_RUNAT C D N __BMP_0 *
+  K 40 A F __BR_FOC T K 1 __BR_DIRTY T
+  &"Enter opens this link   s saves it to the disk" __BR_MSG T K 1 R
+:__BMP_0
+  !
+:__BMP_R
+  K 1 R
+
+:__BM_BAR                      # a click on the top bar, at __BR_MX
+  __BR_MX F BR_BTNW K 4 S L N __BR_UOPEN *
+  __BR_MX F K 22 L __BR_BACK *
+  __BR_MX F K 40 L __BM_FORWARD *
+  __BM_TOGGLE B
+
+:__BM_DRAW                     # the buttons
+  &"\xE2\x86\x90" K 8 K 4 __BR_NH F __BMD_COL C K -1 __GFX_TEXT C
+  &"\xE2\x86\x92" K 26 K 4 __BR_NF F __BMD_COL C K -1 __GFX_TEXT C
+  &"*" K 44 K 4 __BR_URL __BM_FIND C __BMD_COL C K -1 __GFX_TEXT B
+:__BMD_COL                     # (flag -- colour)
+  __BMD_ON *
+  BRC_DIM R
+:__BMD_ON
+  BRC_H2 R
+
+# ---------------------------------------------------------------------
+# forward
+# ---------------------------------------------------------------------
+:__BM_WENTBACK                 # (--)  back worked: where we were, __BR_PREV, can be gone forward to
+  __BR_PREV FETCH8 N __BMW_R *
+  __BR_NF F K 32 L N __BMW_R *
+  __BR_PREV __BR_NF F K 9 < BR_FWD A __FX_SCPY C
+  __BR_NF F K 1 A __BR_NF T
+:__BMW_R
+  R
+:__BM_FORWARD
+  __BR_NF F N __BMF_NONE *
+  __BR_URL __BR_PREV __FX_SCPY C
+  __BR_NF F K 1 S D __BR_NF T K 9 < BR_FWD A __BR_TGT __FX_SCPY C
+  __BR_TGT __BR_LOAD C __BMF_OK *
+  __BR_NF F K 1 A __BR_NF T __BRG_F B
+:__BMF_OK
+  __BR_PREV FETCH8 N __BRG_R *
+  __BR_PREV __BR_PUSH C __BRG_R B
+:__BMF_NONE
+  &"there is nothing to go forward to" __BM_SAY B
+:__BM_SAY                      # (msg --)
+  __BR_MSG T K 1 __BR_DIRTY T R
+
+# ---------------------------------------------------------------------
+# bookmarks
+# ---------------------------------------------------------------------
+:__BM_LOAD                     # (--)  the file, once
+  __BM_LOADED F __BMW_R *
+  K 1 __BM_LOADED T  K 0 BR_BMK STORE8
+  __FS_READY C N __BMW_R *
+  &"/bookmarks.txt" __FS_FIND C D N __BML_NO *
+  K 0 BR_BMK BR_BMMAX __FS_READ C K 0 __MAX C BR_BMK A K 0 Z STORE8 R
+:__BML_NO
+  ! R
+:__BM_FIND                     # (url -- line | 0)
+  __BM_U T __BM_LOAD C BR_BMK
+:__BMI_L                       # ( line )
+  D FETCH8 N __BMI_NO *
+  D __BM_U F
+:__BMI_C                       # ( line p u )
+  D FETCH8 N __BMI_E *
+  U FETCH8 U FETCH8 E N __BMI_N *
+  K 1 A Z K 1 A Z __BMI_C B
+:__BMI_E
+  U FETCH8 K 9 E N __BMI_N *
+  ! ! R
+:__BMI_N
+  ! ! __BM_NEXTL C __BMI_L B
+:__BMI_NO
+  ! K 0 R
+:__BM_NEXTL                    # (line -- the next, or the end)
+  D FETCH8 D N __BMN_E *
+  Z K 1 A Z K 10 E N __BM_NEXTL *
+  R
+:__BMN_E
+  ! R
+:__BM_CUT                      # (line --)  out of the list, and of the file
+  D __BM_NEXTL C                                 # ( line next )
+  D __STRLEN C K 1 A { Z } MOVE __BM_KEEP B
+:__BM_KEEP                     # (--)  the file written
+  __FS_READY C N __BMW_R *
+  &"/bookmarks.txt" BR_BMK D __STRLEN C K 0 __FS_SAVE C ! __FS_SYNC C ! R
+:__BM_TOGGLE
+  __BR_URL FETCH8 N __BMW_R *
+  __BR_URL &"about:" __BR_PFX C __BMT_ABOUT *
+  __BR_URL __BM_FIND C D __BMT_OUT *
+  !
+  BR_BMK __STRLEN C BR_BMMAX K 1100 S G __BMT_FULL *
+  __CK_W F {                                     # (lib/cookie.aa's pen)
+  BR_BMK D __STRLEN C A __CK_W T
+  __BR_URL __CK_STR C &"\t" __CK_STR C
+  __BR_TITLE FETCH8 __BMT_T *
+  __BR_URL __CK_STR C __BMT_N B
+:__BMT_T
+  __BR_TITLE __CK_STR C
+:__BMT_N
+  &"\n" __CK_STR C } __CK_W T
+  __BM_KEEP C
+  &"browse: bookmarked\n" __BR_SER C
+  &"bookmarked   B shows them all   b takes it out again" __BM_SAY B
+:__BMT_OUT
+  __BM_CUT C
+  &"browse: bookmark gone\n" __BR_SER C
+  &"no longer a bookmark" __BM_SAY B
+:__BMT_FULL
+  &"there is no room for more bookmarks" __BM_SAY B
+:__BMT_ABOUT
+  &"pages of the browser itself cannot be bookmarked" __BM_SAY B
+
+:__BM_ABOUT                    # (--)  __BRL_ABOUT: about:bookmarks, its links to take one out
+  __BR_NEW &"about:forget-bookmark?" __BR_PFX C __BR_URL &"about:bookmarks" __STREQ C P N __BMA_1 *
+  __BM_LOAD C
+  __BR_NEW K 22 A K 0 __BM_NUM C                 # ( n )
+  BR_BMK
+:__BMA_L                       # ( n line )
+  U N __BMA_F *
+  __BM_NEXTL C Z K 1 S Z __BMA_L B
+:__BMA_F
+  D FETCH8 N __BMA_F0 *
+  D __BM_CUT C
+:__BMA_F0
+  ! !
+  &"about:bookmarks" __BR_NEW __FX_SCPY C
+:__BMA_1
+  __BR_NEW &"about:bookmarks" __STREQ C __BM_PAGE *
+  R
+:__BM_NUM                      # (s n -- n)
+  U FETCH8 K 48 S D K 10 ULT N __BMU_E *
+  Z K 10 M A Z K 1 A Z __BM_NUM B
+:__BMU_E
+  ! Z ! R
+:__BM_PAGE                     # (--)  the list, as HTML at BR_SRC
+  __BM_LOAD C
+  BR_SRC __CK_W T
+  &"<title>Bookmarks</title><h1>Bookmarks</h1>" __CK_STR C
+  BR_BMK FETCH8 N __BMG_NONE *
+  &"<ul>" __CK_STR C
+  BR_BMK K 0
+:__BMG_L                       # ( line n )
+  U FETCH8 N __BMG_E *
+  &"<li><a href='" __CK_STR C  U K 9 __BM_PART C
+  &"'>" __CK_STR C  U K 9 __BM_AFTER C K 10 __BM_PART C
+  &"</a> &nbsp; <a href='about:forget-bookmark?" __CK_STR C
+  D __HG_NUM __NK_ITOA C __HG_NUM __CK_STR C &"'>(take it out)</a>" __CK_STR C
+  K 1 A Z __BM_NEXTL C Z __BMG_L B
+:__BMG_E
+  ! ! &"</ul>" __CK_STR B
+:__BMG_NONE
+  &"<p>There are none yet: <b>b</b>, or a click on the star, keeps the page you are looking at.</p>" __CK_STR B
+:__BM_PART                     # (s end --)  as text of a page, up to that character
+  U FETCH8 D N Z K 2 ' E O __BMP2_E *
+  U FETCH8 __BM_1 STORE8 __BM_1 __BM_ESC C
+  Z K 1 A Z __BM_PART B
+:__BMP2_E
+  ! ! R
+:__BM_ESC                      # (one-character string --)
+  D FETCH8 K 39 E __BME_Q *
+  __CK_ESC B
+:__BME_Q
+  ! &"&#39;" __CK_STR B
+:__BM_AFTER                    # (s c -- p)  past the first c
+  U FETCH8 D N Z K 2 ' E O __BMAF_E *
+  Z K 1 A Z __BM_AFTER B
+:__BMAF_E
+  ! D FETCH8 N N A R
+
+# ---------------------------------------------------------------------
+# saving
+# ---------------------------------------------------------------------
+:__BM_SAVE                     # the focused link; none: this page
+  __BR_FOC F N __BMS_PAGE *
+  __BR_FOC F K 1 S K 3 < BR_LINKS A F
+  __BR_RESOLVE C N __BRFO_NO *
+  __BR_TGT __BM_SAVEU B
+:__BMS_PAGE
+  __BR_URL
+:__BM_SAVEU                    # (url --)  under a name that is not taken
+  D &"view-source:" __BR_PFX C K 12 M A
+  D &"://" __NK_FIND C N __BMS_NONET *
+  __FS_READY C N __BMS_NODISK *
+  __NET_UP C N __BMS_DOWN *
+  __BR_T2 __FX_SCPY C
+  __BR_T2 K '#' __AS_STRCHR C D N __BMS_NF *
+  K 0 Z STORE8 K 0
+:__BMS_NF
+  !
+  __GFX_END C
+  "\e[0m\n\e[38;2;0;240;255msaving \e[38;2;240;246;255m" __BR_T2 PUTS "\e[0m" CR
+  __BM_NAME C
+  __BR_FROM F K 1 A __CK_WHO T
+  __NET_LOCK C
+  __BR_T2 __BM_FN __WGET C
+  K 0 __CK_WHO T
+  __BM_FN __FS_FIND C N N __HG_WERR F N P __BMS_OK *
+  __GFX_BEGIN C
+  &"browse: not saved\n" __BR_SER C
+  &"it could not be saved" __BM_SAY B
+:__BMS_OK
+  __GFX_BEGIN C
+  &"saved on the disk as " __BM_MSG __FX_SCPY C  __BM_FN __BM_MSG __HG_CAT C
+  &"browse: saved " __BR_SER C __BM_FN __BR_SER C &"\n" __BR_SER C
+  __BM_MSG __BM_SAY B
+:__BMS_NONET
+  ! &"only pages and files from the web can be saved: this one is on the disk" __BM_SAY B
+:__BMS_NODISK
+  ! &"there is no disk to save it on" __BM_SAY B
+:__BMS_DOWN
+  ! &"no network" __BM_SAY B
+:__BM_NAME                     # (--)  __BM_FN: the end of the address in __BR_T2; "2-", "3-" ... before it if there is such a file
+  __BR_T2 __HG_URL __FX_SCPY C
+  __HG_PARSE C N __BMNA_IDX *
+  __HG_BASENAME C __BMNA_1 B
+:__BMNA_IDX
+  &"index.html" __HG_FNAME __FX_SCPY C
+:__BMNA_1
+  __HG_FNAME __BM_FN __FX_SCPY C K 2
+:__BMNA_L                      # ( n )
+  __BM_FN __FS_FIND C N __BMNA_E *
+  D __BM_FN __NK_ITOA C
+  &"-" __BM_FN __HG_CAT C
+  __HG_FNAME __BM_FN __HG_CAT C
+  K 0 __BM_FN K 39 A STORE8
+  K 1 A __BMNA_L B
+:__BMNA_E
+  ! R
+
+# ---------------------------------------------------------------------
+# the source
+# ---------------------------------------------------------------------
+:__BM_SOURCE
+  __BR_URL &"view-source:" __BR_PFX C __BR_BACK *
+  __BR_URL __STRLEN C K 490 G __BMW_R *
+  &"view-source:" __BR_TGT __FX_SCPY C  __BR_URL __BR_TGT __HG_CAT C
+  __BR_TGT __BR_GOTO B
+:__BM_VS                       # (--)  __BR_LOAD: view-source: off __BR_NEW, noted in __BM_VSON
+  K 0 __BM_VSON T
+  __BR_NEW &"view-source:" __BR_PFX C N __BMW_R *
+  K 1 __BM_VSON T
+  __BR_NEW K 12 A __BR_NEW U __STRLEN C K 1 A MOVE R
+:__BM_VSDONE                   # (--)  loaded: shown as text
+  __BM_VSON F N __BMW_R *
+  K 1 __BR_PLAIN T
+  __BR_URL __STRLEN C K 490 G __BMW_R *
+  __BR_URL __BR_T2 __FX_SCPY C
+  &"view-source:" __BR_URL __FX_SCPY C  __BR_T2 __BR_URL __HG_CAT B
+
+# ---------------------------------------------------------------------
+# find: __BF_PAT, letters of either case.  A place is run << 24 | byte in its text
+# ---------------------------------------------------------------------
+:__BF_OPEN
+  K 1 __BF_ON T K 0 __BF_PAT STORE8 K -1 __BF_CUR T K 1 __BR_DIRTY T
+  &"browse: find\n" __BR_SER C R
+:__BF_KEYS                     # __BR_KEY, while the text is typed; the mouse ends it
+  __BR_K F K 2000 L __BF_TYPE *
+  K 0 __BF_ON T __BRK_NUE B
+:__BF_TYPE                     # a key while the text is typed
+  K 1 __BR_DIRTY T
+  __BR_K F K 27 E __BFT_ESC *
+  __BR_K F K 10 E __BFT_GO *
+  __BR_K F K 8 E __BR_K F K 127 E O __BFT_BS *
+  __BR_K F K 32 S K 95 ULT N __BMW_R *
+  __BF_PAT __STRLEN C D K 60 L N __BFT_FULL *
+  __BF_PAT A D __BR_K F Z STORE8 K 1 A K 0 Z STORE8
+:__BFT_LIVE                    # from the top of what is in view
+  K -1 __BF_CUR T K 2 __BF_GO B
+:__BFT_FULL
+  ! R
+:__BFT_BS
+  __BF_PAT __STRLEN C D N __BFT_FULL *
+  K 1 S __BF_PAT A K 0 Z STORE8 __BFT_LIVE B
+:__BFT_ESC
+  K 0 __BF_ON T K -1 __BF_CUR T K 0 __BF_PAT STORE8 R
+:__BFT_GO
+  K 0 __BF_ON T __BF_CUR F K 0 L N __BFT_ST *    # it is lit up already
+  K 1 __BF_GO B
+:__BFT_ST
+  __BF_SAY B
+
+:__BF_GO                       # (dir --)  1 the next place, 0 the one before, 2 the first in view
+  __BF_DIR T
+  __BF_PAT FETCH8 N __BFG_NOPAT *
+  K 0 __BF_N T K -1 __BF_FIRST T K -1 __BF_BEST T
+  __BF_CUR F __BF_REF T
+  __BF_DIR F K 2 E N __BFG_1 *
+  __BF_VIEWTOP C __BF_REF T
+:__BFG_1
+  K 0
+:__BFG_R                       # ( run )
+  D __BR_NRUN F L N __BFG_E *
+  D __BF_TEXT C D N __BFG_RN *
+  D
+:__BFG_C                       # ( run text p )
+  D FETCH8 N __BFG_CE *
+  __BF_AT C __BFG_HIT *
+:__BFG_CN
+  K 1 A __BFG_C B
+:__BFG_HIT
+  D K 2 ' S K 3 ' K 24 < O __BF_NOTE C
+  __BFG_CN B
+:__BFG_CE
+  ! 
+:__BFG_RN
+  ! K 1 A __BFG_R B
+:__BFG_E
+  !
+  __BF_N F N __BFG_NONE *
+  __BF_BEST F D K 0 L N __BFG_GOT *
+  ! __BF_FIRST F K 1 __BF_IDX T                  # round to the first ...
+  __BF_DIR F __BFG_GOT *
+  ! __BF_LAST F __BF_N F __BF_IDX T              # ... or the last
+:__BFG_GOT
+  __BF_CUR T
+  __BF_CUR F K 24 > D __BF_TEXT C D __BF_CUR F K 0xFFFFFF P A __BF_AT C ! ! !   # where it ends
+  __BF_ER F __BF_ER2 T __BF_EO F __BF_EO2 T
+  K 6 < BR_RUNS A K 8 A F                        # into view
+  D __BR_VIS C __BFG_V *
+  D __BR_CH C K 3 V S __BR_TOP T K 0 __BR_SCROLL C
+:__BFG_V
+  !
+  __BF_SAY B
+:__BFG_NONE
+  K -1 __BF_CUR T
+:__BF_SAY                      # how many, for the bar at the foot
+  K 1 __BR_DIRTY T
+  __BF_CUR F K 0 L __BFS_NO *
+  __BF_IDX F __BM_MSG __NK_ITOA C &" of " __BM_MSG __HG_CAT C
+  __BF_N F __HG_NUM __NK_ITOA C __HG_NUM __BM_MSG __HG_CAT C
+  &": " __BM_MSG __HG_CAT C __BF_PAT __BM_MSG __HG_CAT C
+  &"   n next   N the one before" __BM_MSG __HG_CAT C __BFS_SER B
+:__BFS_NO
+  &"not on this page: " __BM_MSG __FX_SCPY C __BF_PAT __BM_MSG __HG_CAT C
+:__BFS_SER
+  &"browse: found " __BR_SER C __BM_MSG __BR_SER C &"\n" __BR_SER C
+  __BM_MSG __BR_MSG T R
+:__BFG_NOPAT
+  &"/ and a word: finds it on the page" __BM_SAY B
+
+:__BF_NOTE                     # (place --)  one more
+  __BF_N F K 1 A D __BF_N T K 1 E N __BFN_1 *
+  D __BF_FIRST T
+:__BFN_1
+  D __BF_LAST T
+  __BF_DIR F N __BFN_B *
+  __BF_BEST F K 0 L N __BFN_0 *                  # the first after where we are
+  D __BF_REF F G N __BFN_0 *
+:__BFN_T
+  __BF_BEST T __BF_N F __BF_IDX T R
+:__BFN_B                       # the last before it
+  D __BF_REF F L __BFN_T *
+:__BFN_0
+  ! R
+:__BF_VIEWTOP                  # (-- place)  just before the first run in view
+  K 0
+:__BFV_L
+  D __BR_NRUN F L N __BFV_E *
+  D K 6 < BR_RUNS A K 8 A F __BR_TOP F L N __BFV_E *
+  K 1 A __BFV_L B
+:__BFV_E
+  K 24 < K 1 S R
+:__BF_TEXT                     # (run -- text | 0)
+  K 6 < BR_RUNS A D K 24 A F K 0xBC P __BFX_NO *
+  K 16 A F R
+:__BFX_NO
+  ! K 0 R
+:__BF_LOW                      # (c -- c)
+  D K 'A' S K 26 ULT K 5 < A R
+:__BF_AT                       # (run text p -- run text p flag)  the pattern stands at p; __BF_ER __BF_EO its end
+  K 2 ' __BF_ER T  D __BF_P T  U __BF_T0 T  __BF_PAT __BF_Q T
+:__BFA_L
+  __BF_Q F FETCH8 D N __BFA_Y *                  # ( c )
+  __BF_P F FETCH8 D N __BFA_END *
+  __BF_LOW C Z __BF_LOW C E N __BFA_NO *
+  __BF_P F K 1 A __BF_P T __BF_Q F K 1 A __BF_Q T __BFA_L B
+:__BFA_Y
+  ! __BF_P F __BF_T0 F S __BF_EO T K 1 R
+:__BFA_END                     # ( c 0 )  the run ends: on in the next one, a space between them if there is a gap
+  ! K 32 E __BF_GAP C                            # ( space? gap )  gap: 0 joined, 1 apart, 2 no more runs
+  D K 2 E __BFA_NO2 *
+  U U E N __BFA_NO2 *
+  ! __BF_Q F A __BF_Q T
+  __BF_Q F FETCH8 N __BFA_YS *
+  __BFA_L B
+:__BFA_YS                      # it ended with that space
+  __BF_NR F __BF_ER T K 0 __BF_EO T K 1 R
+:__BFA_NO2
+  ! !
+:__BFA_NO
+  K 0 R
+:__BF_GAP                      # (-- gap)  __BF_ER on to the next run with text
+  __BF_ER F K 6 < BR_RUNS A __BF_A T
+  __BF_ER F
+:__BFP_L
+  K 1 A D __BR_NRUN F L N __BFP_NO *
+  D __BF_TEXT C D N __BFP_N *
+  D __BF_P T __BF_T0 T
+  D __BF_ER T D __BF_NR T
+  K 6 < BR_RUNS A                                # ( next )
+  D K 8 A F __BF_A F K 8 A F S D M K 576 G __BFP_GAP *     # another line
+  F  __BF_A F F S  __BF_A F K 24 A F D K 8 > K 0xFF P Z K 16 > M K 3 < S  K 2 G R
+:__BFP_GAP
+  ! K 1 R
+:__BFP_N
+  ! __BFP_L B
+:__BFP_NO
+  ! K 2 R
+
+:__BF_MARK                     # (run-record --)  __BR_DRAW: behind the text, what was found of it
+  __BF_CUR F K 0 L __BFM_R *
+  D BR_RUNS S K 6 > __BF_I T
+  __BF_I F __BF_CUR F K 24 > L __BFM_R *
+  __BF_I F __BF_ER2 F G __BFM_R *
+  D K 32 A F K 0x8000 P N BRC_MARKL BRC_MARK S M BRC_MARK A __BF_MCOL T      # (a light one for dark text)
+  D K 16 A F __BF_T0 T
+  K 0 __BF_M0 T  __BF_T0 F __STRLEN C __BF_M1 T
+  __BF_I F __BF_CUR F K 24 > E N __BFM_1 *
+  __BF_CUR F K 0xFFFFFF P __BF_M0 T              # it starts here
+:__BFM_1
+  __BF_I F __BF_ER2 F E N __BFM_2 *
+  __BF_EO2 F __BF_M1 T                           # and ends here
+:__BFM_2
+  __BF_M0 F __BF_M1 F L N __BFM_R *
+  __BF_T0 F __BF_M0 F __BF_CHN C  __BF_T0 F __BF_M1 F __BF_CHN C U S      # ( rec from how-many )
+  K 2 ' K 24 A F K 8 > K 0xFF P K 3 < __BF_A T   # a character's width
+  __BF_A F M Z __BF_A F M @ F A                  # ( w x )
+  __BR_RY F @ __BF_A F K 1 < __BF_MCOL F __GFX_RECT C R
+:__BFM_R
+  ! R
+:__BF_CHN                      # (s n -- characters in its first n bytes)
+  K 0 {
+:__BFH_L
+  D N __BFH_E *
+  U FETCH8 K 0xC0 P K 0x80 E N } A {
+  K 1 S Z K 1 A Z __BFH_L B
+:__BFH_E
+  ! ! } R
+
+:__BF_DRAWBAR                  # the bar at the foot while the text is typed -> __BR_LINE
+  &"find: " __BR_LINE __FX_SCPY C __BF_PAT __BR_LINE __HG_CAT C &"_" __BR_LINE __HG_CAT C
+  __BF_PAT FETCH8 N __BFD_1 *
+  &"      " __BR_LINE __HG_CAT C __BM_MSG __BR_LINE __HG_CAT C
+:__BFD_1
+  &"      Enter keeps it   Esc ends" __BR_LINE __HG_CAT C R
+
+:__BM_LOADED .quad 0
+:__BM_U      .quad 0
+:__BM_1      .quad 0
+:__BM_VSON   .quad 0
+:__BR_NF     .quad 0             # pages to go forward to
+:__BF_ON     .quad 0             # 1 while the text to find is typed
+:__BF_CUR    .quad -1            # the place lit up (-1 none), and where it ends
+:__BF_ER2    .quad 0
+:__BF_EO2    .quad 0
+:__BF_DIR    .quad 0
+:__BF_REF    .quad 0
+:__BF_N      .quad 0
+:__BF_IDX    .quad 0
+:__BF_FIRST  .quad 0
+:__BF_LAST   .quad 0
+:__BF_BEST   .quad 0
+:__BF_ER     .quad 0
+:__BF_EO     .quad 0
+:__BF_NR     .quad 0
+:__BF_P      .quad 0
+:__BF_Q      .quad 0
+:__BF_T0     .quad 0
+:__BF_A      .quad 0
+:__BF_I      .quad 0
+:__BF_M0     .quad 0
+:__BF_MCOL   .quad 0
+:__BF_M1     .quad 0
+:__BF_PAT    .zero 64
+:__BM_FN     .zero 64
+:__BM_MSG    .zero 192

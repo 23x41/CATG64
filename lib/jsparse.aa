@@ -7,7 +7,8 @@
 # +0 type 0 end, 1 number, 2 string, 3 name, 4 keyword, 5 punctuator;
 # +8 the value: an integer, a string, an interned name, a keyword number
 # or the punctuator's characters packed; +16 the line; +24 1 if a line
-# ended before it, for automatic semicolons).  A template literal
+# ended before it, for automatic semicolons, and where it is in the text
+# in the bits above).  A template literal
 # `a${x}b` becomes the tokens ( "a" + ( x ) + "b" ).
 #
 # Then a Pratt parser builds the AST in the arena: nodes of 64 bytes,
@@ -108,7 +109,7 @@
 :__JS_EMIT                     # (type value --)
   __JS_NTOK F K 5 < __JS_TOKB F A D __JS_TOKE F ULT N __JSEM_FULL *
   D { K 8 A T } D { T }
-  __JS_PLACE1 C U K 16 A T  __JS_NLF F Z K 24 A T
+  __JS_PLACE1 C U K 16 A T  __JS_TSP F K 1 < __JS_NLF F O Z K 24 A T
   K 0 __JS_NLF T __JS_NTOK F K 1 A __JS_NTOK T R
 :__JSEM_FULL
   ! ! ! &"script too big" &"RangeError" __JS_ERRTHROW B
@@ -444,7 +445,25 @@
 :__JS_TOKLINE
   __JS_TP F K 16 A F R
 :__JS_NLB                      # (-- flag)  a line ended before this token
-  __JS_TP F K 24 A F R
+  __JS_TP F K 24 A F K 1 P R
+:__JS_FNODE                    # (-- func)  80 bytes: +64 its text's start  +72 end, for toString
+  JN_FUNC __JS_NODE C K 16 __JS_AALLOC C ! R
+:__JS_FSTART                   # (-- p)  where the function here begins, at its async if there was one
+  __JS_TP F __JS_PASYNC F K 5 < S K 24 A F K 1 > R
+:__JS_RANGE                    # (func p -- func)  its text: from p to the token here, less the space before that
+  __JS_INPRE F __JSRG_NO *
+  U K 64 A T
+  __JS_TP F K 32 S D K 8 A F K '}' E Z F K 5 E P __JSRG_BR *
+  __JS_TP F K 24 A F K 1 >
+:__JSRG_L
+  D K 1 S FETCH8 K 33 L N __JSRG_E *
+  K 1 S __JSRG_L B
+:__JSRG_BR
+  __JS_TP F K 8 S F K 1 > K 1 A
+:__JSRG_E                      # ( func end )
+  U K 72 A T R
+:__JSRG_NO                     # a library's own: it says [native code]
+  ! R
 :__JS_NEXT
   __JS_TT C N __JSNX_R *
   __JS_TP F K 32 A __JS_TP T
@@ -512,7 +531,7 @@
 # ---------------------------------------------------------------------
 :__JS_PPROGRAM                 # (-- func)
   K 0 __JS_FVH T K 0 __JS_FVT T K 0 __JS_NOIN T
-  JN_FUNC __JS_NODE C K 0 K 0
+  __JS_FNODE C K 0 K 0
 :__JSPG_L
   __JS_TT C N __JSPG_E *
   __JS_PSTMT C __JS_LADD C __JSPG_L B
@@ -1039,7 +1058,7 @@
 :__JS_ISASYNCFN                # (-- flag)  async function, on one line
   __JS_S_ASYNC F __JS_ISNAME C N __JSIP_NO0 *
   __JS_TP F K 32 A D F K 4 E N __JSAF_N *
-  D K 24 A F __JSAF_N *
+  D K 24 A F K 1 P __JSAF_N *
   K 8 A F JK_FUNCTION E R
 :__JSAF_N
   ! K 0 R
@@ -1094,7 +1113,9 @@
   __JS_AQ F K 32 A __JS_AQ T __JSIA_L B
 
 :__JS_PARROW                   # (-- func)
-  JN_FUNC __JS_NODE C K 1 K 40 __JS_SETF C __JS_TAKEASYNC C
+  __JS_FSTART C { __JS_PARROW0 C } __JS_RANGE B
+:__JS_PARROW0
+  __JS_FNODE C K 1 K 40 __JS_SETF C __JS_TAKEASYNC C
   __JS_TT C K 3 E N __JSAR_P *
   K 0 K 0 __JS_PNAME C __JS_LADD C !
   __JSAR_B B
@@ -1134,15 +1155,16 @@
   } __JS_INGEN T } __JS_NOIN T } __JS_FVT T } __JS_FVH T R
 
 :__JS_PFUNC                    # (-- func)  function name(params) { body }
-  __JS_NEXT C K '*' __JS_EATP C __JS_PGEN T K 0
+  __JS_FSTART C { __JS_NEXT C K '*' __JS_EATP C __JS_PGEN T K 0
   __JS_TT C K 3 E N __JSPF_A *
   ! __JS_TV C __JS_NEXT C
 :__JSPF_A
-  __JS_PFUNCREST C Z K 16 __JS_SETF C R
+  __JS_PFUNCREST C } __JS_RANGE C Z K 16 __JS_SETF C R
 :__JS_PFUNCREST                # (-- func)  (params) { body }
-  JN_FUNC __JS_NODE C __JS_TAKEASYNC C
+  __JS_TP F K 24 A F K 1 > {
+  __JS_FNODE C __JS_TAKEASYNC C
   K '(' __JS_NEEDP C __JS_PPARAMS C K 24 __JS_SETF C
-  __JS_PFBODY B
+  __JS_PFBODY C } __JS_RANGE B
 
 :__JS_PCOND                    # a ? b : c
   K 0 __JS_PBIN C
@@ -1469,6 +1491,9 @@
   D K 56 A F D K 1 P __JS_PASYNC T K 1 > __JS_PGEN T R
 
 :__JS_PCLASS                   # (-- class)  +16 name  +24 superclass  +32 constructor  +40 members
+  __JS_TP F K 24 A F K 1 > { __JS_PCLASS0 C        # its text is what its constructor says
+  D K 32 A F } __JS_RANGE C ! R
+:__JS_PCLASS0
   __JS_NEXT C JN_CLASS __JS_NODE C
   __JS_TT C K 3 E N __JSCL_1 *
   __JS_S_EXTENDS F __JS_ISNAME C __JSCL_1 *
@@ -1490,7 +1515,7 @@
 :__JSCL_E
   ! K 40 __JS_SETF C
   D K 32 A F D __JSCL_HAS *                      # none written: an empty one
-  ! JN_FUNC __JS_NODE C K 16 K 40 __JS_SETF C K 32 __JS_SETF C
+  ! __JS_FNODE C K 16 K 40 __JS_SETF C K 32 __JS_SETF C
   D K 32 A F
 :__JSCL_HAS                    # ( node ctor )  marked: 4 a class's, 8 extends something
   U K 24 A F N N K 3 < K 4 O Z K 40 A D F @ O Z T
@@ -1521,7 +1546,7 @@
 :__JSPM_COMP
   K 1 K 32 __JS_SETF C __JS_PASSIGN C K 16 __JS_SETF C K ']' __JS_NEEDP C __JSPM_V B
 :__JSPM_SB
-  K 5 K 40 __JS_SETF C JN_FUNC __JS_NODE C __JS_PFBODY C K 24 __JS_SETF C R
+  K 5 K 40 __JS_SETF C __JS_FNODE C __JS_PFBODY C K 24 __JS_SETF C R
 
 :__JS_PKEY                     # (-- interned name)  a property name: name, keyword, string or number
   __JS_TT C
@@ -1684,6 +1709,7 @@
 :__JSMN_PROG .quad 0
 :__JS_TTAG   .quad 0            # the template being read is tagged
 :__JS_RAW0   .quad 0
+:__JS_INPRE  .quad 0            # a library's file is being parsed
 :__JS_TSP    .quad 0            # where the token being read starts, and its line
 :__JS_LSP    .quad 0
 :__JS_LBLS   .quad 0

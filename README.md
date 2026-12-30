@@ -293,6 +293,9 @@ because the machine has no floating-point opcodes.
   hears of them through `window.onerror`, and `error.stack` has the place too.
 * **In a page** (`lib/jsdom.aa`, `lib/jsweb.js`): the DOM, CSS selectors,
   events, timers, `fetch`, `XMLHttpRequest`, `localStorage`, `history`, `URL`.
+* **jQuery** 3.7.1 runs as it is, and other libraries that ask what a value is
+  or borrow an array's methods. With 224 MB of memory or more, functions can call
+  each other 2000 deep, else 180.
 * **Modules**: `import` and `export` in `<script type="module">` and in
   `js NAME.mjs`, `import()`, `import.meta`, import maps, JSON modules, and
   `await` outside a function (`lib/jsmod.js`).

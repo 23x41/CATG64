@@ -49,6 +49,8 @@
   __JS_LSYMBOL F Z &"iterator" __JS_NAME C Z __JS_PSET C
   &"Symbol.asyncIterator" __JS_CSTR C &"#@asyncIterator" __JS_CSTR C __JS_MKSYM C D __JS_SYMASYNC T
   __JS_LSYMBOL F Z &"asyncIterator" __JS_NAME C Z __JS_PSET C
+  &"Symbol.toStringTag" __JS_CSTR C &"#@toStringTag" __JS_CSTR C __JS_MKSYM C
+  __JS_LSYMBOL F Z &"toStringTag" __JS_NAME C Z __JS_PSET C
   JS_NATIVES __JS_DEFTAB C
   JSM_NATIVES __JS_DEFTAB C  JV_UNDEF __JS_MBASE T K 0 __JS_INMOD T
   __CO_INIT C                                    # lib/jsco.aa: generators, Proxy
@@ -81,7 +83,8 @@
 
 :__JS_DEFTAB                   # (table --)  records: holder variable, routine, name (aligned)
   D F D N __JZDT_E *
-  F K 1 ' K 16 A K 2 ' K 8 A F __JS_DEFN C !
+  F K 1 ' K 16 A K 2 ' K 8 A F __JS_DEFN C
+  U F F __JS_APROTO F E Z K 40 A T               # an array's own: lib/js.aa, __JSCV_ARR
   K 16 A D __STRLEN C A K 8 A K -8 P __JS_DEFTAB B
 :__JZDT_E
   ! ! R
@@ -390,20 +393,103 @@
   Z ! R
 :__JZSF_HAS
   F Z ! R
-:__JSN_OCREATE
-  Z ! K 0 __JS_AGET C __JS_NEWOBJ B
+:__JSN_OCREATE                 # Object.create(proto, properties described as for defineProperties)
+  Z ! D K 1 __JS_AGET C __JS_TYPE C K 2 E __JZOC_P *
+  K 0 __JS_AGET C __JS_NEWOBJ B
+:__JZOC_P
+  D K 1 __JS_AGET C Z K 0 __JS_AGET C __JS_NEWOBJ C Z       # ( object properties )
+  __JS_NEWARR C D { K 2 ' __JS_APUSH C } D { U __JS_APUSH C } Z ! Z ! &"__defs" __JS_CALLLIB B
 :__JSN_OFREEZE
   Z ! K 0 __JS_AGET C R
 :__JSN_HASOWN                  # o.hasOwnProperty(key)
-  K 0 __JS_AGET C U __JS_TYPE C K 3 E __JZHO_A *
-  __JS_TOKEY C U __JS_TYPE C K 2 E N __JZHO_NO *
-  __JS_PFIND C N N __JS_BOOL B
+  K 0 __JS_AGET C __JS_TOKEY C U __JS_TYPE C     # ( o key type )
+  D K 2 E __JZHO_O *
+  D K 1 E U K 3 E O __JZHO_A *
+  D K 4 E Z K 5 E O __JZHO_F *
 :__JZHO_NO
   ! ! JV_FALSE R
-:__JZHO_A
-  __JS_HAS C __JS_BOOL B
-:__JSN_OTOSTR
-  ! ! __JS_S_OBJOBJ F R
+:__JZHO_O
+  !
+:__JZHO_P                      # ( object key )
+  __JS_PFIND C N N __JS_BOOL B
+:__JZHO_A                      # an array, a string: its places and its length
+  ! D __JS_S_LENGTH F E __JZHO_YES *
+  D __JS_IDXKEY C D K 0 L __JZHO_AN *
+  Z ! U __JS_TYPE C K 1 E K 4 < K 24 Z S @ A F L __JS_BOOL B    # (a string's length is at +8, an array's at +24)
+:__JZHO_AN
+  ! U __JS_TYPE C K 1 E __JZHO_NO *
+:__JZHO_FP
+  Z __JS_HOLDER C Z __JZHO_P B
+:__JZHO_YES
+  ! ! JV_TRUE R
+:__JZHO_F                      # a function: name and length, and prototype if it was written with function or class
+  D __JS_S_NAME F E U __JS_S_LENGTH F E O __JZHO_YES *
+  D __JS_S_PROTOTYPE F E N __JZHO_FP *
+  U __JS_TYPE C K 4 E N __JZHO_FP *
+  U K 8 A F K 40 A F K 1 P __JZHO_FP *
+  __JZHO_YES B
+:__JSN_ACC                     # __acc(o, key): [getter, setter] of a property made with them, else undefined
+  Z ! D K 0 __JS_AGET C __JS_HOLDER C Z K 1 __JS_AGET C __JS_TOKEY C
+  U __JS_TYPE C K 2 E N __JZHO_UND *
+  __JS_PFIND C D N __JZHO_UN1 *
+  F D __JS_TYPE C K 9 E N __JZHO_UN1 *
+  __JS_NEWARR C
+  D K 2 ' K 8 A F D __JZAC_1 * ! JV_UNDEF
+:__JZAC_1
+  __JS_APUSH C
+  D K 2 ' K 16 A F D __JZAC_2 * ! JV_UNDEF
+:__JZAC_2
+  __JS_APUSH C Z ! R
+:__JZHO_UND
+  !
+:__JZHO_UN1
+  ! JV_UNDEF R
+:__JSN_FNSTR                   # f.toString()
+  ! __JS_FNTEXT B
+:__JSN_OTOSTR                  # Object.prototype.toString: "[object Array]"; scripts ask it what a value is
+  ! __JZOT_NAME C
+:__JZOT_MK                     # ( name )
+  &"[object " __JS_CSTR C Z __JS_CONCAT C &"]" __JS_CSTR C __JS_CONCAT B
+:__JZOT_NAME                   # (v -- s)
+  D __JS_NULLISH C __JZOT_NIL *
+  D JV_TRUE E U JV_FALSE E O __JZOT_BOOL *
+  D __JS_TYPE C K 2 E N __JZOT_T *
+  D &"#@toStringTag" __JS_NAME C __JS_GETPROP C
+  D __JS_ISSTR C __JZOT_TAG *
+  ! D __JS_ISERR C __JZOT_ERR *
+  K 40 A F D N __JZOT_OBJ *
+  D JC_GEN E Z JC_PROXY E O __JZOT_OBJ1 *
+  &"HTMLElement" __JS_CSTR B
+:__JZOT_TAG
+  Z ! R
+:__JZOT_ERR
+  ! &"Error" __JS_CSTR B
+:__JZOT_OBJ
+  !
+:__JZOT_OBJ1
+  &"Object" __JS_CSTR B
+:__JZOT_NIL
+  JV_NULL E __JZOT_NUL *
+  &"Undefined" __JS_CSTR B
+:__JZOT_NUL
+  &"Null" __JS_CSTR B
+:__JZOT_BOOL
+  ! &"Boolean" __JS_CSTR B
+:__JZOT_T
+  D __JS_TYPE C
+  D K 1 E __JZOT_S *
+  D K 3 E __JZOT_A *
+  D K 10 E __JZOT_Y *
+  ! __JS_ISFN C __JZOT_F *
+  &"Number" __JS_CSTR B
+:__JZOT_S
+  ! ! &"String" __JS_CSTR B
+:__JZOT_A
+  ! ! &"Array" __JS_CSTR B
+:__JZOT_Y
+  ! ! &"Symbol" __JS_CSTR B
+:__JZOT_F
+  &"Function" __JS_CSTR B
 
 # ---------------------------------------------------------------------
 # Array
@@ -928,40 +1014,49 @@
   ! ! __JS_APROTO F R
 :__JZGP_S
   ! ! __JS_SPROTO F R
-:__JZGP_F
+:__JZGP_F                      # a function's: the one it extends, if one was set
+  ! D __JS_FPROPS C &"#proto" __JS_NAME C __JS_PFIND C D __JZGP_FH *
   ! ! __JS_FPROTO F R
+:__JZGP_FH
+  Z ! F R
 :__JZGP_N
   JV_NULL R
 :__JSN_SETPROTO                # Object.setPrototypeOf(o, proto)
   Z ! D K 0 __JS_AGET C Z K 1 __JS_AGET C
-  U __JS_TYPE C K 2 E N __JZSP_R *
+  U __JS_TYPE C K 2 E N __JZSP_F *
   U K 8 A T R
+:__JZSP_F                      # ( o proto )  a function extends another: what that one has, it has
+  U __JS_ISFN C U __JS_ISFN C P N __JZSP_R *
+  U U __JS_EXTENDFN C
 :__JZSP_R
   ! R
+:__JS_EXTENDFN                 # (f parent --)
+  U __JS_FPROPS C U __JS_FPROPS C Z K 8 A T
+  Z __JS_FPROPS C &"#proto" __JS_NAME C @ __JS_PSET B
 :__JSN_DEFPROP                 # Object.defineProperty(o, key, {value | get, set})
   Z ! D K 0 __JS_AGET C U K 1 __JS_AGET C __JS_TOKEY C @ K 2 __JS_AGET C   # ( o key d )
   K 2 ' __JS_ISOBJ C N __JZDP_BAD *
   K 0 Z                                          # ( o key made d )
   D __JS_S_GET F __JS_GETPROP C D __JS_ISFN C N __JZDP_1 *
-  K 4 ' __JZDP_HOLD C K 4 ' @ K 1 __JS_DEFACC C Z ! K 1 Z __JZDP_2 B
+  K 4 ' __JS_HOLDER C K 4 ' @ K 1 __JS_DEFACC C Z ! K 1 Z __JZDP_2 B
 :__JZDP_1
   !
 :__JZDP_2
   D __JS_S_SET F __JS_GETPROP C D __JS_ISFN C N __JZDP_3 *
-  K 4 ' __JZDP_HOLD C K 4 ' @ K 2 __JS_DEFACC C Z ! K 1 Z __JZDP_4 B
+  K 4 ' __JS_HOLDER C K 4 ' @ K 2 __JS_DEFACC C Z ! K 1 Z __JZDP_4 B
 :__JZDP_3
   !
 :__JZDP_4
   Z __JZDP_DONE *
+  D __JS_S_VALUE F __JS_HAS C N __JZDP_KEEP *
+:__JZDP_SETV
   __JS_S_VALUE F __JS_GETPROP C { { D } } __JS_SETPROP C R
+:__JZDP_KEEP                    # no value named ({writable: false}): one that is there stays
+  K 2 ' __JS_NEWARR C D K 4 ' __JS_APUSH C __JSN_HASOWN C JV_TRUE E N __JZDP_SETV *
 :__JZDP_DONE
   ! ! R
 :__JZDP_BAD
   &"Object.defineProperty called on non-object" __JS_TYPEERR B
-:__JZDP_HOLD                   # (o -- object)  where its named properties are
-  D __JS_ISFN C __JS_FPROPS *
-  D __JS_TYPE C K 3 E __JS_APROPS *
-  R
 
 :__JSN_FROMCC                  # String.fromCharCode(...codes), as UTF-8
   Z ! JS_SCR __JS_SQ T K 0
@@ -1022,7 +1117,10 @@
   D K 0 __JS_AGET C Z K 1 U K 24 A F __JS_ASLICE C __JS_CALLV B
 :__JSN_APPLY                   # f.apply(this, array)
   D K 0 __JS_AGET C Z K 1 __JS_AGET C D __JS_TYPE C K 3 E __JZAP_A *
+  D __JS_TYPE C K 2 E __JZAP_L *
   ! __JS_NEWARR C __JS_CALLV B
+:__JZAP_L                      # something with a length
+  __JS_NEWARR C D { Z __JS_APUSH C } &"__arrof" __JS_CALLLIB C __JS_CALLV B
 :__JZAP_A
   __JS_NEWARR C D { Z __JS_AAPPEND C } __JS_CALLV B
 :__JSN_BIND                    # f.bind(this, ...args): a native holding [f, this, args ...]
@@ -1310,7 +1408,13 @@
 .quad __JS_OPROTO __JSN_SELF
 .string "valueOf"
 .align 8
+.quad __JS_GENV __JSN_ACC
+.string "__acc"
+.align 8
 .quad __JS_OPROTO __JSN_OTOSTR
+.string "toString"
+.align 8
+.quad __JS_FPROTO __JSN_FNSTR
 .string "toString"
 .align 8
 .quad __JS_EPROTO __JSN_ERRSTR

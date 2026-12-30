@@ -169,9 +169,9 @@
 :__JSDGU_2
   CR "  (scripts stopped for this page; the browser goes on)" CR
   &"js: an exception got out of the scripts; they stopped (see COM1)" __BR_MSG T K 1 __BR_DIRTY T
-  __JS_LEAVE B
+  __JS_LEAVE C R
 :__JSDGU_OK
-  ! __JS_LEAVE B
+  ! __JS_LEAVE C R
 :__JSDGU_RAW
   C R
 :__JSD_CLICKAT                 # (-- taken)
@@ -206,7 +206,7 @@
   __JSD_DEPTH F K 1 E N __JSDOU_0 *
   __JX_DRAIN C                                   # lib/jsnet.aa: what promises queued
 :__JSDOU_0
-  __JS_LEAVE C
+  } __JSD_RET T __JS_LEAVE C __JSD_RET F {      # (the way back is on the stack that is left)
   __JSD_DEPTH F K 1 S D __JSD_DEPTH T __JSDOU_R *
   __JSD_HOOKED F N __JSDOU_R *
   K 0 __JSD_HOOKED T __JSD_OLDH F __OUTHOOK T
@@ -913,6 +913,7 @@
   JSD_SB &"enabled" __STREQ C __JSDPS_EN *
   JSD_SB &"empty" __STREQ C __JSDPS_EMP *
   JSD_SB &"root" __STREQ C __JSDPS_ROOT *
+  JSD_SB &"scope" __STREQ C __JSDPS_SCOPE *
   JSD_SB &"link" __STREQ C __JSDPS_LINK *
   JSD_SB &"any-link" __STREQ C __JSDPS_LINK *
   __JSDCO_NO B
@@ -967,6 +968,9 @@
   E __JSDPS_T B
 :__JSDPS_BAD
   ! __JSDCO_NO B
+:__JSDPS_SCOPE                 # what querySelector was asked of; the document's: its root
+  __JSD_SCOPE F __DM_ISEL C N __JSDPS_ROOT *
+  __JSD_CN F __JSD_SCOPE F E __JSDPS_T B
 :__JSDPS_CHK                   # checked boxes, selected options
   __JSD_CN F &"checked" __DM_GETATTR C __JSD_CN F &"selected" __DM_GETATTR C O N N __JSDPS_T B
 :__JSDPS_DIS
@@ -1182,6 +1186,98 @@
 :__JSDSB_R
   R
 
+:__JSD_SELCHK                  # (sel -- sel)  a SyntaxError if it is none: jQuery then uses its own :first, :eq ...
+  D __JSD_KP T K 1 __JSD_KX T
+:__JSDSKV_L0
+  __JSD_KP F FETCH8
+  D N __JSDSKV_E *
+  D K 33 L __JSDSKV_SK *
+  D __JSD_ISCSS C __JSDSKV_NM *
+  D K 127 G __JSDSKV_NM *
+  D K '*' E U K '|' E O __JSDSKV_NM *
+  D K '#' E U K '.' E O U K '(' E O __JSDSKV_NEED *
+  D K ')' E __JSDSKV_SK *
+  D K ',' E U K '>' E O U K '+' E O U K '~' E O __JSDSKV_COMB *
+  D K 92 E __JSDSKV_ESC *
+  D K '[' E __JSDSKV_BR *
+  D K ':' E __JSDSKV_PS *
+:__JSDSKV_BAD0
+  !
+:__JSDSKV_BAD
+  __JS_CSTR C &" is not a valid selector" &"SyntaxError" __JS_ERR2 B
+:__JSDSKV_E                      # over: not after a comma or a combinator
+  ! __JSD_KX F __JSDSKV_BAD *
+  R
+:__JSDSKV_NM
+  K 0 __JSD_KX T
+:__JSDSKV_SK
+  ! __JSD_KP F K 1 A __JSD_KP T __JSDSKV_L0 B
+:__JSDSKV_COMB
+  __JSD_KX F __JSDSKV_BAD0 *
+:__JSDSKV_NEED
+  K 1 __JSD_KX T __JSDSKV_SK B
+:__JSDSKV_ESC
+  __JSD_KP F K 1 A D FETCH8 N __JSDSKV_BAD1 *
+  __JSD_KP T __JSDSKV_NM B
+:__JSDSKV_BAD1
+  ! __JSDSKV_BAD0 B
+:__JSDSKV_BR                     # [ ... ]: closed, and no !=
+  ! K 0 __JSD_KX T __JSD_KP F
+:__JSDSKV_BL                     # ( sel p )
+  K 1 A D FETCH8
+  D N __JSDSKV_BAD2 *
+  D K ']' E __JSDSKV_BE *
+  D K '!' E __JSDSKV_BAD2 *
+  D K 34 E U K 39 E O __JSDSKV_Q *
+  ! __JSDSKV_BL B
+:__JSDSKV_BAD2
+  ! ! __JSDSKV_BAD B
+:__JSDSKV_Q                      # ( sel p quote )
+  Z
+:__JSDSKV_QL
+  K 1 A D FETCH8 D N __JSDSKV_BAD3 *
+  K 2 ' E N __JSDSKV_QL *
+  Z ! __JSDSKV_BL B
+:__JSDSKV_BAD3
+  ! ! ! __JSDSKV_BAD B
+:__JSDSKV_BE
+  ! K 1 A __JSD_KP T __JSDSKV_L0 B
+:__JSDSKV_PS                     # :name, or ::name (any)
+  ! K 0 __JSD_KX T __JSD_KP F K 1 A
+  D FETCH8 K ':' E D __JSD_KD T A JSD_SB
+:__JSDSKV_PL                     # ( sel p to )
+  U FETCH8 __JSD_ISCSS C N __JSDSKV_PE *
+  D JSD_SB K 60 A ULT N __JSDSKV_PE *
+  U FETCH8 U STORE8 K 1 A Z K 1 A Z __JSDSKV_PL B
+:__JSDSKV_PE
+  K 0 Z STORE8 __JSD_KP T
+  __JSD_KD F __JSDSKV_L0 *
+  JSD_KLISTS __JSD_KIN C __JSDSKV_L0 *                     # (what is in the brackets is read as well)
+  JSD_KNAMES __JSD_KIN C N __JSDSKV_BAD *
+  __JSD_KP F FETCH8 K '(' E N __JSDSKV_L0 *
+:__JSDSKV_PP
+  __JSD_KP F FETCH8 D N __JSDSKV_BAD0 *
+  __JSD_KP F K 1 A __JSD_KP T
+  K ')' E N __JSDSKV_PP *
+  __JSDSKV_L0 B
+:__JSD_KIN                     # (list -- flag)  JSD_SB in it
+  D FETCH8 N __JSDSKI_NO *
+  D JSD_SB __STREQ C __JSDSKI_Y *
+  D __STRLEN C A K 1 A __JSD_KIN B
+:__JSDSKI_Y
+  ! K 1 R
+:__JSDSKI_NO
+  ! K 0 R
+:JSD_KLISTS .string "not" .string "is" .string "where" .byte 0
+:JSD_KNAMES                    # (the last lines': known, and never true here)
+.string "first-child" .string "last-child" .string "only-child" .string "first-of-type" .string "last-of-type"
+.string "only-of-type" .string "nth-child" .string "nth-last-child" .string "nth-of-type" .string "nth-last-of-type"
+.string "checked" .string "disabled" .string "enabled" .string "empty" .string "root" .string "scope" .string "link" .string "any-link"
+.string "hover" .string "focus" .string "active" .string "visited" .string "target" .string "focus-within" .string "focus-visible"
+.string "lang" .string "dir" .string "required" .string "optional" .string "read-only" .string "read-write" .string "valid"
+.string "invalid" .string "indeterminate" .string "default" .string "in-range" .string "out-of-range" .string "placeholder-shown"
+.string "autofill" .string "host" .string "defined" .string "fullscreen" .string "before" .string "after" .byte 0
+
 :__JSD_QUERY                   # (root sel all -- v)  the first element under root that matches (null), or all (an array)
   __JSD_QALL T __JSD_QS T
   __JS_NEWARR C Z D                              # ( array root node )
@@ -1294,8 +1390,14 @@
   D __JSD_Q F __JSD_DCOLON C D N __JSDSS_KEEP *
   U U __JSD_TRIM C JSD_SB __JSD_EQI C __JSDSS_SKIP *
 :__JSDSS_KEEP                  # ( node v p c )
-  ! D __JSD_Q F Z S
+  !
+:__JSDSS_KS                    # without the spaces before it: one is put between two
+  D FETCH8 K 32 E N __JSDSS_KT * K 1 A __JSDSS_KS B
+:__JSDSS_KT
+  D __JSD_Q F Z S
   D N __JSDSS_K0 *
+  __JSD_SP F JSD_SCR E __JSDSS_K1 * &" " __JSD_PUTC C
+:__JSDSS_K1
   __JSD_PUT C &";" __JSD_PUTC C __JSDSS_NEXT B
 :__JSDSS_K0
   ! ! __JSDSS_NEXT B
@@ -1308,6 +1410,8 @@
   !
 :__JSDSS_ADD                   # ( node v )
   D K 8 A F N __JSDSS_SET *
+  __JSD_SP F JSD_SCR E __JSDSS_1 * &" " __JSD_PUTC C       # "color: red; width: 5px;"
+:__JSDSS_1
   JSD_SB __JSD_PUTC C &": " __JSD_PUTC C D K 16 A U K 8 A F __JSD_PUT C &";" __JSD_PUTC C
 :__JSDSS_SET
   ! &"style" JSD_SCR __JSD_SP F JSD_SCR S __DM_SETATTR C __JSD_TOUCH B
@@ -1597,6 +1701,29 @@
 :__JSDE_CLIST
   __JSD_N F __DM_ISEL C N __JSD_NO *
   __JSD_N F __JS_CLPROTO F K 4 __JSD_NEWHOST C K 1 R
+:__JSDE_TYPE                   # what a field is, also when type= does not say
+  __JSD_N F __DM_ISEL C N __JSD_NO *
+  __JSD_N F K 32 A F
+  D &"select" __STREQ C __JSDTY_S *
+  D &"textarea" __STREQ C __JSDTY_T *
+  __JSD_N F &"type" __DM_GETATTR C __JSDTY_A *
+  D &"input" __STREQ C __JSDTY_I *
+  D &"button" __STREQ C __JSDTY_B *
+:__JSDTY_A
+  ! __JSDE_REFL B
+:__JSDTY_S
+  ! &"select-one" &"select-multiple" __JSD_N F &"multiple" __DM_GETATTR C __JSDTY_SM *
+  !
+:__JSDTY_C
+  __JS_CSTR C K 1 R
+:__JSDTY_SM
+  Z ! __JSDTY_C B
+:__JSDTY_T
+  ! &"textarea" __JSDTY_C B
+:__JSDTY_I
+  ! &"text" __JSDTY_C B
+:__JSDTY_B
+  ! &"submit" __JSDTY_C B
 :__JSDE_VALUE
   __JSD_N F __DM_ISEL C N __JSD_NO *
   __JSD_N F __JSD_FIELD C D N __JSDV_A *
@@ -2243,7 +2370,7 @@
 :__JSDN_QSA
   K 1
 :__JSDQS_GO                    # ( this args all )
-  { K 0 __JSD_ARGSTR C Z __JSD_THIS C Z } K 0 __JSD_QMODE T __JSD_QUERY B
+  { K 0 __JSD_ARGSTR C __JSD_SELCHK C Z __JSD_THIS C D __JSD_SCOPE T Z } K 0 __JSD_QMODE T __JSD_QUERY B
 :__JSDN_BYTAG
   K 0 __JSD_ARGSTR C JSD_SB K 120 __JSD_LOWER C __JSD_THIS C JSD_SB K 1 __JSD_QMODE T __JSDBT_GO B
 :__JSDN_BYCLASS
@@ -2326,9 +2453,9 @@
 :__JSDCT2_NO
   ! ! JV_FALSE R
 :__JSDN_MATCHES
-  K 0 __JSD_ARGSTR C Z __JSD_THIS C Z __JSD_MATCH C __JS_BOOL B
+  K 0 __JSD_ARGSTR C __JSD_SELCHK C Z __JSD_THIS C D __JSD_SCOPE T Z __JSD_MATCH C __JS_BOOL B
 :__JSDN_CLOSEST
-  K 0 __JSD_ARGSTR C Z __JSD_THIS C
+  K 0 __JSD_ARGSTR C __JSD_SELCHK C Z __JSD_THIS C D __JSD_SCOPE T
 :__JSDCL3_L                    # ( sel node )
   D __DM_ISEL C N __JSDCL3_NO *
   U U Z __JSD_MATCH C __JSDCL3_Y *
@@ -2428,7 +2555,7 @@
 .quad __JSDE_TEXT __JSDE_TEXT __JSDE_HTML __JSDE_REFL __JSDE_REFL __JSDE_TAG __JSDE_NNAME __JSDE_NTYPE
 .quad __JSDE_PARENT __JSDE_PEL __JSDE_CHILD __JSDE_CNODES __JSDE_FIRST __JSDE_LAST __JSDE_NEXT __JSDE_PREV
 .quad __JSDE_FEL __JSDE_NEL __JSDE_VALUE __JSDE_CHECKED __JSDE_STYLE __JSDE_CLIST __JSDE_REFL __JSDE_REFL
-.quad __JSDE_REFL __JSDE_REFL __JSDE_BOOL __JSDE_BOOL __JSDE_TEXT __JSDE_TEXT __JSDE_REFL __JSDE_REFL
+.quad __JSDE_REFL __JSDE_TYPE __JSDE_BOOL __JSDE_BOOL __JSDE_TEXT __JSDE_TEXT __JSDE_REFL __JSDE_REFL
 .quad __JSDE_LEL __JSDE_PEL2 __JSDE_REFL __JSDE_REFL __JSDE_REFL __JSDE_TEXT __JSDE_DSET
 :JSD_ESET
 .quad __JSDT_TEXT __JSDT_TEXT __JSDT_HTML __JSDT_REFL __JSDT_REFL 0 0 0
@@ -2916,6 +3043,11 @@
 :__JSD_EV      .quad 0
 :__JSD_GIVEN   .quad 0
 :__JSD_GR      .quad 0         # what a guarded way in gave back
+:__JSD_RET     .quad 0
+:__JSD_SCOPE   .quad 0         # what querySelector was asked of
+:__JSD_KP      .quad 0
+:__JSD_KX      .quad 0         # a name must come
+:__JSD_KD      .quad 0
 :__JSD_GA      .quad 0         # __JSD_GUARD's arg and routine, for a moment
 :__JSD_GRT     .quad 0
 :__JSD_BUB     .quad 0

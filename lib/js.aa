@@ -256,6 +256,7 @@
   __JS_UNCAUGHT C
 :__JSRN_OK
   __JX_DRAIN C                               # lib/jsnet.aa: what promises queued
+  __JX_NETWAIT C __JSRN_OK *                 # ... and what is still to come over the network
   __JS_LEAVE B
 :__JSRN_NO
   ! R
@@ -3122,6 +3123,7 @@
 :__JS_WRAPS   .quad 0
 :__JS_LIS     .quad 0
 :__JS_TIMERS  .quad 0
+:__JX_PENDS   .quad 0         # the promises of fetches that are out (lib/jsnet.aa)
 :__JS_ELPROTO .quad 0
 :__JS_DOCPROTO .quad 0
 :__JS_WINPROTO .quad 0

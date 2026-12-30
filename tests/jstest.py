@@ -242,6 +242,8 @@ CASES = [
      'p1\np2\n7 1\n'),
     ('console.log([1, [2, [3, [4]]]].flat(), [1, [2, [3, [4]]]].flat(Infinity), [1, 2, 3].at(-1), "abc".at(-2), [3, 1, 2].toSorted(), [1, 2, 3].findLast(x => x < 3), Array.of(7, 8), [1, 2, 3].fill(0, 1), [1, 2, 3, 4, 5].copyWithin(0, 3), [1, 2, 3].reduceRight((a, b) => a + b), [1, 2, 3].with(1, 9), [[1, 2], [3]].flatMap(x => x))',
      '[ 1, 2, [ 3, [ 4 ] ] ] [ 1, 2, 3, 4 ] 3 b [ 1, 2, 3 ] 2 [ 7, 8 ] [ 1, 0, 0 ] [ 4, 5, 3, 4, 5 ] 6 [ 1, 9, 3 ] [ 1, 2, 3 ]\n'),
+    ('try { Object.defineProperty(undefined, "e", { get() { return 1 } }) } catch (e) { console.log(e.name, e.message) }; try { Object.defineProperty(5, "e", { value: 1 }) } catch (e) { console.log(e.name) }',
+     'TypeError Object.defineProperty called on non-object\nTypeError\n'),
     ('const o = {}; Object.defineProperty(o, "x", { get() { return 42 } }); Object.defineProperty(o, "y", { value: 1 }); console.log(o.x, o.y, Object.getPrototypeOf([]) === Array.prototype, Object.getPrototypeOf(Object.create(o)) === o, Object.fromEntries([["a", 1], ["b", 2]]), Object.is(NaN, NaN), Object.is(0, -0), -0, [-0], [..."hi"].entries().next(), [...[5, 6].keys()])',
      "42 1 true true { a: 1, b: 2 } true false -0 [ -0 ] { value: [ 0, 'h' ], done: false } [ 0, 1 ]\n"),
     ('console.log(encodeURIComponent("a b&c=é/"), decodeURIComponent("a%20b%26c%3D%C3%A9%2F"), btoa("hello world"), atob("aGVsbG8gd29ybGQ="), encodeURI("http://x.y/a b?q=1#h"), structuredClone({ a: [1, { b: 2 }], m: new Map([[1, 2]]) }), typeof globalThis, "a".localeCompare("b"))',

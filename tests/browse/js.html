@@ -10,6 +10,7 @@ function bump() { n++; document.getElementById("count").textContent = "Clicked "
 <p id="count">Clicked 0</p>
 <p><span id="box">Press the box</span></p>
 <p id="tm">waiting</p>
+<p id="iv">interval 0</p>
 <form id="f" action="page2.html"><input id="q" name="q" value=""><input type="submit" value="Go"></form>
 <p id="echo">nothing typed</p>
 <script>
@@ -17,6 +18,7 @@ document.getElementById("h").textContent = "After script";
 document.getElementById("box").addEventListener("click", function(e){ document.getElementById("hid").style.display = "block"; console.log("shown it") });
 document.getElementById("q").addEventListener("input", function(){ document.getElementById("echo").textContent = "typed " + this.value });
 document.getElementById("f").addEventListener("submit", function(e){ e.preventDefault(); document.getElementById("echo").textContent = "kept " + document.getElementById("q").value });
-setTimeout(function(){ document.getElementById("tm").textContent = "timer fired" }, 30);
+setTimeout(function(){ document.getElementById("tm").textContent = "timer fired";
+  var n = 0, iv = setInterval(function(){ document.getElementById("iv").textContent = "interval " + ++n; if (n === 3) clearInterval(iv) }, 20) }, 30);
 </script>
 </body></html>

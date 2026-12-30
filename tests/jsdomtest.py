@@ -268,9 +268,10 @@ if PART == "os":
        "a mouse click on the box: its listener showed the hidden line")
     ok("shown it" in cstr(q(lab("__BR_MSG"))) if q(lab("__BR_MSG")) else False, "a handler's console.log is the message")
     for _ in range(40):
-        if find("timer fired"): break
+        if find("interval 3"): break
         steps += 50_000_000; em.run(steps)
     ok(find("timer fired") and not find("waiting"), "while the browser waits for keys, the setTimeout fired and the page was laid out again")
+    ok(find("interval 3"), "setInterval goes on until clearInterval")
     ok(press("\t", "browse: drawn") and q(lab("__BR_FOC")) == 2, "Tab: into the text box")
     press("h", "browse: drawn"); ok(press("i", "browse: drawn") and find("typed hi"), "typing: an input listener sees the box's value")
     ok(press("\n", "browse: drawn") and find("kept hi") and q(lab("__BR_NH")) == 0,

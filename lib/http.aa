@@ -35,8 +35,8 @@
 #   python3 -m http.server 8000
 # and in CATG64 OS   wget http://10.0.2.2:8000/FILE
 # =====================================================================
-.const __HG_REQ   0x28A8000      # the request (16 KB: cookies can be long)
-.const __HG_HDR   0x2811000      # the response head, in lower case (16 KB)
+.const __HG_REQ   0x2798000      # the request (16 KB: cookies can be long)
+.const __HG_HDR   0x2790000      # the response head, in lower case (16 KB)
 
 :__WGET                        # (url file --)
   K 0 __HG_POST T K 0 __HG_COOK T
@@ -643,3 +643,4 @@
 :__HG_LOC     .zero 416
 :__HG_FNAME   .zero 48
 :__HG_NUM     .zero 24
+:__HG_VEND

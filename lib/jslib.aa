@@ -940,14 +940,15 @@
   ! R
 :__JSN_DEFPROP                 # Object.defineProperty(o, key, {value | get, set})
   Z ! D K 0 __JS_AGET C U K 1 __JS_AGET C __JS_TOKEY C @ K 2 __JS_AGET C   # ( o key d )
+  K 2 ' __JS_ISOBJ C N __JZDP_BAD *
   K 0 Z                                          # ( o key made d )
   D __JS_S_GET F __JS_GETPROP C D __JS_ISFN C N __JZDP_1 *
-  K 4 ' K 4 ' @ K 1 __JS_DEFACC C Z ! K 1 Z __JZDP_2 B
+  K 4 ' __JZDP_HOLD C K 4 ' @ K 1 __JS_DEFACC C Z ! K 1 Z __JZDP_2 B
 :__JZDP_1
   !
 :__JZDP_2
   D __JS_S_SET F __JS_GETPROP C D __JS_ISFN C N __JZDP_3 *
-  K 4 ' K 4 ' @ K 2 __JS_DEFACC C Z ! K 1 Z __JZDP_4 B
+  K 4 ' __JZDP_HOLD C K 4 ' @ K 2 __JS_DEFACC C Z ! K 1 Z __JZDP_4 B
 :__JZDP_3
   !
 :__JZDP_4
@@ -955,6 +956,12 @@
   __JS_S_VALUE F __JS_GETPROP C { { D } } __JS_SETPROP C R
 :__JZDP_DONE
   ! ! R
+:__JZDP_BAD
+  &"Object.defineProperty called on non-object" __JS_TYPEERR B
+:__JZDP_HOLD                   # (o -- object)  where its named properties are
+  D __JS_ISFN C __JS_FPROPS *
+  D __JS_TYPE C K 3 E __JS_APROPS *
+  R
 
 :__JSN_FROMCC                  # String.fromCharCode(...codes), as UTF-8
   Z ! JS_SCR __JS_SQ T K 0

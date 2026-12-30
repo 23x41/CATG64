@@ -438,6 +438,9 @@ jobs:
       - name: "connections that stay open and files kept between pages (lib/http.aa, lib/webcache.aa), against a server that counts"
         if: contains(needs.pick.outputs.tests, ' webcachetest ')
         run: python3 tests/webcachetest.py
+      - name: "several connections at once (lib/netmany.aa): the real TCP and HTTP against a peer on the wire, segments mixed up, Esc"
+        if: contains(needs.pick.outputs.tests, ' manytest ')
+        run: python3 tests/manytest.py
       - name: "cookies (lib/cookie.aa): whose they are, where they go, how long they stay, over HTTP and from scripts"
         if: contains(needs.pick.outputs.tests, ' cookietest ')
         run: python3 tests/cookietest.py

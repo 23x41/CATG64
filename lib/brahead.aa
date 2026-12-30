@@ -1,0 +1,90 @@
+# =====================================================================
+# brahead.aa  --  everything a page names, fetched at once
+#
+#   __AH_PAGE (--)   the tree is there: its style sheets, scripts and pictures
+#   __AH_ADD  (--)   __BI_URL as well     __AH_GO (--)  get what was added
+#
+# The browser takes a page's files where it meets them: a sheet when styles
+# are worked out, a picture when it is laid out, one after another.  So
+# that it need not wait for each, they are asked for before that, several at
+# a time (lib/netmany.aa), into what lib/webcache.aa keeps, and are there
+# when they are met.  On a machine without the memory for that nothing
+# happens here, and they come one by one.
+# =====================================================================
+:__AH_ON                       # (-- flag)
+  __WC_START C D N __AHO_R *
+  ! __NM_ON C
+:__AHO_R
+  R
+
+:__AH_PAGE
+  __AH_ON C N __AHP_R *
+  __DM_ROOT F D
+:__AHP_L                       # ( root node )
+  U __DM_NEXTIN C D N __AHP_E *
+  D __DM_ISEL C N __AHP_L *
+  D K 32 A F                                     # ( root node name )
+  D &"img" __STREQ C __AHP_IMG *
+  D &"script" __STREQ C __AHP_SCR *
+  &"link" __STREQ C N __AHP_L *
+  __CS_ON F N __AHP_L *
+  D &"rel" __JSD_ATTRP C &"stylesheet" __JSD_HASTOK C N __AHP_L *
+  D &"rel" __JSD_ATTRP C &"alternate" __JSD_HASTOK C __AHP_L *
+  D &"disabled" __DM_GETATTR C __AHP_L *
+  D __CS_MEDOK C N __AHP_L *
+  &"href" __AHP_HAVE B
+:__AHP_SCR
+  !
+  D __JSD_ISSCRIPT C U __JSD_ISMOD C O N __AHP_L *
+  &"src" __AHP_HAVE B
+:__AHP_IMG
+  !
+  U U __AH_HIDDEN C __AHP_L *
+  D __BI_NODE T K 0 __BP_KIND T
+  &"src" __BI_ATTR C D __AHP_U *
+  ! &"data-src"
+:__AHP_HAVE                    # ( root node attribute-name )
+  U __BI_NODE T K 0 __BP_KIND T
+  __BI_ATTR C D N __AHP_NO *
+:__AHP_U                       # ( root node url )
+  D &"data:" __BR_PFX C __AHP_NO *
+  __BI_KEY C __AH_ADD C __AHP_L B
+:__AHP_NO
+  ! __AHP_L B
+:__AHP_E
+  ! !
+  __AH_GO B
+:__AHP_R
+  R
+
+:__AH_HIDDEN                   # (root node -- flag)  in a <noscript> or a <template>
+  K 8 A F
+:__AHH_L                       # ( root p )
+  U U E __AHH_NO *
+  D N __AHH_NO *
+  D K 32 A F D N __AHH_UP *
+  D &"noscript" __STREQ C Z &"template" __STREQ C O __AHH_Y *
+  K 0
+:__AHH_UP
+  ! K 8 A F __AHH_L B
+:__AHH_Y
+  ! ! K 1 R
+:__AHH_NO
+  ! ! K 0 R
+
+:__AH_ADD
+  __BI_URL &"http" __BR_PFX C N __AHA_R *
+  __AH_ON C N __AHA_R *
+  __BI_URL __WC_HERE C __AHA_R *
+  __BI_URL __NM_HAS C __AHA_R *
+  __BI_URL K 1 __NM_ADD C !
+:__AHA_R
+  R
+
+:__AH_GO
+  __NM_AHEAD F N __AHA_R *
+  __NET_UP C N __AHG_NO *
+  &"browse: " __BR_SER C &"ahead\n" __BR_SER C
+  K 1 __WC_AHEAD T __NM_RUN C K 0 __WC_AHEAD T R
+:__AHG_NO
+  __NM_ABORT B

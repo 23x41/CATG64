@@ -26,12 +26,12 @@
 # a TLS 1.3 server written in Python and against real servers, and
 # nothing more.
 # =====================================================================
-.const TL_TR      0x2A00000      # the transcript: every handshake message (64 KB)
-.const TL_HS      0x2A10000      # handshake bytes not yet taken apart (64 KB)
-.const TL_CT      0x2A20000      # TCP bytes not yet a whole record (256 KB)
+.const TL_TR      0x2720000      # the transcript: every handshake message (64 KB)
+.const TL_HS      0x2730000      # handshake bytes not yet taken apart (64 KB)
+.const TL_CT      0x2740000      # TCP bytes not yet a whole record (256 KB)
 .const TL_CTMAX   0x40000
-.const TL_OUT     0x2A60000      # one record going out
-.const TL_MSG     0x2A68000      # our Finished
+.const TL_OUT     0x2780000      # one record going out
+.const TL_MSG     0x2788000      # our Finished
 
 # ---------------------------------------------------------------------
 # bytes
@@ -610,3 +610,4 @@
 :__TL_P2PUB  .zero 72
 :__TL_SP2    .zero 72
 :__TL_CK     .zero 1024
+:__TL_VEND

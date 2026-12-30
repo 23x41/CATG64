@@ -29,13 +29,13 @@
 .const __N_FB2      0x2805000       # buffer in high memory (keeps the kernel image small)
 .const __N_NB       0x2806000       # buffer in high memory (keeps the kernel image small)
 .const __N_BASE   0x2400000
-.const __N_RXD    0x2400000          # 32 receive descriptors
+.const __N_RXD    0x2400000          # 64 receive descriptors
 .const __N_TXD    0x2401000          # 8 transmit descriptors
-.const __N_RXB    0x2410000          # 32 x 2 KB receive buffers
+.const __N_RXB    0x2410000          # 64 x 2 KB receive buffers
 .const __N_TXB    0x2430000          # 8 x 2 KB transmit buffers
-.const __TQ_RX     0x2500000          # received TCP bytes (1 MB)
+.const __TQ_RX     0x2600000          # received TCP bytes (1 MB); lib/netmany.aa: 0x2600000 - 0x27FFFFF
 .const __TQ_RXMAX  0x100000
-.const __TQ_TX     0x2600000          # bytes sent and not yet acknowledged (64 KB)
+.const __TQ_TX     0x2700000          # bytes sent and not yet acknowledged (64 KB)
 
 # ---------------------------------------------------------------------
 # helpers: big-endian fields, checksums, time
@@ -76,7 +76,10 @@
   K 0x10 RDMSR __N_TSC0 T R
 
 :__N_CANCEL                    # (-- flag)  Ctrl-C or Esc pressed?
+  __NM_CUR F __NCN_W *
   __POLLC C D K 3 E Z K 27 E O R
+:__NCN_W                       # (a worker of lib/netmany.aa does not read the keys)
+  __NM_STOP F R
 
 :__N_PIP                       # (ip --)  dotted
   D K 24 > K 255 P __PUTN C K '.' __PUTC C
@@ -183,15 +186,15 @@
   D K 128 L N __NI_RX *
   K 0 U K 0x5200 A __N_WR C K 4 A __NI_MTA B
 :__NI_RX
-  ! __N_RXD K 512 K 0 FILL
+  ! __N_RXD K 1024 K 0 FILL
   K 0
 :__NIR_L
-  D K 32 L N __NIR_E *
+  D K 64 L N __NIR_E *
   D K 11 < __N_RXB A  U K 4 < __N_RXD A T
   K 1 A __NIR_L B
 :__NIR_E
-  ! __N_RXD K 0x2800 __N_WR C  K 0 K 0x2804 __N_WR C  K 512 K 0x2808 __N_WR C
-  K 0 K 0x2810 __N_WR C  K 31 K 0x2818 __N_WR C  K 0 __N_RXI T
+  ! __N_RXD K 0x2800 __N_WR C  K 0 K 0x2804 __N_WR C  K 1024 K 0x2808 __N_WR C
+  K 0 K 0x2810 __N_WR C  K 63 K 0x2818 __N_WR C  K 0 __N_RXI T
   K 0x04008002 K 0x100 __N_WR C                 # RCTL: EN, BAM, SECRC, 2 KB buffers
   __N_TXD K 128 K 0 FILL
   __N_TXD K 0x3800 __N_WR C  K 0 K 0x3804 __N_WR C  K 128 K 0x3808 __N_WR C
@@ -258,7 +261,11 @@
 :__NPO_GO
   __N_CARD F N __NPO_R *
   __NET_FRAMES C
-  __TLS_RECV B                 # open whatever TLS records came in (lib/tls.aa)
+  __TLS_RECV C
+  __NM_POLLH F D __NPO_NM * !                    # lib/netmany.aa: the next connection's turn
+  R
+:__NPO_NM
+  B                            #                # open whatever TLS records came in (lib/tls.aa)
 :__NPO_R
   R
 
@@ -274,7 +281,7 @@
 :__NPO_SKIP
   K 0 __NPO_D F K 12 A STORE8
   __N_RXI F K 0x2818 __N_WR C
-  __N_RXI F K 1 A K 31 P __N_RXI T
+  __N_RXI F K 1 A K 63 P __N_RXI T
   K 1 S __NPO_L B
 :__NPO_E
   ! R
@@ -835,7 +842,32 @@
 
 :__N_RESOLVE                   # (name -- ip ok)  dotted, or the first A record
   D __N_A2IP C __NRS_IP *
-  ! K 1 __N_DNSBUILD C D N __NRS_BAD *
+  !
+:__NRS_WAIT                    # there is one buffer for answers: workers (lib/netmany.aa) ask in turn
+  __NRS_BUSY F __NM_ACT F N N P N __NRS_MINE *
+  __NET_POLL C __N_CANCEL C N __NRS_WAIT *
+  ! K 0 K 0 R
+:__NRS_MINE                    # ( name )
+  K 1 __NRS_BUSY T  D __NRS_NAME T  K 0xCBF29CE484222325 __NRS_H T
+:__NRS_HL                      # ( p )
+  D FETCH8 D N __NRS_HE *
+  __NRS_H F X K 0x100000001B3 M __NRS_H T  K 1 A __NRS_HL B
+:__NRS_HE
+  ! ! __NRS_TAB
+:__NRS_FL                      # ( entry )  8 names are remembered for a minute: hash, address, until when
+  D F __NRS_H F E U K 16 A F __TICKS F G P __NRS_KNOWN *
+  K 24 A D __NRS_TABE L __NRS_FL *
+  ! __NRS_NAME F __NRS_ASK C                     # ( ip ok )
+  D N __NRS_OUT *
+  __NRS_NEXT F K 24 M __NRS_TAB A __NRS_P T  __NRS_NEXT F K 1 A K 7 P __NRS_NEXT T
+  __NRS_H F __NRS_P F T  U __NRS_P F K 8 A T  __TICKS F K 6000 A __NRS_P F K 16 A T
+:__NRS_OUT
+  K 0 __NRS_BUSY T R
+:__NRS_KNOWN
+  K 8 A F K 1 __NRS_OUT B
+
+:__NRS_ASK                     # (name -- ip ok)
+  K 1 __N_DNSBUILD C D N __NRS_BAD *
   __N_DNS F K 53 __N_DNSQ C K 1 E N __NRS_NO0 *
   K 0 __N_DBAD T
   __N_DMSG K 3 A FETCH8 K 15 P __NRS_NO0 *
@@ -912,8 +944,8 @@
   __NII_PL F __TQI_HL F S __TQI_DL T
   __NII_P F __TQI_HL F A __TQI_D T
   __TQ_ST F K 7 E __TQI_LISTEN *
-  __TQ_ST F N __TQI_R *
-  __TQI_DP F __TQ_LPORT F E N __TQI_R *
+  __TQ_ST F N __TQI_STRAY *
+  __TQI_DP F __TQ_LPORT F E N __TQI_STRAY *
   __TQI_SP F __TQ_RPORT F E N __TQI_R *
   __NII_SRC F __TQ_RIP F E N __TQI_R *
   __TQI_FL F K 4 P __TQI_RST *
@@ -921,6 +953,8 @@
   __TQ_ST F K 8 E __TQI_SYNRCVD *
   __TQI_FL F K 2 P __TQI_R *
   __TQI_EST B
+:__TQI_STRAY                   # another connection's (lib/netmany.aa), or nobody's
+  __NM_STRAYH F D __NLK_GO * ! R
 :__TQI_RST
   K 0 __TQ_ST T K 1 __TQ_RST T R
 :__TQI_LISTEN
@@ -991,7 +1025,7 @@
   K 10 V K 1 __MAX C __TQC_TK T __TQ_RPORT T D __TQ_RIP T
   __N_HOP C __N_ARP C D N __TQC_NR *
   __TQ_RMAC K 6 MOVE
-  K 0x10 RDMSR K 16383 P K 49152 A __TQ_LPORT T
+  K 0x10 RDMSR K 16376 P K 49152 A __NM_CUR F O __TQ_LPORT T
   __TQ_ISN C D __TQ_UNA T K 1 __TQ_ADD C __TQ_NXT T
   K 0 __TQ_RCV T K 0 __TQ_RXN T K 0 __TQ_FIN T K 0 __TQ_RST T
   K 1 __TQ_ST T
@@ -1119,7 +1153,10 @@
 # data
 # ---------------------------------------------------------------------
 .align 8
-:__TCP_KEPT  .quad 0           # 1: open, but nobody is using it
+:__NM_CUR    .quad 0           # which of lib/netmany.aa's workers is running, or 0
+:__NM_POLLH  .quad 0
+:__NM_ACT    .quad 0           # how many of them are at it
+:__NM_STRAYH .quad 0
 :__N_BDF     .quad -1
 :__NPR_ID    .quad 0
 :__N_DEVID   .quad 0
@@ -1218,6 +1255,13 @@
 :__NDB_Q     .quad 0
 :__NDB_LEN   .quad 0
 :__NDB_LL    .quad 0
+:__NRS_BUSY  .quad 0         # somebody waits for an answer
+:__NRS_NEXT  .quad 0
+:__NRS_NAME  .quad 0
+:__NRS_H     .quad 0
+:__NRS_P     .quad 0
+:__NRS_TAB   .zero 192
+:__NRS_TABE
 :__NDQ_P     .quad 0
 :__NDQ_S     .quad 0
 :__NDQ_LN    .quad 0
@@ -1229,6 +1273,7 @@
 :__NDN_N     .quad 0
 :__NDN_I     .quad 0
 :__NRS_AN    .quad 0
+:__TCP_KEPT   .quad 0          # 1: open, but nobody is using it
 :__TQ_ST      .quad 0
 :__TQ_RIP     .quad 0
 :__TQ_RPORT   .quad 0

@@ -171,8 +171,11 @@
   K 32 A F K 1 __JS_AGET C
 :__JSAW_R
   R
-:__JSAW_P                      # still pending: the browser runs its soonest timer, if there is one
-  ! __JS_AWAITHOOK F D N __JSAW_U *
+:__JSAW_P                      # still pending: what the network brings next, else the browser runs its soonest timer
+  ! __JX_NETWAIT C N __JSAW_T *
+  __JX_DRAIN C __JSAW_L B
+:__JSAW_T
+  __JS_AWAITHOOK F D N __JSAW_U *
   C N __JSAW_U0 *
   __JX_DRAIN C __JSAW_L B
 :__JSAW_U

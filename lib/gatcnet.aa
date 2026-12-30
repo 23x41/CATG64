@@ -28,10 +28,14 @@
   R
 
 :__GXN_END                     # a program ended: drop its connection
-  __TQ_ST F N __GXNE_R *
+  __TQ_ST F N __TCP_KEPT F O __GXNE_K *        # (a kept one is lib/http.aa's)
   __TCP_CLOSE C
 :__GXNE_R
   K 0 __TQ_RXN T R
+:__GXNE_K
+  __TCP_KEPT F __GXNE_Q * __GXNE_R B
+:__GXNE_Q
+  R
 
 :__GXN_SET                     # (status r1 r2 --)
   K 4119 __GATC_SET C K 4118 __GATC_SET C K 4117 __GATC_SET B
@@ -812,7 +816,7 @@
   ! ! "error: not connected" CR K 0 K 0 K 0 R
 
 :__NK_RECV                     # (idle-ms total-ms -- status bytes closed)
-  __TQ_ST F __TQ_RXN F O N __NKRV_NC *
+  __TQ_ST F __TQ_RXN F O N __TCP_KEPT F O __NKRV_NC *
   Z D K 1 L N __NKRV_I *
   ! K 1500
 :__NKRV_I

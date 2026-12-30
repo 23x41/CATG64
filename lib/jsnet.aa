@@ -726,7 +726,8 @@
   JX_URL &"://" __NK_FIND C N __JXL_DISK *
   __NET_UP C N __JXL_FAIL *
   __JX_FPOST F __JXL_POST *
-  JX_URL JX_FBUF JX_FMAX __HTTP_GET C
+  JX_URL JX_FBUF JX_FMAX __JX_KEEP F K 0 __JX_KEEP T __JXL_KEPT *
+  __HTTP_GET C
 :__JXL_GOT
   D K 0 L __JXL_FAIL0 *
   __HG_STATUS F __JX_FST T
@@ -742,6 +743,8 @@
   JX_URL __FS_FIND C D N __JXL_404 *
   K 0 JX_FBUF JX_FMAX __FS_READ C D K 0 L __JXL_FAIL0 *
   __JXL_END B
+:__JXL_KEPT                    # a page's script: lib/webcache.aa
+  __WC_GET C __JXL_GOT B
 :__JXL_404
   ! K 404 __JX_FST T K 0 __JXL_END B
 :__JXL_FAIL0
@@ -786,6 +789,7 @@
 .align 8
 .quad 0 0
 
+:__JX_KEEP   .quad 0           # 1: the next one is a script of the page
 :__JX_W      .quad 0
 :__JX_OVF    .quad 0
 :__JX_DEP    .quad 0

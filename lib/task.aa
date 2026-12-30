@@ -242,7 +242,7 @@
 :__TKNL_GET0
   K 0
 :__TKNL_GET
-  ! __TK_CUR F __TK_NETOWN T R
+  ! __TK_CUR F __TK_NETOWN T K 0 __NET_HOLD T R    # (one that ended in the middle may have left it 1)
 :__TKNL_HAVE
   ! R
 :__TKNL_FREE

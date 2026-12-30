@@ -360,7 +360,7 @@
   __BI_URL &"file:" __BR_PFX C __CSGT_FILE *
   __BI_URL &"://" __NK_FIND C N __CSGT_D0 *
   __NET_UP C N __CSGT_NO *
-  { { __BI_URL } } __HTTP_GET C
+  { { __BI_URL } } __WC_GET C
   __HG_STATUS F K 400 L N __CSGT_NO1 *
   __HG_CT &"html" __NK_FIND C __CSGT_NO1 *       # an error page
   R

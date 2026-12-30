@@ -227,7 +227,7 @@
   __BI_URL &"file:" __BR_PFX C __BIFE_FILE *
   __BI_URL &"://" __NK_FIND C N __BIFE_D0 *
   __NET_UP C N __BIFE_NO *
-  __BI_URL BI_FBUF BI_FMAX __HTTP_GET C R
+  __BI_URL BI_FBUF BI_FMAX __WC_GET C R          # lib/webcache.aa
 :__BIFE_FILE
   __BI_URL K 5 A __BI_T1 __FX_SCPY C
   __BI_T1 K '?' __AS_STRCHR C D N __BIFE_NQ *

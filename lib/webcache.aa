@@ -1,0 +1,277 @@
+# =====================================================================
+# lib/webcache.aa -- what pages are made of, kept between pages
+#
+#   __WC_GET (url buf max -- n | -1)   __HTTP_GET for pictures, style sheets
+#                          and scripts: the kept copy when it is still good
+#
+# 64 MB of the memory for virtual PCs (lib/hvmem.aa), when more than half a
+# gigabyte of that is free; else nothing is kept.  A file goes in when the
+# server's answer was a whole 200 and does not say no-store.  It is good for
+# as long as max-age says (a day at most), ten minutes when it says nothing.
+# After that, and after r, the server is asked: with If-None-Match or
+# If-Modified-Since, so that it can answer 304 instead of sending it again.
+# When the 64 MB are full it starts over from the beginning.
+# =====================================================================
+
+:__WC_ROOM                     # (-- addr | 0)
+  __SPAREHOOK F D __WCRM_GO * R
+:__WCRM_GO
+  B
+
+:__WC_GET                      # (url buf max -- n | -1)
+  __NET_LOCK C                 # (one window at a time: the variables here are everybody's)
+  __NET_HOLD F { K 1 __NET_HOLD T
+  __WC_FETCH C
+  } __NET_HOLD T
+  __NET_FREEIDLE B
+
+.const __WC_CN 0x200
+.const __WC_SIZE 0x4000000
+:__WC_START                    # (-- ok)  the memory, once: when the machine has plenty
+  __WC_BASE F __WCSTAR_1 *
+  K 1 __WC_BASE T
+  __WC_ROOM C __WC_BASE T
+  __WC_BASE F K 2 L __WCSTAR_2 J
+  K 1 __WC_BASE T
+:__WCSTAR_2
+  __WC_BASE F __WC_HEAD T
+:__WCSTAR_1
+  __WC_BASE F K 1 G R
+
+:__WC_HASH                     # (cstr -- h)
+  __WCHASH_S T
+  K 0x57984997 __WCHASH_H T
+:__WCHASH_1
+  __WCHASH_S F f __WCHASH_2 J
+  __WCHASH_H F __WCHASH_S F f X K 0x100000001b3 M __WCHASH_H T
+  __WCHASH_S F K 1 A __WCHASH_S T __WCHASH_1 B
+:__WCHASH_2
+  __WCHASH_H F R
+
+:__WC_STR_                     # (entry which -- cstr)  0 the address, 1 where its redirects ended, 2 its type, 3 its ETag, 4 when it was last changed
+  __WCSTR_K T __WCSTR_E T
+  __WCSTR_E F K 32 A F __WCSTR_S T
+:__WCSTR_1
+  __WCSTR_K F __WCSTR_2 J
+  __WCSTR_S F __WCSTR_S F __STRLEN C K 1 A A __WCSTR_S T
+  __WCSTR_K F K 1 S __WCSTR_K T __WCSTR_1 B
+:__WCSTR_2
+  __WCSTR_S F R
+
+:__WC_FIND                     # (url -- entry | 0)
+  __WCFIND_U T
+  __WCFIND_U F __WC_HASH C __WCFIND_H T
+  K 0 __WCFIND_I T
+:__WCFIND_1
+  __WCFIND_I F __WC_NENT F L __WCFIND_3 J
+  __WC_ENT __WCFIND_I F K 48 M A __WCFIND_E T
+  __WCFIND_E F F __WCFIND_H F E __WCFIND_4 J
+  __WCFIND_E F K 32 A F __WCFIND_4 J
+  __WCFIND_E F K 32 A F __WCFIND_U F __STREQ C __WCFIND_5 J
+  __WCFIND_E F R
+:__WCFIND_5
+:__WCFIND_4
+:__WCFIND_2
+  __WCFIND_I F K 1 A __WCFIND_I T __WCFIND_1 B
+:__WCFIND_3
+  K 0 R
+
+:__WC_NUM                      # (text name -- n | -1)  max-age=N
+  __WCNUM_K T __WCNUM_S T
+  __WCNUM_S F __WCNUM_K F __NK_FIND C __WCNUM_P T
+  __WCNUM_P F __WCNUM_1 *
+  K -1 R
+:__WCNUM_1
+  __WCNUM_P F __WCNUM_K F __STRLEN C A __ATOI C R
+
+:__WC_LIFE                     # (-- ticks)  how long the answer that just came is good for; -1: not to be kept
+  __HG_CC __WCLIFE_C T
+  __WCLIFE_C F &"no-store" __NK_FIND C __WCLIFE_1 J
+  K -1 R
+:__WCLIFE_1
+  __WCLIFE_C F &"no-cache" __NK_FIND C __WCLIFE_2 J
+  K 0 R
+:__WCLIFE_2
+  __WCLIFE_C F &"max-age=" __WC_NUM C __WCLIFE_N T
+  __WCLIFE_N F K 0 L __WCLIFE_3 J                # it does not say: ten minutes
+  K 600 __WCLIFE_N T                             # it does not say: ten minutes
+:__WCLIFE_3
+  __WCLIFE_N F K 0x15180 G __WCLIFE_4 J
+  K 0x15180 __WCLIFE_N T
+:__WCLIFE_4
+  __WCLIFE_N F K 100 M R
+
+:__WC_PUT                      # (cstr --)  at head
+  __WCPUT_S T
+  __WCPUT_S F __WC_HEAD F __FX_SCPY C
+  __WC_HEAD F __WCPUT_S F __STRLEN C K 1 A A __WC_HEAD T
+  R
+
+:__WC_KEEP                     # (url buf n --)  the file that just came
+  __WCKEEP_N T __WCKEEP_D T __WCKEEP_U T
+  __WC_LIFE C __WCKEEP_T T
+  __WCKEEP_T F K 0 L __WCKEEP_2 *
+  __WCKEEP_N F K 0x800000 G __WCKEEP_1 J
+:__WCKEEP_2
+  R
+:__WCKEEP_1
+  __WC_HEAD F __WCKEEP_N F A K 0x1000 A __WC_BASE F __WC_SIZE A G __WCKEEP_3 J # round to the start: what was there goes
+  __WC_BASE F __WC_HEAD T                        # round to the start: what was there goes
+:__WCKEEP_3
+  __WC_HEAD F __WCKEEP_N F A K 0x1000 A __WCKEEP_E T
+  K 0 __WCKEEP_O T
+  K 0x7fffffffffffffff __WCKEEP_M T
+  K 0 __WCKEEP_I T
+:__WCKEEP_4
+  __WCKEEP_I F __WC_NENT F L __WCKEEP_6 J
+  __WC_ENT __WCKEEP_I F K 48 M A __WCKEEP_P T
+  __WCKEEP_P F K 32 A F __WCKEEP_7 J
+  __WCKEEP_P F K 32 A F __WCKEEP_E F L __WCKEEP_7 J
+  __WCKEEP_P F K 40 A F __WC_HEAD F G __WCKEEP_7 J
+  K 0 __WCKEEP_P F K 32 A T
+:__WCKEEP_7
+  __WCKEEP_P F K 32 A F __WCKEEP_8 *
+  __WCKEEP_P F __WCKEEP_O T
+:__WCKEEP_8
+:__WCKEEP_5
+  __WCKEEP_I F K 1 A __WCKEEP_I T __WCKEEP_4 B
+:__WCKEEP_6
+  __WCKEEP_O F __WCKEEP_9 *
+  __WC_NENT F __WC_CN L __WCKEEP_10 J
+  __WC_ENT __WC_NENT F K 48 M A __WCKEEP_O T
+  __WC_NENT F K 1 A __WC_NENT T __WCKEEP_11 B
+:__WCKEEP_10
+  __WC_ENT __WC_ROT F K 48 M A __WCKEEP_O T
+  __WC_ROT F K 1 A __WC_CN % __WC_ROT T
+:__WCKEEP_11
+:__WCKEEP_9
+  __WCKEEP_U F __WC_HASH C __WCKEEP_O F T
+  __WC_HEAD F __WCKEEP_O F K 32 A T
+  __WCKEEP_U F __WC_PUT C
+  __HG_URL __WC_PUT C
+  __HG_CT __WC_PUT C
+  __HG_ETAG __WC_PUT C
+  __HG_LMOD __WC_PUT C
+  __WC_HEAD F __WCKEEP_O F K 8 A T
+  __WCKEEP_N F __WCKEEP_O F K 16 A T
+  __TICKS F __WCKEEP_T F A __WCKEEP_O F K 24 A T
+  __WCKEEP_D F __WC_HEAD F __WCKEEP_N F m
+  __WC_HEAD F __WCKEEP_N F A K 15 A K -16 P __WC_HEAD T
+  __WC_HEAD F __WCKEEP_O F K 40 A T
+  R
+
+:__WC_GIVE                     # (entry buf max -- n)  as if it had come
+  __WCGIVE_M T __WCGIVE_D T __WCGIVE_E T
+  __WCGIVE_E F K 16 A F __WCGIVE_N T
+  __WCGIVE_N F __WCGIVE_M F G __WCGIVE_1 J
+  __WCGIVE_M F __WCGIVE_N T
+:__WCGIVE_1
+  __WCGIVE_E F K 8 A F __WCGIVE_D F __WCGIVE_N F m
+  __WCGIVE_E F K 1 __WC_STR_ C __HG_URL __FX_SCPY C
+  __WCGIVE_E F K 2 __WC_STR_ C __HG_CT __FX_SCPY C
+  K 200 __HG_STATUS T
+  __WC_HITS F K 1 A __WC_HITS T
+  __WCGIVE_N F R
+
+:__WC_FETCH                    # (url buf max -- n | -1)  __WC_GET, once the network is ours
+  __WCFETC_M T __WCFETC_D T __WCFETC_U T
+  __WC_START C __WCFETC_1 *
+  __WCFETC_U F __WCFETC_D F __WCFETC_M F __HTTP_GET C R
+:__WCFETC_1
+  __WCFETC_U F __WC_FIND C __WCFETC_E T
+  __WCFETC_E F __WCFETC_2 J
+  __WC_SKIP F __WCFETC_2 *
+  __TICKS F __WCFETC_E F K 24 A F L __WCFETC_2 J
+  __WCFETC_E F __WCFETC_D F __WCFETC_M F __WC_GIVE B
+:__WCFETC_2
+  K 0 __HG_COND t
+  __WCFETC_E F __WCFETC_3 J
+  __WCFETC_E F K 3 __WC_STR_ C f __WCFETC_4 J
+  &"If-None-Match: " __HG_COND __FX_SCPY C
+  __WCFETC_E F K 3 __WC_STR_ C __HG_COND __HG_CAT C __WCFETC_5 B
+:__WCFETC_4
+  __WCFETC_E F K 4 __WC_STR_ C f __WCFETC_6 J
+  &"If-Modified-Since: " __HG_COND __FX_SCPY C
+  __WCFETC_E F K 4 __WC_STR_ C __HG_COND __HG_CAT C
+:__WCFETC_6
+:__WCFETC_5
+  __HG_COND f __WCFETC_7 J
+  &"\r\n" __HG_COND __HG_CAT C
+:__WCFETC_7
+:__WCFETC_3
+  __WCFETC_U F __WC_URL __FX_SCPY C
+  __WCFETC_U F __WCFETC_D F __WCFETC_M F __HTTP_GET C __WCFETC_N T
+  K 0 __HG_COND t
+  __WC_URL __WC_FIND C __WCFETC_E T
+  __HG_STATUS F K 304 E __WCFETC_8 J
+  __WCFETC_E F __WCFETC_8 J
+  __WC_LIFE C __WCFETC_T T
+  __TICKS F __WCFETC_T F K 0 G __WCFETC_9 J
+  __WCFETC_T F __WCFETC_10 B
+:__WCFETC_9
+  K 0
+:__WCFETC_10
+  A __WCFETC_E F K 24 A T
+  __WCFETC_E F __WCFETC_D F __WCFETC_M F __WC_GIVE C __WCFETC_N T __WCFETC_11 B
+:__WCFETC_8
+  __HG_STATUS F K 304 E __WCFETC_12 J
+  __WC_URL __WCFETC_D F __WCFETC_M F __HTTP_GET C __WCFETC_N T __WCFETC_13 B
+:__WCFETC_12
+  __WCFETC_N F K 0 L __WCFETC_14 *
+  __WCFETC_N F __WCFETC_M F L __WCFETC_14 J
+  __HG_STATUS F K 200 E __WCFETC_14 J
+  __HG_WHOLE F __WCFETC_14 J
+  __WCFETC_E F __WCFETC_15 J
+  K 0 __WCFETC_E F K 32 A T
+:__WCFETC_15
+  __WC_URL __WCFETC_D F __WCFETC_N F __WC_KEEP C
+:__WCFETC_14
+:__WCFETC_13
+:__WCFETC_11
+  __WCFETC_N F R
+
+.align 8
+:__WC_ENT  .zero 24576
+.align 8
+:__WC_URL  .zero 1024
+.align 8
+:__WC_BASE           .quad 0
+:__WC_HEAD           .quad 0
+:__WC_SKIP           .quad 0
+:__WC_NENT           .quad 0
+:__WC_ROT            .quad 0
+:__WC_HITS           .quad 0
+:__WCHASH_S          .quad 0
+:__WCHASH_H          .quad 0
+:__WCSTR_E           .quad 0
+:__WCSTR_K           .quad 0
+:__WCSTR_S           .quad 0
+:__WCFIND_U          .quad 0
+:__WCFIND_H          .quad 0
+:__WCFIND_I          .quad 0
+:__WCFIND_E          .quad 0
+:__WCNUM_S           .quad 0
+:__WCNUM_K           .quad 0
+:__WCNUM_P           .quad 0
+:__WCLIFE_C          .quad 0
+:__WCLIFE_N          .quad 0
+:__WCPUT_S           .quad 0
+:__WCKEEP_U          .quad 0
+:__WCKEEP_D          .quad 0
+:__WCKEEP_N          .quad 0
+:__WCKEEP_T          .quad 0
+:__WCKEEP_E          .quad 0
+:__WCKEEP_O          .quad 0
+:__WCKEEP_M          .quad 0
+:__WCKEEP_I          .quad 0
+:__WCKEEP_P          .quad 0
+:__WCGIVE_E          .quad 0
+:__WCGIVE_D          .quad 0
+:__WCGIVE_M          .quad 0
+:__WCGIVE_N          .quad 0
+:__WCFETC_U          .quad 0
+:__WCFETC_D          .quad 0
+:__WCFETC_M          .quad 0
+:__WCFETC_E          .quad 0
+:__WCFETC_N          .quad 0
+:__WCFETC_T          .quad 0

@@ -51,6 +51,7 @@
   K 0 R
 
 :__HVM_SPARE                   # (-- addr | 0)  __SPAREHOOK: 64 MB for good, if that leaves plenty
+  __AS_RAMTOP C HVM_FIRST K 21 < L __HVMS_NO *   # (HVM_MAP itself is up there)
   __HVM_FREE C K 256 L __HVMS_NO *
   K 32 __HVM_TAKE B
 :__HVMS_NO

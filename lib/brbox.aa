@@ -352,6 +352,7 @@
 :__BL_SHOWS                    # (-- flag)  __BL_S has something to draw, or may be clicked on
   __JSD_ON F __BL_S F SO_POS A F O __BLSH_Y *    # (what is positioned: others are placed by it)
   __BL_S F SO_BT A F __BL_S F SO_BR A F O __BL_S F SO_BB A F O __BL_S F SO_BL A F O __BLSH_Y *
+  __BL_S F SO_BGI A F __BLSH_Y *
   __BL_S F SO_BG A F D CSS_NONE E N Z __CS_PAPER F E N P R
 :__BLSH_Y
   K 1 R
@@ -722,6 +723,9 @@
   __BL_S F SO_BG A F K 0 L __BLD_NB *
   __BL_K F F __BR_RY F __BL_K F K 16 A F __BL_K F K 32 A F __BL_S F SO_BG A F __GFX_RECT C
 :__BLD_NB
+  __BL_S F SO_BGI A F N __BLD_NP *
+  __BL_K F F __BR_RY F __BL_K F K 16 A F __BL_K F K 32 A F __BL_S F __BP_BGBOX C
+:__BLD_NP
   __BL_S F SO_BT A F N __BLD_1 *
   __BL_K F F __BR_RY F __BL_K F K 16 A F __BL_S F SO_BT A F __BL_S F SO_BCT A F __BL_LINE C
 :__BLD_1
@@ -1271,7 +1275,7 @@
   !
 :__BLRP_Y1
   ! K 1 R
-:BL_REPLT   .string "img" .string "input" .string "select" .string "textarea" .string "button" .byte 0
+:BL_REPLT   .string "img" .string "svg" .string "input" .string "select" .string "textarea" .string "button" .byte 0
 .align 8
 :__BL_ISATOM                   # (node -- flag)  in style __BL_S
   __BL_ROOM C N __BLRP_0 *

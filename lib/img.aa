@@ -1,5 +1,5 @@
 # =====================================================================
-# lib/img.aa -- pictures: PNG, GIF and JPEG files into pixels
+# lib/img.aa -- pictures: PNG, GIF, JPEG and SVG files into pixels
 #
 #   __IMG_INFO   (src n -- ok)          the size only: __IMG_W __IMG_H
 #   __IMG_DECODE (src n out max -- ok)  the pixels into out, 4 bytes each,
@@ -17,6 +17,9 @@
 # GIF: the first picture, its palette (local or global) and transparent
 # colour, interlaced or not, on a canvas the size of the logical screen
 # (what it does not cover is see-through).
+# SVG: drawn (lib/svg.aa), as large as it says, or __SVG_WW x __SVG_WH.
+#   __IMG_FRAME (src n p out max -- ok)  a GIF's picture at p in the file,
+#                                       over what out holds (lib/brpic.aa)
 # A file that is not a picture, or one bigger than IMG_MAXDIM either way,
 # gives 0.
 # =====================================================================
@@ -24,7 +27,9 @@
 
 :__IMG_W     .quad 0         # the picture's size, after __IMG_INFO or __IMG_DECODE
 :__IMG_H     .quad 0
-:__IMG_KIND  .quad 0         # 1 PNG, 2 GIF, 3 JPEG
+:__IMG_KIND  .quad 0         # 1 PNG, 2 GIF, 3 JPEG, 4 SVG
+:__SVG_WW    .quad 0         # the size an SVG is to be drawn (0: its own)
+:__SVG_WH    .quad 0
 :__IMG_SRC   .quad 0
 :__IMG_N     .quad 0
 :__IMG_END   .quad 0
@@ -43,8 +48,13 @@
   __IMG_SRC F k K 0x474E5089 E __IMGI_PNG *       # 89 P N G
   __IMG_SRC F k K 0x38464947 E __IMGI_GIF *       # G I F 8
   __IMG_SRC F h K 0xD8FF E __IMGI_JPG *            # FF D8: JPEG
+  __IMG_SRC F __IMG_N F __SVG_INFO C __IMGI_SVG *
 :__IMGI_NO
   K 0 R
+:__IMGI_SVG
+  K 4 __IMG_KIND T
+  __SVG_WW F N __IMGI_SIZE *
+  __SVG_WW F __IMG_W T __SVG_WH F __IMG_H T __IMGI_SIZE B
 :__IMGI_PNG
   __IMG_N F K 33 L __IMGI_NO *
   __IMG_SRC F K 12 A k K 0x52444849 E N __IMGI_NO *   # IHDR first
@@ -61,10 +71,13 @@
   K 1 R
 
 :__IMG_NEED                    # (-- bytes)  after __IMG_INFO: what __IMG_DECODE's max must be (at most)
+  __IMG_KIND F K 4 E __IMNE_SVG *
   __IMG_W F __IMG_H F M K 3 <                     # the pixels
   __IMG_KIND F K 3 E N __IMNE_P *
   __IMG_W F K 32 A __IMG_H F K 32 A M __JP_PROG F K 6 M K 5 A M A K 16 A R
                                # JPEG: three planes (whole MCUs), two upsampled; progressive: coefficients
+:__IMNE_SVG
+  __IMG_W F __IMG_H F __SVG_NEED B
 :__IMNE_P
   __IMG_KIND F K 1 E N __IMNE_R *
   __IMG_W F K 3 < K 1 A __IMG_H F M A K 64 A      # PNG: rows of up to 8 bytes a pixel and their filter bytes
@@ -78,7 +91,16 @@
   __IMG_KIND F K 1 E __PNG_DECODE *
   __IMG_KIND F K 2 E __GIF_DECODE *
   __IMG_KIND F K 3 E __JPG_DECODE *
+  __IMG_KIND F K 4 E __IMGD_SVG *
 :__IMGD_NO
+  K 0 R
+:__IMGD_SVG
+  __IMG_NEED C __IMG_MAX F G __IMGD_NO *
+  __IMG_W F __IMG_H F __IMG_OUT F __SVG_DECODE B
+:__IMG_FRAME                   # (src n p out max -- ok)
+  __IMG_MAX T __IMG_OUT T __GF_FP T
+  __IMG_INFO C N __IMGD_NO *
+  __IMG_KIND F K 2 E __GIF_DECODE *
   K 0 R
 
 # ---------------------------------------------------------------------
@@ -815,9 +837,12 @@
   __IMG_SRC F K 10 A f D K 0x80 P N __GIF_NOG *
   K 7 P K 2 Z < __GF_P F Z
   D K 3 M __GF_P F A __IMG_END F G __GIF_NO2 *
-  __GF_PALETTE C __GF_P T __GIF_BL B
+  __GF_PALETTE C __GF_P T __GIF_BL0 B
 :__GIF_NOG
   !
+:__GIF_BL0
+  __GF_KEEP F N __GIF_BL *
+  __GF_FP F __GF_P T
 :__GIF_BL                      # the blocks, to the first picture
   __GF_P F K 1 A __IMG_END F G __GIF_NO *
   __GF_P F f D K 0x2C E __GIF_IMAGE *
@@ -861,7 +886,9 @@
   __GF_TRANS F K 0 L __GIF_NT *
   __GF_TRANS F K 2 < __IMG_PAL A D k K 0xFFFFFF P Z l
 :__GIF_NT
+  __GF_KEEP F __GIF_KP *
   __IMG_OUT F __IMG_W F __IMG_H F M K 2 < K 0 z   # all see-through
+:__GIF_KP
   __GF_P F __IMG_END F L N __GIF_NO *
   __GF_P F f __GF_MCS T  __GF_P F K 1 A __GF_P T
   __GF_MCS F K 1 L __GIF_NO *  __GF_MCS F K 11 G __GIF_NO *
@@ -910,6 +937,9 @@
 :__GIF_OK
   K 1 R
 
+:__GF_KEEP    .quad 0           # 1: over what is there, from __GF_FP on
+:__GF_FP      .quad 0
+
 :__GF_RESET
   __GF_MCS F K 1 A __GF_CSZ T
   __GF_CLEAR F K 2 A __GF_NEXT T
@@ -934,10 +964,15 @@
 
 :__GF_PIX                      # (index --)  the next pixel of the picture
   __GF_DONE F __GFP_DROP *
+  __GF_KEEP F N __GFP_1 *
+  D __GF_TRANS F E __GFP_SKIP *                  # see-through: what is there stays
+:__GFP_1
   __GF_X F __GF_IX F A D __IMG_W F L N __GFP_OFF *
   __GF_Y F __GF_IY F A D __IMG_H F L N __GFP_OFF2 *
   __IMG_W F M A K 2 < __IMG_OUT F A
   Z K 255 P K 2 < __IMG_PAL A k Z l __GFP_NX B
+:__GFP_SKIP
+  ! __GFP_NX B
 :__GFP_OFF2
   !
 :__GFP_OFF

@@ -1,0 +1,1221 @@
+# =====================================================================
+# lib/brpic.aa -- more pictures in the browser (beside lib/brimg.aa)
+#
+#   __BP_ISDATA (node -- flag)  <img src="data:...">    __BP_INLINE (node --)  <svg>
+#   __BP_FETCH  (-- n | -1)     ... the file's bytes, for __BI_FETCH
+#   __BP_FRAMES (src n --)      a GIF that moves: all its pictures
+#   __BP_TICK   (--)            the browser is idle: the next one, when due
+#   __BP_BG     (p e what --)   a style's background picture (lib/css.aa)
+#   __BP_BGLOAD (--)            after a layout: those the boxes ask for
+#   __BP_BGDRAW (x y w h style --)  one, drawn behind its box
+#
+# A background is laid over the box's colour once, when it comes, and
+# kept like any picture of the page.
+# =====================================================================
+:__BP_HEXD                     # (c -- 0..15 | -1)
+  __BPHEXD_C T
+  __BPHEXD_C F K 48 L __BPHEXD_1 *
+  __BPHEXD_C F K 57 G __BPHEXD_1 *
+  __BPHEXD_C F K 48 S R
+:__BPHEXD_1
+  __BPHEXD_C F K 32 O __BPHEXD_C T
+  __BPHEXD_C F K 97 L __BPHEXD_2 *
+  __BPHEXD_C F K 102 G __BPHEXD_2 *
+  __BPHEXD_C F K 87 S __BPHEXD_3 B
+:__BPHEXD_2
+  K -1
+:__BPHEXD_3
+  R
+
+:__BP_B64                      # (c -- 0..63 | -1)
+  __BPB64_C T
+  __BPB64_C F K 65 L __BPB64_1 *
+  __BPB64_C F K 90 G __BPB64_1 *
+  __BPB64_C F K 65 S R
+:__BPB64_1
+  __BPB64_C F K 97 L __BPB64_2 *
+  __BPB64_C F K 122 G __BPB64_2 *
+  __BPB64_C F K 71 S R
+:__BPB64_2
+  __BPB64_C F K 48 L __BPB64_3 *
+  __BPB64_C F K 57 G __BPB64_3 *
+  __BPB64_C F K 4 A R
+:__BPB64_3
+  __BPB64_C F K 43 E __BPB64_5 *
+  __BPB64_C F K 45 E __BPB64_4 J
+:__BPB64_5
+  K 62 R
+:__BPB64_4
+  __BPB64_C F K 47 E __BPB64_8 *
+  __BPB64_C F K 95 E __BPB64_6 J
+:__BPB64_8
+  K 63 __BPB64_7 B
+:__BPB64_6
+  K -1
+:__BPB64_7
+  R
+
+:__BP_DATA                     # (p n dst max -- n | -1)  a data: address, taken apart
+  __BPDATA_M T __BPDATA_D T __BPDATA_N T __BPDATA_P T
+  __BPDATA_P F __BPDATA_N F A __BPDATA_E T
+  K 0 __BPDATA_B T
+  __BPDATA_D F __BPDATA_A T
+:__BPDATA_1
+  __BPDATA_P F __BPDATA_E F L __BPDATA_2 J
+  __BPDATA_P F f K 44 E __BPDATA_2 *
+  __BPDATA_P F f K 59 E __BPDATA_3 J
+  __BPDATA_P F &";base64" __BR_PFX C __BPDATA_3 J
+  K 1 __BPDATA_B T
+:__BPDATA_3
+  __BPDATA_P F K 1 A __BPDATA_P T __BPDATA_1 B
+:__BPDATA_2
+  __BPDATA_P F __BPDATA_E F L __BPDATA_5 J
+  __BPDATA_N F K 1 M __BPDATA_M F G __BPDATA_4 J
+:__BPDATA_5
+  K -1 R
+:__BPDATA_4
+  __BPDATA_P F K 1 A __BPDATA_P T
+  K 0 __BPDATA_V T
+  K 0 __BPDATA_K T
+:__BPDATA_6
+  __BPDATA_P F __BPDATA_E F L __BPDATA_7 J
+  __BPDATA_P F f __BPDATA_C T
+  __BPDATA_P F K 1 A __BPDATA_P T
+  __BPDATA_C F K 37 E __BPDATA_8 J
+  __BPDATA_P F K 1 A __BPDATA_E F L __BPDATA_8 J
+  __BPDATA_P F f __BP_HEXD C K 0 L __BPDATA_8 *
+  __BPDATA_P F K 1 A f __BP_HEXD C K 0 L __BPDATA_8 *
+  __BPDATA_P F f __BP_HEXD C K 16 M __BPDATA_P F K 1 A f __BP_HEXD C A __BPDATA_C T
+  __BPDATA_P F K 2 A __BPDATA_P T
+:__BPDATA_8
+  __BPDATA_B F __BPDATA_9 J
+  __BPDATA_C F __BP_B64 C __BPDATA_C T
+  __BPDATA_C F K 0 L __BPDATA_6 *
+  __BPDATA_V F K 6 < __BPDATA_C F O __BPDATA_V T
+  __BPDATA_K F K 6 A __BPDATA_K T
+  __BPDATA_K F K 8 L __BPDATA_11 *
+  __BPDATA_K F K 8 S __BPDATA_K T
+  __BPDATA_V F __BPDATA_K F a __BPDATA_D F t
+  __BPDATA_D F K 1 A __BPDATA_D T
+  __BPDATA_V F K 255 P __BPDATA_V T
+:__BPDATA_11
+  __BPDATA_12 B
+:__BPDATA_9
+  __BPDATA_C F __BPDATA_D F t
+  __BPDATA_D F K 1 A __BPDATA_D T
+:__BPDATA_12
+  __BPDATA_6 B
+:__BPDATA_7
+  K 0 __BPDATA_D F t
+  __BPDATA_D F __BPDATA_A F S R
+
+:__BP_HASH                     # (p n seed -- h)
+  __BPHASH_H T __BPHASH_N T __BPHASH_P T
+  K 0 __BPHASH_I T
+:__BPHASH_1
+  __BPHASH_I F __BPHASH_N F L __BPHASH_3 J
+  __BPHASH_H F __BPHASH_P F __BPHASH_I F A f X K 0x100000001b3 M __BPHASH_H T
+:__BPHASH_2
+  __BPHASH_I F K 1 A __BPHASH_I T __BPHASH_1 B
+:__BPHASH_3
+  __BPHASH_H F R
+
+:__BP_NAME                     # (cstr hash --)  __BI_URL: what a picture without an address is kept by
+  __BPNAME_H T __BPNAME_S T
+  __BPNAME_S F __BI_URL __FX_SCPY C
+  __BI_URL __BPNAME_S F __STRLEN C A __BPNAME_D T
+  K 0 __BPNAME_I T
+:__BPNAME_1
+  __BPNAME_I F K 16 L __BPNAME_3 J
+  __BPNAME_H F __BPNAME_I F K 4 M a K 15 P __BPNAME_C T
+  __BPNAME_C F K 10 L __BPNAME_4 J
+  __BPNAME_C F K 48 A __BPNAME_5 B
+:__BPNAME_4
+  __BPNAME_C F K 87 A
+:__BPNAME_5
+  __BPNAME_D F __BPNAME_I F A t
+:__BPNAME_2
+  __BPNAME_I F K 1 A __BPNAME_I T __BPNAME_1 B
+:__BPNAME_3
+  K 0 __BPNAME_D F K 16 A t
+  R
+
+:__BP_ISDATA                   # (node -- flag)  an <img> with its picture in the page itself
+  __BPISDA_NODE T
+  __BPISDA_NODE F &"src" __DM_GETATTR C __BPISDA_A T
+  __BPISDA_A F __BPISDA_2 J
+  __BPISDA_A F K 16 A F __BPISDA_1 *
+:__BPISDA_2
+  K 0 R
+:__BPISDA_1
+  __BPISDA_A F K 16 A F &"data:" __BR_PFX C __BPISDA_3 *
+  K 0 R
+:__BPISDA_3
+  __BPISDA_A F K 16 A F __BP_PTR T
+  __BPISDA_A F K 24 A F __BP_LEN_ T
+  K 1 __BP_KIND T
+  &"data " __BP_PTR F __BP_LEN_ F K 0x36bf2dfef __BP_HASH C __BP_NAME C
+  K 1 R
+
+:__BP_OUT                      # (c --)
+  __BPOUT_C T
+  __BP_O F __BP_OE F L __BPOUT_1 J
+  __BPOUT_C F __BP_O F t
+  __BP_O F K 1 A __BP_O T
+:__BPOUT_1
+  R
+
+:__BP_OUTS                     # (cstr --)
+  __BPOUTS_S T
+:__BPOUTS_1
+  __BPOUTS_S F f __BPOUTS_2 J
+  __BPOUTS_S F f __BP_OUT C
+  __BPOUTS_S F K 1 A __BPOUTS_S T __BPOUTS_1 B
+:__BPOUTS_2
+  R
+
+:__BP_OUTQ                     # (p n --)  text, with < & and quotes as entities
+  __BPOUTQ_N T __BPOUTQ_P T
+  K 0 __BPOUTQ_I T
+:__BPOUTQ_1
+  __BPOUTQ_I F __BPOUTQ_N F L __BPOUTQ_3 J
+  __BPOUTQ_P F __BPOUTQ_I F A f __BPOUTQ_C T
+  __BPOUTQ_C F K 60 E __BPOUTQ_4 J
+  &"&lt;" __BP_OUTS C __BPOUTQ_5 B
+:__BPOUTQ_4
+  __BPOUTQ_C F K 38 E __BPOUTQ_6 J
+  &"&amp;" __BP_OUTS C __BPOUTQ_7 B
+:__BPOUTQ_6
+  __BPOUTQ_C F K 34 E __BPOUTQ_8 J
+  &"&quot;" __BP_OUTS C __BPOUTQ_9 B
+:__BPOUTQ_8
+  __BPOUTQ_C F __BP_OUT C
+:__BPOUTQ_9
+:__BPOUTQ_7
+:__BPOUTQ_5
+:__BPOUTQ_2
+  __BPOUTQ_I F K 1 A __BPOUTQ_I T __BPOUTQ_1 B
+:__BPOUTQ_3
+  R
+
+:__BP_BEGIN                    # (--)  a layout begins
+  K 0 __BP_NID T
+  R
+
+:__BP_BYID                     # (p n -- node | 0)  the element with that id; looked for once a layout
+  __BPBYID_N T __BPBYID_P T
+  __BPBYID_P F __BPBYID_N F K 0x57984997 __BP_HASH C __BPBYID_H T
+  K 0 __BPBYID_I T
+:__BPBYID_1
+  __BPBYID_I F __BP_NID F L __BPBYID_3 J
+  __BP_IDS __BPBYID_I F K 16 M A F __BPBYID_H F E __BPBYID_4 J
+  __BP_IDS __BPBYID_I F K 16 M A K 8 A F R
+:__BPBYID_4
+:__BPBYID_2
+  __BPBYID_I F K 1 A __BPBYID_I T __BPBYID_1 B
+:__BPBYID_3
+  __DM_ROOT F __DM_ROOT F __DM_NEXTIN C __BPBYID_X T
+:__BPBYID_5
+  __BPBYID_X F __BPBYID_6 J
+  __BPBYID_X F &"id" __DM_GETATTR C __BPBYID_A T
+  __BPBYID_A F __BPBYID_7 J
+  __BPBYID_A F K 24 A F __BPBYID_N F E __BPBYID_9 J
+  __BPBYID_A F K 16 A F __BPBYID_N F K 0x57984997 __BP_HASH C __BPBYID_H F E __BPBYID_6 *
+:__BPBYID_9
+:__BPBYID_7
+  __BPBYID_X F __DM_ROOT F __DM_NEXTIN C __BPBYID_X T __BPBYID_5 B
+:__BPBYID_6
+  __BP_NID F K 64 L __BPBYID_10 J
+  __BPBYID_H F __BP_IDS __BP_NID F K 16 M A T
+  __BPBYID_X F __BP_IDS __BP_NID F K 16 M A K 8 A T
+  __BP_NID F K 1 A __BP_NID T
+:__BPBYID_10
+  __BPBYID_X F R
+
+:__BP_USED                     # (node --)  a <use>: what it names, when that is elsewhere in the page
+  __BPUSED_NODE T
+  __BPUSED_NODE F &"href" __DM_GETATTR C __BPUSED_A T
+  __BPUSED_A F __BPUSED_1 *
+  __BPUSED_NODE F &"xlink:href" __DM_GETATTR C __BPUSED_A T
+:__BPUSED_1
+  __BPUSED_A F __BPUSED_3 J
+  __BP_DEEP F K 2 G __BPUSED_2 J
+:__BPUSED_3
+  R
+:__BPUSED_2
+  __BPUSED_A F K 16 A F __BPUSED_5 J
+  __BPUSED_A F K 16 A F f K 35 E __BPUSED_4 *
+:__BPUSED_5
+  R
+:__BPUSED_4
+  __BPUSED_A F K 16 A F K 1 A __BPUSED_A F K 24 A F K 1 S __BP_BYID C __BPUSED_X T
+  __BPUSED_X F __BPUSED_6 *
+  R
+:__BPUSED_6
+  __BPUSED_X F __BPUSED_N T
+:__BPUSED_7
+  __BPUSED_N F __BPUSED_8 J
+  __BPUSED_N F __BP_ROOT F E __BPUSED_9 J        # (its own: it is written anyway)
+  R                                              # (its own: it is written anyway)
+:__BPUSED_9
+  __BPUSED_N F K 8 A F __BPUSED_N T __BPUSED_7 B
+:__BPUSED_8
+  &"<defs>" __BP_OUTS C
+  __BP_DEEP F K 1 A __BP_DEEP T
+  __BPUSED_X F __BP_WALK C
+  __BP_DEEP F K 1 S __BP_DEEP T
+  &"</defs>" __BP_OUTS C
+  R
+
+:__BP_WALK                     # (node --)  an element and all in it, written out as text again
+  __BPWALK_NODE F { __BPWALK_N F { __BPWALK_G F { __BPWALK_A F { __BPWALK_NODE T
+  __BPWALK_NODE F __BPWALK_N T
+  K 0 __BPWALK_G T
+:__BPWALK_1
+  K 0 __BPWALK_G T
+  __BPWALK_N F F K 255 P K 1 E __BPWALK_3 J
+  __BPWALK_N F K 32 A F &"use" __STREQ C __BPWALK_4 J
+  __BPWALK_N F __BP_USED C
+:__BPWALK_4
+  K 60 __BP_OUT C
+  __BPWALK_N F K 32 A F __BP_OUTS C
+  __BPWALK_N F __BP_ROOT F E __BPWALK_5 J
+  &" fill=" SO_FILL __BP_PAINT C
+  &" stroke=" SO_STROKE __BP_PAINT C
+:__BPWALK_5
+  __BPWALK_N F K 40 A F __BPWALK_A T
+:__BPWALK_6
+  __BPWALK_A F __BPWALK_7 J
+  K 32 __BP_OUT C
+  __BPWALK_A F K 8 A F __BP_OUTS C
+  __BPWALK_A F K 16 A F __BPWALK_8 J
+  K 61 __BP_OUT C
+  K 34 __BP_OUT C
+  __BPWALK_A F K 16 A F __BPWALK_A F K 24 A F __BP_OUTQ C
+  K 34 __BP_OUT C
+:__BPWALK_8
+  __BPWALK_A F F __BPWALK_A T __BPWALK_6 B
+:__BPWALK_7
+  __BPWALK_N F K 16 A F __BPWALK_G T
+  __BPWALK_G F __BPWALK_9 J
+  K 62 __BP_OUT C
+  __BPWALK_G F __BPWALK_N T
+  __BPWALK_1 B
+:__BPWALK_9
+  K 47 __BP_OUT C
+  K 62 __BP_OUT C __BPWALK_10 B
+:__BPWALK_3
+  __BPWALK_N F F K 255 P K 2 E __BPWALK_11 J
+  __BPWALK_N F K 32 A F __BPWALK_N F K 40 A F __BP_OUTQ C
+:__BPWALK_11
+:__BPWALK_10
+:__BPWALK_12
+  __BPWALK_N F __BPWALK_NODE F E __BPWALK_13 *
+  __BPWALK_N F K 24 A F __BPWALK_13 *
+  __BPWALK_N F K 8 A F __BPWALK_N T
+  K 60 __BP_OUT C
+  K 47 __BP_OUT C
+  __BPWALK_N F K 32 A F __BP_OUTS C
+  K 62 __BP_OUT C __BPWALK_12 B
+:__BPWALK_13
+  __BPWALK_N F __BPWALK_NODE F E __BPWALK_2 *
+  __BPWALK_N F K 24 A F __BPWALK_N T __BPWALK_1 B
+:__BPWALK_2
+  } __BPWALK_A T } __BPWALK_G T } __BPWALK_N T } __BPWALK_NODE T R
+
+:__BP_PAINT                    # (cstr which --)  what the page's style sheets say (first: it wins over the attribute)
+  __BPPAIN_K T __BPPAIN_S T
+  __BP_ROOT F __CS_OF C __BPPAIN_K F A F __BPPAIN_C T
+  __BPPAIN_C F CSS_UNSET E __BPPAIN_1 J
+  R
+:__BPPAIN_1
+  __BPPAIN_S F __BP_OUTS C
+  K 34 __BP_OUT C
+  __BPPAIN_C F CSS_NONE E __BPPAIN_2 J
+  &"none" __BP_OUTS C __BPPAIN_3 B
+:__BPPAIN_2
+  __BPPAIN_C F CSS_CUR E __BPPAIN_4 J
+  &"currentColor" __BP_OUTS C __BPPAIN_5 B
+:__BPPAIN_4
+  K 35 __BP_OUT C
+  K 0 __BPPAIN_I T
+:__BPPAIN_6
+  __BPPAIN_I F K 6 L __BPPAIN_8 J
+  __BPPAIN_C F K 20 __BPPAIN_I F K 4 M S > K 15 P __BPPAIN_A T
+  __BPPAIN_A F K 10 L __BPPAIN_9 J
+  __BPPAIN_A F K 48 A __BPPAIN_10 B
+:__BPPAIN_9
+  __BPPAIN_A F K 87 A
+:__BPPAIN_10
+  __BP_OUT C
+:__BPPAIN_7
+  __BPPAIN_I F K 1 A __BPPAIN_I T __BPPAIN_6 B
+:__BPPAIN_8
+:__BPPAIN_5
+:__BPPAIN_3
+  K 34 __BP_OUT C
+  R
+
+:__BP_TREE                     # (node dst max -- n)
+  __BPTREE_M T __BPTREE_D T __BPTREE_NODE T
+  __BPTREE_D F __BP_O T
+  __BPTREE_D F __BPTREE_M F A K 1 S __BP_OE T
+  __BPTREE_NODE F __BP_ROOT T
+  K 0 __BP_DEEP T
+  __BPTREE_NODE F __BP_WALK C
+  K 0 __BP_O F t
+  __BP_O F __BPTREE_D F S R
+
+:__BP_WIDE                     # (--)  an <svg> in the page that does not say how wide it is: as wide as there is room
+  __BP_KIND F K 2 E __BPWIDE_2 J
+  __BI_AW F __BPWIDE_2 *
+  __BI_AH F __BPWIDE_1 J
+:__BPWIDE_2
+  R
+:__BPWIDE_1
+  __BI_NODE F &"width" __DM_GETATTR C __BPWIDE_3 J
+  R
+:__BPWIDE_3
+  __BI_NODE F &"height" __DM_GETATTR C __BPWIDE_4 J
+  R
+:__BPWIDE_4
+  __BI_MW F __BI_AW T
+  R
+
+:__BP_INLINE                   # (node --)  an <svg> in the page: its text in BI_FBUF, its name in __BI_URL
+  __BPINLI_NODE T
+  BI_FBUF __BP_PTR T
+  __BPINLI_NODE F BI_FBUF BI_FMAX __BP_TREE C __BP_LEN_ T
+  K 2 __BP_KIND T
+  __BPINLI_NODE F __CS_OF C SO_COL A F __BPINLI_C T
+  __BPINLI_C F K 0 L __BPINLI_1 J
+  K 0 __BPINLI_C T
+:__BPINLI_1
+  __BPINLI_C F K 0xffffff P __SVG_CUR T
+  &"svg " __BP_PTR F __BP_LEN_ F K 0x57984997 __BPINLI_C F A __BP_HASH C __BP_NAME C
+  R
+
+:__BP_FETCH                    # (-- n | -1)  for __BI_FETCH: one of those two
+  __BP_KIND F K 2 E __BPFETC_1 J
+  __BP_LEN_ F R
+:__BPFETC_1
+  __BP_PTR F __BP_LEN_ F BI_FBUF BI_FMAX __BP_DATA B
+
+# ---------------------------------------------------------------------
+# moving GIFs: every picture of the file, over the one before, scaled as
+# the first was, one after another in __BI's store
+# ---------------------------------------------------------------------
+:__BP_SKIPSUB                  # (p e -- p)  past the pieces of a block
+  __BPSKIP_E T __BPSKIP_P T
+:__BPSKIP_1
+  __BPSKIP_P F __BPSKIP_E F L __BPSKIP_2 J
+  __BPSKIP_P F f __BPSKIP_2 J
+  __BPSKIP_P F __BPSKIP_P F f K 1 A A __BPSKIP_P T __BPSKIP_1 B
+:__BPSKIP_2
+  __BPSKIP_P F K 1 A R
+
+:__BP_BLOCK                    # (p e -- p | 0)  the next picture of the file, from its control block if it has one
+  __BPBLOC_E T __BPBLOC_P T
+  K 0 __BPBLOC_G T
+:__BPBLOC_1
+  __BPBLOC_P F __BPBLOC_E F L __BPBLOC_2 J
+  __BPBLOC_P F f __BPBLOC_C T
+  __BPBLOC_C F K 44 E __BPBLOC_3 J
+  __BPBLOC_G F __BPBLOC_4 J
+  __BPBLOC_G F __BPBLOC_5 B
+:__BPBLOC_4
+  __BPBLOC_P F
+:__BPBLOC_5
+  R
+:__BPBLOC_3
+  __BPBLOC_C F K 33 E __BPBLOC_6 *
+  K 0 R
+:__BPBLOC_6
+  __BPBLOC_P F K 1 A f K 249 E __BPBLOC_7 J
+  __BPBLOC_P F __BPBLOC_G T
+:__BPBLOC_7
+  __BPBLOC_P F K 2 A __BPBLOC_E F __BP_SKIPSUB C __BPBLOC_P T __BPBLOC_1 B
+:__BPBLOC_2
+  K 0 R
+
+:__BP_PAST                     # (p e -- p)  p a picture as block gives it; what follows it
+  __BPPAST_E T __BPPAST_P T
+  __BPPAST_P F f K 33 E __BPPAST_1 J
+  __BPPAST_P F K 2 A __BPPAST_E F __BP_SKIPSUB C __BPPAST_P T
+:__BPPAST_1
+:__BPPAST_2
+  __BPPAST_P F __BPPAST_E F L __BPPAST_3 J
+  __BPPAST_P F f K 33 E __BPPAST_3 J
+  __BPPAST_P F K 2 A __BPPAST_E F __BP_SKIPSUB C __BPPAST_P T __BPPAST_2 B
+:__BPPAST_3
+  __BPPAST_P F K 9 A f __BPPAST_F T
+  __BPPAST_P F K 10 A __BPPAST_P T
+  __BPPAST_F F K 128 P __BPPAST_4 J
+  __BPPAST_P F K 3 K 2 __BPPAST_F F K 7 P < M A __BPPAST_P T
+:__BPPAST_4
+  __BPPAST_P F K 1 A __BPPAST_E F __BP_SKIPSUB B
+
+:__BP_FRAMES                   # (src n --)  __BI_REC has the first picture of this GIF: the others after it, if there are any
+  __BPFRAM_N T __BPFRAM_P T
+  __BPFRAM_P F __BPFRAM_N F A __BPFRAM_E T
+  __BPFRAM_P F K 13 A __BPFRAM_Q T
+  __BPFRAM_P F K 10 A f K 128 P __BPFRAM_1 J
+  __BPFRAM_Q F K 3 K 2 __BPFRAM_P F K 10 A f K 7 P < M A __BPFRAM_Q T
+:__BPFRAM_1
+  __BPFRAM_Q F __BPFRAM_E F __BP_BLOCK C __BPFRAM_Q T
+  __BPFRAM_Q F __BPFRAM_2 *
+  R
+:__BPFRAM_2
+  __BPFRAM_Q F __BPFRAM_A T
+  __BPFRAM_Q F __BPFRAM_E F __BP_PAST C __BPFRAM_E F __BP_BLOCK C __BPFRAM_Q T
+  __BPFRAM_Q F __BPFRAM_4 J
+  __BP_NANIM F K 32 L __BPFRAM_3 *
+:__BPFRAM_4
+  R
+:__BPFRAM_3
+  __IMG_W F __BPFRAM_W T
+  __IMG_H F __BPFRAM_H T
+  __BI_END C __BPFRAM_W F __BPFRAM_H F M K 8 M S K 64 S K -16 P __BPFRAM_C T # the canvas, a copy of it, high up
+  __BI_REC K 0 A F __BPFRAM_S T
+  __BPFRAM_S F F __BPFRAM_S F K 8 A F M K 4 M K 15 A K -16 P __BPFRAM_FS T
+  __BI_TOP F __BPFRAM_T T
+  __BPFRAM_T F __BPFRAM_TOP T
+  __BP_AN __BP_NANIM F K 48 M A __BPFRAM_R T
+  __BPFRAM_T F __BPFRAM_FS F K 2 M A K 2048 A __BPFRAM_C F G __BPFRAM_5 J
+  R
+:__BPFRAM_5
+  __BPFRAM_S F K 16 A F __BPFRAM_D T
+  __BPFRAM_S F __BPFRAM_R F T
+  __BPFRAM_D F __BPFRAM_R F K 16 A T
+  __BPFRAM_T F __BPFRAM_R F K 24 A T
+  K 0 __BPFRAM_R F K 32 A T
+  K 0 __BPFRAM_R F K 40 A T
+  __BPFRAM_T F K 2048 A __BPFRAM_T T             # (times: 512 numbers; then the pictures, together)
+  __BPFRAM_T F __BPFRAM_R F K 16 A T             # (times: 512 numbers; then the pictures, together)
+  __BPFRAM_D F __BPFRAM_T F __BPFRAM_FS F m
+  __BPFRAM_T F __BPFRAM_FS F A __BPFRAM_T T
+  __BPFRAM_C F __BPFRAM_W F __BPFRAM_H F M K 4 M K 0 z
+  K 0 __BPFRAM_K T
+  __BPFRAM_C F __BI_WORK T
+:__BPFRAM_6
+  __BPFRAM_A F __BPFRAM_7 J
+  __BPFRAM_K F K 500 L __BPFRAM_7 J
+  __BPFRAM_T F __BPFRAM_FS F A __BPFRAM_C F L __BPFRAM_7 J
+  __BPFRAM_T F __BPFRAM_TOP F S __BPFRAM_C F __BPFRAM_TOP F S K 1 a L __BPFRAM_7 J
+  K 0 __BPFRAM_G T
+  K 10 __BPFRAM_M T
+  __BPFRAM_A F __BPFRAM_Z T
+  __BPFRAM_A F f K 33 E __BPFRAM_8 J
+  __BPFRAM_A F K 3 A f K 2 a K 7 P __BPFRAM_G T
+  __BPFRAM_A F K 4 A f __BPFRAM_A F K 5 A f K 8 < O __BPFRAM_M T
+  __BPFRAM_A F K 2 A __BPFRAM_E F __BP_SKIPSUB C __BPFRAM_Z T
+:__BPFRAM_8
+  __BPFRAM_M F K 2 L __BPFRAM_9 J
+  K 10 __BPFRAM_M T
+:__BPFRAM_9
+  __BPFRAM_M F __BPFRAM_R F K 24 A F __BPFRAM_K F K 4 M A l
+  __BPFRAM_G F K 3 E __BPFRAM_10 J
+  __BPFRAM_C F __BPFRAM_C F __BPFRAM_W F __BPFRAM_H F M K 4 M A __BPFRAM_W F __BPFRAM_H F M K 4 M m
+:__BPFRAM_10
+  K 1 __GF_KEEP T
+  __BPFRAM_P F __BPFRAM_N F __BPFRAM_A F __BPFRAM_C F __BPFRAM_W F __BPFRAM_H F M K 4 M __IMG_FRAME C __BPFRAM_Z T
+  K 0 __GF_KEEP T
+  __BPFRAM_Z F __BPFRAM_7 J
+  __BPFRAM_K F __BPFRAM_12 J
+  __BPFRAM_T F __BI_TOP T
+  __BPFRAM_S F F __BI_DW T
+  __BPFRAM_S F K 8 A F __BI_DH T
+  __BI_SCALE C
+  __BPFRAM_T F __BPFRAM_FS F A __BPFRAM_T T
+:__BPFRAM_12
+  __BPFRAM_K F K 1 A __BPFRAM_K T
+  __BPFRAM_G F K 2 E __BPFRAM_13 J
+  __GF_IY F __BPFRAM_Y T
+:__BPFRAM_14
+  __BPFRAM_Y F __GF_IY F __GF_IH F A L __BPFRAM_16 J
+  __BPFRAM_Y F __BPFRAM_H F L __BPFRAM_17 J
+  __GF_IX F __BPFRAM_W F L __BPFRAM_17 J
+  __GF_IW F __BPFRAM_B T
+  __GF_IX F __BPFRAM_B F A __BPFRAM_W F G __BPFRAM_18 J
+  __BPFRAM_W F __GF_IX F S __BPFRAM_B T
+:__BPFRAM_18
+  __BPFRAM_C F __BPFRAM_Y F __BPFRAM_W F M __GF_IX F A K 4 M A __BPFRAM_B F K 4 M K 0 z
+:__BPFRAM_17
+:__BPFRAM_15
+  __BPFRAM_Y F K 1 A __BPFRAM_Y T __BPFRAM_14 B
+:__BPFRAM_16
+:__BPFRAM_13
+  __BPFRAM_G F K 3 E __BPFRAM_19 J
+  __BPFRAM_C F __BPFRAM_W F __BPFRAM_H F M K 4 M A __BPFRAM_C F __BPFRAM_W F __BPFRAM_H F M K 4 M m
+:__BPFRAM_19
+  __BPFRAM_A F __BPFRAM_E F __BP_PAST C __BPFRAM_E F __BP_BLOCK C __BPFRAM_A T
+  __BPFRAM_6 B
+:__BPFRAM_7
+  __BPFRAM_TOP F __BI_TOP T
+  __BPFRAM_K F K 2 L __BPFRAM_20 J
+  R
+:__BPFRAM_20
+  __BPFRAM_T F __BI_TOP T
+  __BPFRAM_K F __BPFRAM_R F K 8 A T
+  __BP_NANIM F K 1 A __BP_NANIM T
+  __BPFRAM_R F K 16 A F __BPFRAM_S F K 16 A T
+  R
+
+:__BP_SEEN                     # (rec -- flag)  a picture with it is on the screen
+  __BPSEEN_R T
+  BR_RUNS __BPSEEN_P T
+  __GFX_H C __BPSEEN_H T
+  K 0 __BPSEEN_I T
+:__BPSEEN_1
+  __BPSEEN_I F __BR_NRUN F L __BPSEEN_3 J
+  __BPSEEN_P F K 24 A F K 48 P K 16 E __BPSEEN_4 J
+  __BPSEEN_P F K 16 A F __BPSEEN_R F E __BPSEEN_4 J
+  __BPSEEN_P F K 8 A F __BR_TOP F S __BPSEEN_Y T
+  __BPSEEN_Y F __BPSEEN_H F L __BPSEEN_5 J
+  __BPSEEN_Y F __BPSEEN_R F K 8 A F A K 0 G __BPSEEN_5 J
+  K 1 R
+:__BPSEEN_5
+:__BPSEEN_4
+  __BPSEEN_P F BR_RSZ A __BPSEEN_P T
+:__BPSEEN_2
+  __BPSEEN_I F K 1 A __BPSEEN_I T __BPSEEN_1 B
+:__BPSEEN_3
+  K 0 R
+
+:__BP_TICK                     # (--)  the browser is idle: the next picture where it is time
+  __TICKS F __BPTICK_T T
+  K 0 __BPTICK_I T
+:__BPTICK_1
+  __BPTICK_I F __BP_NANIM F L __BPTICK_3 J
+  __BP_AN __BPTICK_I F K 48 M A __BPTICK_R T
+  __BPTICK_T F __BPTICK_R F K 40 A F L __BPTICK_4 *
+  __BPTICK_R F F __BPTICK_S T
+  __BPTICK_R F K 32 A F K 1 A __BPTICK_K T
+  __BPTICK_K F __BPTICK_R F K 8 A F L __BPTICK_5 *
+  K 0 __BPTICK_K T
+:__BPTICK_5
+  __BPTICK_K F __BPTICK_R F K 32 A T
+  __BPTICK_T F __BPTICK_R F K 24 A F __BPTICK_K F K 4 M A k A __BPTICK_R F K 40 A T # (hundredths of a second, as __TICKS)
+  __BPTICK_R F K 16 A F __BPTICK_K F __BPTICK_S F F __BPTICK_S F K 8 A F M K 4 M K 15 A K -16 P M A __BPTICK_S F K 16 A T
+  __BPTICK_S F __BP_SEEN C __BPTICK_6 J
+  K 1 __BR_DIRTY T
+:__BPTICK_6
+:__BPTICK_4
+:__BPTICK_2
+  __BPTICK_I F K 1 A __BPTICK_I T __BPTICK_1 B
+:__BPTICK_3
+  R
+
+:__BP_RESET                    # (--)  a new page
+  K 0 __BP_NANIM T
+  R
+
+# ---------------------------------------------------------------------
+# background pictures: background, background-image, -repeat, -position
+# and -size into the style CSS_WK, and drawing them
+# ---------------------------------------------------------------------
+:__BP_BGCLEAR                  # (--)
+  K 0 CSS_WK SO_BGI A T
+  K 0 CSS_WK SO_BGREP A T
+  K 0 CSS_WK SO_BGX A T
+  K 0 CSS_WK SO_BGY A T
+  K 0 CSS_WK SO_BGSZ A T
+  R
+
+:__BP_IS_                      # (cstr -- flag)  the word in BGB
+  __BPIS_S T
+  __BP_BGB __BPIS_S F __STREQ C R
+
+:__BP_BG                       # (p e what --)  p..e, 0 all of it, 1 the picture, 2 repeat, 3 position, 4 size: the first of its layers
+  __BPBG_M T __BPBG_E T __BPBG_P T
+  K 0 __BPBG_K T                                 # lengths seen
+  __BPBG_M F K 2 E __BPBG_1 J
+  K 0 CSS_WK SO_BGREP A T
+:__BPBG_1
+  __BPBG_M F K 3 E __BPBG_2 J
+  K 0 CSS_WK SO_BGX A T
+  K 0 CSS_WK SO_BGY A T
+:__BPBG_2
+  __BPBG_M F K 4 E __BPBG_3 J
+  K 0 CSS_WK SO_BGSZ A T
+:__BPBG_3
+  __BPBG_M F K 1 E __BPBG_4 J
+  K 0 CSS_WK SO_BGI A T
+:__BPBG_4
+:__BPBG_5
+  __BPBG_P F __BPBG_E F L __BPBG_6 J
+  __BPBG_P F f __BPBG_C T
+  __BPBG_C F K 44 E __BPBG_7 J
+  R
+:__BPBG_7
+  __BPBG_C F K 32 G __BPBG_8 *
+  __BPBG_P F K 1 A __BPBG_P T
+  __BPBG_5 B
+:__BPBG_8
+  __BPBG_C F K 47 E __BPBG_9 J
+  __BPBG_P F K 1 A __BPBG_P T
+  K 4 __BPBG_M T
+  K 0 __BPBG_K T
+  __BPBG_5 B
+:__BPBG_9
+  __BPBG_P F &"url(" __BR_PFX C __BPBG_10 J
+  __BPBG_P F K 4 A __BPBG_P T
+:__BPBG_11
+  __BPBG_P F __BPBG_E F L __BPBG_12 J
+  __BPBG_P F f K 34 E __BPBG_13 *
+  __BPBG_P F f K 39 E __BPBG_13 *
+  __BPBG_P F f K 32 G __BPBG_12 *
+:__BPBG_13
+  __BPBG_P F K 1 A __BPBG_P T __BPBG_11 B
+:__BPBG_12
+  __BPBG_P F __BPBG_B T
+  __BPBG_P F K 1 S f __BPBG_Q T
+  __BPBG_Q F K 34 E __BPBG_14 *
+  __BPBG_Q F K 39 E __BPBG_14 *
+  K 41 __BPBG_Q T
+:__BPBG_14
+:__BPBG_15
+  __BPBG_P F __BPBG_E F L __BPBG_16 J
+  __BPBG_P F f __BPBG_Q F E __BPBG_16 *
+  __BPBG_Q F K 41 E __BPBG_17 J
+  __BPBG_P F f K 32 G __BPBG_16 J
+:__BPBG_17
+  __BPBG_P F K 1 A __BPBG_P T __BPBG_15 B
+:__BPBG_16
+  __BPBG_M F K 2 L __BPBG_18 J
+  __BPBG_P F __BPBG_B F S __BPBG_A T
+  __BPBG_B F CSS_VB L __BPBG_19 *
+  __BPBG_B F CSS_VB K 0x10000 A L __BPBG_19 J
+  __CS_RP F __BPBG_A F A K 16 A __CS_END F L __BPBG_19 J
+  __BPBG_B F __CS_RP F __BPBG_A F m              # it went through var(): a copy that stays
+  __CS_RP F __BPBG_B T                           # it went through var(): a copy that stays
+  K 0 __BPBG_B F __BPBG_A F A t
+  __BPBG_B F __BPBG_A F A K 8 A K -8 P __CS_RP T
+:__BPBG_19
+  __BPBG_B F CSS_WK SO_BGI A T
+  __BPBG_A F CSS_WK SO_BGIN A T
+:__BPBG_18
+:__BPBG_20
+  __BPBG_P F __BPBG_E F L __BPBG_21 J
+  __BPBG_P F f K 41 E __BPBG_21 *
+  __BPBG_P F K 1 A __BPBG_P T __BPBG_20 B
+:__BPBG_21
+  __BPBG_P F K 1 A __BPBG_P T
+  __BPBG_5 B
+:__BPBG_10
+  K 0 __BPBG_B T
+  K 0 __BPBG_D T
+:__BPBG_22
+  __BPBG_P F __BPBG_E F L __BPBG_23 J
+  __BPBG_D F __BPBG_24 *
+  __BPBG_P F f K 32 G __BPBG_23 J
+  __BPBG_P F f K 44 E __BPBG_23 *
+  __BPBG_P F f K 47 E __BPBG_23 *
+:__BPBG_24
+  __BPBG_P F f K 40 E __BPBG_25 J
+  __BPBG_D F K 1 A __BPBG_D T
+:__BPBG_25
+  __BPBG_P F f K 41 E __BPBG_26 J
+  __BPBG_D F K 1 S __BPBG_D T
+:__BPBG_26
+  __BPBG_B F K 290 L __BPBG_27 J
+  __BPBG_P F f K 65 L __BPBG_28 *
+  __BPBG_P F f K 90 G __BPBG_28 *
+  __BPBG_P F f K 32 O __BPBG_29 B
+:__BPBG_28
+  __BPBG_P F f
+:__BPBG_29
+  __BP_BGB __BPBG_B F A t
+  __BPBG_B F K 1 A __BPBG_B T
+:__BPBG_27
+  __BPBG_P F K 1 A __BPBG_P T __BPBG_22 B
+:__BPBG_23
+  K 0 __BP_BGB __BPBG_B F A t
+  &"no-repeat" __BP_IS_ C __BPBG_30 J
+  K 3 CSS_WK SO_BGREP A T __BPBG_31 B
+:__BPBG_30
+  &"repeat-x" __BP_IS_ C __BPBG_32 J
+  K 1 CSS_WK SO_BGREP A T __BPBG_33 B
+:__BPBG_32
+  &"repeat-y" __BP_IS_ C __BPBG_34 J
+  K 2 CSS_WK SO_BGREP A T __BPBG_35 B
+:__BPBG_34
+  &"cover" __BP_IS_ C __BPBG_36 J
+  K 1 CSS_WK SO_BGSZ A T __BPBG_37 B
+:__BPBG_36
+  &"contain" __BP_IS_ C __BPBG_38 J
+  K 2 CSS_WK SO_BGSZ A T __BPBG_39 B
+:__BPBG_38
+  __BPBG_M F K 1 E __BPBG_40 *
+  __BPBG_M F K 2 E __BPBG_40 *
+  CSS_NONE __BPBG_A T
+  &"left" __BP_IS_ C __BPBG_41 J
+  K 0 __BPBG_A T
+  __BPBG_K F K 2 P __BPBG_K T __BPBG_42 B
+:__BPBG_41
+  &"top" __BP_IS_ C __BPBG_43 J
+  K 0 __BPBG_A T
+  __BPBG_K F K 1 O __BPBG_K T __BPBG_44 B
+:__BPBG_43
+  &"right" __BP_IS_ C __BPBG_45 J
+  &"100%" __BP_PC C __BPBG_A T
+  __BPBG_K F K 2 P __BPBG_K T __BPBG_46 B
+:__BPBG_45
+  &"bottom" __BP_IS_ C __BPBG_47 J
+  &"100%" __BP_PC C __BPBG_A T
+  __BPBG_K F K 1 O __BPBG_K T __BPBG_48 B
+:__BPBG_47
+  &"center" __BP_IS_ C __BPBG_49 J
+  &"50%" __BP_PC C __BPBG_A T __BPBG_50 B
+:__BPBG_49
+  &"auto" __BP_IS_ C __BPBG_51 J
+  CSS_AUTO __BPBG_A T __BPBG_52 B
+:__BPBG_51
+  __BP_BGB __CS_LEN C __BPBG_D T __BPBG_A T
+  __BPBG_D F __BPBG_53 *
+  CSS_NONE __BPBG_A T
+:__BPBG_53
+:__BPBG_52
+:__BPBG_50
+:__BPBG_48
+:__BPBG_46
+:__BPBG_44
+:__BPBG_42
+  __BPBG_A F CSS_NONE E __BPBG_54 *
+  __BPBG_M F K 4 E __BPBG_55 J
+  __BPBG_K F __BPBG_56 *
+  K 3 CSS_WK SO_BGSZ A T
+  __BPBG_A F CSS_WK SO_BGW A T
+  CSS_AUTO CSS_WK SO_BGH A T __BPBG_57 B
+:__BPBG_56
+  __BPBG_A F CSS_WK SO_BGH A T
+:__BPBG_57
+  K 1 __BPBG_K T __BPBG_58 B
+:__BPBG_55
+  __BPBG_K F K 1 P __BPBG_59 J
+  __BPBG_A F CSS_WK SO_BGY A T
+  __BPBG_K F K 2 P __BPBG_K T __BPBG_60 B
+:__BPBG_59
+  __BPBG_A F CSS_WK SO_BGX A T
+  __BPBG_K F __BPBG_61 *                         # one alone: the other is centred
+  &"50%" __BP_PC C CSS_WK SO_BGY A T             # one alone: the other is centred
+:__BPBG_61
+  K 3 __BPBG_K T
+:__BPBG_60
+:__BPBG_58
+:__BPBG_54
+:__BPBG_40
+:__BPBG_39
+:__BPBG_37
+:__BPBG_35
+:__BPBG_33
+:__BPBG_31
+  __BPBG_5 B
+:__BPBG_6
+  R
+
+:__BP_PC                       # (cstr -- len)
+  __BPPC_S T
+  __BPPC_S F __CS_LEN C __BPPC_D T __BPPC_A T
+  __BPPC_A F R
+
+:__BP_BGBASE                   # (p -- address)  of the sheet the text at p is from, or the page's
+  __BPBGBA_P T
+  K 0 __BPBGBA_I T
+:__BPBGBA_1
+  __BPBGBA_I F __CS_NFT F L __BPBGBA_3 J
+  CSS_FT __BPBGBA_I F K 32 M A __BPBGBA_R T
+  __BPBGBA_P F __BPBGBA_R F K 8 A F L __BPBGBA_4 *
+  __BPBGBA_P F __BPBGBA_R F K 8 A F __BPBGBA_R F K 16 A F A L __BPBGBA_4 J
+  __BPBGBA_R F K 24 A F __BPBGBA_4 J
+  __BPBGBA_R F K 24 A F R
+:__BPBGBA_4
+:__BPBGBA_2
+  __BPBGBA_I F K 1 A __BPBGBA_I T __BPBGBA_1 B
+:__BPBGBA_3
+  __BR_URL R
+
+:__BP_BGPIC                    # (style w h -- rec | 0)  a box's picture, for a box that big
+  __BPBGPI_H T __BPBGPI_W T __BPBGPI_S T
+  __BPBGPI_S F SO_BGIN A F __BPBGPI_N T
+  __BPBGPI_S F SO_BGI A F __BPBGPI_P T
+  __BPBGPI_N F K 1 L __BPBGPI_2 *
+  __BPBGPI_W F K 1 L __BPBGPI_2 *
+  __BPBGPI_H F K 1 L __BPBGPI_1 J
+:__BPBGPI_2
+  K 0 R
+:__BPBGPI_1
+  __BI_ON C __BPBGPI_3 *
+  K 0 R
+:__BPBGPI_3
+  K 0 __BP_KIND T
+  __BPBGPI_P F &"data:" __BR_PFX C __BPBGPI_4 J
+  __BPBGPI_P F __BP_PTR T
+  __BPBGPI_N F __BP_LEN_ T
+  K 1 __BP_KIND T
+  &"data " __BPBGPI_P F __BPBGPI_N F K 0x36bf2dfef __BP_HASH C __BP_NAME C
+  __BPBGPI_5 B
+:__BPBGPI_4
+  __BPBGPI_N F K 900 G __BPBGPI_6 J
+  K 0 R
+:__BPBGPI_6
+  __BR_URL __BP_BGU __FX_SCPY C
+  __BPBGPI_P F __BP_BGB K 0 m
+  K 0 __BI_T1 __BPBGPI_N F A t
+  __BPBGPI_P F __BI_T1 __BPBGPI_N F m
+  __BPBGPI_P F __BP_BGBASE C __BPBGPI_B T
+  __BPBGPI_B F __BR_URL E __BPBGPI_7 *
+  __BPBGPI_B F __BR_URL __FX_SCPY C
+:__BPBGPI_7
+  __BI_T1 __BI_KEY C
+  __BP_BGU __BR_URL __FX_SCPY C
+:__BPBGPI_5
+  __BPBGPI_S F SO_BG A F __BPBGPI_B T
+  __BPBGPI_B F K 0 L __BPBGPI_8 J
+  __BPBGPI_S F SO_EBG A F __BPBGPI_B T
+:__BPBGPI_8
+  __BPBGPI_B F K 0xffffff P __BI_BG T
+  K 0 __BI_AW T
+  K 0 __BI_AH T
+  K 4000 __BI_MW T
+  K 0 __BI_FITM T
+  __BPBGPI_S F SO_BGSZ A F __BPBGPI_Z T
+  __BPBGPI_Z F K 1 E __BPBGPI_10 *
+  __BPBGPI_Z F K 2 E __BPBGPI_9 J
+:__BPBGPI_10
+  __BPBGPI_W F __BI_AW T
+  __BPBGPI_H F __BI_AH T
+  __BPBGPI_Z F __BI_FITM T
+:__BPBGPI_9
+  __BPBGPI_Z F K 3 E __BPBGPI_11 J
+  __BPBGPI_S F SO_BGW A F CSS_AUTO E __BPBGPI_12 *
+  __BPBGPI_S F SO_BGW A F __BPBGPI_W F __CS_RES C __BI_AW T
+:__BPBGPI_12
+  __BPBGPI_S F SO_BGH A F CSS_AUTO E __BPBGPI_13 *
+  __BPBGPI_S F SO_BGH A F __BPBGPI_H F __CS_RES C __BI_AH T
+:__BPBGPI_13
+:__BPBGPI_11
+  __BI_KBUILD C
+  __BPBGPI_Z F K 1 E __BPBGPI_14 J
+  &"c" __BI_KB __HG_CAT C
+:__BPBGPI_14
+  __BPBGPI_Z F K 2 E __BPBGPI_15 J
+  &"k" __BI_KB __HG_CAT C
+:__BPBGPI_15
+  __BI_FIND C __BPBGPI_R T
+  __BPBGPI_R F __BPBGPI_16 *
+  __BI_NEWREC C __BPBGPI_17 *
+  K 0 R
+:__BPBGPI_17
+  __BI_FETCH C __BPBGPI_N T
+  __BI_REC K 0 A F __BPBGPI_R T
+  __BPBGPI_N F K 0 G __BPBGPI_18 J
+  BI_FBUF __BI_FSRC T
+  __BPBGPI_N F __BI_SHOW C
+:__BPBGPI_18
+:__BPBGPI_16
+  K 0 __BI_FITM T
+  __BPBGPI_R F K 24 A F K 1 E __BPBGPI_19 J
+  __BPBGPI_R F __BPBGPI_20 B
+:__BPBGPI_19
+  K 0
+:__BPBGPI_20
+  R
+
+:__BP_BGLOAD                   # (--)  after a layout: the pictures its boxes want
+  BR_RUNS __BPBGLO_P T
+  K 0 __BPBGLO_I T
+:__BPBGLO_1
+  __BPBGLO_I F __BR_NRUN F L __BPBGLO_3 J
+  __BPBGLO_P F K 24 A F K 32 P __BPBGLO_4 J
+  __BPBGLO_P F K 56 A F __BPBGLO_S T
+  __BPBGLO_S F __BPBGLO_5 J
+  __BPBGLO_S F SO_BGI A F __BPBGLO_6 J
+  __BPBGLO_S F SO_VIS A F __BPBGLO_6 *
+  __BPBGLO_S F __BPBGLO_P F K 16 A F __BPBGLO_S F SO_BL A F S __BPBGLO_S F SO_BR A F S __BPBGLO_P F K 32 A F __BPBGLO_S F SO_BT A F S __BPBGLO_S F SO_BB A F S __BP_BGPIC C !
+:__BPBGLO_6
+:__BPBGLO_5
+:__BPBGLO_4
+  __BPBGLO_P F BR_RSZ A __BPBGLO_P T
+:__BPBGLO_2
+  __BPBGLO_I F K 1 A __BPBGLO_I T __BPBGLO_1 B
+:__BPBGLO_3
+  R
+
+:__BP_BGBOX                    # (x y w h style --)  a box's: inside its border
+  __BPBGBO_S T __BPBGBO_H T __BPBGBO_W T __BPBGBO_Y T __BPBGBO_X T
+  __BPBGBO_X F __BPBGBO_S F SO_BL A F A __BPBGBO_Y F __BPBGBO_S F SO_BT A F A __BPBGBO_W F __BPBGBO_S F SO_BL A F S __BPBGBO_S F SO_BR A F S __BPBGBO_H F __BPBGBO_S F SO_BT A F S __BPBGBO_S F SO_BB A F S __BPBGBO_S F __BP_BGDRAW C
+  R
+
+:__BP_BGDRAW                   # (x y w h style --)  on the screen
+  __BPBGDR_S T __BPBGDR_H T __BPBGDR_W T __BPBGDR_Y T __BPBGDR_X T
+  __BPBGDR_S F __BPBGDR_W F __BPBGDR_H F __BP_BGPIC C __BPBGDR_R T
+  __BPBGDR_R F __BPBGDR_1 *
+  R
+:__BPBGDR_1
+  __BPBGDR_R F F __BPBGDR_A T
+  __BPBGDR_R F K 8 A F __BPBGDR_B T
+  __BPBGDR_R F K 16 A F __BPBGDR_P T
+  __BPBGDR_S F SO_BGREP A F __BPBGDR_K T
+  __BPBGDR_X F __BPBGDR_S F SO_BGX A F __BPBGDR_W F __BPBGDR_A F S __CS_RES C A __BPBGDR_U T
+  __BPBGDR_Y F __BPBGDR_S F SO_BGY A F __BPBGDR_H F __BPBGDR_B F S __CS_RES C A __BPBGDR_V T
+  __BPBGDR_X F __BPBGDR_W F A __BPBGDR_C T
+  __BPBGDR_Y F __BPBGDR_H F A __BPBGDR_D T
+  __BPBGDR_C F __GFX_W C G __BPBGDR_2 J
+  __GFX_W C __BPBGDR_C T
+:__BPBGDR_2
+  __BPBGDR_D F __GFX_H C G __BPBGDR_3 J
+  __GFX_H C __BPBGDR_D T
+:__BPBGDR_3
+  __BPBGDR_X F K 0 G __BPBGDR_4 J
+  __BPBGDR_X F __BPBGDR_5 B
+:__BPBGDR_4
+  K 0
+:__BPBGDR_5
+  __BPBGDR_F T
+  __BPBGDR_Y F K 0 G __BPBGDR_6 J
+  __BPBGDR_Y F __BPBGDR_7 B
+:__BPBGDR_6
+  K 0
+:__BPBGDR_7
+  __BPBGDR_G T
+  __BPBGDR_K F __BPBGDR_9 J                      # from the left edge, whole pictures to the left of where it goes
+  __BPBGDR_K F K 1 E __BPBGDR_8 J
+:__BPBGDR_9
+:__BPBGDR_10
+  __BPBGDR_U F __BPBGDR_F F G __BPBGDR_11 J
+  __BPBGDR_U F __BPBGDR_A F S __BPBGDR_U T __BPBGDR_10 B
+:__BPBGDR_11
+:__BPBGDR_12
+  __BPBGDR_U F __BPBGDR_A F A __BPBGDR_F F G __BPBGDR_13 *
+  __BPBGDR_U F __BPBGDR_A F A __BPBGDR_U T __BPBGDR_12 B
+:__BPBGDR_13
+:__BPBGDR_8
+  __BPBGDR_K F __BPBGDR_15 J
+  __BPBGDR_K F K 2 E __BPBGDR_14 J
+:__BPBGDR_15
+  __BPBGDR_V F __BPBGDR_G F G __BPBGDR_16 J
+  __BPBGDR_V F __BPBGDR_V F __BPBGDR_G F S __BPBGDR_B F A K 1 S __BPBGDR_B F V __BPBGDR_B F M S __BPBGDR_V T
+:__BPBGDR_16
+  __BPBGDR_V F __BPBGDR_B F A __BPBGDR_G F G __BPBGDR_17 *
+  __BPBGDR_V F __BPBGDR_G F __BPBGDR_V F S __BPBGDR_B F V __BPBGDR_B F M A __BPBGDR_V T
+:__BPBGDR_17
+:__BPBGDR_14
+:__BPBGDR_18
+  __BPBGDR_V F __BPBGDR_D F L __BPBGDR_19 J
+  __BPBGDR_U F __BPBGDR_I T
+:__BPBGDR_20
+  __BPBGDR_I F __BPBGDR_C F L __BPBGDR_21 J
+  __BPBGDR_I F __BPBGDR_F F G __BPBGDR_22 J
+  __BPBGDR_I F __BPBGDR_23 B
+:__BPBGDR_22
+  __BPBGDR_F F
+:__BPBGDR_23
+  __BPBGDR_M T
+  __BPBGDR_I F __BPBGDR_A F A __BPBGDR_C F L __BPBGDR_24 J
+  __BPBGDR_I F __BPBGDR_A F A __BPBGDR_25 B
+:__BPBGDR_24
+  __BPBGDR_C F
+:__BPBGDR_25
+  __BPBGDR_N T
+  __BPBGDR_V F __BPBGDR_G F G __BPBGDR_26 J
+  __BPBGDR_V F __BPBGDR_27 B
+:__BPBGDR_26
+  __BPBGDR_G F
+:__BPBGDR_27
+  __BPBGDR_J T
+  __BPBGDR_V F __BPBGDR_B F A __BPBGDR_D F L __BPBGDR_28 J
+  __BPBGDR_V F __BPBGDR_B F A __BPBGDR_29 B
+:__BPBGDR_28
+  __BPBGDR_D F
+:__BPBGDR_29
+  __BPBGDR_Z T
+  __BPBGDR_N F __BPBGDR_M F G __BPBGDR_30 J
+  __BPBGDR_Z F __BPBGDR_J F G __BPBGDR_30 J
+  __BPBGDR_N F __BPBGDR_M F S __BPBGDR_A F E __BPBGDR_31 J
+  __BPBGDR_P F __BPBGDR_J F __BPBGDR_V F S __BPBGDR_A F M K 4 M A __BPBGDR_I F __BPBGDR_J F __BPBGDR_A F __BPBGDR_Z F __BPBGDR_J F S __GFX_BLIT C
+  __BPBGDR_32 B
+:__BPBGDR_31
+  __BPBGDR_J F __BPBGDR_Q T
+:__BPBGDR_33
+  __BPBGDR_Q F __BPBGDR_Z F L __BPBGDR_35 J
+  __BPBGDR_P F __BPBGDR_Q F __BPBGDR_V F S __BPBGDR_A F M __BPBGDR_M F A __BPBGDR_I F S K 4 M A __BPBGDR_M F __BPBGDR_Q F __BPBGDR_N F __BPBGDR_M F S K 1 __GFX_BLIT C
+:__BPBGDR_34
+  __BPBGDR_Q F K 1 A __BPBGDR_Q T __BPBGDR_33 B
+:__BPBGDR_35
+:__BPBGDR_32
+:__BPBGDR_30
+  __BPBGDR_K F K 1 G __BPBGDR_21 *
+  __BPBGDR_I F __BPBGDR_A F A __BPBGDR_I T __BPBGDR_20 B
+:__BPBGDR_21
+  __BPBGDR_K F K 1 E __BPBGDR_19 *
+  __BPBGDR_K F K 3 E __BPBGDR_19 *
+  __BPBGDR_V F __BPBGDR_B F A __BPBGDR_V T __BPBGDR_18 B
+:__BPBGDR_19
+  R
+
+.align 8
+:__BP_IDS  .zero 1024
+.align 8
+:__BP_AN  .zero 1536
+.align 8
+:__BP_BGB  .zero 300
+.align 8
+:__BP_BGU  .zero 1000
+.align 8
+:__BP_KIND           .quad 0
+:__BP_PTR            .quad 0
+:__BP_LEN_           .quad 0
+:__BP_O              .quad 0
+:__BP_OE             .quad 0
+:__BP_NANIM          .quad 0
+:__BP_DUE            .quad 0
+:__BP_NID            .quad 0
+:__BP_ROOT           .quad 0
+:__BP_DEEP           .quad 0
+:__BPHEXD_C          .quad 0
+:__BPB64_C           .quad 0
+:__BPDATA_P          .quad 0
+:__BPDATA_N          .quad 0
+:__BPDATA_D          .quad 0
+:__BPDATA_M          .quad 0
+:__BPDATA_E          .quad 0
+:__BPDATA_B          .quad 0
+:__BPDATA_A          .quad 0
+:__BPDATA_V          .quad 0
+:__BPDATA_K          .quad 0
+:__BPDATA_C          .quad 0
+:__BPHASH_P          .quad 0
+:__BPHASH_N          .quad 0
+:__BPHASH_H          .quad 0
+:__BPHASH_I          .quad 0
+:__BPNAME_S          .quad 0
+:__BPNAME_H          .quad 0
+:__BPNAME_D          .quad 0
+:__BPNAME_I          .quad 0
+:__BPNAME_C          .quad 0
+:__BPISDA_NODE       .quad 0
+:__BPISDA_A          .quad 0
+:__BPOUT_C           .quad 0
+:__BPOUTS_S          .quad 0
+:__BPOUTQ_P          .quad 0
+:__BPOUTQ_N          .quad 0
+:__BPOUTQ_I          .quad 0
+:__BPOUTQ_C          .quad 0
+:__BPBYID_P          .quad 0
+:__BPBYID_N          .quad 0
+:__BPBYID_H          .quad 0
+:__BPBYID_I          .quad 0
+:__BPBYID_X          .quad 0
+:__BPBYID_A          .quad 0
+:__BPUSED_NODE       .quad 0
+:__BPUSED_A          .quad 0
+:__BPUSED_X          .quad 0
+:__BPUSED_N          .quad 0
+:__BPWALK_NODE       .quad 0
+:__BPWALK_N          .quad 0
+:__BPWALK_G          .quad 0
+:__BPWALK_A          .quad 0
+:__BPPAIN_S          .quad 0
+:__BPPAIN_K          .quad 0
+:__BPPAIN_C          .quad 0
+:__BPPAIN_I          .quad 0
+:__BPPAIN_A          .quad 0
+:__BPTREE_NODE       .quad 0
+:__BPTREE_D          .quad 0
+:__BPTREE_M          .quad 0
+:__BPINLI_NODE       .quad 0
+:__BPINLI_C          .quad 0
+:__BPSKIP_P          .quad 0
+:__BPSKIP_E          .quad 0
+:__BPBLOC_P          .quad 0
+:__BPBLOC_E          .quad 0
+:__BPBLOC_G          .quad 0
+:__BPBLOC_C          .quad 0
+:__BPPAST_P          .quad 0
+:__BPPAST_E          .quad 0
+:__BPPAST_F          .quad 0
+:__BPFRAM_P          .quad 0
+:__BPFRAM_N          .quad 0
+:__BPFRAM_E          .quad 0
+:__BPFRAM_Q          .quad 0
+:__BPFRAM_A          .quad 0
+:__BPFRAM_W          .quad 0
+:__BPFRAM_H          .quad 0
+:__BPFRAM_C          .quad 0
+:__BPFRAM_S          .quad 0
+:__BPFRAM_FS         .quad 0
+:__BPFRAM_T          .quad 0
+:__BPFRAM_TOP        .quad 0
+:__BPFRAM_R          .quad 0
+:__BPFRAM_D          .quad 0
+:__BPFRAM_K          .quad 0
+:__BPFRAM_G          .quad 0
+:__BPFRAM_M          .quad 0
+:__BPFRAM_Z          .quad 0
+:__BPFRAM_Y          .quad 0
+:__BPFRAM_B          .quad 0
+:__BPSEEN_R          .quad 0
+:__BPSEEN_P          .quad 0
+:__BPSEEN_H          .quad 0
+:__BPSEEN_I          .quad 0
+:__BPSEEN_Y          .quad 0
+:__BPTICK_T          .quad 0
+:__BPTICK_I          .quad 0
+:__BPTICK_R          .quad 0
+:__BPTICK_S          .quad 0
+:__BPTICK_K          .quad 0
+:__BPIS_S            .quad 0
+:__BPBG_P            .quad 0
+:__BPBG_E            .quad 0
+:__BPBG_M            .quad 0
+:__BPBG_K            .quad 0
+:__BPBG_C            .quad 0
+:__BPBG_B            .quad 0
+:__BPBG_D            .quad 0
+:__BPBG_Q            .quad 0
+:__BPBG_A            .quad 0
+:__BPPC_S            .quad 0
+:__BPPC_A            .quad 0
+:__BPPC_D            .quad 0
+:__BPBGBA_P          .quad 0
+:__BPBGBA_I          .quad 0
+:__BPBGBA_R          .quad 0
+:__BPBGPI_S          .quad 0
+:__BPBGPI_W          .quad 0
+:__BPBGPI_H          .quad 0
+:__BPBGPI_N          .quad 0
+:__BPBGPI_P          .quad 0
+:__BPBGPI_B          .quad 0
+:__BPBGPI_Z          .quad 0
+:__BPBGPI_R          .quad 0
+:__BPBGLO_P          .quad 0
+:__BPBGLO_I          .quad 0
+:__BPBGLO_S          .quad 0
+:__BPBGBO_X          .quad 0
+:__BPBGBO_Y          .quad 0
+:__BPBGBO_W          .quad 0
+:__BPBGBO_H          .quad 0
+:__BPBGBO_S          .quad 0
+:__BPBGDR_X          .quad 0
+:__BPBGDR_Y          .quad 0
+:__BPBGDR_W          .quad 0
+:__BPBGDR_H          .quad 0
+:__BPBGDR_S          .quad 0
+:__BPBGDR_R          .quad 0
+:__BPBGDR_A          .quad 0
+:__BPBGDR_B          .quad 0
+:__BPBGDR_P          .quad 0
+:__BPBGDR_K          .quad 0
+:__BPBGDR_U          .quad 0
+:__BPBGDR_V          .quad 0
+:__BPBGDR_C          .quad 0
+:__BPBGDR_D          .quad 0
+:__BPBGDR_F          .quad 0
+:__BPBGDR_G          .quad 0
+:__BPBGDR_I          .quad 0
+:__BPBGDR_M          .quad 0
+:__BPBGDR_N          .quad 0
+:__BPBGDR_J          .quad 0
+:__BPBGDR_Z          .quad 0
+:__BPBGDR_Q          .quad 0

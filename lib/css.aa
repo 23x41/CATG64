@@ -43,6 +43,7 @@
 .const CSS_AUTO   0x7FFFFFFF00000000
 .const CSS_NONE   -1             # no colour (transparent)
 .const CSS_CUR    -2             # the text's colour
+.const CSS_UNSET  -3
 .const CSS_NBK    512            # buckets of rules
 .const CSS_MAXSH  64             # sheets of a page
 .const CSS_MAXMT  240            # rules for one element
@@ -64,74 +65,84 @@
 .const SO_IBG     96             # an inline element's own background, or CSS_NONE
 .const SO_VARS    104            # custom properties: a chain, the nearest first
 .const SO_INDENT  112
-.const SO_INHN    120            # ... up to here; the rest starts afresh
-.const SO_DISP    120            # DI_...
-.const SO_BG      128
-.const SO_MT      136            # margins: top right bottom left
-.const SO_MR      144
-.const SO_MB      152
-.const SO_ML      160
-.const SO_PT      168            # paddings
-.const SO_PR      176
-.const SO_PB      184
-.const SO_PL      192
-.const SO_BT      200            # borders: widths (0 when there is no line)
-.const SO_BR      208
-.const SO_BB      216
-.const SO_BL      224
-.const SO_BCT     232            # ... colours
-.const SO_BCR     240
-.const SO_BCB     248
-.const SO_BCL     256
-.const SO_BST     264            # ... 1 a line, 0 none
-.const SO_BSR     272
-.const SO_BSB     280
-.const SO_BSL     288
-.const SO_W       296
-.const SO_MINW    304
-.const SO_MAXW    312
-.const SO_H       320
-.const SO_MINH    328
-.const SO_BOX     336            # 1 border-box
-.const SO_FLOAT   344            # 1 left  2 right
-.const SO_POS     352            # 1 relative  2 absolute  3 fixed  4 sticky
-.const SO_FDIR    360            # 0 row  1 column  2 row-reverse  3 column-reverse
-.const SO_FWRAP   368
-.const SO_JUST    376            # 0 start  1 centre  2 end  3 between  4 around  5 evenly
-.const SO_ITEMS   384            # 0 stretch  1 centre  2 end  3 start
-.const SO_SELF    392            # the same, -1 as the container says
-.const SO_GROW    400            # * 1000
-.const SO_SHRINK  408
-.const SO_BASIS   416
-.const SO_GAPR    424
-.const SO_GAPC    432
-.const SO_GCOLS   440            # grid-template-columns: its text, and how long
-.const SO_GCOLN   448
-.const SO_GAREA   456            # grid-area's name: its hash, or 0
-.const SO_VAL     464            # vertical-align: 0 baseline  1 top  2 middle  3 bottom
-.const SO_OPAC    472            # 0: opacity 0
-.const SO_CLIP    480            # 1: clipped to nothing
-.const SO_COLL    488            # border-collapse: collapse
-.const SO_BSP     496            # border-spacing
-.const SO_JSELF   504            # justify-self / justify-items, as SO_SELF
-.const SO_CLEAR   512            # clear: below the floats at its left (1), right (2)
-.const SO_GCS     520            # a grid item's columns: the first line, the last (0 auto, < 0 from the end), how many
-.const SO_GCE     528
-.const SO_GCN     536
-.const SO_GRS     544            # ... its rows
-.const SO_GRE     552
-.const SO_GRN     560
-.const SO_GAREAS  568            # grid-template-areas: its text, and how long
-.const SO_GAREAN  576
-.const SO_TOP     584            # where position: relative and absolute put it
-.const SO_RIGHT   592
-.const SO_BOTTOM  600
-.const SO_LEFT    608
-.const SO_ZI      616            # z-index * 1000
-.const SO_GROWS   624            # grid-template-rows, as SO_GCOLS
-.const SO_GROWN   632
-.const CSS_SSZ    640
-.const CSS_SQ     80             # ... in quads
+.const SO_FILL    120            # what an <svg> is painted with (lib/brpic.aa); CSS_UNSET: as it says itself
+.const SO_STROKE  128
+.const SO_INHN    136            # ... up to here; the rest starts afresh
+.const SO_DISP    136            # DI_...
+.const SO_BG      144
+.const SO_MT      152            # margins: top right bottom left
+.const SO_MR      160
+.const SO_MB      168
+.const SO_ML      176
+.const SO_PT      184            # paddings
+.const SO_PR      192
+.const SO_PB      200
+.const SO_PL      208
+.const SO_BT      216            # borders: widths (0 when there is no line)
+.const SO_BR      224
+.const SO_BB      232
+.const SO_BL      240
+.const SO_BCT     248            # ... colours
+.const SO_BCR     256
+.const SO_BCB     264
+.const SO_BCL     272
+.const SO_BST     280            # ... 1 a line, 0 none
+.const SO_BSR     288
+.const SO_BSB     296
+.const SO_BSL     304
+.const SO_W       312
+.const SO_MINW    320
+.const SO_MAXW    328
+.const SO_H       336
+.const SO_MINH    344
+.const SO_BOX     352            # 1 border-box
+.const SO_FLOAT   360            # 1 left  2 right
+.const SO_POS     368            # 1 relative  2 absolute  3 fixed  4 sticky
+.const SO_FDIR    376            # 0 row  1 column  2 row-reverse  3 column-reverse
+.const SO_FWRAP   384
+.const SO_JUST    392            # 0 start  1 centre  2 end  3 between  4 around  5 evenly
+.const SO_ITEMS   400            # 0 stretch  1 centre  2 end  3 start
+.const SO_SELF    408            # the same, -1 as the container says
+.const SO_GROW    416            # * 1000
+.const SO_SHRINK  424
+.const SO_BASIS   432
+.const SO_GAPR    440
+.const SO_GAPC    448
+.const SO_GCOLS   456            # grid-template-columns: its text, and how long
+.const SO_GCOLN   464
+.const SO_GAREA   472            # grid-area's name: its hash, or 0
+.const SO_VAL     480            # vertical-align: 0 baseline  1 top  2 middle  3 bottom
+.const SO_OPAC    488            # 0: opacity 0
+.const SO_CLIP    496            # 1: clipped to nothing
+.const SO_COLL    504            # border-collapse: collapse
+.const SO_BSP     512            # border-spacing
+.const SO_JSELF   520            # justify-self / justify-items, as SO_SELF
+.const SO_CLEAR   528            # clear: below the floats at its left (1), right (2)
+.const SO_GCS     536            # a grid item's columns: the first line, the last (0 auto, < 0 from the end), how many
+.const SO_GCE     544
+.const SO_GCN     552
+.const SO_GRS     560            # ... its rows
+.const SO_GRE     568
+.const SO_GRN     576
+.const SO_GAREAS  584            # grid-template-areas: its text, and how long
+.const SO_GAREAN  592
+.const SO_TOP     600            # where position: relative and absolute put it
+.const SO_RIGHT   608
+.const SO_BOTTOM  616
+.const SO_LEFT    624
+.const SO_ZI      632            # z-index * 1000
+.const SO_GROWS   640            # grid-template-rows, as SO_GCOLS
+.const SO_GROWN   648
+.const SO_BGI     656            # the background picture's address: its text (0 none), and how long
+.const SO_BGIN    664
+.const SO_BGREP   672            # 0 repeat  1 repeat-x  2 repeat-y  3 no-repeat
+.const SO_BGX     680            # where: of the room the picture leaves
+.const SO_BGY     688
+.const SO_BGSZ    696            # 0 its own size  1 cover  2 contain  3 SO_BGW x SO_BGH
+.const SO_BGW     704
+.const SO_BGH     712
+.const CSS_SSZ    720
+.const CSS_SQ     90             # ... in quads
 
 .const DI_NONE    0
 .const DI_INLINE  1
@@ -333,6 +344,8 @@
   __CS_TP F U __CS_BLANK C
   D __CS_TP F A K 16 A K -8 P __CS_TP T
   U K 16 A T
+  __CS_TP F U K 24 A T  __BI_URL __CS_TP F __FX_SCPY C       # url()s in it are taken against its address
+  __CS_TP F D __STRLEN C A K 8 A K -8 P __CS_TP T
 :__CSSH_USE                    # ( rec )
   D K 8 A F Z K 16 A F D N __CSSH_X2 *
   U U __BI_URL __CS_IMPORTS C
@@ -1190,6 +1203,9 @@
 # ---------------------------------------------------------------------
 # colours: 0xRRGGBB (solid), with an alpha of 1..254 above it, CSS_NONE, CSS_CUR
 # ---------------------------------------------------------------------
+:__CS_PAINT                    # (cstr -- colour ok)  ... or none
+  D &"none" __STREQ C N __CS_COLOR *
+  ! CSS_NONE K 1 R
 :__CS_COLOR                    # (cstr -- colour ok)  cstr in small letters
   D FETCH8 K '#' E __CSCL_HEX *
   D &"rgb" __BR_PFX C __CSCL_RGB *
@@ -1631,8 +1647,11 @@
   __CS_NEXT C N __CSNU_R *
   CSS_TB __CS_VLEN0 C N __CSPD_R0 *
   __CS_OUT F K 8 A T R
-:__CS_BGIMG                    # background-image: only a gradient has a colour we can use
+:__CS_BGIMG                    # background-image: a picture; a gradient has a colour we can use
+  __CS_VP F __CS_VE F K 1 __BP_BG C
   __CS_VP F __CS_VE F &"gradient(" __CS_HASW C __CSBG_L * R
+:__CS_BGP                      # background-repeat, -position, -size
+  __CS_VP F __CS_VE F __CS_ARG F __BP_BG B
 :__CS_VBW                      # (cstr -- px ok)  a border's width
   D CSS_BWID __CS_KW C __CSVB_K *
   ! __CS_LEN C D N __CSVB_R *
@@ -1716,6 +1735,7 @@
 :__CSDC_N
   ! __CS_DECOR B
 :__CS_BGND                     # background: its colour (a gradient: its first)
+  __BP_BGCLEAR C __CS_VP F __CS_VE F K 0 __BP_BG C       # its picture (lib/brpic.aa)
   CSS_NONE __CS_OUT F T
 :__CSBG_L
   __CS_NEXT C N __CSNU_R *
@@ -1902,6 +1922,7 @@
   CSS_AUTO CSS_W0 SO_BASIS A T
   CSS_AUTO CSS_W0 SO_TOP A T CSS_AUTO CSS_W0 SO_RIGHT A T CSS_AUTO CSS_W0 SO_BOTTOM A T CSS_AUTO CSS_W0 SO_LEFT A T
   K 1000 CSS_W0 SO_SHRINK A T
+  CSS_UNSET CSS_W0 SO_FILL A T CSS_UNSET CSS_W0 SO_STROKE A T
   K -1 CSS_W0 SO_SELF A T K -1 CSS_W0 SO_JSELF A T
   K 1 CSS_W0 SO_OPAC A T K 2 CSS_W0 SO_BSP A T
   CSS_W0 CSS_WK CSS_SSZ MOVE
@@ -2296,6 +2317,7 @@
 .string "border-spacing" .string "clear" .string "right" .string "bottom" .string "inset" .string "z-index"
 .string "grid-row" .string "grid-column-start" .string "grid-column-end" .string "grid-row-start"
 .string "grid-row-end" .string "grid-area" .string "grid-template-areas" .string "grid-template-rows"
+.string "background-repeat" .string "background-position" .string "background-size" .string "fill" .string "stroke"
 .byte 0
 .align 8
 :CSS_PT                       # where in a style it goes, what the reader needs, how many cells "inherit" copies
@@ -2414,6 +2436,11 @@
 .quad __CS_AREA SO_GAREA 0 0                 # grid-area
 .quad __CS_RAW SO_GAREAS 0 2                 # grid-template-areas
 .quad __CS_RAW SO_GROWS 0 2                  # grid-template-rows
+.quad __CS_BGP SO_BGREP 2 1                  # background-repeat
+.quad __CS_BGP SO_BGX 3 2                    # background-position
+.quad __CS_BGP SO_BGSZ 4 3                   # background-size
+.quad __CS_ONE SO_FILL __CS_PAINT 1          # fill
+.quad __CS_ONE SO_STROKE __CS_PAINT 1        # stroke
 :CSS_PH .zero 1024
 :CSS_ARO .quad SO_GRS SO_GCS SO_GRE SO_GCE
 :CSS_NOBLK .quad 0 0
@@ -2505,7 +2532,7 @@
 :CSS_UA                       # the browser's own sheet
 .ascii "html,body,div,p,h1,h2,h3,h4,h5,h6,ul,ol,menu,dir,dl,dt,dd,pre,listing,xmp,blockquote,hr,form,fieldset,legend,address{display:block}"
 .ascii "section,article,header,footer,nav,main,aside,figure,figcaption,center,details,summary,hgroup,search,dialog,optgroup{display:block}"
-.ascii "li{display:list-item} [hidden],script,style,template,noscript,svg,math,meta,link,base,col,colgroup,datalist,param,source,track,area,map{display:none}"
+.ascii "li{display:list-item} [hidden],script,style,template,noscript,math,meta,link,base,col,colgroup,datalist,param,source,track,area,map{display:none}"
 .ascii "dialog:not([open]),details:not([open])>*:not(summary){display:none} summary{list-style:disc}"
 .ascii "table{display:table} tr{display:table-row;vertical-align:middle} thead,tbody,tfoot{display:table-row-group} caption{display:table-caption;text-align:center}"
 .ascii "td,th{display:table-cell;vertical-align:inherit}"
@@ -2726,8 +2753,8 @@
 :CSS_SL       .zero 1024           # the sheets in use: text, length
 :CSS_FT       .zero 2048           # the linked ones fetched: hash of the address, text, length
 :CSS_MT       .zero 3840           # what applies to an element: order, block
-:CSS_W0       .zero 640            # a style as it begins
-:CSS_WK       .zero 640            # the one being made
+:CSS_W0       .zero 720            # a style as it begins
+:CSS_WK       .zero 720            # the one being made
 :__CS_T1      .zero 512
 :__CS_T2      .zero 512
 :__CS_URLK    .zero 2560

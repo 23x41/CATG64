@@ -105,6 +105,9 @@ else:
     ok(at(85, 35) == 0xFFFFA500, f"<use> with its own fill ({at(85, 35):08x})")
     ok(abs((at(50, 45) >> 24) - 128) <= 2, f"half see-through, moved and scaled by its group ({at(50, 45):08x})")
 ok(decode(b"<svg><path d='M0 0L", 40, 40)[1] in "01", "cut off: it ends")
+ok(decode(b"<!DOCTYPE html><html><body><svg width='9' height='9'><rect width='9' height='9'/></svg></body></html>")[1] == "0", "a page with an <svg> in it is not a picture: 0")
+got, why = decode(b"\xef\xbb\xbf<?xml version='1.0'?>\n<!DOCTYPE svg PUBLIC '-//W3C//DTD SVG 1.1//EN' 'x' [ <!ENTITY a 'b'> ]>\n<!-- <svg> --><svg width='7' height='5'><rect width='9' height='9'/></svg>")
+ok(got is not None and got[0] == 7 and got[1] == 5 and got[2][0] == 0xFF000000, f"an XML header, a doctype and a comment before it ({why})")
 ok(decode(b"<p>not a picture at all</p>")[1] == "0", "another kind of file: 0")
 
 print(f"failures: {bad}")

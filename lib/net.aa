@@ -842,7 +842,32 @@
 
 :__N_RESOLVE                   # (name -- ip ok)  dotted, or the first A record
   D __N_A2IP C __NRS_IP *
-  ! K 1 __N_DNSBUILD C D N __NRS_BAD *
+  !
+:__NRS_WAIT                    # there is one buffer for answers: workers (lib/netmany.aa) ask in turn
+  __NRS_BUSY F __NM_ACT F N N P N __NRS_MINE *
+  __NET_POLL C __N_CANCEL C N __NRS_WAIT *
+  ! K 0 K 0 R
+:__NRS_MINE                    # ( name )
+  K 1 __NRS_BUSY T  D __NRS_NAME T  K 0xCBF29CE484222325 __NRS_H T
+:__NRS_HL                      # ( p )
+  D FETCH8 D N __NRS_HE *
+  __NRS_H F X K 0x100000001B3 M __NRS_H T  K 1 A __NRS_HL B
+:__NRS_HE
+  ! ! __NRS_TAB
+:__NRS_FL                      # ( entry )  8 names are remembered for a minute: hash, address, until when
+  D F __NRS_H F E U K 16 A F __TICKS F G P __NRS_KNOWN *
+  K 24 A D __NRS_TABE L __NRS_FL *
+  ! __NRS_NAME F __NRS_ASK C                     # ( ip ok )
+  D N __NRS_OUT *
+  __NRS_NEXT F K 24 M __NRS_TAB A __NRS_P T  __NRS_NEXT F K 1 A K 7 P __NRS_NEXT T
+  __NRS_H F __NRS_P F T  U __NRS_P F K 8 A T  __TICKS F K 6000 A __NRS_P F K 16 A T
+:__NRS_OUT
+  K 0 __NRS_BUSY T R
+:__NRS_KNOWN
+  K 8 A F K 1 __NRS_OUT B
+
+:__NRS_ASK                     # (name -- ip ok)
+  K 1 __N_DNSBUILD C D N __NRS_BAD *
   __N_DNS F K 53 __N_DNSQ C K 1 E N __NRS_NO0 *
   K 0 __N_DBAD T
   __N_DMSG K 3 A FETCH8 K 15 P __NRS_NO0 *
@@ -1130,6 +1155,7 @@
 .align 8
 :__NM_CUR    .quad 0           # which of lib/netmany.aa's workers is running, or 0
 :__NM_POLLH  .quad 0
+:__NM_ACT    .quad 0           # how many of them are at it
 :__NM_STRAYH .quad 0
 :__N_BDF     .quad -1
 :__NPR_ID    .quad 0
@@ -1229,6 +1255,13 @@
 :__NDB_Q     .quad 0
 :__NDB_LEN   .quad 0
 :__NDB_LL    .quad 0
+:__NRS_BUSY  .quad 0         # somebody waits for an answer
+:__NRS_NEXT  .quad 0
+:__NRS_NAME  .quad 0
+:__NRS_H     .quad 0
+:__NRS_P     .quad 0
+:__NRS_TAB   .zero 192
+:__NRS_TABE
 :__NDQ_P     .quad 0
 :__NDQ_S     .quad 0
 :__NDQ_LN    .quad 0

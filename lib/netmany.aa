@@ -118,6 +118,8 @@
 :__NM_START
   __NM_LEFT F N __NMS_R *
   __NET_LOCK C K 1 __NET_HOLD T
+  __NM_ACT F __NMS_1 * K 0 __NRS_BUSY T
+:__NMS_1
   K 1
 :__NMS_L                       # ( worker )
   D NM_WORKERS L N __NMS_E *
@@ -385,7 +387,6 @@
 .quad __DSTOP __RSEED
 .quad 0
 :__NM_B     .quad 0            # the memory; 1: there is none
-:__NM_ACT   .quad 0            # how many workers are at it
 :__NM_LEFT  .quad 0            # jobs not finished
 :__NM_AHEAD .quad 0            # ... of kind 1
 :__NM_SELF  .quad 0            # 1: the program itself fetches too

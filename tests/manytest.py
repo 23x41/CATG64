@@ -25,7 +25,8 @@ def ok(cond, what):
     if not cond: bad += 1
 
 
-US, THEM = bytes([10, 0, 2, 15]), bytes([10, 0, 2, 2])
+US, THEM, OTHER = bytes([10, 0, 2, 15]), bytes([10, 0, 2, 2]), bytes([10, 0, 2, 9])
+NAMES = {b"one.test": THEM, b"two.test": OTHER}
 MAC, OURMAC = b"\x52\x55\x0a\x00\x02\x02", b"\x52\x54\x00\x12\x34\x56"
 
 
@@ -41,27 +42,29 @@ def body(name): return bytes((ord(name[-1]) * 7 + i * i // 5) & 255 for i in ran
 
 class Peer:
     """the other end of the wire; time is in turns"""
-    def __init__(s): s.con, s.out, s.now, s.reqs, s.most, s.bad, s.log = {}, [], 0, [], 0, 0, []
+    def __init__(s): s.con, s.out, s.now, s.reqs, s.most, s.bad, s.dns, s.lost = {}, [], 0, [], 0, 0, [], []
 
     def eth(s, typ, b): s.out.append(OURMAC + MAC + struct.pack(">H", typ) + b)
 
     def tcp(s, c, fl, data=b"", seq=None):
         h = struct.pack(">HHIIBBHHH", 80, c["port"], (c["nxt"] if seq is None else seq) & 0xFFFFFFFF, c["rcv"], 0x50, fl, 64000, 0, 0) + data
-        ck = csum(THEM + US + struct.pack(">HH", 6, len(h)) + h)
+        ck = csum(c["ip"] + US + struct.pack(">HH", 6, len(h)) + h)
         h = h[:16] + struct.pack(">H", ck) + h[18:]
-        ip = struct.pack(">BBHHHBBH", 0x45, 0, 20 + len(h), 1, 0, 64, 6, 0) + THEM + US
+        ip = struct.pack(">BBHHHBBH", 0x45, 0, 20 + len(h), 1, 0, 64, 6, 0) + c["ip"] + US
         s.eth(0x0800, ip[:10] + struct.pack(">H", csum(ip)) + ip[12:] + h)
 
     def frame(s, f):
         typ, b = f[12:14], f[14:]
         if typ == b"\x08\x06":
-            if b[7] == 1 and b[24:28] == THEM: s.eth(0x0806, b[:7] + b"\x02" + MAC + THEM + OURMAC + US)
+            if b[7] == 1 and b[24:28] in (THEM, OTHER): s.eth(0x0806, b[:7] + b"\x02" + MAC + b[24:28] + OURMAC + US)
             return
         n = struct.unpack(">H", b[2:4])[0]; p = b[20:n]
+        if b[9] == 17: s.ask(p); return
+        s.peer = b[16:20]
         if csum(b[:20]) or csum(b[12:20] + struct.pack(">HH", 6, len(p)) + p): s.bad += 1
         sp, dp, seq, ack, off, fl, win = struct.unpack(">HHIIBBH", p[:16]); data = p[(off >> 4) * 4:]
         if fl & 2:
-            c = s.con[sp] = dict(port=sp, nxt=1000 + sp, rcv=seq + 1, una=1001 + sp, buf=b"", send=b"", due=None, open=True, win=win)
+            c = s.con[sp] = dict(ip=s.peer, port=sp, nxt=1000 + sp, rcv=seq + 1, una=1001 + sp, buf=b"", send=b"", due=None, open=True, win=win)
             if dp != 80:
                 h = struct.pack(">HHIIBBHHH", dp, sp, 0, seq + 1, 0x50, 0x14, 0, 0, 0); ck = csum(THEM + US + struct.pack(">HH", 6, 20) + h)
                 ip = struct.pack(">BBHHHBBH", 0x45, 0, 40, 1, 0, 64, 6, 0) + THEM + US
@@ -78,14 +81,25 @@ class Peer:
         if sep:
             n = int((re.search(rb"Content-Length: (\d+)", head) or [0, 0])[1])
             if len(rest) >= n:
-                m, path = head.decode().split()[:2]; c["buf"] = rest[n:]; s.reqs.append((sp, m, path, rest[:n]))
+                m, path = head.decode().split()[:2]; c["buf"] = rest[n:]; s.reqs.append((sp, m, path, rest[:n], c["ip"], (re.search(rb"Host: (\S+)", head) or [0, b""])[1]))
                 b = body(path) if m == "GET" and "gone" not in path else b"got " + rest[:n]
                 st = b"404 Not Found" if "gone" in path else b"200 OK"
                 c["due"] = s.now + (10 ** 9 if "never" in path else 12); c["ans"] = b"HTTP/1.1 " + st + b"\r\nContent-Length: %d\r\n\r\n" % len(b) + b
                 s.most = max(s.most, sum(x["due"] is not None or bool(x["send"]) for x in s.con.values()))
 
+    def ask(s, p):
+        """a name is asked for: the answer comes a while later"""
+        q = p[8:]; name, i = [], 12
+        while q[i]: name.append(q[i + 1:i + 1 + q[i]]); i += q[i] + 1
+        s.dns.append((b".".join(name), s.now))
+        a = q[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + q[12:i + 5] + b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4" + NAMES[b".".join(name)]
+        u = b"\0\x35" + p[:2] + struct.pack(">HH", 8 + len(a), 0) + a
+        ip = struct.pack(">BBHHHBBH", 0x45, 0, 20 + len(u), 1, 0, 64, 17, 0) + THEM + US
+        s.lost.append((s.now + 6, ip[:10] + struct.pack(">H", csum(ip)) + ip[12:] + u))
+
     def turn(s):
         s.now += 1
+        for x in [x for x in s.lost if x[0] <= s.now]: s.lost.remove(x); s.eth(0x0800, x[1])
         for c in s.con.values():
             if c["due"] is not None and s.now >= c["due"]: c["send"] += c["ans"]; c["due"] = None
         for _ in range(6):                                      # a segment of each in turn: mixed up
@@ -121,8 +135,9 @@ STUB = f"""
 G = "http://10.0.2.2/"
 ALONE = [G + "file" + c for c in "abcdefghijklmnopqrst"]
 LATER = [G + "one", G + "gone", "http://10.0.2.2:81/refused", G + "two", G + "form"]
+NAMED = ["http://" + h + ".test/n" + c for c in "abcdef" for h in ("one", "two")]
 NEVER = [G + "never" + c for c in "abcdefghi"]
-strings = "".join(f':{n}{i} .string "{u}"\n' for n, l in (("A", ALONE), ("L", LATER), ("V", NEVER)) for i, u in enumerate(l))
+strings = "".join(f':{n}{i} .string "{u}"\n' for n, l in (("A", ALONE), ("L", LATER), ("N", NAMED), ("V", NEVER)) for i, u in enumerate(l))
 add = lambda n, l: "".join(f"  {n}{i} K 1 __NM_ADD C !\n" for i in range(len(l)))
 OUT = 0xE000000
 src = "MAIN B\n" + STUB + strings + f""":FORM .string "name=Rosalind&n=51"
@@ -130,10 +145,12 @@ src = "MAIN B\n" + STUB + strings + f""":FORM .string "name=Rosalind&n=51"
 :JB .quad 0
 :MAIN
   SPARE __SPAREHOOK T  K 1 __N_CARD T K 1 __N_STATE T K 0x0A00020F __N_IP T K 0xFFFFFF00 __N_MASK T
-  K 0x563412005452 __N_MAC T
+  K 0x563412005452 __N_MAC T  K 0x0A000202 __N_DNS T
   __WC_START C {OUT} T
   __NM_ON C {OUT + 8} T
   K 1 __WC_AHEAD T
+{add("N", NAMED)}  __NM_RUN C  __WC_NEWPAGE C
+  K 1 {OUT + 88} T
 {add("A", ALONE)}  __NM_RUN C  K 0 __WC_AHEAD T
   K 17 GETREG __DSTOP F Z S {OUT + 16} T
 {"".join(f"  A{i} K {0x4000000 + i * 0x10000} K 0x10000 __WC_GET C {OUT + 0x100 + i * 8} T" + chr(10) for i in range(len(ALONE)))}
@@ -196,13 +213,16 @@ while True:
         for i, f in enumerate(peer.out[:FRAMES]):
             a = 0xC000000 + i * 2048; struct.pack_into("<q", em.mem, a, len(f)); em.mem[a + 8:a + 8 + len(f)] = f
         put("INN", min(len(peer.out), FRAMES)); peer.out = peer.out[FRAMES:]
-    if rd(OUT + 24) and "ahead" not in marks: marks["ahead"] = (len(peer.reqs), len(peer.con), peer.most)
+    if rd(OUT + 88) and "names" not in marks: marks["names"] = len(peer.reqs); named, peer.reqs, peer.most = peer.reqs, [], 0
+    if rd(OUT + 24) and "ahead" not in marks: marks["ahead"] = (len(peer.reqs), len({r[0] for r in peer.reqs}), peer.most)
     if rd(OUT + 48) and esc is None and sum("never" in r[2] for r in peer.reqs) >= 7: esc = steps; put("KEYS", 27)
     if why == "halted": break
     if not why.startswith("step limit"): raise SystemExit(f"the program stopped: {why}")
     if steps > 40_000_000: raise SystemExit("no end in sight: " + em.out.getvalue().decode("latin-1")[-800:])
 
 ok(rd(OUT) == 1 and rd(OUT + 8) == 1, "the memory is there, and the workers")
+ok(len(named) == len(NAMED) and all(r[4] == NAMES[r[5]] for r in named), "two servers by name: every request went to the right one")
+ok(sorted(n for n, _ in peer.dns) == [b"one.test", b"two.test"], f"and each name was looked up once ({len(peer.dns)})")
 n, c, most = marks["ahead"]
 ok(n == len(ALONE) and c == 7 and most == 7, f"{len(ALONE)} files: {n} requests on {c} connections, {most} at once")
 got = [bytes(em.mem[0x4000000 + i * 0x10000:][:rd(OUT + 0x100 + i * 8)]) if rd(OUT + 0x100 + i * 8) >= 0 else None for i in range(len(ALONE))]

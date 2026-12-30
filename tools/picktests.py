@@ -25,7 +25,7 @@ OWN = {"apptest": "calc date guess hello primes orf gc translate kmers codonuse"
        "helixtest": "games/helix"}
 # the kernel: what each library is tested by, beyond the core job
 WINDOWS = "guitest multiwintest"
-LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "browsetest jsdomtest", "brimg": "browsetest imgnettest", "browse": "browsetest jsdomtest imgnettest", "conf": "settingstest", "brbox": "boxtest browsetest jsdomtest", "css": "csstest boxtest browsetest jsdomtest",
+LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "browsetest jsdomtest", "brimg": "browsetest imgnettest", "browse": "domtest browsetest jsdomtest imgnettest", "conf": "settingstest", "brbox": "boxtest browsetest jsdomtest", "css": "csstest boxtest browsetest jsdomtest",
        "webcache": "webcachetest manytest", "netmany": "manytest", "webserve": "servetest", "duo": "duotest", "brahead": "browsetest jsdomtest", "cookie": "cookietest imgnettest", "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
        "gatc": "apptest", "gatcfs": "apptest", "gatchex": "apptest", "gatcnet": "apptest", "gatcrt": "apptest", "gfx": "gfxtest", "gui": WINDOWS,
        "http": "webgettest webcachetest manytest imgnettest browsetest cookietest", "img": "imgtest jpegtest webptest viewtest", "svg": "webptest browsetest", "webp": "webptest browsetest", "brpic": "browsetest imgnettest", "brmore": "browsetest", "js": "jstest jsdomtest", "jsco": "jstest jsdomtest", "jsjit": "jstest jsdomtest browsetest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",

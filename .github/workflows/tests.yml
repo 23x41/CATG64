@@ -381,6 +381,18 @@ jobs:
       - name: "JavaScript (lib/js.aa): the language, built-ins, errors and the garbage collector, against node's output"
         if: contains(needs.pick.outputs.tests, ' jstest ')
         run: python3 tests/jstest.py
+  jsdom:
+    # a job of its own: it takes half an hour
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' jsdom ')
+    name: JavaScript in the browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
       - name: "JavaScript in the browser (lib/jsdom.aa): the DOM from scripts, events, clicks, relayout and timers"
         if: contains(needs.pick.outputs.tests, ' jsdomtest ')
         run: python3 tests/jsdomtest.py

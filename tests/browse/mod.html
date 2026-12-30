@@ -1,0 +1,16 @@
+<html><head><title>Module page</title>
+<script type="importmap">{"imports": {"count": "./mod/count.mjs", "lib/": "./mod/lib/"}}</script>
+<script type="module">
+import count, { add } from "count";
+import * as names from "lib/names.mjs";
+add(2);
+document.getElementById("a").textContent = "count " + count() + " of " + names.list.join("+");
+document.getElementById("b").textContent = "order " + order.join(" ");
+import("./mod/late.mjs").then((m) => { document.getElementById("c").textContent = m.default(); });
+</script>
+<script type="module" src="mod/none.mjs"></script>
+<script type="module">document.getElementById("d").textContent = "after a missing one";</script>
+<script nomodule>document.title = "old"; order.push("nomodule");</script>
+<script>var order = ["classic"];</script>
+</head><body><p id="a">no modules</p><p id="b">none</p><p id="c">not yet</p><p id="d">stopped</p>
+<script>order.push("body");</script></body></html>

@@ -94,7 +94,7 @@ CASES = [
 
 # ---------------------------------------------------------------------
 ONLY = os.environ.get("JSDT_ONLY")              # JSDT_ONLY=text: only the cases with it, and not the OS part
-PARTS = ["dom0", "dom1", "dom2", "dom3", "arena", "arena256", "os", "net"]
+PARTS = ["dom0", "dom1", "dom2", "dom3", "arena", "arena256", "os", "net", "mod"]
 if len(sys.argv) < 2:                           # each part in a process of its own, a few at a time
     with concurrent.futures.ThreadPoolExecutor(max(1, min(len(PARTS), (os.cpu_count() or 2) - 1))) as pool:
         for r in pool.map(lambda p: subprocess.run([sys.executable, os.path.abspath(__file__), p], capture_output=True, text=True), PARTS[:4] if ONLY else PARTS):
@@ -110,7 +110,7 @@ def done():
     sys.exit(1 if bad else 0)
 
 
-print(f"{PART}: " + ("scripts in the browser, in the OS (1024x768)" if PART in ("os", "net") else "the DOM from JavaScript, without the OS"))
+print(f"{PART}: " + ("scripts in the browser, in the OS (1024x768)" if PART in ("os", "net", "mod") else "the DOM from JavaScript, without the OS"))
 BR_SRC, JS_SRC = 0x7A00000, 0x7000000
 prog = C.assemble("""MAIN B
 :MAIN
@@ -196,7 +196,7 @@ if PART == "arena":
 
 W, H = 1024, 768
 DISK = E.disk_of("tests/browse/js.html", "tests/browse/page2.html", "tests/browse/net.html",
-                 "tests/browse/lib.js", "tests/browse/data.json")
+                 "tests/browse/lib.js", "tests/browse/data.json", "tests/browse/mod.html", "tests/browse/mod")
 items, _, _ = C.load_program(E.KERNEL)
 meta = C.load_program.meta
 bundle = C.build_bundle(meta.builtins)
@@ -276,6 +276,17 @@ if PART == "os":
     ok(press("\n", "browse: drawn") and find("kept hi") and q(lab("__BR_NH")) == 0,
        "Enter: the submit listener ran and preventDefault kept the page")
     ok(press("\x1b", "browse: drawn") and press("q", "browse: bye"), "Escape, q: back to the shell")
+    done()
+
+if PART == "mod":                               # lib/jsmod.js: import and export
+    ok(press("js mod/main.mjs\n", "module says 3 [ 'x', 'y' ] 3 names,main,count"), "js main.mjs: import, import(), a JSON module, await outside a function")
+    until("catg> ", after=len(text()) - 20)
+    ok(press("browse mod.html\n", "browse: drawn"), "browse mod.html: a page with modules")
+    ok(find("count 4 of x+y"), "<script type=module>: names from other files, through the import map")
+    ok(find("order classic body names count"), "modules run after the page's other scripts, each file once, nomodule never")
+    ok(find("late from late.mjs"), "import() and import.meta.url")
+    ok(find("after a missing one"), "a module that is not there stops only itself")
+    ok(press("q", "browse: bye"), "q: back to the shell")
     done()
 
 ok(press("browse net.html\n", "browse: drawn"), "browse net.html: a page that fetches")

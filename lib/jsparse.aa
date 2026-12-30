@@ -528,6 +528,241 @@
 :__JSPS_E
   ! R
 
+# ---------------------------------------------------------------------
+# modules: what import and export say goes into two lists; the names are
+# linked by lib/jsmod.js.  A record: +0 next  +8 the module named, or 0
+# +16 the name there (0: all of it, JV_UNDEF: nothing)  +24 the name here
+# (exports: the one given out, JV_UNDEF for export *)  +32 its type.
+# ---------------------------------------------------------------------
+:__JS_NOTMOD
+  __JS_INMOD F __JSNM_R *
+  __JS_TOKLINE C __JS_ELINE T
+  &"import and export are for modules (NAME.mjs, or <script type=module>)" __JS_SYNMSG B
+:__JSNM_R
+  R
+:__JS_MADD                     # (there here list --)  a record more, at the front
+  K 40 __JS_AALLOC C                             # ( there here list r )
+  U F U T  D @ T                                 # ( there here r )
+  D { K 24 A T } K 16 A T R
+:__JS_MFROM                    # (list old --)  from "x": of the records before old
+  __JS_S_FROM F __JS_ISNAME C N __JS_SYNTAX *
+  __JS_NEXT C
+:__JS_MSPEC
+  __JS_TT C K 2 E N __JS_SYNTAX *
+  __JS_TV C __JS_NEXT C __JS_MTYPE C             # ( list old spec type )
+  @ K 3 ' F                                      # ( list spec type old r )
+:__JSMF_L
+  U U E __JSMF_E *
+  K 3 ' U K 8 A T  K 2 ' U K 32 A T  F __JSMF_L B
+:__JSMF_E
+  ! ! ! ! ! R
+:__JS_MTYPE                    # (-- type)  with { type: "json" }
+  __JS_S_WITH F __JS_ISNAME C __JSMT_Y *
+  JV_UNDEF R
+:__JSMT_Y
+  __JS_NEXT C K '{' __JS_NEEDP C JV_UNDEF
+:__JSMT_L
+  K '}' __JS_EATP C __JSMT_R *
+  ! __JS_PKEY C ! K ':' __JS_NEEDP C __JS_PKEY C K ',' __JS_EATP C ! __JSMT_L B
+:__JSMT_R
+  R
+:__JSST_IMPORT
+  __JS_NOTMOD C __JS_NEXT C __JS_MIMP F {
+  __JS_TT C K 2 E __JSIM_SPEC *
+  __JS_TT C K 3 E N __JSIM_1 *
+  __JS_S_DEFLT F __JS_PNAME C __JS_MIMP __JS_MADD C
+  K ',' __JS_EATP C N __JSIM_FROM *
+:__JSIM_1
+  K '*' __JS_EATP C __JSIM_NS *
+  K '{' __JS_NEEDP C
+:__JSIM_L
+  K '}' __JS_EATP C __JSIM_FROM *
+  __JS_PKEY C
+  __JS_S_AS F __JS_ISNAME C __JSIM_AS *
+  D __JSIM_AD B
+:__JSIM_AS
+  __JS_NEXT C __JS_PNAME C
+:__JSIM_AD
+  __JS_MIMP __JS_MADD C
+  K ',' __JS_EATP C __JSIM_L *
+  K '}' __JS_NEEDP C __JSIM_FROM B
+:__JSIM_NS
+  __JS_S_AS F __JS_ISNAME C N __JS_SYNTAX *
+  __JS_NEXT C K 0 __JS_PNAME C __JS_MIMP __JS_MADD C
+:__JSIM_FROM
+  __JS_S_FROM F __JS_ISNAME C N __JS_SYNTAX *
+  __JS_NEXT C
+:__JSIM_SPEC
+  JV_UNDEF JV_UNDEF __JS_MIMP __JS_MADD C        # (it is loaded, whatever is taken from it)
+  __JS_MIMP } __JS_MSPEC C
+  __JS_SEMI C JN_EMPTY __JS_NODE B
+
+:__JSST_EXPORT
+  __JS_NOTMOD C __JS_NEXT C
+  K '*' __JS_EATP C __JSEX_ALL *
+  K '{' __JS_EATP C __JSEX_LIST *
+  JK_DEFAULT __JS_EATK C __JSEX_DEF *
+  __JS_PSTMT C                                   # a declaration: each name it makes
+:__JSEX_DECL
+  D F JN_FUNDECL E __JSEX_FUN *
+  D F JN_VAR E N __JS_SYNTAX *
+  __JS_FVH F { __JS_FVT F { K 0 __JS_FVH T K 0 __JS_FVT T
+  D K 24 A F
+:__JSEX_V
+  D N __JSEX_VE *
+  D K 8 A F __JS_ADDVARS C F __JSEX_V B
+:__JSEX_VE
+  ! __JS_FVH F
+:__JSEX_N
+  D N __JSEX_NE *
+  D K 8 A F D __JS_MEXP __JS_MADD C F __JSEX_N B
+:__JSEX_NE
+  ! } __JS_FVT T } __JS_FVH T R
+:__JSEX_FUN
+  D K 16 A F K 16 A F D __JS_MEXP __JS_MADD C R
+:__JSEX_ALL
+  __JS_MEXP F {
+  __JS_S_AS F __JS_ISNAME C __JSEX_AS *
+  K 0 JV_UNDEF __JSEX_A1 B
+:__JSEX_AS
+  __JS_NEXT C K 0 __JS_PKEY C
+:__JSEX_A1
+  __JS_MEXP __JS_MADD C __JSEX_FROM B
+:__JSEX_LIST
+  __JS_MEXP F {
+:__JSEX_L
+  K '}' __JS_EATP C __JSEX_LE *
+  __JS_PKEY C
+  __JS_S_AS F __JS_ISNAME C __JSEX_LA *
+  D __JSEX_L1 B
+:__JSEX_LA
+  __JS_NEXT C __JS_PKEY C
+:__JSEX_L1
+  __JS_MEXP __JS_MADD C
+  K ',' __JS_EATP C __JSEX_L *
+  K '}' __JS_NEEDP C
+:__JSEX_LE
+  __JS_S_FROM F __JS_ISNAME C __JSEX_FROM *
+  } ! __JSEX_END B
+:__JSEX_FROM                   # ( r: the exports before )
+  __JS_MEXP } __JS_MFROM C
+  JV_UNDEF JV_UNDEF __JS_MIMP __JS_MADD C        # that module is loaded in its turn, like an import
+  __JS_MEXP F K 8 A F __JS_MIMP F K 8 A T  __JS_MEXP F K 32 A F __JS_MIMP F K 32 A T
+:__JSEX_END
+  __JS_SEMI C JN_EMPTY __JS_NODE B
+:__JSEX_DEF                    # export default: a const called default, or a function or class of its own name
+  JK_FUNCTION __JS_ISK C __JSEX_DF *
+  __JS_ISASYNCFN C __JSEX_DAF *
+  JN_VAR __JS_NODE C JK_CONST K 16 __JS_SETF C
+  JN_IDENT __JS_NODE C                           # ( var ident )
+  __JS_PASSIGN C __JS_S_DEFLT F __JS_NAMEFN C    # ( var ident value )
+  D F JN_CLASS E __JSEX_DC *
+:__JSEX_D1
+  U __JS_S_DEFLT F K 16 __JS_SETF C !
+:__JSEX_D2
+  K 0 K 0 K 3 ' __JS_LADD C !                    # ( var ident value cell )
+  D { K 16 A T ! } K 24 __JS_SETF C
+  D K 24 A F K 8 A F K 16 A F __JS_S_DEFLT F Z   # ( var default local )
+  Z __JS_MEXP __JS_MADD C __JS_SEMI C R
+:__JSEX_DC
+  D K 16 A F N __JSEX_D1 *
+  U U K 16 A F K 16 __JS_SETF C ! __JSEX_D2 B
+:__JSEX_DAF
+  __JS_NEXT C K 1 __JS_PASYNC T
+:__JSEX_DF
+  JK_FUNCTION __JSST_FUN C                       # ( fundecl )
+  D K 16 A F D K 16 A F __JSEX_DFN *
+  __JS_S_DEFLT F K 16 __JS_SETF C
+:__JSEX_DFN
+  K 16 A F __JS_S_DEFLT F __JS_MEXP __JS_MADD C R
+
+:__JSPR_IMPORT                 # import(x), import.meta: calls of __import, __importmeta (lib/jsmod.js)
+  __JS_NEXT C JN_CALL __JS_NODE C
+  K '.' __JS_EATP C __JSPR_META *
+  K '(' __JS_NEEDP C
+  JN_IDENT __JS_NODE C &"__import" __JS_NAME C K 16 __JS_SETF C K 16 __JS_SETF C
+  __JS_NOIN F { K 0 __JS_NOIN T
+  K 0 K 0 __JS_PASSIGN C __JS_LADD C __JSPR_BASE C
+  K ',' __JS_EATP C N __JSPR_I1 *
+  K ')' __JS_ISP C __JSPR_I1 *
+  __JS_PASSIGN C __JS_LADD C K ',' __JS_EATP C !
+:__JSPR_I1
+  ! K 24 __JS_SETF C K ')' __JS_NEEDP C } __JS_NOIN T R
+:__JSPR_META
+  __JS_PNAME C !
+  JN_IDENT __JS_NODE C &"__importmeta" __JS_NAME C K 16 __JS_SETF C K 16 __JS_SETF C
+  K 0 K 0 __JSPR_BASE C ! K 24 __JS_SETF B
+:__JSPR_BASE                   # ( h t -- h t )  one more argument: this script's own address
+  JN_STR __JS_NODE C __JS_MBASE F K 16 __JS_SETF C __JS_LADD B
+
+:__JSMN_PARSE                  # __modparse(url, text): [scope, program, imports, exports]
+  Z ! D K 0 __JS_AGET C __JS_INTERN C __JS_PIN C __JS_MBASE T
+  K 1 __JS_INMOD T K 1 __JS_MODN T K 0 __JS_MIMP T K 0 __JS_MEXP T
+  __JS_MBASE F K 16 A __JS_FILEOF C __JS_SCRIPT C
+  K 1 __JS_AGET C K 16 A __JSMN_P1 __JS_PROTECT C        # ( [program |] threw )
+  K 0 __JS_SCRID T K 0 __JS_INMOD T JV_UNDEF __JS_MBASE T
+  D N __JSMN_OK *
+  ! __JS_EXC F __JS_THROW B
+:__JSMN_OK
+  ! __JS_NEWARR C
+  D __JS_GENV F __JS_NEWENV C __JS_APUSH C
+  D __JSMN_PROG F D K 40 A D F K 288 O Z T __JS_INT C __JS_APUSH C
+  D __JS_MIMP F __JSMN_LIST C __JS_APUSH C
+  D __JS_MEXP F __JSMN_LIST C __JS_APUSH C R
+:__JSMN_P1
+  __JS_SRCCOPY C __JS_PARSE C __JSMN_PROG T R
+:__JSMN_LIST                   # (records -- array)  the last one first
+  __JS_NEWARR C Z
+:__JSML_L                      # ( a r )
+  D N __JSML_E *
+  __JS_NEWARR C
+  K 8
+:__JSML_F                      # ( a r e off )
+  K 2 ' U A F D __JSML_1 *
+  ! K 1                                          # 0: the number
+:__JSML_1
+  K 2 ' Z __JS_APUSH C
+  K 8 A D K 40 E N __JSML_F *
+  ! K 2 ' Z __JS_APUSH C F __JSML_L B
+:__JSML_E
+  ! R
+:__JS_FILEOF                   # (cstr -- cstr)  after its last slash
+  D
+:__JSFO_L                      # ( start p )
+  D FETCH8 D N __JSFO_E *
+  Z K 1 A Z K 47 E N __JSFO_L *
+  D FETCH8 N __JSFO_L *
+  Z ! D __JSFO_L B
+:__JSFO_E
+  ! ! R
+:__JSMN_LINK                   # __modlink(holder, name, scope, name there)
+  Z ! K 32 JT_ACC __JS_ALLOC C                   # ( args link )
+  U K 2 __JS_AGET C U K 8 A T
+  U K 3 __JS_AGET C __JS_TOKEY C U K 16 A T
+  __JSMN_PUT B
+:__JSMN_SET                    # __modset(holder, name, value)
+  Z ! D K 2 __JS_AGET C
+:__JSMN_PUT                    # ( args v )
+  U K 0 __JS_AGET C @ K 1 __JS_AGET C __JS_TOKEY C @ __JS_PSET C JV_UNDEF R
+:__JSMN_HOIST                  # __modhoist(scope, program): its var names and functions
+  Z ! __JS_ENV F {
+  D K 0 __JS_AGET C __JS_ENV T
+  K 1 __JS_AGET C K 1 a D K 48 A F __JS_HOISTVARS C K 32 A F __JS_HOISTFUNS C
+  } __JS_ENV T JV_UNDEF R
+:__JSMN_RUN                    # __modrun(scope, program): a promise
+  Z ! K 32 JT_FUN __JS_ALLOC C
+  U K 0 __JS_AGET C U K 16 A T
+  Z K 1 __JS_AGET C K 1 a U K 8 A T
+  JV_UNDEF __JS_NEWARR C __JS_CALLJS B
+:__JSMN_TEXT                   # __modtext(url): [text, its address in the end], or undefined
+  Z ! K 0 __JS_AGET C __JS_TOSTR C K 16 A K 0 __JX_FPOST T __JX_LOADC C
+  D K 0 L __JSMN_TNO *
+  __JX_FST F K 400 L N __JSMN_TNO *
+  JX_FBUF Z __JS_NEWSTR C __JS_NEWARR C D { Z __JS_APUSH C }
+  D JX_URL __JS_CSTR C __JS_APUSH C R
+:__JSMN_TNO
+  ! JV_UNDEF R
+
 :__JS_PBLOCK                   # (-- node)
   JN_BLOCK __JS_NODE C K '{' __JS_NEEDP C __JS_PSTMTS C K 16 __JS_SETF C
   D K 16 A F __JS_SCOPED C K 24 __JS_SETF C R
@@ -573,7 +808,14 @@
   __JS_NEXT C K 1 __JS_PASYNC T JK_FUNCTION __JSST_FUN B
 :__JSST_EMPTY
   JN_EMPTY __JS_NODE B
+:__JSST_IMEX                   # import ..., export ...: a statement only as a module's own
+  __JS_TV C __JS_S_EXPORT F E __JSST_EXPORT *
+  __JS_TP F K 32 A D F K 5 E Z K 8 A F D K '(' E Z K '.' E O P __JSST_EXPR1 *
+  __JSST_IMPORT B
 :__JSST_EXPR
+  __JS_TT C K 3 E N __JSST_EXPR1 *
+  __JS_TV C D __JS_S_IMPORT F E Z __JS_S_EXPORT F E O __JSST_IMEX *
+:__JSST_EXPR1
   JN_EXPR __JS_NODE C __JS_PEXPR C K 16 __JS_SETF C __JS_SEMI C R
 :__JSST_KW
   __JS_TV C
@@ -722,7 +964,7 @@
 :__JSPV_1
   __JS_LADD C
   K '=' __JS_EATP C N __JSPV_2 *
-  __JS_PASSIGN C U K 16 A T
+  __JS_PASSIGN C U K 8 A F __JS_NAMEFN C U K 16 A T
 :__JSPV_2
   K ',' __JS_EATP C __JSPV_L *
   ! K 24 __JS_SETF C R
@@ -751,7 +993,22 @@
   D K 24 A F F D JN_ARRAY E Z JN_OBJECT E O U K 16 A F K 1 E P N __JSPA_1 *
   K 1 K 40 __JS_SETF C                           # [a, b] = ...: destructuring
 :__JSPA_1
-  __JS_PASSIGN C K 32 __JS_SETF C R
+  __JS_PASSIGN C
+  U K 24 A F D F JN_IDENT E N __JSPA_2 *
+  K 16 A F __JS_NAMEFN C __JSPA_3 B
+:__JSPA_2
+  !
+:__JSPA_3
+  K 32 __JS_SETF C R
+:__JS_NAMEFN                   # (value name -- value)  a function without a name: what it is given to
+  D __JS_ISNODE C __JSNF_NO *
+  U F JN_CLASS E __JSNF_C *
+  U F JN_FUNC E N __JSNF_NO *
+  U K 56 A T R
+:__JSNF_C
+  U K 32 A F K 56 A T R
+:__JSNF_NO
+  ! R
 :__JSPA_NO
   ! R
 
@@ -861,7 +1118,7 @@
   __JS_PTARGET C __JS_LADD C
   __JS_PREST F U K 24 A T
   K '=' __JS_EATP C N __JSPP_2 *
-  __JS_PASSIGN C U K 16 A T
+  __JS_PASSIGN C U K 8 A F __JS_NAMEFN C U K 16 A T
 :__JSPP_2
   K ',' __JS_EATP C __JSPP_L *
   K ')' __JS_NEEDP C
@@ -1055,7 +1312,8 @@
 :__JSPR_STR
   ! JN_STR __JSPR_LIT B
 :__JSPR_ID
-  ! JN_IDENT
+  ! __JS_TV C __JS_S_IMPORT F E __JSPR_IMPORT *
+  JN_IDENT
 :__JSPR_LIT
   __JS_NODE C __JS_TV C K 16 __JS_SETF C __JS_NEXT C R
 :__JSPR_KW
@@ -1131,10 +1389,10 @@
 :__JSPD_SH
   K 24 __JS_SETF C R
 :__JSPD_VAL
-  __JS_PASSIGN C K 24 __JS_SETF C R
+  __JS_PASSIGN C U K 16 A F __JS_NAMEFN C K 24 __JS_SETF C R
 :__JSPD_METH
   __JS_METHTAKE C
-  __JS_PFUNCREST C K 24 __JS_SETF C R
+  __JS_PFUNCREST C U K 16 A F __JS_NAMEFN C K 24 __JS_SETF C R
 :__JSPD_COMP
   K 1 K 32 __JS_SETF C __JS_PASSIGN C K 16 __JS_SETF C K ']' __JS_NEEDP C
   K ':' __JS_EATP C __JSPD_VAL *
@@ -1259,7 +1517,7 @@
   __JS_SEMI C R
 :__JSPM_METH
   __JS_METHTAKE C
-  __JS_PFUNCREST C K 24 __JS_SETF C R
+  __JS_PFUNCREST C U K 16 A F __JS_NAMEFN C K 24 __JS_SETF C R
 :__JSPM_COMP
   K 1 K 32 __JS_SETF C __JS_PASSIGN C K 16 __JS_SETF C K ']' __JS_NEEDP C __JSPM_V B
 :__JSPM_SB
@@ -1398,6 +1656,32 @@
 :__JS_ELINE  .quad 0
 :__JS_EQB    .quad 0
 .quad 0
+.align 8
+:JSM_NATIVES
+.quad __JS_GENV __JSMN_PARSE
+.string "__modparse"
+.align 8
+.quad __JS_GENV __JSMN_LINK
+.string "__modlink"
+.align 8
+.quad __JS_GENV __JSMN_SET
+.string "__modset"
+.align 8
+.quad __JS_GENV __JSMN_HOIST
+.string "__modhoist"
+.align 8
+.quad __JS_GENV __JSMN_RUN
+.string "__modrun"
+.align 8
+.quad __JS_GENV __JSMN_TEXT
+.string "__modtext"
+.align 8
+.quad 0
+:__JS_MIMP   .quad 0            # the module being read: what it imports and exports
+:__JS_MEXP   .quad 0
+:__JS_INMOD  .quad 0
+:__JS_MBASE  .quad 0            # its address (pinned)
+:__JSMN_PROG .quad 0
 :__JS_TTAG   .quad 0            # the template being read is tagged
 :__JS_RAW0   .quad 0
 :__JS_TSP    .quad 0            # where the token being read starts, and its line

@@ -50,6 +50,7 @@
   &"Symbol.asyncIterator" __JS_CSTR C &"#@asyncIterator" __JS_CSTR C __JS_MKSYM C D __JS_SYMASYNC T
   __JS_LSYMBOL F Z &"asyncIterator" __JS_NAME C Z __JS_PSET C
   JS_NATIVES __JS_DEFTAB C
+  JSM_NATIVES __JS_DEFTAB C  JV_UNDEF __JS_MBASE T K 0 __JS_INMOD T
   __CO_INIT C                                    # lib/jsco.aa: generators, Proxy
   JS_NUMCONST                                # constants: Math.PI, Number.EPSILON, NaN ...
 :__JZNC_L

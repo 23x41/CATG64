@@ -122,7 +122,7 @@ ok(q("DONE") == 1, "the screen's own output routine is back, and the hook is gon
 ok(q("SHOWN") == 0, "nothing was printed on the screen meanwhile")
 ok(q("HOOKS") >= 2 and 1000 <= q("HOOKN") <= len(BODY), f"the hook was told how far it was ({q('HOOKS')} times, last {q('HOOKN')} bytes)")
 req = bytes(em.mem[at["__TXB"]:at["__TXB"] + q("__TXN")])
-ok(req.startswith(b"GET /genes?id=NM_1&rettype=fasta HTTP/1.0\r\n") and b"\r\nHost: test.example\r\n" in req, "the request, with its host")
+ok(req.startswith(b"GET /genes?id=NM_1&rettype=fasta HTTP/1.1\r\n") and b"\r\nHost: test.example\r\n" in req, "the request, with its host")
 
 n, st, why, got = get(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nACGTA\r\n", b"3\r\nCGT\r\n0\r\n\r\n")
 ok((n, got) == (8, b"ACGTACGT"), "a chunked one is put together")

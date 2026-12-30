@@ -6,7 +6,7 @@
 The expected outputs are what node prints for the same lines, except where
 this JavaScript differs on purpose (strings are bytes, so "\u00e9".length is 2).
 """
-import concurrent.futures, io, multiprocessing, os, sys
+import concurrent.futures, io, json, multiprocessing, os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import CATG64 as C  # noqa: E402
@@ -277,6 +277,7 @@ CASES = [
     ('const u2 = new URL("http://h.com/p?a=1"); u2.searchParams.append("b", "2"); u2.hash = "#h"; console.log(u2.href, String(u2), JSON.stringify(u2))',
      'http://h.com/p?a=1&b=2#h http://h.com/p?a=1&b=2#h "http://h.com/p?a=1&b=2#h"\n'),
  ('console.log(Array.from({length:3},(_, i)=>i*i), Array.from([1,2],x=>x+1), Array.from({length:2,0:"a"}), Array.from("héy"), Array.from(new Set([1,1])))', "[ 0, 1, 4 ] [ 2, 3 ] [ 'a', undefined ] [ 'h', 'é', 'y' ] [ 1 ]\n"),
+ ('const f=()=>0, g=function(){}, h=function k(a,b=1,c){}; class A{ m(){} static q(x){} }; class B{ static name="own" }; const o={p(){}, q:()=>1, async *r(a,...b){}}; let z; z=(a,b)=>1; console.log(f.name,g.name,h.name,h.length,A.name,(new A).m.name,A.q.name,A.q.length,B.name,o.p.name,o.q.name,o.r.name,o.r.length,z.name,z.length,(()=>1).name==="", new A().constructor.name, Math.max.name, Object.keys(f))', 'f g k 1 A m q 1 own p q r 1 z 2 true A max []\n'),
  # generators, async generators, labels, tagged templates, Proxy, Reflect, stack
  ('function* g(){ yield 1; const x = yield 2; console.log("got", x); return 5 } const i=g(); console.log(i.next(), i.next(), i.next("hi"), i.next())',
   'got hi\n{ value: 1, done: false } { value: 2, done: false } { value: 5, done: true } { value: undefined, done: true }\n'),
@@ -357,6 +358,31 @@ CASES = [
  ('var o1 = { async: 1, get: 2, yield: 3, async *gen(){}, async async(){ return 1 }, *yield2(){} }; console.log(Object.keys(o1).join()); var async=5; console.log(async+1); loop1: for(;;) { switch(1){ default: { break loop1 } } } console.log("x")',
   'async,get,yield,gen,yield2\n6\nx\n'),
 ]
+
+# Modules: files and what main.mjs prints.  The loader's __modtext is replaced by one that reads these.
+MODULES = [
+ ({'/main.mjs': "import d, {a, inc, n as count} from './x.mjs'; import * as X from './x.mjs'; console.log(d, a, count); inc(); console.log(count, X.n, Object.keys(X).join(), typeof X.inc); export {}", '/x.mjs': "export default 'def'; export const a=1, {b,c:[e]}={b:2,c:[3]}; export let n=0; export function inc(){ n++ } export class K{}; console.log('x runs', this===undefined)"},
+  'x runs true\ndef 1 0\n1 1 K,a,b,default,e,inc,n function\n'),
+ ({'/main.mjs': "import {f} from './a.mjs'; import './side.mjs'; import g,{h as hh} from './b/b.mjs'; console.log(f(), g(), hh.name)", '/a.mjs': "import {gg} from './b/b.mjs'; export function f(){ return 'f'+gg() } console.log('a')", '/b/b.mjs': "import {f} from '../a.mjs'; export function gg(){ return 'g' } export default function(){ return f()+'!' } export { gg as h }; console.log('b', typeof f)", '/side.mjs': "console.log('side')"},
+  'b function\na\nside\nfg fg! gg\n'),
+ ({'/main.mjs': "export * from './p.mjs'; export * as q from './q.mjs'; export {z as default, z} from './q.mjs'; import * as me from './main.mjs'; console.log(Object.keys(me).join(), me.q.z, me.default, me.p1)", '/p.mjs': "export const p1='P', z='hidden'; export default 5", '/q.mjs': "export const z='Q'"},
+  'default,p1,q,z Q Q P\n'),
+ ({'/main.mjs': "const m = await import('./l.mjs'); console.log(m.default.name, m.v); import('./l.mjs').then(n=>console.log(n===m)); try { await import('./nope.mjs') } catch(e) { console.log('failed') } const t=await import('./tla.mjs'); console.log(t.r)", '/l.mjs': "export const v=1; export default class Foo { static x=2 }; console.log('once')", '/tla.mjs': "import {s} from './slow.mjs'; export const r = s+1", '/slow.mjs': "export let s=0; await null; s=await Promise.resolve(41); console.log('slow done')"},
+  'once\nFoo 1\nfailed\ntrue\nslow done\n42\n'),
+ ({'/main.mjs': "import v from './c.json' with {type:'json'}; import {default as w} from './c.json' with {type:'json'}; console.log(v.a[1], v===w, import.meta.url.endsWith('/main.mjs')); const o={import:1,export:2}; console.log(o.import+o.export); export async function k(){ return 3 } console.log(await k()); export default async function(){}", '/c.json': '{"a":[1,2]}'},
+  '2 true true\n3\n3\n'),
+ ({'/main.mjs': "import {x} from './e.mjs'; console.log('no')", '/e.mjs': 'export let y'},
+  'Uncaught (in promise) SyntaxError: the module "./e.mjs" has no export called x\n'),
+ ({'/main.mjs': "import {f} from './u.mjs'; try { f() } catch(e) { console.log(e.name) } export let late = 1; f(); late = 9; f()", '/u.mjs': "import {late} from './main.mjs'; export const f=()=>console.log(late); try { f() } catch(e) { console.log(e.name) }"},
+  'ReferenceError\nReferenceError\n1\n9\n'),
+]
+CASES += [                                      # globalThis is the global scope itself
+ ("globalThis.zq=[1]; function f(){ return typeof zq } console.log(f(), zq); zz=5; console.log(globalThis.zz, 'zz' in globalThis); var a=1; console.log(globalThis.a)", "object [ 1 ]\n5 true\n1\n"),
+ ("for (const k of ['x1','y1']) globalThis[k]=k+'!'; console.log(x1+y1); delete globalThis.x1; console.log(typeof x1, globalThis===globalThis.globalThis)", "x1!y1!\nundefined true\n"),
+ ("console.log(typeof nope, typeof toString); try { nope } catch(e) { console.log(e.name) }", "undefined function\nReferenceError\n"),
+]
+CASES += [("const F = " + json.dumps(files) + "; __modtext = u => F[u] === undefined ? undefined : [F[u], u]; __modmain('/main.mjs')", want)
+          for files, want in MODULES]
 
 
 def run(src):

@@ -212,15 +212,17 @@
 # ---------------------------------------------------------------------
 :__JS_RESET                    # (--)  everything forgotten
   __JS_ROOTS __JS_ROOTEND U S K 0 z
-  K 0 __JS_SCRNN T K 0 __JS_SCRID T K 0 __JS_UNCHOOK T K 0 __JS_UNREJ T
+  K 0 __JS_SCRNN T K 0 __JS_SCRID T K 0 __JS_UNCHOOK T K 0 __JS_UNREJ T K 0 __JS_MODN T
   __JS_PLACE C __JS_ARB F __JS_AP T  JS_HEAP __JS_HTOP T
   JS_BITS K 0x20000 K 0 z
   __JS_FL K 1040 K 0 z
   K 32768 __JS_AALLOC C __JS_ITAB T          # interned strings: 4096 buckets
   K 2048 __JS_AALLOC C __JS_CHRS T           # one-character strings, made when asked for
   __JS_STRINIT C
-  K 0 __JS_NEWENV C __JS_GENV T  __JS_GENV F __JS_ENV T
+  K 0 __JS_NEWOBJ C __JS_GENV T  __JS_GENV F __JS_ENV T      # (an object: it is globalThis; a scope has the same first fields)
   __JS_LIBINIT C                             # lib/jslib.aa: prototypes, console, Math ...
+  __JS_OPROTO F __JS_GENV F K 8 A T
+  __JS_GENV F &"globalThis" __JS_NAME C __JS_GENV F __JS_PSET C     # (in a page: window, lib/jsdom.aa)
   K 1 __JS_READY T R
 
 :__JS_PLACE                    # (--)  the tokens and the arena: big ones above 128 MB if there is the RAM
@@ -1150,7 +1152,35 @@
   ! __JS_TOKEY C
   U K 8 A F __JCN_PXCALL E __JSGF_PX *
   D __JS_S_PROTOTYPE F E __JSGF_PR *
+  D __JS_S_NAME F E U __JS_S_LENGTH F E O __JSGF_NL *
+:__JSGF_OWN
   Z __JS_FPROPS C Z __JS_OGET B
+:__JSGF_NL                     # .name, .length: unless it has one of its own (static name)
+  U __JS_FPROPS C U __JS_PFIND C __JSGF_OWN *
+  __JS_S_NAME F E Z                              # ( name? f )
+  D __JS_TYPE C K 5 E __JSGF_NNAT *
+  K 8 A F Z N __JSGF_LEN *
+  D K 16 A F D __JSGF_NR *
+  ! D K 56 A F D __JSGF_NR *
+  ! ! __JS_S_EMPTY F R
+:__JSGF_NR
+  Z ! R
+:__JSGF_NNAT
+  K 16 A F Z N __JSGF_N0 *
+  D __JS_ISSTR C __JSGF_NR1 *
+  ! __JS_S_EMPTY F
+:__JSGF_NR1
+  R
+:__JSGF_N0
+  ! K 0 __JS_INT B
+:__JSGF_LEN                    # its parameters up to one with a default, or ...rest
+  K 24 A F K 0 Z
+:__JSGF_LL
+  D N __JSGF_LE *
+  D K 16 A F U K 24 A F O __JSGF_LE *
+  Z K 1 A Z F __JSGF_LL B
+:__JSGF_LE
+  ! __JS_INT B
 :__JSGF_PX
   U Z U __PX_GET B
 :__JSGF_PR                     # .prototype: made the first time it is asked for
@@ -1191,8 +1221,11 @@
   D __JS_TYPE C K 9 E __JSOG_ACC *
   Z ! R
 :__JSOG_ACC                    # ( receiver accessor )
+  D K 8 A F __JS_TYPE C JT_ENV E __JSOG_LINK *
   K 8 A F D N __JSOG_NG *
   Z __JS_CALL0 B
+:__JSOG_LINK                   # import * as x: x.name
+  __JSOG_LT T __JSOG_LT __JS_LINKED C F Z ! R
 :__JSOG_NG
   ! ! JV_UNDEF R
 :__JSOG_OWN0
@@ -1353,9 +1386,12 @@
   __JS_DEPTH F K 180 G __JSCJ_DEEP *
   __JS_DEPTH F K 1 A __JS_DEPTH T
   __JS_ENV F {
+  K 2 ' K 8 A F K 40 A F K 256 P __JSCJ_MOD *
   K 2 ' K 16 A F __JS_NEWENV C __JS_ENV T
   K 2 ' K 8 A F K 40 A F K 1 P __JSCJ_ARROW *    # arrows see the this and arguments around them
   __JS_ENV F __JS_S_ARGS F K 2 ' __JS_PSET C
+  __JS_ENV F __JS_S_THIS F K 3 ' __JS_PSET C
+:__JSCJ_M1
   __JS_ENV F __JS_S_THIS F K 3 ' __JS_PSET C
 :__JSCJ_ARROW
   Z !
@@ -1394,7 +1430,9 @@
   __JS_S_ARGS F __JS_LOOKUP C F __JS_SUPERCALL C !
 :__JSCJ_GO
   D K 40 A F K 2 P __JSCJ_EXPR *
+  D K 40 A F K 256 P __JSCJ_MODX *
   K 32 A F __JS_EXECBODY C
+:__JSCJ_X
   __JS_CT F K 1 E N __JSCJ_U *
   __JS_RV F __JSCJ_DONE B
 :__JSCJ_U
@@ -1404,6 +1442,10 @@
   } __JS_ENV T  __JS_DEPTH F K 1 S __JS_DEPTH T R
 :__JSCJ_EXPR
   K 32 A F __JS_EVAL C __JSCJ_DONE B
+:__JSCJ_MOD                    # a module's body: its scope was made before, for the others to link to
+  K 2 ' K 16 A F __JS_ENV T __JSCJ_M1 B
+:__JSCJ_MODX                   # (its functions are there already)
+  K 32 A F __JS_EXECLIST C __JSCJ_X B
 :__JSCJ_DEEP
   &"too much recursion" &"RangeError" __JS_ERRTHROW B
 
@@ -1516,13 +1558,25 @@
 :__JS_LOOKUP                   # (name -- slot | 0)  up the scopes
   __JS_LN T __JS_ENV F
 :__JSLK_L
-  D N __JSLK_R *
+  D K 5 L __JSLK_NO *                            # (past the global object: Object.prototype, then null)
   D __JS_LN F __JS_PFIND C D __JSLK_Y *
   ! K 8 A F __JSLK_L B
 :__JSLK_Y
   Z !
-:__JSLK_R
+  __JS_MODN F __JS_LINKED *
   R
+:__JSLK_NO
+  ! K 0 R
+:__JS_LINKED                   # (slot -- slot)  an imported name's is in the scope of the module it comes from:
+  D F D __JS_TYPE C K 9 E N __JSLN_R *           # an accessor with that scope at +8 and the name there at +16
+  D K 8 A F __JS_TYPE C JT_ENV E N __JSLN_R *
+  Z ! D K 8 A F U K 16 A F __JS_PFIND C          # ( link slot )
+  D N __JSLN_NO *
+  Z ! __JS_LINKED B
+:__JSLN_NO
+  ! K 16 A F &" is not there yet: its module has not run" &"ReferenceError" __JS_ERR2 B
+:__JSLN_R
+  ! R
 
 :__JSE_ARRAY
   __JS_NEWARR C Z K 16 A F
@@ -2693,12 +2747,24 @@
 # ---------------------------------------------------------------------
 :__JS_CMD                      # (args --)  js FILE: run it; js: a prompt
   D FETCH8 N __JSCM_REPL *
+  D __JS_CMDP T
   __FS_READY C N __JSCM_NOF *
   D __FS_FIND C D N __JSCM_NOF0 *
   Z ! __JS_RAMOK C N __JSCM_R0 *
   K 0 JS_SCR JS_SCREND JS_SCR S __FS_READ C D K 0 L __JSCM_RE *
   JS_SCR A K 0 Z STORE8                          # the text, 0-terminated, read from the scratch area
+  __JS_CMDP F __JS_ISMJS C __JSCM_MOD *
   __JS_RESET C JS_SCR __JS_SRCCOPY C __JS_RUN B
+:__JSCM_MOD                    # NAME.mjs: a module (lib/jsmod.js)
+  __JS_CMDP F JS_SCR K 400 __JSD_SCPYN C         # (a command line is shorter)
+  __JS_RESET C  &"__modmain(\"" JS_SCR K 1000 A __FX_SCPY C
+  JS_SCR JS_SCR K 1000 A __HG_CAT C &"\")" JS_SCR K 1000 A __HG_CAT C
+  JS_SCR K 1000 A __JS_SRCCOPY C __JS_RUN B
+:__JS_ISMJS                    # (cstr -- flag)
+  D __STRLEN C D K 5 L __JSMJ_NO *
+  A K 4 S &".mjs" __STREQ C R
+:__JSMJ_NO
+  ! ! K 0 R
 :__JSCM_RE
   ! "js: cannot read it" CR R
 :__JSCM_NOF0
@@ -2754,6 +2820,8 @@
 .quad __JS_S_DONE S_JS_DONE  __JS_S_VALUE S_JS_VALUE  __JS_S_HA S_JS_HA  __JS_S_HP S_JS_HP
 .quad __JS_S_HK S_JS_HK  __JS_S_HV S_JS_HV  __JS_S_HN S_JS_HN  __JS_S_MAPN S_JS_MAPN  __JS_S_SETN S_JS_SETN
 .quad __JS_S_GONE S_JS_GONE  __JS_S_AWAIT S_JS_AWAIT  __JS_S_HC S_JS_HC
+.quad __JS_S_IMPORT S_JS_IMPORT  __JS_S_EXPORT S_JS_EXPORT  __JS_S_FROM S_JS_FROM  __JS_S_AS S_JS_AS
+.quad __JS_S_DEFLT S_JS_DEFLT  __JS_S_WITH S_JS_WITH
 .quad __JS_S_STACK S_JS_STACK  __JS_S_HPOS S_JS_HPOS  __JS_S_YIELD S_JS_YIELD
 .quad __JS_S_HT S_JS_HT  __JS_S_VALUEOF S_JS_VALUEOF
 .quad 0 0
@@ -2805,12 +2873,18 @@
 :S_JS_HC        .string "#c"
 :S_JS_HT        .string "#t"
 :S_JS_STACK     .string "stack"
+:S_JS_IMPORT    .string "import"
+:S_JS_EXPORT    .string "export"
+:S_JS_FROM      .string "from"
+:S_JS_AS        .string "as"
+:S_JS_DEFLT     .string "default"
+:S_JS_WITH      .string "with"
 :S_JS_HPOS      .string "#pos"
 :S_JS_YIELD     .string "yield"
 :S_JS_VALUEOF   .string "valueOf"
 :JS_LAZYN                      # the globals lib/jsprelude.js makes
 .string "Map" .string "Set" .string "WeakMap" .string "WeakSet" .string "WeakRef" .string "queueMicrotask"
-.string "globalThis" .string "structuredClone" .string "Reflect" .string "encodeURIComponent" .string "decodeURIComponent"
+.string "structuredClone" .string "Reflect" .string "encodeURIComponent" .string "decodeURIComponent"
 .string "encodeURI" .string "decodeURI" .string "atob" .string "btoa"
 .byte 0
 :JS_LAZYP                      # and the methods it adds to the built-in objects
@@ -2833,6 +2907,7 @@
 .quad JS_LAZYN JS_LAZYP JS_PRELUDE __JS_PRELD
 .quad JS_LAZYN2 JS_LAZYP2 JS_PRELUDE2 __JS_PRELD2
 .quad JS_LAZYN3 JS_LAZYP3 JS_PRELUDE3 __JS_PRELD3
+.quad JS_LAZYN4 JS_LAZYP4 JS_PRELUDE4 __JS_PRELD4
 .quad 0
 :JS_LAZYN3                     # lib/jsweb.js's
 .string "Date" .string "localStorage" .string "sessionStorage" .string "Storage" .string "history"
@@ -2851,6 +2926,13 @@
 .string "scrollTop" .string "scrollLeft" .string "namespaceURI" .string "outerHTML" .string "attributes"
 .string "defaultValue" .string "defaultChecked" .string "form" .string "select" .string "setSelectionRange"
 .string "hasChildNodes" .string "normalize" .string "location" .string "write" .string "writeln"
+.byte 0
+:JS_LAZYN4                     # lib/jsmod.js's
+.string "__import" .string "__importmeta" .string "__modmain" .string "__modpage"
+:JS_LAZYP4
+.byte 0
+:JS_PRELUDE4
+.incbin "jsmod.js"
 .byte 0
 :JS_PRELUDE
 .incbin "jsprelude.js"
@@ -2927,9 +3009,12 @@
 .align 8
 :__JS_SCRNAMES .zero 2048
 :__JS_SCRNN  .quad 0
+:__JS_MODN    .quad 0           # there are modules: a scope may hold links
 :__JS_UNCHOOK .quad 0           # called when an exception was reported (0: nobody)
 :__JS_UNREJ  .quad 0            # and it is a promise's
 :__JS_SCRID  .quad 0
+:__JS_CMDP   .quad 0
+:__JSOG_LT    .quad 0
 :__JS_CURST  .quad 0                 # the statement running (0: none, as while parsing)
 :__JSTH_IN   .quad 0         # __JSTH_TOP is showing the error
 :__JS_LASTV  .quad 0
@@ -2984,6 +3069,12 @@
 :__JS_NACC        .quad 0
 :__JS_KERR        .quad 0
 :__JS_S_STACK     .quad 0
+:__JS_S_IMPORT    .quad 0
+:__JS_S_EXPORT    .quad 0
+:__JS_S_FROM      .quad 0
+:__JS_S_AS        .quad 0
+:__JS_S_DEFLT     .quad 0
+:__JS_S_WITH      .quad 0
 :__JS_S_HPOS      .quad 0
 :__JS_S_YIELD     .quad 0
 :__JS_CO          .quad 0       # the coroutine running (0: none)
@@ -3011,6 +3102,7 @@
 :__JS_PRELD       .quad 0
 :__JS_PRELD2      .quad 0
 :__JS_PRELD3      .quad 0
+:__JS_PRELD4      .quad 0
 :__JS_SYMN        .quad 0
 :__JS_SYMITER     .quad 0
 :__JS_SYMREG      .quad 0

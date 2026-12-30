@@ -289,7 +289,10 @@ because the machine has no floating-point opcodes.
   hears of them through `window.onerror`, and `error.stack` has the place too.
 * **In a page** (`lib/jsdom.aa`, `lib/jsweb.js`): the DOM, CSS selectors,
   events, timers, `fetch`, `XMLHttpRequest`, `localStorage`, `history`, `URL`.
-* **Missing**: modules. `fetch` holds
+* **Modules**: `import` and `export` in `<script type="module">` and in
+  `js NAME.mjs`, `import()`, `import.meta`, import maps, JSON modules, and
+  `await` outside a function (`lib/jsmod.js`).
+* **Missing**: `fetch` holds
   everything else up until its answer has arrived. Many large sites need more
   than this engine has.
 

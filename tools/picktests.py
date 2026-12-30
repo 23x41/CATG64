@@ -29,7 +29,7 @@ LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "brow
        "cookie": "cookietest imgnettest", "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
        "gatc": "apptest", "gatcfs": "apptest", "gatchex": "apptest", "gatcnet": "apptest", "gatcrt": "apptest", "gfx": "gfxtest", "gui": WINDOWS,
        "http": "webgettest imgnettest browsetest cookietest", "img": "imgtest jpegtest viewtest", "js": "jstest jsdomtest", "jsco": "jstest jsdomtest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",
-       "jsparse": "jstest", "jsrx": "jstest", "jsprelude": "jstest", "jsregex": "jstest", "jsweb": "jsdomtest", "mon": "", "music": "musictest desksoundtest",
+       "jsparse": "jstest", "jsrx": "jstest", "jsprelude": "jstest", "jsregex": "jstest", "jsweb": "jsdomtest", "jsmod": "jstest jsdomtest", "mon": "", "music": "musictest desksoundtest",
        "net": "webgettest imgnettest", "roots": "x509test tlstest", "sound": "soundtest desksoundtest", "std": "apptest", "svm": "", "task": "tasktest multiwintest",
        "term": "apptest guitest", "tips": "tiptest", "tls": "tlstest", "x509": "x509test"}
 LIB.update({n: "" for n in ("hv", "hvbios", "hvmem", "hvnet", "hvpc", "hvscreen")})     # (hvtest is in the core job)

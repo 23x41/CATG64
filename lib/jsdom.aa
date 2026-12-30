@@ -284,15 +284,39 @@
 :__JSD_RUNALL                  # each <script> in page order
   __DM_ROOT F
 :__JSDRA_L
-  __DM_ROOT F __DM_NEXTIN C D N __JSDRA_E *
+  __DM_ROOT F __DM_NEXTIN C D N __JSDRA_MOD *
   D __JSD_ISSCRIPT C N __JSDRA_L *
   D __JSD_RUNSCRIPT C __JSDRA_L B
+  # after them the <script type=module>s, whose load and order are lib/jsmod.js's
+:__JSDRA_MOD
+  !
+  __DM_ROOT F __JSD_HASMOD C N __JSDRA_E0 *
+  &"__modpage()" &"inline" __JSDRS_RUN B
+:__JSDRA_E0
+  R
+:__JSD_HASMOD                  # (root -- flag)
+  D
+:__JSDHM_L                     # ( root node )
+  U __DM_NEXTIN C D N __JSDHM_R *
+  D __DM_ISEL C N __JSDHM_L *
+  D K 32 A F &"script" __STREQ C N __JSDHM_L *
+  D __JSD_ISMOD C N __JSDHM_L *
+  ! K 1
+:__JSDHM_R
+  Z ! R
+:__JSD_ISMOD                   # (script -- flag)
+  &"type" __DM_GETATTR C D N __JSDHM_NO *
+  D K 24 A F K 6 E N __JSDHM_NO *
+  K 16 A F &"module" K 6 __JS_MEMEQ C R
+:__JSDHM_NO
+  ! K 0 R
 :__JSDRA_E
   ! R
 
 :__JSD_ISSCRIPT                # (node -- flag)  a script we run: JavaScript if it says
   D __DM_ISEL C N __JSDIS_NO *
   D K 32 A F &"script" __STREQ C N __JSDIS_NO *
+  D &"nomodule" __DM_GETATTR C __JSDIS_NO *      # for browsers without modules
   &"type" __DM_GETATTR C D N __JSDIS_Y *
   K 16 A F D N __JSDIS_Y *
   D FETCH8 N __JSDIS_Y *

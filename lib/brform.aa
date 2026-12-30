@@ -115,9 +115,9 @@
 :__FOBF_NO
   ! K 0 R
 
-:__FO_VCPY                     # (src n -- p)  an attribute's value, &amp; and the like decoded
+:__FO_VCPY                     # (src n -- p)  an attribute's value (__BRA_DEC has decoded it)
   D K 1 A __FO_ROOM C N __FOV_NO *
-  __FO_SP F D { __FO_DEC C __FO_SP T } R
+  __FO_SP F D { __FO_CPY C __FO_SP T } R
 :__FOV_NO
   ! ! &"" R
 
@@ -128,29 +128,11 @@
 :__FOS_NO
   ! ! &"" R
 
-:__FO_DEC                      # (src n dst -- end)  copied, entities decoded; end = past the 0
+:__FO_CPY                      # (src n dst -- end)  copied, a 0 after it; end = past the 0
   __FO_DD T __FO_DN T __FO_DS T
 :__FOD_L
   __FO_DN F K 0 G N __FOD_E *
   __FO_DS F FETCH8
-  D K '&' E N __FOD_PUT *
-  __FO_DS F &"&amp;" __BR_PFX C N __FOD_1 *
-  ! K '&' K 5 __FOD_SK B
-:__FOD_1
-  __FO_DS F &"&quot;" __BR_PFX C N __FOD_2 *
-  ! K 34 K 6 __FOD_SK B
-:__FOD_2
-  __FO_DS F &"&lt;" __BR_PFX C N __FOD_3 *
-  ! K '<' K 4 __FOD_SK B
-:__FOD_3
-  __FO_DS F &"&gt;" __BR_PFX C N __FOD_4 *
-  ! K '>' K 4 __FOD_SK B
-:__FOD_4
-  __FO_DS F &"&#39;" __BR_PFX C N __FOD_PUT *
-  ! K 39 K 5
-:__FOD_SK                      # ( c k )  k bytes stand for c
-  K 1 S D __FO_DS F A __FO_DS T  __FO_DN F Z S __FO_DN T
-:__FOD_PUT                     # ( c )
   __FO_DD F STORE8 __FO_DD F K 1 A __FO_DD T
   __FO_DS F K 1 A __FO_DS T __FO_DN F K 1 S __FO_DN T __FOD_L B
 :__FOD_E
@@ -302,7 +284,7 @@
   K 256 __FO_BUF C D N __FOIN_NOBUF *
   __FO_R F K 24 A T
   __FO_VV F N __FOIN_NV *
-  __FO_VV F __FO_VL F K 250 __MIN C __FO_R F K 24 A F __FO_DEC C !
+  __FO_VV F __FO_VL F K 250 __MIN C __FO_R F K 24 A F __FO_CPY C !
 :__FOIN_NV
   __FO_R F K 24 A F __STRLEN C __FO_R F K 72 A T
   __FO_PV F N __FOIN_NP *

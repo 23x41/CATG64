@@ -259,6 +259,8 @@ until("catg> ")
 if PART == "os":
     ok(press("browse js.html\n", "browse: drawn"), "browse js.html draws the page")
     steps += 60_000_000; em.run(steps)          # its timer lays it out again: not in the middle of that
+    hid = 0x7EF0000 + 2 * 104                   # FOM_FLD: the form's third field
+    ok((cstr(q(hid + 16)), cstr(q(hid + 24))) == ("a&b", "&lt;b&gt; <i>"), f"a field's name and value: entities decoded once ({cstr(q(hid + 16))!r}, {cstr(q(hid + 24))!r})")
     ok(find("After script") and not find("Before"), "a script changed the heading before the layout")
     ok(not find("Secret line"), "style display:none is not laid out")
     ok(not any("enable" in (r["text"] or "") for r in runs()), "<noscript> shows nothing: scripts run here")

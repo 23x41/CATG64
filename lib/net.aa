@@ -77,7 +77,11 @@
 
 :__N_CANCEL                    # (-- flag)  Ctrl-C or Esc pressed?
   __NM_CUR F __NCN_W *
-  __POLLC C D K 3 E Z K 27 E O R
+  __POLLC C D K 3 E U K 27 E O                   # ( c flag )
+  __TQ_SRV F __NCN_SRV *
+  Z ! R
+:__NCN_SRV                     # (lib/webserve.aa: q too, and it is remembered)
+  Z K 'q' E O __TQ_STOP F O D __TQ_STOP T R
 :__NCN_W                       # (a worker of lib/netmany.aa does not read the keys)
   __NM_STOP F R
 
@@ -943,6 +947,8 @@
   __TQI_HL F __NII_PL F G __TQI_R *
   __NII_PL F __TQI_HL F S __TQI_DL T
   __NII_P F __TQI_HL F A __TQI_D T
+  __TQ_SRV F __TQI_DP F E __TQI_KNOCK *
+:__TQI_OURS
   __TQ_ST F K 7 E __TQI_LISTEN *
   __TQ_ST F N __TQI_STRAY *
   __TQI_DP F __TQ_LPORT F E N __TQI_STRAY *
@@ -953,6 +959,8 @@
   __TQ_ST F K 8 E __TQI_SYNRCVD *
   __TQI_FL F K 2 P __TQI_R *
   __TQI_EST B
+:__TQI_KNOCK                   # for the server (lib/webserve.aa): somebody else than who it talks to?
+  __TQ_KNOCKH F C N __TQI_OURS * R
 :__TQI_STRAY                   # another connection's (lib/netmany.aa), or nobody's
   __NM_STRAYH F D __NLK_GO * ! R
 :__TQI_RST
@@ -962,6 +970,7 @@
   __TQI_FL F K 0x12 P K 2 E N __TQI_R *
   __NII_SRC F __TQ_RIP T  __TQI_SP F __TQ_RPORT T
   __NF_B F K 6 A __TQ_RMAC K 6 MOVE
+:__TQL_SYN                     # __TQ_RIP, __TQ_RPORT and __TQ_RMAC, __TQI_SEQ its number: answered
   __TQI_SEQ F K 1 __TQ_ADD C __TQ_RCV T
   __TQ_ISN C D __TQ_UNA T K 1 __TQ_ADD C __TQ_NXT T
   K 8 __TQ_ST T
@@ -1121,11 +1130,14 @@
   K 10 V __TICKS F A __TQL_END T __TQ_LPORT T
   K 0 __TQ_RXN T K 0 __TQ_FIN T K 0 __TQ_RST T K 0 __TQ_RCV T
   K 7 __TQ_ST T
+  __TQ_SRV F N __TQL_W *
+  __TQ_NEXTH F C N __TQL_W *                      # somebody who came before
+  __TQL_SYN C
 :__TQL_W
   __NET_POLL C
   __TQ_ST F K 2 E __TQL_OK *
   __N_CANCEL C __TQL_CAN *
-  __TICKS F __TQL_END F L __TQL_W *
+  __TICKS F __TQL_END F __TQ_ST F K 8 E __TQ_SRV F N N P K 300 M A L __TQL_W *   # (who began to connect gets 3 s more)
   K 0 __TQ_ST T K 0 R
 :__TQL_OK
   K 1 R
@@ -1273,6 +1285,10 @@
 :__NDN_N     .quad 0
 :__NDN_I     .quad 0
 :__NRS_AN    .quad 0
+:__TQ_SRV     .quad 0          # the port lib/webserve.aa serves, or 0
+:__TQ_KNOCKH  .quad 0          # its (-- flag) for every segment: 1 = seen to, 0 = go on
+:__TQ_NEXTH   .quad 0          # its (-- flag) for the first of those
+:__TQ_STOP    .quad 0          # a key ended it
 :__TCP_KEPT   .quad 0          # 1: open, but nobody is using it
 :__TQ_ST      .quad 0
 :__TQ_RIP     .quad 0

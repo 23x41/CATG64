@@ -14,7 +14,7 @@
 #   * 100 Hz timer on IRQ0 (uptime), idle with hlt between interrupts
 #   * IRQ1 keyboard driver -> 64-byte ring buffer -> std console input
 #   * a shell: help clear echo uptime mem cpu regs tasks codon codons
-#              color disk ls run cat edit wget browse sector reboot halt crash
+#              color disk ls run cat edit wget browse sector reboot halt crash serve
 #   * edit FILE: a full-screen text editor (lib/edit.aa)
 #   * wget URL [FILE]: download over HTTP or HTTPS onto the disk (lib/http.aa, lib/tls.aa)
 #   * browse URL|FILE: a web browser, styled text without pictures (lib/browse.aa)
@@ -158,7 +158,8 @@
   "\e[38;2;0;240;255m  net              \e[0mthe network: bring it up / show it\n"
   "\e[38;2;0;240;255m  ping HOST [N]    \e[0mhost NAME   dig NAME [TYPE] [@SERVER]   (or run netkit)\n"
   "\e[38;2;0;240;255m  wget URL [FILE]  \e[0mdownload over HTTP(S) to a file (FILE - = the screen)\n"
-  "\e[38;2;0;240;255m  browse URL|FILE  \e[0ma web browser: styled text, links, history (no pictures)\n"
+  "\e[38;2;0;240;255m  browse URL|FILE  \e[0ma web browser: styled pages, pictures, JavaScript, bookmarks\n"
+  "\e[38;2;0;240;255m  serve [PORT]     \e[0mthe disk as web pages, for another computer's browser\n"
   "\e[38;2;0;240;255m  js [FILE]        \e[0mJavaScript: run a file, or type it at a prompt (.exit leaves)\n"
   "\n\e[38;2;90;100;140m  \xC2\xBB ls shows the disk \xC2\xB7 games/ holds twelve games\e[0m" R
 
@@ -585,6 +586,14 @@
 :ED_RUN                           # ( name -- )  the editor's ^R
   __NOARGS __ARGS T RUNPROG C R
 
+:CMD_SERVE                        # serve [PORT]: the disk as web pages (lib/webserve.aa)
+  NET_ARGS C NET_W1 F FETCH8 N SRV_GO *
+  NET_W1 F ATOI D K 1 L SRV_BAD * __WS_SERVE C R
+:SRV_BAD
+  ! "usage: serve [PORT]" R
+:SRV_GO
+  K 0 __WS_SERVE C R
+
 :CMD_WGET                         # wget URL [FILE]  (lib/http.aa)
   NET_ARGS C NET_W1 F FETCH8 WGET_GO *
   "usage: wget http://HOST[:PORT]/PATH [FILE]   (FILE - shows it)" R
@@ -711,11 +720,12 @@
 .quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG  S_DNA CMD_DNA
 .quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
 .quad S_BEEP CMD_BEEP  S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI  S_BROWSE CMD_BROWSE  S_JS CMD_JS
-.quad S_VM CMD_VM
+.quad S_VM CMD_VM  S_SERVE CMD_SERVE
 .quad 0 0
 :S_HELP   .string "help"
 :S_GUI    .string "gui"
 :S_VM     .string "vm"
+:S_SERVE  .string "serve"
 :S_CLEAR  .string "clear"
 :S_ECHO   .string "echo"
 :S_UPTIME .string "uptime"

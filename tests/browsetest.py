@@ -329,7 +329,7 @@ if PART == "long":
     ok(press("browse\n", "usage: browse"), "no address: how to use it")
 
 # ---------------------------------------------------------------------
-if PART in ("pictures", "picture"):
+if PART in ("pictures", "picture", "kinds"):
     print("pictures (lib/brimg.aa: 256 MB of RAM, PNG, GIF and JPEG from the disk)")
     C.EMU_MEM = 256 << 20
     DISK2 = E.disk_of("tests/browse/pics.html", "tests/browse/page2.html", "tests/browse/red.png",

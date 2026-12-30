@@ -60,6 +60,7 @@
   __TK_REC C K 16 A F R
 :__TK_FREE
   D __TK_NETOWN F E N __TKF_GO *                   # it had the network: the slot's next task must not
+  __NM_ABORT C K 0 __NET_HOLD T
   K 0 __TK_NETOWN T
 :__TKF_GO
   K 0 Z __TK_REC C K 16 A T R
@@ -239,10 +240,11 @@
   D __TK_CUR F E __TKNL_HAVE *                     # we have it
   __TK_STATE C K 1 E N __TKNL_GET0 *               # its task has ended
   __TK_YIELD C __TKNL_L B                          # another task is using it: wait our turn
-:__TKNL_GET0
+:__TKNL_GET0                    # ... in the middle of something, maybe (lib/netmany.aa)
+  __NM_ABORT C K 0 __NET_HOLD T
   K 0
 :__TKNL_GET
-  ! __TK_CUR F __TK_NETOWN T K 0 __NET_HOLD T R    # (one that ended in the middle may have left it 1)
+  ! __TK_CUR F __TK_NETOWN T R
 :__TKNL_HAVE
   ! R
 :__TKNL_FREE

@@ -111,6 +111,7 @@
 # loading: (url -- ok) on the console, so the user sees it connect
 # ---------------------------------------------------------------------
 :__BR_LOAD
+  __NM_ABORT C                                 # what the page before was still asking for
   __BR_POSTF F __BR_PL2 T K 0 __BR_POSTF T       # a form sent with POST
   __BR_NEW __FX_SCPY C
   __BR_NEW K '#' __AS_STRCHR C D N __BRL_NF *
@@ -189,9 +190,10 @@
   __BI_DIRECT F __BRL_KEEP *                   # a new page: its own pictures
   __BI_RESET C
 :__BRL_KEEP
-  K 0 __BI_DIRECT T __CS_NEWPAGE C
+  K 0 __BI_DIRECT T __CS_NEWPAGE C __WC_NEWPAGE C
   "laying out " __BR_SLEN F PUTN " bytes ..." CR
   __BR_PARSE C
+  __AH_PAGE C                                  # lib/brahead.aa: all it names, at once
   __JSD_PAGE C                                 # lib/jsdom.aa: its scripts run
   __CK_SAVE C
   K 1 __BI_VERB T __BR_LAYOUT C K 0 __BI_VERB T
@@ -371,8 +373,13 @@
   __TERM_EVENT C D K -1 E __BRV_W *
   __BR_KEY C __BRV_L B
 :__BRV_W
-  ! __JSD_TICK C __BP_TICK C WAIT __BRV_L B
+  ! __JSD_TICK C __BP_TICK C
+  __NM_ACT F __BRV_NET *
+  WAIT __BRV_L B
+:__BRV_NET                     # a script's fetches are out (lib/netmany.aa): see to them instead of sleeping
+  __NET_POLL C __BRV_L B
 :__BRV_Q
+  __NM_ABORT C
   "\e[?1000l"
   __GFX_END C R
 

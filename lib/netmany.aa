@@ -1,0 +1,399 @@
+# =====================================================================
+# netmany.aa  --  several connections at once
+#
+#   __NM_ON    (-- flag)          can we? (a machine with memory to spare)
+#   __NM_ADD   (url kind -- job | 0)   something to fetch; kind 1: into what
+#                                 lib/webcache.aa keeps, 2: for whoever asked
+#   __NM_POST  (body n job --)    ... sent with a form's data (NM_BODYMAX at most)
+#   __NM_START (--)               the workers begin, or go on
+#   __NM_RUN   (--)               ... and wait until all of kind 1 is in (Esc stops it)
+#   __NM_DONE  (-- job | 0)       a kind 2 that is finished: +16 length or -1
+#                                 +24 status  __NM_BUF (job -- its bytes)
+#   __NM_FREE  (job --)           done with it
+#   __NM_IDLE  (--)               nothing left: the network is free again
+#   __NM_ABORT (--)               forget everything (a new page, a window closed)
+#
+# lib/http.aa, lib/tls.aa and lib/net.aa's TCP are written for one
+# connection, and wait in loops that call __NET_POLL.  They stay that way.
+# Each of six workers has stacks of its own, its own copy of those
+# libraries' variables (NM_VARS) and its own buffers: 0x2600000 - 0x27FFFFF
+# is a window that shows the memory of whoever is running.  At the end of
+# __NET_POLL the next one gets its turn (__NM_POLL), so while one waits for
+# an answer the others go on.  Worker 0 is the program itself.
+#
+# A segment for another than the one running is laid in that one's queue
+# (__NM_STRAY), and read when its turn comes.  The last three bits of our
+# port say whose it is.
+#
+# A worker keeps its connection for the next job (lib/http.aa), and takes a
+# job for the same server first.
+#
+# In a task (lib/task.aa) the network stays ours until the last job is done.
+#
+# Memory: 64 MB of what the kernel spares (__SPAREHOOK), 8 MB for each:
+#   +0         the window         +0x200000 the bytes that came (4 MB)
+#   +0x600000  its variables      +0x610000 its queue (128 x 2 KB)
+#   +0x660000  up to 0x670000 its data stack, up to 0x6C0000 its return stack
+# In worker 0's, which needs no buffer, +0x200000 is the list of jobs.
+# =====================================================================
+.const NM_WORKERS 7             # with the program itself
+.const NM_JOBS    128           # of 4 KB: +0 0 free 1 waiting 2 being fetched 3 done  +8 kind
+                                #   +16 length  +24 status  +32 worker  +40 the asker's
+                                #   +48 has a body  +56 its length  +64 address
+                                #   +1088 where the redirects ended  +2112 the body
+.const NM_BODYMAX 1900
+.const NM_BUFMAX  0x3FFF00
+.const NM_WINPDE  0x3098        # the page-directory entry for 0x2600000
+
+:__NM_ON
+  __NM_B F D N __NMO_TRY *
+  K 1 G R
+:__NMO_TRY
+  ! K 1 __NM_B T                                 # (asked once)
+  __SPAREHOOK F D N __NMO_NO *
+  C D N __NMO_NO *
+  __NM_B T
+  NM_REC K 512 K 0 z  K 0 __NM_CLEAR C
+  __NM_POLL __NM_POLLH T  __NM_STRAY __NM_STRAYH T  K 1 R
+:__NMO_NO
+  ! K 0 R
+
+:__NM_AT                       # (worker offset -- address)
+  Z K 23 < A __NM_B F A R
+:__NM_RECOF                    # (worker -- record)
+  K 6 < NM_REC A R
+:__NM_JOB                      # (i -- job)
+  K 12 < K 0 K 0x200000 __NM_AT C A R
+:__NM_BUF                      # (job -- its bytes)
+  K 32 A F K 0x200000 __NM_AT B
+
+:__NM_CLEAR                    # (0 --)  no jobs
+:__NMC_L
+  D NM_JOBS L N __NMC_E *
+  K 0 U __NM_JOB C T K 1 A __NMC_L B
+:__NMC_E
+  ! K 0 __NM_ACT T K 0 __NM_LEFT T K 0 __NM_AHEAD T K 0 __NM_STOP T R
+
+# ---------------------------------------------------------------------
+# jobs
+# ---------------------------------------------------------------------
+:__NM_ADD
+  __NMA_K T __NMA_U T
+  __NMA_U F __STRLEN C K 1000 G __NMA_NO *
+  K 0
+:__NMA_L
+  D NM_JOBS L N __NMA_NO0 *
+  D __NM_JOB C F N __NMA_GOT *
+  K 1 A __NMA_L B
+:__NMA_NO0
+  !
+:__NMA_NO
+  K 0 R
+:__NMA_GOT
+  __NM_JOB C
+  K 1 U T  __NMA_K F U K 8 A T  K -1 U K 16 A T  K 0 U K 24 A T  K 0 U K 40 A T  K 0 U K 48 A T
+  __NMA_U F U K 64 A __FX_SCPY C  K 0 U K 1088 A t
+  __NMA_K F K 1 E __NM_AHEAD F A __NM_AHEAD T
+  __NM_LEFT F K 1 A __NM_LEFT T R
+
+:__NM_POST                     # (body n job --)
+  K 1 U K 48 A T
+  U U K 56 A T
+  K 2112 A Z m R
+
+:__NM_HAS                      # (url -- flag)  asked for already
+  __NMA_U T K 0
+:__NMH_L
+  D NM_JOBS L N __NMH_NO *
+  D __NM_JOB C D F N __NMH_N *
+  K 64 A __NMA_U F __STREQ C __NMH_Y *
+  K 1 A __NMH_L B
+:__NMH_N
+  ! K 1 A __NMH_L B
+:__NMH_Y
+  ! K 1 R
+:__NMH_NO
+  ! K 0 R
+
+:__NM_START
+  __NM_LEFT F N __NMS_R *
+  __NET_LOCK C K 1 __NET_HOLD T
+  K 1
+:__NMS_L                       # ( worker )
+  D NM_WORKERS L N __NMS_E *
+  D __NM_SELF F N S __NM_LEFT F L N __NMS_E *    # no more of them than there are jobs (one is for us)
+  D __NM_RECOF C                                 # ( worker rec )
+  D F __NMS_OLD *
+  U K 0x6BFF00 __NM_AT C D K 2 ' T       # ( worker rec top )  its first switch "returns" here
+  __NM_WORK Z T
+  U K 0x66FF00 __NM_AT C U K 8 A T
+  U K 0x600000 __NM_AT C K 1 __NM_COPY C                 # it starts with the program's variables
+:__NMS_OLD
+  D K 16 A F __NMS_ON *
+  K 1 U K 16 A T  __NM_ACT F K 1 A __NM_ACT T
+:__NMS_ON
+  ! K 1 A __NMS_L B
+:__NMS_E
+  !
+:__NMS_R
+  R
+
+:__NM_RUN
+  __NM_AHEAD F N __NMR_R *
+  K 0 __NM_STOP T K 1 __NM_SELF T __NM_START C K 0 __NM_SELF T
+  __AS_RAMTOP C BI_RAMMIN L __NMR_L *
+:__NMR_OWN                     # we fetch too, on the connection we have
+  __NM_PICK C D N __NMR_OWNE *
+  D K 8 A F K 1 E N __NMR_OWNE *                 # (a script's: the workers')
+  K 2 U T  K 64 A D { BI_FBUF BI_FMAX __WC_GET C ! } K 64 S K 0 Z T
+  __NM_LEFT F K 1 S __NM_LEFT T  __NM_AHEAD F K 1 S __NM_AHEAD T
+  __HG_STOP F K 1 E N __NMR_OWN *
+  K 1 __NM_STOP T K 0
+:__NMR_OWNE
+  !
+:__NMR_L
+  __NET_POLL C
+  __N_CANCEL C N __NMR_N *
+  K 1 __NM_STOP T
+:__NMR_N
+  __NM_AHEAD F __NMR_L *
+  __NM_IDLE C
+:__NMR_R
+  R
+
+:__NM_IDLE
+  __NM_LEFT F __NMI_R *
+  __NM_DONE C D __NMI_R0 * !
+:__NMI_L
+  __NM_ACT F N __NMI_E *                         # the last ones notice that there is no more
+  __NM_TURN C __NMI_L B
+:__NMI_E
+  K 0 __NM_STOP T
+  K 0 __NET_HOLD T __NET_FREEIDLE B
+:__NMI_R0
+  !
+:__NMI_R
+  R
+
+:__NM_DONE
+  K 0
+:__NMD_L
+  D NM_JOBS L N __NMD_NO *
+  D __NM_JOB C D F K 3 E __NMD_Y *
+  ! K 1 A __NMD_L B
+:__NMD_Y
+  Z ! R
+:__NMD_NO
+  ! K 0 R
+:__NM_FREE
+  K 0 Z T R
+
+:__NM_ABORT                    # (--)  only the program's own variables and memory are left
+  __NM_B F K 1 G N __NMAB_R *
+  __NM_CUR F N __NMAB_0 *                        # (its task was closed in the middle of a turn)
+  K 0 K 0x600000 __NM_AT C K 0 __NM_COPY C
+  K 0 __NM_CUR T K 0 __NM_MAP C
+:__NMAB_0
+  __NM_ACT F __NM_LEFT F O N __NMAB_R *
+  NM_REC K 64 A K 448 K 0 z                      # the workers start afresh, their connections are dropped
+  K 0 __NM_CLEAR C
+  K 0 __NET_HOLD T __NET_FREEIDLE B
+:__NMAB_R
+  R
+
+# ---------------------------------------------------------------------
+# a worker
+# ---------------------------------------------------------------------
+:__NM_WORK
+  K 0 __TQ_ST T K 0 __TCP_KEPT T K 0 __TQ_RXN T K 0 __TL_ON T K 0 __TL_ST T K 0 __HG_COND t
+  __NM_SINK __OUTHOOK T                          # it says nothing on the screen
+  __NM_CUR F K 0x66FF00 __NM_AT C __DSTOP T
+:__NMW_L
+  __NM_PICK C D N __NMW_IDLE *
+  __NM_JP C T
+  K 2 __NM_JP C F T  __NM_CUR F __NM_JP C F K 32 A T
+  __NM_STOP F __NMW_NONE *
+  __NM_JP C F K 64 A  __NM_CUR F K 0x200000 __NM_AT C  NM_BUFMAX     # ( url buf max )
+  __NM_JP C F K 8 A F K 1 E __NMW_KEEP *
+  __NM_JP C F K 48 A F __NMW_POST *
+  __HTTP_GET C __NMW_GOT B
+:__NMW_KEEP
+  __WC_GET C __NMW_GOT B
+:__NMW_POST
+  ! !
+  __NM_JP C F K 2112 A  __NM_JP C F K 56 A F  __NM_CUR F K 0x200000 __NM_AT C NM_BUFMAX __HTTP_POST C __NMW_GOT B
+:__NMW_NONE                    # Esc: the page does without it
+  __NM_JP C F K 8 A F K 1 E N __NMW_NOT *
+  __NM_JP C F K 64 A __WC_GIVEUP C
+:__NMW_NOT
+  K -1
+:__NMW_GOT                     # ( n )
+  __NM_JP C F K 16 A T  __HG_STATUS F __NM_JP C F K 24 A T
+  __HG_URL __NM_JP C F K 1088 A __FX_SCPY C
+  __NM_LEFT F K 1 S __NM_LEFT T
+  __NM_JP C F K 8 A F K 1 E __NMW_FREE *
+  K 3 __NM_JP C F T
+:__NMW_HELD                    # until the asker has taken it: it is in our buffer
+  __NM_TURN C
+  __NM_JP C F F K 3 E __NMW_HELD *
+  __NMW_L B
+:__NMW_FREE
+  __NM_AHEAD F K 1 S __NM_AHEAD T
+  K 0 __NM_JP C F T __NMW_L B
+:__NMW_IDLE
+  ! K 0 __NM_CUR F __NM_RECOF C K 16 A T
+  __NM_ACT F K 1 S __NM_ACT T
+  __NM_TURN C __NMW_L B
+
+:__NM_JP                       # (-- where this worker's job is written)
+  __NM_CUR F __NM_RECOF C K 48 A R
+
+:__NM_SINK                     # (c --)
+  ! R
+
+:__NM_PICK                     # (-- job | 0)  one for the server we are connected to, else the first
+  K 0 __NYMP_F T
+  K 0
+:__NYMP_L                       # ( i )
+  D NM_JOBS L N __NYMP_E *
+  D __NM_JOB C D F K 1 E N __NYMP_N *             # ( i job )
+  __NYMP_F F __NYMP_2 *
+  D __NYMP_F T
+:__NYMP_2
+  __TCP_KEPT F N __NYMP_E0 *
+  D K 64 A &"://" __NK_FIND C D N __NYMP_N0 *
+  K 3 A __HG_KHOST __NM_PRE C __NYMP_Y *
+:__NYMP_N
+  ! K 1 A __NYMP_L B
+:__NYMP_N0
+  ! __NYMP_N B
+:__NYMP_Y
+  Z ! R
+:__NYMP_E0
+  !
+:__NYMP_E
+  ! __NYMP_F F R
+
+:__NM_PRE                      # (p host -- flag)  the text at p begins with it, and the name ends there
+  D FETCH8 N __NMPR_E *
+  U FETCH8 U FETCH8 E N __NMPR_N *
+  K 1 A Z K 1 A Z __NM_PRE B
+:__NMPR_E
+  ! FETCH8 D K '/' E U K ':' E O Z N O R
+:__NMPR_N
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# turns
+# ---------------------------------------------------------------------
+:__NM_POLL                     # __NM_POLLH: the end of __NET_POLL
+  __NM_ACT F __NM_CUR F O N __NMPL_R *           # nobody else
+  __TK_CUR F __TK_NETOWN F E N __NMPL_R *        # another task, looking after the network meanwhile
+  __NM_TURN B
+:__NMPL_R
+  R
+
+:__NM_TURN                     # (--)  the next one's; back when it is ours again
+  __NM_CUR F
+:__NMT_L                       # ( worker )
+  K 1 A D NM_WORKERS E N __NMT_1 *
+  ! K 0
+:__NMT_1
+  D N __NMT_GO *                                 # the program itself always has its turn
+  D __NM_RECOF C K 16 A F N __NMT_L *
+:__NMT_GO
+  __NM_GO C
+  __NM_QUEUE B
+
+:__NM_GO                       # (worker --)
+  D __NM_CUR F E __NMG_SAME *
+  __NM_CUR F K 0x600000 __NM_AT C K 1 __NM_COPY C
+  __TQ_ST F N N __TQ_LPORT F M  __NM_CUR F __NM_RECOF C K 24 A T
+  D K 0x600000 __NM_AT C K 0 __NM_COPY C
+  D __NM_MAP C
+  __NM_CUR F __NM_RECOF C Z                      # ( from worker )
+  D __NM_CUR T __NM_RECOF C CTXSW R
+:__NMG_SAME
+  ! R
+
+:__NM_MAP                      # (worker --)  its memory in the window
+  D N __NMM_0 *
+  K 0 __NM_AT C __NMM_GO B
+:__NMM_0
+  ! K 0x2600000
+:__NMM_GO
+  K 0x83 O NM_WINPDE T
+  K 3 GETREG K 3 SETREG R                        # the TLB forgets the old page
+
+:__NM_COPY                     # (area out? --)  NM_VARS there, or back
+  __NMV_O T __NMV_A T NM_VARS
+:__NMV_L                       # ( p )
+  D F N __NMV_E *
+  D F  U K 8 A F  U S                            # ( p start len )
+  __NMV_O F N __NMV_IN *
+  __NMV_A F Z m __NMV_NX B
+:__NMV_IN
+  __NMV_A F @ @ m
+:__NMV_NX
+  D K 8 A F U F S  __NMV_A F A __NMV_A T
+  K 16 A __NMV_L B
+:__NMV_E
+  ! R
+
+# ---------------------------------------------------------------------
+# segments for another
+# ---------------------------------------------------------------------
+:__NM_STRAY                    # __NM_STRAYH: a TCP segment that is not for the one running
+  __TQI_DP F K 7 P D __NM_CUR F E __NMST_R0 *
+  D NM_WORKERS L N __NMST_R0 *
+  D __NM_RECOF C __NMST_P T                      # ( worker )
+  __NMST_P F K 24 A F __TQI_DP F E N __NMST_R0 *
+  __NMST_P F K 32 A F __NMST_P F K 40 A F S K 128 L N __NMST_R0 *    # full: it will be sent again
+  __NII_PL F K 2000 G __NMST_R0 *
+  __NMST_P F K 32 A F K 127 P K 11 < K 0x610000 A __NM_AT C        # ( where )
+  __NII_PL F U T  __NII_SRC F U K 8 A T
+  __NII_P F Z K 16 A __NII_PL F m
+  __NMST_P F K 32 A D F K 1 A Z T R
+:__NMST_R0
+  ! R
+
+:__NM_QUEUE                    # (--)  what came for us meanwhile
+  __NM_CUR F __NM_RECOF C
+:__NMQ_L                       # ( rec )
+  D K 40 A F U K 32 A F L N __NMQ_E *
+  D K 40 A F K 127 P K 11 < K 0x610000 A __NM_CUR F Z __NM_AT C    # ( rec where )
+  D F __NII_PL T  D K 8 A F __NII_SRC T  K 16 A __NII_P T
+  D K 40 A D F K 1 A Z T
+  __TQ_IN C __NMQ_L B
+:__NMQ_E
+  ! __TLS_RECV B
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+.align 8
+:NM_VARS                       # what a connection needs for itself: start, end (end excluded)
+.quad __NAP_IP __NIF_LEN       # lib/net.aa: asking for a hardware address
+.quad __NIO_LEN __NII_H
+.quad __TCP_KEPT __N_MAC       # ... TCP
+.quad __NKO_S __NKC_TLS        # lib/gatcnet.aa: __NK_OPEN
+.quad __TL_ON __TL_VEND        # lib/tls.aa
+.quad __HG_OUT __HG_VEND       # lib/http.aa
+.quad __WC_URL __WC_BASE       # lib/webcache.aa
+.quad __WCFETC_U __WC_VEND
+.quad __OUTHOOK __TICKS        # lib/std.aa
+.quad __DSTOP __RSEED
+.quad 0
+:__NM_B     .quad 0            # the memory; 1: there is none
+:__NM_ACT   .quad 0            # how many workers are at it
+:__NM_LEFT  .quad 0            # jobs not finished
+:__NM_AHEAD .quad 0            # ... of kind 1
+:__NM_SELF  .quad 0            # 1: the program itself fetches too
+:__NM_STOP  .quad 0            # 1: Esc
+:__NMA_K    .quad 0
+:__NMA_U    .quad 0
+:__NYMP_F    .quad 0
+:__NMST_P   .quad 0
+:__NMV_O    .quad 0
+:__NMV_A    .quad 0
+:NM_REC     .zero 512          # +0 rsp rbx  +16 at work  +24 our port  +32 laid in the queue  +40 taken out

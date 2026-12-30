@@ -296,9 +296,9 @@ because the machine has no floating-point opcodes.
 * **Modules**: `import` and `export` in `<script type="module">` and in
   `js NAME.mjs`, `import()`, `import.meta`, import maps, JSON modules, and
   `await` outside a function (`lib/jsmod.js`).
-* **Missing**: `fetch` holds
-  everything else up until its answer has arrived. Many large sites need more
-  than this engine has.
+* **Missing**: many large sites need more than this engine has. On a machine
+  with less than about a gigabyte of memory, `fetch` holds everything else up until its
+  answer has arrived.
 
 ## CATG64 Trainer: study the system on a phone
 
@@ -1345,6 +1345,22 @@ does not say, and never kept when it says `no-store`. After that the server is
 asked whether it has changed (`ETag`, `Last-Modified`), and need not send it
 again. Pages themselves are always loaded.
 
+### Several files at once
+
+When a page has come, the browser asks for all it names, style sheets, scripts
+and pictures, before it works out how to show it (`lib/brahead.aa`), on up to
+seven connections side by side. `lib/netmany.aa` does that without a second
+network stack: `lib/http.aa`, `lib/tls.aa` and the TCP in `lib/net.aa` still wait
+in loops for one connection, but six workers run them too, each with its own
+stacks and its own copy of their variables and buffers, and every time one of them
+waits (`__NET_POLL`) the next has its turn. A segment for another than the one
+running is laid aside until its turn comes. It takes another 64 MB of memory that
+nobody else needs; on a smaller machine files come one after another, as before.
+
+A script's `fetch` goes to the workers too: the page stays alive, and the promise
+is kept when the answer is there. **Esc** while a page loads leaves out the files that
+are still to come; `r` asks for them again.
+
 ## Networking
 
 `lib/net.aa` + `lib/gatcnet.aa`: an Intel e1000 driver
@@ -1750,6 +1766,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `settingstest` | the settings: the file read with comments, odd spaces, a negative number and a name the OS does not know; the file written and read back; every setting changed by its own step and stopped at its limits; typing the text ones; the desktop's colours, wallpaper, volume, sounds, clock and tz taken from it; the wallpaper drawn from a gene, every dot of the chaos game against Python; the start-up command the kernel runs; `W` in `lens`; the OS's own build of it |
 | `filestest` | the file manager: the listing sorted folders first and then by name; going in and out of folders; new, copy, move and delete, each checked against the bytes on the disk afterwards; the mouse, its five buttons and the second click; the panel for DNA, a PNG, text and a program; the chaos game and the decoded picture pixel for pixel against the same in Python; a folder that is not there and a name too long; the OS's own build of it |
 | `ncbiapptest` | `ncbi`, against a fake NCBI: the searches it sends, what it takes for a record's number and the order of its list, all compared with `playground/ncbi.js` run in node; the file saved byte for byte, opened again without asking, on to `lens` and back; download all; save as, rename and delete; which programs are grey, and why; `ncbiapptest.py open`: other programs with the file, and back; no network, NCBI busy or in trouble, downloads cut short, records too big; the help pages, the mouse, the pixels; the OS's own build of it |
+| `manytest` | several connections at once: the real TCP and HTTP against a peer written in Python, their segments mixed up; answers handed to a script; a refused port; Esc |
 | `webcachetest` | connections that stay open: which requests share one, in chunks, after redirects, when the server hangs up; what is kept between pages, for how long, `r`, 304 |
 | `webgettest` | `WEBGET`: files in pieces, chunked ones, error pages, Esc before and during a download, a server that goes quiet, none at all; nothing printed meanwhile |
 | `runnexttest` | `RUNNEXT`: a program that has another take its place, at the shell and in a window, whose title changes too; `RUNBACK`: the first one comes back, after the editor as well, but not when its window was closed |
@@ -1825,8 +1842,8 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 * the browser has no fixed bars, and leaves out what style sheets add before
   and after things (`::before`, `::after`); its JavaScript lacks some of the language and
   of what browsers offer, so many modern sites only partly work
-* networking: one network card (Intel e1000), IPv4 only, one TCP connection
-  at a time
+* networking: one network card (Intel e1000), IPv4 only; one TCP connection
+  at a time, except in the browser
 * virtual PCs need AMD-V with nested paging (no Intel), have one processor, at most
   3 GB, no sound and no network, and there is room for two. A guest's disk is read
   while everyone else waits

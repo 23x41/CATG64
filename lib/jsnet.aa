@@ -683,18 +683,91 @@
 :__JXF_GO0
   ! JV_UNDEF
 :__JXF_GO                      # ( url body )
+  U K 16 A __JXF_LATER C __JXF_WAIT *
   U K 16 A __JX_LOADC C                          # ( url body n )
   D K 0 L __JXF_FAIL *
-  JX_FBUF Z __JS_NEWSTR C                        # ( url body s )
-  __JS_RPROTO F __JS_NEWOBJ C
-  Z U K 32 A T K 9 U K 40 A T                    # ( url body r )
-  D &"status" __JS_NAME C __JX_FST F __JS_INT C __JS_PSET C
-  D &"ok" __JS_NAME C __JX_FST F K 200 L N __JX_FST F K 300 L P __JS_BOOL C __JS_PSET C
-  D &"url" __JS_NAME C JX_URL __JS_CSTR C __JS_PSET C
+  JX_FBUF Z __JXF_RESP C                         # ( url body r )
   __JX_TOP C Z ! Z ! R
 :__JXF_FAIL
-  ! ! ! &"TypeError" __JS_CSTR C &"Failed to fetch" __JS_CSTR C __JS_ERRMAKE C
+  ! ! ! __JXF_ERR C
   __JX_NEWP C D K 2 K 3 ' __JX_SETTLE C Z ! R
+:__JXF_WAIT                    # ( url body p )
+  Z ! Z ! R
+
+:__JXF_RESP                    # (bytes n -- response)  with __JX_FST and JX_URL
+  __JS_NEWSTR C
+  __JS_RPROTO F __JS_NEWOBJ C
+  Z U K 32 A T K 9 U K 40 A T                    # ( r )
+  D &"status" __JS_NAME C __JX_FST F __JS_INT C __JS_PSET C
+  D &"ok" __JS_NAME C __JX_FST F K 200 L N __JX_FST F K 300 L P __JS_BOOL C __JS_PSET C
+  D &"url" __JS_NAME C JX_URL __JS_CSTR C __JS_PSET C R
+:__JXF_ERR                     # (-- error)
+  &"TypeError" __JS_CSTR C &"Failed to fetch" __JS_CSTR C __JS_ERRMAKE B
+
+# A fetch from the network goes to lib/netmany.aa's workers, if the machine
+# has the memory for them, and the script goes on; what they bring is
+# handed over when the browser is idle (__JSD_TICK), at an await outside
+# any async function, and at the end of a program at the shell.
+:__JXF_LATER                   # (url -- promise 1 | 0)
+  JX_URL K 1000 __JSD_SCPYN C
+  __JSD_ON F N __JXFL_ABS *
+  JX_URL __BR_RESOLVE C N __JXFL_ABS *
+  __BR_TGT JX_URL K 1000 __JSD_SCPYN C
+:__JXFL_ABS
+  JX_URL &"http" __BR_PFX C N __JXFL_NO *
+  JX_URL &"://" __NK_FIND C N __JXFL_NO *
+  __JX_FPOST F N __JXFL_BODY *
+  __JX_FBODY F K 8 A F NM_BODYMAX G __JXFL_NO *
+:__JXFL_BODY
+  __NM_ON C N __JXFL_NO *
+  __NET_UP C N __JXFL_NO *
+  JX_URL K 2 __NM_ADD C D N __JXFL_NO0 *         # ( job )
+  __JX_FPOST F N __JXFL_GET *
+  __JX_FBODY F D K 16 A Z K 8 A F K 2 ' __NM_POST C
+:__JXFL_GET
+  __JX_PENDS F __JXFL_HAVE *
+  __JS_NEWARR C __JX_PENDS T
+:__JXFL_HAVE
+  __JX_PENDS F K 24 A F U K 40 A T               # which of them it is
+  ! __JX_NEWP C D __JX_PENDS F Z __JS_APUSH C
+  __NM_START C K 1 R
+:__JXFL_NO0
+  !
+:__JXFL_NO
+  K 0 R
+
+:__JX_WAITING                  # (-- flag)  a fetch is out
+  __JX_PENDS F N N R
+:__JX_ARRIVED                  # (-- flag)  what has come is handed over
+  __JX_PENDS F N __JXAR_NO *
+  __NM_DONE C D N __JXAR_NO0 *                   # ( job )
+  D K 24 A F __JX_FST T  D K 1088 A JX_URL K 1000 __JSD_SCPYN C
+  D K 40 A F __JX_PENDS F Z __JS_AGET C          # ( job p )
+  U K 16 A F D K 0 L __JXAR_BAD *                # ( job p n )
+  K 2 ' __NM_BUF C Z __JXF_RESP C                # ( job p r )
+  K 2 ' __NM_FREE C
+  __JX_RESOLVE C __JXAR_E B
+:__JXAR_BAD
+  ! U __NM_FREE C
+  K 2 __JXF_ERR C __JX_SETTLE C
+:__JXAR_E                      # ( job )
+  !
+  __NM_LEFT F __NM_DONE C D N __JXAR_LAST * ! !
+:__JXAR_Y
+  K 1 R
+:__JXAR_LAST                   # ( left 0 )
+  ! __JXAR_Y *
+  K 0 __JX_PENDS T __NM_IDLE C __JXAR_Y B
+:__JXAR_NO0
+  !
+:__JXAR_NO
+  K 0 R
+:__JX_NETWAIT                  # (-- flag)  wait for the next one, if any is out (Esc: they fail)
+  __JX_PENDS F N __JXAR_NO *
+  __JX_ARRIVED C __JXAR_Y *
+  __NET_POLL C
+  __N_CANCEL C N __JX_NETWAIT *
+  K 1 __NM_STOP T __JX_NETWAIT B
 
 :__JX_BODYOF                   # (response -- string)
   D __JS_TYPE C K 2 E N __JXBO_BAD *

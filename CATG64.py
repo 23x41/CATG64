@@ -878,7 +878,7 @@ def resolve(prog: Program):
     return missing
 
 LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "music.aa", "badge.aa", "task.aa", "edit.aa",
-             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "webcache.aa", "cookie.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsco.aa", "jsrx.aa", "jsdom.aa", "img.aa", "svg.aa", "webp.aa", "css.aa", "browse.aa", "brbox.aa", "brform.aa", "brimg.aa", "brpic.aa", "conf.aa", "gui.aa", "tips.aa", "hv.aa"]   # auto-included, in this order
+             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "webcache.aa", "netmany.aa", "cookie.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsco.aa", "jsrx.aa", "jsdom.aa", "img.aa", "svg.aa", "webp.aa", "css.aa", "browse.aa", "brbox.aa", "brform.aa", "brimg.aa", "brpic.aa", "brahead.aa", "conf.aa", "gui.aa", "tips.aa", "hv.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):
@@ -2152,13 +2152,14 @@ class Emulator:
         elif sel == 17: self.rbx = v
         elif sel == 18: self.iflag = bool(v & 0x200)
     def remap(self):
-        """CR3 was loaded: lib/task.aa may have pointed the 2 MB pages of 0x200000-0xFFFFFF
-        (page directory at 0x3000) somewhere else.  This memory is flat, so the page's
+        """CR3 was loaded: lib/task.aa may have pointed the 2 MB pages of 0x200000-0xFFFFFF, or
+        lib/netmany.aa the one of 0x2600000 (page directory at 0x3000), somewhere else.  This memory is flat, so the page's
         bytes move instead: back to where they really live, and the new ones in."""
-        res = self.__dict__.setdefault("_pages", {i: i << 21 for i in range(1, 8)})
+        res = self.__dict__.setdefault("_pages", {i: i << 21 for i in (*range(1, 8), 19)})
         keep = self.__dict__.setdefault("_kept", {})       # identity pages while away
-        for i in range(1, 8):
+        for i in res:
             v = i << 21
+            if v >= len(self.mem): continue
             e = struct.unpack_from("<Q", self.mem, 0x3000 + i * 8)[0]
             if not e & 1: continue
             p = e & 0xFFFFFFE00000

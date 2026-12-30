@@ -2010,6 +2010,14 @@
 :__JSD_TICK0
   __JSD_ON F N __JSDTK_R *
   __JSD_NAVP F __JSDTK_NAV *
+  __JX_WAITING C N __JSDTK_NN *
+  __NM_DONE C N __JSDTK_NN *                     # a fetch has come (lib/jsnet.aa)
+  __JSD_IN C
+  K 0 __JSD_CAME __JS_PROTECT C N __JSDTK_COK *
+  __JS_UNCAUGHT C
+:__JSDTK_COK
+  __JSD_OUT C
+:__JSDTK_NN
   __JS_TIMERS F K 24 A F N __JSDTK_R *
   __JSD_DUE C N __JSDTK_R *
   __JSD_IN C
@@ -2023,6 +2031,9 @@
   K 0 __JSD_NAVP T
   JSD_NAV __BR_RESOLVE C N __JSDTK_R *
   __BR_TGT __BR_GOTO B
+
+:__JSD_CAME                    # (0 --)
+  ! __JX_ARRIVED C ! R
 
 :__JSD_DUE                     # (-- flag)  a timer whose time has come
   __JS_TIMERS F K 24 A F
@@ -2069,7 +2080,7 @@
 :__JSD_TCLEAN                  # the timers that are done: out
   __JS_NEWARR C __JS_TIMERS F K 24 A F K 0
 :__JSDTC_L                     # ( new n i )
-  U U L N __JSDTC_E *
+  U U G N __JSDTC_E *
   __JS_TIMERS F U __JS_AGET C D K 1 __JS_AGET C JV_UNDEF E __JSDTC_N *
   K 3 ' Z __JS_APUSH C K 1 A __JSDTC_L B
 :__JSDTC_N

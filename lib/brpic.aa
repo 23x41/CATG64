@@ -835,6 +835,23 @@
 :__BPBGBA_3
   __BR_URL R
 
+:__BP_BGURL                    # (url n -- ok)  a style's url(), its whole address to __BI_URL
+  __BPBGUR_N T __BPBGUR_P T
+  __BPBGUR_N F K 900 G __BPBGUR_1 J
+  K 0 R
+:__BPBGUR_1
+  __BR_URL __BP_BGU __FX_SCPY C
+  __BPBGUR_P F __BP_BGB K 0 m
+  K 0 __BI_T1 __BPBGUR_N F A t
+  __BPBGUR_P F __BI_T1 __BPBGUR_N F m
+  __BPBGUR_P F __BP_BGBASE C __BPBGUR_B T
+  __BPBGUR_B F __BR_URL E __BPBGUR_2 *
+  __BPBGUR_B F __BR_URL __FX_SCPY C
+:__BPBGUR_2
+  __BI_T1 __BI_KEY C
+  __BP_BGU __BR_URL __FX_SCPY C
+  K 1 R
+
 :__BP_BGPIC                    # (style w h -- rec | 0)  a box's picture, for a box that big
   __BPBGPI_H T __BPBGPI_W T __BPBGPI_S T
   __BPBGPI_S F SO_BGIN A F __BPBGPI_N T
@@ -856,83 +873,78 @@
   &"data " __BPBGPI_P F __BPBGPI_N F K 0x36bf2dfef __BP_HASH C __BP_NAME C
   __BPBGPI_5 B
 :__BPBGPI_4
-  __BPBGPI_N F K 900 G __BPBGPI_6 J
+  __BPBGPI_P F __BPBGPI_N F __BP_BGURL C __BPBGPI_6 *
   K 0 R
 :__BPBGPI_6
-  __BR_URL __BP_BGU __FX_SCPY C
-  __BPBGPI_P F __BP_BGB K 0 m
-  K 0 __BI_T1 __BPBGPI_N F A t
-  __BPBGPI_P F __BI_T1 __BPBGPI_N F m
-  __BPBGPI_P F __BP_BGBASE C __BPBGPI_B T
-  __BPBGPI_B F __BR_URL E __BPBGPI_7 *
-  __BPBGPI_B F __BR_URL __FX_SCPY C
-:__BPBGPI_7
-  __BI_T1 __BI_KEY C
-  __BP_BGU __BR_URL __FX_SCPY C
 :__BPBGPI_5
   __BPBGPI_S F SO_BG A F __BPBGPI_B T
-  __BPBGPI_B F K 0 L __BPBGPI_8 J
+  __BPBGPI_B F K 0 L __BPBGPI_7 J
   __BPBGPI_S F SO_EBG A F __BPBGPI_B T
-:__BPBGPI_8
+:__BPBGPI_7
   __BPBGPI_B F K 0xffffff P __BI_BG T
   K 0 __BI_AW T
   K 0 __BI_AH T
   K 4000 __BI_MW T
   K 0 __BI_FITM T
   __BPBGPI_S F SO_BGSZ A F __BPBGPI_Z T
-  __BPBGPI_Z F K 1 E __BPBGPI_10 *
-  __BPBGPI_Z F K 2 E __BPBGPI_9 J
-:__BPBGPI_10
+  __BPBGPI_Z F K 1 E __BPBGPI_9 *
+  __BPBGPI_Z F K 2 E __BPBGPI_8 J
+:__BPBGPI_9
   __BPBGPI_W F __BI_AW T
   __BPBGPI_H F __BI_AH T
   __BPBGPI_Z F __BI_FITM T
-:__BPBGPI_9
-  __BPBGPI_Z F K 3 E __BPBGPI_11 J
-  __BPBGPI_S F SO_BGW A F CSS_AUTO E __BPBGPI_12 *
+:__BPBGPI_8
+  __BPBGPI_Z F K 3 E __BPBGPI_10 J
+  __BPBGPI_S F SO_BGW A F CSS_AUTO E __BPBGPI_11 *
   __BPBGPI_S F SO_BGW A F __BPBGPI_W F __CS_RES C __BI_AW T
-:__BPBGPI_12
-  __BPBGPI_S F SO_BGH A F CSS_AUTO E __BPBGPI_13 *
-  __BPBGPI_S F SO_BGH A F __BPBGPI_H F __CS_RES C __BI_AH T
-:__BPBGPI_13
 :__BPBGPI_11
+  __BPBGPI_S F SO_BGH A F CSS_AUTO E __BPBGPI_12 *
+  __BPBGPI_S F SO_BGH A F __BPBGPI_H F __CS_RES C __BI_AH T
+:__BPBGPI_12
+:__BPBGPI_10
   __BI_KBUILD C
-  __BPBGPI_Z F K 1 E __BPBGPI_14 J
+  __BPBGPI_Z F K 1 E __BPBGPI_13 J
   &"c" __BI_KB __HG_CAT C
-:__BPBGPI_14
-  __BPBGPI_Z F K 2 E __BPBGPI_15 J
+:__BPBGPI_13
+  __BPBGPI_Z F K 2 E __BPBGPI_14 J
   &"k" __BI_KB __HG_CAT C
-:__BPBGPI_15
+:__BPBGPI_14
   __BI_FIND C __BPBGPI_R T
-  __BPBGPI_R F __BPBGPI_16 *
-  __BI_NEWREC C __BPBGPI_17 *
+  __BPBGPI_R F __BPBGPI_15 *
+  __BI_NEWREC C __BPBGPI_16 *
   K 0 R
-:__BPBGPI_17
+:__BPBGPI_16
   __BI_FETCH C __BPBGPI_N T
   __BI_REC K 0 A F __BPBGPI_R T
-  __BPBGPI_N F K 0 G __BPBGPI_18 J
+  __BPBGPI_N F K 0 G __BPBGPI_17 J
   BI_FBUF __BI_FSRC T
   __BPBGPI_N F __BI_SHOW C
-:__BPBGPI_18
-:__BPBGPI_16
+:__BPBGPI_17
+:__BPBGPI_15
   K 0 __BI_FITM T
-  __BPBGPI_R F K 24 A F K 1 E __BPBGPI_19 J
-  __BPBGPI_R F __BPBGPI_20 B
-:__BPBGPI_19
+  __BPBGPI_R F K 24 A F K 1 E __BPBGPI_18 J
+  __BPBGPI_R F __BPBGPI_19 B
+:__BPBGPI_18
   K 0
-:__BPBGPI_20
+:__BPBGPI_19
   R
 
 :__BP_BGLOAD                   # (--)  after a layout: the pictures its boxes want
   BR_RUNS __BPBGLO_P T
-  K 0 __BPBGLO_I T
+  K 0 __BPBGLO_I T                               # all of them at once first (lib/brahead.aa)
 :__BPBGLO_1
   __BPBGLO_I F __BR_NRUN F L __BPBGLO_3 J
   __BPBGLO_P F K 24 A F K 32 P __BPBGLO_4 J
   __BPBGLO_P F K 56 A F __BPBGLO_S T
   __BPBGLO_S F __BPBGLO_5 J
   __BPBGLO_S F SO_BGI A F __BPBGLO_6 J
+  __BPBGLO_S F SO_BGIN A F K 0 G __BPBGLO_6 J
   __BPBGLO_S F SO_VIS A F __BPBGLO_6 *
-  __BPBGLO_S F __BPBGLO_P F K 16 A F __BPBGLO_S F SO_BL A F S __BPBGLO_S F SO_BR A F S __BPBGLO_P F K 32 A F __BPBGLO_S F SO_BT A F S __BPBGLO_S F SO_BB A F S __BP_BGPIC C !
+  __BPBGLO_S F SO_BGI A F &"data:" __BR_PFX C __BPBGLO_7 *
+  __BPBGLO_S F SO_BGI A F __BPBGLO_S F SO_BGIN A F __BP_BGURL C __BPBGLO_8 J
+  __AH_ADD C
+:__BPBGLO_8
+:__BPBGLO_7
 :__BPBGLO_6
 :__BPBGLO_5
 :__BPBGLO_4
@@ -940,6 +952,24 @@
 :__BPBGLO_2
   __BPBGLO_I F K 1 A __BPBGLO_I T __BPBGLO_1 B
 :__BPBGLO_3
+  __AH_GO C
+  BR_RUNS __BPBGLO_P T
+  K 0 __BPBGLO_I T
+:__BPBGLO_9
+  __BPBGLO_I F __BR_NRUN F L __BPBGLO_11 J
+  __BPBGLO_P F K 24 A F K 32 P __BPBGLO_12 J
+  __BPBGLO_P F K 56 A F __BPBGLO_S T
+  __BPBGLO_S F __BPBGLO_13 J
+  __BPBGLO_S F SO_BGI A F __BPBGLO_14 J
+  __BPBGLO_S F SO_VIS A F __BPBGLO_14 *
+  __BPBGLO_S F __BPBGLO_P F K 16 A F __BPBGLO_S F SO_BL A F S __BPBGLO_S F SO_BR A F S __BPBGLO_P F K 32 A F __BPBGLO_S F SO_BT A F S __BPBGLO_S F SO_BB A F S __BP_BGPIC C !
+:__BPBGLO_14
+:__BPBGLO_13
+:__BPBGLO_12
+  __BPBGLO_P F BR_RSZ A __BPBGLO_P T
+:__BPBGLO_10
+  __BPBGLO_I F K 1 A __BPBGLO_I T __BPBGLO_9 B
+:__BPBGLO_11
   R
 
 :__BP_BGBOX                    # (x y w h style --)  a box's: inside its border
@@ -1181,6 +1211,9 @@
 :__BPBGBA_P          .quad 0
 :__BPBGBA_I          .quad 0
 :__BPBGBA_R          .quad 0
+:__BPBGUR_P          .quad 0
+:__BPBGUR_N          .quad 0
+:__BPBGUR_B          .quad 0
 :__BPBGPI_S          .quad 0
 :__BPBGPI_W          .quad 0
 :__BPBGPI_H          .quad 0

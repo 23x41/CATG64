@@ -14,7 +14,7 @@
 # =====================================================================
 .const __GXN_SB     0x2800000       # buffer in high memory (keeps the kernel image small)
 .const __NKH_REQ    0x2808000       # buffer in high memory (keeps the kernel image small)
-.const __NKW_OUT 0x2700000             # whois: the reply that is shown (1 MB)
+.const __NKW_OUT 0x2500000             # whois: the reply that is shown (1 MB)
 
 # ---------------------------------------------------------------------
 # the bridge

@@ -43,6 +43,9 @@
 .const ORDER  0x87D000              # the species from top to bottom
 .const TRACE  0xA00000              # which way each score came
 .const MEM3D  0xC10000
+.const MEM3DLOW 0x87D000            # up to here is all that a tree needs
+.const LOTSZ  0x1A000               # in SHARED: the lots of each core's tree, 4 bytes a place,
+.const FOUNDAT 0xD8000              # and which branches it has, 128 bytes a tree
 .const ONEQ    1048576               # distances: 2^20 is one change a place
 .const ROOTN  79
   MAIN B
@@ -241,19 +244,29 @@
   R
 
 :LAYON                              # this file's genes on the first one's
-  NS F MAXCOL M LAID A D ROWC T MAXCOL K 0 FILL
-  K 0 RG T
-:LO_L
-  RG F NREF F L N LO_E *
-  RG F K 40 M REFT A RP T
+  SHARED D ROWC T MAXCOL K 0 FILL
+  LAYGENE NREF F BINS APP_BASE S ALLPARTS C        # (what comes after BINS is not needed)
+  ROWC F NS F MAXCOL M LAID A MAXCOL MOVE R
+:LAYGENE                            # (gene --)  its places in the row; it may run on another core
+  D RG T K 40 M REFT A RP T
   RP F K 32 A F K 0 L LO_N *
   RP F F RA T  RP F K 8 A F LA T
   SEEK C
   MOST F K 6 L LO_N *               # (six equal runs near one diagonal)
   ALIGN C
 :LO_N
-  RG F K 1 A RG T LO_L B
-:LO_E
+  R
+
+:ALLPARTS                           # (routine parts bytes --)  ONCORES; if a core crashes, all of it here
+  U PARTSN T  K 2 ' PARTSR T
+  ONCORES AP_R *
+  K 0
+:AP_L                               # ( part )
+  D PARTSN F L N AP_E *
+  D { PARTSR F C } K 1 A AP_L B
+:AP_E
+  !
+:AP_R
   R
 
 :TRIPLE                             # (address -- 0..32767)
@@ -609,32 +622,55 @@
 :GC_E
   R
 
-:AGAIN                              # 4: a tree with places drawn by lot
+:AGAIN                              # 4: trees with places drawn by lot, one for each core
+  CORES K 100 REPS F S MIN MANY T
   K 0
-:AG_P                               # ( i )
-  D NC F L N AG_1 *
-  NC F FA_RAND C U K 2 < PICKS A STORE32 K 1 A AG_P B
-:AG_1
+:AG_D                               # ( tree )  the lots, one tree's after the other's
+  D MANY F L N AG_DE *
+  D LOTSZ M SHARED A K 0            # ( tree lots i )
+:AG_P
+  D NC F L N AG_PE *
+  NC F FA_RAND C K 2 ' K 2 ' K 2 < A STORE32 K 1 A AG_P B
+:AG_PE
+  ! ! K 1 A AG_D B
+:AG_DE
   !
-  WMAT MEASURE C JOIN C
+  ONETREE MANY F MEM3DLOW APP_BASE S ALLPARTS C
+  K 0
+:AG_T                               # ( tree )  count what they found
+  D MANY F L N AG_E *
+  D K 7 < SHARED A FOUNDAT A
   NS F
-:AG_M                               # ( node )  which branches of the first tree has it?
-  D ALLN F L N AG_E *
-  D K 3 < SPLITS A F ASKED T  NS F
-:AG_S                               # ( node other )
-  D ALLN F L N AG_NO *
-  D K 3 < MASK A F SPLITOF C ASKED F E AG_Y *
-  K 1 A AG_S B
-:AG_Y
-  U K 3 < SUPP A D F K 1 A Z T
-:AG_NO
-  ! K 1 A AG_M B
+:AG_C                               # ( tree found node )
+  D ALLN F L N AG_CE *
+  U U A FETCH8 U K 3 < SUPP A D F K 2 ' A Z T !
+  K 1 A AG_C B
+:AG_CE
+  ! ! K 1 A AG_T B
 :AG_E
   !
-  REPS F K 1 A D REPS T K 100 E N AG_R *
+  REPS F MANY F A D REPS T K 100 E N AG_R *
   K 1 STALE T
 :AG_R
   R
+:ONETREE                            # (tree --)  which branches of the first tree has it?  It may run on another core
+  D LOTSZ M SHARED A PICKS NC F K 2 < MOVE
+  K 7 < SHARED A FOUNDAT A TOLD T
+  WMAT MEASURE C JOIN C
+  NS F
+:OT_M                               # ( node )
+  D ALLN F L N OT_E *
+  D K 3 < SPLITS A F ASKED T  K 0 U TOLD F A STORE8  NS F
+:OT_S                               # ( node other )
+  D ALLN F L N OT_NO *
+  D K 3 < MASK A F SPLITOF C ASKED F E OT_Y *
+  K 1 A OT_S B
+:OT_Y
+  K 1 K 2 ' TOLD F A STORE8
+:OT_NO
+  ! K 1 A OT_M B
+:OT_E
+  ! R
 
 # ---------------------------------------------------------------------
 # the root, and where everything is drawn
@@ -1154,6 +1190,10 @@
 :BI      .quad 0
 :BJ      .quad 0
 :DIJ     .quad 0
+:MANY    .quad 0
+:TOLD    .quad 0
+:PARTSN  .quad 0
+:PARTSR  .quad 0
 :LI      .quad 0
 :KEEPIT  .quad 0
 :EL      .quad 0

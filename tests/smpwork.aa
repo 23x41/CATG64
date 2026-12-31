@@ -1,0 +1,69 @@
+# smpwork.aa -- the other cores at work (tests/smptest.py)
+:MAIN
+  "cores " CORES PUTN CR
+  K 7 MINE T
+  __TICKS F T0 T   HEAVY K 24 K 0 ONCORES OK T   __TICKS F T0 F S T1 T
+  CORES RES K 8 A T  OK F RES K 16 A T  SUM C RES K 24 A T
+  "ok " OK F PUTN "  sum " SUM C PUTN "  still " MINE F PUTN CR
+  SHARED K 192 K 0 FILL
+  __TICKS F T0 T   K 0
+:M_L
+  D K 24 L N M_E *
+  D HEAVY C  K 1 A M_L B
+:M_E
+  !
+  SUM C RES T
+  "alone " SUM C PUTN "  ticks " T1 F PUTN " and " __TICKS F T0 F S PUTN CR
+  K 0 AGAIN T
+:A_L                                # many small jobs, one after the other
+  AGAIN F K 200 L N A_E *
+  SHARED K 192 K 0 FILL
+  SMALL K 24 K 65536 ONCORES N A_BAD *
+  SUM C K 276 AGAIN F K 24 M A E N A_BAD *
+  AGAIN F K 1 A AGAIN T A_L B
+:A_BAD
+  "wrong at job " AGAIN F PUTN CR
+:A_E
+  "jobs " AGAIN F PUTN CR
+  AGAIN F RES K 32 A T
+  &"/smp.bin" RES K 40 K 0 FSSAVE !                # (in a window nobody reads what is printed)
+  CORES K 1 E M_DONE *
+  K 3 GETREG MYCR3 T  CRASH K 24 K 0 ONCORES "after a crash " PUTN "  cores " CORES PUTN CR
+  SHARED K 192 K 0 FILL
+  HEAVY K 24 K 0 ONCORES "then ok " PUTN "  sum " SUM C PUTN CR
+:M_DONE
+  "end" CR R
+
+:HEAVY                                # (part --)  a sum that takes a while, into its own place
+  MINE T  K 0 ACC T  K 1000000
+:HEAVY_L
+  D MINE F M K 1000003 % ACC F A ACC T
+  K 1 S D HEAVY_L *
+  !
+  ACC F MINE F K 3 < SHARED_AT C A T R
+:SHARED_AT
+  SH F D ONE_HAVE *  ! SHARED D SH T
+:ONE_HAVE
+  R
+:SMALL                              # (part --)
+  D AGAIN F A  Z K 3 < SHARED_AT C A T R
+:SUM                                # (-- all of them)
+  K 0 K 0
+:SUM_L
+  D K 24 L N SUM_E *
+  D K 3 < SHARED A F @ A Z  K 1 A SUM_L B
+:SUM_E
+  ! R
+:CRASH                              # (part --)  another core reads where nothing is; this one takes its time
+  K 3 GETREG MYCR3 F E HEAVY *
+  K 0x7FFFFFFFFFFF F ! ! R
+.align 8
+:MINE  .quad 0
+:ACC   .quad 0
+:SH    .quad 0
+:OK    .quad 0
+:T0    .quad 0
+:T1    .quad 0
+:AGAIN .quad 0
+:MYCR3 .quad 0
+:RES   .zero 40              # the sum of one core, cores, ok, the sum of all, jobs

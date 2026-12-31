@@ -237,7 +237,7 @@
 :CPU_GO
   PUTS
 :CPU_END
-  R
+  "\ncores:  " CORES PUTN R
 :BRAND                                      # ( leaf dst -- )  16 bytes of brand string
   { K 0 CPUID
   } D { K 12 A STORE32

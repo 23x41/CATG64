@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (200 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (205 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -456,7 +456,7 @@ the VM boots from that, as before; `vbox` switches a VM either way. Every run al
 gives it an Intel PRO/1000 MT network card (82540EM) on NAT, a PS/2 mouse and
 32 MB of video memory, turns on its AC'97 sound card, and offers the kernel's `.video` size as a custom VESA mode. Later runs power it off if it's running, attach the new
 image and start it again. Options: `--headless`, `--serial FILE` (COM1 output to
-a file), `--name`, `--memory`, `--no-start`, `--no-sound`, `--no-net`, `--keep-net` (leave the network card as it is), `--disk X.img` (attach
+a file), `--name`, `--memory`, `--cpus` (4, or half of what your computer has if that is less), `--no-start`, `--no-sound`, `--no-net`, `--keep-net` (leave the network card as it is), `--disk X.img` (attach
 a hard disk, see below), `--fresh` (rebuild that disk from `X.img`),
 `--disk-size N` (grow that disk to N MB, keeping its files).
 
@@ -607,6 +607,9 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | WEBGET | `( url buffer max hook -- n )` a page or a file off the web, http or https, into memory: how many bytes came (`__HG_STATUS F` is the server's answer, 200 is good), -1 if nothing or not all of it came, -2 if Esc or Ctrl-C stopped it; `__WEB_WHY` is then a text that says why. Nothing is printed. `hook ( bytes -- )`, unless it is 0, is called every second (`lib/http.aa`, `examples/apps/ncbi.aa`) |
 | RUNNEXT | `( name args -- )` when this program ends, run that one in its place, in the same window (`lib/disk.aa`) |
 | RUNBACK | `( name args -- )` beside `RUNNEXT`: and when that one has ended, run this one. Text it left on the screen waits for a key first, unless a key ended it. With `RUNBACK`, `RUNNEXT` takes the name `edit` too: the editor |
+| CORES | `( -- n )` how many processor cores can work, 1 to 8; the first call wakes them (`lib/smp.aa`, [More than one core](#more-than-one-core)) |
+| ONCORES | `( routine parts bytes -- ok )` the routine `( part -- )` runs for every part from 0 to parts-1, on all cores, and then the program goes on |
+| SHARED | `( -- address )` memory that all cores see, for the results |
 | IMGINFO IMGDECODE IMGNEED | `( src n -- ok )` is it a PNG, GIF, JPEG, WebP or SVG, and how big (`__IMG_W F` `__IMG_H F` `__IMG_KIND F`); `( src n out max -- ok )` its pixels, 4 bytes each; `( -- bytes )` how big out must be (`lib/img.aa`) |
 
 Files in `lib/` are linked in automatically when a program uses one of their
@@ -699,6 +702,33 @@ with interrupts off, so its first opcode should be `STI`.
 `examples/kernel.aa` (`tasks`) shows cooperative switching, and
 `tests/hwtest.aa` shows preemptive switching from the timer interrupt. The
 desktop runs its programs as tasks with their own memory (`lib/task.aa`).
+
+## More than one core
+
+The OS itself runs on one processor core. The others (up to seven) sleep until a program has them
+do sums, with `lib/smp.aa`:
+
+```
+  WORK K 100 K 0 ONCORES !      # WORK for the parts 0 to 99, on every core there is
+:WORK                           # (part --)
+  D SUM C                       # ( part result )
+  Z K 3 < SHARED A T R          # result to SHARED + 8 * part
+```
+
+A program keeps what it is doing in variables, so two cores can't work in the same memory. Each has its
+own copy of the program, with everything in its variables, made when `ONCORES` begins (`bytes` of it
+from `APP_BASE` on, 0 for all). What a part writes to a variable is lost at the end; results go to
+`SHARED`, a place for each part: 6 MB, or 2 MB if there is one core. A part can call the program's own
+routines, but none of the kernel's: no printing, no files, no `FILLRECT`. Whoever is done takes the next
+part, so parts may differ in length. If a core crashes, `ONCORES` says 0 and the machine goes on.
+
+With one core, in the emulator or without the memory (14 MB for each core and 26 MB for all), the same
+program does one part after the other. `CORES` says how many work, and so does the shell's `cpu`.
+
+`family` compares genes and builds its 100 test trees that way, and `g3d.inc` fills its picture with it
+after `G3_CORES C`: `strand`, `garden`, `creatures`, `landscape`, `ribosome`, `fold` and `world` do. With
+four cores, forty pictures of `garden` took 40 ticks instead of 237 in QEMU, and the picture is the
+same to the last dot. Tested in QEMU and VirtualBox, not on a real PC.
 
 ## Sound
 
@@ -1234,7 +1264,8 @@ parts are `rpg.inc`, `rpginfo.inc`, `fight.inc` and `items.inc`, and `tests/rpgt
 
 To draw in 3-D from a program of your own, include `examples/apps/g3d.inc`:
 a camera, meshes, triangles, balls and rods, with a depth buffer, light and fog.
-It is all fixed point, and its words are at the top of the file.
+It is all fixed point, and its words are at the top of the file. With `G3_CORES C` after
+`G3_INIT`, all of the machine's [processor cores](#more-than-one-core) fill the picture.
 
 To read DNA in a program of your own, include `examples/apps/fasta.inc` (loads a
 file) and `dna.inc`: genes, codon and k-mer counts, and random numbers that a
@@ -1861,6 +1892,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `viewtest` | the picture viewer: the pictures it draws worked out again dot for dot in Python from the same screen-to-picture sum -- fitted, one to one, zoomed in and moved about; the folder listed and sorted; `N`, `P`, space and the mouse round and round; a JPEG out of `tests/data` through `lib/img.aa`; the slide show on its clock; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `memtest` | windows' own memory, in QEMU: three editors at once, programs and DNA built beside a page whose script checks its own data, two DNA outputs at once, all memory given back, and little RAM |
+| `smptest` | the other processor cores, in QEMU: machines with 1 to 16, sums in 24 parts, 200 small jobs, a core that crashes, two windows at once, too little memory, and 3-D scenes that have to be the same on 1, 2 and 4 cores |
 | `usbtest` | USB keyboards and mice, in a QEMU machine without the old kind: keys, repeat, `KEYDOWN`, hubs, plugging in and pulling out |
 | `ahcitest` | the SATA driver, in QEMU: files read, written and read back out of the image; a disk of somebody else's left as it was |
 | `hdatest` | the HD Audio driver, in QEMU: the pitch, length and loudness of what came out of six machines' cards |
@@ -1914,7 +1946,9 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 
 ## Limits
 
-* single CPU, everything runs in ring 0 (the GDT has user segments, and LTR,
+* the OS and its windows run on one processor core; the others only do sums for a program that asks
+  (`lib/smp.aa`), eight in all, and none if the firmware has switched the processor to x2APIC
+* everything runs in ring 0 (the GDT has user segments, and LTR,
   frame editing and the U bit in your own page tables are the path to ring 3)
 * the kernel and its built-in programs boot from a hard disk and can take up
   to 16 MB together (about 2.8 MB is used now: a 2.1 MB kernel + 0.7 MB of

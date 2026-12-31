@@ -8,6 +8,9 @@
 #
 #   G3_INIT   (mem w h --)   first.  The picture is w x h at most (lower is faster) and is
 #                            stretched over the screen.  mem: 0x72010 + 8*w*h bytes of yours
+#   G3_CORES  (--)           after G3_INIT: all of the machine's processor cores fill the picture
+#                            (with one core nothing changes).  Then what is drawn is in G3_VIEW
+#                            only after G3_DONE (--), which G3_SHOW does itself
 #   G3_BEGIN  (--)           a new frame: the background from G3_TOP down to G3_LOW
 #   G3_SHOW   (--)           the frame onto the screen; the lowest G3_KEEP pixels stay yours
 #   G3_CAMERA (x y z yaw pitch roll --)      where you are and look
@@ -40,7 +43,7 @@
 .const G3_ONEZ 0x200000000000       # 2^45: 1/depth in the depth buffer, below 2^32
 
 :G3_INIT                            # (mem w h --)
-  G3_MH T G3_MW T  K 15 A K -16 P
+  G3_MH T G3_MW T  K 0 G3_JOBS T  K 15 A K -16 P
   D G3_SINT T
   D K 0x2000 A G3_BT T              # the ball
   D K 0x12000 A G3_ROWB T           # rows stretched for BLIT
@@ -74,7 +77,7 @@
 :G3_BE_S
   G3_W F G3_LENS F M G3_P T
   G3_ZB F G3_PIT F G3_H F M K 0 FILL
-  G3_WORLD C
+  G3_WORLD C  K 0 G3_JN T
   G3_VIEW F  K 0
 :G3_BE_R                            # ( p row )
   D G3_H F L N G3_BE_E *
@@ -90,6 +93,7 @@
   ! ! R
 
 :G3_SHOW
+  G3_DONE C
   G3_SC F K 1 E G3_SH_1 *
   G3_VIEW F  K 0
 :G3_SH_R                            # ( src row )
@@ -311,13 +315,15 @@
   K 127 A K 8 SAR R
 
 :G3_FILL3
+  G3_JOBS F G3_LATER3 *
+:G3_NOW3
   G3_AREA C
   G3_R0 F K 40 A F D G3_Z0 T
   G3_R1 F K 40 A F U S G3_DZ1 T
   G3_R2 F K 40 A F Z S G3_DZ2 T
   G3_DZ1 F G3_DY2 F M G3_DZ2 F G3_DY1 F M S G3_GRAD C G3_ZX T
   G3_DX1 F G3_DZ2 F M G3_DX2 F G3_DZ1 F M S G3_GRAD C G3_ZY T
-  G3_Y0 F G3_ROWOF C K 0 MAX G3_ROW T
+  G3_Y0 F G3_ROWOF C G3_LO F MAX G3_ROW T
   G3_ROW F K 8 < K 128 A G3_Y0 F S G3_ZY F M                # 1/depth at the start of that row
   K 128 G3_X0 F S G3_ZX F M A K 8 SAR G3_Z0 F A G3_ZR T
   G3_ROW F G3_PIT F M G3_ZB F A G3_ZP T
@@ -451,6 +457,7 @@
   G3_R F K 40 A F D G3_ZR T
   G3_BR F M G3_Z F V G3_ZX T                 # and it bulges toward you
   G3_BPALS C
+  G3_JOBS F G3_LATERB *
 :G3_BA_L
   G3_ROW F K 8 < K 128 A G3_BY F S G3_BU F M K 24 > K 9 < G3_BT F A G3_BTR T
   G3_ROW F G3_PIT F M G3_ZB F A
@@ -477,6 +484,86 @@
   G3_END F L G3_BA_L *
 :G3_BA_R
   R
+
+# ---------------------------------------------------------------------
+# more than one core
+# ---------------------------------------------------------------------
+# Triangles and balls are not filled at once but written down, where they are
+# on the picture and in their colours: 144 bytes each.  +0: 0 a triangle, 1 a
+# ball  +8 its first row  +16 the last + 1.  Then the picture is cut in bands,
+# and each core takes one after the other and fills what is in it.  Every band
+# goes through the list in the same order, so the picture is the same.
+.const G3_JSZ 144
+:G3_CORES
+  CORES K 1 E G3_CO_R *
+  K 0x600000
+:G3_LISTS                           # (bytes --)  in so much of SHARED: depths, the picture, the ball, the list
+  G3_JEND T  SHARED D G3_JEND F A G3_JSZ S G3_JEND T
+  D G3_ZB T  G3_OFF F A D G3_VIEW T  G3_OFF F A       # ( where the ball goes )
+  G3_BT F U K 0x10000 MOVE  D G3_BT T
+  K 0x10000 A G3_JOBS T  K 0 G3_JN T
+  CORES K 3 M G3_BANDS T
+:G3_CO_R
+  R
+:G3_JOB                             # (first end kind -- address)  a new one
+  G3_JN F G3_JSZ M G3_JOBS F A      # ( first end kind p )
+  U U T Z !
+  U U K 16 A T Z !
+  U U K 8 A T Z ! R
+:G3_LATER3
+  G3_R0 F K 32 A F G3_ROWOF C K 0 MAX  G3_R2 F K 32 A F G3_ROWOF C G3_H F MIN
+  DDUP L G3_LA_3 *
+  ! ! R
+:G3_LA_3
+  K 0 G3_JOB C
+  G3_COL F U K 24 A T
+  G3_R0 F K 24 A U K 32 A K 24 MOVE
+  G3_R1 F K 24 A U K 56 A K 24 MOVE
+  G3_R2 F K 24 A U K 80 A K 24 MOVE
+:G3_LA_E                            # ( p )
+  G3_JN F K 1 A G3_JN T
+  G3_JSZ A G3_JEND F G G3_FULL *
+  R
+:G3_FULL                            # no room for more: fill what there is
+  G3_COL F { G3_DONE C } G3_COL T R
+:G3_LATERB
+  G3_ROW F G3_END F K 1 G3_JOB C
+  G3_BX U K 24 A K 40 MOVE          # BX BY BXA BXE BU
+  G3_ZR F U K 64 A T  G3_ZX F U K 72 A T
+  G3_BPAL U K 80 A K 64 MOVE
+  G3_LA_E B
+:G3_DONE                            # (--)  fill all that is written down
+  G3_JN F N G3_CO_R *
+  G3_H F G3_JH T
+  G3_BAND G3_BANDS F G3_LAST APP_BASE S ONCORES G3_DO_E *
+  K 0                               # a core crashed: all of it here (twice does no harm)
+:G3_DO_L
+  D G3_BANDS F L N G3_DO_X *
+  D G3_BAND C K 1 A G3_DO_L B
+:G3_DO_X
+  !
+:G3_DO_E
+  K 0 G3_JN T  K 0 G3_LO T  G3_JH F G3_H T R
+:G3_BAND                            # (band --)
+  D G3_JH F M G3_BANDS F V G3_LO T  K 1 A G3_JH F M G3_BANDS F V G3_H T
+  G3_JOBS F  G3_JN F
+:G3_BN_L                            # ( p left )
+  D N G3_BN_E *
+  U K 8 A F G3_H F L  K 2 ' K 16 A F G3_LO F G  P N G3_BN_N *
+  U F G3_BN_B *
+  U K 24 A F G3_COL T
+  U D K 8 A G3_R0 T D K 32 A G3_R1 T K 56 A G3_R2 T
+  G3_NOW3 C
+:G3_BN_N
+  K 1 S Z G3_JSZ A Z G3_BN_L B
+:G3_BN_B
+  U D K 24 A G3_BX K 40 MOVE
+  D K 64 A F G3_ZR T D K 72 A F G3_ZX T
+  D K 80 A G3_BPAL K 64 MOVE
+  D K 8 A F G3_LO F MAX G3_ROW T  K 16 A F G3_H F MIN G3_END T
+  G3_BA_L C G3_BN_N B
+:G3_BN_E
+  ! ! R
 :G3_BPALS                           # its 16 colours: 15 from dark to light, and the shine
   K 0
 :G3_BP_L
@@ -719,3 +806,10 @@
 :G3_S0    .quad 0
 :G3_S1    .quad 0
 :G3_BPAL  .zero 64
+:G3_LO    .quad 0                   # the first row to fill (the last is G3_H - 1)
+:G3_JOBS  .quad 0                   # the list; 0: fill at once
+:G3_JN    .quad 0                   # how many are in it
+:G3_JEND  .quad 0
+:G3_JH    .quad 0
+:G3_BANDS .quad 0
+:G3_LAST

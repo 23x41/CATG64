@@ -33,8 +33,8 @@ LIB = {"asm": "ncbiapptest memtest", "asmtab": "", "badge": "badgetest", "brform
        "net": "webgettest webcachetest manytest imgnettest servetest duotest", "roots": "x509test tlstest", "sound": "soundtest desksoundtest hdatest", "std": "apptest", "svm": "", "task": "tasktest multiwintest savertest memtest",
        "term": "apptest guitest savertest usbtest", "tips": "tiptest", "tls": "tlstest", "x509": "x509test"}
 LIB.update({n: "" for n in ("hv", "hvbios", "hvnet", "hvpc", "hvscreen")})
-LIB.update({"hvmem": "memtest", "pci": "hdatest ahcitest usbtest", "hda": "hdatest", "ahci": "ahcitest", "usb": "usbtest"})     # (hvtest is in the core job)
-FILES = {"tests/qemu.py": "hdatest ahcitest usbtest memtest", "tests/usbwork.aa": "usbtest", "tests/diskwork.aa": "ahcitest", "examples/kernel.aa": "apptest runnexttest", "CATG64.py": "apptest dnatest", "tests/rig.py": "ncbiapptest lenstest", "tests/wire.py": "servetest duotest"}
+LIB.update({"hvmem": "memtest", "pci": "hdatest ahcitest usbtest", "hda": "hdatest", "ahci": "ahcitest", "usb": "usbtest", "smp": "smptest"})     # (hvtest is in the core job)
+FILES = {"tests/qemu.py": "hdatest ahcitest usbtest memtest smptest", "tests/smpwork.aa": "smptest", "tests/g3dwork.aa": "smptest", "examples/apps/g3d.inc": "smptest", "tests/usbwork.aa": "usbtest", "tests/diskwork.aa": "ahcitest", "examples/kernel.aa": "apptest runnexttest", "CATG64.py": "apptest dnatest", "tests/rig.py": "ncbiapptest lenstest", "tests/wire.py": "servetest duotest"}
 EVERY = ("runtime", "tests/emu.py")                            # the machine itself
 
 

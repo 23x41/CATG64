@@ -1,0 +1,322 @@
+# =====================================================================
+# smp.aa  --  the machine's other processor cores
+#
+#   __SMP_CORES (-- n)     how many can work; the first call wakes them.  1: only this one
+#   __SMP_RUN (routine parts bytes -- ok)   ONCORES: the routine (part --) runs for every
+#                          part from 0 to parts-1, on all cores, and then this returns.
+#                          0: a core crashed, and what it had to do is not done (it is
+#                          woken again the next time)
+#   __SMP_SHARED (-- address)  6 MB that every core sees, for the results; a program in
+#                          another window has another.  With one core it is 2 MB
+#
+# A program keeps what it is doing in variables, so two cores cannot work in
+# the same memory.  Each has its own at 0x200000-0xFFFFFF, as each task has
+# (lib/task.aa): before the parts begin it copies the program there, with
+# everything in its variables: `bytes` from APP_BASE on, 0 for all 10 MB.  What
+# a part writes to them is lost at the end.  Results go to memory above
+# 0x1000000, which is the same for all: to __SMP_SHARED's, a place for each part.
+#
+# A part may use the program's own routines and memory.  The kernel's keep
+# their numbers in the kernel's variables, which are there once: a part calls
+# none of them (no printing, no files, no drawing with FILLRECT, no ONCORES).
+#
+# Whoever is done with a part takes the next one, so parts may differ in length: put
+# the long ones first.  Which core does which is different each time.  Without other cores (or in the emulator,
+# or without the memory: 14 MB for each) the same call does one part after the other.
+#
+# The others are not touched before a program asks for them.  Then they sleep
+# (hlt) until they are called.  They take no interrupts but that one.
+# =====================================================================
+
+.const SMP_MAX   7             # others, at most
+.const SMP_RSZ   128           # a core's record: see tools/smpcode.py
+.const SMP_LAPIC 0xFEE00000    # this core's own interrupt controller
+.const SMP_LOW   0x70000       # they wake up here, in 16-bit mode
+.const SMP_SHSZ  0x600000      # to share, for each task
+.const SMP_SPAN  0xE00000      # 0x200000 .. 0xFFFFFF
+.const SMP_WIN   0x3F200000    # where another core sees the program's memory it copies from
+.const SMP_PD    0x3000        # the page directory of the first GB
+
+:__SMP_CORES
+  SMP_N F SMP_CO_R *
+  K 1 SMP_N T
+  SMP_START C
+:SMP_CO_R
+  SMP_N F R
+:__SMP_SHARED
+  __SMP_CORES C !
+  SMP_SH F D N SMP_SH_1 *
+  __TK_CUR F SMP_SHSZ M A R                            # each window's task has a place of its own
+:SMP_SH_1                                          # one core: the free memory before the program
+  ! K 0x200000 R
+
+# ---- waking them -------------------------------------------------------
+:SMP_START
+  K 1 K 0 CPUID & & & K 0x200 P N SMP_ST_R *       # it has no such controller
+  K 0x1B RDMSR D K 0x400 P SMP_ST_NO *             # or talks to it in another way (x2APIC)
+  K 0xFFFFF000 P SMP_LAPIC E N SMP_ST_R *
+  SMP_MEM F SMP_ST_AGAIN *                       # after a crash: they have their memory
+  SMP_FIND C D N SMP_ST_NO *
+  SMP_LIST C
+  SMP_ROOM C
+:SMP_ST_AGAIN
+  SMP_WANT F N SMP_ST_R *
+  SMP_TABLES C
+  SMP_CODE SMP_LOW SMP_STARTN MOVE                 # and what it needs to know
+  K 0 SMP_LOW K 0xF00 A T          SMP_WANT F SMP_LOW K 0xF08 A T
+  SMP_RECS SMP_LOW K 0xF10 A T     SMP_LOOP SMP_LOW K 0xF18 A T
+  K 0 GETREG SMP_LOW K 0xF20 A T   K 4 GETREG SMP_LOW K 0xF28 A T
+  K 0xC0000080 RDMSR K 0x400 \ P SMP_LOW K 0xF30 A T
+  K 3 GETREG SMP_LOW K 0xF38 A T
+  K 0x4500 SMP_ALL C  K 10000 __PCI_US C           # INIT, and twice "start at 0x70000"
+  K 0x4670 SMP_ALL C  K 300 __PCI_US C
+  K 0x4670 SMP_ALL C
+  K 2000
+:SMP_ST_L                                          # ( tries )  until they are there
+  SMP_UP C SMP_WANT F E SMP_ST_E *
+  K 100 __PCI_US C
+  K 1 S D SMP_ST_L *
+:SMP_ST_E
+  !
+  K 0 SMP_LOW K 0xF08 A T                          # who comes later goes to sleep
+  SMP_UP C K 1 A SMP_N T
+:SMP_ST_R
+  R
+:SMP_ST_NO
+  ! R
+
+:SMP_UP                                            # (-- n)  so many are ready
+  K 0
+:SMP_UP_L
+  D SMP_WANT F L N SMP_UP_E *
+  D SMP_REC C F K 1 E N SMP_UP_E *
+  K 1 A SMP_UP_L B
+:SMP_UP_E
+  R
+:SMP_REC                                           # (i -- record)
+  SMP_RSZ M SMP_RECS A R
+
+:SMP_ALL                                           # (command --)  to every one on the list
+  K 0
+:SMP_AL_L                                          # ( command i )
+  D SMP_WANT F L N SMP_AL_E *
+  U U SMP_IDS A FETCH8 K 24 < SMP_SEND C
+  K 1 A SMP_AL_L B
+:SMP_AL_E
+  ! ! R
+:SMP_SEND                                          # (command to --)
+  SMP_LAPIC K 0x310 A STORE32
+  SMP_LAPIC K 0x300 A STORE32
+:SMP_SE_L                                          # until it is on its way
+  SMP_LAPIC K 0x300 A FETCH32 K 0x1000 P SMP_SE_L *
+  R
+
+# ---- which processors there are: ACPI's table "APIC" ----------------------
+:SMP_FIND                                          # (-- table | 0)
+  K 0x40E FETCH16 K 4 < K 1024 SMP_RSDP C D SMP_FI_GOT *
+  ! K 0xE0000 K 0x20000 SMP_RSDP C D N SMP_FI_R *
+:SMP_FI_GOT                                        # ( RSDP )
+  K 16 A FETCH32                                   # the table of tables
+  D FETCH32 K 0x54445352 E N SMP_FI_NO *           # RSDT
+  D K 4 A FETCH32 K 36 S K 2 > K 0
+:SMP_FI_L                                          # ( rsdt n i )
+  U U G N SMP_FI_NO2 *
+  D K 2 < K 3 ' A K 36 A FETCH32
+  D FETCH32 K 0x43495041 E SMP_FI_Y *              # APIC
+  ! K 1 A SMP_FI_L B
+:SMP_FI_Y
+  { ! ! ! } R
+:SMP_FI_NO2
+  ! !
+:SMP_FI_NO
+  ! K 0
+:SMP_FI_R
+  R
+:SMP_RSDP                                          # (from bytes -- address | 0)
+  U A
+:SMP_RS_L                                          # ( p end )
+  U U ULT N SMP_RS_NO *
+  U F K 0x2052545020445352 E SMP_RS_Y *            # "RSD PTR "
+  Z K 16 A Z SMP_RS_L B
+:SMP_RS_Y
+  ! R
+:SMP_RS_NO
+  ! ! K 0 R
+
+:SMP_LIST                                          # (table --)  the others' numbers
+  K 0 SMP_WANT T
+  D D K 4 A FETCH32 A Z K 44 A                     # ( end p )
+:SMP_LI_L
+  U U G N SMP_LI_E *
+  D K 1 A FETCH8 N SMP_LI_E *
+  D FETCH8 SMP_LI_N *                              # kind 0: a processor
+  D K 4 A FETCH32 K 1 P N SMP_LI_N *               # in use
+  D K 3 A FETCH8  D SMP_LAPIC K 0x20 A FETCH32 K 24 > E SMP_LI_ME *
+  SMP_WANT F SMP_MAX L N SMP_LI_ME *
+  SMP_IDS SMP_WANT F A STORE8  SMP_WANT F K 1 A SMP_WANT T
+  SMP_LI_N B
+:SMP_LI_ME
+  !
+:SMP_LI_N
+  D K 1 A FETCH8 A SMP_LI_L B
+:SMP_LI_E
+  ! ! R
+
+# ---- their memory -------------------------------------------------------
+:SMP_ROOM                                          # for as many as there is room, with 64 MB left over
+  __TK_TAKE F N SMP_RO_NO *
+:SMP_RO_L
+  SMP_WANT F N SMP_RO_R *
+  SMP_WANT F K 7 M K 25 A                          # 14 MB each, one page for tables, 24 to share (6 MB a task)
+  D K 32 A __TK_TAKE F C D N SMP_RO_LESS *         # ( pages address )
+  SMP_MEM T                                        # what is left over goes back
+  D K 21 < SMP_MEM F A  K 32 __TK_GIVE F C !
+  SMP_MEM F SMP_WANT F SMP_SPAN M A D SMP_TB T  K 0x200000 A SMP_SH T
+  R
+:SMP_RO_LESS
+  ! ! SMP_WANT F K 1 S SMP_WANT T SMP_RO_L B
+:SMP_RO_NO
+  K 0 SMP_WANT T
+:SMP_RO_R
+  R
+
+:SMP_TABLES                                        # page tables, interrupt gates, records
+  SMP_TB F K 0x200000 K 0 FILL
+  SMP_RECS SMP_MAX SMP_RSZ M K 0 FILL
+  K 0
+:SMP_TA_L                                          # ( vector )
+  D K 256 L N SMP_TA_E *
+  D K 32 L SMP_CRASH M  U K 32 L N SMP_CALLED M  A SMP_LOOP A       # ( vector address )
+  D K 0xFFFF P  U K 16 > K 0xFFFF P K 48 < O  K 0x00008E0000080000 O
+  @ D { K 4 < SMP_IDT C A T ! } K 1 A SMP_TA_L B
+:SMP_TA_E
+  !
+  K 0x00AF9A000000FFFF SMP_IDT C K 0x1008 A T      # code and data, 64-bit
+  K 0x00CF92000000FFFF SMP_IDT C K 0x1010 A T
+  K 23 SMP_IDT C K 0x1020 A STORE16  SMP_IDT C K 0x1000 A  SMP_IDT C K 0x1022 A T
+  K 4095 SMP_IDT C K 0x1030 A STORE16  SMP_IDT C  SMP_IDT C K 0x1032 A T
+  K 0
+:SMP_TR_L                                          # ( i )
+  D SMP_WANT F L N SMP_TR_E *
+  D SMP_PAGES C
+  D SMP_TOF C  U SMP_REC C K 8 A T
+  SMP_IDT C K 0x1020 A  U SMP_REC C K 48 A T
+  SMP_IDT C K 0x1030 A  U SMP_REC C K 56 A T
+  K 1 A SMP_TR_L B
+:SMP_TR_E
+  ! R
+:SMP_IDT                                           # (-- address)
+  SMP_TB F K 0x100000 A R
+:SMP_TOF                                           # (i -- its three page tables)
+  K 0x3000 M SMP_TB F A R
+:SMP_PAGES                                         # (i --)  all as it is here, but for the program's memory
+  D SMP_TOF C                                      # ( i t )
+  K 3 GETREG K 0xFFFFFFFFFF000 P  U K 4096 MOVE
+  K 0x2000 U K 0x1000 A K 4096 MOVE
+  SMP_PD   U K 0x2000 A K 4096 MOVE
+  D K 0x1003 A U T
+  D K 0x2003 A U K 0x1000 A T
+  U SMP_SPAN M SMP_MEM F A  U K 0x2008 A SMP_7 C   # its own at 0x200000
+  SMP_PD K 8 A F K 0xFFFFFFFE00000 P  U SMP_WIN K 21 > K 511 P K 3 < A K 0x2000 A SMP_7 C    # and what to copy
+  ! ! R
+:SMP_7                                             # (memory entry --)  seven pages of 2 MB
+  K 0
+:SMP_7L
+  D K 7 L N SMP_7E *
+  K 2 ' U K 21 < A K 0x83 O  K 2 ' K 2 ' K 3 < A T
+  K 1 A SMP_7L B
+:SMP_7E
+  ! ! ! R
+
+# ---- work ---------------------------------------------------------------
+:__SMP_RUN                                         # (routine parts bytes -- ok)
+  D N APP_LIMIT APP_BASE S M A SMP_BYTES T
+  SMP_PARTS T SMP_ROUT T
+  __SMP_CORES C SMP_PARTS F MIN K 1 MAX SMP_STEP T  K 0 SMP_NEXT T
+  K 1
+:SMP_RU_L                                          # ( c )
+  D SMP_STEP F L N SMP_RU_GO *
+  D K 1 S  D SMP_PAGES C  SMP_REC C                # ( c record )
+  SMP_WORK U K 32 A T
+  D K 16 A D F K 1 A Z T                           # there is something to do
+  K 0x40F0 Z K 72 A F SMP_SEND C
+  K 1 A SMP_RU_L B
+:SMP_RU_GO
+  !
+  SMP_EACH C                                       # our own
+  K 1 K 1                                          # ( ok c )
+:SMP_RU_W
+  D SMP_STEP F L N SMP_RU_E *
+  D K 1 S SMP_REC C                                # ( ok c record )
+:SMP_RU_W1
+  D F K 2 E SMP_RU_BAD *
+  D K 16 A F U K 24 A F E N SMP_RU_W1 *
+  ! K 1 A SMP_RU_W B
+:SMP_RU_BAD                                        # it stays where it is; the next who asks wakes them all again
+  ! & K 0 Z                                        # ( 0 c )
+  K 0 SMP_N T
+  K 1 A SMP_RU_W B
+:SMP_RU_E
+  ! R
+
+:SMP_WORK                                          # (record --)  on another core
+  D K 8 A F K 3 SETREG                             # its memory as it is now
+  SMP_WIN APP_BASE K 0x200000 S A  APP_BASE  SMP_BYTES F MOVE
+  !
+:SMP_EACH                                          # the next part that nobody has, until there are none
+  SMP_STEP F K 1 G SMP_EA_T *
+  SMP_NEXT F D K 1 A SMP_NEXT T SMP_EA_G B
+:SMP_EA_T
+  SMP_NEXT SMP_LOOP SMP_TAKE A C                   # (two cores never get the same)
+:SMP_EA_G
+  D SMP_PARTS F L N SMP_EA_E *
+  SMP_ROUT F C SMP_EACH B
+:SMP_EA_E
+  ! R
+
+.align 8
+:SMP_N      .quad 0            # cores that work, this one too; 0: nobody has asked yet
+:SMP_WANT   .quad 0
+:SMP_SH     .quad 0
+:SMP_MEM    .quad 0
+:SMP_TB     .quad 0
+:SMP_ROUT   .quad 0
+:SMP_PARTS  .quad 0
+:SMP_BYTES  .quad 0
+:SMP_STEP   .quad 0            # cores at work on this
+:SMP_NEXT   .quad 0            # the next part
+:SMP_IDS    .zero 8
+.align 128
+:SMP_RECS   .zero 896          # SMP_MAX x SMP_RSZ
+
+# ---- machine code: made by tools/smpcode.py, where its source is --------
+.align 16
+.const SMP_STARTN 150
+.const SMP_CALLED 112
+.const SMP_CRASH  128
+.const SMP_TAKE  160
+:SMP_CODE
+.byte 0xFA 0xFC 0x8C 0xC8 0x8E 0xD8 0x66 0x0F 0x01 0x16 0x90 0x00 0x66 0xA1 0x28 0x0F
+.byte 0x0F 0x22 0xE0 0x66 0xA1 0x38 0x0F 0x0F 0x22 0xD8 0x66 0xB9 0x80 0x00 0x00 0xC0
+.byte 0x66 0xA1 0x30 0x0F 0x66 0x31 0xD2 0x0F 0x30 0x66 0xA1 0x20 0x0F 0x0F 0x22 0xC0
+.byte 0x66 0xEA 0x38 0x00 0x07 0x00 0x08 0x00 0x66 0xB8 0x10 0x00 0x8E 0xD8 0x8E 0xC0
+.byte 0x8E 0xD0 0xB8 0x01 0x00 0x00 0x00 0xF0 0x48 0x0F 0xC1 0x04 0x25 0x00 0x0F 0x07
+.byte 0x00 0x48 0x3B 0x04 0x25 0x08 0x0F 0x07 0x00 0x73 0x16 0x48 0xC1 0xE0 0x07 0x48
+.byte 0x03 0x04 0x25 0x10 0x0F 0x07 0x00 0x49 0x89 0xC7 0xFF 0x24 0x25 0x18 0x0F 0x07
+.byte 0x00 0xF4 0xEB 0xFD 0x90 0x90 0x90 0x90 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+.byte 0xFF 0xFF 0x00 0x00 0x00 0x9A 0xAF 0x00 0xFF 0xFF 0x00 0x00 0x00 0x92 0xCF 0x00
+.byte 0x17 0x00 0x78 0x00 0x07 0x00
+.align 16
+:SMP_LOOP
+.byte 0x49 0x8B 0x47 0x08 0x0F 0x22 0xD8 0xBC 0xF0 0xFF 0xFF 0x00 0xBB 0x00 0x00 0xF8
+.byte 0x00 0x49 0x8B 0x47 0x30 0x0F 0x01 0x10 0x49 0x8B 0x47 0x38 0x0F 0x01 0x18 0xB8
+.byte 0xF0 0x00 0xE0 0xFE 0x8B 0x08 0x81 0xC9 0xFF 0x01 0x00 0x00 0x89 0x08 0xB8 0x20
+.byte 0x00 0xE0 0xFE 0x8B 0x08 0x49 0x89 0x4F 0x48 0x49 0xC7 0x07 0x01 0x00 0x00 0x00
+.byte 0xFA 0x4D 0x8B 0x77 0x10 0x4D 0x3B 0x77 0x18 0x75 0x04 0xFB 0xF4 0xEB 0xF1 0x48
+.byte 0x83 0xEB 0x08 0x4C 0x89 0x3B 0x49 0x8B 0x47 0x20 0xFF 0xD0 0xBC 0xF0 0xFF 0xFF
+.byte 0x00 0xBB 0x00 0x00 0xF8 0x00 0x4D 0x8B 0x77 0x10 0x4D 0x89 0x77 0x18 0xEB 0xD0
+.byte 0x50 0xB8 0xB0 0x00 0xE0 0xFE 0xC7 0x00 0x00 0x00 0x00 0x00 0x58 0x48 0xCF 0x90
+.byte 0x48 0x8B 0x04 0x24 0x49 0x89 0x47 0x28 0x49 0xC7 0x07 0x02 0x00 0x00 0x00 0xFA
+.byte 0xF4 0xEB 0xFC 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90 0x90
+.byte 0x48 0x8B 0x0B 0xB8 0x01 0x00 0x00 0x00 0xF0 0x48 0x0F 0xC1 0x01 0x48 0x89 0x03
+.byte 0xC3

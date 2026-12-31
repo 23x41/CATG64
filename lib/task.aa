@@ -197,8 +197,13 @@
 :__TK_HGIVE                    # (which slot --)
   U __TK_HN C {  __TK_HP C D F  K 0 @ T  }         # ( address pages )
   U N __TKHS_R *
-  __HVM_GIVE B
+  __TK_GIVE F C R
 
+:__TK_PAGES                    # (n -- address | 0)
+  __TK_TAKE F D N __TKPG_NO *
+  C R
+:__TKPG_NO
+  & R
 :__TK_OWN0                     # (--)
   K 0 __TK_OWN C ! R
 :__TK_OWN1                     # (-- ok)
@@ -206,7 +211,7 @@
 :__TK_OWN                      # (which -- ok)
   __TK_CUR F N __TKOW_YES *                        # slot 0 has what is there
   D __TK_CUR F __TK_HP C F __TKOW_YES *            # it has it already
-  D __TK_HN C __HVM_TAKE C D N __TKOW_NO *         # ( which address )
+  D __TK_HN C __TK_PAGES C D N __TKOW_NO *         # ( which address )
   Z __TK_CUR F __TK_HP C T
   __TK_CUR F __TK_HMAPS C  K 3 GETREG K 3 SETREG
   K 1 R
@@ -223,8 +228,8 @@
 :__TKOW_BUSY
   K 0 R
 :__TK_ROOM                     # (which -- flag)
-  __TK_HN C D __HVM_TAKE C D N __TKRM_NO *         # ( pages address )
-  Z __HVM_GIVE C K 1 R
+  __TK_HN C D __TK_PAGES C D N __TKRM_NO *         # ( pages address )
+  Z __TK_GIVE F C K 1 R
 :__TKRM_NO
   & R
 
@@ -469,6 +474,8 @@
 :__TK_CUR   .quad 0
 :__TK_HNOW  .quad 0           # 1: a task's own assembler or editor memory is mapped
 :__TK_EDREAL .quad 0          # the task that edits in the memory that is really there
+:__TK_TAKE  .quad 0           # (n -- address | 0)  pages of 2 MB: the kernel puts lib/hvmem.aa's __HVM_TAKE here;
+:__TK_GIVE  .quad 0           # (address n --)  ... and __HVM_GIVE.  0: tasks share
 :__TK_HV    .quad 0
 :__TK_HW    .quad 0
 :__TK_HB    .quad 0

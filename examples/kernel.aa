@@ -46,6 +46,7 @@
   OK C "x86-64 long mode: 64 opcodes from 64 codons, paging on" CR
   OK C "console " COLS PUTN "x" ROWS PUTN ", 24-bit colour, UTF-8" CR
   OK C "timer IRQ0 at 100 Hz, keyboard IRQ1, mouse IRQ12" CR
+  __HVM_TAKE __TK_TAKE T  __HVM_GIVE __TK_GIVE T    # memory of their own for windows that edit or build (lib/task.aa)
   __HVM_SPARE __SPAREHOOK T        # what lib/webcache.aa keeps web files in
   __AS_EXECFILE __EXHOOK T        # .aa and DNA files run too: built in the OS (lib/asm.aa)
   __NET_BRIDGE C                  # an e1000 card: netkit gets the network (lib/gatcnet.aa)

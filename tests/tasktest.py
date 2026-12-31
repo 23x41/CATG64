@@ -60,8 +60,6 @@ prog = C.assemble("""MAIN B
 :RUNB
   ! &"pb" __EXEC C "B status " PUTN CR R
 :ROUND .quad 0
-.include "svm.aa"
-.include "hvmem.aa"
 """, "<tasktest>")
 out = io.BytesIO()
 em = C.Emulator(prog.items, out=out, inp=io.BytesIO(), bundle=bundle)
@@ -128,8 +126,6 @@ prog = C.assemble("""MAIN B
   ! &"busy" __EXEC C "busy status " PUTN CR R
 :ROUND .quad 0
 :BUSY  .quad 0
-.include "svm.aa"
-.include "hvmem.aa"
 """ % (at["N1"], at["STOP"]), "<tasktest 2>")
 out = io.BytesIO()
 em = C.Emulator(prog.items, out=out, inp=io.BytesIO(), bundle=bundle, timer=5000)

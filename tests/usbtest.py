@@ -30,7 +30,7 @@ def start(o, n):
 
 
 def press(o, keys, gap=.12):
-    for k in keys.split(): o.order("sendkey " + k + " 40"); o.listen(gap * (1 if Q.KVM else 3))
+    for k in keys.split(): o.order("sendkey " + k + " 40"); o.listen((gap + .1 * k.count("-")) * (1 if Q.KVM else 3))
 
 
 def watch(o): o.type("usbwork"); return o.wait("watching")
@@ -41,7 +41,7 @@ def said(o, since, what): return [tuple(map(int, m.groups())) for m in re.findit
 def t_keys(img):
     with Q.OS(img, options=XHCI + KBD, disk=disk(), machine=NOPS2) as o:
         r = [start(o, 1)]
-        press(o, "a shift-b 1 shift-1 minus shift-minus dot slash shift-slash semicolon apostrophe bracket_left comma equal spc z ret"); r.append((o.wait("unknown command: aB1!-_./?;'[,="), "letters, digits and signs, with and without Shift"))
+        press(o, "a shift-b 1 shift-1 minus shift-minus dot slash shift-slash semicolon apostrophe bracket_left comma equal spc z ret"); r.append((o.wait("unknown command: aB1!-_./?;'[,="), "letters, digits and signs, with and without Shift: " + o.text[-60:].strip().split("\n")[0]))
         press(o, "caps_lock x caps_lock y backspace z ret"); r.append((o.wait("unknown command: Xz"), "caps lock, backspace"))
         watch(o); n = len(o.text)
         o.order("sendkey a 1500"); o.listen(2.2); keys = said(o, n, r"key (97) ;"); r.append((10 <= len(keys) <= 32, f"a key held down for 1.5 s comes {len(keys)} times"))

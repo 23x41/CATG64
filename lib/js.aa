@@ -791,12 +791,12 @@
 :__JSPS_CLR
   K 0 __JS_PH T K 0 __JS_PK T K 0 __JS_PV T R
 
-:__JS_PDEL                     # (holder key --)  the pair taken out (the last pair moves into its place)
+:__JS_PDEL                     # (holder key --)  the pair taken out (the later ones move down: the keys keep their order)
   U __JS_GENV F E __JIT_EP F A __JIT_EP T
   U Z __JS_PFIND C D N __JSPD_NO *
   K 8 S __JS_K1 T __JS_K2 T
-  __JS_K2 F K 16 A F K 16 A __JS_K2 F K 24 A F K 1 S K 4 < A
-  D F __JS_K1 F T  K 8 A F __JS_K1 F K 8 A T
+  __JS_K2 F K 16 A F K 16 A __JS_K2 F K 24 A F K 1 S K 4 < A    # ( the last pair )
+  __JS_K1 F S  __JS_K1 F K 16 A Z  __JS_K1 F Z  MOVE
   __JS_K2 F K 24 A D F K 1 S Z T R
 :__JSPD_NO
   ! ! R

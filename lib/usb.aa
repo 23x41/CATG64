@@ -258,6 +258,7 @@
   D K 32 E __UEV_XFER *
   K 34 E N __UEV_R *
   K 1 UV_DIRTY __UM C T  __USB_LOOK __T_PLUG T     # a socket: when somebody next waits for a key
+  __TICKS F __US_WHEN T
 :__UEV_R
   ! R
 :__UEV_CMD
@@ -304,7 +305,8 @@
 :__UTK_R
   R
 
-:__USB_LOOK                    # (--)
+:__USB_LOOK                    # (--)  once the plug has sat still for 0.1 s; until then the keyboards go on
+  __TICKS F __US_WHEN F S K 10 L __UTK_R *
   K 0 __T_PLUG T
   __US_BUSY F __UTK_R *
   K 1 __US_BUSY T
@@ -313,7 +315,7 @@
   D __US_N F L N __UTL_E *
   D K 3 < US_TAB A F __US_M T
   UV_DIRTY __UV C N __UTL_NX *
-  K 100 __UMS C __US_SCAN C
+  __US_SCAN C
 :__UTL_NX
   K 1 A __UTL_L B
 :__UTL_E
@@ -695,6 +697,7 @@
 :__US_N       .quad 0           # controllers
 :__US_HIDS    .quad 0           # keyboards and mice
 :__US_BUSY    .quad 0           # 1: being set up, the timer keeps out
+:__US_WHEN    .quad 0           # when a socket last changed
 :__US_B       .quad 0
 :__US_R       .quad 0
 :__US_O       .quad 0

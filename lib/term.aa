@@ -739,10 +739,11 @@
   K 18 GETREG Z CLI __T_PUSH C K 18 SETREG R
 
 :__TE_PLUG                     # something was plugged into a USB socket (lib/usb.aa)
-  C __TERM_EVENT B
+  C __TE_PLUGGED B
 :__TERM_EVENT                  # (-- event | -1)
   __T_PLUG F D __TE_PLUG *
   !
+:__TE_PLUGGED
   __TE_NEXT C D K -1 E __TE_NONE *
   __TICKS F __RB_AT T R                         # (when: the kernel's RUNPROG asks)
 :__TE_NEXT

@@ -77,10 +77,10 @@ def t_plug(img):
     with Q.OS(img, options=XHCI, disk=disk(), machine=NOPS2) as o:
         r = [start(o, 0)]
         for i in range(4):
-            o.order(f"device_add usb-kbd,bus=x.0,id=k{i}"); o.listen(1.5); press(o, "o k ret"); r.append((o.wait("unknown command: ok"), "plugged in: it types"))
+            o.order(f"device_add usb-kbd,bus=x.0,id=k{i}"); o.listen(3); press(o, "o k ret"); r.append((o.wait("unknown command: ok"), "plugged in: it types"))
             watch(o); o.order("sendkey a 5000"); o.listen(.8); n = len(o.text); o.order(f"device_del k{i}"); o.listen(1.2)
             m = len(o.text); o.listen(.8); r.append(((0,) in said(o, n, r"down (\d+) ;") and "key" not in o.text[m:], "pulled out: the key is up and stops coming")); ends(o)
-        o.order("device_add usb-kbd,bus=x.0,id=k"); o.order("device_add usb-mouse,bus=x.0,id=m"); o.listen(2); press(o, "o k ret"); r.append((o.wait("unknown command: ok"), "both at once")); mouse(o, r); ends(o)
+        o.order("device_add usb-kbd,bus=x.0,id=k"); o.order("device_add usb-mouse,bus=x.0,id=m"); o.listen(4); press(o, "o k ret"); r.append((o.wait("unknown command: ok"), "both at once")); mouse(o, r); ends(o)
         return r
 
 

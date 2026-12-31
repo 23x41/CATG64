@@ -5,7 +5,7 @@ RUNBACK: the first one runs again after that, unless its window was closed.
 
     python3 tests/runnexttest.py
 """
-import io, os, sys
+import re, io, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import emu as E  # noqa: E402
@@ -31,6 +31,7 @@ def ok(cond, what):
 
 
 def press(keys, marker):
+    em.until(lambda: not re.search(r"\x1b[^A-Za-z]*$", em.said()), 10_000_000, 1_000)      # not in the middle of a colour: that is taken out later
     n = len(em.said()); em.type(keys)
     em.until(lambda: marker in em.said()[n:], 800_000_000, 500_000)
     return em.said()[n:]

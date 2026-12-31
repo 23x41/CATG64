@@ -111,12 +111,20 @@ jobs:
           python-version: "3.13"
       - name: install QEMU
         run: sudo apt-get update -q && sudo apt-get install -y -q qemu-system-x86
+      - name: let QEMU use the processor, if this machine can
+        run: test ! -e /dev/kvm || sudo chmod 666 /dev/kvm
       - name: "HD Audio: notes, measured in what came out of six machines' cards"
         if: contains(needs.pick.outputs.tests, ' hdatest ')
         run: python3 tests/hdatest.py
       - name: "SATA: files read and written on an AHCI disk, and other disks left alone"
         if: contains(needs.pick.outputs.tests, ' ahcitest ')
         run: python3 tests/ahcitest.py
+      - name: "USB: a keyboard and a mouse on xHCI, behind hubs, plugged in and pulled out"
+        if: contains(needs.pick.outputs.tests, ' usbtest ')
+        run: python3 tests/usbtest.py
+      - name: "windows' own memory: editors, builds and DNA beside a page with a script"
+        if: contains(needs.pick.outputs.tests, ' memtest ')
+        run: python3 tests/memtest.py
   games:
     needs: pick
     if: contains(needs.pick.outputs.jobs, ' games ')
@@ -224,6 +232,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+      - name: Pillow (savertest reads the screenshots with it)
+        run: pip install pillow
       - name: "tracker: a music editor, every byte of its songs and of their DNA against the same in Python"
         if: contains(needs.pick.outputs.tests, ' trackertest ')
         run: python3 tests/trackertest.py

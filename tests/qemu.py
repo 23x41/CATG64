@@ -10,7 +10,7 @@ import os, re, shutil, socket, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
+KVM = os.access("/dev/kvm", os.R_OK | os.W_OK) and not os.environ.get("NOKVM")
 SLOW = 1 if KVM else 6                                  # so much longer things may take
 
 

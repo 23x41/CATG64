@@ -1123,6 +1123,10 @@
   ! K 2 R
 
 :__AS_BUILD                    # (id name -- status)  0 built, 1 error printed, 2 not a source file
+  __AS_OWNH F D N __ASB_MINE *
+  C K 0                        # in a window: memory of its own for all this (lib/task.aa)
+:__ASB_MINE
+  !
   __ASB_NAME T __ASB_ID T
   __ASB_NAME F __AS_KINDOF C D __ASB_K T N __ASB_NOT *
   __ASB_ID F __FS_GETE C __FS_E K 40 A FETCH8 K 1 E N __ASB_NOT *
@@ -1260,6 +1264,7 @@
 # data
 # ---------------------------------------------------------------------
 .align 8
+:__AS_OWNH   .quad 0
 :__AS_TRYR   .quad 0
 :__AS_DSP    .quad 0
 :__AS_RSP    .quad 0
@@ -1624,3 +1629,4 @@
 :__DW_SZ    .quad 0
 :__DW_OC    .zero 256                # by opcode byte
 :__DW_ONB   .zero 320
+:__DW_VEND

@@ -156,6 +156,8 @@ The kernel's <code>tasks</code> command shows cooperative switching, and <code>t
 <tr><td>VGA text / VBE framebuffer</td><td>memory at <code>0xB8000</code> or the framebuffer; CRTC ports for the cursor</td><td class="m">lib/std.aa, lib/term.aa</td></tr>
 <tr><td>COM1 (16550 UART)</td><td>ports <code>0x3F8</code>–<code>0x3FF</code>; output is mirrored there</td><td class="m">lib/std.aa</td></tr>
 <tr><td>PS/2 keyboard and mouse</td><td>ports <code>0x60</code>/<code>0x64</code>; polled, or IRQ 1 in the kernel</td><td class="m">lib/std.aa, examples/kernel.aa</td></tr>
+<tr><td>USB keyboard and mouse</td><td>xHCI controllers (PCI class <code>0C 03 30</code>), hubs too; looked at on every timer tick</td><td class="m">lib/usb.aa</td></tr>
+<tr><td>SATA disks</td><td>AHCI controllers (PCI class <code>01 06 01</code>), by DMA</td><td class="m">lib/ahci.aa</td></tr>
 <tr><td>PIT timer</td><td>ports <code>0x40</code>–<code>0x43</code>, IRQ 0</td><td class="m">PITHZ</td></tr>
 <tr><td>PIC</td><td>ports <code>0x20</code>/<code>0x21</code>, <code>0xA0</code>/<code>0xA1</code></td><td class="m">IRQON IRQOFF EOI</td></tr>
 <tr><td>ATA/IDE disks</td><td>polled PIO, LBA28, both channels</td><td class="m">lib/disk.aa</td></tr>

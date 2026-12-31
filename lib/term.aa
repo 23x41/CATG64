@@ -738,7 +738,11 @@
 :__T_PUSHI                     # (event --)  from normal code: with interrupts off
   K 18 GETREG Z CLI __T_PUSH C K 18 SETREG R
 
+:__TE_PLUG                     # something was plugged into a USB socket (lib/usb.aa)
+  C __TERM_EVENT B
 :__TERM_EVENT                  # (-- event | -1)
+  __T_PLUG F D __TE_PLUG *
+  !
   __TE_NEXT C D K -1 E __TE_NONE *
   __TICKS F __RB_AT T R                         # (when: the kernel's RUNPROG asks)
 :__TE_NEXT
@@ -791,16 +795,18 @@
 :__T_KBD_ISR                   # (frame vector --)
   ! !
   K 0x64 INB K 0x21 P K 1 E N __TKI_E *        # a keyboard byte (not the mouse's)
-  K 0x60 INB
+  K 0x60 INB __T_KBYTE C
+:__TKI_E
+  K 1 __EOI C R
+
+:__T_KBYTE                     # (scancode --)  from this keyboard or a USB one (lib/usb.aa); interrupts are off
   __T_KEYHOOK F D __TKI_HOOK *
   !
 :__TKI_SCAN
-  __T_SCAN C
-:__TKI_E
-  K 1 __EOI C R
+  __T_SCAN B
 :__TKI_HOOK                    # ( scancode hook )
   U Z C N __TKI_SCAN *
-  ! __TICKS F __T_LASTIN T __TKI_E B
+  ! __TICKS F __T_LASTIN T R
 
 :__T_KEYNOTE                   # (scancode --)  remember which keys are down
   D K 0x80 P N  Z K 0x7F P __T_E0 F K 7 < O  __T_KEYS A STORE8 R
@@ -1237,6 +1243,7 @@
 :__T_CTRL    .quad 0
 :__T_CAPS    .quad 0
 :__T_MOUSE   .quad 0
+:__T_PLUG    .quad 0
 :__T_MPLEN   .quad 3
 :__T_MN      .quad 0
 :__T_MX      .quad 0

@@ -1,0 +1,754 @@
+# =====================================================================
+# usb.aa  --  USB keyboards and mice, on the controller PCs have (xHCI)
+#
+#   __USB_INIT (-- n)       find the controllers and what is plugged in; n: keyboards
+#                           and mice
+#   __USB_TICK (--)         from the 100 Hz timer interrupt: what keys and mouse did
+#   __USB_LOOK (--)         from __TERM_EVENT: something was plugged in or pulled out
+#
+# What a USB keyboard says is turned into the bytes an old (PS/2) keyboard
+# sends, and goes the same way from there: __T_KBYTE in lib/term.aa.  So
+# KEYDOWN, F12, Ctrl and the virtual PCs know no difference.  The mouse
+# likewise: __T_MPACKET.
+#
+# How it works.  The controller (PCI class 0C 03 30) and the driver talk
+# through rings in memory, of 16-byte entries (TRB): one ring of commands
+# to the controller, one for each pipe ("endpoint") of each device, and
+# one on which the controller writes what happened (events).  Bit 0 of an
+# entry's last word says whose turn it is; it is turned over every time
+# round.  Every device gets a number (slot) and a table that says what is
+# known about it (context).  Everything is asked for with interrupts off:
+# the timer looks at the events 100 times a second.
+#
+# A keyboard and a mouse can both be put into a simple mode made for BIOSes
+# ("boot protocol"): 8 bytes with the keys that are down, or 3 with the
+# buttons and how far it moved.  That is all we use.  Hubs are gone through,
+# also hubs behind hubs.  Only sockets of the computer itself are watched
+# for things plugged in later.
+#
+# Taking the controller away from the BIOS ends what it did for a USB
+# keyboard itself.  Computers with only older USB controllers (UHCI, OHCI,
+# EHCI) keep it: those are not touched.
+# =====================================================================
+.const US_MAX    4             # controllers
+.const US_SLOTS  31            # devices on each
+.const US_TRBS   63            # entries in a ring; the 64th leads back to the first
+
+# a controller's 2 MB (lib/hvmem.aa); its first page is the controller's list of devices
+.const UM_SCRA   0x1000        # addresses of the scratch pages it wants
+.const UM_CMD    0x3000        # the ring of commands
+.const UM_EVT    0x4000        # events, 256 entries
+.const UM_ERST   0x5000        # where the events are
+.const UM_ICTX   0x6000        # a context going in
+.const UM_BUF    0x7000        # what a device answers: its configuration ...
+.const UM_BUF2   0x7800        # ... and everything else
+.const UV_OP     0x8000        # our variables: operational registers
+.const UV_RT     0x8008        #   runtime registers
+.const UV_DB     0x8010        #   doorbells
+.const UV_CSZ    0x8018        #   bytes in a context, 32 or 64
+.const UV_PORTS  0x8020
+.const UV_EVTI   0x8038        #   where in the events, whose turn
+.const UV_EVTC   0x8040
+.const UV_DIRTY  0x8048        #   something was plugged in or out
+.const UV_PSEEN  0x8100        #   for each socket: 1, somebody was found there
+.const UM_DEV    0x10000       # devices, 8 KB for each slot, beginning with its context
+.const UD_SIZE   0x2000
+.const UD_KIND   0x900         #   for each pipe (by its number, dci): 0 none, 1 keyboard, 2 mouse
+.const UD_LEN    0xA00         #   ... bytes in a report
+.const UD_RING   0xB00         #   ... its ring
+.const UD_LAST   0xC00         #   the keyboard's last report
+.const UD_ROOT   0xC08         #   the computer's socket it hangs on; 0: no such device
+.const UD_SPEED  0xC10         #   1 full, 2 low, 3 high, 4 and up super
+.const UD_TT     0xC18         #   who translates for a slow device behind a fast hub: slot | socket << 8
+.const UD_NRING  0xC20
+.const UD_BUFS   0x1000        #   reports, 64 bytes for each pipe
+.const UM_RINGS  0x50000       # rings, 2 KB each, four for each slot: 64 entries, then where and whose turn
+.const UR_IDX    1024
+.const UR_CYC    1032
+.const UM_SCR    0x90000       # scratch pages, up to the end: 368
+
+:__UM   __US_M F A R                               # (offset -- address)  in the controller's memory
+:__UV   __US_M F A F R                             # (offset -- value)
+:__UOP  __US_M F UV_OP A F A R                     # (register -- address)
+:__UPORT K 1 S K 4 < K 0x400 A __UOP B             # (socket 1.. -- its PORTSC)
+:__UD                          # (offset -- address)  of the device being set up
+  __US_S F K 1 S UD_SIZE M UM_DEV A A __UM B
+
+:__UWAIT                       # (address mask want ms -- ok)
+  K 20 M __UW_N T __UW_W T __UW_M T
+:__UW_L
+  D k __UW_M F P __UW_W F E __UW_OK *
+  __UW_N F N __UW_NO *
+  K 50 __PCI_US C  __UW_N F K 1 S __UW_N T __UW_L B
+:__UW_OK
+  ! K 1 R
+:__UW_NO
+  ! K 0 R
+:__UMS  K 1000 M __PCI_US B                        # (milliseconds --)
+
+# ---------------------------------------------------------------------
+# the controller
+# ---------------------------------------------------------------------
+:__USB_INIT                    # (-- n)
+  K 0 __US_N T  K 0 __US_HIDS T  K 1 __US_BUSY T  __PCI_FIRST C
+  __AS_RAMTOP C K 0x18400000 L __USI_R *           # it takes 2 MB from up there
+:__USI_L
+  __US_N F US_MAX L N __USI_E *
+  K 0x0C0330 K 0xFFFFFF __PCI_NEXT C D K 0 L __USI_E0 *
+  __US_CARD C N __USI_L *
+  __US_M F __US_N F K 3 < US_TAB A T  __US_N F K 1 A __US_N T
+  __USI_L B
+:__USI_E0
+  !
+:__USI_E
+  __US_N F N __USI_R *
+  K 150 __UMS C                                    # what is plugged in has said so by now
+  K 0
+:__USI_S                       # ( i )
+  D __US_N F L N __USI_SE *
+  D K 3 < US_TAB A F __US_M T  __US_SCAN C
+  K 1 A __USI_S B
+:__USI_SE
+  !
+:__USI_R
+  K 0 __US_BUSY T  __US_HIDS F R
+
+:__US_CARD                     # (bdf -- ok)
+  D __US_B T  __PCI_ON C
+  __US_B F K 0x10 __PCI_BAR C D __US_R T N __USC_NO *
+  __US_INTEL C
+  __US_BIOS C                                      # it lets go
+  __US_R F k K 0xFF P __US_R F A __US_O T          # ( the operational registers )
+  __US_O F D k K 1 \ P Z l                         # stop
+  __US_O F K 4 A K 1 K 1 K 100 __UWAIT C !
+  K 2 __US_O F l  K 1 __UMS C                      # reset
+  __US_O F K 2 K 0 K 1000 __UWAIT C N __USC_NO *
+  __US_O F K 4 A K 0x800 K 0 K 1000 __UWAIT C N __USC_NO *
+  __US_O F K 8 A k K 1 P N __USC_NO *              # it must know pages of 4 KB
+  K 1 __HVM_TAKE C D __US_M T N __USC_NO *
+  __US_M F K 0x200000 K 0 FILL
+  __US_O F UV_OP __UM C T
+  __US_R F D K 0x18 A k K 0x1F \ P A UV_RT __UM C T
+  __US_R F D K 0x14 A k K 3 \ P A UV_DB __UM C T
+  __US_R F K 0x10 A k K 4 P K 3 < K 32 A UV_CSZ __UM C T
+  __US_R F K 4 A k K 24 > UV_PORTS __UM C T
+  __US_SCRATCH C N __USC_GIVE *
+  __US_R F K 4 A k K 0xFF P US_SLOTS __MIN C K 0x38 __UOP C l          # CONFIG: devices
+  K 0 __UM C K 0x30 __UOP C __US_WR64 C                                # DCBAAP
+  UM_CMD __UM C __US_NEWRING C
+  UM_CMD __UM C K 1 O K 0x18 __UOP C __US_WR64 C                       # CRCR
+  K 1 UV_EVTC __UM C T
+  UM_EVT __UM C UM_ERST __UM C T  K 256 UM_ERST K 8 A __UM C T
+  UV_RT __UV C K 0x20 A                                                # interrupter 0
+  K 1 U K 8 A l
+  UM_EVT __UM C U K 0x18 A __US_WR64 C
+  UM_ERST __UM C U K 0x10 A __US_WR64 C
+  !
+  K 1 K 0 __UOP C l                                                    # run, without interrupts
+  K 4 __UOP C K 1 K 0 K 100 __UWAIT C N __USC_GIVE *
+  K 1
+:__USC_PP                      # power to the sockets
+  D UV_PORTS __UV C G __USC_OK *
+  D __UPORT C D k K 0x0E00C3E0 P K 0x200 O Z l
+  K 1 A __USC_PP B
+:__USC_OK
+  ! K 1 R
+:__USC_GIVE
+  K 0 K 0 __UOP C l  K 10 __UMS C
+  __US_M F K 1 __HVM_GIVE C
+:__USC_NO
+  K 0 R
+
+:__US_WR64                     # (value address --)  as two halves: some want it so
+  U U l  K 4 A Z K 32 > Z l R
+
+:__US_INTEL                    # (--)  chipsets of 2012-2014: their sockets hang on the older controller until told
+  __US_B F K 0 __PCI_RD C
+  D K 0x1E318086 E U K 0x8C318086 E O U K 0x9C318086 E O Z K 0x9CB18086 E O N __USN_R *
+  __US_B F K 0xDC __PCI_RD C __US_B F K 0xD8 __PCI_WR C
+  __US_B F K 0xD4 __PCI_RD C __US_B F K 0xD0 __PCI_WR C
+:__USN_R
+  R
+
+:__US_BIOS                     # (--)  the BIOS's own driver is asked to go
+  __US_R F D K 0x10 A k K 16 > K 2 < D N __USB_NO *
+  A
+:__USB_L                       # ( capability )
+  D k D K 0xFF P K 1 E __USB_LEG *
+  K 8 > K 0xFF P D N __USB_NO *
+  K 2 < A __USB_L B
+:__USB_LEG
+  K 0x1000000 O U l
+  D K 0x10000 K 0 K 1000 __UWAIT C __USB_WENT *
+  D k K 0x10000 \ P U l                            # it does not answer: ours all the same
+:__USB_WENT
+  K 4 A D k K 0xE1FEE P K 0xE0000000 O Z l R     # and none of its interrupts
+:__USB_NO
+  ! ! R
+
+:__US_SCRATCH                  # (-- ok)  pages the controller wants for itself
+  __US_R F K 8 A k D K 27 > Z K 21 > K 31 P K 5 < O        # how many
+  D N __USS_NONE *
+  D K 368 G __USS_NO *
+  K 0
+:__USS_L                       # ( n i )
+  U U G N __USS_E *
+  D K 12 < UM_SCR A __UM C  U K 3 < UM_SCRA A __UM C T
+  K 1 A __USS_L B
+:__USS_E
+  ! ! UM_SCRA __UM C __US_M F T                    # the first entry of the list of devices
+  K 1 R
+:__USS_NONE
+  ! K 1 R
+:__USS_NO
+  ! K 0 R
+
+# ---------------------------------------------------------------------
+# rings
+# ---------------------------------------------------------------------
+:__US_NEWRING                  # (ring --)  empty; its last entry leads to the first and turns the bit over
+  D K 2048 K 0 FILL
+  D D K 1008 A T
+  D K 0x1802 Z K 1020 A l
+  K 1 Z UR_CYC A T R
+
+:__US_PUT                      # (low high ring --)  the next entry: two cells of it
+  __UP_R T __UP_H T
+  __UP_R F UR_IDX A F  D K 4 < __UP_R F A          # ( low idx entry )
+  @ U T                                            # ( idx entry )
+  __UP_H F U K 8 A l
+  __UP_H F K 32 > K 1 \ P __UP_R F UR_CYC A F O  Z K 12 A l     # last: with the turn's bit it is the controller's
+  K 1 A D US_TRBS L __UPT_E *
+  ! __UP_R F K 1020 A D k K 1 \ P __UP_R F UR_CYC A F O Z l     # the link too
+  __UP_R F UR_CYC A D F K 1 X Z T
+  K 0
+:__UPT_E
+  __UP_R F UR_IDX A T R
+
+:__US_BELL                     # (dci --)  look at that ring of device __US_S
+  __US_S F K 2 < UV_DB __UV C A l R
+
+:__US_ASK                      # (dci --)  ask that pipe for its next report
+  D K 6 < UD_BUFS A __UD C
+  U K 3 < UD_LEN A __UD C F  K 0x420 K 32 < O
+  K 2 ' K 3 < UD_RING A __UD C F __US_PUT C
+  __US_BELL B
+
+# ---------------------------------------------------------------------
+# events
+# ---------------------------------------------------------------------
+:__US_POLL                     # (--)  interrupts are off
+  UV_EVTI __UV C K 4 < UM_EVT A __UM C __UE_P T
+  __UE_P F K 12 A k K 1 P UV_EVTC __UV C E N __UPL_E *
+  __US_EVENT C
+  UV_EVTI __UV C K 1 A K 255 P D UV_EVTI __UM C T __UPL_ON *
+  UV_EVTC __UV C K 1 X UV_EVTC __UM C T
+:__UPL_ON
+  UV_EVTI __UV C K 4 < UM_EVT A __UM C K 8 O  UV_RT __UV C K 0x38 A __US_WR64 C
+  __US_POLL B
+:__UPL_E
+  R
+:__US_POLLC                    # (--)  the same, from outside the interrupt
+  K 18 GETREG CLI __US_POLL C K 18 SETREG R
+
+:__US_EVENT                    # (--)  the event at __UE_P
+  __UE_P F K 8 A k K 24 > __UE_CC T
+  __UE_P F K 12 A k  D K 10 > K 63 P               # ( word type )
+  D K 33 E __UEV_CMD *
+  D K 32 E __UEV_XFER *
+  K 34 E N __UEV_R *
+  K 1 UV_DIRTY __UM C T  __USB_LOOK __T_PLUG T     # a socket: when somebody next waits for a key
+:__UEV_R
+  ! R
+:__UEV_CMD
+  ! K 24 > __UC_SLOT T  __UE_CC F __UC_CC T R
+:__UEV_XFER
+  !
+  D K 24 > __UE_S T  K 16 > K 31 P __UE_D T
+  __UE_D F K 1 E __UEV_CTL *
+  __UE_S F K 1 S US_SLOTS ULT N __UEV_NO *
+  __UE_S F K 1 S UD_SIZE M UM_DEV A __UM C __UE_V T          # the device's memory
+  __UE_D F K 3 < UD_KIND A __UE_V F A F D N __UEV_R *        # ( kind )
+  __UE_CC F K 1 E __UE_CC F K 13 E O N __UEV_DEAD *          # 1 fine, 13 shorter than asked for
+  __UE_D F K 6 < UD_BUFS A __UE_V F A __UE_BUF T
+  __UE_D F K 3 < UD_LEN A __UE_V F A F  __UE_P F K 8 A k K 0xFFFFFF P S __UE_LEN T
+  K 1 E __UEV_KEYS *
+  __US_MOUSE C __UEV_AGAIN B
+:__UEV_KEYS
+  __US_KEYS C
+:__UEV_AGAIN                   # and the next one, please
+  __US_S F  __UE_S F __US_S T  __UE_D F __US_ASK C  __US_S T R
+:__UEV_DEAD                    # pulled out, or in trouble: it is not asked again
+  K 0 __UE_D F K 3 < UD_KIND A __UE_V F A T
+  K 1 E N __UEV_NO *
+  __US_KEYSUP C
+:__UEV_NO
+  R
+:__UEV_CTL
+  __UE_CC F __UT_CC T R
+
+:__USB_TICK                    # (--)
+  __US_N F N __UTK_R *
+  __US_BUSY F __UTK_R *
+  K 0
+:__UTK_L
+  D __US_N F L N __UTK_E *
+  D K 3 < US_TAB A F __US_M T  __US_POLL C
+  K 1 A __UTK_L B
+:__UTK_E
+  !
+  __UK_C F N __UTK_R *                             # a key held down: again and again
+  __TICKS F __UK_T F L __UTK_R *
+  __TICKS F K 4 A __UK_T T
+  __UK_C F K 0 __US_KEY B
+:__UTK_R
+  R
+
+:__USB_LOOK                    # (--)
+  K 0 __T_PLUG T
+  __US_BUSY F __UTK_R *
+  K 1 __US_BUSY T
+  K 0
+:__UTL_L
+  D __US_N F L N __UTL_E *
+  D K 3 < US_TAB A F __US_M T
+  UV_DIRTY __UV C N __UTL_NX *
+  K 100 __UMS C __US_SCAN C
+:__UTL_NX
+  K 1 A __UTL_L B
+:__UTL_E
+  ! K 0 __US_BUSY T R
+
+# ---------------------------------------------------------------------
+# keys and mouse
+# ---------------------------------------------------------------------
+:__US_KEY                      # (code up? --)  as an old keyboard sends it; +0x80 in the table: after E0
+  U N __USK_NO *
+  U K 0x80 P N __USK_1 *
+  K 0xE0 __T_KBYTE C
+:__USK_1
+  K 7 < Z K 0x7F P O __T_KBYTE B
+:__USK_NO
+  ! ! R
+:__US_CODE                     # (usage -- code)
+  D K 0x66 L N __USC_0 *
+  US_MAP A f R
+:__USC_0
+  ! K 0 R
+:__US_IN                       # (key report -- flag)  is it one of the six?
+  K 2 A K 0
+:__UIN_L                       # ( key p i )
+  D K 6 L N __UIN_NO *
+  U U A f K 3 ' E __UIN_YES *
+  K 1 A __UIN_L B
+:__UIN_YES
+  ! ! ! K 1 R
+:__UIN_NO
+  ! ! ! K 0 R
+
+:__US_KEYS                     # (--)  the report at __UE_BUF against the one before
+  __UE_BUF F K 2 A f K 1 E __UKS_R *               # too many keys at once: it cannot tell
+  __UE_V F UD_LAST A __UK_L T
+  __UE_BUF F f __UK_L F f X  K 0                   # Ctrl, Shift, Alt
+:__UKS_M                       # ( changed i )
+  D K 8 L N __UKS_ME *
+  U U > K 1 P N __UKS_MN *
+  D US_MODS A f  U __UE_BUF F f Z > K 1 P N  __US_KEY C
+:__UKS_MN
+  K 1 A __UKS_M B
+:__UKS_ME
+  ! ! K 2
+:__UKS_U                       # keys let go
+  D K 8 L N __UKS_UE *
+  D __UK_L F A f D __UE_BUF F __US_IN C __UKS_UN *
+  D __US_CODE C D __UK_C F E N __UKS_U1 *
+  K 0 __UK_C T
+:__UKS_U1
+  K 1 __US_KEY C
+:__UKS_UN
+  ! K 1 A __UKS_U B
+:__UKS_UE
+  ! K 2
+:__UKS_D                       # keys pressed
+  D K 8 L N __UKS_DE *
+  D __UE_BUF F A f D __UK_L F __US_IN C __UKS_DN *
+  D __US_CODE C D N __UKS_D0 *
+  D __UK_C T  __UE_S F __UK_S T  __TICKS F K 50 A __UK_T T
+  D K 0 __US_KEY C
+:__UKS_D0
+  !
+:__UKS_DN
+  ! K 1 A __UKS_D B
+:__UKS_DE
+  !
+  __UE_BUF F F __UK_L F T
+:__UKS_R
+  R
+:__US_KEYSUP                   # (--)  the keyboard has gone: nothing on it is down any more
+  __UE_BUF F  US_NOKEYS __UE_BUF T  __US_KEYS C  __UE_BUF T R
+
+:__US_MOUSE                    # (--)  the report at __UE_BUF
+  __T_MPKT F __UM_KEEP T  __T_MPLEN F __UM_KEEPL T
+  __UE_BUF F K 1 A f __US_SX C __UM_X T
+  __UE_BUF F K 2 A f __US_SX C ~ __UM_Y T          # up is + for the old ones
+  __UE_BUF F f K 7 P K 8 O
+  __UM_X F K 0 L K 4 < O  __UM_Y F K 0 L K 5 < O  __T_MPKT t
+  __UM_X F __T_MPKT K 1 A t  __UM_Y F __T_MPKT K 2 A t
+  K 0 __T_MPKT K 3 A t
+  __UE_LEN F K 4 L __UMO_NW *
+  __UE_BUF F K 3 A f __US_SX C ~ K -7 __MAX C K 7 __MIN C K 15 P __T_MPKT K 3 A t
+:__UMO_NW
+  K 4 __T_MPLEN T
+  __T_MPACKET C
+  __UM_KEEP F __T_MPKT T  __UM_KEEPL F __T_MPLEN T R
+:__US_SX                       # (byte -- signed)
+  K 56 < K 56 a R
+
+# ---------------------------------------------------------------------
+# asking the controller, asking a device
+# ---------------------------------------------------------------------
+:__US_CMD                      # (address word -- ok)
+  K 0 __UC_CC T
+  K 32 < UM_CMD __UM C __US_PUT C
+  K 0 UV_DB __UV C l
+  K 20000
+:__UCM_L                       # 1 s at most
+  __US_POLLC C
+  __UC_CC F __UCM_E *
+  D N __UCM_E *
+  K 50 __PCI_US C  K 1 S __UCM_L B
+:__UCM_E
+  ! __UC_CC F K 1 E R
+:__US_CMDS                     # (address type -- ok)  about device __US_S
+  K 10 < __US_S F K 24 < O __US_CMD B
+
+:__US_CTRL                     # (setup buffer -- ok)  a control transfer: the 8 bytes of the question as a cell
+  __UT_B T __UT_Q T
+  __UT_Q F K 48 > __UT_N T  __UT_Q F K 7 > K 1 P __UT_IN T
+  K 0 __UT_CC T
+  __UT_Q F  __UT_N F N N __UT_IN F K 2 A M K 16 < K 0x840 O K 32 < K 8 O  __US_PUT1 C       # the question
+  __UT_N F N __UCT_ND *
+  __UT_B F  __UT_IN F K 16 < K 0xC00 O K 32 < __UT_N F O  __US_PUT1 C                       # the data
+:__UCT_ND
+  K 0  __UT_N F N N __UT_IN F P N K 16 < K 0x1020 O K 32 <  __US_PUT1 C                     # the receipt, the other way
+  K 1 __US_BELL C
+  K 20000
+:__UCT_L
+  __US_POLLC C
+  __UT_CC F __UCT_E *
+  D N __UCT_E *
+  K 50 __PCI_US C  K 1 S __UCT_L B
+:__UCT_E
+  !
+  __UT_CC F K 1 E  __UT_CC F K 13 E  O D __UCT_R *
+  K 1 K 16 < __US_S F K 24 < O K 0x3800 O K 0 Z __US_CMD C !      # it refused: that pipe is stopped, start it again
+  K 1 K 3 < UD_RING A __UD C F D D UR_IDX A F K 4 < A  Z UR_CYC A F O
+  K 1 K 16 < __US_S F K 24 < O K 0x4000 O __US_CMD C !
+:__UCT_R
+  R
+:__US_PUT1                     # (low high --)  on the control pipe
+  K 8 UD_RING A __UD C F __US_PUT B
+
+:__US_ICTX                     # (what is given --)  an empty context going in, for these parts
+  UM_ICTX __UM C K 4096 K 0 FILL
+  UM_ICTX K 4 A __UM C l R
+:__US_ICX                      # (part offset -- address)  part 0 the device, 1.. its pipes
+  Z K 1 A UV_CSZ __UV C M A UM_ICTX A __UM B
+:__US_KNOWN                    # (--)  the device's part as it is now
+  K 0 __UD C K 0 K 0 __US_ICX C K 12 MOVE R
+
+:__US_RINGNEW                  # (dci -- ring)  a ring for that pipe
+  UD_NRING __UD C F D K 1 A UD_NRING __UD C T
+  __US_S F K 1 S K 2 < A K 11 < UM_RINGS A __UM C            # ( dci ring )
+  D __US_NEWRING C
+  D @ K 3 < UD_RING A __UD C T R
+
+# ---------------------------------------------------------------------
+# what is plugged in
+# ---------------------------------------------------------------------
+:__US_SCAN                     # (--)  the computer's own sockets
+  K 0 UV_DIRTY __UM C T  K 1
+:__USN_L                       # ( socket )
+  D UV_PORTS __UV C G __USN_E *
+  D __UPORT C k                                    # ( socket state )
+  D K 0x20001 P K 1 E __USN_SAME *                 # still the same one, or a new one we have not seen
+  U __US_DROP C                                    # it was changed, or is gone
+  U __US_ACK C
+:__USN_SAME
+  K 1 P N __USN_NX *
+  D K 3 < UV_PSEEN A __UV C __USN_NX *
+  D __US_PORT C
+:__USN_NX
+  K 1 A __USN_L B
+:__USN_E
+  ! R
+
+:__US_ACK                      # (socket --)  its change marks off
+  __UPORT C D k K 0x0EFEC3E0 P Z l R
+
+:__US_PORT                     # (socket --)  somebody new
+  D __US_ACK C
+  D K 3 < UV_PSEEN A __UM C K 1 Z T
+  D __UPORT C k K 2 P __USP_UP *                   # (a fast one is ready by itself)
+  D __UPORT C D k K 0x0E00C3E0 P K 0x10 O Z l      # reset
+  D __UPORT C K 0x200000 K 0x200000 K 500 __UWAIT C !
+  D __US_ACK C  K 20 __UMS C
+  D __UPORT C k K 2 P N __USP_NO *
+:__USP_UP
+  D __UPORT C k K 10 > K 15 P __UN_SPEED T
+  __UN_ROOT T  K 0 __UN_ROUTE T  K 0 __UN_DEEP T  K 0 __UN_TT T
+  __US_NEW B
+:__USP_NO
+  ! R
+
+:__US_DROP                     # (socket --)  every device that hung on it
+  D K 3 < UV_PSEEN A __UM C K 0 Z T
+  K 1
+:__USD_L                       # ( socket slot )
+  D US_SLOTS G __USD_E *
+  D __US_S T  U UD_ROOT __UD C F E N __USD_NX *
+  __US_FORGET C
+:__USD_NX
+  K 1 A __USD_L B
+:__USD_E
+  ! ! R
+:__US_FORGET                   # (--)  device __US_S
+  __UK_S F __US_S F E N __USF_NK *
+  __US_S F __UE_S T  K 0 __UD C __UE_V T
+  K 18 GETREG CLI __US_KEYSUP C K 18 SETREG
+:__USF_NK
+  K 0 UD_ROOT __UD C T  UD_KIND __UD C K 256 K 0 FILL
+  K 0 K 10 __US_CMDS C !
+  K 0 __US_S F K 3 < __UM C T R
+
+:__US_NEW                      # (--)  a device: __UN_SPEED, on the socket __UN_ROOT, by the way __UN_ROUTE
+  K 0 K 0x2400 __US_CMD C N __USW_R *              # a number for it
+  __UC_SLOT F __US_S T
+  __US_S F K 1 S US_SLOTS ULT N __USW_R *
+  K 0 __UD C UD_SIZE K 0 FILL
+  __UN_ROOT F UD_ROOT __UD C T  __UN_SPEED F UD_SPEED __UD C T  __UN_TT F UD_TT __UD C T
+  K 0 __UD C  __US_S F K 3 < __UM C T
+  K 3 __US_ICTX C
+  __UN_ROUTE F __UN_SPEED F K 20 < O K 0x8000000 O  K 0 K 0 __US_ICX C l
+  __UN_ROOT F K 16 <  K 0 K 4 __US_ICX C l
+  __UN_TT F  K 0 K 8 __US_ICX C l
+  K 64  __UN_SPEED F K 3 L N __USW_64 *  ! K 8     # bytes in a packet, until it says
+:__USW_64
+  __UN_SPEED F K 4 L __USW_MP *  ! K 512
+:__USW_MP
+  D __UN_MPS T K 16 < K 0x26 O  K 1 K 4 __US_ICX C l
+  K 1 __US_RINGNEW C K 1 O  K 1 K 8 __US_ICX C T
+  K 8  K 1 K 16 __US_ICX C l
+  UM_ICTX __UM C K 11 __US_CMDS C N __US_FORGET *  # it gets an address
+  K 10 __UMS C
+  K 0x0008000001000680 UM_BUF2 __UM C __US_CTRL C N __US_FORGET *
+  UM_BUF2 K 7 A __UM C f
+  __UN_SPEED F K 1 E N __USW_KNOW *                # only these come with several sizes
+  D __UN_MPS F E __USW_KNOW *
+  K 2 __US_ICTX C
+  D K 16 < K 0x26 O  K 1 K 4 __US_ICX C l
+  UM_ICTX __UM C K 13 __US_CMDS C !
+:__USW_KNOW
+  !
+  K 0x0012000001000680 UM_BUF2 __UM C __US_CTRL C N __US_FORGET *
+  K 0x0009000002000680 UM_BUF __UM C __US_CTRL C N __US_FORGET *
+  UM_BUF K 2 A __UM C h K 1024 __MIN C D __UN_LEN T
+  K 48 < K 0x0000000002000680 O UM_BUF __UM C __US_CTRL C N __US_FORGET *
+  UM_BUF K 5 A __UM C f K 16 < K 0x0900 O K 0 __US_CTRL C N __US_FORGET *        # it is switched on
+  UM_BUF2 K 4 A __UM C f K 9 E __US_HUB *
+  K 0 UM_BUF __UM C
+:__USW_L                       # ( kind p )  its description: interfaces, each followed by its pipes
+  D UM_BUF __UM C S __UN_LEN F L N __USW_E *
+  D f K 2 L __USW_E *
+  D K 1 A f K 4 E __USW_IF *
+  D K 1 A f K 5 E __USW_EP *
+:__USW_NX
+  D f A __USW_L B
+:__USW_IF
+  & D __US_IFKIND C Z  D K 2 A f __UN_IF T __USW_NX B
+:__USW_EP
+  U N __USW_NX *
+  D K 2 A f K 0x80 P N __USW_NX *
+  D K 3 A f K 3 P K 3 E N __USW_NX *
+  U U __US_PIPE C
+  & K 0 Z __USW_NX B
+:__USW_E
+  ! !
+:__USW_R
+  R
+:__US_IFKIND                   # (p -- 0 | 1 a keyboard | 2 a mouse)  in the simple mode
+  D K 5 A k K 0xFFFF P K 0x0103 E N __UIK_NO *
+  D K 3 A f __UIK_NO *
+  K 7 A f D K 3 L __UIK_R *
+:__UIK_NO
+  ! K 0
+:__UIK_R
+  R
+
+:__US_PIPE                     # (kind p --)  ask this one
+  __UN_P T __UN_KIND T
+  __UN_P F K 2 A f K 15 P K 1 < K 1 A __UN_DCI T
+  UD_NRING __UD C F K 4 L N __UPI_R *
+  K 1 __UN_DCI F < K 1 O __US_ICTX C
+  __US_KNOWN C
+  K 0 K 0 __US_ICX C D k  D K 27 > __UN_DCI F __MAX C K 27 <  Z K 0x07FFFFFF P O  Z l
+  __UN_P F K 4 A h K 0x7FF P __UN_MPS T
+  __US_EVERY C K 16 <  __UN_DCI F K 0 __US_ICX C l
+  __UN_MPS F K 16 < K 0x3E O  __UN_DCI F K 4 __US_ICX C l
+  __UN_DCI F __US_RINGNEW C K 1 O  __UN_DCI F K 8 __US_ICX C T
+  __UN_MPS F D K 16 < O  __UN_DCI F K 16 __US_ICX C l
+  UM_ICTX __UM C K 12 __US_CMDS C N __UPI_R *
+  __UN_IF F K 32 < K 0x0B21 O K 0 __US_CTRL C !    # the simple mode
+  __UN_IF F K 32 < K 0x0A21 O K 0 __US_CTRL C !    # and a word only when something changes
+  __UN_MPS F K 64 __MIN C  __UN_DCI F K 3 < UD_LEN A __UD C T
+  __UN_KIND F  __UN_DCI F K 3 < UD_KIND A __UD C T
+  __US_HIDS F K 1 A __US_HIDS T
+  __UN_KIND F K 2 E N __UPI_K *
+  K 1 __T_MOUSE T                                  # there is a mouse, whatever the old socket said
+:__UPI_K
+  __UN_DCI F __US_ASK C
+:__UPI_R
+  R
+:__US_EVERY                    # (-- n)  how often to ask: every 2^n x 1/8 ms
+  __UN_P F K 6 A f K 1 __MAX C
+  UD_SPEED __UD C F K 3 L __UEY_MS *
+  K 1 S K 15 __MIN C R
+:__UEY_MS                      # it says so in milliseconds
+  K 3
+:__UEY_L                       # ( ms n )
+  U K 2 L __UEY_E *
+  D K 9 G __UEY_E *
+  K 1 A Z K 1 > Z __UEY_L B
+:__UEY_E
+  & R
+
+# ---------------------------------------------------------------------
+# a hub
+# ---------------------------------------------------------------------
+:__US_HUBQ                     # (what request socket --)  request 1: a mark off, 3: something on
+  K 32 < Z K 8 < O K 0x23 O Z K 16 < O K 0 __US_CTRL C ! R
+:__US_HUBS                     # (socket -- state)  its marks << 16 | how it is; 0 if the hub does not answer
+  K 0 UM_BUF2 __UM C l
+  K 32 < K 0x00040000000000A3 O UM_BUF2 __UM C __US_CTRL C !
+  UM_BUF2 __UM C k R
+
+:__US_HUB                      # (--)  device __US_S is one: everything on it
+  UD_SPEED __UD C F K 3 G __UHB_R *                # (a fast hub is a slow one as well, and keyboards are on that)
+  __UN_DEEP F K 4 G __UHB_R *
+  K 0x00080000290006A0 UM_BUF2 __UM C __US_CTRL C N __UHB_R *
+  UM_BUF2 K 2 A __UM C f K 15 __MIN C __UH_N T
+  UM_BUF2 K 3 A __UM C h K 5 > K 3 P __UH_TTT T
+  UM_BUF2 K 5 A __UM C f K 1 < K 100 A __UH_MS T
+  K 1 __US_ICTX C  __US_KNOWN C                    # the controller has to know that it is one
+  K 0 K 0 __US_ICX C D k K 0x4000000 O Z l
+  K 0 K 4 __US_ICX C D k K 0xFFFFFF P __UH_N F K 24 < O Z l
+  K 0 K 8 __US_ICX C D k __UH_TTT F K 16 < O Z l
+  UM_ICTX __UM C K 12 __US_CMDS C !
+  K 1
+:__UHB_P                       # power
+  D __UH_N F G __UHB_PE *
+  D K 8 K 3 @ __US_HUBQ C
+  K 1 A __UHB_P B
+:__UHB_PE
+  ! __UH_MS F __UMS C
+  __UH_N F K 1
+:__UHB_L                       # ( sockets i )
+  U U L __UHB_E *
+  D __US_HUBS C K 1 P N __UHB_NX *
+  D K 4 K 3 @ __US_HUBQ C                          # reset it
+  K 50
+:__UHB_W                       # ( sockets i n )  0.5 s at most
+  K 10 __UMS C
+  U __US_HUBS C K 0x100000 P __UHB_WE *
+  K 1 S D __UHB_W *
+:__UHB_WE
+  !
+  D K 20 K 1 @ __US_HUBQ C  D K 16 K 1 @ __US_HUBQ C
+  K 20 __UMS C
+  D __US_HUBS C                                    # ( sockets i state )
+  D K 2 P N __UHB_NX0 *
+  D K 0x200 P N N  Z K 0x400 P N N K 1 < O  K 1 A  # 1 full speed, 2 low, 3 high
+  __UN_SPEED T
+  __US_S F { __UN_ROUTE F { __UN_DEEP F { __UN_TT F {
+  UD_SPEED __UD C F K 3 E __UHB_TT *
+  UD_TT __UD C F __UN_TT T __UHB_DOWN B            # who translates for the hub does for them
+:__UHB_TT
+  D K 8 < __US_S F O __UN_TT T                     # this hub does
+:__UHB_DOWN
+  __UN_SPEED F K 3 L __UHB_SLOW *
+  K 0 __UN_TT T
+:__UHB_SLOW
+  D __UN_DEEP F K 2 < < __UN_ROUTE F O __UN_ROUTE T
+  __UN_DEEP F K 1 A __UN_DEEP T
+  __US_NEW C
+  } __UN_TT T } __UN_DEEP T } __UN_ROUTE T } __US_S T
+:__UHB_NX
+  K 1 A __UHB_L B
+:__UHB_NX0
+  ! __UHB_NX B
+:__UHB_E
+  ! !
+:__UHB_R
+  R
+
+.align 8
+:__US_N       .quad 0           # controllers
+:__US_HIDS    .quad 0           # keyboards and mice
+:__US_BUSY    .quad 0           # 1: being set up, the timer keeps out
+:__US_B       .quad 0
+:__US_R       .quad 0
+:__US_O       .quad 0
+:__US_M       .quad 0           # the controller in use: its memory
+:__US_S       .quad 0           # the device in use: its slot
+:__UW_N       .quad 0
+:__UW_M       .quad 0
+:__UW_W       .quad 0
+:__UP_R       .quad 0
+:__UP_H       .quad 0
+:__UE_P       .quad 0
+:__UE_CC      .quad 0
+:__UE_S       .quad 0
+:__UE_D       .quad 0
+:__UE_V       .quad 0
+:__UE_BUF     .quad 0
+:__UE_LEN     .quad 0
+:__UC_CC      .quad 0
+:__UC_SLOT    .quad 0
+:__UT_CC      .quad 0
+:__UT_B       .quad 0
+:__UT_Q       .quad 0
+:__UT_N       .quad 0
+:__UT_IN      .quad 0
+:__UK_C       .quad 0           # the key that repeats, its keyboard, when next
+:__UK_S       .quad 0
+:__UK_T       .quad 0
+:__UK_L       .quad 0
+:__UM_KEEP    .quad 0
+:__UM_KEEPL   .quad 0
+:__UM_X       .quad 0
+:__UM_Y       .quad 0
+:__UN_SPEED   .quad 0
+:__UN_ROOT    .quad 0
+:__UN_ROUTE   .quad 0
+:__UN_DEEP    .quad 0
+:__UN_TT      .quad 0
+:__UN_MPS     .quad 0
+:__UN_LEN     .quad 0
+:__UN_IF      .quad 0
+:__UN_P       .quad 0
+:__UN_KIND    .quad 0
+:__UN_DCI     .quad 0
+:__UH_N       .quad 0
+:__UH_TTT     .quad 0
+:__UH_MS      .quad 0
+:US_TAB       .zero 32
+:US_NOKEYS    .quad 0
+:US_MODS      .byte 0x1D 0x2A 0x38 0xDB 0x9D 0x36 0xB8 0xDC
+:US_MAP                        # a USB keyboard's number for a key -> the old keyboard's
+.byte 0x00 0x00 0x00 0x00 0x1E 0x30 0x2E 0x20 0x12 0x21 0x22 0x23 0x17 0x24 0x25 0x26
+.byte 0x32 0x31 0x18 0x19 0x10 0x13 0x1F 0x14 0x16 0x2F 0x11 0x2D 0x15 0x2C 0x02 0x03
+.byte 0x04 0x05 0x06 0x07 0x08 0x09 0x0A 0x0B 0x1C 0x01 0x0E 0x0F 0x39 0x0C 0x0D 0x1A
+.byte 0x1B 0x2B 0x2B 0x27 0x28 0x29 0x33 0x34 0x35 0x3A 0x3B 0x3C 0x3D 0x3E 0x3F 0x40
+.byte 0x41 0x42 0x43 0x44 0x57 0x58 0xB7 0x46 0x00 0xD2 0xC7 0xC9 0xD3 0xCF 0xD1 0xCD
+.byte 0xCB 0xD0 0xC8 0x45 0xB5 0x37 0x4A 0x4E 0x9C 0x4F 0x50 0x51 0x4B 0x4C 0x4D 0x47
+.byte 0x48 0x49 0x52 0x53 0x56 0xDD

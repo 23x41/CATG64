@@ -17,6 +17,9 @@
 #   __TK_UNVIEW (--)        slot 0's stacks (to draw its console), and back
 #   __TK_VSET (value var slot --)  a variable of a task that is not running
 #   __TK_VGET (var slot -- value)  read one
+#   __TK_OWN (which -- ok)  in a task: from now on it has memory of its own
+#                           for 0 the assembler (68 MB), 1 the editor (18 MB)
+#   __TK_ROOM (which -- flag)  could a new task have that?
 #   __TK_KILL (slot --)     ask a task to end: when it next gets the CPU,
 #                           __TK_ONKILL (--) runs in it (if set)
 #
@@ -29,9 +32,25 @@
 # program loader's (lib/disk.aa) and a few of lib/std.aa's.  Slot 0 keeps
 # the memory that is really there.
 #
-# Switching is cooperative: a task gives the CPU back when it waits for
-# input (__TERM_EVENT with an empty inbox) and every TK_SLICE ticks while
-# it prints (__TERM_PUTC).  Keys reach a task only through its inbox.
+# The assembler and the editor work in memory above that, at addresses the
+# desktop's wallpaper, a web page's scripts and other windows use as well.
+# The first time a task builds something or edits (__AS_OWNH, __ED_OWNH), it
+# gets pages of its own there (lib/hvmem.aa), mapped like the other seven.
+# They go back when it ends.  Without enough RAM it shares, as it did before,
+# and lib/gui.aa opens one editor and one DNA window at a time.
+#
+# A task gives the CPU back when it waits for input (__TERM_EVENT with an
+# empty inbox) and every TK_SLICE ticks while it prints (__TERM_PUTC).  One
+# that only computes is stopped by the timer after as many (__TK_PREEMPT,
+# from the kernel's timer handler), but only while it is in its own code:
+# the kernel's routines keep their numbers in variables that every task
+# shares, so inside one of them the timer waits for the next tick.  What a
+# program reads after a call has returned (a picture's size, why a page
+# did not come) is kept per task: TK_VARS.
+# Keys reach a task only through its inbox.
+#   __TK_PREEMPT (frame --)  the timer's interrupt is over: another's turn?
+#   __TK_REST (--)          slot 0 has nothing to do: until the next interrupt,
+#                           or at once when a task was stopped in its work
 # =====================================================================
 
 .const TK_MAX   8
@@ -39,15 +58,21 @@
 .const TK_SPAN  0xE00000       # 0x200000 .. 0xFFFFFF: seven 2 MB pages
 .const TK_PDE   0x3008         # the page-directory entry for 0x200000
 .const TK_REC   64             # +0 ctx (rsp rbx)  +16 state  +24 entry  +32 arg  +40 status  +48 kill  +56 waiting
-.const TK_SAVE  2048           # the variables of a task, while another one runs
+.const TK_SAVE  12288          # the variables of a task, while another one runs
+.const TK_ASV   0x2C00000      # the assembler's tables, builds and DNA: to 0x7000000
+.const TK_ASN   34             # ... in pages of 2 MB
+.const TK_EDV   0x16400000     # the editor's text (lib/edit.aa __ED_HIGH)
+.const TK_EDN   9
 .const TK_INQN  128            # inbox: events per task
 .const TK_DSTK  0xF80000       # a task's kernel data stack (top), in its own memory
 .const TK_RSTK  0xFFFFF0       # ... and return stack
-.const TK_SLICE 2              # ticks a printing task keeps the CPU (100 Hz)
+.const TK_SLICE 2              # ticks a task that prints or computes keeps the CPU (100 Hz)
 
 :__TK_INIT
   TK_TAB TK_MAX TK_REC M K 0 FILL
   TK_INH K 64 K 0 FILL  TK_INT K 64 K 0 FILL
+  TK_HM K 128 K 0 FILL  K 0 __TK_HNOW T  K 0 __TK_EDREAL T
+  __TK_OWN0 __AS_OWNH T  __TK_OWN1 __ED_OWNH T
   K 0 __TK_CUR T  K 1 TK_TAB K 16 A T  K 0 __TK_ON T
   __AS_RAMTOP C  TK_PHYS TK_MAX K 1 S TK_SPAN M A  ULT __TKI_NO *
   K 1 __TK_ON T K 1 R
@@ -63,6 +88,7 @@
   __NM_ABORT C K 0 __NET_HOLD T
   K 0 __TK_NETOWN T
 :__TKF_GO
+  D __TK_HFREE C
   K 0 Z __TK_REC C K 16 A T R
 :__TK_BASE                     # (slot -- physical address of its 0x200000)
   K 1 S TK_SPAN M TK_PHYS A R
@@ -110,6 +136,7 @@
   STI                                              # (the switch that started it had them off)
   K 0 __T_WMHOOK T
   __TK_CUR F __TK_REC C D K 32 A F Z K 24 A F C
+  __TK_CUR F __TK_HFREE C
   __TK_CUR F __TK_REC C __TK_NR T
   K 2 __TK_NR F K 16 A T
 :__TKT_L                       # ended: never runs again
@@ -134,7 +161,80 @@
 :__TKV_E
   ! R
 
+:__TK_HP                       # (which slot -- where the address of that memory is kept)
+  K 1 < A K 3 < TK_HM A R
+:__TK_HN                       # (which -- pages)
+  __TKHN_1 * TK_ASN R
+:__TKHN_1
+  TK_EDN R
+:__TK_HANY                     # (slot -- flag)  has it either?
+  D K 0 Z __TK_HP C F  Z K 1 Z __TK_HP C F  O N N R
+
+:__TK_HMAP                     # (which slot --)  its own pages there, or what is really there
+  U __TK_HW T  __TK_HP C F __TK_HB T
+  TK_ASV __TK_HV T
+  __TK_HW F N __TKHM_GO *
+  TK_EDV __TK_HV T
+:__TKHM_GO
+  __TK_HB F __TKHM_OWN *
+  __TK_HV F __TK_HB T
+:__TKHM_OWN
+  __TK_HW F __TK_HN C K 0
+:__TKHM_L                      # ( pages i )
+  U U G N __TKHM_E *
+  D K 21 < __TK_HB F A K 0x83 O  U K 21 < __TK_HV F A K 18 > K 0x3000 A T
+  K 1 A __TKHM_L B
+:__TKHM_E
+  ! ! R
+:__TK_HMAPS                    # (slot --)  both; the TLB is the caller's business
+  D __TK_HANY C  D __TK_HNOW F O N __TKHS_R *      # neither it nor the one before has any: as it is
+  __TK_HNOW T
+  D K 0 Z __TK_HMAP C  K 1 Z __TK_HMAP B
+:__TKHS_R
+  ! ! R
+:__TK_HFREE                    # (slot --)
+  D K 0 Z __TK_HGIVE C  K 1 Z __TK_HGIVE B
+:__TK_HGIVE                    # (which slot --)
+  U __TK_HN C {  __TK_HP C D F  K 0 @ T  }         # ( address pages )
+  U N __TKHS_R *
+  __TK_GIVE F C R
+
+:__TK_PAGES                    # (n -- address | 0)
+  __TK_TAKE F D N __TKPG_NO *
+  C R
+:__TKPG_NO
+  & R
+:__TK_OWN0                     # (--)
+  K 0 __TK_OWN C ! R
+:__TK_OWN1                     # (-- ok)
+  K 1
+:__TK_OWN                      # (which -- ok)
+  __TK_CUR F N __TKOW_YES *                        # slot 0 has what is there
+  D __TK_CUR F __TK_HP C F __TKOW_YES *            # it has it already
+  D __TK_HN C __TK_PAGES C D N __TKOW_NO *         # ( which address )
+  Z __TK_CUR F __TK_HP C T
+  __TK_CUR F __TK_HMAPS C  K 3 GETREG K 3 SETREG
+  K 1 R
+:__TKOW_YES
+  ! K 1 R
+:__TKOW_NO                     # ( which 0 )
+  ! N __TKOW_OK *                                  # the assembler never waits in the middle: shared will do
+  __TK_EDREAL F D N __TKOW_ED *  D __TK_CUR F E __TKOW_ED *
+  __TK_STATE C K 1 E __TKOW_BUSY *  K 0
+:__TKOW_ED                     # nobody edits in the memory that is there
+  ! __TK_CUR F __TK_EDREAL T
+:__TKOW_OK
+  K 1 R
+:__TKOW_BUSY
+  K 0 R
+:__TK_ROOM                     # (which -- flag)
+  __TK_HN C D __TK_PAGES C D N __TKRM_NO *         # ( pages address )
+  Z __TK_GIVE F C K 1 R
+:__TKRM_NO
+  & R
+
 :__TK_MAP                      # (slot --)  the slot's memory at 0x200000
+  D __TK_HMAPS C
   D N __TKM_ID *
   __TK_BASE C __TKM_GO B
 :__TKM_ID
@@ -259,6 +359,48 @@
 :__TKTK_E
   R
 
+:__TK_PREEMPT                  # (frame --)  in the timer's interrupt, after its EOI
+  __TK_CUR F N __TKPR_NO *
+  __TICKS F __TK_T0 F S TK_SLICE L __TKPR_NO *
+  __TK_OWNCODE C N __TKPR_R *
+  K 1 __TK_BUSY T
+  STI __TK_YIELD B                                 # its next turn goes on here, and back out of the interrupt
+:__TKPR_NO
+  !
+:__TKPR_R
+  R
+
+:__TK_OWNCODE                  # (frame -- flag)  was it in its program, with no kernel routine half done?
+  D FRAME_RIP A F
+  D __PRE_LO F S  __PRE_HI F __PRE_LO F S  ULT __TKOC_JIT *
+  APP_BASE S APP_LIMIT APP_BASE S ULT __APP_ON F P N __TKOC_NO *
+  FRAME_RSP A F
+  D APP_DSTACK_TOP S  APP_RSTACK_TOP APP_DSTACK_TOP S ULT N __TKOC_NO *     # on a stack of its own making
+:__TKOC_L                      # ( p )  the return stack, up to where __APP_RUN began it
+  D APP_RSTACK_TOP K 16 S ULT N __TKOC_YES *
+  D F
+  D PROGRAM_BASE S K 0x1000000 ULT  U K 0x7C00 S K 0x4000 ULT  O __TKOC_ADR *     # the kernel, the runtime
+  !
+:__TKOC_NX
+  K 8 A __TKOC_L B
+:__TKOC_ADR                    # ( p v )  a number that could be an address there: is there a call before it?
+  K 2 S FETCH16 K 0xF8FF P K 0xD0FF E N __TKOC_NX *
+:__TKOC_NO                     # a routine called the program (a handler, a hook): it has to finish
+  ! K 0 R
+:__TKOC_JIT                    # a script's machine code (lib/jsjit.aa): only the browser uses what is under it
+  ! !
+  K 1 R
+:__TKOC_YES
+  ! K 1 R
+
+:__TK_REST                     # (--)
+  __TK_BUSY F N __REST *
+  K 0 __TK_BUSY T
+  __GUESTHOOK F D N __TKRS_0 *                     # the virtual PCs' turn (lib/hv.aa)
+  C
+:__TKRS_0
+  ! R
+
 :__TK_EVENT                    # (-- event | -1)  __TERM_EVENT in a task: its inbox, else give way once
   __TK_POP C D K -1 E N __TKE_R *
   ! __TK_YIELD C __TK_POP C
@@ -319,8 +461,24 @@
 .quad __KBHOOK __NOECHO
 .quad __OUTHOOK __TICKS
 .quad __DSTOP __RSEED
+.quad __IMG_W __IMG_ERR        # lib/img.aa: IMGINFO's answer, for IMGNEED
+.quad __JP_PROG __JP_SS
+.quad __HG_STATUS __HG_CLEN    # lib/http.aa: how WEBGET went
+.quad __WEB_WHY __HG_CT
+.quad __GX_LPOS __GX_ENDV      # lib/gatc.aa: a converted GATC program's
+.quad __AS_TRYR __AS_GATCRT    # lib/asm.aa: the assembler's, a gene's report
+.quad __DW_ON __DW_VEND        # ... and DNA out
+.quad __ED_LEN __ED_VEND       # lib/edit.aa
 .quad 0
+:__TK_BUSY  .quad 0            # 1: a task was stopped while it computed, so there is more to do
 :__TK_CUR   .quad 0
+:__TK_HNOW  .quad 0           # 1: a task's own assembler or editor memory is mapped
+:__TK_EDREAL .quad 0          # the task that edits in the memory that is really there
+:__TK_TAKE  .quad 0           # (n -- address | 0)  pages of 2 MB: the kernel puts lib/hvmem.aa's __HVM_TAKE here;
+:__TK_GIVE  .quad 0           # (address n --)  ... and __HVM_GIVE.  0: tasks share
+:__TK_HV    .quad 0
+:__TK_HW    .quad 0
+:__TK_HB    .quad 0
 :__TK_NETOWN .quad 0           # the task using the network (__TK_NETLOCK), or 0
 :__TK_ON    .quad 0
 :__TK_T0    .quad 0
@@ -343,4 +501,5 @@
 :TK_INH     .zero 64           # inbox heads (written by __TK_PUSH)
 :TK_INT     .zero 64           # ... and tails (read by __TK_POP)
 :TK_INQ     .zero 8192         # TK_MAX x TK_INQN events
-:TK_SV      .zero 16384        # TK_MAX x TK_SAVE
+:TK_HM      .zero 128          # for each slot: its assembler's memory, its editor's; 0: none of its own
+:TK_SV      .zero 98304        # TK_MAX x TK_SAVE

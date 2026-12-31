@@ -176,7 +176,7 @@
   __GM_STEP C                                    # every task's turn
   __GU_PSHOW C
 :__GU_NOSTEP
-  __REST C                                       # until the next interrupt: timer, keys, mouse
+  __TK_REST C                                    # until the next interrupt: timer, keys, mouse
   __GU_LOOP B
 :__GU_LEAVE
   __GU_MT F N __GU_LV_GO *
@@ -1729,6 +1729,14 @@
   K 0 __GU_WDIRTY T  __GM_DRAWALL C  __GU_CM_PTR B
 
 :__GM_FINDKIND                 # ( -- slot | 0 )  a running window of the same class (__GM_CLASS) as __GU_ED's
+  __GU_ED F __GM_CLASS C                           # that it must not run beside: none, if there is memory
+  D K 2 E __GMFK_DNA *                             # for another (lib/task.aa __TK_OWN)
+  K 3 E N __GMFK_ALL *
+  K 1 __TK_ROOM C __GMFK_NONE *
+  __GMFK_ALL B
+:__GMFK_DNA
+  ! K 0 __TK_ROOM C __GMFK_NONE *
+:__GMFK_ALL
   K 1
 :__GMFK_L
   D K 8 L N __GMFK_0 *
@@ -1738,7 +1746,9 @@
 :__GMFK_NX
   K 1 A __GMFK_L B
 :__GMFK_0
-  ! K 0 R
+  !
+:__GMFK_NONE
+  K 0 R
 
 :__GM_CLASS                    # ( kind -- 0 a program off the disk | 1 the browser | 2 to DNA | 3 the editor )
   D K 3 E __GMCS_2 *                               # kinds (__GU_ED): 1 and 2 the editor, 3 DNA, 4 the browser

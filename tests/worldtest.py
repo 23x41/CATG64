@@ -358,7 +358,7 @@ def t_menu():
     g.click(*box(0)); g.set("TOPROW", 0); g.click(*row(0, 0)); r.append((g.var("FOLDER") == 0 and g.var("OPENED") == 1, "back to the folders")); g.key("\x1b", 80); r.append((not g.var("OPENED"), "Esc closes it"))
     g.click(*box(2)); g.key(LEFT); g.click(*row(2, dirs.index("small"))); g.set("TOPROW", 0); g.click(*row(2, names.index("human-beta-globin.fa") + 1)); r.append((g.files()[2] == S + "human-beta-globin.fa", "the landscape from small, in a list that opens upwards"))
     g.click(*box(1)); g.click(*row(1, 1 + dirs.index("small"))); g.set("TOPROW", 0); g.click(*row(1, 1 + names.index("viroid-pstvd.fa"))); r.append((g.files()[1] == S + "viroid-pstvd.fa", "somebody to meet"))
-    g.start(); g.wait(lambda: g.text("ERR"), chunk=20000); r.append(("viroid-pstvd.fa has no gene" in g.text("ERR") and not g.var("MODE"), g.text("ERR")))
+    g.start(); g.wait(lambda: "or more" in g.text("ERR"), chunk=20000); r.append(("viroid-pstvd.fa has no gene" in g.text("ERR") and not g.var("MODE"), g.text("ERR")))
     g.frames(2); g.click(*box(1)); g.key(LEFT, 3); g.click(*row(1, 0)); r.append((g.files()[1] == "" and not g.var("OPENED"), "or nobody"))
     g.key("\x1b[B"); want = g.files(); g.start(); g.begun(); r.append((g.var("MODE") == 1 and g.var("IS_SIDE") == 32 and g.var("NPL") == min(5, len(GT.genes(dna("cat-agouti")[1]))), "Start: there it is"))
     g.set("INFOON", 1)                                                        # the info screen, as

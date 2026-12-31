@@ -610,7 +610,7 @@ Files in `lib/` are linked in automatically when a program uses one of their
 
 `std.aa` keeps a VGA text console with scrolling, a hardware cursor and
 colours, and mirrors everything to COM1 when a UART exists. Input reads the
-PS/2 keyboard (scancode set 1, with shift) and COM1. Setting `__KBHOOK` to the
+PS/2 keyboard (scancode set 1, with shift; in the OS a USB one too, `lib/usb.aa`) and COM1. Setting `__KBHOOK` to the
 address of a `( -- c | -1 )` routine replaces keyboard polling, as the kernel's
 IRQ driver does. Setting `__IDLE` to 1 lets GETC `hlt` while waiting; only do
 that when a timer interrupt is running.
@@ -644,7 +644,7 @@ that when a timer interrupt is running.
 | `0x10000000`–`0x16200000` | the desktop's seven tasks, 14 MB each, with 354 MB or more (`lib/task.aa`) |
 | `0x16400000`–`0x17500000` | the editor's text, cut lines and undo history, when there is room (`lib/edit.aa`) |
 | `0x18000000`–`0x18200000` | the hypervisor's own tables (`lib/svm.aa`) |
-| `0x18200000`+ | memory for virtual PCs, up to 4 GB (`lib/hvmem.aa`) |
+| `0x18200000`+ | memory for virtual PCs, up to 4 GB (`lib/hvmem.aa`), and 2 MB of it for each USB controller |
 
 The boot sector loads only the runtime. The runtime then reads your program
 and the built-in programs into a 24 KB buffer in low memory, a piece at a
@@ -1856,6 +1856,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `notestest` | the notes and calendar: the weekday of twelve days and the length of seven months against Python's `datetime`, leap years, century years and years before 1970 included; all 42 squares of a month, by clicking each one; writing, rubbing out and the order the lines are kept in, with `/notes.txt` compared byte for byte after every change; `N`, `P`, `T` and the arrows over the ends of months and years; today in green and the panel of the month's notes in the pixels; the OS's own build of it |
 | `viewtest` | the picture viewer: the pictures it draws worked out again dot for dot in Python from the same screen-to-picture sum -- fitted, one to one, zoomed in and moved about; the folder listed and sorted; `N`, `P`, space and the mouse round and round; a JPEG out of `tests/data` through `lib/img.aa`; the slide show on its clock; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
+| `usbtest` | USB keyboards and mice, in a QEMU machine without the old kind: keys, repeat, `KEYDOWN`, hubs, plugging in and pulling out |
 | `ahcitest` | the SATA driver, in QEMU: files read, written and read back out of the image; a disk of somebody else's left as it was |
 | `hdatest` | the HD Audio driver, in QEMU: the pitch, length and loudness of what came out of six machines' cards |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
@@ -1917,6 +1918,9 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 * disks: ATA/IDE and SATA (AHCI, `lib/ahci.aa`), not NVMe, RAID mode, USB or CD-ROMs. A SATA disk is only
   used if a CATG64 file system is on it (`CATG64.py disk`), so a PC's own disks are left alone. Tested in QEMU,
   not on a real PC
+* USB: keyboards and mice on an xHCI controller (USB 3, in PCs since about 2012), also behind hubs (`lib/usb.aa`);
+  no USB disks or anything else, no older controllers by themselves, and it needs about 400 MB of RAM. Something
+  plugged into a hub later is not noticed until the next start. Tested in QEMU and VirtualBox, not on a real PC
 * it starts through a BIOS: a PC with UEFI needs its compatibility mode (CSM), which many made since 2020 no longer have
 * the desktop runs up to seven programs at once, the shell one; they take turns
   when they wait for input or print, so one that only computes holds up the

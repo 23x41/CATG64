@@ -55,7 +55,10 @@
   __SND_INIT C BOOT_NOSND J       # the sound card, if there is one (lib/sound.aa)
   OK C "sound: " &"HD Audio" &"AC'97" __SND_ON F K 2 E __GU_PICK C PUTS ", 48 kHz stereo, 8 voices" CR
 :BOOT_NOSND
-  DISKINIT !
+  __USB_INIT C D BOOT_NOUSB J     # keyboards and mice on USB (lib/usb.aa)
+  OK C "USB: keyboards and mice: " D PUTN CR
+:BOOT_NOUSB
+  ! DISKINIT !
   __FS_OK F BOOT_NOFS J
   OK C "disk: CATG64FS, " __FS_FREE C K 20 > PUTN " MB free" CR
   BOOT_DONE B
@@ -679,6 +682,7 @@
   __HV_TICK C N TI_EOI *          # with virtual PCs the timer is 10 times as fast (lib/hv.aa)
   __TICKS F K 1 A __TICKS T
   __SND_TICK C                    # mix the next 10 ms when something is playing
+  __USB_TICK C                    # USB keyboards and mice
 :TI_EOI
   K 0 EOI R
 

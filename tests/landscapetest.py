@@ -120,8 +120,12 @@ class Land:
     def __init__(self, name, w=48, h=36, reach=4):
         self.em, self.at = READY, labels(PROGRAM)[0]
         self.em.type(f"landscape {name}.fa\n".encode())
-        self.em.until(lambda: self.var("G3_CP"), 4_000_000_000)     # the island is there, and the camera is set up
-        for n, v in (("REACHC", reach), ("MAPON", 0), ("G3_MW", w), ("G3_MH", h), ("G3_SW", 0)): self.set(n, v)
+        self.em.until(lambda: self.var("G3_CP"), 4_000_000_000)     # the island is there; the camera is not at its start yet
+        self.size(w, h, reach); self.set("MAPON", 0)
+        self.frames(1); self.drawn()                                # now it is, and nothing is half done: what a test sets stays
+
+    def size(self, w, h, reach):
+        for n, v in (("REACHC", reach), ("G3_MW", w), ("G3_MH", h), ("G3_SW", 0)): self.set(n, v)
 
     def var(self, n): return C.s64(self.em.rd(self.at[n], 8))
     def set(self, n, v): self.em.wr(self.at[n], 8, v)
@@ -129,6 +133,10 @@ class Land:
 
     def frames(self, n=1):
         f = self.var("FRAMES") + n; self.em.until(lambda: self.var("FRAMES") >= f, chunk=5000)
+
+    def drawn(self):
+        """until a picture is done: it writes the rows below now, and moves nothing"""
+        self.set("BARAT", -5); self.em.until(lambda: self.var("BARAT") != -5, chunk=1000)
 
     def key(self, k):
         self.em.type(k.encode()); self.em.until(lambda: not self.em.inp.buf); self.frames(2)
@@ -154,12 +162,11 @@ def places(name):
 def t_picture():
     """roofs, where the camera should see them"""
     want = island(*dna("globin")); side = want["side"]
-    g = Land("globin", 120, 90, 10)
+    g = Land("globin", 16, 16, 1); g.size(120, 90, 10)
     city = [p for p, h in enumerate(want["house"]) if h]
     x, z = (sum(v) / len(city) - side // 2 for v in zip(*((p % side, p // side) for p in city)))
     for n, v in dict(AUTO=0, SPEED=0, BANK=0, YAW=20 * ONE, EX=round((x - 1) * ONE), EZ=round((z - 7) * ONE), EY=7 * ONE).items(): g.set(n, v)
-    g.frames(2)
-    g.set("BARAT", -5); g.em.until(lambda: g.var("BARAT") != -5, chunk=1000)     # a picture is done: it writes the rows below now
+    g.frames(2); g.drawn()
     w, h = g.var("G3_W"), g.var("G3_H")
     a = g.var("ANG"); bank = max(-45, min(45, g.var("BANK") * 32 >> 16))
     cam = basis(a, g.var("PITCH"), -bank); eye = [g.var(v) / ONE for v in ("G3_EX", "G3_EY", "G3_EZ")]

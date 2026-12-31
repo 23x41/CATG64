@@ -479,6 +479,10 @@ class Battle(Game):
 
     def pick(self, n, seed=None):
         """F: a fight with creature n, up to the card it shows first"""
+        here = self.foe(n, "X"), self.foe(n, "Z")       # the dice can put two on one spot, and F takes
+        for j in range(self.var("FG_NF")):              # the later one: any other goes away for a while
+            if j != n and (self.foe(j, "X"), self.foe(j, "Z")) == here and self.foe(j, "LIVE") == 1:
+                self.setfoe(j, "LIVE", 2); self.setfoe(j, "WAIT", 1_000_000)
         self.standby(n)
         if seed is not None: self.set("PL_SEED", seed)
         self.em.type(b"F"); self.wait(lambda: self.var("FG_ON") == 1, chunk=400)

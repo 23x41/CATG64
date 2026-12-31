@@ -386,6 +386,10 @@
 :__JSLP_NX
   K 8 A __JSLP_L B
 :__JSLP_GOT
+  D FETCH8 K '?' E N __JSLP_LONG *
+  D K 1 A FETCH8 K '.' E N __JSLP_LONG *
+  __JS_LP F K 2 A FETCH8 __JS_ISDIG C __JSLP_ONE *  # a?.5:1 is a ? and then .5
+:__JSLP_LONG
   D __STRLEN C __JS_LP F A __JS_LP T
   __JS_PACK C K 5 Z __JS_EMIT B
 :__JSLP_ONE

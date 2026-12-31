@@ -435,6 +435,15 @@ CASES += [                                      # globalThis is the global scope
  ("for (const k of ['x1','y1']) globalThis[k]=k+'!'; console.log(x1+y1); delete globalThis.x1; console.log(typeof x1, globalThis===globalThis.globalThis)", "x1!y1!\nundefined true\n"),
  ("console.log(typeof nope, typeof toString); try { nope } catch(e) { console.log(e.name) }", "undefined function\nReferenceError\n"),
 ]
+CASES += [
+ # a ? before a number that starts with its point is not ?.
+ ("const o={a:1}, n=null; console.log(1?.5:1, 0?.5:.25, o?.a, n?.a, o?.[0], o?.a?.5:2, [1].map(x=>x?.75:0)[0])", "0.5 0.25 1 undefined undefined 0.5 0.75\n"),
+ # delete leaves the other keys in their order: the first, one in the middle, the last, the only one, one not there
+ ("const mk=()=>({a:1,b:2,c:3,d:4,e:5,f:6,g:7}); const r=[]; for (const k of ['a','c','g','zz']) { const o=mk(); delete o[k]; r.push(Object.entries(o).map(p=>p.join('')).join('')) } console.log(r.join()); const o=mk(); delete o.b; delete o.d; o.b=9; console.log(JSON.stringify(o), o.g, o.d, 'd' in o); const u={x:1}; delete u.x; console.log(Object.keys(u).length, u.x); u.y=2; console.log(u)",
+  "b2c3d4e5f6g7,a1b2d4e5f6g7,a1b2c3d4e5f6,a1b2c3d4e5f6g7\n{\"a\":1,\"c\":3,\"e\":5,\"f\":6,\"g\":7,\"b\":9} 7 undefined false\n0 undefined\n{ y: 2 }\n"),
+ ("const o={a:1,b:2,c:3,d:4}, s=[]; for (const k in o) { s.push(k); delete o[k] } console.log(s.join(), Object.keys(o).length); function f(p){ return p.c } const q={a:1,b:2,c:3}; f(q); f(q); delete q.a; console.log(f(q)); delete q.c; console.log(f(q))",
+  "a,b,c,d 0\n3\nundefined\n"),
+]
 CASES += [("const F = " + json.dumps(files) + "; __modtext = u => F[u] === undefined ? undefined : [F[u], u]; __modmain('/main.mjs')", want)
           for files, want in MODULES]
 

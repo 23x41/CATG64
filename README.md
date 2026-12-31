@@ -68,6 +68,91 @@ loading and context switching.
               └──► genome (.fa) ───────────────┘   (ATG … codons … TAA)
 ```
 
+## One gene, ten ways
+
+This is the human insulin gene, 465 letters: `/dna/small/human-insulin.fa` on every disk. Ten things CATG64
+makes of it, each with the command that does it (type `cd dna/small` first):
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="images/tenways/program.webp" width="100%" alt="A program: human-insulin.fa">
+
+**1. A program** · `human-insulin.fa`<br>
+Every codon is an opcode, so the gene runs: 132 codons become 4,724 bytes of x86-64. What would harm the machine gets a safe stand-in.
+
+</td>
+<td width="50%" valign="top"><img src="images/tenways/molecule.webp" width="100%" alt="A molecule: strand human-insulin.fa">
+
+**2. A molecule** · `strand human-insulin.fa`<br>
+The double helix in the shape of real DNA, 10.5 pairs a turn.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="images/tenways/protein.webp" width="100%" alt="A protein: ribosome human-insulin.fa">
+
+**3. A protein** · `ribosome human-insulin.fa`<br>
+A ribosome reads the gene, and each amino acid adds a bead and a note.
+
+</td>
+<td width="50%" valign="top"><img src="images/tenways/fold.webp" width="100%" alt="A folded RNA: fold human-insulin.fa 60 200">
+
+**4. A folded RNA** · `fold human-insulin.fa 60 200`<br>
+200 letters of its RNA in the fold with the least energy, by Zuker's method.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="images/tenways/picture.webp" width="100%" alt="A picture: lens human-insulin.fa">
+
+**5. A picture** · `lens human-insulin.fa`<br>
+Stained glass: a pane for every codon, from the middle out, coloured by its amino acid's chemistry. Key 4.
+
+</td>
+<td width="50%" valign="top"><img src="images/tenways/song.webp" width="100%" alt="A song: dnasong human-insulin.fa">
+
+**6. A song** · `dnasong human-insulin.fa`<br>
+Every codon is a sound. **[Hear it](https://23x41.github.io/CATG64/insulin-song.mp3)**, recorded from the OS.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="images/tenways/poem.webp" width="100%" alt="A poem: oracle human-insulin.fa">
+
+**7. A poem** · `oracle human-insulin.fa`<br>
+The codons choose the words. A mutation changes a word, or everything after it.
+
+</td>
+<td width="50%" valign="top"><img src="images/tenways/plant.webp" width="100%" alt="A plant: garden human-insulin.fa">
+
+**8. A plant** · `garden human-insulin.fa`<br>
+Oily amino acids grow the stem, acids branch, bases put out leaves.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="images/tenways/animal.webp" width="100%" alt="An animal: creatures human-insulin.fa cat-agouti.fa">
+
+**9. An animal** · `creatures human-insulin.fa cat-agouti.fa`<br>
+Eleven stretches of the gene make eleven parts of the body. On the right is the cat's coat-colour gene, between them their child; `B` makes another.
+
+</td>
+<td width="50%" valign="top"><img src="images/tenways/track.webp" width="100%" alt="A game level: racer human-insulin.fa">
+
+**10. A game level** · `racer human-insulin.fa`<br>
+A race inside the helix: the strands are the road, stop codons the walls.
+
+</td>
+</tr>
+</table>
+
+1 to 4 follow real biology or real machine code; the rules of 5 to 10 are ours. Change one letter of the file and
+see which of them notice. In the browser, without installing anything:
+[the stained glass](https://23x41.github.io/CATG64/#ex=small/human-insulin&tab=art&art=glass),
+[the plant](https://23x41.github.io/CATG64/#ex=small/human-insulin&tab=art&art=garden) and
+[the animal](https://23x41.github.io/CATG64/#ex=small/human-insulin&tab=art&art=zoo&mate=small/cat-agouti).
+`python3 tools/tenways.py` makes the pictures and the song again.
+
 ## What it can do
 
 - **A compiler**: `CATG64.py`, one Python file, turns `.aa` source or DNA into x86-64 machine code and a bootable image.
@@ -82,6 +167,7 @@ loading and context switching.
 Everything in the OS is CATG64 code, apart from the boot sector and runtime and the parts of JavaScript that are written in JavaScript.
 
 **Contents:**
+[One gene, ten ways](#one-gene-ten-ways) ·
 [Quick start](#quick-start) ·
 [Desktop](#the-desktop) ·
 [Shell](#the-shell) ·

@@ -5,9 +5,10 @@
 
 tests/smpwork.aa does 24 sums on all cores and again on one, then 200 small jobs, then lets a core
 crash.  Machines with 1 to 16 processors, too little memory, and the desktop's
-windows, two at once.  Needs QEMU, and /dev/kvm for the windows; what cannot run is skipped.
+windows, two at once.  tests/g3dwork.aa draws the same 3-D scenes on one core and on more.
+Needs QEMU, and /dev/kvm for the windows; what cannot run is skipped.
 """
-import os, re, struct, sys, tempfile
+import os, re, shutil, struct, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -56,6 +57,21 @@ def windows(img):
     r.append((got[0] == got[3] == want() and got[1] == 4 and got[2] == 1 and got[4] == 200, f"cores {got[1]}, sums right, {got[4]} small jobs")); return r
 
 
+def pictures(img):
+    """tests/g3dwork.aa: four scenes at once, on all cores, and with a list that is full again and again"""
+    def sums(n):
+        with tempfile.TemporaryDirectory() as d:         # (an include lies in the program's own folder)
+            for f in (("tests", "g3dwork.aa"), ("examples", "apps", "g3d.inc")): shutil.copy(os.path.join(Q.ROOT, *f), d)
+            disk = C.make_disk([os.path.join(d, "g3dwork.aa")], dna=False)[0]
+        with Q.OS(img, ["-smp", str(n)], disk=disk, mem=1024) as o:
+            if not o.wait("catg> ", 60): return 0, []
+            t = o.run("g3dwork", 90); c = re.search(r"cores (\d+)", t); return int(c[1]) if c else 0, re.findall(r"scene (\d)  (\S+) (\S+)", t)
+    r = []; c1, one = sums(1); r.append((c1 == 1 and one[:4] == one[4:] and [s[0] for s in one[:4]] == list("0123") and len(set(one)) == 4, f"one core: {len(one)} pictures")); one = one[:4]
+    for n in (2, 4):
+        c, got = sums(n); r.append((c == n and len(one) == 4 and got == one * 3, f"{c} cores: {len(got)} pictures, the same dots and depths"))
+    return r
+
+
 def alone(_):
     """the emulator has one core: the same program, one part after the other"""
     src = open(WORK).read().replace("K 1000000\n", "K 300\n").replace("K 200 L", "K 5 L"); d = tempfile.mkdtemp(); p = os.path.join(d, "smpwork.aa"); open(p, "w").write(src)
@@ -67,7 +83,7 @@ def alone(_):
 TESTS = {"1 processor": lambda i: machine(i, 1, 1), "2 processors": lambda i: machine(i, 2, 2), "4 processors": lambda i: machine(i, 4, 4),
          "8 processors": lambda i: machine(i, 8, 8),
          "16: eight work": lambda i: machine(i, 16, 8), "too little memory": lambda i: machine(i, 4, 1, mem=400),
-         "windows": windows, "the emulator": alone}
+         "windows": windows, "pictures": pictures, "the emulator": alone}
 
 
 def main():

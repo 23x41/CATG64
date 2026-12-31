@@ -217,7 +217,7 @@
   GWIDTH K 960 V K 1 MAX TS T
   TS F K 58 M G3_KEEP T
   TS F K 16 M D &"the island rises, and the garden grows ..." @ @ K 0xF0F6FF K -1 TS F GTEXTS
-  MEM3D K 960 K 540 G3_INIT C
+  MEM3D K 960 K 540 G3_INIT C  G3_CORES C
   K -5 K 5 K -3 G3_LIGHT C
   K 0
 :PY_B                               # ( plant )
@@ -708,7 +708,7 @@
   G3_WORLD C
   K 0 G3_BOTH T
   IS_SEA C
-  K 0 FULLN T K 0 PICN T
+  K 0 FULLN T K 0 PICN T K 0 FARN T
   IS_EX F K 16 SAR IS_SIDE F K 1 > A MIDX T  IS_EZ F K 16 SAR IS_SIDE F K 1 > A MIDZ T
   MIDZ F REACHC F S K -1 MAX IS_JJ T
 :DR_J
@@ -730,6 +730,7 @@
 :DR_E
   FG_SHOW C
   K 0 ANIMAL C  K 1 ANIMAL C
+  G3_DONE C FARPICS C
   MAPON F N DR_M *
   IS_CHARTS C  OTHERDOT C
 :DR_M
@@ -774,14 +775,10 @@
   R
 
 :VEGETABLE                          # (place --)  the plant there
-  D VEGK IS_OF C K 1 S KD T
-  D VEGX IS_OF C PX T  D VEGZ IS_OF C PZ T
-  D VEGS IS_OF C PSIZE T  VEGY IS_OF C PYAW T
-  PX F PZ F GROUND C K 1500 S PY T
-  PX F IS_EX F S DX T  PZ F IS_EZ F S DZ T
+  D PLANTP T PLANTAT C
   DX F IS_SY F G3_MUL C DZ F IS_CY F G3_MUL C A     # how far ahead
   D K 16384 L VG_R *
-  NEARBY F G PICTURE *
+  NEARBY F G VG_FAR *
   FULLN F K 1 A FULLN T
   KD F PN_INFO C PN_PI T
   PX F PY F PZ F PYAW F K 0 K 0 PN_PI F PN_I_SIZE A F PSIZE F G3_MUL C G3_PLACE C
@@ -791,6 +788,20 @@
   G3_WORLD B
 :VG_R
   ! R
+:VG_FAR                             # its picture.  It looks at the depths, so with more cores it has to
+  G3_JOBS F N PICTURE *             # wait until those are there: QUEUE is free once the island is made
+  PLANTP F FARN F QUEUE IS_SET C  FARN F K 1 A FARN T R
+:FARPICS                            # (--)  those that waited
+  G3_WORLD C  K 0
+:FP_L                               # ( n )
+  D FARN F L N VG_R *
+  D QUEUE IS_OF C PLANTAT C PICTURE C  K 1 A FP_L B
+:PLANTAT                            # (place --)
+  D VEGK IS_OF C K 1 S KD T
+  D VEGX IS_OF C PX T  D VEGZ IS_OF C PZ T
+  D VEGS IS_OF C PSIZE T  VEGY IS_OF C PYAW T
+  PX F PZ F GROUND C K 1500 S PY T
+  PX F IS_EX F S DX T  PZ F IS_EZ F S DZ T R
 
 # ---------------------------------------------------------------------
 # the pictures of the plants
@@ -857,7 +868,7 @@
   KD F K 3 < BACKS A F  D KD F K 3 < SCALES A F K 8 SAR M K 16 SAR G3_P T     # from far away, and with a long lens
   K 0 KD F K 3 < HIGHS A F K 1 > @ ~ K 0 K 0 K 0 G3_CAMERA C
   K 0 K 0 K 0 VW F K 10 < VIEWS F V K 0 K 0 PN_PI F PN_I_SIZE A F G3_PLACE C
-  KD F PN_PLANT C
+  KD F PN_PLANT C  G3_DONE C
   KD F VW F PICOF C
   G3_ZB F
   K 0
@@ -1473,6 +1484,8 @@
 :NEARBY .quad 200000
 :FULLN  .quad 0                     # plants in this picture in full, and as pictures
 :PICN   .quad 0
+:FARN   .quad 0                     # pictures that wait for the depths
+:PLANTP .quad 0
 :KD     .quad 0
 :PX     .quad 0
 :PY     .quad 0

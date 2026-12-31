@@ -43,7 +43,7 @@
 .const G3_ONEZ 0x200000000000       # 2^45: 1/depth in the depth buffer, below 2^32
 
 :G3_INIT                            # (mem w h --)
-  G3_MH T G3_MW T  K 15 A K -16 P
+  G3_MH T G3_MW T  K 0 G3_JOBS T  K 15 A K -16 P
   D G3_SINT T
   D K 0x2000 A G3_BT T              # the ball
   D K 0x12000 A G3_ROWB T           # rows stretched for BLIT

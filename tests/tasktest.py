@@ -11,7 +11,7 @@ beside one that waits for keys.
 
     python3 tests/tasktest.py
 """
-import io, os, sys
+import re, io, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

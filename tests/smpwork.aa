@@ -3,6 +3,7 @@
   "cores " CORES PUTN CR
   K 7 MINE T
   __TICKS F T0 T   HEAVY K 24 K 0 ONCORES OK T   __TICKS F T0 F S T1 T
+  CORES RES K 8 A T  OK F RES K 16 A T  SUM C RES K 24 A T
   "ok " OK F PUTN "  sum " SUM C PUTN "  still " MINE F PUTN CR
   SHARED K 192 K 0 FILL
   __TICKS F T0 T   K 0
@@ -11,6 +12,7 @@
   D HEAVY C  K 1 A M_L B
 :M_E
   !
+  SUM C RES T
   "alone " SUM C PUTN "  ticks " T1 F PUTN " and " __TICKS F T0 F S PUTN CR
   K 0 AGAIN T
 :A_L                                # many small jobs, one after the other
@@ -23,6 +25,8 @@
   "wrong at job " AGAIN F PUTN CR
 :A_E
   "jobs " AGAIN F PUTN CR
+  AGAIN F RES K 32 A T
+  &"/smp.bin" RES K 40 K 0 FSSAVE !                # (in a window nobody reads what is printed)
   CORES K 1 E M_DONE *
   CRASH K 2 K 0 ONCORES "after a crash " PUTN "  cores " CORES PUTN CR
   SHARED K 192 K 0 FILL
@@ -63,3 +67,4 @@
 :T0    .quad 0
 :T1    .quad 0
 :AGAIN .quad 0
+:RES   .zero 40              # the sum of one core, cores, ok, the sum of all, jobs

@@ -4,8 +4,10 @@
 #   __SMP_CORES (-- n)     how many can work; the first call wakes them.  1: only this one
 #   __SMP_RUN (routine parts bytes -- ok)   ONCORES: the routine (part --) runs for every
 #                          part from 0 to parts-1, on all cores, and then this returns.
-#                          0: a core crashed, and what it had to do is not done
-#   __SMP_SHARED (-- address)  1 MB that every core sees, for the results
+#                          0: a core crashed, and what it had to do is not done (it is
+#                          woken again the next time)
+#   __SMP_SHARED (-- address)  1 MB that every core sees, for the results; a program in
+#                          another window has another
 #
 # A program keeps what it is doing in variables, so two cores cannot work in
 # the same memory.  Each has its own at 0x200000-0xFFFFFF, as each task has
@@ -36,21 +38,27 @@
 
 :__SMP_CORES
   SMP_N F SMP_CO_R *
-  K 1 SMP_N T  K 0x200000 SMP_SH T
+  K 1 SMP_N T
   SMP_START C
 :SMP_CO_R
   SMP_N F R
 :__SMP_SHARED
-  __SMP_CORES C ! SMP_SH F R
+  __SMP_CORES C !
+  SMP_SH F D N SMP_SH_1 *
+  __TK_CUR F K 20 < A R                            # each window's task has a place of its own
+:SMP_SH_1                                          # one core: the free memory before the program
+  ! K 0x200000 R
 
 # ---- waking them -------------------------------------------------------
 :SMP_START
   K 1 K 0 CPUID & & & K 0x200 P N SMP_ST_R *       # it has no such controller
   K 0x1B RDMSR D K 0x400 P SMP_ST_NO *             # or talks to it in another way (x2APIC)
   K 0xFFFFF000 P SMP_LAPIC E N SMP_ST_R *
+  SMP_MEM F SMP_ST_AGAIN *                       # after a crash: they have their memory
   SMP_FIND C D N SMP_ST_NO *
   SMP_LIST C
   SMP_ROOM C
+:SMP_ST_AGAIN
   SMP_WANT F N SMP_ST_R *
   SMP_TABLES C
   SMP_CODE SMP_LOW SMP_STARTN MOVE                 # and what it needs to know
@@ -158,7 +166,7 @@
   __TK_TAKE F N SMP_RO_NO *
 :SMP_RO_L
   SMP_WANT F N SMP_RO_R *
-  SMP_WANT F K 7 M K 6 A                           # 14 MB each, one page for tables, five to share
+  SMP_WANT F K 7 M K 6 A                           # 14 MB each, one page for tables, five to share (1 MB a task)
   D K 32 A __TK_TAKE F C D N SMP_RO_LESS *         # ( pages address )
   SMP_MEM T                                        # what is left over goes back
   D K 21 < SMP_MEM F A  K 32 __TK_GIVE F C !
@@ -244,9 +252,9 @@
   D F K 2 E SMP_RU_BAD *
   D K 16 A F U K 24 A F E N SMP_RU_W1 *
   ! K 1 A SMP_RU_W B
-:SMP_RU_BAD                                        # it stays where it is: from now on without it
+:SMP_RU_BAD                                        # it stays where it is; the next who asks wakes them all again
   ! & K 0 Z                                        # ( 0 c )
-  D SMP_N F MIN SMP_N T
+  K 0 SMP_N T
   K 1 A SMP_RU_W B
 :SMP_RU_E
   ! R

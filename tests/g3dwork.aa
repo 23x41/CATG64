@@ -1,0 +1,58 @@
+# g3dwork.aa -- the same scenes on one core and on all (tests/smptest.py): the sums over the
+# picture and the depths have to be the same.
+  MAIN B
+.include "g3d.inc"
+:MAIN
+  "cores " CORES PUTN CR
+  K 0x900000 K 960 K 540 G3_INIT C  G3_W F G3_H F M DOTS T
+  SCENES C
+  G3_CORES C  "bands " G3_BANDS F PUTN CR
+  SCENES C
+  CORES K 1 E M_E *
+  K 4255936 G3_LISTS C  "room for 300" CR         # triangles and balls: it is full again and again
+  SCENES C
+:M_E
+  "  end" CR R
+:SCENES
+  K 0
+:SC_L
+  D K 4 L N SC_E *
+  D SEED T  SCENE C  G3_DONE C
+  "scene " D PUTN "  " G3_VIEW F SUMUP C PUTHEX " " G3_ZB F SUMUP C PUTHEX CR
+  K 1 A SC_L B
+:SC_E
+  ! R
+:SUMUP                              # (address -- sum)
+  K 7  DOTS F
+:SU_L                               # ( p sum n )
+  D N SU_E *
+  Z K 1000003 M K 2 ' FETCH32 X K 0xFFFFFFFFFF P Z
+  K 1 S @ K 4 A @ @ SU_L B
+:SU_E
+  ! Z ! R
+:RND                                # (n -- 0..n-1)
+  SEED F K 25214903917 M K 11 A K 0xFFFFFFFFFFFF P D SEED T K 16 > Z % R
+:PT                                 # (-- x y z)
+  K 800000 RND C K 400000 S  K 500000 RND C K 250000 S  K 900000 RND C K 20000 S R
+:SCENE
+  K 0 K 0 K -200000 K 0 K 0 K 0 G3_CAMERA C
+  K 100000 K 1200000 K 0x203040 G3_FOG C
+  G3_BEGIN C
+  K 1 G3_BOTH T
+  K 0
+:SN_L
+  D K 1200 L N SN_E *
+  G3_WORLD C
+  PT C G3_POINT C PT C G3_POINT C PT C G3_POINT C  K 0x1000000 RND C G3_TRI C
+  D K 7 % SN_B *
+  PT C K 60000 RND C K 0x1000000 RND C G3_BALL C
+:SN_B
+  D K 50 % SN_N *
+  PT C PT C K 9000 RND C K 0x1000000 RND C G3_ROD C
+:SN_N
+  K 1 A SN_L B
+:SN_E
+  ! R
+.align 8
+:SEED .quad 0
+:DOTS .quad 0

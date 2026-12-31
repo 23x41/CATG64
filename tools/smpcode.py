@@ -52,7 +52,7 @@ gdtr: dw 23
 """
 # runs where it lies.  The record: +0 state (1 ready, 2 it crashed)  +8 cr3  +16 asked  +24 done
 # +32 routine (record --)  +40 where it crashed  +48 its GDTR  +56 IDTR  +72 its number
-# in the interrupt controller (<< 24)  +80 its first part
+# in the interrupt controller (<< 24)
 LOOP = r"""
 bits 64
 loop0:
@@ -105,14 +105,21 @@ crash:                              ; +CRASH: any exception.  This core stays he
 .l: cli
     hlt
     jmp .l
-    dd called, crash                ; (for this script: cut off again)
+align 16
+take:                               ; +TAKE: (address -- n)  the number there, and one more is left
+    mov rcx, [rbx]
+    mov eax, 1
+    lock xadd [rcx], rax
+    mov [rbx], rax
+    ret
+    dd called, crash, take          ; (for this script: cut off again)
 """
 
 
 def build(src):
     with tempfile.TemporaryDirectory() as d:
         a, o = os.path.join(d, "a.asm"), os.path.join(d, "a.bin")
-        open(a, "w").write(src); subprocess.run(["nasm", "-f", "bin", "-o", o, a], check=True)
+        open(a, "w").write(src); subprocess.run(["nasm", "-w-number-overflow", "-f", "bin", "-o", o, a], check=True)
         return open(o, "rb").read()
 
 
@@ -120,8 +127,8 @@ def lines(b): return "\n".join(".byte " + " ".join("0x%02X" % x for x in b[i:i +
 
 
 def text():
-    start, loop = build(START), build(LOOP); called, crash = struct.unpack("<II", loop[-8:]); loop = loop[:-8]
-    return (f".const SMP_STARTN {len(start)}\n.const SMP_CALLED {called}\n.const SMP_CRASH  {crash}\n"
+    start, loop = build(START), build(LOOP); called, crash, take = struct.unpack("<III", loop[-12:]); loop = loop[:-12]
+    return (f".const SMP_STARTN {len(start)}\n.const SMP_CALLED {called}\n.const SMP_CRASH  {crash}\n.const SMP_TAKE  {take}\n"
             f":SMP_CODE\n{lines(start)}\n.align 16\n:SMP_LOOP\n{lines(loop)}\n")
 
 

@@ -88,7 +88,7 @@
   GWIDTH K 960 V K 1 MAX TS T
   TS F K 76 M G3_KEEP T
   K 0x203060 G3_TOP T  K 0xF0B070 G3_LOW T
-  MEM3D K 960 K 540 G3_INIT C
+  MEM3D K 960 K 540 G3_INIT C  G3_CORES C
   K -4 K 6 K -5 G3_LIGHT C
   K 120 G3_AMB T
   K 1 G3_BOTH T                     # wings and horns have two sides

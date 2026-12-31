@@ -41,6 +41,7 @@ file on the disk, a <code>.aa</code> source (assembled and run) or DNA (run as a
 <tr><td class="m">wget URL [FILE]</td><td>download over HTTP or HTTPS to a file (<code>-</code> = the screen)</td></tr>
 <tr><td class="m">sector N</td><td>hex dump of disk sector N</td></tr>
 <tr><td class="m">vm</td><td>other operating systems, each in a PC of its own: <a href="#virtual-pcs">Virtual PCs</a></td></tr>
+<tr><td class="m">shot</td><td>save the screen as a PNG in <code>/shots</code>; <kbd>F12</kbd> does it anywhere: <a href="#screenshots">Screenshots</a></td></tr>
 <tr><td class="m">reboot, halt</td><td>restart or stop the machine</td></tr>
 <tr><td class="m">crash</td><td>touch unmapped memory, to see the exception report</td></tr>
 </tbody></table></div>
@@ -62,6 +63,8 @@ reads all come from <a href="#settings">the settings</a>.</p>
 <tr><td>open a folder, go up</td><td>its tile, the <b>↑ ..</b> tile</td><td><kbd>Enter</kbd>, <kbd>Backspace</kbd></td></tr>
 <tr><td>more tiles than fit</td><td>the <b>◀ page ▶</b> arrows in the taskbar</td><td><kbd>PgUp</kbd> <kbd>PgDn</kbd></td></tr>
 <tr><td>louder, quieter, silent (with a sound card)</td><td>the bar in the taskbar; the loudspeaker beside it</td><td><kbd>+</kbd> <kbd>-</kbd> <kbd>m</kbd></td></tr>
+<tr><td>start the <a href="#screensavers">screensaver</a></td><td></td><td><kbd>s</kbd></td></tr>
+<tr><td>take a <a href="#screenshots">screenshot</a></td><td></td><td><kbd>F12</kbd> or <kbd>PrtSc</kbd></td></tr>
 <tr><td>About, Shell, Reboot, Halt</td><td>the <b>◈ CATG64</b> button</td><td><kbd>Tab</kbd></td></tr>
 <tr><td>back to <code>catg&gt;</code></td><td>Shell in the menu</td><td><kbd>Esc</kbd></td></tr>
 </tbody></table></div>
@@ -74,7 +77,7 @@ When it ends its window stays, with what it printed, until it is closed.</p>
 <p>When the pointer rests on a tile for half a second a box says what it is, with its kind and size (<code>lib/tips.aa</code>). A DNA file shows its title line, an <code>.aa</code> file the comment it begins with, a text file its first sentence. The programs and folders that come with CATG64 are in a list at the end of <code>lib/tips.aa</code>; for a program of your own, keep its source beside it and the box shows that source's first comment.</p>
 <p>With a sound card the desktop makes small sounds of its own: two notes up when a window opens, two down when it closes, and a low growl when a program crashes or there is no room for another window. The volume in the taskbar is for everything that plays, songs and games too, and it stays as you set it until the machine is switched off. A program's own <code>SNDVOL</code> works within it.</p>
 <h3 id="settings">What the machine remembers: /catg.cfg</h3>
-<p>The kernel keeps eight settings (<code>lib/conf.aa</code>), read from <code>/catg.cfg</code> when it boots and written back by the <a href="@disks#settings"><code>settings</code></a> program:</p>
+<p>The kernel keeps ten settings (<code>lib/conf.aa</code>), read from <code>/catg.cfg</code> when it boots and written back by the <a href="@disks#settings"><code>settings</code></a> program:</p>
 <div class="tbl"><table>
 <thead><tr><th>setting</th><th>what it is</th><th>at the start</th></tr></thead>
 <tbody>
@@ -86,6 +89,8 @@ When it ends its window stays, with what it printed, until it is closed.</p>
 <tr><td class="m">clock</td><td>the taskbar clock, 12 hours or 24</td><td class="m">24</td></tr>
 <tr><td class="m">tz</td><td>hours from UTC, &minus;12 to 14 (the clock in the chip keeps UTC)</td><td class="m">0</td></tr>
 <tr><td class="m">boot</td><td>a command the shell runs when the machine starts</td><td>nothing</td></tr>
+<tr><td class="m">saver</td><td>the screensaver: 0 none, 1 each in turn, 2 garden, 3 landscape, 4 helix, 5 a black screen</td><td class="m">1</td></tr>
+<tr><td class="m">wait</td><td>minutes without a key or the mouse before it comes, 1 to 60 in <code>settings</code></td><td class="m">10</td></tr>
 </tbody></table></div>
 <p>The file is text, one <code>name=value</code> to a line, with <code>#</code> for a comment: spaces around either side are ignored, and a name this OS knows nothing about is
 passed over, so a newer <code>/catg.cfg</code> does no harm on an older kernel. Any program can read and write the settings &mdash; <code>CONFGET</code> and <code>CONFSET</code> take
@@ -95,6 +100,21 @@ soon as you close it.</p>
 <p>The desktop is drawn into a buffer in memory and copied to the screen around the window in one go, so it doesn't flicker; the pointer keeps a copy of the pixels
 under it and puts them back before anything is drawn there. The desktop writes what it does to COM1 as <code>gui: ...</code> lines, which is how <code>tests/guitest.py</code>
 follows it on the emulator.</p>
+
+<h3 id="screensavers">Screensavers</h3>
+<shot name="saver" class="os">The garden as a screensaver: the first line says which gene this is, and the help line is gone.</shot>
+<p>When nobody has touched the keyboard or the mouse for <code>wait</code> minutes, the desktop gives its whole screen to a program from the disk:
+<a href="@disks#garden"><code>garden</code></a>, <a href="@disks#landscape"><code>landscape</code></a> and <code>strand</code> take turns of three minutes, each with a DNA file
+picked by chance from <code>/dna/small</code> or <code>/dna/large</code>. After fifteen minutes the screen goes black, so that the machine can rest. Any key, button or
+movement of the mouse brings the desktop back and does nothing else: the program in the front window never sees that key.</p>
+<p>A saver runs in a task of its own (<code>lib/saver.aa</code>), as the programs in the windows do, so it needs the RAM for several windows. What is open stays open: a
+download goes on, and a program that draws pixels waits until you are back. Without the programs or <code>/dna</code> on the disk nothing happens.</p>
+<h3 id="screenshots">Screenshots</h3>
+<p><kbd>F12</kbd> or <kbd>PrtSc</kbd> saves the screen as <code>/shots/shot-001.png</code>, <code>shot-002.png</code> and so on: at the shell, on the desktop, in a game, over
+a screensaver. The edge of the screen blinks when the file is written, and the mouse pointer is left out. (Your own computer may keep <kbd>PrtSc</kbd> for itself;
+<kbd>F12</kbd> gets through.) <code>shot</code> at the shell does the same. <code>view</code> shows the pictures, and <code>CATG64.py pull</code> copies them off the disk.</p>
+<p><code>lib/shot.aa</code> writes the PNG as it reads the screen, about 8 KB at a time. Each row is stored as its difference from the row above and compressed by looking for one
+thing only, dots that differ in the same way as the dot before them. That is simple and quick, and a full desktop still comes to about 300 KB instead of 6 MB.</p>
 
 <h2>Files and folders</h2>
 <p>The data disk uses <b>CATG64FS</b> (see <a href="@disks#catg64fs">the file system</a>): folders, files, symlinks, programs, and names up to 39 characters.

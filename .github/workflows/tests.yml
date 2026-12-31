@@ -226,6 +226,9 @@ jobs:
       - name: "settings: the file, the program, the desktop that follows it, and the start-up command"
         if: contains(needs.pick.outputs.tests, ' settingstest ')
         run: python3 tests/settingstest.py
+      - name: "the screensavers, and screenshots read back dot for dot"
+        if: contains(needs.pick.outputs.tests, ' savertest ')
+        run: python3 tests/savertest.py
       - name: "files: the file manager -- the listing, copy, move, delete, and the two pictures in its panel"
         if: contains(needs.pick.outputs.tests, ' filestest ')
         run: python3 tests/filestest.py

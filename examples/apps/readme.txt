@@ -69,7 +69,7 @@ DNA (try the genes in /dna: ls dna/small):
   world              pick DNA for a creature, a landscape and a garden, and walk about in it
                      (or: world human-insulin ebola-virus arabidopsis-leafy cat-agouti)
   lens FILE [FILE2]  a fractal, a walk, a dot plot and stained glass: keys 1 2 3 4
-  settings           colours, wallpaper, volume, clock and the start-up program
+  settings           colours, wallpaper, volume, clock, start-up program, screensaver
                      (kept in /catg.cfg; the desktop reads it when a window closes)
   scores [NAME]      the best scores every game keeps; scores clear NAME empties one
   files [FOLDER]     look through the disk: copy, move, rename, make and take away,

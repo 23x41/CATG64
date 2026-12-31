@@ -1,0 +1,349 @@
+# =====================================================================
+# shot.aa  --  CATG64 screenshots: the screen into a PNG file
+#
+#   __SHOT_TAKE (-- errno)     the screen as it is now, saved in /shots under
+#                              the first free name, shot-001.png and up.
+#                              0 = done; -1 = there are no pixels (text mode)
+#   __SHOT_KEY  (--)           the same for the F12 and PrtSc keys: what
+#                              __T_SHOTHOOK calls (lib/term.aa).  The edge of
+#                              the screen blinks when the file is written
+#   __PZ_PATH                  the file's name     __PZ_POS  how long it is
+#   __SHOT_N                   how many were taken since the machine started
+#
+# lib/term.aa only notes that the key was pressed (an interrupt must not
+# use the disk) and calls the hook when somebody next asks for input: the
+# desktop does that all the time, whatever runs in its windows.
+#
+# The PNG is written as it is made, in pieces of about 8 KB, so it takes no
+# memory to speak of.  Every row is stored as what differs from the row
+# above it (filter 2, Up), and then compressed by looking for one thing
+# only: pixels that differ in the same way as the one before them.  In
+# deflate that is a match at distance 3, with the fixed Huffman codes.  A
+# desktop comes out at 1 or 2% of its size, a 3-D picture at a third or so.
+# =====================================================================
+
+.const PZ_MAXW 2560             # the widest screen
+.const PZ_FLUSH 8192            # a piece of the file is written when it is this long
+.const PZ_HI   0x808080
+.const PZ_LO   0x7F7F7F
+
+:__SHOT_KEY                    # (--)
+  __SHOT_TAKE C D __PZK_BAD *
+  !
+  &"shot: " __GU_SER C __PZ_PATH __GU_SER C &" " __GU_SER C __PZ_POS F __GU_NUM C __GU_SER C &" bytes\n" __GU_SER C
+  __PZ_BLINK C  K 12 __PZ_PAUSE C  __PZ_BLINK C R
+:__PZK_BAD
+  &"shot: error " __GU_SER C  __ABS C __GU_NUM C __GU_SER C  &"\n" __GU_SER C R
+
+:__SHOT_TAKE                   # (-- errno)
+  __T_FB F N __PZ_NOFB *
+  __FS_READY C N __PZ_NODISK *
+  &"/shots" __FS_FIND C __PZ_DIR *
+  &"/shots" __FS_MKDIR C D __PZ_R *
+  !
+:__PZ_DIR
+  __PZ_NAMEIT C N __PZ_FULL *
+  __T_PCHK C                                   # the pointer comes off the screen
+  __PZ_PATH K 0 K 0 K 0 __FS_SAVE C D __PZ_R *
+  !
+  __PZ_PATH __FS_FIND C __PZ_ID T
+  K 0 __PZ_POS T  K 0 __PZ_ERR T
+  __T_W F PZ_MAXW __MIN C __PZ_W T
+  __PZ_TABLES C
+  __PZ_HEAD C
+  K 0
+:__PZT_L                       # ( y )
+  D __T_H F L N __PZT_E *
+  __PZ_ERR F __PZT_E *
+  D __PZ_ROW C
+  __PZ_P F __PZ_DATA S PZ_FLUSH L __PZT_N *
+  __PZ_IDAT C
+:__PZT_N
+  K 1 A __PZT_L B
+:__PZT_E
+  !
+  __PZ_TAIL C
+  __PZ_ERR F __PZT_BAD *
+  __FS_SYNC C N __PZT_IO *
+  __SHOT_N F K 1 A __SHOT_N T
+  K 0 R
+:__PZT_IO
+  K 5 __PZ_ERR T
+:__PZT_BAD                     # half a picture is no use
+  __PZ_PATH K 0 __FS_DELETE C !
+  __PZ_ERR F
+:__PZ_R
+  R
+:__PZ_NOFB   K -1 R
+:__PZ_NODISK K 19 R
+:__PZ_FULL   K 28 R
+
+:__PZ_NAMEIT                   # (-- ok)  the first free name
+  K 1
+:__PZN_L                       # ( n )
+  D K 1000 L N __PZN_NO *
+  D K 100 V K 48 A  __PZ_DIG STORE8
+  D K 10 V K 10 % K 48 A  __PZ_DIG K 1 A STORE8
+  D K 10 % K 48 A  __PZ_DIG K 2 A STORE8
+  __PZ_PATH __FS_FIND C N __PZN_Y *
+  K 1 A __PZN_L B
+:__PZN_Y
+  ! K 1 R
+:__PZN_NO
+  ! K 0 R
+
+# ---------------------------------------------------------------------
+# the file: chunks of  length type data CRC
+# ---------------------------------------------------------------------
+:__PZ_OUT                      # (addr n --)  the next bytes of the file
+  __PZ_N T __PZ_A T
+  __PZ_ERR F __PZO_R *
+  __PZ_ID F __PZ_POS F __PZ_A F __PZ_N F __FS_WRITE C
+  D __PZ_N F E N __PZO_BAD *
+  __PZ_POS F A __PZ_POS T
+:__PZO_R
+  R
+:__PZO_BAD
+  D K 0 L __PZO_NEG *
+  ! K -28                                      # only a part went in: the disk is full
+:__PZO_NEG
+  ~ __PZ_ERR T R
+
+:__PZ_BE32                     # (v addr --)  the high byte first
+  __PZ_A T
+  D K 24 > __PZ_A F STORE8
+  D K 16 > __PZ_A F K 1 A STORE8
+  D K 8 >  __PZ_A F K 2 A STORE8
+  __PZ_A F K 3 A STORE8 R
+
+:__PZ_CHUNK                    # (type n --)  the n bytes at __PZ_DATA
+  __PZ_CN T
+  __PZ_BUF K 4 A STORE32
+  __PZ_CN F __PZ_BUF __PZ_BE32 C
+  __PZ_BUF K 4 A __PZ_CN F K 4 A __PZ_CRC C
+  __PZ_DATA __PZ_CN F A __PZ_BE32 C
+  __PZ_BUF __PZ_CN F K 12 A __PZ_OUT B
+
+:__PZ_CRC                      # (addr n -- crc)  the table is lib/gatchex.aa's
+  __PZ_N T __PZ_A T  K 0xFFFFFFFF
+:__PZC_L                       # ( c )
+  __PZ_N F N __PZC_E *
+  D __PZ_A F FETCH8 X K 0xFF P K 2 < __GXH_CRCTAB A FETCH32  Z K 8 > X
+  __PZ_A F K 1 A __PZ_A T  __PZ_N F K 1 S __PZ_N T
+  __PZC_L B
+:__PZC_E
+  K 0xFFFFFFFF X R
+
+:__PZ_HEAD                     # the signature, the size, and the beginning of the data
+  __PZ_SIG K 8 __PZ_OUT C
+  __PZ_W F __PZ_DATA __PZ_BE32 C
+  __T_H F __PZ_DATA K 4 A __PZ_BE32 C
+  K 0x0208 __PZ_DATA K 8 A STORE32             # 8 bits a colour, RGB
+  K 0 __PZ_DATA K 12 A STORE8
+  K 0x52444849 K 13 __PZ_CHUNK C               # IHDR
+  __PZ_UP PZ_MAXW K 2 < K 0 FILL               # above the first row: black
+  K 1 __PZ_S1 T  K 0 __PZ_S2 T
+  K 0 __PZ_ACC T  K 0 __PZ_NB T
+  K 0x0178 __PZ_DATA STORE16                   # zlib
+  __PZ_DATA K 2 A __PZ_P T
+  K 3 K 3 __PZ_PUT B                           # one block, fixed codes
+
+:__PZ_IDAT                     # what there is, as a chunk
+  K 0x54414449 __PZ_P F __PZ_DATA S __PZ_CHUNK C
+  __PZ_DATA __PZ_P T R
+
+:__PZ_TAIL
+  K 0 K 7 __PZ_PUT C                           # the end of the block
+:__PZTL_L                      # the bits that are left
+  __PZ_NB F K 0 G N __PZTL_E *
+  __PZ_ACC F __PZ_P F STORE8  __PZ_P F K 1 A __PZ_P T
+  __PZ_ACC F K 8 > __PZ_ACC T  __PZ_NB F K 8 S __PZ_NB T
+  __PZTL_L B
+:__PZTL_E
+  __PZ_S2 F K 16 < __PZ_S1 F O  __PZ_P F __PZ_BE32 C
+  __PZ_P F K 4 A __PZ_P T
+  __PZ_IDAT C
+  K 0x444E4549 K 0 __PZ_CHUNK B                # IEND
+
+# ---------------------------------------------------------------------
+# a row
+# ---------------------------------------------------------------------
+:__PZ_ROW                      # (y --)
+  __T_PITCH F M __T_FB F A  __PZ_CUR  __PZ_W F K 2 <  MOVE
+  K 2 __PZ_BYTE C                              # filter 2
+  K -1 __PZ_LAST T  K 0 __PZ_RUN T
+  K 0
+:__PZR_L                       # ( x )
+  D __PZ_W F L N __PZR_E *
+  D K 2 < D __PZ_CUR A FETCH32 K 0xFFFFFF P  Z __PZ_UP A FETCH32
+  U U X PZ_HI X PZ_HI P {                      # the three colours minus those above, each by itself
+  PZ_LO P Z PZ_HI O Z S } X                    # ( x d )
+  D __PZ_LAST F E __PZR_SAME *
+  __PZ_ENDRUN C
+  D __PZ_LAST T
+  D K 16 > __PZ_BYTE C  D K 8 > K 255 P __PZ_BYTE C  K 255 P __PZ_BYTE C
+  K 1 A __PZR_L B
+:__PZR_SAME                    # one more like the last
+  __PZ_RUN F K 1 A __PZ_RUN T
+  D __PZR_SUM *
+  !                                            # (three zeros)
+  __PZ_S1 F K 3 M __PZ_S2 F A __PZ_S2 T
+  __PZR_86 B
+:__PZR_SUM
+  D K 16 > __PZ_SUM C  D K 8 > K 255 P __PZ_SUM C  K 255 P __PZ_SUM C
+:__PZR_86
+  __PZ_RUN F K 86 L __PZR_N *                  # 258 bytes: the longest match there is
+  __PZ_ENDRUN C
+:__PZR_N
+  K 1 A __PZR_L B
+:__PZR_E
+  !
+  __PZ_ENDRUN C
+  __PZ_S1 F K 65521 % __PZ_S1 T  __PZ_S2 F K 65521 % __PZ_S2 T
+  __PZ_CUR __PZ_UP __PZ_W F K 2 < MOVE R
+
+:__PZ_BYTE                     # (byte --)  as it is
+  D __PZ_SUM C
+  K 2 < __PZ_LIT A FETCH32 D K 0xFFFF P Z K 16 > __PZ_PUT B
+:__PZ_SUM                      # (byte --)  into the check sum (Adler-32)
+  __PZ_S1 F A D __PZ_S1 T  __PZ_S2 F A __PZ_S2 T R
+
+:__PZ_ENDRUN                   # (--)  the pixels like the last one, as one match
+  __PZ_RUN F N __PZER_R *
+  __PZ_RUN F K 2 < __PZ_MAT A FETCH32 D K 0xFFFFFF P Z K 24 > __PZ_PUT C
+  K 0 __PZ_RUN T
+:__PZER_R
+  R
+
+:__PZ_PUT                      # (bits n --)  the lowest bit first
+  Z __PZ_NB F < __PZ_ACC F O __PZ_ACC T
+  __PZ_NB F A D __PZ_NB T
+  K 32 L __PZP_R *
+  __PZ_ACC F __PZ_P F STORE32  __PZ_P F K 4 A __PZ_P T
+  __PZ_ACC F K 32 > __PZ_ACC T  __PZ_NB F K 32 S __PZ_NB T
+:__PZP_R
+  R
+
+# ---------------------------------------------------------------------
+# deflate's fixed codes, turned round (a code's highest bit goes first)
+# ---------------------------------------------------------------------
+:__PZ_REV                      # (code n -- code')
+  __PZ_N T K 0
+:__PZV_L                       # ( code r )
+  __PZ_N F N __PZV_E *
+  K 1 < U K 1 P O  Z K 1 > Z
+  __PZ_N F K 1 S __PZ_N T __PZV_L B
+:__PZV_E
+  Z ! R
+
+:__PZ_TABLES
+  __GXH_CRCTAB K 4 A FETCH32 __PZTB_0 *
+  __GXH_MKCRC C
+:__PZTB_0
+  __PZ_LIT FETCH32 __PZTB_R *                  # made already
+  K 0
+:__PZTB_L                      # ( byte )  bits | how many << 16
+  D K 256 L N __PZTB_M *
+  D K 144 L __PZTB_8 *
+  D K 144 S K 0x190 A K 9 __PZ_REV C K 0x90000 O  __PZTB_P B
+:__PZTB_8
+  D K 48 A K 8 __PZ_REV C K 0x80000 O
+:__PZTB_P                      # ( byte entry )
+  U K 2 < __PZ_LIT A STORE32
+  K 1 A __PZTB_L B
+:__PZTB_M
+  ! K 1
+:__PZTB_N                      # ( pixels )  a match of 3 bytes for each, distance 3
+  D K 87 L N __PZTB_E *
+  D __PZ_MATCH C U K 2 < __PZ_MAT A STORE32
+  K 1 A __PZTB_N B
+:__PZTB_E
+  !
+:__PZTB_R
+  R
+
+:__PZ_MATCH                    # (pixels -- bits | how many << 24)
+  K 3 M K 3 S __PZ_ML T  K 0 __PZ_MX T         # length - 3, and how many bits go extra
+  __PZ_ML F K 255 E __PZM_258 *
+  __PZ_ML F K 8 L __PZM_1 *
+:__PZM_X
+  __PZ_ML F __PZ_MX F > K 8 L __PZM_1 *
+  __PZ_MX F K 1 A __PZ_MX T __PZM_X B
+:__PZM_1
+  K 257 __PZ_MX F K 2 < A  __PZ_ML F __PZ_MX F > A  __PZM_GO B
+:__PZM_258
+  K 285
+:__PZM_GO                      # ( symbol )
+  D K 280 L __PZM_7 *
+  K 280 S K 0xC0 A K 8 __PZ_REV C K 8 __PZM_S B
+:__PZM_7
+  K 256 S K 7 __PZ_REV C K 7
+:__PZM_S                       # ( bits n )  the extra bits, then the distance: code 2 in five bits
+  __PZ_MN T
+  __PZ_ML F  K 1 __PZ_MX F < K 1 S  P  __PZ_MN F <  O
+  __PZ_MN F __PZ_MX F A __PZ_MN T
+  K 8 __PZ_MN F < O
+  __PZ_MN F K 5 A K 24 < O R
+
+# ---------------------------------------------------------------------
+# the blink: the edge of the screen in its opposite colours, and back
+# ---------------------------------------------------------------------
+:__PZ_BLINK
+  K 0 K 0 __T_W F K 6 __PZ_INV C
+  K 0 __T_H F K 6 S __T_W F K 6 __PZ_INV C
+  K 0 K 6 K 6 __T_H F K 12 S __PZ_INV C
+  __T_W F K 6 S K 6 K 6 __T_H F K 12 S __PZ_INV B
+:__PZ_INV                      # (x y w h --)
+  __PZ_N T __PZ_CN T
+  __T_PITCH F M Z K 2 < A __T_FB F A           # ( p )
+:__PZI_R
+  __PZ_N F N __PZI_E *
+  K 0
+:__PZI_C                       # ( p i )
+  D __PZ_CN F L N __PZI_CE *
+  U U K 2 < A D FETCH32 K 0xFFFFFF X Z STORE32
+  K 1 A __PZI_C B
+:__PZI_CE
+  ! __T_PITCH F A
+  __PZ_N F K 1 S __PZ_N T __PZI_R B
+:__PZI_E
+  ! R
+:__PZ_PAUSE                    # (ticks --)
+  __TICKS F A
+:__PZPA_L
+  D __TICKS F G N __PZPA_E *
+  WAIT __PZPA_L B
+:__PZPA_E
+  ! R
+
+# ---------------------------------------------------------------------
+# data
+# ---------------------------------------------------------------------
+:__PZ_SIG    .byte 0x89 0x50 0x4E 0x47 0x0D 0x0A 0x1A 0x0A
+:__PZ_PATH   .ascii "/shots/shot-"
+:__PZ_DIG    .string "000.png"
+.align 8
+:__SHOT_N    .quad 0
+:__PZ_ID     .quad 0
+:__PZ_POS    .quad 0
+:__PZ_ERR    .quad 0
+:__PZ_W      .quad 0
+:__PZ_A      .quad 0
+:__PZ_N      .quad 0
+:__PZ_CN     .quad 0
+:__PZ_P      .quad 0
+:__PZ_ACC    .quad 0
+:__PZ_NB     .quad 0
+:__PZ_S1     .quad 0
+:__PZ_S2     .quad 0
+:__PZ_LAST   .quad 0
+:__PZ_RUN    .quad 0
+:__PZ_ML     .quad 0
+:__PZ_MX     .quad 0
+:__PZ_MN     .quad 0
+:__PZ_LIT    .zero 1024
+:__PZ_MAT    .zero 352
+:__PZ_UP     .zero 10248
+:__PZ_CUR    .zero 10248
+:__PZ_BUF    .zero 8            # a chunk: its length and its type
+:__PZ_DATA   .zero 20480        # and what is in it

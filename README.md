@@ -198,6 +198,17 @@ sounds, and a 12- or 24-hour clock with the hours from UTC. The `settings` progr
 to the gene it is showing with `W`, and the desktop reads the file again whenever a program has ended, so a change shows as soon as
 the window is closed.
 
+**Screensavers.** When nobody has touched the keyboard or the mouse for ten minutes the desktop gives its screen to `garden`,
+`landscape` and `strand` in turn, three minutes each, every time with a DNA file picked by chance from `/dna/small` or `/dna/large`.
+After fifteen minutes the screen goes black and the machine rests. Any key or the mouse brings the desktop back, and does nothing
+else. `s` on the desktop starts it at once; `saver` and `wait` in `settings` choose one of them, a black screen or none, and the
+minutes. They run in a task of their own (`lib/saver.aa`), so the windows stay as they are; programs that draw pixels wait meanwhile.
+It needs the RAM for several windows (354 MB) and the disk's programs and `/dna`.
+
+**Screenshots.** **F12** or **PrtSc** saves the screen as `/shots/shot-001.png` and up, anywhere: at the shell, on the desktop, in a
+game, over a screensaver. The edge of the screen blinks when it is done. `shot` at the shell does the same (`lib/shot.aa`). `view`
+shows the pictures, and `CATG64.py pull` copies them to your computer.
+
 `tests/guitest.py` drives the desktop on the emulator with keys and the mouse,
 `tests/multiwintest.py` several windows at once, and `tests/tasktest.py` the
 tasks.
@@ -211,7 +222,7 @@ that size with the VM's VESA BIOS; a VM or BIOS without it gets 1024 x 768.
 
 | | |
 |---|---|
-| **System** | `help` `clear` `echo TEXT` `uptime` `mem` `cpu` `regs` `tasks` `color N` `reboot` `halt` `crash` |
+| **System** | `help` `shot` `clear` `echo TEXT` `uptime` `mem` `cpu` `regs` `tasks` `color N` `reboot` `halt` `crash` |
 | **Genome** | `codon XYZ` `codons` |
 | **Files** | `disk` `ls [FOLDER]` `cd [FOLDER]` `pwd` `cat NAME` `edit FILE` `sector N` |
 | **Programs** | `gui` `programs` `NAME ARGS` (or `run NAME ARGS`) `X.aa ARGS` `X.fa` `asm X.aa [NAME]` `dna X.aa [Y.fa]` `debug NAME` `mon` |
@@ -579,7 +590,7 @@ or they call `lib/std.aa`, which is linked in automatically when a program uses 
 | SETVEC IRQON IRQOFF EOI PITHZ | interrupt helpers |
 | DISKINIT ATAREAD ATAWRITE FSFIND FSLOAD FSSIZE EXEC, ARGV | disk driver, files, programs (`lib/disk.aa`) |
 | EPOCH | seconds since 1970, from the CMOS clock plus the ticks since (`examples/apps/date.aa`) |
-| EVENT COLS ROWS | one terminal event (keys the arrows and F1–F12 included, and the mouse), and the size of the screen (`lib/term.aa`) |
+| EVENT COLS ROWS | one terminal event (keys the arrows and F1–F11 included, and the mouse; F12 takes a screenshot), and the size of the screen (`lib/term.aa`) |
 | KEYDOWN | `( scancode -- flag )` is that key held down now? Scancode set 1, +0x80 for the keys sent with E0 (the arrows are 0xC8 0xCB 0xCD 0xD0); 0 asks whether the keyboard is this program's. Only the window in front sees keys, and keys from COM1 are never down, as a serial line has no releases (`lib/term.aa`, `games/helix`) |
 | GWIDTH GHEIGHT GBEGIN GEND PSET PGET FILLRECT DRAWLINE BLIT GTEXT GTEXTS GTARGET GMOUSE | pixels on the framebuffer, `0x00RRGGBB`, clipped to the screen (`lib/gfx.aa`, `examples/apps/neon.aa`) |
 | SOUND BEND TONE NOISE SNDPLAY SNDSTREAM SNDFEED SNDHEARD SNDVOL SNDOFF SNDLEFT SNDCARD | the sound card: eight voices at once (`lib/sound.aa`, [Sound](#sound)) |
@@ -1140,7 +1151,7 @@ vaccinates, `M` is distancing, `I` brings a case in from outside, and `W` saves 
 
 `settings` is where the machine is set up: the desktop's colours (**neon**, **lab**, **amber**, **ice**), its wallpaper (the two
 helices, a plain lab, or a DNA file read as the chaos game), the volume, the desktop's own sounds, a 12- or 24-hour clock, the hours
-from UTC, and a **start-up program** the kernel runs before the first prompt (`gui`, say, so the machine comes up on the desktop).
+from UTC, the **screensaver** and how long it waits, and a **start-up program** the kernel runs before the first prompt (`gui`, say, so the machine comes up on the desktop).
 Arrows pick a setting and change it, Enter types the two that are text, `S` writes them, `R` reads the file again. They live in
 `/catg.cfg`, lines of `name=value` that a person can edit by hand; `lib/conf.aa` is the store in the kernel that reads and writes
 them, and a disk program reaches it with `CONFGET`, `CONFSET`, `CONFSAVE` and `CONFLOAD`. The desktop reads the file when it starts
@@ -1829,6 +1840,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `rpgtest` | the game in `world`: the hero's numbers from a real protein against `battletest`'s own Python rules, the experience curve, a point spent, the save read back (and a shorter one from an earlier step), every tab of the info screen, the island's genes as creatures, turn-based fights move by move, peaceful mode and the night, the bag, making things out of bases, wearing them, chests and shops |
 | `worldtest` | `world`: the island, the plants and both animals against the same rules in Python; where the plants stand; thousands of steps of a walk past houses, lakes and shores; the second creature's moods; far plants, which are pictures, against real ones; the menus by keyboard and mouse |
 | `settingstest` | the settings: the file read with comments, odd spaces, a negative number and a name the OS does not know; the file written and read back; every setting changed by its own step and stopped at its limits; typing the text ones; the desktop's colours, wallpaper, volume, sounds, clock and tz taken from it; the wallpaper drawn from a gene, every dot of the chaos game against Python; the start-up command the kernel runs; `W` in `lens`; the OS's own build of it |
+| `savertest` | the screensavers: when they come, what they are given, their turns, the black screen, that the key which ends one reaches nothing else, a window's text drawn again after it; screenshots read back with Pillow and compared dot for dot: the shell, noise, and runs of every length |
 | `filestest` | the file manager: the listing sorted folders first and then by name; going in and out of folders; new, copy, move and delete, each checked against the bytes on the disk afterwards; the mouse, its five buttons and the second click; the panel for DNA, a PNG, text and a program; the chaos game and the decoded picture pixel for pixel against the same in Python; a folder that is not there and a name too long; the OS's own build of it |
 | `ncbiapptest` | `ncbi`, against a fake NCBI: the searches it sends, what it takes for a record's number and the order of its list, all compared with `playground/ncbi.js` run in node; the file saved byte for byte, opened again without asking, on to `lens` and back; download all; save as, rename and delete; which programs are grey, and why; `ncbiapptest.py open`: other programs with the file, and back; no network, NCBI busy or in trouble, downloads cut short, records too big; the help pages, the mouse, the pixels; the OS's own build of it |
 | `servetest` | the web server: folders, files, pictures of DNA, twenty browsers at once, and all it must refuse, asked by a client written in Python |

@@ -1,0 +1,233 @@
+# =====================================================================
+# saver.aa  --  the desktop's screensavers
+#
+#   __SAV_SEC   (--)     once a second: has nobody touched the machine for
+#                        as long as the settings say?  Then it starts
+#   __SAV_START (--)     now (the desktop's s key)
+#   __SAV_LOOP  (--)     one turn of the desktop's loop while __SV_ON
+#
+# The savers are programs from the disk: garden, landscape and strand (the
+# helix), each given a DNA file picked by chance and the word `saver`, which
+# turns their help lines off.  They run as the programs in the desktop's
+# windows do, in a task of their own (lib/task.aa), but with the whole screen
+# and no window.  A program gets SV_SHOW ticks, then the next one starts;
+# after SV_DARK ticks the screen goes black and the CPU can rest.
+#
+# Any key, button or movement of the mouse ends it, and goes no further than
+# that.  F12 and PrtSc do not: they take a picture of it (lib/shot.aa).
+#
+# What runs in the windows goes on meanwhile and draws nothing.  Programs
+# that draw pixels would draw over the saver, so those wait.
+#
+# The settings (lib/conf.aa): saver 0 none, 1 each in turn, 2 garden,
+# 3 landscape, 4 helix, 5 a black screen; wait, in minutes.  If the program
+# or its DNA is not on the disk, or no task is free, nothing happens.
+# =====================================================================
+
+.const SV_SHOW 18000           # 3 minutes for one program
+.const SV_DARK 90000           # black after 15
+.const SV_DIR  0x600000        # a folder's entries (memory for programs: the desktop has none here)
+.const SV_DMAX 256
+
+:__SAV_SEC                     # (--)
+  &"saver" __CONF_GET C N __SVSC_R *
+  __TICKS F  __T_LASTIN F __RB_AT F __MAX C  S
+  &"wait" __CONF_GET C K 1 __MAX C K 6000 M  L __SVSC_R *
+  __SAV_START B
+:__SVSC_R
+  R
+
+:__SAV_START                   # (--)
+  __SV_ON F __SVSC_R *
+  &"saver" __CONF_GET C K 1 __MAX C K 5 __MIN C __SV_MODE T
+  K 0 __SV_SLOT T  K 0 __SV_BAD T
+  __SV_MODE F K 5 E __SVS_GO *
+  __GU_MT F N __SVS_NO *
+  __SV_NEW C N __SVS_NO *
+:__SVS_GO
+  &"gui: saver on\n" __GU_SER C
+  K 0 __GU_MENU T  K 0 __GU_ABOUT T  K -1 __GU_MHOV T  K 0 __GU_DRAG T
+  K 0 __GU_TIPT T  K -1 __GU_TIP T
+  __SV_QUIET C
+  __SV_BLACK C
+  __TICKS F __SV_T0 T
+  __SV_MARK C
+  K 1 __SV_ON T R
+:__SVS_NO                      # not possible: ask again in as many minutes
+  __TICKS F __T_LASTIN T
+  &"gui: no saver\n" __GU_SER B
+
+:__SV_BLACK                    # (--)
+  __GU_PHIDE C
+  K 0 __GFX_TARGET C
+  K 0 K 0 __GU_W F __GU_H F K 0 __GFX_RECT C R
+
+:__SV_QUIET                    # (--)  the windows' text is kept, and not drawn
+  K 0
+:__SVQ_L                       # ( i )
+  D __GU_NZ F L N __SVQ_E *
+  K 1 __T_NODRAW K 2 ' K 3 < GUI_ZS A F __TK_VSET C
+  K 1 A __SVQ_L B
+:__SVQ_E
+  ! R
+
+:__SV_MARK                     # (--)  where the mouse is, and when it last did something
+  __GU_RAWM C ! __SV_MY T __SV_MX T
+  __T_LASTIN F __SV_IN T R
+
+:__SV_WOKEN                    # (-- flag)  has somebody done something?
+  __TERM_EVENT C K -1 E N
+  __GU_RAWM C K 7 P                            # ( key x y buttons )
+  Z __SV_MY F E N O
+  Z __SV_MX F E N O  O
+  __T_LASTIN F __SV_IN F E N O
+  __TICKS F __SV_T0 F S K 50 L __SVW_EARLY *
+  R
+:__SVW_EARLY                   # the first half second is still the hand that started it
+  ! __SV_MARK C K 0 R
+
+:__SAV_LOOP                    # (--)
+  __SV_WOKEN C __SV_STOP *
+  __SV_TASKS C
+  __SV_SLOT F N __SVL_R *
+  __SV_SLOT F __TK_STATE C K 2 E __SVL_ENDED *
+  __SV_KILLED F __SVL_R *
+  __TICKS F __SV_AT F S SV_SHOW L __SVL_R *
+  K 1 __SV_KILLED T                            # its time is up
+  __SV_SLOT F __TK_KILL C
+:__SVL_R
+  __REST C R
+:__SVL_ENDED
+  __SV_SLOT F __TK_FREE C  K 0 __SV_SLOT T
+  __SV_BLACK C
+  __TICKS F __SV_AT F S K 500 L __SV_BAD F A D __SV_BAD T      # one that ends at once has nothing to show
+  K 3 G __SVL_R *
+  __TICKS F __SV_T0 F S SV_DARK L N __SVL_R *
+  __SV_NEW C ! __SVL_R B
+
+:__SV_TASKS                    # (--)  the saver's turn, and that of every window that draws no pixels
+  K 1
+:__SVT_L                       # ( slot )
+  D TK_MAX L N __SVT_E *
+  D __TK_REC C K 56 A F __SVT_NX *             # waiting for a key
+  D __SV_SLOT F E __SVT_GO *
+  __GFX_ON U __TK_VGET C __SVT_NX *
+:__SVT_GO
+  D __TK_SWITCH C
+:__SVT_NX
+  K 1 A __SVT_L B
+:__SVT_E
+  ! R
+
+:__SV_STOP                     # (--)  the desktop again
+  __SV_SLOT F N __SVO_1 *
+  __SV_SLOT F __TK_KILL C
+:__SVO_L
+  __SV_SLOT F __TK_SWITCH C
+  __SV_SLOT F __TK_STATE C K 1 E __SVO_L *
+  __SV_SLOT F __TK_FREE C  K 0 __SV_SLOT T
+:__SVO_1
+  K 0 __SV_ON T
+  __GU_DRAIN C                                 # what woke it does nothing else
+  __GU_RAWM C __GU_PB T __GU_PY T __GU_PX T
+  __TICKS F __T_LASTIN T
+  &"gui: saver off\n" __GU_SER C
+  __GU_MT F N __GU_COMPOSE *
+  __GM_COVER C __GM_REPAINT B
+
+# ---------------------------------------------------------------------
+# which program, and which DNA
+# ---------------------------------------------------------------------
+:__SV_NEW                      # (-- ok)  a program in a task: __SV_SLOT
+  __SV_TRY C __SVN_Y *
+  __SV_TRY C __SVN_Y *                         # (in turn: maybe another one is there)
+  __SV_TRY C R
+:__SVN_Y
+  K 1 R
+
+:__SV_TRY                      # (-- ok)
+  __SV_MODE F K 2 S
+  __SV_MODE F K 1 E N __SVY_1 *
+  !
+  __SV_TURN F K 1 A K 3 % D __SV_TURN T
+:__SVY_1                       # ( which )
+  K 24 M SV_TAB A __SV_R T
+  __SV_PROG &"/apps/" __SV_BEGIN C  __SV_R F F __SV_ADD C
+  __SV_PROG __FS_FIND C __SVY_2 *
+  __SV_PROG &"/" __SV_BEGIN C  __SV_R F F __SV_ADD C
+  __SV_PROG __FS_FIND C N __SVY_NO *
+:__SVY_2
+  __SV_PICK C D N __SVY_NO0 *                  # ( the file's entry )
+  SV_ARGS __SV_R F K 8 A F __SV_BEGIN C  &"/" __SV_ADD C  __SV_ADD C  &" saver" __SV_ADD C
+  __SV_TASK K 0 __TK_NEW C
+  D K 0 L __SVY_NO0 *
+  __SV_SLOT T  K 0 __SV_KILLED T  __TICKS F __SV_AT T
+  &"gui: saver " __GU_SER C __SV_PROG __GU_SER C &" " __GU_SER C SV_ARGS __GU_SER C &"\n" __GU_SER C
+  K 1 R
+:__SVY_NO0
+  !
+:__SVY_NO
+  K 0 R
+
+:__SV_PICK                     # (-- entry | 0)  a file of the folder, by chance
+  __SV_R F K 8 A F SV_DIR SV_DMAX __FS_DIR C __SV_N T
+  K 0 __SV_K T  K 0
+:__SVP_L                       # ( i )  those that will do, moved to the front
+  D __SV_N F L N __SVP_E *
+  D K 6 < SV_DIR A __SV_E T
+  __SV_E F K 40 A FETCH8 K 1 E  __SV_E F K 48 A F __SV_R F K 16 A F L  P N __SVP_NX *
+  __SV_E F D __STRLEN C A K 3 S &".fa" __STREQ C N __SVP_NX *
+  __SV_E F  __SV_K F K 6 < SV_DIR A  K 64 MOVE
+  __SV_K F K 1 A __SV_K T
+:__SVP_NX
+  K 1 A __SVP_L B
+:__SVP_E
+  !
+  __SV_K F N __SVP_NO *
+  __TICKS F K 7919 M __EPOCH C A  __SV_K F UDIVMOD !  K 6 < SV_DIR A R
+:__SVP_NO
+  K 0 R
+
+:__SV_BEGIN                    # (buffer text --)
+  Z __SV_W T
+:__SV_ADD                      # (text --)  behind it
+  D __STRLEN C                                 # ( text n )
+  U __SV_W F K 2 ' K 1 A MOVE
+  __SV_W F A __SV_W T ! R
+
+:__SV_TASK                     # (arg --)  what its task does
+  !
+  K 1 __T_NODRAW T                             # its text is for nobody
+  K 0 __GFX_USED T  K 0 __GFX_ON T  K 0 __GFX_DST T  K 0 __G_FULL T
+  SV_ARGS __ARGS T
+  __SV_PROG __GUI_RUNHOOK F C R
+
+.align 8
+:SV_TAB                        # the program, a folder, and files shorter than this
+.quad __SV_N0 __SV_F0 100000
+.quad __SV_N1 __SV_F1 200000
+.quad __SV_N2 __SV_F0 100000
+:__SV_N0    .string "garden"
+:__SV_N1    .string "landscape"
+:__SV_N2    .string "strand"
+:__SV_F0    .string "/dna/small"
+:__SV_F1    .string "/dna/large"
+.align 8
+:__SV_ON     .quad 0           # 1 while a saver has the screen
+:__SV_MODE   .quad 0
+:__SV_SLOT   .quad 0           # its task, 0 = black
+:__SV_KILLED .quad 0           # told to end
+:__SV_TURN   .quad 2
+:__SV_BAD    .quad 0           # how many ended at once
+:__SV_T0     .quad 0           # since when, all of it
+:__SV_AT     .quad 0           # and this program
+:__SV_MX     .quad 0
+:__SV_MY     .quad 0
+:__SV_IN     .quad 0
+:__SV_R      .quad 0
+:__SV_E      .quad 0
+:__SV_K      .quad 0
+:__SV_N      .quad 0
+:__SV_W      .quad 0
+:__SV_PROG   .zero 32
+:SV_ARGS     .zero 80

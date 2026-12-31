@@ -110,10 +110,10 @@ MADE = {"edge": "ATG" + "TATTGGCAAGGTAAA" * 6 + "TAA" + "GCAGATCTTAAACGT" * 5,  
 
 
 class Garden:
-    def __init__(self, name):
+    def __init__(self, name, more=""):
         self.em, self.at = READY, labels(GARDEN)[0]
         self.genes = genes(dna(name))[:5]
-        self.em.type(f"garden {name}.fa\n".encode())
+        self.em.type(f"garden {name}.fa{more}\n".encode())
         self.em.until(lambda: self.var("LAST"))
         for n, v in (("G3_MW", W), ("G3_MH", H), ("G3_SW", 0)): self.em.wr(self.at[n], 8, v)     # a small picture: the emulator is slow
 
@@ -248,6 +248,12 @@ def t_words():
     return r + [(True, "q ends it")]
 
 
+def t_saver():
+    """`garden FILE saver`, as lib/saver.aa runs it"""
+    g = Garden("human-beta-globin", " saver"); g.em.wr(g.at["TOUR"], 8, 1000); g.em.until(lambda: g.var("SEL") == 1)
+    return [(g.var("SAVER") == 1, "as a screensaver it goes on to the next plant by itself")]
+
+
 def t_text():
     raw, text = E.boot(E.disk_of(GARDEN, "examples/dna/small/human-insulin.fa"), [(0, b"garden human-insulin.fa\n")])
     return [("this screen is text only" in E.typed(text, "garden human-insulin.fa"), "with no pixels it says so and ends")]
@@ -274,7 +280,7 @@ def ready():
 
 
 TESTS = {"globin": lambda: plants("human-beta-globin"), "phix174": lambda: plants("phage-phix174"), "picture": t_picture,
-         "mutate": t_mutate, "words": t_words, "text": t_text, "asm": t_asm}
+         "mutate": t_mutate, "words": t_words, "saver": t_saver, "text": t_text, "asm": t_asm}
 
 
 def one(name):

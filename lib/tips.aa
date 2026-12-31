@@ -396,7 +396,7 @@
 .string "war" .string "The core war: two genomes fight in one memory until one of them has no processes left."
 .string "breeder" .string "Evolving a program towards a goal, out of noise, and keeping the winner as DNA."
 .string "epidemic" .string "A virus spreads and mutates on a map of hosts, and its strains form a live family tree."
-.string "settings" .string "How this machine looks, sounds and starts: colours, wallpaper, volume, clock, start-up program."
+.string "settings" .string "How this machine looks, sounds and starts: colours, wallpaper, volume, clock, start-up program, screensaver."
 .string "files" .string "Look through the disk: copy, move, rename and take away, with pictures and DNA shown in a panel."
 .string "ncbi" .string "Find any gene or virus at NCBI, save its DNA on this disk and open it in other programs. F1 is help."
 .string "sheet" .string "A spreadsheet of whole numbers: = begins a formula, and Ctrl+D fills it from a folder of DNA."

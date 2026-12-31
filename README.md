@@ -1856,6 +1856,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `notestest` | the notes and calendar: the weekday of twelve days and the length of seven months against Python's `datetime`, leap years, century years and years before 1970 included; all 42 squares of a month, by clicking each one; writing, rubbing out and the order the lines are kept in, with `/notes.txt` compared byte for byte after every change; `N`, `P`, `T` and the arrows over the ends of months and years; today in green and the panel of the month's notes in the pixels; the OS's own build of it |
 | `viewtest` | the picture viewer: the pictures it draws worked out again dot for dot in Python from the same screen-to-picture sum -- fitted, one to one, zoomed in and moved about; the folder listed and sorted; `N`, `P`, space and the mouse round and round; a JPEG out of `tests/data` through `lib/img.aa`; the slide show on its clock; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
+| `ahcitest` | the SATA driver, in QEMU: files read, written and read back out of the image; a disk of somebody else's left as it was |
 | `hdatest` | the HD Audio driver, in QEMU: the pitch, length and loudness of what came out of six machines' cards |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |
@@ -1913,7 +1914,10 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   to 16 MB together (about 2.8 MB is used now: a 2.1 MB kernel + 0.7 MB of
   built-ins; `tests/bigboot.aa` boots a 12 MB one). Programs on the data disk
   can be up to about 12 MB.
-* only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
+* disks: ATA/IDE and SATA (AHCI, `lib/ahci.aa`), not NVMe, RAID mode, USB or CD-ROMs. A SATA disk is only
+  used if a CATG64 file system is on it (`CATG64.py disk`), so a PC's own disks are left alone. Tested in QEMU,
+  not on a real PC
+* it starts through a BIOS: a PC with UEFI needs its compatibility mode (CSM), which many made since 2020 no longer have
 * the desktop runs up to seven programs at once, the shell one; they take turns
   when they wait for input or print, so one that only computes holds up the
   rest. A program can't EXEC another one

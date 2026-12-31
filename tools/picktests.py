@@ -26,15 +26,15 @@ OWN = {"apptest": "calc date guess hello primes orf gc translate kmers codonuse"
 # the kernel: what each library is tested by, beyond the core job
 WINDOWS = "guitest multiwintest"
 LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "browsetest jsdomtest", "brimg": "browsetest imgnettest", "browse": "domtest browsetest jsdomtest imgnettest", "conf": "settingstest savertest", "brbox": "boxtest browsetest jsdomtest", "css": "csstest boxtest browsetest jsdomtest",
-       "webcache": "webcachetest manytest", "netmany": "manytest", "webserve": "servetest", "duo": "duotest", "brahead": "browsetest jsdomtest", "cookie": "cookietest imgnettest", "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
+       "webcache": "webcachetest manytest", "netmany": "manytest", "webserve": "servetest", "duo": "duotest", "brahead": "browsetest jsdomtest", "cookie": "cookietest imgnettest", "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest ahcitest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
        "gatc": "apptest", "gatcfs": "apptest", "gatchex": "apptest", "gatcnet": "apptest", "gatcrt": "apptest", "gfx": "gfxtest", "gui": WINDOWS + " savertest", "saver": "savertest", "shot": "savertest",
        "http": "webgettest webcachetest manytest imgnettest browsetest cookietest", "img": "imgtest jpegtest webptest viewtest", "svg": "webptest browsetest", "webp": "webptest browsetest", "brpic": "browsetest imgnettest", "brmore": "browsetest", "js": "jstest jsdomtest", "jsco": "jstest jsdomtest", "jsjit": "jstest jsdomtest browsetest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",
        "jsparse": "jstest", "jsrx": "jstest", "jsprelude": "jstest", "jsregex": "jstest", "jsweb": "jsdomtest", "jsmod": "jstest jsdomtest", "mon": "", "music": "musictest desksoundtest",
        "net": "webgettest webcachetest manytest imgnettest servetest duotest", "roots": "x509test tlstest", "sound": "soundtest desksoundtest hdatest", "std": "apptest", "svm": "", "task": "tasktest multiwintest savertest",
        "term": "apptest guitest savertest", "tips": "tiptest", "tls": "tlstest", "x509": "x509test"}
 LIB.update({n: "" for n in ("hv", "hvbios", "hvmem", "hvnet", "hvpc", "hvscreen")})
-LIB.update({"pci": "hdatest", "hda": "hdatest"})     # (hvtest is in the core job)
-FILES = {"tests/qemu.py": "hdatest", "examples/kernel.aa": "apptest runnexttest", "CATG64.py": "apptest dnatest", "tests/rig.py": "ncbiapptest lenstest", "tests/wire.py": "servetest duotest"}
+LIB.update({"pci": "hdatest ahcitest", "hda": "hdatest", "ahci": "ahcitest"})     # (hvtest is in the core job)
+FILES = {"tests/qemu.py": "hdatest ahcitest", "tests/diskwork.aa": "ahcitest", "examples/kernel.aa": "apptest runnexttest", "CATG64.py": "apptest dnatest", "tests/rig.py": "ncbiapptest lenstest", "tests/wire.py": "servetest duotest"}
 EVERY = ("runtime", "tests/emu.py")                            # the machine itself
 
 

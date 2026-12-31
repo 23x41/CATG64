@@ -7,6 +7,8 @@
 # ATA (IDE) disks, PIO, LBA28, polled - the drive interrupt is switched
 # off, so nothing here needs IRQ14.  All four legacy positions are
 # probed: primary master/slave (0x1F0), secondary master/slave (0x170).
+# Then the disks on SATA controllers (lib/ahci.aa), but those only count
+# if a CATG64 file system is on them: a PC's own disks are left alone.
 #
 #   __DISK_INIT (-- ok)            find the disks; prefers the first one that
 #                                  holds a CATG64 file system
@@ -121,6 +123,7 @@
   __ATA_STATUS C K 0x21 P N R
 
 :__ATA_FLUSH                   # (-- ok)  write the drive's cache to the medium
+  __ATA_AH F __AHCI_FLUSH *
   K 0xE7 __ATA_IO F K 7 A OUTB
   __ATA_DELAY C
   __ATA_NOTBUSY C N __AFL_NO *
@@ -138,6 +141,8 @@
   __ARM_BUF T  __ARM_CNT T  __ARM_LBA T
   __ARM_CNT F K 0x10000000 ULT N __ARM_NO *
   __ATA_READY C N __ARM_NO *
+  __ATA_AH F N __ARM_L *
+  __ARM_LBA F __ARM_CNT F __ARM_BUF F K 0 __AHCI_RW B
 :__ARM_L
   __ARM_CNT F N __ARM_YES *
   __ARM_LBA F __ARM_BUF F __ATA_RD1 C N __ARM_NO *
@@ -155,6 +160,9 @@
   __ARM_BUF T  __ARM_CNT T  __ARM_LBA T
   __ARM_CNT F K 0x10000000 ULT N __ARM_NO *
   __ATA_READY C N __ARM_NO *
+  __ATA_AH F N __AWM_L *
+  __ARM_LBA F __ARM_CNT F __ARM_BUF F K 1 __AHCI_RW C N __ARM_NO *
+  __AHCI_FLUSH B
 :__AWM_L
   __ARM_CNT F N __AWM_END *
   __ARM_LBA F __ARM_BUF F __ATA_WR1 C N __ARM_NO *
@@ -163,14 +171,18 @@
   __ATA_FLUSH C R
 
 :__ATA_PICK                    # (unit --)  0 primary master, 1 primary slave,
+  D K 3 G D __ATA_AH T __APK_AH *
   D K 2 L __APK_P *            #            2 secondary master, 3 secondary slave
   K 0x170 __ATA_IO T  K 0x376 __ATA_CTL T  __APK_D B
 :__APK_P
   K 0x1F0 __ATA_IO T  K 0x3F6 __ATA_CTL T
 :__APK_D
   K 1 P K 4 < __ATA_DEV T R
+:__APK_AH                      # 4, 5, 6 ...: SATA
+  K 4 S __AHCI_PICK C ! R
 
 :__ATA_IDENT                   # (-- ok)  IDENTIFY DEVICE on the picked unit -> __ATA_ID
+  __ATA_AH F __AHCI_IDENT *
   __ATA_DEV F K 0xA0 O  __ATA_IO F K 6 A OUTB
   __ATA_DELAY C
   __ATA_STATUS C K 0xFF E __AID_NO *           # floating bus: no controller here
@@ -202,6 +214,7 @@
   K 0
 :__DI_L                        # ( unit )
   D K 4 L __DI_TRY *
+  D __AHCI_FIND C K 4 A L __DI_TRY *
   !
   __ATA_FIRST F D K 0 L __DI_NONE *            # no file system: use the first disk
   D __ATA_UNIT T  __ATA_PICK C  __ATA_IDENT C D __ATA_OK T R
@@ -210,7 +223,7 @@
 :__DI_TRY
   D __ATA_PICK C
   __ATA_IDENT C __DI_NEXT J
-  __ATA_FIRST F K 0 L N __DI_HAVE *
+  __ATA_FIRST F K 0 L N  U K 3 G  O __DI_HAVE *    # (a SATA disk without one is somebody else's)
   D __ATA_FIRST T
 :__DI_HAVE
   K 1 __ATA_OK T
@@ -369,6 +382,7 @@
 .align 8
 :__ATA_TRIED   .quad 0
 :__ATA_OK      .quad 0
+:__ATA_AH      .quad 0             # 1: the unit in use is a SATA disk (lib/ahci.aa)
 :__ATA_UNIT    .quad -1
 :__ATA_FIRST   .quad -1
 :__ATA_IO      .quad 0x1F0

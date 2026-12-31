@@ -114,6 +114,9 @@ jobs:
       - name: "HD Audio: notes, measured in what came out of six machines' cards"
         if: contains(needs.pick.outputs.tests, ' hdatest ')
         run: python3 tests/hdatest.py
+      - name: "SATA: files read and written on an AHCI disk, and other disks left alone"
+        if: contains(needs.pick.outputs.tests, ' ahcitest ')
+        run: python3 tests/ahcitest.py
   games:
     needs: pick
     if: contains(needs.pick.outputs.jobs, ' games ')

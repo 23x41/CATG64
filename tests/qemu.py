@@ -26,15 +26,17 @@ def image(path):
 
 class OS:
     def __init__(self, img, options=(), disk=None, mem=512, machine="pc", drives=None):
-        """drives: QEMU's options for the disks, instead of two on the IDE cable"""
+        """drives: QEMU's options for the disks, instead of two on the IDE cable; what is written to
+        those stays, unless they say snapshot=on"""
         self.dir = tempfile.mkdtemp(prefix="catg64-"); self.text = self.raw = ""; self.at = 0
         if disk is not None:
             with open(self.path("d.img"), "wb") as f: f.write(disk)
+        keep = ["-snapshot"] if drives is None else []           # (nothing is written to the images)
         if drives is None:
             drives = ["-drive", f"format=raw,file={img},index=0"] + (["-drive", f"format=raw,file={self.path('d.img')},index=1"] if disk is not None else [])
         drives = [x.replace("DISK", self.path("d.img")).replace("IMG", img) for x in drives]
         cpu = ["-enable-kvm", "-cpu", "host"] if KVM else ["-cpu", "max"]
-        self.p = subprocess.Popen(["qemu-system-x86_64", "-machine", machine, *cpu, "-m", str(mem), "-display", "none", "-vga", "std", "-snapshot", "-net", "none",
+        self.p = subprocess.Popen(["qemu-system-x86_64", "-machine", machine, *cpu, "-m", str(mem), "-display", "none", "-vga", "std", *keep, "-net", "none",
                                    *drives, *[x.replace("DIR", self.dir) for x in options], "-serial", f"unix:{self.path('ser')},server,nowait",
                                    "-monitor", f"unix:{self.path('mon')},server,nowait"], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
         self.ser, self.mon = self.connect("ser"), self.connect("mon"); self.ser.settimeout(.05); self.order(None)

@@ -2031,8 +2031,10 @@ def _sky(g, r):
     g.athour((dawn + dusk) // 2)
     r.append((g.var("IS_NIGHT") == 0 and g.var("SY_LIGHTV") == 100,
               f"in the middle of the day it is light: hour {g.var('SY_HOURV')}"))
-    g.athour((dusk + 2) % 24)
-    h, mi, se = g.var("SY_HOURV"), g.var("SY_MINV"), g.var("SY_SEASONV")
+    for _ in range(4):                          # (the season can turn on the way, and dusk with it)
+        g.athour((SY_DUSKT[g.var("SY_SEASONV")] + 2) % 24)
+        h, mi, se = g.var("SY_HOURV"), g.var("SY_MINV"), g.var("SY_SEASONV")
+        if h < SY_DAWNT[se] or h >= SY_DUSKT[se]: break
     r.append((g.var("IS_NIGHT") == 1 and g.var("SY_LIGHTV") == 0
               and (h < SY_DAWNT[se] or h >= SY_DUSKT[se]),
               f"two hours after dusk it is night: hour {h} of season {se}"))

@@ -62,6 +62,7 @@ class Game(Run):
         self.blind(); self.em.blind[self.at["DRAW"]] = 0
         self.em.blind[self.at["RP_PORTRAIT"]] = 2        # the 3-D creature in the You tab: not in a test
         self.em.blind[self.at["RP_CHART"]] = 0
+        self.em.watch[self.at["RP_IKEYS"]] = ("RP_IKEYS", 0)     # (settle counts them)
         self.wait(lambda: self.var("MODE") == 1, 4_000_000_000)
         for n, v in (("G3_MW", 48), ("G3_MH", 36), ("G3_SW", 0), ("FIXED", 1), ("REACHC", 6)): self.set(n, v)
         self.set("QU_ACHB", -1)         # the tally is full, so it pays nobody in the middle of
@@ -81,8 +82,13 @@ class Game(Run):
         self.settle(); return self
 
     def settle(self):
-        """until the page has been drawn and no key is waiting (or the screen has shut itself)"""
-        self.wait(lambda: not self.em.inp.buf and (self.var("RP_OPEN") == 0 or self.var("RP_FRESH") == 0), chunk=400)
+        """until the keys have been dealt with and the page has been drawn (or the screen has shut itself)"""
+        self.wait(lambda: not self.em.inp.buf, chunk=400)
+        # that key is off the wire, but perhaps nobody has acted on it yet.  RP_IKEYS takes all there
+        # are: when it has begun twice more, it has been through once with this one
+        seen = lambda: sum(c[0] == "RP_IKEYS" for c in self.em.calls)
+        n = seen() + 2
+        self.wait(lambda: self.var("RP_OPEN") == 0 or seen() >= n and self.var("RP_FRESH") == 0, chunk=400)
 
     def ikey(self, k, n=1):
         for _ in range(n):

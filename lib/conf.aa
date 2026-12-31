@@ -27,7 +27,7 @@
 .const CF_RAWMAX 2047          # of the file we read
 .const CF_TXTMAX 63            # a text setting
 
-:__CONF_N   K 8 R              # (-- n)
+:__CONF_N   K 10 R             # (-- n)
 :__CONF_ENT                    # (i -- entry)
   CF_ESZ M __CF_TAB A R
 
@@ -177,6 +177,7 @@
   &"#   theme 0 neon  1 lab  2 amber  3 ice        wall 0 helix  1 plain  2 gene\n" __CF_PUT C
   &"#   gene: a DNA file for wall=2    clock 12 or 24    tz hours from UTC\n" __CF_PUT C
   &"#   volume 0..255   sounds 0 or 1   boot: a command to run at the start\n" __CF_PUT C
+  &"#   saver 0 none  1 in turn  2 garden  3 landscape  4 helix  5 black    wait: minutes\n" __CF_PUT C
   K 0 __CF_I T
 :__CF_SVL
   __CF_I F __CONF_N C L N __CF_SVE *
@@ -225,6 +226,8 @@
 .quad __CF_NCLK   0 24  0
 .quad __CF_NTZ    0 0   0
 .quad __CF_NBOOT  1 0   __CF_TBOOT
+.quad __CF_NSAV   0 1   0
+.quad __CF_NWAIT  0 10  0
 
 :__CF_NTHEME .string "theme"
 :__CF_NWALL  .string "wall"
@@ -234,6 +237,8 @@
 :__CF_NCLK   .string "clock"
 :__CF_NTZ    .string "tz"
 :__CF_NBOOT  .string "boot"
+:__CF_NSAV   .string "saver"
+:__CF_NWAIT  .string "wait"
 
 .align 8
 :__CF_TGENE  .zero 64

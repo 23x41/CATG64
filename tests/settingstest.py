@@ -22,13 +22,13 @@ LENS = os.path.join(APPS, "lens.aa")
 UP, DOWN, RIGHT, LEFT = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D"
 
 # the settings, in the order lib/conf.aa keeps them
-NAMES = ["theme", "wall", "gene", "volume", "sounds", "clock", "tz", "boot"]
+NAMES = ["theme", "wall", "gene", "volume", "sounds", "clock", "tz", "boot", "saver", "wait"]
 TEXTS = {"gene", "boot"}
-DEFAULTS = {"theme": 0, "wall": 0, "gene": "", "volume": 255, "sounds": 1, "clock": 24, "tz": 0, "boot": ""}
+DEFAULTS = {"theme": 0, "wall": 0, "gene": "", "volume": 255, "sounds": 1, "clock": 24, "tz": 0, "boot": "", "saver": 1, "wait": 10}
 # what the disk of every test starts with: written by hand, with a comment,
 # odd spaces, a negative number and a name this OS knows nothing about
 CFG = {"theme": 2, "wall": 1, "gene": "/tiny.fa", "volume": 90, "sounds": 0, "clock": 12, "tz": -5,
-       "boot": "echo start-up-ran"}
+       "boot": "echo start-up-ran", "saver": 4, "wait": 25}
 CFGTEXT = ("# the machine, as somebody set it up by hand\n"
            "theme=2\n"
            "wall = 1\n"
@@ -39,19 +39,21 @@ CFGTEXT = ("# the machine, as somebody set it up by hand\n"
            "clock=12\n"
            "tz=-5\n"
            "boot=echo start-up-ran\n"
+           "saver=4\nwait=25\n"
            "nosuchsetting=7\n")
 HEAD = ("# CATG64 settings.  The `settings` program writes this file, the\n"
         "# desktop reads it, and the kernel runs `boot` when it starts.\n"
         "#   theme 0 neon  1 lab  2 amber  3 ice        wall 0 helix  1 plain  2 gene\n"
         "#   gene: a DNA file for wall=2    clock 12 or 24    tz hours from UTC\n"
-        "#   volume 0..255   sounds 0 or 1   boot: a command to run at the start\n")
+        "#   volume 0..255   sounds 0 or 1   boot: a command to run at the start\n"
+        "#   saver 0 none  1 in turn  2 garden  3 landscape  4 helix  5 black    wait: minutes\n")
 THEMES = [(0xFF2BD6, 0x00F0FF, 0x39FF14, 0x120A24, 0x2A0F45, 0x3A2A5A, 0x0D0818, 0x3A0F50),
           (0x39FF14, 0xB7FF8A, 0xFFE45E, 0x071408, 0x0F2A12, 0x1F4A22, 0x050C06, 0x113A16),
           (0xFFB000, 0xFFE45E, 0xFF7A3D, 0x1A1203, 0x3A2A08, 0x5A4420, 0x120C02, 0x4A3408),
           (0x4FC3FF, 0xA8E8FF, 0x6EF2C0, 0x0A1420, 0x14283F, 0x2A4A6A, 0x060D16, 0x1C3A5A)]
 TINY = ">tiny\nACGTTGCAGGATCCTTAAGGCCATGCATTAGCGCGATATCGCTAGCTAGGCATCAGCATCAGCTA\n"
 ROWS = {"theme": (0, 0, 3, 1), "wall": (1, 0, 2, 1), "volume": (3, 0, 255, 15), "sounds": (4, 0, 1, 1),
-        "tz": (6, -12, 14, 1)}          # row, low, high, step
+        "tz": (6, -12, 14, 1), "saver": (8, 0, 5, 1), "wait": (9, 1, 60, 1)}          # row, low, high, step
 GUI_TB = 40                             # the taskbar, as lib/gui.aa has it
 W, H = 320, 240
 
@@ -77,6 +79,7 @@ def desktop(p):
     """`gui`, run until it has put itself on the screen"""
     p.wait(lambda: "gui: / " in p.em.said())
     p.wait(lambda: px(p, W // 2, H - GUI_TB) not in (0, 0x0A0814))   # the taskbar's accent line is on the screen
+    p.wait(lambda: p.kernel("__T_PUP") == 1)                         # and the pointer, which is drawn last
     return p
 
 
@@ -140,7 +143,7 @@ def t_rows():
             if conf(p)[name] != v: bad.append((name, v, conf(p)[name]))
         for _ in range((hi - lo) // step + 2): p.key(LEFT)       # down to the bottom and no further
         if conf(p)[name] != lo: bad.append((name, "low", lo, conf(p)[name]))
-    out = [(not bad, f"theme, wall, volume, sounds and tz change by their steps and stop at their limits {bad[:2] or ''}")]
+    out = [(not bad, f"theme, wall, volume, sounds, tz, saver and wait change by their steps and stop at their limits {bad[:2] or ''}")]
     goto(p, 5); p.key(RIGHT)
     out.append((conf(p)["clock"] == 24, "the clock is 12 or 24, nothing between"))
     p.key(RIGHT); out.append((conf(p)["clock"] == 12, "and back again"))

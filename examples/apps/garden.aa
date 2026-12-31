@@ -49,6 +49,7 @@
   FA_ARGS C
   FA_ARG1 F FETCH8 N USAGE *
   FA_ARG1 F FA_LOAD C N END *
+  FA_ARG2 F &"saver" STREQ SAVER T
   K 20 FA_ORFS C
   FA_NORF F N NONE *
   GWIDTH N NOFB *
@@ -149,6 +150,13 @@
   SEL T K 0 MSG STORE8 K -1 BARAT T R
 
 :MOVES                              # (ticks --)
+  SAVER F N MO_0 *
+  D TOUR F A TOUR T
+  TOUR F K 1000 L MO_0 *            # a screensaver: ten seconds for each plant, and it grows again
+  K 0 TOUR T
+  SEL F K 1 A NPL F % CHOOSE C
+  K 0 SEL F INFO C I_GROWN A T
+:MO_0
   D K 12 MIN SEL F SPACING M CX F S M K 12 V CX F A CX T          # the camera goes there
   AUTO F N MO_1 *
   D CLOCK F A CLOCK T
@@ -535,7 +543,10 @@
   MSG FETCH8 N BA_K *
   MSG K 0xFFE45E SAY B
 :BA_K
+  SAVER F BA_SV *
   &"left right plant   M change a base   D delete one   U undo   R grow again   space   + -   Q" K 0x8A93B8 SAY B
+:BA_SV
+  R
 :ROW                                # (dots down --)
   TS F M BY F A ROWY T  TS F K 8 M TX T R
 :LAB  K 0x8A93B8 SAY B
@@ -594,6 +605,8 @@
 :ANG    .quad 0
 :CLOCK  .quad 0
 :AUTO   .quad 1
+:TOUR   .quad 0
+:SAVER  .quad 0                     # 1: started by the desktop as its screensaver (lib/saver.aa)
 :QUITS  .quad 0
 :LAST   .quad 0
 :TIME   .quad 0

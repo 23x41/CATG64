@@ -15,7 +15,7 @@
 #
 # Keys are numbers: characters, Enter 10, Tab 9, Backspace 8, Esc 27,
 # Ctrl+letter 1..26, 1001 up 1002 down 1003 right 1004 left 1005 Home
-# 1006 End 1007 PgUp 1008 PgDn 1009 Delete 1011..1022 F1..F12; mouse 2000 press/drag,
+# 1006 End 1007 PgUp 1008 PgDn 1009 Delete 1011..1021 F1..F11 (F12 and PrtSc take a screenshot, lib/shot.aa); mouse 2000 press/drag,
 # 2001 release, 2002 wheel up, 2003 wheel down (column, row, button:
 # 0 left 1 middle 2 right, +32 while dragging).
 #
@@ -747,9 +747,22 @@
   __T_WMHOOK F D __TE_WM *
   !
 :__TE_GO
+  __T_SHOT F __TE_SHOT *
+:__TE_GO1
   __T_EVH F __T_EVT F E N __TE_HAVE *
   __T_SERIAL C D K -1 E __TE_NONE *
+  D K 1022 E __TE_F12 *
   R
+:__TE_F12                      # F12 over the serial line
+  ! K -1
+:__TE_SHOT                     # F12 or PrtSc: a picture of the screen (lib/shot.aa)
+  K 0 __T_SHOT T
+  __T_SHOTHOOK F D N __TE_SHOT0 *
+  C __TE_SHOT1 B
+:__TE_SHOT0
+  !
+:__TE_SHOT1
+  __TE_GO1 B
 :__TE_NONE
   R
 :__TE_WM
@@ -787,7 +800,7 @@
   K 1 __EOI C R
 :__TKI_HOOK                    # ( scancode hook )
   U Z C N __TKI_SCAN *
-  ! __TKI_E B
+  ! __TICKS F __T_LASTIN T __TKI_E B
 
 :__T_KEYNOTE                   # (scancode --)  remember which keys are down
   D K 0x80 P N  Z K 0x7F P __T_E0 F K 7 < O  __T_KEYS A STORE8 R
@@ -850,6 +863,7 @@
   D K 0x80 P __TS_EREL *
   D K 0x1D E __TS_CTRL *
   D K 0x1C E __TS_KENTER *
+  D K 0x37 E __TS_SHOT *
   D K 0x35 E __TS_KSLASH *
 :__TS_PAD                      # 0x47..0x53: the table
   D K 0x47 S D K 13 ULT N __TS_DROP2 *
@@ -865,7 +879,13 @@
 :__TS_KENTER ! K 10 __T_PUSH B
 :__TS_KSLASH ! K 47 __T_PUSH B
 :__TS_FN     K 0x3B S K 1011 A __T_PUSH B      # F1..F10 -> 1011..1020
-:__TS_FN2    K 0x57 S K 1021 A __T_PUSH B      # F11, F12 -> 1021, 1022
+:__TS_FN2                      # F11 -> 1021, F12: a screenshot
+  D K 0x58 E __TS_SHOT *
+  ! K 1021 __T_PUSH B
+:__TS_SHOT                     # F12 and PrtSc, once however long it is held down
+  !
+  __TICKS F  D __T_SHOTT F S K 100 L  Z __T_SHOTT T  __TS_E_R *
+  K 1 __T_SHOT T R
 
 # ---------------------------------------------------------------------
 # PS/2 mouse (IRQ12)
@@ -936,6 +956,7 @@
   R
 
 :__T_MPACKET
+  __TICKS F __T_LASTIN T
   __T_MOUSEHOOK F D __TMP_HOOK *
   !
 :__TMP_OURS
@@ -1255,6 +1276,10 @@
 :__T_PAL     .zero 1024
 :__T_KEYHOOK .quad 0          # (scancode -- taken?)  sees every key first (lib/hv.aa), or 0
 :__T_MOUSEHOOK .quad 0        # (packet -- taken?)  and every movement of the mouse
+:__T_SHOTHOOK .quad 0         # (--)  F12 and PrtSc: called when somebody next asks for input, or 0
+:__T_SHOT    .quad 0           # 1: one of them was pressed
+:__T_SHOTT   .quad -100        # and when (ticks)
+:__T_LASTIN  .quad 0           # when the mouse last did something (keys: __RB_AT, lib/disk.aa)
 :__T_KEYOK   .quad 0           # (not a task's: the same for all of them)
 :__T_KEYS    .zero 256         # 1 = held down, by scancode (+0x80: the E0 keys)
 :__T_EVQ     .zero 2048        # 256 input events (not in a task's memory: interrupts fill it)

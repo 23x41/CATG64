@@ -22,12 +22,15 @@
 #   sounds  the desktop's own sounds, as a window opens and closes
 #   clock   12 or 24 hours        tz  hours from UTC
 #   boot    a command to run when the machine starts, "gui" for instance
+#   saver   the desktop's screensaver: none, each in turn, the garden, the
+#           landscape, the helix, or a black screen
+#   wait    minutes without a key or the mouse before it comes
 #
 # The colours here are the same four sets as lib/gui.aa (GUI_THEMES), so
 # the panel on the right shows what the desktop will look like.
 
 .const RSZ    56                    # a setting: name, kind, low, high, step, words, help
-.const NROWS  8
+.const NROWS  10
 .const K_WORD 0                     # kinds: one of a few words
 .const K_NUM  1                     #        a number between low and high
 .const K_TEXT 2                     #        text, typed
@@ -345,6 +348,8 @@
 .quad N_CLOCK K_CLK  0   0   0  W_CLOCK H_CLOCK
 .quad N_TZ    K_NUM  -12 14  1  0       H_TZ
 .quad N_BOOT  K_TEXT 0   0   0  0       H_BOOT
+.quad N_SAVER K_WORD 0   5   1  W_SAVER H_SAVER
+.quad N_WAIT  K_NUM  1   60  1  0       H_WAIT
 
 :N_THEME .string "theme"
 :N_WALL  .string "wall"
@@ -354,11 +359,14 @@
 :N_CLOCK .string "clock"
 :N_TZ    .string "tz"
 :N_BOOT  .string "boot"
+:N_SAVER .string "saver"
+:N_WAIT  .string "wait"
 .align 8
 :W_THEME .quad TH_0 TH_1 TH_2 TH_3
 :W_WALL  .quad WA_0 WA_1 WA_2
 :W_ONOFF .quad OF_0 OF_1
 :W_CLOCK .quad CL_12 CL_24
+:W_SAVER .quad SV_0 SV_1 SV_2 SV_3 SV_4 SV_5
 :TH_0 .string "neon"
 :TH_1 .string "lab"
 :TH_2 .string "amber"
@@ -370,6 +378,12 @@
 :OF_1 .string "on"
 :CL_12 .string "12-hour"
 :CL_24 .string "24-hour"
+:SV_0 .string "none"
+:SV_1 .string "in turn"
+:SV_2 .string "garden"
+:SV_3 .string "landscape"
+:SV_4 .string "helix"
+:SV_5 .string "black"
 :H_THEME .string "theme: the colours of the desktop, its windows and its taskbar"
 :H_WALL  .string "wall: the two helices, a plain lab, or a DNA file as the chaos game"
 :H_GENE  .string "gene: the DNA file for wall=a gene.  Enter types it; `lens` can set it"
@@ -378,6 +392,8 @@
 :H_CLOCK .string "clock: 12 or 24 hours on the taskbar"
 :H_TZ    .string "tz: hours from UTC, so the clock says the time where you are"
 :H_BOOT  .string "boot: a command the machine runs when it starts, `gui` for instance"
+:H_SAVER .string "saver: what the desktop shows when nobody is there; s on the desktop tries it"
+:H_WAIT  .string "wait: minutes without a key or the mouse before the screensaver comes"
 .align 8
 # the same four sets as GUI_THEMES in lib/gui.aa: accent, second, tile,
 # tile lit, taskbar

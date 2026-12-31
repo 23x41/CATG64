@@ -51,6 +51,7 @@
   FA_ARGS C
   FA_ARG1 F FETCH8 N USAGE *
   FA_ARG1 F FA_LOAD C N END *
+  FA_ARG2 F &"saver" STREQ SAVER T
   FA_LEN F K 60 L SHORT *
   GWIDTH N NOFB *
   MITO C
@@ -784,8 +785,11 @@
 :BA_S
   &"over the sea" LAB C
 :BA_K
+  SAVER F BA_SV *
   K 41 ROW C
   &"left right up down   + - speed   space autopilot   G next gene   N night   M map   Q" K 0x8A93B8 SAY B
+:BA_SV
+  R
 :ROW                                # (dots down --)
   TS F M BY F A ROWY T  TS F K 8 M TX T R
 :LAB  K 0x8A93B8 SAY B
@@ -849,6 +853,7 @@
 :CM     .quad 0
 :HALF   .quad 0
 :NGENE  .quad 0
+:SAVER  .quad 0                     # 1: started by the desktop as its screensaver (lib/saver.aa)
 :QUITS  .quad 0
 :LAST   .quad 0
 :TIME   .quad 0

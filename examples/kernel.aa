@@ -49,6 +49,7 @@
   __HVM_SPARE __SPAREHOOK T        # what lib/webcache.aa keeps web files in
   __AS_EXECFILE __EXHOOK T        # .aa and DNA files run too: built in the OS (lib/asm.aa)
   __NET_BRIDGE C                  # an e1000 card: netkit gets the network (lib/gatcnet.aa)
+  __SHOT_KEY __T_SHOTHOOK T       # F12 and PrtSc save the screen (lib/shot.aa)
   ED_RUN __ED_RUNHOOK T           # ^R in the editor runs the file (lib/edit.aa)
   OK C "assembler, editor and network bridge linked" CR
   __SND_INIT C BOOT_NOSND J       # the sound card, if there is one (lib/sound.aa)
@@ -146,6 +147,7 @@
   "\e[38;2;0;240;255m  sector N         \e[0mdump disk sector N\n"
   "\n\e[48;2;255;43;214m\e[38;2;10;8;20m PROGRAMS \e[49m\e[38;2;255;43;214m \xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\n"
   "\e[38;2;0;240;255m  gui              \e[0mthe neon desktop: a tile for every program, click to run it\n"
+  "\e[38;2;0;240;255m  shot             \e[0msave the screen as /shots/shot-001.png (F12 does it anywhere)\n"
   "\e[38;2;0;240;255m  programs         \e[0mthe programs built into the kernel\n"
   "\e[38;2;0;240;255m  vm [start NAME]  \e[0mother operating systems, each in a PC of its own\n"
   "\e[38;2;0;240;255m  NAME ARGS        \e[0mrun a program from the disk (or: run NAME ARGS)\n"
@@ -185,6 +187,14 @@
 :CMD_GUI                          # the desktop (lib/gui.aa): it runs programs the way the shell does
   RUNPROG __GUI_RUNHOOK T
   __GUI_MAIN C R
+:CMD_SHOT                         # the screen as a PNG (lib/shot.aa)
+  __SHOT_TAKE C D N SHOT_OK *
+  D K 0 L SHOT_TXT *
+  "could not save it: error " PUTN R
+:SHOT_TXT
+  ! "a screenshot needs a graphics screen: boot an image built with .video" R
+:SHOT_OK
+  ! "saved " __PZ_PATH PUTS "  (" __PZ_W F PUTN " x " __T_H F PUTN ", " __PZ_POS F PUTN " bytes)" R
 :CMD_VM     ARGS F __HV_CMD C R    # virtual PCs (lib/hv.aa)
 :CMD_ECHO   ARGS F PUTS R
 
@@ -724,13 +734,14 @@
 .quad S_CD CMD_CD       S_PWD CMD_PWD   S_ASM CMD_ASM S_DEBUG CMD_DEBUG  S_DNA CMD_DNA
 .quad S_MON CMD_MON  S_NET CMD_NET  S_PING CMD_PING  S_HOST CMD_HOST  S_DIG CMD_DIG
 .quad S_BEEP CMD_BEEP  S_EDIT CMD_EDIT  S_WGET CMD_WGET  S_GUI CMD_GUI  S_BROWSE CMD_BROWSE  S_JS CMD_JS
-.quad S_VM CMD_VM  S_SERVE CMD_SERVE  S_DUO CMD_DUO
+.quad S_VM CMD_VM  S_SERVE CMD_SERVE  S_DUO CMD_DUO  S_SHOT CMD_SHOT
 .quad 0 0
 :S_HELP   .string "help"
 :S_GUI    .string "gui"
 :S_VM     .string "vm"
 :S_SERVE  .string "serve"
 :S_DUO    .string "duo"
+:S_SHOT   .string "shot"
 :S_CLEAR  .string "clear"
 :S_ECHO   .string "echo"
 :S_UPTIME .string "uptime"

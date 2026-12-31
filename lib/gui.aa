@@ -16,7 +16,8 @@
 # window stays, so what it printed can be read, until it is closed (Esc).
 # A pointer that rests on a tile brings up a box that says what the tile
 # is (lib/tips.aa).  Arrows move the selection, PgUp/PgDn turn pages, Backspace goes up,
-# Esc leaves.  The taskbar has a start menu (About, Shell, Reboot, Halt),
+# Esc leaves.  s starts the screensaver, which also comes by itself when
+# nobody has touched the machine for a while (lib/saver.aa).  The taskbar has a start menu (About, Shell, Reboot, Halt),
 # the window's program, the folder, the free disk space and a clock.
 #
 # The desktop is drawn into a buffer in memory (__GFX_TARGET) on top of a
@@ -111,12 +112,23 @@
   __GU_RAWM C __GU_PB T __GU_PY T __GU_PX T
   __GU_COMPOSE C
   __EPOCH C __GU_SEC T
+  __TICKS F __T_LASTIN T  __SHOT_N F __GU_SHOTS T  K 0 __SV_ON T
 :__GU_LOOP
+  __SV_ON F N __GU_AWAKE *
+  __SAV_LOOP C __GU_LOOP B                       # a screensaver has the screen (lib/saver.aa)
+:__GU_AWAKE
+  __SHOT_N F __GU_SHOTS F E __GU_NOSHOT *        # a screenshot was taken: its tile, if this is that folder
+  __SHOT_N F __GU_SHOTS T
+  __FS_CWD &"/shots" __STREQ C N __GU_NOSHOT *
+  __GU_RESCAN C __GM_REPAINT C
+:__GU_NOSHOT
   K 1 __T_MTRACK T                               # clicks as events, always: __GM_TOTASK gives them to a window that asked
   __GU_QUIT F __GU_LEAVE *
   __EPOCH C D __GU_SEC F E __GU_SAMESEC *      # once a second: the clock
   __GU_SEC T
   __GU_BARNOW C
+  __SAV_SEC C
+  __SV_ON F __GU_LOOP *
   __GU_KEYS B
 :__GU_SAMESEC
   !
@@ -134,6 +146,7 @@
   !
   __GU_RAWM C __GU_MB T __GU_MY T __GU_MX T
   __GU_MX F __GU_PX F E  __GU_MY F __GU_PY F E  P __GU_NOMOVE *
+  __TICKS F __T_LASTIN T
   __GU_PHIDE C                                   # take the pointer off
   __GU_MX F __GU_PX T  __GU_MY F __GU_PY T
   __GU_HOVER C
@@ -587,7 +600,7 @@
   &"\xE2\x97\x88 CATG64" GUI_X0 K 3 A K 27 __GU_SHADE F K -1 K 2 __GFX_TEXTS C
   &"\xE2\x97\x88 CATG64" GUI_X0 K 24 __GU_PINK F K -1 K 2 __GFX_TEXTS C
   &"// desktop" GUI_X0 K 160 A K 40 __GU_CYAN F K -1 __GFX_TEXT C
-  &"click: run \xC2\xB7 right click or Shift+Enter: arguments \xC2\xB7 e: edit \xC2\xB7 d: to DNA \xC2\xB7 j: jingle \xC2\xB7 arrows + Enter \xC2\xB7 Backspace: up \xC2\xB7 Tab: menu \xC2\xB7 Esc: shell"
+  &"click: run \xC2\xB7 right click or Shift+Enter: arguments \xC2\xB7 e: edit \xC2\xB7 d: to DNA \xC2\xB7 j: jingle \xC2\xB7 s: screensaver \xC2\xB7 F12: screenshot \xC2\xB7 arrows + Enter \xC2\xB7 Backspace: up \xC2\xB7 Tab: menu \xC2\xB7 Esc: shell"
   GUI_X0 K 64 GC_DIM K -1 __GFX_TEXT C R
 
 :__GU_TILES
@@ -1086,6 +1099,7 @@
   D K 100 E __GU_K_DNA *
   D K 106 E __GU_K_JING *
   D K 109 E __GU_K_MUTE *
+  D K 115 E __GU_K_SAVER *
   D K 43 E U K 61 E O __GU_K_LOUD *
   D K 45 E __GU_K_QUIET *
   D K 1003 E __GU_K_RIGHT *
@@ -1144,6 +1158,7 @@
   __GU_SEL F __GU_BADGE C D N __GU_CK_NONE *
   &"gui: jingle " __GU_SER C  __GU_SEL F __GU_ITEM C __GU_SER C  &"\n" __GU_SER C
   __BADGE_SONG C ! R
+:__GU_K_SAVER  ! __SAV_START B                 # s: the screensaver, now
 :__GU_K_MUTE   ! __GU_MUTE B
 :__GU_K_LOUD   ! __GU_VOL F K 26 A __GU_SETVOL B
 :__GU_K_QUIET  ! __GU_VOL F K 26 S __GU_SETVOL B
@@ -2018,6 +2033,7 @@
 :GUI_ARROW                     # X edge, o fill
 .string "X...........XX..........XoX.........XooX........XoooX.......XooooX......XoooooX.....XooooooX....XoooooooX...XooooooooX..XoooooooooX.XooooooXXXXXXoooXooX....XooX.XooX...XoX..XooX...XX....XooX..X.....XooX.........XoX..........X..."
 :__GUI_RUNHOOK .quad 0
+:__GU_SHOTS .quad 0           # screenshots seen (__SHOT_N)
 :__GU_WDIRTY .quad 0
 :__GU_ASK   .quad 0
 :__GU_DRAG  .quad 0           # 1 while the title bar is being dragged

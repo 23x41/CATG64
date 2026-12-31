@@ -479,6 +479,10 @@ class Battle(Game):
 
     def pick(self, n, seed=None):
         """F: a fight with creature n, up to the card it shows first"""
+        here = self.foe(n, "X"), self.foe(n, "Z")       # the dice can put two on one spot, and F takes
+        for j in range(self.var("FG_NF")):              # the later one: any other goes away for a while
+            if j != n and (self.foe(j, "X"), self.foe(j, "Z")) == here and self.foe(j, "LIVE") == 1:
+                self.setfoe(j, "LIVE", 2); self.setfoe(j, "WAIT", 1_000_000)
         self.standby(n)
         if seed is not None: self.set("PL_SEED", seed)
         self.em.type(b"F"); self.wait(lambda: self.var("FG_ON") == 1, chunk=400)
@@ -2027,8 +2031,10 @@ def _sky(g, r):
     g.athour((dawn + dusk) // 2)
     r.append((g.var("IS_NIGHT") == 0 and g.var("SY_LIGHTV") == 100,
               f"in the middle of the day it is light: hour {g.var('SY_HOURV')}"))
-    g.athour((dusk + 2) % 24)
-    h, mi, se = g.var("SY_HOURV"), g.var("SY_MINV"), g.var("SY_SEASONV")
+    for _ in range(4):                          # (the season can turn on the way, and dusk with it)
+        g.athour((SY_DUSKT[g.var("SY_SEASONV")] + 2) % 24)
+        h, mi, se = g.var("SY_HOURV"), g.var("SY_MINV"), g.var("SY_SEASONV")
+        if h < SY_DAWNT[se] or h >= SY_DUSKT[se]: break
     r.append((g.var("IS_NIGHT") == 1 and g.var("SY_LIGHTV") == 0
               and (h < SY_DAWNT[se] or h >= SY_DUSKT[se]),
               f"two hours after dusk it is night: hour {h} of season {se}"))

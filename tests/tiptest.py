@@ -65,7 +65,9 @@ class Desk:
         x, y = self.xy(i)
         self.p.kernel("__T_MX", x + 60); self.p.kernel("__T_MY", y + 40)
         self.em.until(lambda: p.said().count("gui: tip ") > k, 40_000_000, 50_000); self.em.go(3_000_000)
-        self.em.until(lambda: p.kernel("__T_PUP"), 40_000_000, 50_000)               # (the pointer is drawn last)
+        box = [p.kernel("__TIP_" + c) for c in "XYWH"]; fb = p.kernel("__T_FB"); pitch = p.kernel("__T_PITCH")
+        end = fb + (box[1] + box[3] - 1) * pitch + (box[0] + box[2] - 1) * 4                  # the box's last dot: the log has it before the screen
+        self.em.until(lambda: self.em.rd(end, 4) & 0xFFFFFF == CYAN, 40_000_000, 50_000)
         s = lambda a: p.bytes(a, 64).split(b"\0")[0].decode(); L = self.em.lab
         return (s(p.kernel("__TIP_NAME")), [s(L["__TIP_LN"] + 48 * i) for i in range(p.kernel("__TIP_N"))], s(L["__TIP_LAST"]),
                 [p.kernel("__TIP_" + c) for c in "XYWH"])

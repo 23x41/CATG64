@@ -242,6 +242,9 @@ jobs:
       - name: "settings: the file, the program, the desktop that follows it, and the start-up command"
         if: contains(needs.pick.outputs.tests, ' settingstest ')
         run: python3 tests/settingstest.py
+      - name: Pillow (savertest reads the screenshots with it)
+        if: contains(needs.pick.outputs.tests, ' savertest ')
+        run: pip install pillow
       - name: "the screensavers, and screenshots read back dot for dot"
         if: contains(needs.pick.outputs.tests, ' savertest ')
         run: python3 tests/savertest.py

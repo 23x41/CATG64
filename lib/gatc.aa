@@ -315,3 +315,4 @@
 :__GXT_T0         .quad 0
 :__GX_LINE        .zero 256
 :__GX_INBUF       .zero 128
+:__GX_ENDV                      # (to here a task of its own keeps: lib/task.aa TK_VARS)

@@ -492,6 +492,8 @@
 :__SPAREHOOK .quad 0          # (-- addr | 0)  64 MB nobody needs (the kernel: lib/hvmem.aa), or 0
 :__NET_HOLD .quad 0           # 1: whoever has the network keeps it, whatever is closed (lib/http.aa)
 :__NETLOCKH .quad 0           # (1 take | 0 let go --) the network, one task at a time (lib/task.aa), or 0
+:__PRE_LO  .quad 0             # code made while running (lib/jsjit.aa) in which the timer may stop a task (lib/task.aa)
+:__PRE_HI  .quad 0
 :__YIELDHOOK .quad 0           # (--) set while a task runs (lib/task.aa), or 0            # (--) run while waiting for a key, or 0 (lib/net.aa answers the network)            # ... at this rate
 :__EP_BASE .quad 0
 :__EP_T0   .quad 0

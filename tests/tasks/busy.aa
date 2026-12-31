@@ -1,0 +1,33 @@
+# tests/tasktest.py: programs that never wait and never print, but are stopped by the timer.
+#   busy work   counts, with numbers on both stacks and a kernel call now and then, until STOP is set
+#   busy call   has the kernel call it back (a handler), and computes in there
+MAIN B
+:MAIN
+  ARGV &"call" STREQ CALLED *
+  K 0 N1 T  K 1 HH T  K 77 K 88 K 99
+:WORK
+  N1 F {                                           # one number on the return stack
+  N1 F K 1 A N1 T
+  HH F K 31 M N1 F X HH T
+  HH F K 0xFFFF P ABS K 3 MAX !                     # kernel routines too
+  } N1 F K 1 S E N BAD *
+  STOP F N WORK *
+  K 99 E  Z K 88 E P  Z K 77 E P  N BAD *
+  DEPTH BAD *
+  "busy ok" CR R
+:BAD
+  "busy BAD" CR R
+:CALLED                        # INT 0x50 comes back to HANDLER: the runtime waits under it
+  HANDLER K 0x50 SETVEC
+  INT 0x50
+  "handler ok" CR R
+:HANDLER
+  ! !  STI
+  K 1 WITHIN T  K 0
+:HL
+  K 1 A D K 200000 L HL *
+  ! K 0 WITHIN T R
+:N1   .quad 0
+:HH   .quad 0
+:WITHIN .quad 0
+:STOP .quad 0

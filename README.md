@@ -182,12 +182,14 @@ program has finished closes to make room. A click on a window brings it to the f
 the window in front while its program runs. A click on the desktop gives them
 back to the desktop, so you can open another program while the first one
 waits for a key. A window that another covers pauses its drawing until it is
-uncovered. The tasks take turns (when one waits for input, and every couple
-of ticks while one prints). The editor and the browser keep buffers at
-the same fixed place, so only one of the two runs at a time (opening the other
-brings it to the front), and DNA output runs one at a time too (the
-assembler's tables); each can run beside the others and any number of disk
-programs. Pointing at a tile on the desktop gives the keys back to the
+uncovered. The tasks take turns: when one waits for input, and every 20
+milliseconds while one prints or computes. The timer interrupt stops a program that only
+computes, so an endless loop, also one in a web page's script, holds up nothing and its window
+closes with its button. It does so only while the program is in its own code: the
+kernel's routines keep their numbers in variables that all tasks share, so inside one of them, or in
+a handler of the program's that the kernel called, it waits for a later tick. There is one editor, one browser and one
+DNA output at a time (opening a second brings the first to the front); each can run beside the
+others and any number of disk programs. Pointing at a tile on the desktop gives the keys back to the
 desktop, so `d`, `e` and Enter work on it even while a program waits. With less RAM the desktop runs
 one program at a time, as before. Esc leaves the desktop once every window is
 closed.
@@ -1855,7 +1857,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |
-| `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |
+| `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, also ones that only compute, the desktop with keys and mouse, several windows, the graphics calls |
 | `hvtest` | the hypervisor, in QEMU on an AMD processor (elsewhere only its machine code is checked) |
 | `cryptotest` `gcmecdsatest` `x509test` `tlstest` | the cryptography, certificates and TLS 1.3 |
 | `csstest` | style sheets: the cascade, selectors, lengths, `calc()`, custom properties, `@media`, colours and shorthands, element by element; `--chromium` puts the same questions to Chromium |
@@ -1910,9 +1912,9 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   built-ins; `tests/bigboot.aa` boots a 12 MB one). Programs on the data disk
   can be up to about 12 MB.
 * only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
-* the desktop runs up to seven programs at once, the shell one; they take turns
-  when they wait for input or print, so one that only computes holds up the
-  rest. A program can't EXEC another one
+* the desktop runs up to seven programs at once, the shell one. The timer stops a program
+  that only computes, but not the kernel's own long work (laying out a big page, assembling),
+  and not a program on a stack of its own making. A program can't EXEC another one
 * `https://` needs a server that takes X25519 or P-256 and ChaCha20-Poly1305 or
   AES-128-GCM, with an RSA, ECDSA P-256 or ECDSA P-384 certificate chain
   (nearly all do; P-521 and Ed25519 certificates, AES-256-only servers and

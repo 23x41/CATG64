@@ -96,7 +96,7 @@
   K 1 __SV_KILLED T                            # its time is up
   __SV_SLOT F __TK_KILL C
 :__SVL_R
-  __REST C R
+  __TK_REST C R
 :__SVL_ENDED
   __SV_SLOT F __TK_FREE C  K 0 __SV_SLOT T
   __SV_BLACK C

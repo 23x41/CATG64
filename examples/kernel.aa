@@ -675,12 +675,13 @@
 # interrupt handlers  ( frame vector -- )
 # ---------------------------------------------------------------------
 :TIMER_ISR
-  ! !
+  !
   __HV_TICK C N TI_EOI *          # with virtual PCs the timer is 10 times as fast (lib/hv.aa)
   __TICKS F K 1 A __TICKS T
   __SND_TICK C                    # mix the next 10 ms when something is playing
 :TI_EOI
-  K 0 EOI R
+  K 0 EOI
+  __TK_PREEMPT B                  # a task that has computed long enough gives way (lib/task.aa)
 
 # ---------------------------------------------------------------------
 # the neon console: banner, boot log

@@ -239,7 +239,7 @@
   JS_TOK __JS_TOKB T JS_TOKEND __JS_TOKE T JS_ARENA __JS_ARB T JS_AEND __JS_ARE T
   JS_CODE K 0x100000
 :__JSPL_CODE                   # (from bytes --)  where lib/jsjit.aa writes
-  U A __JIT_E T  D __JIT_B T  JIT_CODE A __JIT_P T
+  U A D __JIT_E T __PRE_HI T  D __JIT_B T  D __PRE_LO T  JIT_CODE A __JIT_P T   # (the timer may stop it: lib/task.aa)
   K 0 __JIT_NC T  __JIT_EP F K 1 A __JIT_EP T R
 
 :__JS_RAMOK                    # (-- flag)  enough memory for a script; says so if not
@@ -2355,6 +2355,10 @@
   K 24 A F __JS_EXEC B
 
 :__JS_LOOPCT                   # (loop -- leave)  after its body: break and continue taken here
+  __T_TKTICK F D N __JSLC_NT * C __JSLC_GO B     # in a task: the others' turn, now and then (lib/task.aa)
+:__JSLC_NT
+  !
+:__JSLC_GO
   __JS_CT F D N __JSLC_R0 *
   D K 3 E __JSLC_CONT0 *
   D K 2 E __JSLC_BRK0 *

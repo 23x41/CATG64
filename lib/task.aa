@@ -29,9 +29,18 @@
 # program loader's (lib/disk.aa) and a few of lib/std.aa's.  Slot 0 keeps
 # the memory that is really there.
 #
-# Switching is cooperative: a task gives the CPU back when it waits for
-# input (__TERM_EVENT with an empty inbox) and every TK_SLICE ticks while
-# it prints (__TERM_PUTC).  Keys reach a task only through its inbox.
+# A task gives the CPU back when it waits for input (__TERM_EVENT with an
+# empty inbox) and every TK_SLICE ticks while it prints (__TERM_PUTC).  One
+# that only computes is stopped by the timer after as many (__TK_PREEMPT,
+# from the kernel's timer handler), but only while it is in its own code:
+# the kernel's routines keep their numbers in variables that every task
+# shares, so inside one of them the timer waits for the next tick.  What a
+# program reads after a call has returned (a picture's size, why a page
+# did not come) is kept per task: TK_VARS.
+# Keys reach a task only through its inbox.
+#   __TK_PREEMPT (frame --)  the timer's interrupt is over: another's turn?
+#   __TK_REST (--)          slot 0 has nothing to do: until the next interrupt,
+#                           or at once when a task was stopped in its work
 # =====================================================================
 
 .const TK_MAX   8
@@ -39,11 +48,11 @@
 .const TK_SPAN  0xE00000       # 0x200000 .. 0xFFFFFF: seven 2 MB pages
 .const TK_PDE   0x3008         # the page-directory entry for 0x200000
 .const TK_REC   64             # +0 ctx (rsp rbx)  +16 state  +24 entry  +32 arg  +40 status  +48 kill  +56 waiting
-.const TK_SAVE  2048           # the variables of a task, while another one runs
+.const TK_SAVE  4096           # the variables of a task, while another one runs
 .const TK_INQN  128            # inbox: events per task
 .const TK_DSTK  0xF80000       # a task's kernel data stack (top), in its own memory
 .const TK_RSTK  0xFFFFF0       # ... and return stack
-.const TK_SLICE 2              # ticks a printing task keeps the CPU (100 Hz)
+.const TK_SLICE 2              # ticks a task that prints or computes keeps the CPU (100 Hz)
 
 :__TK_INIT
   TK_TAB TK_MAX TK_REC M K 0 FILL
@@ -259,6 +268,48 @@
 :__TKTK_E
   R
 
+:__TK_PREEMPT                  # (frame --)  in the timer's interrupt, after its EOI
+  __TK_CUR F N __TKPR_NO *
+  __TICKS F __TK_T0 F S TK_SLICE L __TKPR_NO *
+  __TK_OWNCODE C N __TKPR_R *
+  K 1 __TK_BUSY T
+  STI __TK_YIELD B                                 # its next turn goes on here, and back out of the interrupt
+:__TKPR_NO
+  !
+:__TKPR_R
+  R
+
+:__TK_OWNCODE                  # (frame -- flag)  was it in its program, with no kernel routine half done?
+  D FRAME_RIP A F
+  D __PRE_LO F S  __PRE_HI F __PRE_LO F S  ULT __TKOC_JIT *
+  APP_BASE S APP_LIMIT APP_BASE S ULT __APP_ON F P N __TKOC_NO *
+  FRAME_RSP A F
+  D APP_DSTACK_TOP S  APP_RSTACK_TOP APP_DSTACK_TOP S ULT N __TKOC_NO *     # on a stack of its own making
+:__TKOC_L                      # ( p )  the return stack, up to where __APP_RUN began it
+  D APP_RSTACK_TOP K 16 S ULT N __TKOC_YES *
+  D F
+  D PROGRAM_BASE S K 0x1000000 ULT  U K 0x7C00 S K 0x4000 ULT  O __TKOC_ADR *     # the kernel, the runtime
+  !
+:__TKOC_NX
+  K 8 A __TKOC_L B
+:__TKOC_ADR                    # ( p v )  a number that could be an address there: is there a call before it?
+  K 2 S FETCH16 K 0xF8FF P K 0xD0FF E N __TKOC_NX *
+:__TKOC_NO                     # a routine called the program (a handler, a hook): it has to finish
+  ! K 0 R
+:__TKOC_JIT                    # a script's machine code (lib/jsjit.aa): only the browser uses what is under it
+  ! !
+  K 1 R
+:__TKOC_YES
+  ! K 1 R
+
+:__TK_REST                     # (--)
+  __TK_BUSY F N __REST *
+  K 0 __TK_BUSY T
+  __GUESTHOOK F D N __TKRS_0 *                     # the virtual PCs' turn (lib/hv.aa)
+  C
+:__TKRS_0
+  ! R
+
 :__TK_EVENT                    # (-- event | -1)  __TERM_EVENT in a task: its inbox, else give way once
   __TK_POP C D K -1 E N __TKE_R *
   ! __TK_YIELD C __TK_POP C
@@ -319,7 +370,13 @@
 .quad __KBHOOK __NOECHO
 .quad __OUTHOOK __TICKS
 .quad __DSTOP __RSEED
+.quad __IMG_W __IMG_ERR        # lib/img.aa: IMGINFO's answer, for IMGNEED
+.quad __JP_PROG __JP_SS
+.quad __HG_STATUS __HG_CLEN    # lib/http.aa: how WEBGET went
+.quad __WEB_WHY __HG_CT
+.quad __GX_LPOS __GX_ENDV      # lib/gatc.aa: a converted GATC program's
 .quad 0
+:__TK_BUSY  .quad 0            # 1: a task was stopped while it computed, so there is more to do
 :__TK_CUR   .quad 0
 :__TK_NETOWN .quad 0           # the task using the network (__TK_NETLOCK), or 0
 :__TK_ON    .quad 0
@@ -343,4 +400,4 @@
 :TK_INH     .zero 64           # inbox heads (written by __TK_PUSH)
 :TK_INT     .zero 64           # ... and tails (read by __TK_POP)
 :TK_INQ     .zero 8192         # TK_MAX x TK_INQN events
-:TK_SV      .zero 16384        # TK_MAX x TK_SAVE
+:TK_SV      .zero 32768        # TK_MAX x TK_SAVE

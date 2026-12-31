@@ -73,6 +73,9 @@ reads all come from <a href="#settings">the settings</a>.</p>
 <a href="@disks#pixels">graphics calls</a> take the window as the screen: <code>GWIDTH</code>, <code>GHEIGHT</code>, the pixels and <code>GMOUSE</code> are the window's.
 While the program waits for input the console calls the desktop back (<code>__T_WMHOOK</code>): that moves the pointer, keeps the clock going and works the buttons.
 So the × stops a program that is waiting for a key, and the shell's own way of ending a program (the one that catches a crash) does the rest. One program runs at a time.
+With 354 MB of RAM or more each window is a task of its own instead (<code>lib/task.aa</code>), up to seven, each with its own copy of the memory from 2 MB to 16 MB.
+A window that edits, builds a program or writes DNA also gets its own 18 MB for the text and 68 MB for the assembler, at the addresses they always use, and gives them back at its end;
+so several files can be edited side by side, and programs built beside an open web page.
 When it ends its window stays, with what it printed, until it is closed.</p>
 <p>When the pointer rests on a tile for half a second a box says what it is, with its kind and size (<code>lib/tips.aa</code>). A DNA file shows its title line, an <code>.aa</code> file the comment it begins with, a text file its first sentence. The programs and folders that come with CATG64 are in a list at the end of <code>lib/tips.aa</code>; for a program of your own, keep its source beside it and the box shows that source's first comment.</p>
 <p>The programs in the windows take turns of 20 milliseconds. The timer stops one that only computes, so even an endless loop holds up nothing, and its window closes with its button.</p>

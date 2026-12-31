@@ -1,0 +1,22 @@
+# tests/usbtest.py: says what keyboard and mouse do, until q is typed
+  "watching" CR
+:LOOP
+  GMOUSE K 2 < Z K 16 < O Z K 32 < O  D OLDM F E NOM *      # x << 32 | y << 16 | buttons << 2
+  D OLDM T  D K 32 > "mouse " PUTN  D K 16 > K 0xFFFF P " " PUTN  D K 0xFFFF P K 2 > " " PUTN " ;" CR
+:NOM
+  !
+  K 0x1E KEYDOWN K 0xC8 KEYDOWN K 1 < O K 0x2A KEYDOWN K 2 < O
+  D OLDK F E NOK *
+  D OLDK T "down " D PUTN " ;" CR
+:NOK
+  !
+  EVENT D K -1 E NOC *
+  D K 113 E QUITS *
+  "key " D PUTN " ;" CR
+:NOC
+  ! WAIT LOOP B
+:QUITS
+  ! "done" CR R
+.align 8
+:OLDM .quad 0
+:OLDK .quad 0

@@ -98,6 +98,33 @@ jobs:
         run: |
           python3 tools/mkplayground.py
           python3 playground/pg.py playground/examples/1-hello.aa
+  drivers:
+    needs: pick
+    if: contains(needs.pick.outputs.jobs, ' drivers ')
+    name: the drivers of real cards, in QEMU
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: install QEMU
+        run: sudo apt-get update -q && sudo apt-get install -y -q qemu-system-x86
+      - name: let QEMU use the processor, if this machine can
+        run: test ! -e /dev/kvm || sudo chmod 666 /dev/kvm
+      - name: "HD Audio: notes, measured in what came out of six machines' cards"
+        if: contains(needs.pick.outputs.tests, ' hdatest ')
+        run: python3 tests/hdatest.py
+      - name: "SATA: files read and written on an AHCI disk, and other disks left alone"
+        if: contains(needs.pick.outputs.tests, ' ahcitest ')
+        run: python3 tests/ahcitest.py
+      - name: "USB: a keyboard and a mouse on xHCI, behind hubs, plugged in and pulled out"
+        if: contains(needs.pick.outputs.tests, ' usbtest ')
+        run: python3 tests/usbtest.py
+      - name: "windows' own memory: editors, builds and DNA beside a page with a script"
+        if: contains(needs.pick.outputs.tests, ' memtest ')
+        run: python3 tests/memtest.py
   games:
     needs: pick
     if: contains(needs.pick.outputs.jobs, ' games ')

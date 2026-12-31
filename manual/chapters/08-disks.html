@@ -1009,7 +1009,7 @@ and the interrupt flag, and the shell reprograms the timer.</p>
 <p><code>neon</code> uses all of them: a sky of one-pixel <code>FILLRECT</code>s mixed channel by channel, a sun of rows as wide as an integer square root says, a floor of <code>DRAWLINE</code>s, a <code>GTEXT</code> title and a <code>BLIT</code> sprite. <code>python3 CATG64.py run examples/kernel.aa --disk apps.img --png screen.png</code> gives the emulator a framebuffer and writes it out at the end; <code>tests/gfxtest.py</code> checks the calls pixel by pixel that way.</p>
 
 <h3 id="sound">Sound</h3>
-<p><code>lib/sound.aa</code> drives an AC'97 sound card, the one VirtualBox emulates, at 48 kHz in 16-bit stereo. The card reads a ring of 10 ms buffers by itself; the kernel's timer interrupt mixes up to eight voices into it, about 60 ms ahead. A call starts a sound and comes straight back, so a game can go on while it plays.</p>
+<p><code>lib/sound.aa</code> drives an AC'97 sound card, the one VirtualBox emulates, or Intel HD Audio (<code>lib/hda.aa</code>), the one most PCs have, at 48 kHz in 16-bit stereo. The card reads a ring of 10 ms buffers by itself; the kernel's timer interrupt mixes up to eight voices into it, about 60 ms ahead. A call starts a sound and comes straight back, so a game can go on while it plays.</p>
 <div class="tbl"><table>
 <thead><tr><th>word</th><th>stack</th><th>what it does</th></tr></thead>
 <tbody>

@@ -24,16 +24,17 @@ OWN = {"apptest": "calc date guess hello primes orf gc translate kmers codonuse"
        "gametest": "games/snake games/codon games/hangman games/maze games/mutate games/protein games/reversi games/mandel games/nim games/dice games/bulls games/tictactoe",
        "helixtest": "games/helix"}
 # the kernel: what each library is tested by, beyond the core job
-WINDOWS = "guitest multiwintest"
-LIB = {"asm": "ncbiapptest", "asmtab": "", "badge": "badgetest", "brform": "browsetest jsdomtest", "brimg": "browsetest imgnettest", "browse": "domtest browsetest jsdomtest imgnettest", "conf": "settingstest savertest", "brbox": "boxtest browsetest jsdomtest", "css": "csstest boxtest browsetest jsdomtest",
-       "webcache": "webcachetest manytest", "netmany": "manytest", "webserve": "servetest", "duo": "duotest", "brahead": "browsetest jsdomtest", "cookie": "cookietest imgnettest", "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
+WINDOWS = "guitest multiwintest memtest"
+LIB = {"asm": "ncbiapptest memtest", "asmtab": "", "badge": "badgetest", "brform": "browsetest jsdomtest", "brimg": "browsetest imgnettest", "browse": "domtest browsetest jsdomtest imgnettest", "conf": "settingstest savertest", "brbox": "boxtest browsetest jsdomtest", "css": "csstest boxtest browsetest jsdomtest",
+       "webcache": "webcachetest manytest", "netmany": "manytest", "webserve": "servetest", "duo": "duotest", "brahead": "browsetest jsdomtest", "cookie": "cookietest imgnettest", "crypto": "cryptotest gcmecdsatest", "disk": "apptest runnexttest ahcitest", "dom": "domtest jsdomtest browsetest", "edit": "", "float": "jstest", "fs": "filestest",
        "gatc": "apptest", "gatcfs": "apptest", "gatchex": "apptest", "gatcnet": "apptest", "gatcrt": "apptest", "gfx": "gfxtest", "gui": WINDOWS + " savertest", "saver": "savertest", "shot": "savertest",
        "http": "webgettest webcachetest manytest imgnettest browsetest cookietest", "img": "imgtest jpegtest webptest viewtest", "svg": "webptest browsetest", "webp": "webptest browsetest", "brpic": "browsetest imgnettest", "brmore": "browsetest", "js": "jstest jsdomtest", "jsco": "jstest jsdomtest", "jsjit": "jstest jsdomtest browsetest", "jsdom": "jsdomtest", "jslib": "jstest", "jsnet": "jsdomtest",
        "jsparse": "jstest", "jsrx": "jstest", "jsprelude": "jstest", "jsregex": "jstest", "jsweb": "jsdomtest", "jsmod": "jstest jsdomtest", "mon": "", "music": "musictest desksoundtest",
-       "net": "webgettest webcachetest manytest imgnettest servetest duotest", "roots": "x509test tlstest", "sound": "soundtest desksoundtest", "std": "apptest", "svm": "", "task": "tasktest multiwintest savertest",
-       "term": "apptest guitest savertest", "tips": "tiptest", "tls": "tlstest", "x509": "x509test"}
-LIB.update({n: "" for n in ("hv", "hvbios", "hvmem", "hvnet", "hvpc", "hvscreen")})     # (hvtest is in the core job)
-FILES = {"examples/kernel.aa": "apptest runnexttest", "CATG64.py": "apptest dnatest", "tests/rig.py": "ncbiapptest lenstest", "tests/wire.py": "servetest duotest"}
+       "net": "webgettest webcachetest manytest imgnettest servetest duotest", "roots": "x509test tlstest", "sound": "soundtest desksoundtest hdatest", "std": "apptest", "svm": "", "task": "tasktest multiwintest savertest memtest",
+       "term": "apptest guitest savertest usbtest", "tips": "tiptest", "tls": "tlstest", "x509": "x509test"}
+LIB.update({n: "" for n in ("hv", "hvbios", "hvnet", "hvpc", "hvscreen")})
+LIB.update({"hvmem": "memtest", "pci": "hdatest ahcitest usbtest", "hda": "hdatest", "ahci": "ahcitest", "usb": "usbtest"})     # (hvtest is in the core job)
+FILES = {"tests/qemu.py": "hdatest ahcitest usbtest memtest", "tests/usbwork.aa": "usbtest", "tests/diskwork.aa": "ahcitest", "examples/kernel.aa": "apptest runnexttest", "CATG64.py": "apptest dnatest", "tests/rig.py": "ncbiapptest lenstest", "tests/wire.py": "servetest duotest"}
 EVERY = ("runtime", "tests/emu.py")                            # the machine itself
 
 

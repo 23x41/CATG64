@@ -187,9 +187,11 @@ milliseconds while one prints or computes. The timer interrupt stops a program t
 computes, so an endless loop, also one in a web page's script, holds up nothing and its window
 closes with its button. It does so only while the program is in its own code: the
 kernel's routines keep their numbers in variables that all tasks share, so inside one of them, or in
-a handler of the program's that the kernel called, it waits for a later tick. There is one editor, one browser and one
-DNA output at a time (opening a second brings the first to the front); each can run beside the
-others and any number of disk programs. Pointing at a tile on the desktop gives the keys back to the
+a handler of the program's that the kernel called, it waits for a later tick. Every editor, and every window that
+builds a program or writes DNA, has memory of its own for it besides those 14 MB: 18 MB for a text and 68 MB for the assembler,
+taken when they are first needed and given back when the program in the window ends. So several files can be edited side by side
+and programs built next to an open web page. There is one browser at a time (opening a second brings the first to the front), and
+with less than about 500 MB of RAM also one editor and one DNA output. Pointing at a tile on the desktop gives the keys back to the
 desktop, so `d`, `e` and Enter work on it even while a program waits. With less RAM the desktop runs
 one program at a time, as before. Esc leaves the desktop once every window is
 closed.
@@ -212,7 +214,7 @@ game, over a screensaver. The edge of the screen blinks when it is done. `shot` 
 shows the pictures, and `CATG64.py pull` copies them to your computer.
 
 `tests/guitest.py` drives the desktop on the emulator with keys and the mouse,
-`tests/multiwintest.py` several windows at once, and `tests/tasktest.py` the
+`tests/multiwintest.py` several windows at once, `tests/memtest.py` that they stay out of each other's memory, and `tests/tasktest.py` the
 tasks.
 
 The screen is 1920 x 1080 (a 240 x 67 character console). `vbox` registers
@@ -612,7 +614,7 @@ Files in `lib/` are linked in automatically when a program uses one of their
 
 `std.aa` keeps a VGA text console with scrolling, a hardware cursor and
 colours, and mirrors everything to COM1 when a UART exists. Input reads the
-PS/2 keyboard (scancode set 1, with shift) and COM1. Setting `__KBHOOK` to the
+PS/2 keyboard (scancode set 1, with shift; in the OS a USB one too, `lib/usb.aa`) and COM1. Setting `__KBHOOK` to the
 address of a `( -- c | -1 )` routine replaces keyboard polling, as the kernel's
 IRQ driver does. Setting `__IDLE` to 1 lets GETC `hlt` while waiting; only do
 that when a timer interrupt is running.
@@ -646,7 +648,7 @@ that when a timer interrupt is running.
 | `0x10000000`–`0x16200000` | the desktop's seven tasks, 14 MB each, with 354 MB or more (`lib/task.aa`) |
 | `0x16400000`–`0x17500000` | the editor's text, cut lines and undo history, when there is room (`lib/edit.aa`) |
 | `0x18000000`–`0x18200000` | the hypervisor's own tables (`lib/svm.aa`) |
-| `0x18200000`+ | memory for virtual PCs, up to 4 GB (`lib/hvmem.aa`) |
+| `0x18200000`+ | memory for virtual PCs, up to 4 GB (`lib/hvmem.aa`), 2 MB of it for each USB controller, and the windows' own editors and assemblers (`lib/task.aa`) |
 
 The boot sector loads only the runtime. The runtime then reads your program
 and the built-in programs into a 24 KB buffer in low memory, a piece at a
@@ -700,9 +702,12 @@ desktop runs its programs as tasks with their own memory (`lib/task.aa`).
 
 ## Sound
 
-`lib/sound.aa` drives an AC'97 sound card (Intel 82801AA and its near
-relatives, which is what VirtualBox emulates) at 48 kHz, 16 bits, stereo. Most
-PCs made since about 2005 have Intel HD Audio instead, and there it finds no card.
+`lib/sound.aa` plays at 48 kHz, 16 bits, stereo, on an AC'97 sound card (Intel 82801AA and its near
+relatives, which is what our VirtualBox machine has) or on Intel HD Audio (`lib/hda.aa`), which most
+PCs made since about 2005 have. The HD Audio driver asks the sound chip how it is wired and switches
+on every analog output with something at it: line out, loudspeakers, headphones. They all play at once,
+plugging headphones in does not silence the loudspeakers, and there is no sound over HDMI. It is tested in
+QEMU, not on a real PC: some laptops need switches of their own for their loudspeakers, which it does not know.
 The kernel mixes up to eight voices in its timer interrupt, about 60 ms ahead
 of the card, so a call starts a sound and comes straight back.
 
@@ -1855,6 +1860,10 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `notestest` | the notes and calendar: the weekday of twelve days and the length of seven months against Python's `datetime`, leap years, century years and years before 1970 included; all 42 squares of a month, by clicking each one; writing, rubbing out and the order the lines are kept in, with `/notes.txt` compared byte for byte after every change; `N`, `P`, `T` and the arrows over the ends of months and years; today in green and the panel of the month's notes in the pixels; the OS's own build of it |
 | `viewtest` | the picture viewer: the pictures it draws worked out again dot for dot in Python from the same screen-to-picture sum -- fitted, one to one, zoomed in and moved about; the folder listed and sorted; `N`, `P`, space and the mouse round and round; a JPEG out of `tests/data` through `lib/img.aa`; the slide show on its clock; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
+| `memtest` | windows' own memory, in QEMU: three editors at once, programs and DNA built beside a page whose script checks its own data, two DNA outputs at once, all memory given back, and little RAM |
+| `usbtest` | USB keyboards and mice, in a QEMU machine without the old kind: keys, repeat, `KEYDOWN`, hubs, plugging in and pulling out |
+| `ahcitest` | the SATA driver, in QEMU: files read, written and read back out of the image; a disk of somebody else's left as it was |
+| `hdatest` | the HD Audio driver, in QEMU: the pitch, length and loudness of what came out of six machines' cards |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, also ones that only compute, the desktop with keys and mouse, several windows, the graphics calls |
@@ -1911,7 +1920,13 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
   to 16 MB together (about 2.8 MB is used now: a 2.1 MB kernel + 0.7 MB of
   built-ins; `tests/bigboot.aa` boots a 12 MB one). Programs on the data disk
   can be up to about 12 MB.
-* only ATA/IDE disks are supported, not AHCI/SATA, NVMe or CD-ROMs
+* disks: ATA/IDE and SATA (AHCI, `lib/ahci.aa`), not NVMe, RAID mode, USB or CD-ROMs. A SATA disk is only
+  used if a CATG64 file system is on it (`CATG64.py disk`), so a PC's own disks are left alone. Tested in QEMU,
+  not on a real PC
+* USB: keyboards and mice on an xHCI controller (USB 3, in PCs since about 2012), also behind hubs (`lib/usb.aa`);
+  no USB disks or anything else, no older controllers by themselves, and it needs about 400 MB of RAM. Something
+  plugged into a hub later is not noticed until the next start. Tested in QEMU and VirtualBox, not on a real PC
+* it starts through a BIOS: a PC with UEFI needs its compatibility mode (CSM), which many made since 2020 no longer have
 * the desktop runs up to seven programs at once, the shell one. The timer stops a program
   that only computes, but not the kernel's own long work (laying out a big page, assembling),
   and not a program on a stack of its own making. A program can't EXEC another one

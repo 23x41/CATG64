@@ -53,9 +53,12 @@
   ED_RUN __ED_RUNHOOK T           # ^R in the editor runs the file (lib/edit.aa)
   OK C "assembler, editor and network bridge linked" CR
   __SND_INIT C BOOT_NOSND J       # the sound card, if there is one (lib/sound.aa)
-  OK C "sound: AC'97, 48 kHz stereo, 8 voices" CR
+  OK C "sound: " &"HD Audio" &"AC'97" __SND_ON F K 2 E __GU_PICK C PUTS ", 48 kHz stereo, 8 voices" CR
 :BOOT_NOSND
-  DISKINIT !
+  __USB_INIT C D BOOT_NOUSB J     # keyboards and mice on USB (lib/usb.aa)
+  OK C "USB: keyboards and mice: " D PUTN CR
+:BOOT_NOUSB
+  ! DISKINIT !
   __FS_OK F BOOT_NOFS J
   OK C "disk: CATG64FS, " __FS_FREE C K 20 > PUTN " MB free" CR
   BOOT_DONE B
@@ -328,9 +331,9 @@
 # ---------------------------------------------------------------------
 :CMD_DISK
   DISKINIT DK_FOUND *
-  "no ATA disk found.  Attach one:  CATG64.py vbox os.img --disk apps.img" R
+  "no disk for CATG64 found.  Attach one:  CATG64.py vbox os.img --disk apps.img" R
 :DK_FOUND
-  "drive:   " __ATA_UNIT F K 8 M UNITNAMES A F PUTS
+  "drive:   " __ATA_UNIT F K 4 __MIN C K 8 M UNITNAMES A F PUTS
   "\nmodel:   " K 0
 :DK_M                             # IDENTIFY words 27-46, two characters per word, swapped
   D K 40 L DK_ME J
@@ -679,6 +682,7 @@
   __HV_TICK C N TI_EOI *          # with virtual PCs the timer is 10 times as fast (lib/hv.aa)
   __TICKS F K 1 A __TICKS T
   __SND_TICK C                    # mix the next 10 ms when something is playing
+  __USB_TICK C                    # USB keyboards and mice
 :TI_EOI
   K 0 EOI
   __TK_PREEMPT B                  # a task that has computed long enough gives way (lib/task.aa)
@@ -781,9 +785,10 @@
 :S_PS     .string "primary slave (0x1F0)"
 :S_SM     .string "secondary master (0x170)"
 :S_SS     .string "secondary slave (0x170)"
+:S_SATA   .string "SATA (AHCI)"
 :BASES    .byte "ACGT"
 .align 8
-:UNITNAMES .quad S_PM S_PS S_SM S_SS
+:UNITNAMES .quad S_PM S_PS S_SM S_SS S_SATA
 :LSBUF    .zero 4096
 :LOGOC    .quad 0
 :MEMSUM   .quad 0

@@ -1,0 +1,11 @@
+# tests/ahcitest.py: work for a disk driver, through the file system
+  &"/big.bin" &"/copy.bin" FSCOPY "copy " PUTN CR
+  &"/box" FSMKDIR "folder " PUTN CR
+  &"/notes.txt" &"/box/n.txt" FSCOPY "text " PUTN CR
+  &"/notes.txt" K 0 FSDEL "gone " PUTN CR
+  &"/odd.bin" FSFIND D "odd " K 0 G PUTN CR
+  &"/odd.bin" FSFIND BUF K 1 A FSLOAD "load " PUTN CR           # to an odd address
+  &"/odd.txt" BUF K 1 A K 5001 K 0 FSSAVE "save " PUTN CR           # and from one
+  R
+.align 8
+:BUF .zero 8200

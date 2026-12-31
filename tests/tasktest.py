@@ -60,6 +60,8 @@ prog = C.assemble("""MAIN B
 :RUNB
   ! &"pb" __EXEC C "B status " PUTN CR R
 :ROUND .quad 0
+.include "svm.aa"
+.include "hvmem.aa"
 """, "<tasktest>")
 out = io.BytesIO()
 em = C.Emulator(prog.items, out=out, inp=io.BytesIO(), bundle=bundle)
@@ -72,7 +74,8 @@ print("stopped:", why)
 
 check("NO TASKS" not in txt and "TOO LONG" not in txt, "the tasks ran and both ended")
 size = int(txt.split("vsize ")[1].split()[0]) if "vsize " in txt else 99999
-check(size <= 4096, f"a task's variables fit its save area ({size} bytes)")
+room = int(re.search(r"^\.const TK_SAVE +(\d+)", open(os.path.join(ROOT, "lib", "task.aa"), encoding="utf-8").read(), re.M)[1])
+check(size <= room, f"a task's variables fit its save area ({size} bytes)")
 check("slot 1" in txt and "slot 2" in txt, "two slots")
 check("CORRUPT" not in txt, "neither program saw the other's memory")
 check("A-done" in txt and "B-done" in txt and "A status 0" in txt and "B status 0" in txt, "both programs ended well")
@@ -125,6 +128,8 @@ prog = C.assemble("""MAIN B
   ! &"busy" __EXEC C "busy status " PUTN CR R
 :ROUND .quad 0
 :BUSY  .quad 0
+.include "svm.aa"
+.include "hvmem.aa"
 """ % (at["N1"], at["STOP"]), "<tasktest 2>")
 out = io.BytesIO()
 em = C.Emulator(prog.items, out=out, inp=io.BytesIO(), bundle=bundle, timer=5000)

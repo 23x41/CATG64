@@ -353,6 +353,11 @@ table.gds tbody tr{cursor:pointer}
 .enz span.many{border-color:var(--T)}
 
 /* the Screen tab: a program with a framebuffer, painted here */
+.artwrap{margin:10px 0 8px;background:#080412;border-radius:4px;overflow:hidden;position:relative}
+.artwrap canvas{display:block;width:100%;outline-offset:-3px}.artwrap canvas[hidden]{display:none}#art3{cursor:grab;touch-action:pan-y}#art3:active{cursor:grabbing}
+.artwrap .load{color:#c9cfe0;padding:28px 16px;margin:0;text-align:center}
+#artCtl label{display:flex;gap:6px;align-items:center;min-width:0;max-width:100%}#artB{min-width:0;flex:1 1 auto;max-width:100%}.arts{margin:10px 0 8px;min-height:1.4em}#artMore table{margin:8px 0}#artMore td,#artMore th{padding:3px 10px 3px 0;text-align:left}
+.regs{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.regs span{border:1px solid var(--line);border-left:4px solid var(--c,var(--line));border-radius:4px;padding:2px 7px;font-size:13px}
 .scrbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 .scrbar .mute{color:var(--mute);font-size:13px}
 .scrwrap{display:flex;justify-content:center;padding:10px;background:#07040e}
@@ -414,6 +419,7 @@ table.gds tbody tr{cursor:pointer}
         <button role="tab" aria-selected="false" data-p="pScr" title="A screen of its own">Screen</button>
         <button role="tab" aria-selected="false" data-p="pBio">Biology</button>
         <button role="tab" aria-selected="false" data-p="pCmp">Compare</button>
+        <button role="tab" aria-selected="false" data-p="pArt" title="The gene as pictures, plants and animals">Art</button>
         <button role="tab" aria-selected="false" data-p="pTrace" title="Step through"><span class="l">Step through</span><span class="s">Steps</span></button>
         <button role="tab" aria-selected="false" data-p="pDbg">Debug</button>
         <button role="tab" aria-selected="false" data-p="pMem">Memory</button>
@@ -451,6 +457,13 @@ table.gds tbody tr{cursor:pointer}
       <p id="scrNote">Click the picture and the keys go to the program, arrow keys included; the pointer goes to it too. The emulator runs every machine step of the drawing in Python, so a whole 320 x 240 screen costs about a million steps: programs that paint only what moves (like the <b>Pixels</b> example) keep up, and ones that repaint everything will crawl.
       <br><b>Playing <i>world</i> here is a curiosity, not a way to play it.</b> The page boots the whole OS, builds an island out of the three genomes you pick and then draws it, all in the emulator: about four minutes before the first frame, and then a frame every few seconds with the small picture (a minute a frame with the full one). The keys are the game's own — WASD or the arrows to walk, <kbd>Tab</kbd> for the info screen, <kbd>F</kbd> to fight, <kbd>Esc</kbd> to leave. To actually play it, run the OS on a machine or in a virtual one: the README says how, and the game manual is in <code>MANUALS/</code>.</p>
       <pre id="scrOut" hidden></pre>
+    </div>
+    <div class="pane" id="pArt" hidden>
+      <div class="pairs" id="artViews"></div>
+      <div class="artwrap"><canvas id="art2" tabindex="0" aria-label="The picture"></canvas><canvas id="art3" tabindex="0" aria-label="The picture, in 3-D. Drag to turn it" hidden></canvas><p class="load" id="artMsg" hidden></p></div>
+      <div class="ctl" id="artCtl"></div>
+      <p class="arts" id="artSay" aria-live="polite"></p>
+      <div id="artMore"></div>
     </div>
     <div class="pane" id="pTrace" hidden><p class="load">Run a program to step through it.</p></div>
     <div class="pane" id="pBio" hidden><p class="load">Load a gene to see its biology.</p></div>
@@ -505,6 +518,7 @@ table.gds tbody tr{cursor:pointer}
 <script src="bio.js"></script>
 <script src="ncbi.js"></script>
 <script src="crispr.js"></script>
+<script src="art.js"></script>
 <script>
 {
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
@@ -718,7 +732,7 @@ async function loadExample(i, run = true) {
   if (e.src === undefined) {                       // a big example: fetched only when picked
     const msg = `Downloading ${e.title}${e.bytes ? ` (${fmt(Math.round(e.bytes / 1024))} KB)` : e.ncbi ? " from NCBI" : ""}…`;
     $("ex").disabled = true; $("out").hidden = false; $("out").textContent = msg; $("status").textContent = msg;
-    if ($("pBio").hidden && $("pCmp").hidden) selectTab("pOut");
+    if ($("pBio").hidden && $("pCmp").hidden && $("pArt").hidden) selectTab("pOut");
     try { await exText(e); }
     catch (err) { $("out").textContent = "Could not download it: " + (err.message || err); $("status").textContent = ""; $("ex").disabled = false; return; }
     $("ex").disabled = false;
@@ -775,7 +789,7 @@ async function recompile() {
   compiled = r.v; labelAt = {};
   let pending = [];
   for (const row of compiled.rows) { if (row.label) pending.push(row.label); else if (row.a !== undefined) { for (const l of pending) labelAt[row.a] ??= l; pending = []; } }
-  gutter(); heat(); drawListing(); drawDna(); if (!$("pTrace").hidden) drawTrace(); if (!$("pBio").hidden) drawBio(); if (!$("pCmp").hidden) drawCompare();
+  gutter(); heat(); drawListing(); drawDna(); if (!$("pTrace").hidden) drawTrace(); if (!$("pBio").hidden) drawBio(); if (!$("pCmp").hidden) drawCompare(); if (!$("pArt").hidden) drawArt();
   const d = compiled.dna;
   if (!running && d) { $("status").innerHTML = `Read <b>${fmt(d.bases)}</b> bases from ${esc(d.format)}${d.records > 1 ? `, ${fmt(d.records)} records joined` : ""}${d.rna ? " (RNA: U read as T)" : ""}${d.skipped ? `, ${fmt(d.skipped)} ambiguous letters (N, R, Y …) skipped` : ""} · <b>${fmt(compiled.bytes)}</b> bytes of x86-64`; return; }
   if (!running) $("status").innerHTML = `<b>${fmt(compiled.bytes)}</b> bytes of x86-64 · <b>${fmt(compiled.user_ops)}</b> opcodes yours, ${fmt(compiled.ops - compiled.user_ops)} from the library · <b>${fmt(compiled.genome_len)}</b> bases of DNA`;
@@ -843,11 +857,12 @@ function selectTab(id) {
   if (b && b.offsetLeft < t.scrollLeft + 24) t.scrollLeft = b.offsetLeft - 32;
   else if (b && b.offsetLeft + b.offsetWidth > t.scrollLeft + t.clientWidth - 24) t.scrollLeft = b.offsetLeft + b.offsetWidth - t.clientWidth + 32;
   tabEdges();
-  for (const p of ["pOut", "pScr", "pBio", "pCmp", "pTrace", "pDbg", "pMem", "pMach", "pList", "pDna", "pCris"]) $(p).hidden = p !== id;
+  for (const p of ["pOut", "pScr", "pBio", "pCmp", "pArt", "pTrace", "pDbg", "pMem", "pMach", "pList", "pDna", "pCris"]) $(p).hidden = p !== id;
   if (id === "pTrace") drawTrace();
   if (id === "pDbg") drawDbg();
   if (id === "pMach") drawMach();
   if (id === "pCmp") drawCompare();
+  if (id === "pArt") drawArt();
   if (id === "pBio") drawBio();
   if (id === "pCris") drawCrispr();
   if (id !== "pScr" && scr.on) scrStop("stopped: another tab");
@@ -1019,7 +1034,7 @@ function drawReport() {
   let h = silent ? `<div class="gnote"><h3>The gene ran: real DNA just has nothing to print</h3>
     <p>Run read this DNA as a CATG64 program, each of its ${silent[1]} codons as one opcode. Running them took ${fmt(r.own)} steps (some codons ran more than once, some not at all); the rest of the count below is the library printing the line above. A real gene almost never spells out a print instruction, so that line is all it shows here. That is normal, not a fault. Only DNA made from a program, such as "Hello, as DNA", prints text.</p>
     <p>What this gene does in a cell, and what its codons did here:</p>
-    <div class="pairs"><button data-goto="pBio">Biology: its protein</button><button data-goto="pTrace">Step through it codon by codon</button><button data-goto="pCmp">Compare it with another gene</button></div></div>` : "";
+    <div class="pairs"><button data-goto="pBio">Biology: its protein</button><button data-goto="pTrace">Step through it codon by codon</button><button data-goto="pArt">See it as a picture, a plant, an animal</button><button data-goto="pCmp">Compare it with another gene</button></div></div>` : "";
   h += `<h3>What happened</h3><dl class="kv">
     ${r.dna ? `<dt>on the DNA</dt><dd>${fmt(r.dna.reached)} of ${fmt(r.dna.codons)} codons ran${r.dna.stops ? `, ${fmt(r.dna.stops)} stops` : ""} <button class="ln" data-goto="pMach" data-msec="dna">where, along the gene</button></dd>` : ""}
     <dt>ended</dt><dd>${esc(r.why)}${r.machine && (!result.ok || r.machine.crashes.length) ? ` <button class="ln" data-goto="pMach" data-msec="calls">registers and call stack at the stop</button>` : ""}</dd>
@@ -2996,7 +3011,7 @@ $("tourCard").addEventListener("click", e => {
 });
 
 // ---- share links: everything needed to see what you see, in the URL ----
-const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pTrace: "trace", pDbg: "debug", pMem: "mem", pMach: "machine", pList: "code", pDna: "dna", pCris: "crispr" };
+const TAB_KEYS = { pOut: "out", pBio: "bio", pCmp: "cmp", pArt: "art", pTrace: "trace", pDbg: "debug", pMem: "mem", pMach: "machine", pList: "code", pDna: "dna", pCris: "crispr" };
 const TAB_IDS = Object.fromEntries(Object.entries(TAB_KEYS).map(([k, v]) => [v, k]));
 let pendingLink = null, linkLoading = false;
 async function pack(s) {
@@ -3039,6 +3054,7 @@ async function shareLink() {
     const os = o => (o.strand === "+" ? "p" : "m") + o.start;
     if (cmpv.how !== "dna" && cmpv.res?.oa) { p.set("oa", os(cmpv.res.oa)); p.set("ob", os(cmpv.res.ob)); }
   }
+  if (tab === "pArt") artShare(p);
   if (selCodon && selCodon !== "ATG") p.set("codon", selCodon);
   const url = location.origin + location.pathname + "#" + p.toString();
   let copied = false; try { await navigator.clipboard.writeText(url); copied = true; } catch {}
@@ -3058,7 +3074,7 @@ function readLink() {
            tab: TAB_IDS[p.get("tab")] || "pOut", min: n("min", undefined), code: n("code", undefined),
            orf: orf && { strand: orf[1] === "p" ? "+" : "-", start: +orf[2] }, aa: n("aa", 0), step: n("step", 0),
            codon: /^[ACGT]{3}$/.test(p.get("codon") || "") ? p.get("codon") : null, edits,
-           vs: p.get("vs"), how: p.get("how") === "dna" ? "dna" : "prot", oa: orfOf("oa"), ob: orfOf("ob") };
+           art: artRead(p), vs: p.get("vs"), how: p.get("how") === "dna" ? "dna" : "prot", oa: orfOf("oa"), ob: orfOf("ob") };
 }
 async function startLink(L) {              // before Python is ready: put the program in the editor
   linkLoading = true;
@@ -3075,7 +3091,9 @@ async function startLink(L) {              // before Python is ready: put the pr
   $("raw").checked = L.raw; $("rawWrap").hidden = mode() === "aa";
   if (L.x86) $("x86").checked = true;
   if (L.dbg) dbgSet(L.dbg);
-  gutter(); pendingLink = L; return true;
+  gutter(); pendingLink = L; artWant = L.art;
+  if (L.tab === "pArt" && mode() !== "aa" && !L.edits.length) selectTab("pArt");       // these pictures need no Python
+  return true;
 }
 async function finishLink() {              // once Python is ready: run it and show the same view
   const L = pendingLink; pendingLink = null;
@@ -3219,6 +3237,196 @@ $("scrCanvas").addEventListener("mousemove", e => scrMouse(e, null));
 $("scrCanvas").addEventListener("mousedown", e => { $("scrCanvas").focus(); scrMouse(e, true); });
 $("scrCanvas").addEventListener("mouseup", e => scrMouse(e, false));
 
+
+// ---- the Art tab: lens, garden and creatures (examples/apps), painted by art.js ----
+// What is shown is what these say: the view, its K, the plant and what was done to it, the second
+// sequence and the family's story.  A share link holds the same.
+const ART = {
+  fractal: ["Fractal", "The <b>chaos game</b>: start in the middle and go half of the way to the corner of each base in turn. After K bases you are in a square that only that run of K bases leads to, so the picture counts every run at once. Bright squares are common runs, dark ones are runs this sequence avoids."],
+  walk: ["Walk", "Every base is a step: <b>A</b> up, <b>C</b> down, <b>G</b> right, <b>T</b> left, from red to violet. A stretch rich in one base pulls the line its way."],
+  dots: ["Dot plot", "The sequence runs across, the second one down. A dot is a run of K bases that both have: blue the same way round, pink on the other strand. What the two share shows as slanted lines; compared with itself, repeats show beside the diagonal."],
+  glass: ["Stained glass", "The longest gene from the middle out, a pane for each codon. Acid amino acids are red, basic ones blue, polar ones green, oily ones amber, glycine and proline violet, the stop is white."],
+  garden: ["Garden", "Each of the five longest genes grows a plant, drawn by its codons one after the other. Oily amino acids (<span class=\"mono\">AVLIMFW</span>) make the stem grow, acid ones (<span class=\"mono\">DE</span>) begin a branch, basic ones (<span class=\"mono\">KRH</span>) are leaves, <span class=\"mono\">G</span> is a flower, <span class=\"mono\">STNQCY</span> bend or twist the stem, <span class=\"mono\">P</span> ends a branch, and the stop is the big flower at the end. The third base of a codon only picks a shade, so many mutations are all but invisible. The drawing rules are invented; the genes, the genetic code and what mutations do are real."],
+  zoo: ["Creatures", "The longest gene of each sequence makes an animal. It is cut into eleven regions, one for each part from head to tail; which kinds of amino acids a region is rich in decides how that part looks. A child takes each region whole from one parent, crosses over at least once, and has one new base. The body plan is invented; the genes, crossing over and what mutations do to a protein are real."],
+};
+const ART_PAIR = "small/cat-agouti", ART_KEYS = "bxyzXYZ12";
+let artWant = null, artRaf = 0, artStage = null;
+let art = { key: "", view: "fractal", kf: 0, kd: 0, b: "", sel: 0, edits: {}, who: 1, far: 5, ang: 0, cx: 0, seq: "", genes: null, fam: null, plants: [], grown: [], step: [0, 0, 0], round: [100, 440, 780], still: matchMedia("(prefers-reduced-motion: reduce)").matches, say: "" };
+const artNew = () => ({ kf: 0, kd: 0, b: "", sel: 0, edits: {}, who: 1, far: 5, ang: 0, cx: 0, story: "", genes: null, fam: null, plants: [], grown: [], say: "" });
+const artIn3d = () => art.view === "garden" || art.view === "zoo";
+
+function artRead(p) {                     // what a link says about the tab
+  const n = (k, lo, hi) => { const v = Math.round(+p.get(k)); return p.has(k) && v >= lo && v <= hi ? v : undefined; };
+  const view = Object.hasOwn(ART, p.get("art") || "") ? p.get("art") : null; if (!view) return null;
+  const sel = n("plant", 1, 5), grow = (p.get("grow") || "").split(".").slice(0, 500).map(x => /^(\d{1,4})([ACGT-])$/.exec(x)).filter(m => m && +m[1] > 0).map(m => m[2] === "-" ? { i: +m[1] - 1, del: 1 } : { i: +m[1] - 1, b: m[2] });
+  return { view, kf: n("k", 1, 9) || 0, kd: n("k", 4, 16) || 0, b: p.get("mate") === "none" ? "" : p.get("mate") || (view === "zoo" ? ART_PAIR : ""), sel: sel ? sel - 1 : 0, edits: grow.length ? { [sel ? sel - 1 : 0]: grow } : {},
+           story: [...(p.get("story") || "")].filter(c => ART_KEYS.includes(c)).slice(0, 500).join(""), who: n("who", 1, 3) !== undefined ? n("who", 1, 3) - 1 : 1 };
+}
+function artShare(p) {
+  p.set("art", art.view);
+  if (art.view === "fractal" && art.kf) p.set("k", art.kf);
+  if (art.view === "dots" && art.kd) p.set("k", art.kd);
+  if (art.view === "dots" && art.b || art.view === "zoo") p.set("mate", art.b || "none");
+  if (art.view === "garden") { p.set("plant", art.sel + 1); const e = art.edits[art.sel]; if (e?.length) p.set("grow", e.map(x => (x.i + 1) + (x.del ? "-" : x.b)).join(".")); }
+  if (art.view === "zoo") { if (art.fam?.story) p.set("story", art.fam.story); if (art.who !== 1) p.set("who", art.who + 1); }
+}
+
+async function artSecond() {              // the second sequence, as bare bases; null: none
+  const e = art.b && exById(art.b); if (!e) return null;
+  if (e.src === undefined) { artMsg(`Downloading ${esc(e.title)}…`); await exText(e); }
+  return Art.clean(Bio.parse(e.src).seq);
+}
+function artMsg(html) { $("artMsg").hidden = !html; $("artMsg").innerHTML = html || ""; if (html) $("art2").hidden = $("art3").hidden = true; else { $("art2").hidden = artIn3d(); $("art3").hidden = !artIn3d(); } }
+const artTitle = id => (exById(id)?.title || "").replace(/, [\d,]+ bases$/, "");
+
+let artTurn = 0;
+async function drawArt() {
+  const mine = ++artTurn, src = bioSource(), seq = src ? Art.clean(src.seq) : "", key = seq.length + ":" + hashStr(seq);
+  if (key !== art.key || artWant) {
+    const old = art.view; art = { ...art, ...artNew(), key, seq, view: old };
+    if (artWant && seq.length) { art = { ...art, ...artWant }; artWant = null; }
+    else if (art.view === "zoo") art.b = ART_PAIR;
+  }
+  $("artViews").innerHTML = Object.entries(ART).map(([k, v]) => `<button data-art="${k}" class="${k === art.view ? "on" : ""}" aria-pressed="${k === art.view}">${v[0]}</button>`).join("");
+  $("artMore").innerHTML = ""; $("artSay").textContent = "";
+  const stop = (html) => { $("artCtl").innerHTML = ""; artMsg(html); };
+  if (seq.length < 20) return stop(src ? "This needs 20 bases or more." : "Put a gene in the editor first: load one from the examples (Real genes from NCBI), or paste DNA.");
+  let b = null; const two = art.view === "dots" || art.view === "zoo";
+  if (two) { try { b = await artSecond(); } catch (err) { if (mine === artTurn) { artCtl(); artMsg(`Could not download it: ${esc(err.message || err)}`); } return; } if (mine !== artTurn) return; }
+  if (b && b.length < 20) b = null;
+  if (["glass", "garden", "zoo"].includes(art.view)) {
+    art.genes ||= Art.genes(seq);
+    if (!art.genes.length) { stop(`No gene of 20 amino acids or more in this sequence. ${art.view === "glass" ? "" : "Fractal, Walk and Dot plot work with any DNA."}`); return; }
+  }
+  if (art.view === "garden") artGrow();
+  if (art.view === "zoo") { const k = art.b + ":" + (b ? b.length : 0); if (!art.fam || art.famKey !== k) { art.fam = Art.family(seq, b, art.story || ""); art.famKey = k; art.story = ""; if (!art.fam.who[art.who]) art.who = art.fam.who[1] ? 1 : 0; art.far = b ? 11.5 : 6; art.cx = (b ? 0 : art.who - 1) * Art.BETWEEN; art.say = art.fam.says; } }
+  artMsg(""); artCtl();
+  if (!artIn3d()) { artPaint(b); return; }
+  if (artStage === null) { try { artStage = Art.stage($("art3")) || false; } catch (err) { console.error(err); artStage = false; } }
+  if (!artStage) { artMsg("This needs WebGL 2, which this browser doesn't have or has turned off. The four flat pictures work without it."); return; }
+  artSize($("art3")); artTell(); artLoop();
+}
+function artSize(c) {                     // as sharp as the screen, and never taller than what one can see
+  const w = Math.max(240, $("pArt").clientWidth - 26), h = Math.round(Math.max(240, Math.min(w * .62, innerHeight * .7, 620))), d = Math.min(2, devicePixelRatio || 1);
+  const W = Math.round(w * d), H = Math.round(h * d); c.style.height = h + "px";
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; return true; }
+}
+function artPaint(b) {
+  const c = $("art2"), o = { a: art.seq, k: 0 }; artSize(c); let cut = "";
+  if (art.view === "fractal") o.k = art.kf || Art.fractalK(art.seq.length);
+  if (art.view === "dots") {
+    const most = 200000; o.b = b || o.a; if (Math.max(o.a.length, o.b.length) > most) { o.a = o.a.slice(0, most); o.b = o.b.slice(0, most); cut = ` (the first ${fmt(most)} bases of each)`; }
+    o.k = art.kd || Art.dotsK(o.a.length, o.b.length);
+  }
+  if (art.view === "glass") o.gene = art.genes[0].seq;
+  art.k = o.k; const say = Art.paintLens(c, art.view, o); art.say = say + cut + "."; $("artSay").textContent = art.say;
+  const kv = $("artK"); if (kv) kv.textContent = o.k;
+  $("artMore").innerHTML = `<p class="note">${ART[art.view][1]}</p>`;
+}
+function artGrow(from) {                  // the plants, each with what was done to it
+  art.genes.slice(0, 5).forEach((g, i) => {
+    let s = g.seq.slice(0, 1200), says = "";
+    art.edits[i] = (art.edits[i] || []).filter(e => { if (e.i >= s.length || (e.b && s[e.i] === e.b) || s.length < 60) return false; [s, says] = Art.editPlant(s, e); return true; });
+    const n = Art.drawn(s).length, parts = Art.plant(s);
+    art.plants[i] = { seq: s, parts, says, n, size: Art.sizeOf(parts, n), hue: Art.codon(s, 3) };
+    if (art.grown[i] === undefined) art.grown[i] = art.still ? 1e4 : 0;
+  });
+  art.sel = Math.min(art.sel, art.plants.length - 1);
+  if (from !== undefined) { art.grown[art.sel] = art.still ? 1e4 : from; } else art.cx = art.sel * Art.APART;
+  art.say = art.plants[art.sel].says;
+}
+function artCtl() {
+  const v = art.view, b = (act, text, title, off) => `<button data-do="${act}"${title ? ` title="${title}"` : ""}${off ? " disabled" : ""}>${text}</button>`; let h = "";
+  if (v === "fractal" || v === "dots") h += `${b("k-", "−", "shorter runs")}<span>K <b id="artK"></b></span>${b("k+", "+", "longer runs")}`;
+  if (v === "dots" || v === "zoo") h += `<label>${v === "dots" ? "against" : "with"} <select id="artB"><option value="">${v === "dots" ? "itself" : "nobody"}</option>${examples.filter(e => e.mode === "dna" && e.id !== "paste" && (!e.ncbi || e.meta.title || e.id === art.b) && (v === "dots" || !e.bytes || e.bytes < 2e6 || e.id === art.b)).map(e => `<option value="${esc(e.id)}"${e.id === art.b ? " selected" : ""}>${esc(e.title)}</option>`).join("")}</select></label>`;
+  if (v === "garden") h += b("prev", "‹", "the plant before") + `<span>plant <b>${art.sel + 1}</b> of ${art.plants.length}</span>` + b("next", "›", "the next plant") + b("m", "Mutate", "one base becomes another (M)") + b("d", "Delete a base", "and every codon after it is read differently (D)") + b("u", "Undo", "take the last change back (U)", !art.edits[art.sel]?.length) + b("r", "Grow again", "(R)");
+  if (v === "zoo") { const w = art.fam?.who || [];
+    h += b("b", "Breed", "a new child (B)", !(w[0] && w[2])) + ["left", "child", "right"].map((n, i) => w[i] ? `<button data-do="w${i}" class="${art.who === i ? "on" : ""}" aria-pressed="${art.who === i}">${w[2] || w[1] ? n : "the animal"}</button>` : "").join("")
+      + b("m", "Mutate", "one new base in the chosen one (M)") + b("u", "Undo", "its gene as it was (U)") + b("1", "Child is left parent", "so that you can go on breeding (1)", !w[1]) + b("2", "Child is right parent", "(2)", !w[1]); }
+  if (artIn3d()) h += b("far-", "Nearer", "(+)") + b("far+", "Farther", "(−)") + b("still", art.still ? (v === "zoo" ? "Walk" : "Sway") : "Stand still", "(space)");
+  $("artCtl").innerHTML = h + b("share", "Share this", "Copy a link that opens this very picture") + b("png", "Save picture");
+}
+function artTell() {                      // the line and the numbers under a 3-D picture
+  $("artSay").textContent = art.say ? art.say[0].toUpperCase() + art.say.slice(1) + "." : "";
+  let h = "";
+  if (art.view === "garden") {
+    const g = art.genes[art.sel], P = art.plants[art.sel], n = k => P.parts.filter(p => p.kind === k).length;
+    h = `<p>Gene ${art.sel + 1}: ${fmt(g.aa)} amino acids on the ${g.sign > 0 ? "given" : "other"} strand, from base ${fmt(g.start + 1)}${g.sign > 0 ? "" : " of it"}. The plant is drawn by ${fmt(P.n)} codons: ${n("leaf")} leaves, ${n("flower")} flowers${art.edits[art.sel].length ? `, after ${art.edits[art.sel].length} change${art.edits[art.sel].length > 1 ? "s" : ""}` : ""}.</p>`;
+  } else {
+    const F = art.fam, A = F.who[art.who], own = art.who === 1 && F.of;
+    if (F.who[0] && !F.who[2] && art.b) h += `<p>${esc(artTitle(art.b))} has no gene of 20 amino acids or more, so there is only one animal.</p>`;
+    h += `<p>${["The left one", "The child", "The right one"][art.who]}: ${fmt(A.seq.length / 3)} codons${A.stop ? `, read to the stop at codon ${fmt(A.stop + 1)}` : ""}.${own ? " Its parts come from the <b>left</b> or the <b>right</b> parent:" : ""}</p>
+      <div class="regs">${Art.REGIONS.map((r, i) => `<span style="--c:${own ? (F.of[i] === 1 ? "#e0912a" : "#2aa7d0") : "var(--line)"}"${own ? ` title="from the ${F.of[i] === 1 ? "left" : "right"} parent"` : ""}>${r}${own ? ` · ${F.of[i] === 1 ? "left" : "right"}` : ""}${A.read[i] ? "" : " (missing)"}</span>`).join("")}</div>`;
+  }
+  $("artMore").innerHTML = h + `<p class="note">${ART[art.view][1]} Drag the picture to turn it.</p>`;
+}
+let artLast = 0;
+function artFrame(dt) {                   // dt: hundredths of a second, the OS's ticks
+  const S = artStage, a = art.ang; artSize($("art3"));
+  if (art.view === "garden") {
+    const to = art.sel * Art.APART; art.cx += (to - art.cx) * Math.min(1, dt / 12);
+    if (!art.still) { art.clock = (art.clock || 0) + dt; }
+    const sway = a + 100 * Math.sin((art.clock || 0) * Math.PI / 512), t = sway * Math.PI / 512; S.lawn(art.cx, 0x2E6A34, 0x337238);
+    art.plants.forEach((P, i) => { art.grown[i] = Math.min(1e4, art.grown[i] + dt * .2); Art.plantOn(S, P, i * Art.APART, i * 200, art.grown[i]); });
+    S.show({ eye: [art.cx + Math.sin(t) * art.far, 2, -Math.cos(t) * art.far], yaw: -sway, pitch: -12, top: 0x1A1450, low: 0xF08070, fog: 0xB05878, near: art.far + 3, far: art.far + 24 });
+    return art.still && art.grown.every((g, i) => g > art.plants[i].n + 12) && Math.abs(to - art.cx) < .01;
+  }
+  const w = art.fam.who, both = w[0] && w[2], to = both && art.far > 9 ? 0 : (art.who - 1) * Art.BETWEEN; art.cx += (to - art.cx) * Math.min(1, dt / 12);
+  const t = a * Math.PI / 512; S.lawn(art.cx, 0x3A7A3C, 0x428646);
+  w.forEach((A, i) => { if (!A) return;
+    if (!art.still && !(A.stop && !A.read[10])) { art.step[i] += dt * 9; art.round[i] += dt * 9 * A.stride * .4244; }       // it goes as far as its feet do
+    Art.animalOn(S, A, (i - 1) * Art.BETWEEN, art.round[i] % 1024, art.step[i] % 1024); });
+  S.show({ eye: [art.cx + Math.sin(t) * art.far, 1.6 + .2 * art.far, -Math.cos(t) * art.far], yaw: -a, pitch: -22, top: 0x203060, low: 0xF0B070, fog: 0x7E6A67, near: art.far + 2, far: art.far + 20 });
+  return art.still && Math.abs(to - art.cx) < .01;
+}
+function artLoop() {                      // until the tab is left, or nothing moves any more
+  if (artRaf) return; artLast = performance.now();
+  const go = now => { artRaf = 0; if ($("pArt").hidden || !artIn3d() || !artStage || $("art3").hidden) return;
+    const dt = Math.min(12, Math.max(0, (now - artLast) / 10)); artLast = now; if (!artFrame(dt)) artRaf = requestAnimationFrame(go); };
+  artRaf = requestAnimationFrame(go);
+}
+async function artDo(c) {
+  const v = art.view, rnd = n => Math.floor(Math.random() * n), F = art.fam;
+  if (c === "k-" || c === "k+") { const d = c === "k+" ? 1 : -1; if (v === "fractal") art.kf = Math.min(9, Math.max(1, art.k + d)); else art.kd = Math.min(16, Math.max(4, art.k + d)); drawArt(); return; }
+  if (c === "share") { await shareLink(); const s = $("status").textContent.split("(")[0]; $("artSay").textContent = /copied/i.test(s) ? "Link copied: it opens this very picture." : "Your link is in the line at the bottom."; return; }
+  if (c === "png") { const a = document.createElement("a"); a.download = `catg64-${v}.png`; if (artIn3d()) artFrame(0); $(artIn3d() ? "art3" : "art2").toBlob(b => { a.href = URL.createObjectURL(b); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }); return; }
+  if (!artIn3d() || !artStage) return;
+  if (c === "far-") art.far = Math.max(3, art.far * .875); else if (c === "far+") art.far = Math.min(15, art.far * 1.125);
+  else if (c === "still") { art.still = !art.still; }
+  else if (v === "garden") {
+    const P = art.plants[art.sel], E = art.edits[art.sel], n = Math.max(1, 3 * P.n - 3);
+    if (c === "prev" || c === "next") { art.sel = (art.sel + (c === "next" ? 1 : art.plants.length - 1)) % art.plants.length; art.say = art.plants[art.sel].says; }
+    else if (c === "m" && E.length < 500) { const i = 3 + rnd(n); E.push({ i, b: "TCAG".replace(P.seq[i], "")[rnd(3)] }); artGrow(Math.floor(i / 3)); }
+    else if (c === "d" && E.length < 500) { if (P.seq.length < 90) art.say = "too short to lose another base"; else { const i = 3 + rnd(n); E.push({ i, del: 1 }); artGrow(Math.floor(i / 3)); } }
+    else if (c === "u" && E.length) { const e = E.pop(); artGrow(Math.floor(e.i / 3)); art.say = E.length ? "the last change is taken back" : "the gene as it is in the file"; }
+    else if (c === "r") art.grown[art.sel] = 0; else return;
+  } else {
+    if (/^w\d$/.test(c)) { art.who = +c[1]; if (art.far > 9) art.far = 6; }
+    else if (F.story.length >= 500 && c !== "u") art.say = "that is as long as a family's story gets in one link: start again with another partner";
+    else if (c === "b" || c === "1" || c === "2") { if (F.step(c)) art.who = c === "b" ? 1 : c === "1" ? 0 : 2; art.say = F.says; }
+    else if (c === "m" || c === "u") { F.step((c === "m" ? "xyz" : "XYZ")[art.who]); art.say = F.says; }
+    else return;
+  }
+  const at = document.activeElement?.dataset?.do; artCtl(); if (at) $("artCtl").querySelector(`[data-do="${at}"]`)?.focus();
+  artTell(); artLoop();
+}
+$("artViews").addEventListener("click", e => { const b = e.target.closest("[data-art]"); if (!b) return; art.view = b.dataset.art; art.far = art.view === "garden" ? 5 : 11.5; art.ang = 0; if (art.view === "zoo" && !art.b) art.b = ART_PAIR; drawArt(); });
+$("artCtl").addEventListener("click", e => { const b = e.target.closest("[data-do]"); if (b) artDo(b.dataset.do); });
+$("artCtl").addEventListener("change", e => { if (e.target.id === "artB") { art.b = e.target.value; art.kd = 0; art.who = 1; drawArt(); } });
+for (const id of ["art2", "art3"]) $(id).addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const d3 = artIn3d(), k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const c = k === "+" || k === "=" ? (d3 ? "far-" : "k+") : k === "-" ? (d3 ? "far+" : "k-") : !d3 ? "" : k === " " ? "still" : art.view === "garden" ? { ArrowLeft: "prev", ArrowRight: "next", m: "m", d: "d", u: "u", r: "r" }[k]
+    : k === "ArrowLeft" || k === "ArrowRight" ? (() => { const w = [0, 1, 2].filter(i => art.fam.who[i]), i = w.indexOf(art.who); return "w" + w[(i + (k === "ArrowRight" ? 1 : w.length - 1)) % w.length]; })() : "bmu12".includes(k) && k.length === 1 ? k : "";
+  if (c) { e.preventDefault(); artDo(c); }
+});
+{
+  let from = null;
+  $("art3").addEventListener("pointerdown", e => { from = [e.clientX, art.ang]; $("art3").setPointerCapture(e.pointerId); });
+  $("art3").addEventListener("pointermove", e => { if (!from) return; art.ang = from[1] + (e.clientX - from[0]) * 1.2; if (artStage) artLoop(); });
+  for (const n of ["pointerup", "pointercancel"]) $("art3").addEventListener(n, () => { from = null; });
+  let wide = 0; new ResizeObserver(() => { const w = $("pArt").clientWidth; if (!w || w === wide) return; const first = !wide; wide = w; if (first || $("pArt").hidden) return; if (artIn3d()) { if (artStage) artLoop(); } else if (!$("art2").hidden) drawArt(); }).observe($("pArt"));
+}
 
 // ---- world itself: the whole OS, booted in the page with the game on its disk ----
 const W_PICK = { wCre: "human-beta-globin", wLand: "human-insulin", wGard: "cat-agouti" };

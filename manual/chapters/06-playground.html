@@ -31,6 +31,7 @@ the 96 real genes in three groups, <b>Load from NCBI</b> and <b>Your own DNA</b>
 <tr><td><b>Screen</b></td><td>a program with a framebuffer of its own, painted in the page: pixels, keys and the pointer. See <a href="#the-screen-tab">The Screen tab</a></td></tr>
 <tr><td><b>Biology</b></td><td>the DNA read as a gene: composition, ORFs, proteins, codon usage, mutations. See <a href="@dna#the-biology-tab">the Biology tab</a></td></tr>
 <tr><td><b>Compare</b></td><td>the DNA against another sequence: proteins aligned, or whole DNA. See <a href="@dna#compare">Compare</a></td></tr>
+<tr><td><b>Art</b></td><td>the DNA as pictures, plants and animals. See <a href="#the-art-tab">The Art tab</a></td></tr>
 <tr><td><b>Steps</b></td><td>the run, step by step: play, scrub, step; the stack before and after, registers, call stack, output so far, and each step's line or base</td></tr>
 <tr><td><b>Debug</b></td><td>the step debugger: breakpoints, stepping, watches; with real x86, instruction stepping</td></tr>
 <tr><td><b>Memory</b></td><td>your program's variables with every write, the bytes of its data, and the stacks</td></tr>
@@ -65,6 +66,24 @@ paints only what moves -- the <b>Pixels</b> example is written that way on purpo
 with your keys; one that repaints everything every frame will crawl, and the tab says so when it
 falls below a frame and a half a second. The real OS, running on a real machine or in a virtual
 one, draws at the speed of the machine instead.</p>
+
+<h2>The Art tab</h2>
+<p>Six views of the DNA in the editor, by the rules of three CATG64 OS programs: <code>lens</code>, <code>garden</code> and <code>creatures</code>. The page draws them itself,
+so they are there at once, before Python has started. A gene grows the same plant and the same animal here as in the OS.</p>
+<div class="tbl"><table>
+<thead><tr><th>view</th><th>shows</th></tr></thead>
+<tbody>
+<tr><td><b>Fractal</b></td><td>the chaos game: how often every run of K bases comes, each in a square of its own</td></tr>
+<tr><td><b>Walk</b></td><td>a step for each base: A up, C down, G right, T left</td></tr>
+<tr><td><b>Dot plot</b></td><td>the runs of K bases this sequence shares with itself or another: blue the same way round, pink on the other strand</td></tr>
+<tr><td><b>Stained glass</b></td><td>the longest gene from the middle out, a pane for each codon, coloured by the kind of amino acid</td></tr>
+<tr><td><b>Garden</b></td><td>a plant for each of the five longest genes. <b>Mutate</b> changes a base and <b>Delete a base</b> takes one away; the line below says what that did to the protein</td></tr>
+<tr><td><b>Creatures</b></td><td>an animal from the longest gene of this sequence, one from a second sequence, and their child. Breed again, mutate one, or let the child take a parent's place</td></tr>
+</tbody></table></div>
+<p>Drag the garden or the animals to turn them. With the picture in focus the OS's keys work too: <kbd>M</kbd> mutate, <kbd>U</kbd> undo, <kbd>D</kbd> delete a base, <kbd>R</kbd> grow again,
+<kbd>B</kbd> breed, <kbd>1</kbd> <kbd>2</kbd> child becomes a parent, arrows choose, <kbd>+</kbd> <kbd>-</kbd> zoom (or change K), <kbd>Space</kbd> stands still.
+<b>Share this</b> copies a link to exactly this picture, mutations and family included, and <b>Save picture</b> makes a PNG. The garden and the animals need WebGL 2; the other four don't.</p>
+<shot name="pg-art-garden,pg-art-zoo" class="pair">The Art tab with human β-globin: its genes as plants, then its animal on the left, the cat agouti gene's on the right and their child between them.</shot>
 
 <h2>The CRISPR tab</h2>
 <p>The <b>DNA</b> tab writes your program as a genome. The <b>CRISPR</b> tab asks the next
@@ -209,6 +228,9 @@ Your own code goes in the link compressed. Opening a link doesn't touch the work
 <tr><td class="m">edits=</td><td>base edits: <code>70T</code> substitute, <code>70-3</code> delete 3 from base 70, <code>70+A</code> insert before 70</td><td class="m">edits=70T</td></tr>
 <tr><td class="m">tab=</td><td>the open tab: <code>bio</code>, <code>cmp</code>, …</td><td class="m">tab=bio</td></tr>
 <tr><td class="m">vs=</td><td>Compare's sequence B</td><td class="m">vs=small/human-vasopressin</td></tr>
+<tr><td class="m">art= k=</td><td>the Art tab's view (<code>fractal walk dots glass garden zoo</code>) and its K</td><td class="m">tab=art&amp;art=fractal&amp;k=6</td></tr>
+<tr><td class="m">plant= grow=</td><td>Garden: which plant, and its changes: <code>58A</code> base 58 becomes A, <code>58-</code> it is deleted</td><td class="m">plant=2&amp;grow=58-.80T</td></tr>
+<tr><td class="m">mate= story= who=</td><td>the second sequence of Dot plot and Creatures, what was done to the family, a letter each (<code>b</code> breed, <code>1</code> <code>2</code> child becomes a parent, <code>x y z</code> mutate, <code>X Y Z</code> undo), and who is looked at. The dice come from the bases, so the same letters give the same family</td><td class="m">mate=small/cat-agouti&amp;story=b1b</td></tr>
 <tr><td class="m">src= kind= raw= in=</td><td>your own code (compressed), its kind, safety off, the input</td><td></td></tr>
 <tr><td class="m">orf= aa= code= min= step= codon=</td><td>the selected ORF and amino acid, the genetic code, the minimum ORF length, the trace step, the codon</td><td></td></tr>
 <tr><td class="m">dbg=</td><td>breakpoints and watches</td><td></td></tr>
@@ -219,6 +241,9 @@ Your own code goes in the link compressed. Opening a link doesn't touch the work
 <li><a href="https://23x41.github.io/CATG64/#ex=large/sars-cov-2&amp;edits=23403G&amp;tab=bio">SARS-CoV-2 spike D614G</a></li>
 <li><a href="https://23x41.github.io/CATG64/#ex=medium/human-cftr&amp;edits=1591-3&amp;tab=bio">CFTR ΔF508, cystic fibrosis</a></li>
 <li><a href="https://23x41.github.io/CATG64/#ex=small/human-oxytocin&amp;tab=cmp&amp;vs=small/human-vasopressin">oxytocin vs vasopressin</a></li>
+<li><a href="https://23x41.github.io/CATG64/#ex=small/human-beta-globin&amp;tab=art&amp;art=garden">β-globin's genes as a garden</a></li>
+<li><a href="https://23x41.github.io/CATG64/#ex=small/human-beta-globin&amp;tab=art&amp;art=zoo&amp;mate=small/cat-agouti&amp;story=b1b">a β-globin animal's grandchild</a></li>
+<li><a href="https://23x41.github.io/CATG64/#ex=small/phage-phix174&amp;tab=art&amp;art=fractal&amp;k=6">the phage φX174 as a fractal</a></li>
 <li><a href="https://23x41.github.io/CATG64/#tour">the guided tour</a></li>
 </ul>
 

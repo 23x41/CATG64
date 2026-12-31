@@ -40,7 +40,7 @@ pages, `F` fights what stands beside you, `Esc` leaves. The whole game is in
 **[the game manual](MANUALS/world-game-manual.pdf)**; everything else in the
 system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
-**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (205 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
+**[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (207 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
 **All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
@@ -397,6 +397,16 @@ to 34.9%. What is left genuinely cannot be recoded: `K`'s own codon is `AAA`, an
 every genome opens with a six-codon length field whose top groups are zero, so
 nine to sixteen A's start every genome ever compiled.
 `playground/crispr.js`, `tests/crisprtest.js`, `tests/packtest.py`.
+
+**Art** draws the DNA in the editor by the rules of the OS's `lens`, `garden` and
+`creatures`: a fractal, a walk, a dot plot, stained glass, a garden of its five
+longest genes, and an animal bred with another gene's. The page paints them itself
+(2-D canvas and WebGL 2), so they need no Python, and `tests/arttest.py` holds them
+to the models that test the OS's programs: the same gene is the same plant and the
+same animal in both. A share link carries the mutations and the whole family:
+[a garden](https://23x41.github.io/CATG64/#ex=small/human-beta-globin&tab=art&art=garden),
+[a family](https://23x41.github.io/CATG64/#ex=small/human-beta-globin&tab=art&art=zoo&mate=small/cat-agouti&story=b1b).
+`playground/art.js`, `tests/arttest.py`.
 
 **Debug** runs a program that pauses: click a line number for a breakpoint
 (or pause at a label, an opcode, a codon, a base of the DNA, a write to a
@@ -1907,6 +1917,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `imgtest` `jpegtest` `webptest` `imgnettest` | PNG and GIF, JPEG, WebP and SVG, pictures over the network (some need Pillow) |
 | `machinetest` `debugtest` `x86test` `x86debugtest` | the playground's machine state, debugger and x86 interpreter |
 | `biotest.js` `ncbitest.js` `crisprtest.js` | the playground's biology, NCBI loading and CRISPR |
+| `arttest` | the playground's Art tab: every plant, animal, child and mutation equal to the models of `garden` and `creatures`, and the pictures of `lens` worked out once more |
 | `trainer/test.py` | the Android app's stepper (after `trainer/data.py`) |
 
 `.github/workflows/tests.yml` runs nearly all of them on every push to `main`, in

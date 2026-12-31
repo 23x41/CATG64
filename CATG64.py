@@ -2364,12 +2364,13 @@ def vbox(args):
         r = subprocess.run([vbm, *a], capture_output=True, text=True)
         if check and r.returncode: raise CATGError(f"VBoxManage {' '.join(a)} failed:\n{r.stderr.strip()}")
         return r
+    cpus = args.cpus or max(1, min(4, (os.cpu_count() or 2) // 2))       # (lib/smp.aa uses up to eight)
     exists = vb("showvminfo", name, "--machinereadable", check=False)
     if exists.returncode:
         print(f"creating VirtualBox VM {name!r}")
         vb("createvm", "--name", name, "--ostype", "Other_64", "--register")
         vb("modifyvm", name, "--memory", str(args.memory), "--ioapic", "on", "--x86-long-mode", "on",
-           "--nic1", "none")
+           "--nic1", "none", "--cpus", str(cpus))
     else:
         if 'VMState="running"' in exists.stdout or 'VMState="paused"' in exists.stdout:
             print(f"powering off running VM {name!r}")
@@ -2386,6 +2387,11 @@ def vbox(args):
         if m and int(m.group(1)) < args.memory:
             print(f"raising {name!r} memory from {m.group(1)} MB to {args.memory} MB")
             vb("modifyvm", name, "--memory", str(args.memory))
+        # and one processor, from before programs could use more.  --cpus N is taken as it is
+        m = re.search(r'^cpus=(\d+)$', exists.stdout, re.M)
+        if m and int(m.group(1)) != cpus and (args.cpus or m.group(1) == "1"):
+            print(f"giving {name!r} {cpus} processors instead of {m.group(1)}" if cpus > 1 else f"giving {name!r} 1 processor")
+            vb("modifyvm", name, "--cpus", str(cpus), "--ioapic", "on")
     # network card (lib/net.aa drives an Intel 82540EM on NAT), PS/2 mouse, video memory
     nic = ([] if args.keep_net else ["--nic1", "none"] if args.no_net else
            ["--nic1", "nat", "--nictype1", "82540EM", "--cableconnected1", "on"])
@@ -2587,6 +2593,7 @@ def main(argv=None):
     p.add_argument("--no-pad", action="store_true", help="build: don't pad the image (to whole MB, or to 1.44 MB with --floppy)")
     p.add_argument("--name", default="CATG64", help="vbox: VM name")
     p.add_argument("--memory", type=int, default=4096, help="vbox: RAM in MB (an older VM with less is raised to it)")
+    p.add_argument("--cpus", type=int, choices=range(1, 33), metavar="N", help="vbox: processors (half of this computer's, 4 at most; an older VM with one gets as many)")
     p.add_argument("--no-net", action="store_true", help="vbox: no network card")
     p.add_argument("--no-sound", action="store_true", help="vbox: no sound card")
     p.add_argument("--keep-net", action="store_true",

@@ -149,6 +149,23 @@ function whose next opcode is <code>R</code>:</p>
 entry. A task first reached from inside an interrupt handler starts with interrupts off, so its first opcode should be <code>STI</code>.
 The kernel's <code>tasks</code> command shows cooperative switching, and <code>tests/hwtest.aa</code> shows preemptive switching from the timer interrupt.</p>
 
+<h2 id="cores">More than one core</h2>
+<p>The OS runs on one processor core. The others, up to seven, sleep until a program gives them sums to do. <code>CORES ( -- n )</code> says how many there are and
+wakes them, <code>ONCORES ( routine parts bytes -- ok )</code> runs a routine for every part from 0 on, on all cores, and <code>SHARED ( -- address )</code> is
+memory that all of them see:</p>
+<term lang="aa">
+  WORK K 100 K 0 ONCORES !      # WORK for the parts 0 to 99, on every core there is
+:WORK                           # (part --)
+  D SUM C                       # ( part result )
+  Z K 3 < SHARED A T R          # result to SHARED + 8 * part
+</term>
+<p>Two cores can't keep their variables in the same place, so each works in a copy of the program, made when <code>ONCORES</code> begins: <code>bytes</code> of it, or
+all with 0. What a part writes to a variable is lost at the end, and its result goes to <code>SHARED</code>. A part calls the program's own routines, never the
+kernel's: no printing, no files. Whoever is done takes the next part. If a core crashes, <code>ONCORES</code> says 0 and the machine goes on. With one core the same
+program does one part after the other.</p>
+<p>The <a href="@disks#family">family tree</a> and the <a href="@disks#solid">3-D programs</a> work this way. With four cores, forty pictures of <code>garden</code> took 40 ticks
+instead of 237 in QEMU, and every dot is the same. The shell's <code>cpu</code> says how many cores there are; <code>CATG64.py vbox</code> gives a virtual machine up to four.</p>
+
 <h2>Devices</h2>
 <div class="tbl"><table>
 <thead><tr><th>device</th><th>how CATG64 talks to it</th><th>code</th></tr></thead>
@@ -158,6 +175,7 @@ The kernel's <code>tasks</code> command shows cooperative switching, and <code>t
 <tr><td>PS/2 keyboard and mouse</td><td>ports <code>0x60</code>/<code>0x64</code>; polled, or IRQ 1 in the kernel</td><td class="m">lib/std.aa, examples/kernel.aa</td></tr>
 <tr><td>USB keyboard and mouse</td><td>xHCI controllers (PCI class <code>0C 03 30</code>), hubs too; looked at on every timer tick</td><td class="m">lib/usb.aa</td></tr>
 <tr><td>SATA disks</td><td>AHCI controllers (PCI class <code>01 06 01</code>), by DMA</td><td class="m">lib/ahci.aa</td></tr>
+<tr><td>Other processor cores</td><td>found in ACPI's MADT table, woken through the local APIC at <code>0xFEE00000</code></td><td class="m">lib/smp.aa</td></tr>
 <tr><td>PIT timer</td><td>ports <code>0x40</code>–<code>0x43</code>, IRQ 0</td><td class="m">PITHZ</td></tr>
 <tr><td>PIC</td><td>ports <code>0x20</code>/<code>0x21</code>, <code>0xA0</code>/<code>0xA1</code></td><td class="m">IRQON IRQOFF EOI</td></tr>
 <tr><td>ATA/IDE disks</td><td>polled PIO, LBA28, both channels</td><td class="m">lib/disk.aa</td></tr>

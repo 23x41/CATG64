@@ -303,7 +303,8 @@ round bars, with a camera, light and fog.</p>
 <p>A corner is turned, moved and divided by its distance, and the triangle between three corners is filled row by row. For every pixel of the picture the depth buffer
 holds how near the nearest thing so far is, so things may be drawn in any order and may pass through each other. One divided by the distance changes evenly
 across a triangle, so the next pixel's depth is one addition away. A triangle that reaches behind the camera is cut first. Light and fog are worked out
-once a triangle. <code>tests/g3dtest.py</code> compares whole pictures with a ray caster written in Python, colour and depth of every pixel.</p>
+once a triangle. After <code>G3_CORES C</code> the triangles are written down first, and then all of the machine's <a href="@machine#cores">processor cores</a> fill
+the picture, a band each. <code>tests/g3dtest.py</code> compares whole pictures with a ray caster written in Python, colour and depth of every pixel.</p>
 
 <h3 id="settings">The machine as you like it: settings</h3>
 <shot name="settings"><code>settings</code>, on the <code>gene</code> row: the panel on the right is the desktop as these settings would draw it &mdash; the colours of the

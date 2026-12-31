@@ -171,6 +171,7 @@
 # writing it
 # ---------------------------------------------------------------------
 :__CONF_SAVE                   # (-- errno)
+  __CONF_SAVES F K 1 A __CONF_SAVES T
   __CF_OUT __CF_W T
   &"# CATG64 settings.  The `settings` program writes this file, the\n" __CF_PUT C
   &"# desktop reads it, and the kernel runs `boot` when it starts.\n" __CF_PUT C
@@ -248,6 +249,7 @@
 :__CF_OUT    .zero 1024
 :__CF_RAW    .zero 2048
 .align 8
+:__CONF_SAVES .quad 0           # how often it was written: the desktop looks whether that changed
 :__CF_NAM    .quad 0
 :__CF_I      .quad 0
 :__CF_V      .quad 0

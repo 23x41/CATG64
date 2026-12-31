@@ -326,7 +326,8 @@ class Bot:
                 want = {(int(x), int(y)) for k, x, y, _ in th if 4 <= k <= 7} or \
                        {(int(x), int(y)) for k, x, y, _ in th if k == 10}
                 if em["HP"] < 50: want = {(int(x), int(y)) for k, x, y, _ in th if k == 8} or want
-                way = self.path(want)
+                here = int(self.at[0]), int(self.at[1])
+                way = [here] if here in want else self.path(want)          # in its cell, but not near enough yet: to the middle
                 if not way: return "no way"
                 step = way[0]
                 if len(way) > 1 and math.hypot(step[0] + .5 - self.at[0], step[1] + .5 - self.at[1]) < 0.3: step = way[1]

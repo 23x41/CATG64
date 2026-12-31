@@ -126,6 +126,7 @@ class Ribosome:
 
     def hold(self, step, part, phase=1, rel=0):
         """stop at that moment, and draw it"""
+        if self.var("AUTO"): self.set("AUTO", 0); self.frames(1)          # it may be in the middle of a move
         for n, v in dict(AUTO=0, STEP=step, PART=round(part * ONE), SUNG=int(part >= .4), PHASE=phase, REL=round(rel * ONE)).items(): self.set(n, v)
         self.frames(2)
 
@@ -190,7 +191,8 @@ def t_picture():
 
 def t_keys():
     g = Ribosome("insulin"); r = []
-    g.em.until(lambda: g.var("PHASE") == 1, chunk=5000); r.append((g.em.calls == START, "the halves come together, and ATG sounds"))
+    g.em.until(lambda: g.var("PHASE") == 1 and len(g.em.calls) >= len(START), chunk=5000)      # (PHASE comes first, then the notes)
+    r.append((g.em.calls == START, "the halves come together, and ATG sounds"))
     g.key(" "); at = g.var("STEP"), g.var("PART"); g.frames(2); r.append(((g.var("STEP"), g.var("PART")) == at, "space: it stops"))
     g.key(" "); g.key("+"); r.append((g.var("PACE") == 37, "+: faster")); g.key("-"); r.append((g.var("PACE") > 45, "-: slower"))
     g.em.type(b"q"); g.em.until(lambda: "pictures in" in g.em.said())

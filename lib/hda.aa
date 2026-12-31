@@ -1,0 +1,340 @@
+# =====================================================================
+# hda.aa  --  Intel HD Audio, the sound card of nearly every PC since 2005
+#
+#   __HDA_INIT  (-- ok)    find a card with something to listen to, set it up
+#   __HDA_START (--)       play the ring of buffers, from its beginning, silent
+#   __HDA_STOP  (--)
+#   __HDA_POS   (-- 0..31) which of the 32 it is playing
+#   __HDA_NEXT  (i --)     buffer i of SND_RING has been mixed: play it too
+#
+# lib/sound.aa mixes; this is the card under it, in the place of an AC'97.
+# There are two parts.  The controller, a PCI card (class 04 03 00, any
+# maker), reads samples from memory.  It is asked and told things through
+# registers in memory.  The codec, a chip behind it, makes them sound; it
+# is a graph of "widgets" (converters, mixers, selectors, the sockets'
+# pins), each asked about itself with a "verb" of 32 bits.  Verbs go out
+# through one ring in memory (CORB) and answers come back in another
+# (RIRB); a controller whose rings do not work gets them one by one.
+#
+# Every pin that is an analog output with something at it (a line out, a
+# loudspeaker, headphones) is followed back through the graph to a
+# converter, and everything on the way is switched on at 0 dB.  All of
+# them play the same.  A controller that has none (the one of a graphics
+# card, for a screen's loudspeakers) is passed over for the next one.
+#
+# The card goes round its ring for ever, also when nobody fills it.  So it
+# has buffers of its own, wiped once they are played: when interrupts are
+# off for too long there is silence and not an echo.
+# =====================================================================
+.const HDA_BDL    0x24F4000    # 32 buffers: address, bytes
+.const HDA_CORB   0x24F4400    # 256 verbs
+.const HDA_RIRB   0x24F4800    # 256 answers
+.const HDA_BUF    0x24F5000    # 16 buffers of 10 ms (to 0x24FC800); the list goes round them twice
+.const HDA_BUFB   1920
+.const HDA_CONN   0x24FC800    # connection lists, 64 widgets at each depth (to 0x24FD000)
+.const HDA_DEEP   7
+
+:__HDR  __HD_M F A R                               # (register -- address)
+:__HDS  __HD_S F A R                               # (register -- address)  of the output stream
+
+:__HD_WAIT                     # (address mask want -- ok)  until the byte there, masked, is want: 20 ms at most
+  __HDW_W T __HDW_M T
+  K 2000
+:__HDW_L                       # ( address n )
+  U FETCH8 __HDW_M F P __HDW_W F E __HDW_OK *
+  D N __HDW_NO *
+  K 10 __PCI_US C  K 1 S __HDW_L B
+:__HDW_OK
+  ! ! K 1 R
+:__HDW_NO
+  ! ! K 0 R
+
+# ---------------------------------------------------------------------
+# the controller
+# ---------------------------------------------------------------------
+:__HDA_INIT                    # (-- ok)
+  __PCI_FIRST C
+:__HDI_L
+  K 0x040300 K 0xFFFF00 __PCI_NEXT C D __HD_B T
+  K 0 L __HDI_NO *
+  __HD_TRY C N __HDI_L *
+  K 1 R
+:__HDI_NO
+  K 0 R
+
+:__HD_TRY                      # (-- ok)  the controller at __HD_B
+  __HD_B F __PCI_ON C
+  __HD_B F K 0x10 __PCI_BAR C D __HD_M T N __HDT_NO *
+  __HD_SNOOP C
+  __HD_RESET C N __HDT_NO *
+  K 0 __HDR C h D K 8 > K 15 P                     # GCAP: input streams come first, then the output ones
+  K 5 < K 0x80 A __HD_M F A __HD_S T
+  K 12 > K 15 P N __HDT_NO *
+  __HD_RINGS C
+  K 0 __HD_ANY T  __HD_CODECS C __HDT_OK *
+  K 1 __HD_ANY T  __HD_CODECS C __HDT_OK *         # no pin says what is at it: any output then
+  K 0 K 8 __HDR C l                                # not this one: asleep again
+:__HDT_NO
+  K 0 R
+:__HDT_OK
+  K 0
+:__HDT_BD                      # the list: address, bytes, no interrupt
+  D K 32 L N __HDT_BE *
+  D K 15 P HDA_BUFB M HDA_BUF A  U K 4 < HDA_BDL A T
+  HDA_BUFB  U K 4 < HDA_BDL A K 8 A T
+  K 1 A __HDT_BD B
+:__HDT_BE
+  ! K 1 R
+
+:__HD_SNOOP                    # (--)  some makers' cards read memory past the processor's cache unless told not to
+  __HD_B F K 0 __PCI_RD C K 0xFFFF P
+  D K 0x8086 E __HDSN_I *
+  D K 0x1002 E U K 0x1022 E O __HDSN_A *
+  K 0x10DE E __HDSN_N *
+  R
+:__HDSN_I
+  ! K 0x44 K 0x07 K 0 __HD_CFG B
+:__HDSN_A
+  ! K 0x40 K 0x070000 K 0x020000 __HD_CFG B
+:__HDSN_N
+  K 0x4C K 0x0F0101 K 0x0F0101 __HD_CFG B
+:__HD_CFG                      # (offset mask bits --)
+  { Z  __HD_B F U __PCI_RD C  @ \ P } O            # ( offset value )
+  Z __HD_B F Z __PCI_WR B
+
+:__HD_RESET                    # (-- ok)
+  K 0 K 0x20 __HDR C l                             # INTCTL: no interrupts
+  K 0 K 8 __HDR C l  K 8 __HDR C K 1 K 0 __HD_WAIT C N __HDRS_NO *
+  K 200 __PCI_US C
+  K 1 K 8 __HDR C l  K 8 __HDR C K 1 K 1 __HD_WAIT C N __HDRS_NO *
+  K 2000 __PCI_US C                                # the codecs say they are there
+  K 0x0E __HDR C h K 0x7FFF P D __HD_CODEC T
+  R
+:__HDRS_NO
+  K 0 R
+
+:__HD_RINGS                    # (--)  CORB and RIRB
+  K 0 __HD_IMM T  K 0 __HD_RP T
+  K 0 K 0x4C __HDR C t  K 0 K 0x5C __HDR C t
+  K 0x4C __HDR C K 2 K 0 __HD_WAIT C !  K 0x5C __HDR C K 2 K 0 __HD_WAIT C !
+  HDA_CORB K 0xC00 K 0 FILL
+  HDA_CORB K 0x40 __HDR C l  K 0 K 0x44 __HDR C l
+  HDA_RIRB K 0x50 __HDR C l  K 0 K 0x54 __HDR C l
+  K 0x4E __HDR C f K 0xFC P K 2 O K 0x4E __HDR C t           # 256 entries each
+  K 0x5E __HDR C f K 0xFC P K 2 O K 0x5E __HDR C t
+  K 0 K 0x48 __HDR C j
+  K 0x8000 K 0x4A __HDR C j  K 0x4B __HDR C K 0x80 K 0x80 __HD_WAIT C !   # the read pointer to 0 (some never say so)
+  K 0 K 0x4A __HDR C j       K 0x4B __HDR C K 0x80 K 0 __HD_WAIT C !
+  K 0x8000 K 0x58 __HDR C j
+  K 1 K 0x5A __HDR C j                             # a mark after every answer; nobody is interrupted (INTCTL)
+  K 5 K 0x5D __HDR C t
+  K 3 K 0x5C __HDR C t  K 2 K 0x4C __HDR C t R
+
+:__HD_VERB                     # (verb -- answer)  32 bits, the codec's number in it
+  __HD_IMM F __HDV_IMM *
+  D K 0x48 __HDR C h K 1 A K 255 P                 # ( verb verb wp )
+  D { K 2 < HDA_CORB A l } K 0x48 __HDR C j
+  K 20000
+:__HDV_L                       # ( verb n )
+  K 0x58 __HDR C h K 255 P __HD_RP F E N __HDV_GOT *
+  D N __HDV_BAD *
+  K 1 __PCI_US C K 1 S __HDV_L B
+:__HDV_GOT
+  ! !
+  __HD_RP F K 1 A K 255 P D __HD_RP T
+  K 3 < HDA_RIRB A k
+  K 5 K 0x5D __HDR C t R
+:__HDV_BAD                     # the rings do not work here
+  ! K 1 __HD_IMM T  K 0 K 0x4C __HDR C t  K 0 K 0x5C __HDR C t
+:__HDV_IMM                     # one at a time, through three registers
+  K 0x68 __HDR C K 1 K 0 __HD_WAIT C !
+  K 0x60 __HDR C l  K 3 K 0x68 __HDR C j
+  K 0x68 __HDR C K 3 K 2 __HD_WAIT C N __HDV_NO *
+  K 0x64 __HDR C k R
+:__HDV_NO
+  K 0 R
+
+:__HDV                         # (widget verb -- answer)  verb: 20 bits, with what it carries
+  Z K 20 < O  __HD_C F K 28 < O  __HD_VERB B
+:__HDP                         # (widget parameter -- value)
+  K 0xF0000 O __HDV B
+
+# ---------------------------------------------------------------------
+# the codec
+# ---------------------------------------------------------------------
+:__HD_CODECS                   # (-- outputs)  every codec's sockets
+  K 0 __HD_OUTS T  K 0 __HD_C T
+:__HDC_L
+  __HD_C F K 15 L N __HDC_E *
+  __HD_CODEC F __HD_C F > K 1 P N __HDC_NX *
+  K 0 K 4 __HDP C  D K 16 > K 255 P  Z K 255 P     # ( first n )  its function groups
+:__HDC_G
+  D N __HDC_GE *
+  U K 5 __HDP C K 0x7F P K 1 E N __HDC_GN *
+  U __HD_GROUP C                                   # an audio one
+:__HDC_GN
+  K 1 S Z K 1 A Z __HDC_G B
+:__HDC_GE
+  ! !
+:__HDC_NX
+  __HD_C F K 1 A __HD_C T __HDC_L B
+:__HDC_E
+  __HD_OUTS F R
+
+:__HD_GROUP                    # (group --)
+  D __HD_G T  D K 0x70500 __HDV C !                # power
+  K 10000 __PCI_US C
+  K 4 __HDP C  D K 16 > K 255 P  Z K 255 P         # ( first n )  its widgets
+:__HDG_L
+  D N __HDG_E *
+  U __HD_PIN C
+  K 1 S Z K 1 A Z __HDG_L B
+:__HDG_E
+  ! ! R
+
+:__HD_PIN                      # (widget --)  if it is an output somebody can hear: sound comes out
+  D K 9 __HDP C D K 20 > K 15 P K 4 E N __HDN_NO2 *
+  K 0x200 P __HDN_NO *                             # digital
+  D K 0x0C __HDP C D __HD_PCAP T K 0x10 P N __HDN_NO *
+  D K 0xF1C00 __HDV C                              # what is at it
+  D K 20 > K 15 P __HD_DEV T
+  K 30 > K 3 P K 1 E __HDN_NONE *                  # nothing
+  __HD_DEV F K 3 L __HDN_GO *                      # 0 a line out, 1 a loudspeaker, 2 headphones
+:__HDN_NONE
+  __HD_ANY F N __HDN_NO *
+:__HDN_GO
+  D K 0 __HD_ROUTE C N __HDN_NO *
+  D K 0x70740 __HD_DEV F K 2 E K 7 < O __HDV C !   # output on; for headphones the stronger one
+  __HD_PCAP F K 0x10000 P N __HDN_NE *
+  D K 0x70C02 __HDV C !                            # the amplifier outside the chip
+:__HDN_NE
+  __HD_OUTS F K 1 A __HD_OUTS T
+:__HDN_NO
+  ! R
+:__HDN_NO2
+  ! ! R
+
+:__HD_ROUTE                    # (widget depth -- ok)  from here back to a converter, all of it switched on
+  D HDA_DEEP G __HDO_NO *
+  U K 9 __HDP C                                    # ( widget depth caps )
+  D K 20 > K 15 P
+  D N __HDO_DAC *
+  D K 4 E K 3 ' K 0 E P                            # a pin only at the beginning
+  U K 2 E O  U K 3 E O  Z ! N __HDO_NO1 *          # ... then mixers and selectors
+  K 2 ' K 2 ' __HD_LIST C                          # ( widget depth caps n )
+  K 0
+:__HDO_L                       # ( widget depth caps n i )
+  U U G N __HDO_NO3 *
+  D  K 4 ' K 7 < HDA_CONN A  Z K 1 < A h           # ( .. i from )
+  K 4 ' K 1 A __HD_ROUTE C __HDO_YES *
+  K 1 A __HDO_L B
+:__HDO_YES                     # ( widget depth caps n i )  from its connection i
+  K 2 ' K 20 > K 15 P K 2 E  K 2 ' K 2 L  O __HDO_NSEL *
+  K 4 ' U K 0x70100 O __HDV C !                    # choose it (a mixer takes them all)
+:__HDO_NSEL
+  K 2 ' K 2 P N __HDO_NIN *
+  K 4 ' K 3 ' K 0x0D __HD_GAIN C  U K 8 < O K 0x37000 O  K 5 ' Z __HDV C !
+:__HDO_NIN
+  ! ! __HDO_ON B
+:__HDO_DAC                     # ( widget depth caps type )
+  ! D K 0x200 P __HDO_NO1 *
+  K 2 ' K 0x70610 __HDV C !                        # it plays stream 1, from its first channel
+  K 2 ' K 0x20011 __HDV C !                        # 48 kHz, 16 bits, stereo
+:__HDO_ON                      # ( widget depth caps )
+  K 2 ' K 0x70500 __HDV C !                        # power
+  D K 4 P N __HDO_NOUT *
+  K 2 ' U K 0x12 __HD_GAIN C K 0x3B000 O  K 3 ' Z __HDV C !
+:__HDO_NOUT
+  ! ! ! K 1 R
+:__HDO_NO3
+  ! !
+:__HDO_NO1
+  !
+:__HDO_NO
+  ! ! K 0 R
+
+:__HD_GAIN                     # (widget caps parameter -- gain)  0 dB on its amplifier, not muted
+  Z K 8 P __HDGN_OWN *
+  Z ! __HD_G F Z                                   # it is like the group's
+:__HDGN_OWN
+  __HDP C K 0x7F P R
+
+:__HD_LIST                     # (widget depth -- n)  the widgets it can take sound from -> HDA_CONN + 128 depth
+  K 7 < HDA_CONN A __HDL_TO T  __HDL_W T
+  __HDL_W F K 0x0E __HDP C  D K 0x80 P K 3 > __HDL_LONG T   # 16: long entries
+  K 0x7F P __HDL_ALL T  K 0 __HDL_N T  K 0 __HDL_LAST T  K 0
+:__HDLI_L                      # ( i )
+  D __HDL_ALL F L N __HDLI_E *
+  __HDL_W F U __HDL_LONG F K 3 K 1 __HD_IF C \ P K 0xF0200 O __HDV C    # four short ones or two long ones at a time
+  U __HDL_LONG F K 3 K 1 __HD_IF C P  __HDL_LONG F K 3 K 4 __HD_IF C < >    # ( i entry.. )
+  __HDL_LONG F __HDLI_LG *
+  D K 0x7F P Z K 0x80 P __HDLI_GO B
+:__HDLI_LG
+  D K 0x7FFF P Z K 0x8000 P
+:__HDLI_GO                     # ( i widget range? )  range: all from the one before to this
+  N __HDLI_ONE *
+:__HDLI_R
+  __HDL_LAST F K 1 A U L N __HDLI_ONE *
+  __HDL_LAST F K 1 A __HDL_ADD C __HDLI_R B
+:__HDLI_ONE
+  __HDL_ADD C K 1 A __HDLI_L B
+:__HDLI_E
+  ! __HDL_N F R
+:__HDL_ADD                     # (widget --)
+  D __HDL_LAST T
+  __HDL_N F K 64 L N __HDLA_NO *
+  __HDL_TO F __HDL_N F K 1 < A j  __HDL_N F K 1 A __HDL_N T R
+:__HDLA_NO
+  ! R
+:__HD_IF                       # (long? short-value long-value -- the one)
+  @ __HDIF_L * ! R
+:__HDIF_L
+  & R
+
+# ---------------------------------------------------------------------
+# playing
+# ---------------------------------------------------------------------
+:__HDA_STOP
+  K 0 __HD_S F t  __HD_S F K 2 K 0 __HD_WAIT C ! R
+
+:__HDA_START
+  __HDA_STOP C
+  K 1 __HD_S F t  __HD_S F K 1 K 1 __HD_WAIT C !   # reset the stream
+  K 0 __HD_S F t  __HD_S F K 1 K 0 __HD_WAIT C !
+  HDA_BUF HDA_BUFB K 16 M K 0 FILL
+  HDA_BUFB K 32 M K 8 __HDS C l                    # the ring's bytes
+  K 31 K 0x0C __HDS C j                            # its last buffer
+  K 0x11 K 0x12 __HDS C j                          # 48 kHz, 16 bits, stereo
+  HDA_BDL K 0x18 __HDS C l  K 0 K 0x1C __HDS C l
+  K 0x10 K 2 __HDS C t                             # it is stream 1
+  K 0x1C K 3 __HDS C t
+  K 2 __HD_S F t R
+
+:__HDA_POS
+  K 4 __HDS C k HDA_BUFB V K 31 P R
+
+:__HDA_NEXT                    # (i --)
+  D K 15 P HDA_BUFB M  D SND_RING A  Z HDA_BUF A  HDA_BUFB MOVE
+  K 8 A K 15 P HDA_BUFB M HDA_BUF A HDA_BUFB K 0 FILL R      # one that was played a while ago
+
+.align 8
+:__HD_B      .quad 0           # the controller
+:__HD_M      .quad 0           # its registers
+:__HD_S      .quad 0           # ... of the first output stream
+:__HD_CODEC  .quad 0           # a bit for each codec
+:__HD_IMM    .quad 0           # 1: without the rings
+:__HD_RP     .quad 0
+:__HD_C      .quad 0           # the codec, its audio group
+:__HD_G      .quad 0
+:__HD_OUTS   .quad 0
+:__HD_ANY    .quad 0
+:__HD_PCAP   .quad 0
+:__HD_DEV    .quad 0
+:__HDW_M     .quad 0
+:__HDW_W     .quad 0
+:__HDL_TO    .quad 0
+:__HDL_W     .quad 0
+:__HDL_LONG  .quad 0
+:__HDL_ALL   .quad 0
+:__HDL_N     .quad 0
+:__HDL_LAST  .quad 0

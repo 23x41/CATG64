@@ -698,9 +698,12 @@ desktop runs its programs as tasks with their own memory (`lib/task.aa`).
 
 ## Sound
 
-`lib/sound.aa` drives an AC'97 sound card (Intel 82801AA and its near
-relatives, which is what VirtualBox emulates) at 48 kHz, 16 bits, stereo. Most
-PCs made since about 2005 have Intel HD Audio instead, and there it finds no card.
+`lib/sound.aa` plays at 48 kHz, 16 bits, stereo, on an AC'97 sound card (Intel 82801AA and its near
+relatives, which is what our VirtualBox machine has) or on Intel HD Audio (`lib/hda.aa`), which most
+PCs made since about 2005 have. The HD Audio driver asks the sound chip how it is wired and switches
+on every analog output with something at it: line out, loudspeakers, headphones. They all play at once,
+plugging headphones in does not silence the loudspeakers, and there is no sound over HDMI. It is tested in
+QEMU, not on a real PC: some laptops need switches of their own for their loudspeakers, which it does not know.
 The kernel mixes up to eight voices in its timer interrupt, about 60 ms ahead
 of the card, so a call starts a sound and comes straight back.
 
@@ -1853,6 +1856,7 @@ tests/NAME.js`). Most boot the kernel or a program on the emulator:
 | `notestest` | the notes and calendar: the weekday of twelve days and the length of seven months against Python's `datetime`, leap years, century years and years before 1970 included; all 42 squares of a month, by clicking each one; writing, rubbing out and the order the lines are kept in, with `/notes.txt` compared byte for byte after every change; `N`, `P`, `T` and the arrows over the ends of months and years; today in green and the panel of the month's notes in the pixels; the OS's own build of it |
 | `viewtest` | the picture viewer: the pictures it draws worked out again dot for dot in Python from the same screen-to-picture sum -- fitted, one to one, zoomed in and moved about; the folder listed and sorted; `N`, `P`, space and the mouse round and round; a JPEG out of `tests/data` through `lib/img.aa`; the slide show on its clock; the OS's own build of it |
 | `lenstest` | `lens`: every pixel of its fractal, walk and dot plots, and every pane of its glass, against Python |
+| `hdatest` | the HD Audio driver, in QEMU: the pitch, length and loudness of what came out of six machines' cards |
 | `soundtest` | the sound driver, measured in the samples the card played; `dnasong`, `tune` |
 | `musictest` | songs in the background, every note on its tick; `music`, `FSSAVE` |
 | `tasktest` `guitest` `multiwintest` `gfxtest` | tasks, the desktop with keys and mouse, several windows, the graphics calls |

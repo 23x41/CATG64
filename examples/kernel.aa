@@ -53,7 +53,7 @@
   ED_RUN __ED_RUNHOOK T           # ^R in the editor runs the file (lib/edit.aa)
   OK C "assembler, editor and network bridge linked" CR
   __SND_INIT C BOOT_NOSND J       # the sound card, if there is one (lib/sound.aa)
-  OK C "sound: AC'97, 48 kHz stereo, 8 voices" CR
+  OK C "sound: " &"HD Audio" &"AC'97" __SND_ON F K 2 E __GU_PICK C PUTS ", 48 kHz stereo, 8 voices" CR
 :BOOT_NOSND
   DISKINIT !
   __FS_OK F BOOT_NOFS J

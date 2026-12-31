@@ -1,0 +1,114 @@
+# =====================================================================
+# pci.aa  --  finding cards on the PCI bus, and their registers in memory
+#
+#   __PCI_RD    (bdf offset -- d)     configuration space; bdf = bus<<8 | dev<<3 | fn
+#   __PCI_WR    (d bdf offset --)
+#   __PCI_FIRST (--)                  start looking
+#   __PCI_NEXT  (class mask -- bdf | -1)  the next card of that class: the 24 bits
+#                                     class, subclass, interface
+#   __PCI_ON    (bdf --)              let it answer in memory and read memory itself
+#                                     (bus master), without interrupts
+#   __PCI_BAR   (bdf offset -- addr | 0)  the memory its base register names, mapped
+#   __MMIO_MAP  (phys -- addr | 0)    registers above 4 GB, where the boot loader's
+#                                     page tables end, get an entry of their own
+#   __PCI_US    (n --)                wait about n microseconds
+#
+# Buses behind bridges are found by the bridges' own numbers, which the
+# BIOS has given them, so a machine with one bus costs 32 questions.
+# =====================================================================
+.const PCI_PT    0x24FD000     # three pages for page tables, to 0x2500000 (lib/hda.aa is before them)
+
+:__PCI_AT                      # (bdf offset --)
+  K 0xFC P Z K 8 < O K 0x80000000 O K 0xCF8 OUTL R
+:__PCI_RD
+  __PCI_AT C K 0xCFC INL R
+:__PCI_WR
+  __PCI_AT C K 0xCFC OUTL R
+
+:__PCI_US                      # (n --)  a write to port 0x80 takes about one
+  D K 0 G N __PCUS_E *
+  K 0 K 0x80 OUTB  K 1 S __PCI_US B
+:__PCUS_E
+  ! R
+
+:__PCI_FIRST
+  K 0 __PC_B T  K 0 __PC_STEP T  K 0 __PC_LAST T R
+:__PCI_NEXT                    # (class mask -- bdf | -1)
+  __PC_MASK T __PC_CLASS T
+:__PCN_L
+  __PC_B F __PC_STEP F A __PC_B T
+  __PC_B F K 8 > __PC_LAST F G __PCN_NO *
+  __PC_B F K 7 P K 0 E K 7 M K 1 A __PC_STEP T              # function 0 is not there: nor are the other seven
+  __PC_B F K 0 __PCI_RD C K 0xFFFF P K 0xFFFF E __PCN_L *
+  __PC_B F K 0x0C __PCI_RD C K 16 >                          # ( header type )
+  D K 0x80 P  __PC_B F K 7 P  O N K 7 M K 1 A __PC_STEP T    # it has only one
+  K 0x7F P K 1 E N __PCN_DEV *
+  __PC_B F K 0x18 __PCI_RD C K 16 > K 0xFF P  __PC_LAST F MAX __PC_LAST T   # a bridge: the last bus behind it
+:__PCN_DEV
+  __PC_B F K 8 __PCI_RD C K 8 > __PC_MASK F P __PC_CLASS F E N __PCN_L *
+  __PC_B F R
+:__PCN_NO
+  K -1 R
+
+:__PCI_ON                      # (bdf --)
+  D K 4 __PCI_RD C K 0xFFFF P K 0x406 O  Z K 4 __PCI_WR B
+
+:__PCI_BAR                     # (bdf offset -- addr | 0)
+  U U __PCI_RD C                                   # ( bdf offset low )
+  D K 1 P __PCB_NO *                               # ports, not memory
+  D K 6 P K 4 E N __PCB_32 *
+  Z K 4 A @ Z __PCI_RD C K 32 < O                  # a 64-bit one
+  __PCB_GO B
+:__PCB_32
+  Z ! Z !
+:__PCB_GO
+  K 15 \ P __MMIO_MAP B
+:__PCB_NO
+  ! ! ! K 0 R
+
+:__MMIO_MAP                    # (phys -- addr | 0)
+  D K 32 > N __MMM_R *                             # the first 4 GB are there
+  D K 47 > __MMM_NO *
+  D K 39 > K 511 P K 3 < K 0x1000 A __MM_TABLE C D N __MMM_NO1 *     # ( phys pdpt )
+  U K 30 > K 511 P K 3 < A                         # ( phys entry )
+  D F K 1 P __MMM_OK *
+  K 0x80000001 K 0 CPUID & & & K 26 > K 1 P N __MMM_2M *
+  U K 30 > K 30 < K 0x9B O U T                     # one 1 GB page, not cached
+:__MMM_OK
+  ! K 3 GETREG K 3 SETREG R
+:__MMM_2M                      # an old processor: a page directory of 2 MB pages
+  __MM_TABLE C D N __MMM_NO1 *
+  K 0
+:__MMM_L                       # ( phys pd i )
+  D K 512 L N __MMM_LE *
+  K 2 ' K 30 > K 30 < U K 21 < O K 0x9B O          # ( phys pd i entry )
+  K 2 ' K 2 ' K 3 < A T
+  K 1 A __MMM_L B
+:__MMM_LE
+  ! __MMM_OK B
+:__MMM_NO1
+  !
+:__MMM_NO
+  ! K 0
+:__MMM_R
+  R
+
+:__MM_TABLE                    # (entry -- table | 0)  what it points at; a new empty one if nothing
+  D F K 1 P __MMT_HAVE *
+  __MM_USED F K 3 L N __MMT_NO *
+  __MM_USED F K 12 < PCI_PT A                         # ( entry page )
+  __MM_USED F K 1 A __MM_USED T
+  D K 4096 K 0 FILL
+  D K 3 O @ T R
+:__MMT_HAVE
+  F K 0x000FFFFFFFFFF000 P R
+:__MMT_NO
+  ! K 0 R
+
+.align 8
+:__PC_B      .quad 0
+:__PC_STEP   .quad 0
+:__PC_LAST   .quad 0
+:__PC_MASK   .quad 0
+:__PC_CLASS  .quad 0
+:__MM_USED      .quad 0

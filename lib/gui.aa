@@ -106,6 +106,7 @@
   __GFX_BEGIN C
   K 1 __G_FULL T  K 1 __T_NOMP T  __GU_PHIDE __T_PHOOK T
   __GU_OOPS __APP_BADHOOK T  K 0 __GU_VDR T
+  K -1 __GU_CVOL T
   __GU_CONF C
   __GU_WALL C
   __GU_SCAN C
@@ -817,7 +818,12 @@
   &"clock" __CONF_GET C K 12 E __GU_C12 T
   &"tz" __CONF_GET C K -12 __MAX C K 14 __MIN C __GU_TZ T
   &"sounds" __CONF_GET C __GU_SFXON T
-  &"volume" __CONF_GET C K 0 __MAX C K 255 __MIN C __GU_VAPPLY B
+  __CONF_SAVES F __GU_SAVES T
+  &"volume" __CONF_GET C K 0 __MAX C K 255 __MIN C
+  D __GU_CVOL F E __GU_CF_V *                    # the file's volume is the same: the pointer's stays
+  D __GU_CVOL T __GU_VAPPLY B
+:__GU_CF_V
+  ! R
 
 :__GU_VAPPLY                   # (volume --)  no line in the log, no new taskbar
   D __GU_VOL T  D N N Z K 1 A M __SND_USER T R
@@ -1900,6 +1906,7 @@
 :__GM_ENDED                    # (slot --)  its program has ended
   D __GM_REC C K 8 A K 0 Z T
   __GU_FOC F __GM_GET C
+  D __GM_CONF C
   D __GM_REC C K 24 A F __GMEN_KILLED *
   D __GM_REC C K 104 A F __GM_EK T                  # +104 its kind
   &"gui: done " __GU_SER C __GU_NUM C __GU_SER C &"\n" __GU_SER C
@@ -1908,6 +1915,16 @@
   __GU_WALL C __GM_REPAINT B                         # the assembler's tables are where the wallpaper is
 :__GMEN_KILLED
   __GM_CLOSE B
+
+:__GM_CONF                     # (slot --)  `settings` has ended, or a program (`lens`) saved the settings:
+  __GM_REC C K 128 A K '/' __GM_LAST C &"settings" __STREQ C       # take them from the file.  (Not after every
+  __CONF_SAVES F __GU_SAVES F E N  O N __GMCO_R *  # program: an open `settings` has changes nobody saved)
+  __GU_CONF C
+  __GU_ED F  K 3 __GU_ED T  __GM_FINDKIND C  Z __GU_ED T
+  __GMCO_R *                                       # DNA is being made where the wallpaper is: its end draws it
+  __GU_WALL C
+:__GMCO_R
+  R
 
 :__GM_CLOSE                    # (slot --)  its window goes (its task has ended)
   __GM_PUT C
@@ -2033,6 +2050,8 @@
 :GUI_ARROW                     # X edge, o fill
 .string "X...........XX..........XoX.........XooX........XoooX.......XooooX......XoooooX.....XooooooX....XoooooooX...XooooooooX..XoooooooooX.XooooooXXXXXXoooXooX....XooX.XooX...XoX..XooX...XX....XooX..X.....XooX.........XoX..........X..."
 :__GUI_RUNHOOK .quad 0
+:__GU_CVOL  .quad -1          # the volume the settings had
+:__GU_SAVES .quad 0           # __CONF_SAVES when they were last read
 :__GU_SHOTS .quad 0           # screenshots seen (__SHOT_N)
 :__GU_WDIRTY .quad 0
 :__GU_ASK   .quad 0

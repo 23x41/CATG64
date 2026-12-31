@@ -45,6 +45,7 @@ class Game(Run):
         """n ticks of the game"""
         end = self.var("TICKN") + n
         self.wait(lambda: self.var("TICKN") >= end or self.var("MODE"), chunk=800)      # (the clock stops when it is over)
+        f = self.var("FRAMES"); self.wait(lambda: self.var("FRAMES") > f, chunk=25)      # and stop between two ticks: one is counted before it moves anything
     def text(self): return self.bytes("MSG", 127).split(b"\0")[0].decode()
     def land(self, i=0, speed=1500):
         """in front of cell i's middle, across its axis, and straight in"""

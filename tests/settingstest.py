@@ -240,6 +240,40 @@ def chaos(fasta):
     return out
 
 
+def t_apply():
+    """with several windows: closing `settings` is enough for the desktop to take what was saved"""
+    C.EMU_MEM = 512 << 20                    # room for tasks
+    rig.READY = rig.ready([SET], {"catg.cfg": CFGTEXT.encode(), "tiny.fa": TINY.encode()}, video=(W, H))
+    p = desktop(Run(rig.READY, SET, "gui")); k, said = p.kernel, p.em.said
+    if k("__GU_MT") != 1: return [(False, "the desktop has no tasks")]
+    def window(keys, save, kill=False):
+        n = said().count("gui: run settings"); p.em.type(b"\n"); p.wait(lambda: said().count("gui: run settings") > n)
+        waits = lambda: k("__GU_WRUN") == 1 and C.s64(p.em.rd(p.em.lab["TK_INH"] + 8, 8)) == C.s64(p.em.rd(p.em.lab["TK_INT"] + 8, 8))
+        for key in keys: p.em.type(key); p.wait(lambda: not p.em.inp.buf); p.wait(waits)
+        if save: n = k("__CONF_SAVES"); p.em.type(b"S"); p.wait(lambda: k("__CONF_SAVES") > n)
+        if kill:
+            n = said().count("gui: shut"); t = k("__TICKS"); k("__T_MX", k("__GU_WX") + k("__GU_WW") - 25); k("__T_MY", k("__GU_WY") + 12)
+            p.wait(lambda: k("__TICKS") > t + 5); k("__T_MOLD", 1); p.wait(lambda: said().count("gui: shut") > n); k("__T_MOLD", 0)
+        else:
+            n = said().count("gui: done"); p.em.type(b"q" if save else b"qq"); p.wait(lambda: said().count("gui: done") > n)
+            n = said().count("gui: shut"); p.wait(lambda: k("__GU_WRUN") == 0); p.em.type(b"\x1b"); p.wait(lambda: said().count("gui: shut") > n)
+        p.wait(lambda: k("__T_PUP") == 1)
+    for _ in range(9):                       # the selection to settings
+        if p.bytes(p.em.lab["GUI_ITEMS"] + 48 * k("__GU_SEL"), 9) == b"settings\0": break
+        n = k("__GU_SEL"); p.em.type(RIGHT.encode()); p.wait(lambda: k("__GU_SEL") != n)
+    k("__GU_VOL", 30); before = wall(p)      # as the pointer sets it
+    window([RIGHT.encode()], False)
+    r = [(k("__GU_PINK") == THEMES[2][0], "a change that was not saved is not taken")]
+    window([RIGHT.encode()], True)
+    p.wait(lambda: px(p, W // 2, H - GUI_TB) == THEMES[3][0])
+    r += [(k("__GU_PINK") == THEMES[3][0] and k("__GU_BARC") == THEMES[3][6], "theme=3 saved and the window closed: the desktop is ice, taskbar and all"),
+          (k("__GU_VOL") == 30, "the volume the pointer set is not lost by it")]
+    window([LEFT.encode(), DOWN.encode(), RIGHT.encode()], True, kill=True)
+    r += [(k("__GU_PINK") == THEMES[2][0] and k("__GU_WMODE") == 2, "the same when the window is closed with its button"),
+          (wall(p) != before and "wallpaper from /tiny.fa" in said(), "and the wallpaper is the gene")]
+    return r
+
+
 def t_boot():
     """the kernel ran boot=... before the first prompt"""
     said = rig.READY.said()
@@ -277,5 +311,5 @@ def boot():
 
 if __name__ == "__main__":
     rig.main({"read": t_read, "write": t_write, "rows": t_rows, "type": t_type, "quit": t_quit,
-              "desk": t_desk, "wall": t_wall, "boot": t_boot, "lens": t_lens, "words": t_words,
+              "desk": t_desk, "wall": t_wall, "apply": t_apply, "boot": t_boot, "lens": t_lens, "words": t_words,
               "asm": t_asm}, boot)

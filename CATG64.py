@@ -237,6 +237,8 @@ MACROS = {
     # the web (lib/http.aa), and which program runs when this one ends (lib/disk.aa).
     # __HG_STATUS is a variable (__HG_STATUS F), __WEB_WHY a text
     "WEBGET": "__WEB_GET C", "RUNNEXT": "__RUN_NEXT C", "RUNBACK": "__RUN_BACK C",
+    # the other processor cores (lib/smp.aa)
+    "CORES": "__SMP_CORES C", "ONCORES": "__SMP_RUN C", "SHARED": "__SMP_SHARED C",
 }
 
 # Kernel routines a disk program can use.  The kernel writes their
@@ -281,6 +283,8 @@ API_NAMES = [
     "__IMG_INFO", "__IMG_DECODE", "__IMG_NEED", "__IMG_W", "__IMG_H", "__IMG_KIND",
     # a page or a file off the web (lib/http.aa), and the program after this one (lib/disk.aa)
     "__WEB_GET", "__WEB_WHY", "__HG_STATUS", "__RUN_NEXT", "__RUN_BACK",
+    # the other processor cores (lib/smp.aa)
+    "__SMP_CORES", "__SMP_RUN", "__SMP_SHARED",
 ]
 API_SLOT = {n: API_TABLE + 8 * i for i, n in enumerate(API_NAMES)}
 MACRO_ALIASES = {"EMIT": "PUTC", "PRINT": "PUTN", "2DUP": "DDUP", "2DROP": "DDROP",
@@ -878,7 +882,7 @@ def resolve(prog: Program):
     return missing
 
 LIB_FILES = ["std.aa", "disk.aa", "fs.aa", "gatc.aa", "gatcfs.aa", "gatchex.aa", "term.aa", "gfx.aa", "sound.aa", "music.aa", "badge.aa", "task.aa", "edit.aa",
-             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "webcache.aa", "netmany.aa", "cookie.aa", "webserve.aa", "duo.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsco.aa", "jsjit.aa", "jsrx.aa", "jsdom.aa", "img.aa", "svg.aa", "webp.aa", "css.aa", "browse.aa", "brbox.aa", "brform.aa", "brimg.aa", "brpic.aa", "brahead.aa", "brmore.aa", "conf.aa", "gui.aa", "saver.aa", "shot.aa", "tips.aa", "hv.aa", "pci.aa", "hda.aa", "ahci.aa", "usb.aa"]   # auto-included, in this order
+             "asm.aa", "asmtab.aa", "mon.aa", "crypto.aa", "x509.aa", "roots.aa", "tls.aa", "net.aa", "gatcnet.aa", "http.aa", "webcache.aa", "netmany.aa", "cookie.aa", "webserve.aa", "duo.aa", "dom.aa", "float.aa", "js.aa", "jsparse.aa", "jslib.aa", "jsnet.aa", "jsco.aa", "jsjit.aa", "jsrx.aa", "jsdom.aa", "img.aa", "svg.aa", "webp.aa", "css.aa", "browse.aa", "brbox.aa", "brform.aa", "brimg.aa", "brpic.aa", "brahead.aa", "brmore.aa", "conf.aa", "gui.aa", "saver.aa", "shot.aa", "tips.aa", "hv.aa", "pci.aa", "hda.aa", "ahci.aa", "usb.aa", "smp.aa"]   # auto-included, in this order
 _lib_label_cache = {}
 
 def lib_labels(fname):

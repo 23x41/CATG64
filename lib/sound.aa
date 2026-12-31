@@ -1,14 +1,15 @@
 # =====================================================================
-# sound.aa  --  CATG64 sound: an AC'97 card, and eight voices mixed for it
+# sound.aa  --  CATG64 sound: the card, and eight voices mixed for it
 #
-# Card: Intel 82801AA and its near relatives (PCI 8086:2415, 2425, 2445,
-# 2485), which is what VirtualBox calls "ICH AC97".  It is driven through
-# I/O ports.  It plays 48000 stereo frames a second, 16 bits a channel.
+# Cards: AC'97, the Intel 82801AA and its near relatives (PCI 8086:2415,
+# 2425, 2445, 2485), which is what VirtualBox calls "ICH AC97", driven
+# through I/O ports; or else Intel HD Audio, what PCs have (lib/hda.aa).
+# Both play 48000 stereo frames a second, 16 bits a channel.
 #
 #   __SND_INIT  (-- ok)          find the card and set it up (once, at boot)
 #   __SND_TICK  (--)             from the 100 Hz timer interrupt: keep it fed
 #
-#   __SND_CARD  (-- flag)        is there a sound card?
+#   __SND_CARD  (-- flag)        is there a sound card?  (__SND_ON: which)
 #   __SND_SOUND (wave pitch volume ms -- voice | -1)
 #                                start a sound and come straight back.
 #                                wave: 0 square  1 pulse  2 triangle  3 saw
@@ -94,7 +95,7 @@
 
 :__SND_INIT                    # (-- ok)
   __SND_ON F __SNI_OK *
-  __SND_FIND C D K 0 L __SNI_NO *
+  __SND_FIND C D K 0 L __SNI_HDA *
   D K 4 __SND_PCI C K 0xFFFF P K 5 O  U K 4 __SND_PCIW C     # I/O ports and bus master on
   D K 0x10 __SND_PCI C K 0xFFFC P __SND_MIX T
   K 0x14 __SND_PCI C K 0xFFFC P __SND_BM T
@@ -120,10 +121,17 @@
   U K 3 < SND_BDL A T
   K 1 A __SNI_BD B
 :__SNI_DONE
-  ! __SND_ENDED __APP_ENDHOOK T
-  K 1 __SND_ON T
+  ! K 1
+:__SNI_ON                      # ( kind )
+  __SND_ENDED __APP_ENDHOOK T
+  __SND_ON T
 :__SNI_OK
   K 1 R
+:__SNI_HDA                     # no AC'97: an HD Audio card?
+  ! __HDA_INIT C N __SNI_OUT *
+  SND_VOX K 1024 K 0 FILL
+  __SND_TABLES C
+  K 2 __SNI_ON B
 :__SNI_NO
   !
 :__SNI_OUT
@@ -131,6 +139,8 @@
 
 :__SND_START                   # (--)  the card runs; two silent buffers first
   __SND_RUN F __SNS_E *
+  SND_RING SND_BUFB K 2 M K 0 FILL
+  __SND_ON F K 2 E __SNS_HDA *
   K 2 __SND_BM F K 0x1B A OUTB                 # reset the channel
   K 100000
 :__SNS_W
@@ -139,25 +149,39 @@
   K 1 S __SNS_W B
 :__SNS_GO
   ! SND_BDL __SND_BM F K 0x10 A OUTL
-  SND_RING SND_BUFB K 2 M K 0 FILL
-  K 1 __SND_LVI T  K 1 __SND_BM F K 0x15 A OUTB
-  K 0 __SND_QUIET T
+  K 1 __SND_BM F K 0x15 A OUTB
   K 1 __SND_BM F K 0x1B A OUTB
+:__SNS_UP
+  K 1 __SND_LVI T  K 0 __SND_QUIET T
   K 1 __SND_RUN T                              # last: the tick looks at it
 :__SNS_E
   R
+:__SNS_HDA
+  __HDA_START C __SNS_UP B
+
+:__SND_CIV                     # (-- 0..31)  the buffer the card is playing
+  __SND_ON F K 2 E __HDA_POS *
+  __SND_BM F K 0x14 A INB R
 
 :__SND_TICK                    # (--)  interrupts are off
   __MUS_TICK C                                 # the song's next notes (lib/music.aa)
   __SND_RUN F N __SNT_E *
+  __SND_LVI F __SND_CIV C S K 31 P K 16 G N __SNT_L *
+  __SND_CIV C __SND_LVI T                      # HD Audio does not stop at the last one: it ran past it
 :__SNT_L
-  __SND_LVI F __SND_BM F K 0x14 A INB S K 31 P  SND_LEAD L N __SNT_E *
+  __SND_LVI F __SND_CIV C S K 31 P  SND_LEAD L N __SNT_E *
   __SND_QUIET F K 16 G __SNT_STOP *
   __SND_LVI F K 1 A K 31 P D __SND_FILL C
-  D __SND_LVI T  __SND_BM F K 0x15 A OUTB
+  D __SND_LVI T
+  __SND_ON F K 2 E __SNT_HDA *
+  __SND_BM F K 0x15 A OUTB
   __SNT_L B
+:__SNT_HDA
+  __HDA_NEXT C __SNT_L B
 :__SNT_STOP                    # nothing for 160 ms: let the card rest
-  K 0 __SND_BM F K 0x1B A OUTB  K 0 __SND_RUN T
+  K 0 __SND_RUN T
+  __SND_ON F K 2 E __HDA_STOP *
+  K 0 __SND_BM F K 0x1B A OUTB
 :__SNT_E
   R
 
@@ -238,7 +262,7 @@
 # ---------------------------------------------------------------------
 # what programs call
 # ---------------------------------------------------------------------
-:__SND_CARD __SND_ON F R
+:__SND_CARD __SND_ON F N N R
 
 :__SND_PICK                    # (-- voice)  a free one, else the one nearest its end
   K 0x7FFFFFFFFFFFFFFF __SP_N T
@@ -364,7 +388,7 @@
 :__SND_HEARD                   # (addr n --)
   K 0 __MAX C K 4320 __MIN C
   __SND_RUN F N __SHD_OFF *
-  __SND_BM F K 0x14 A INB K 15 P K 1 A K 480 M K 7680 A U S               # ( addr n frame )  up to the buffer that is heard
+  __SND_CIV C K 15 P K 1 A K 480 M K 7680 A U S               # ( addr n frame )  up to the buffer that is heard
 :__SHD_L
   U K 0 G N __SHD_E *
   D K 7680 % K 2 < SND_RING A FETCH16 K 3 ' STORE16
@@ -446,7 +470,7 @@
 :SND_WTAB                      # wave: table, index mask, shift from pitch to step
 .quad 0x243CF00 255 40   0x243D100 255 40   0x243D300 255 40   0x243D500 255 40
 .quad 0x243D700 255 40   0x243D900 255 40   0x243DB00 4095 32  0x243DB40 31 37
-:__SND_ON    .quad 0           # there is a card, and it is set up
+:__SND_ON    .quad 0           # there is a card, and it is set up: 1 AC'97, 2 HD Audio
 :__SND_MIX   .quad 0           # its ports: the codec's registers
 :__SND_BM    .quad 0           # ... and the bus master's
 :__SND_RUN   .quad 0           # it is playing

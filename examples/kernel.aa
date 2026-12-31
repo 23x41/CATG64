@@ -328,9 +328,9 @@
 # ---------------------------------------------------------------------
 :CMD_DISK
   DISKINIT DK_FOUND *
-  "no ATA disk found.  Attach one:  CATG64.py vbox os.img --disk apps.img" R
+  "no disk for CATG64 found.  Attach one:  CATG64.py vbox os.img --disk apps.img" R
 :DK_FOUND
-  "drive:   " __ATA_UNIT F K 8 M UNITNAMES A F PUTS
+  "drive:   " __ATA_UNIT F K 4 __MIN C K 8 M UNITNAMES A F PUTS
   "\nmodel:   " K 0
 :DK_M                             # IDENTIFY words 27-46, two characters per word, swapped
   D K 40 L DK_ME J
@@ -780,9 +780,10 @@
 :S_PS     .string "primary slave (0x1F0)"
 :S_SM     .string "secondary master (0x170)"
 :S_SS     .string "secondary slave (0x170)"
+:S_SATA   .string "SATA (AHCI)"
 :BASES    .byte "ACGT"
 .align 8
-:UNITNAMES .quad S_PM S_PS S_SM S_SS
+:UNITNAMES .quad S_PM S_PS S_SM S_SS S_SATA
 :LSBUF    .zero 4096
 :LOGOC    .quad 0
 :MEMSUM   .quad 0

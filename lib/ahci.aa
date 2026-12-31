@@ -1,0 +1,226 @@
+# =====================================================================
+# ahci.aa  --  SATA disks, on the controller every PC has had since about 2008
+#
+#   __AHCI_FIND (-- n)             look for controllers and the disks on them
+#   __AHCI_PICK (i -- ok)          use disk i: 0 1 2 ... in the order found
+#   __AHCI_IDENT (-- ok)           what it is -> __ATA_ID, __ATA_SECTORS
+#   __AHCI_RW   (lba n buf write? -- ok)  sectors of the disk in use
+#   __AHCI_FLUSH (-- ok)           its cache to the medium
+#
+# lib/disk.aa calls these for its units 4 and up; 0 to 3 are the old IDE
+# cables.  A controller (PCI class 01 06 01) has up to 32 ports, each with
+# registers in memory.  A command is a small table in memory: what the disk
+# is told (a "frame information structure", FIS, of 20 bytes) and where the
+# data goes; the controller reads both, moves the data itself (DMA) and
+# takes the command's bit out of a register.  One command at a time here,
+# without interrupts.
+#
+# The card knows nothing of page tables, and a task's memory is not where
+# it seems to be (lib/task.aa), so every address is looked up first, and a
+# transfer never crosses a 2 MB page.
+# =====================================================================
+.const AH_LIST   0x24F2000     # 32 command headers (1 KB)
+.const AH_FIS    0x24F2400     # what the disk answers (256 bytes)
+.const AH_CMD    0x24F2800     # the command: its FIS, and at +0x80 one piece of memory
+.const AH_BOUNCE 0x24F3000     # 4 KB, for memory at an odd address
+.const AH_MAX    12            # disks
+
+:__AHR  __AHQ_P F A R                               # (register -- address)  of the port in use
+:__AHSET                       # (bits register --)
+  __AHR C D k @ O Z l R
+:__AHCLR                       # (bits register --)
+  __AHR C D k @ \ P Z l R
+:__AHWAIT                      # (register mask want ms -- ok)
+  K 100 M __AHW_N T  __AHW_W T  __AHW_M T  __AHR C
+:__AHW_L
+  D k __AHW_M F P __AHW_W F E __AHW_OK *
+  __AHW_N F N __AHW_NO *
+  K 10 __PCI_US C  __AHW_N F K 1 S __AHW_N T __AHW_L B
+:__AHW_OK
+  ! K 1 R
+:__AHW_NO
+  ! K 0 R
+
+:__AHCI_FIND                   # (-- n)
+  __AHQ_N F K 0 L N __AHF_R *                       # once
+  K 0 __AHQ_N T  __PCI_FIRST C
+:__AHF_L
+  K 0x010601 K 0xFFFFFF __PCI_NEXT C D K 0 L __AHF_E *
+  D __PCI_ON C  K 0x24 __PCI_BAR C D N __AHF_NX *
+  __AHQ_CARD C __AHF_L B
+:__AHF_NX
+  ! __AHF_L B
+:__AHF_E
+  !
+:__AHF_R
+  __AHQ_N F R
+
+:__AHQ_CARD                     # (registers --)
+  __AHQ_B T
+  __AHQ_B F K 0x24 A k K 1 P N __AHC_OURS *         # does the BIOS let go of it when asked?
+  __AHQ_B F K 0x28 A D k K 2 O Z l
+  K 100
+:__AHC_BIOS
+  D N __AHC_BE *
+  __AHQ_B F K 0x28 A k K 1 P N __AHC_BE *
+  K 1000 __PCI_US C  K 1 S __AHC_BIOS B
+:__AHC_BE
+  !
+:__AHC_OURS
+  K 0x80000000 __AHQ_B F K 4 A l                    # AHCI on, interrupts off
+  K 0
+:__AHC_L                       # ( port )
+  D K 32 L N __AHC_E *
+  __AHQ_B F K 0x0C A k U > K 1 P N __AHC_NX *       # not built in
+  __AHQ_N F AH_MAX L N __AHC_NX *
+  D K 7 < K 0x100 A __AHQ_B F A D __AHQ_P T          # ( port registers )
+  __AHQ_HERE C N __AHC_NO *
+  __AHQ_N F K 3 < AH_TAB A T  __AHQ_N F K 1 A __AHQ_N T __AHC_NX B
+:__AHC_NO
+  !
+:__AHC_NX
+  K 1 A __AHC_L B
+:__AHC_E
+  ! R
+
+:__AHQ_HERE                     # (-- flag)  is a disk at this port?
+  K 0x28 __AHR C k K 15 P D N __AHHR_R *            # nobody: do not wait
+  K 3 E __AHHR_UP *
+  K 0x301 K 0x2C __AHR C l K 1500 __PCI_US C       # somebody, but no word yet: ask again
+  K 0x300 K 0x2C __AHR C l
+  K 0x28 K 15 K 3 K 50 __AHWAIT C N __AHHR_NO *
+:__AHHR_UP
+  K 0x24 __AHR C k                                 # 0x101 a disk, 0xEB140101 a DVD drive; all ones: it has not said
+  D K 0x101 E Z K 0xFFFFFFFF E O R
+:__AHHR_NO
+  K 0
+:__AHHR_R
+  R
+
+:__AHQ_STOP                     # (-- ok)
+  K 1 K 0x18 __AHCLR C  K 0x18 K 0x8000 K 0 K 500 __AHWAIT C
+  K 0x10 K 0x18 __AHCLR C  K 0x18 K 0x4000 K 0 K 500 __AHWAIT C  P R
+
+:__AHQ_START                    # (-- ok)
+  AH_LIST K 0x500 K 0 FILL
+  AH_LIST K 0 __AHR C l  K 0 K 4 __AHR C l
+  AH_FIS K 8 __AHR C l   K 0 K 12 __AHR C l
+  K 0 K 0x14 __AHR C l                             # no interrupts
+  K 0xFFFFFFFF K 0x30 __AHR C l  K 0xFFFFFFFF K 0x10 __AHR C l
+  K 0x10 K 0x18 __AHSET C
+  K 0x20 K 0x88 K 0 K 3000 __AHWAIT C N __AHS_NO *      # until it is ready: it may be spinning up
+  K 1 K 0x18 __AHSET C  K 1 R
+:__AHS_NO
+  K 0 R
+
+:__AHCI_PICK                   # (i -- ok)
+  __AHQ_ON F N __AHPK_NEW *
+  __AHQ_STOP C !                                    # the one before
+:__AHPK_NEW
+  K 0 __AHQ_ON T
+  D __AHQ_N F ULT N __AHPK_NO *
+  K 3 < AH_TAB A F __AHQ_P T
+  __AHQ_STOP C N __AHPK_NO0 *
+  __AHQ_START C D __AHQ_ON T R
+:__AHPK_NO
+  !
+:__AHPK_NO0
+  K 0 R
+
+:__AHQ_PHYS                     # (address -- where it is)
+  D K 21 > K 3 < K 0x3000 A F K 0x000FFFFFFFE00000 P  Z K 0x1FFFFF P O R
+
+:__AHQ_DO                       # (lba n address bytes command write? -- ok)  bytes 0: nothing moves
+  __AHQ_W T __AHQ_C T __AHQ_BY T __AHQ_AD T __AHQ_CN T __AHQ_LBA T
+  AH_CMD K 0x90 K 0 FILL
+  K 0x8027 AH_CMD j  __AHQ_C F AH_CMD K 2 A t       # host to device, a command
+  __AHQ_LBA F K 0xFFFFFF P K 0x40000000 O AH_CMD K 4 A l
+  __AHQ_LBA F K 24 > AH_CMD K 8 A l
+  __AHQ_CN F AH_CMD K 12 A j
+  __AHQ_BY F N __AHD_NODATA *
+  __AHQ_AD F __AHQ_PHYS C AH_CMD K 0x80 A T
+  __AHQ_BY F K 1 S AH_CMD K 0x8C A l
+:__AHD_NODATA
+  K 5  __AHQ_W F K 6 < O  __AHQ_BY F N N K 16 < O  AH_LIST l     # five words of FIS; write; one piece
+  K 0 AH_LIST K 4 A l  AH_CMD AH_LIST K 8 A T
+  K 0xFFFFFFFF K 0x10 __AHR C l
+  K 1 K 0x38 __AHR C l                             # go
+  K 0
+:__AHD_L                       # ( n )  most are done in a moment; 10 s at most
+  K 0x38 __AHR C k K 1 P N __AHD_DONE *
+  K 0x10 __AHR C k K 0x78000000 P __AHD_BAD *
+  D K 500000 G __AHD_BAD *
+  D K 2000 L __AHD_NW *
+  K 20 __PCI_US C
+:__AHD_NW
+  K 1 A __AHD_L B
+:__AHD_DONE
+  ! K 0x10 __AHR C k K 0x78000000 P  K 0x20 __AHR C k K 0x21 P  O N D __AHD_R *
+:__AHD_BAD                     # an error: the port has to be started anew
+  ! __AHQ_STOP C ! __AHQ_START C ! K 0
+:__AHD_R
+  R
+
+:__AHCI_IDENT                  # (-- ok)
+  __AHQ_ON F N __AHI_NO *
+  K 0 K 0 __ATA_ID K 512 K 0xEC K 0 __AHQ_DO C N __AHI_NO *
+  __ATA_ID K 166 A h K 0x400 P N __AHI_NO *        # word 83: long addresses
+  __ATA_ID K 212 A h K 0xD000 P K 0x5000 E __AHI_NO *      # word 106: sectors that are not 512 bytes
+  __ATA_ID K 200 A F K 0x0FFFFFFF __MIN C __ATA_SECTORS T
+  __ATA_SECTORS F N N R
+:__AHI_NO
+  K 0 R
+
+:__AHCI_RW                     # (lba n buf write? -- ok)
+  __AR_W T __AR_B T __AR_N T __AR_L T
+  __AHQ_ON F N __ARW_NO *
+:__ARW_L
+  __AR_N F N __ARW_YES *
+  __AR_B F K 1 P __ARW_ODD *
+  K 0x200000 __AR_B F K 0x1FFFFF P S K 9 >         # sectors to the end of this 2 MB page
+  __AR_N F __MIN C D __AR_K T N __ARW_ODD *        # one lies across it
+  __AR_B F __AR_ONE C N __ARW_NO *
+  __ARW_NEXT B
+:__ARW_ODD                     # through a buffer of our own
+  __AR_N F K 8 __MIN C __AR_K T
+  __AR_W F N __ARW_OR *
+  __AR_B F AH_BOUNCE __AR_K F K 9 < MOVE
+:__ARW_OR
+  AH_BOUNCE __AR_ONE C N __ARW_NO *
+  __AR_W F __ARW_NEXT *
+  AH_BOUNCE __AR_B F __AR_K F K 9 < MOVE
+:__ARW_NEXT
+  __AR_L F __AR_K F A __AR_L T
+  __AR_B F __AR_K F K 9 < A __AR_B T
+  __AR_N F __AR_K F S __AR_N T __ARW_L B
+:__ARW_YES
+  K 1 R
+:__ARW_NO
+  K 0 R
+:__AR_ONE                      # (address -- ok)  __AR_K sectors
+  { __AR_L F __AR_K F } __AR_K F K 9 <  K 0x25 __AR_W F K 4 < A  __AR_W F __AHQ_DO B       # 25 read, 35 write
+
+:__AHCI_FLUSH                  # (-- ok)
+  __AHQ_ON F N __ARW_NO *
+  K 0 K 0 K 0 K 0 K 0xEA K 0 __AHQ_DO B
+
+.align 8
+:__AHQ_N      .quad -1          # disks found, -1: not looked yet
+:__AHQ_ON     .quad 0           # a port is running
+:__AHQ_B      .quad 0
+:__AHQ_P      .quad 0           # the registers of the port in use
+:__AHW_N     .quad 0
+:__AHW_M     .quad 0
+:__AHW_W     .quad 0
+:__AHQ_W      .quad 0
+:__AHQ_C      .quad 0
+:__AHQ_BY     .quad 0
+:__AHQ_AD     .quad 0
+:__AHQ_CN     .quad 0
+:__AHQ_LBA    .quad 0
+:__AR_W      .quad 0
+:__AR_B      .quad 0
+:__AR_N      .quad 0
+:__AR_L      .quad 0
+:__AR_K      .quad 0
+:AH_TAB      .zero 96          # each disk's port registers

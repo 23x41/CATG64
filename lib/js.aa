@@ -16,7 +16,7 @@
 #   2 4 6 8           undefined, null, false, true
 #   16-aligned        an object on the heap
 # A heap object starts with 16 bytes: +0 type  +1 flags (1 marked,
-# 2 pinned: never collected)  +4 size in bytes; then, by type:
+# 2 pinned: never collected, 4 the interned copy of a string)  +4 size in bytes; then, by type:
 #   1 string     +8 length  +16 the bytes, then a 0
 #   2 object     +8 prototype  +16 properties (a buffer of key, value
 #                pairs; keys are interned strings)  +24 how many
@@ -79,6 +79,7 @@
 .const JS_RTOP    0xE000000      # ... less 8 MB: the return stack for scripts, down from here
 .const JS_BIGEND  0xE000000
 .const JS_ARES    0x40000        # arena kept back while a script is copied and parsed
+.const JS_PCN     4096           # __JS_PFIND's cache: holder, key, slot (32 bytes each)
 
 .const JV_UNDEF   2
 .const JV_NULL    4
@@ -694,6 +695,7 @@
   R
 
 :__JS_INTERN                   # (s -- s)  the one copy of that text (pinned)
+  D K 1 A FETCH8 K 4 P __JSIN_R *                  # it is that copy already (flag 4)
   D __JS_SHASH C K 4095 P K 3 < __JS_ITAB F A __JS_IB T
   __JS_IB F F
 :__JSIN_L                      # ( s cell )
@@ -703,9 +705,11 @@
 :__JSIN_Y
   Z ! K 8 A F R
 :__JSIN_NEW
-  ! __JS_PIN C K 16 __JS_AALLOC C
+  ! __JS_PIN C  D K 1 A D FETCH8 K 4 O Z STORE8  K 16 __JS_AALLOC C
   __JS_IB F F U T  D __JS_IB F T
-  U Z K 8 A T R
+  U Z K 8 A T
+:__JSIN_R
+  R
 
 # ---- buffers, properties, arrays, scopes -------------------------------
 :__JS_NEWBUF                   # (slots -- buffer)
@@ -731,7 +735,36 @@
   ! K 0 __JS_EH T R
 
 :__JS_PFIND                    # (holder key -- slot | 0)  the value slot of key in an object or scope
-  __JS_FK T D K 24 A F Z K 16 A F
+  __JS_FK T
+  D K 24 A F D K 5 L __JSPF_SCAN *                # a few pairs: look through them
+  __JS_FN T __JS_FH T                             # more: JS_PC first, where pairs found before are kept
+  __JS_FH F K 4 > __JS_FK F K 3 > X JS_PCN K 1 S P K 5 < JS_PC A __JS_FE T
+  __JS_FE F F __JS_FH F E N __JSPF_MISS *
+  __JS_FE F K 8 A F __JS_FK F E N __JSPF_MISS *
+  __JS_FE F K 16 A F                              # ( slot )  only if it is still one of the holder's
+  D __JS_FH F K 16 A F K 24 A S                   # pairs (they move when there are more, or one goes)
+  D K 15 P __JSPF_MISS1 *                         # ( slot off )
+  __JS_FN F K 4 < ULT N __JSPF_MISS0 *
+  D K 8 S F __JS_FK F E N __JSPF_MISS0 *          # ... and still the key's
+  R
+:__JSPF_MISS1
+  !
+:__JSPF_MISS0
+  !
+:__JSPF_MISS                   # look through them, and keep what is found
+  __JS_FH F K 16 A F K 16 A __JS_FN F
+:__JSPF_CL                     # ( p n )
+  D N __JSPF_NO *
+  U F __JS_FK F E __JSPF_CY *
+  K 1 S Z K 16 A Z __JSPF_CL B
+:__JSPF_CY
+  ! K 8 A
+  __JS_FH F __JS_FE F T  __JS_FK F __JS_FE F K 8 A T  D __JS_FE F K 16 A T R
+:__JS_PCPUT                    # (slot holder key --)  into __JS_PFIND's cache
+  U K 4 > U K 3 > X JS_PCN K 1 S P K 5 < JS_PC A   # ( slot holder key e )
+  Z U K 8 A T  Z U T  K 16 A T R
+:__JSPF_SCAN                   # ( holder n )
+  Z K 16 A F
   D N __JSPF_NO *
   K 16 A Z
 :__JSPF_L                      # ( p n )
@@ -750,6 +783,9 @@
 :__JSPS_ADD
   ! __JS_PH F D K 24 A F K 1 A K 1 < __JS_ENSURE C
   __JS_PH F K 16 A F K 16 A __JS_PH F K 24 A F K 4 < A
+  __JS_PH F K 24 A F K 4 L __JSPS_NC *             # one that __JS_PFIND looks for in the cache:
+  D K 8 A __JS_PH F __JS_PK F __JS_PCPUT C         # found at once next time
+:__JSPS_NC
   __JS_PK F U T  __JS_PV F Z K 8 A T
   __JS_PH F K 24 A D F K 1 A Z T
 :__JSPS_CLR
@@ -3090,6 +3126,9 @@
 :__JS_EN     .quad 0
 :__JS_EH     .quad 0
 :__JS_FK     .quad 0
+:__JS_FN     .quad 0
+:__JS_FH     .quad 0
+:__JS_FE     .quad 0
 :__JS_PH     .quad 0
 :__JS_PK     .quad 0
 :__JS_PV     .quad 0
@@ -3243,3 +3282,5 @@
 :__JS_LPROMISE .quad 0
 :__JS_LJSON   .quad 0
 :__JS_ROOTEND .quad 0
+.align 16
+:JS_PC .zero 131072              # __JS_PFIND's cache (JS_PCN entries; not a root: an entry is checked before it is used)

@@ -227,6 +227,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+      - name: Pillow (savertest reads the screenshots with it)
+        run: pip install pillow
       - name: "tracker: a music editor, every byte of its songs and of their DNA against the same in Python"
         if: contains(needs.pick.outputs.tests, ' trackertest ')
         run: python3 tests/trackertest.py

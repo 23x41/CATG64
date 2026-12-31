@@ -44,7 +44,13 @@
   __AS_RAMTOP C __ED_HIEND L N R
 
 
+:__EDI_ROOM                    # ( path )
+  ! "edit: not enough memory for another editor" R
 :__EDIT                        # (path --)
+  __ED_OWNH F D N __EDI_MINE *
+  C N __EDI_ROOM *  K 0        # in a window: memory of its own, if there is some (lib/task.aa)
+:__EDI_MINE
+  !
   __ED_SETBUF C
   D FETCH8 N __EDI_USAGE *
   __ED_NAME __FX_SCPY C
@@ -975,6 +981,7 @@
 # ---------------------------------------------------------------------
 .align 8
 :__ED_RUNHOOK .quad 0
+:__ED_OWNH    .quad 0
 :__ED_LEN     .quad 0
 :__ED_POS     .quad 0
 :__ED_TOP     .quad 0
@@ -1066,3 +1073,4 @@
 :__ED_FINDS   .zero 80
 :__ED_REPLS   .zero 80
 :__ED_NUMB    .zero 24
+:__ED_VEND

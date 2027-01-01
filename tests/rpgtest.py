@@ -62,6 +62,7 @@ class Game(Run):
         self.blind(); self.em.blind[self.at["DRAW"]] = 0
         self.em.blind[self.at["RP_PORTRAIT"]] = 2        # the 3-D creature in the You tab: not in a test
         self.em.blind[self.at["RP_CHART"]] = 0
+        self.em.watch[self.at["RP_IKEYS"]] = ("RP_IKEYS", 0)     # (settle counts them)
         self.wait(lambda: self.var("MODE") == 1, 4_000_000_000)
         for n, v in (("G3_MW", 48), ("G3_MH", 36), ("G3_SW", 0), ("FIXED", 1), ("REACHC", 6)): self.set(n, v)
         self.set("QU_ACHB", -1)         # the tally is full, so it pays nobody in the middle of
@@ -70,6 +71,14 @@ class Game(Run):
         self.set("SY_HOLD", 12)         # storm nor nightfall moves the numbers under a test
                                         # about something else (t_sky gives them both back)
         self.frames(2)
+
+    def peace(self):
+        """nothing attacks from now on.  Something may have walked into us just before, in the frames
+        since the game began: then its fight comes up by itself, and is wound up here"""
+        self.set("RP_OPEACE", 1); f = self.var("FRAMES") + 2
+        self.wait(lambda: self.var("FRAMES") >= f or self.var("FG_ON") == 1, chunk=400)
+        if self.var("FG_ON"): self.set("FG_SHUT", 1); self.wait(lambda: self.var("FG_ON") == 0, chunk=400); self.frames(1)
+        return self
 
     def stats(self):
         return {k.lower(): self.var("RP_" + k) for k in
@@ -80,9 +89,19 @@ class Game(Run):
         self.em.type(b"\t"); self.wait(lambda: self.var("RP_OPEN") == 1, chunk=400)
         self.settle(); return self
 
+    def opened(self, on, chunk=400):
+        """until that screen is up.  It sets its ..._ON a few instructions before its ..._FRESH: go past
+        those, or whoever waits for the first page finds nothing to wait for"""
+        self.wait(lambda: self.var(on) == 1, chunk=chunk); self.em.go(400); return self
+
     def settle(self):
-        """until the page has been drawn and no key is waiting (or the screen has shut itself)"""
-        self.wait(lambda: not self.em.inp.buf and (self.var("RP_OPEN") == 0 or self.var("RP_FRESH") == 0), chunk=400)
+        """until the keys have been dealt with and the page has been drawn (or the screen has shut itself)"""
+        self.wait(lambda: not self.em.inp.buf, chunk=400)
+        # that key is off the wire, but perhaps nobody has acted on it yet.  RP_IKEYS takes all there
+        # are: when it has begun twice more, it has been through once with this one
+        seen = lambda: sum(c[0] == "RP_IKEYS" for c in self.em.calls)
+        n = seen() + 2
+        self.wait(lambda: self.var("RP_OPEN") == 0 or seen() >= n and self.var("RP_FRESH") == 0, chunk=400)
 
     def ikey(self, k, n=1):
         for _ in range(n):
@@ -226,7 +245,7 @@ def t_save():
     g = Game(); r = []
     g.set("QU_ACHB", -1); g.set("QU_ACHN", QU_NACH)   # the tally is full, so none of it pays here
     g.set("RP_LEVEL", 7); g.set("RP_XP", 55); g.set("RP_ATP", 404); g.set("RP_WON", 3); g.set("RP_STEPS", 91)
-    g.set("RP_OPEACE", 1)
+    g.peace()
     g.info().goto(T_GAME)
     g.ikey("\r")                                   # row 0: save in slot 1
     r.append(("saved in slot 1" in g.note(), f"the Game tab saves: {g.note()!r}"))
@@ -485,7 +504,7 @@ class Battle(Game):
                 self.setfoe(j, "LIVE", 2); self.setfoe(j, "WAIT", 1_000_000)
         self.standby(n)
         if seed is not None: self.set("PL_SEED", seed)
-        self.em.type(b"F"); self.wait(lambda: self.var("FG_ON") == 1, chunk=400)
+        self.em.type(b"F"); self.opened("FG_ON")
         self.wait(lambda: self.var("FG_FRESH") == 0, chunk=400); return self
 
     def bkey(self, k):
@@ -588,7 +607,7 @@ FOE1 = dict(MAX=200, HP=200, ARM=20, POW=30, SPD=1, STING=10, TYPE=1)
 def t_enemy():
     """what a creature's numbers become at its level, and the card it shows first"""
     g = Battle(); r = []
-    g.set("RP_OPEACE", 1)                       # nothing jumps us while the test sets up
+    g.peace()                       # nothing jumps us while the test sets up
     n = dayfoe(g)
     g.pick(n)
     r.append((g.var("FG_ON") == 1 and g.var("FG_PH") == 0, "F begins a fight, on the card"))
@@ -611,7 +630,7 @@ def t_enemy():
 def t_moves():
     """every move's damage, against the same arithmetic in Python"""
     g = Battle(); r = []
-    g.set("RP_OPEACE", 1)
+    g.peace()
     n = dayfoe(g)
     for move in (1, 2, 3):
         g.pick(n)
@@ -650,7 +669,7 @@ def t_skills():
     """three branches of six: the order they come in, what they do to your numbers,
     a new move under a key, the point every other level, and a save that holds them"""
     g = Battle(); r = []
-    g.set("RP_OPEACE", 1)
+    g.peace()
     r.append((g.var("SK_PT") == 0 and not any(g.var("SK_ON", i) for i in range(18)),
               "a new hero has no skills and no points"))
     r.append(([g.var("SK_SLOT", i) for i in range(4)] == [1, 2, 3, 4],
@@ -743,7 +762,7 @@ def t_skills():
 def t_outcome():
     """winning, losing, and getting away"""
     g = Battle(); r = []
-    g.set("RP_OPEACE", 1)
+    g.peace()
     n = dayfoe(g)
     # winning
     g.set("RP_XP", 0); g.set("RP_LEVEL", 9); g.set("RP_ATP", 100); g.set("RP_WON", 0)
@@ -802,12 +821,12 @@ def t_outcome():
 def t_peace():
     """peaceful mode, and the creatures of the night"""
     g = Battle(); r = []
-    g.set("RP_OPEACE", 1)
+    g.peace()
     n = dayfoe(g)
     g.alone(n)                          # nobody else wanders in while we try this
     g.standby(n); g.ticks(40)
     r.append((g.var("FG_ON") == 0, "in peaceful mode you can stand on one and nothing happens"))
-    g.em.type(b"F"); g.wait(lambda: g.var("FG_ON") == 1, chunk=400)
+    g.em.type(b"F"); g.opened("FG_ON")
     r.append((g.var("FG_ON") == 1, "but F still picks a fight with it"))
     g.bkey("\x1b"); g.done()
     g.set("RP_OPEACE", 0); g.standby(n); g.ticks(40)
@@ -849,7 +868,7 @@ class Bag(Battle):
     """a game whose bag can be looked into, with nothing jumping us while we read it"""
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        self.set("RP_OPEACE", 1)
+        self.peace()
     def held(self, t): return self.var("IT_BAG", t)
     def bases(self): return [self.var("IT_BASE", i) for i in range(4)]
     def setbases(self, t=0, c=0, a=0, g=0):
@@ -1125,7 +1144,7 @@ class School(Game):
 def t_school():
     """the six kinds of question, what they pay, and the book of the ones you missed"""
     g = School(); r = []
-    g.set("RP_OPEACE", 1)
+    g.peace()
     r.append((all(ok for _, ok in SAME),
               "the code the school marks by is the code in bio.inc: "
               + ", ".join(n.lower() for n, ok in SAME if ok)))
@@ -1255,7 +1274,7 @@ class House(Game):
     """the casino, driven by its own keys"""
     def enter(self):
         self.set("HOUSEON", 1)
-        self.wait(lambda: self.var("CA_ON") == 1, chunk=400)
+        self.opened("CA_ON")
         return self.settle_h()
 
     def settle_h(self):
@@ -1297,7 +1316,7 @@ class Person(Game):
     """the person in a city, and the jobs they hand out"""
     def enter(self):
         self.set("TALKON", 1)
-        self.wait(lambda: self.var("QU_ON") == 1, chunk=400)
+        self.opened("QU_ON")
         return self.settle_q()
 
     def settle_q(self):
@@ -1358,7 +1377,7 @@ ACH = [(n, int(k), int(nd), int(p)) for n, k, nd, p
 def t_quest():
     """the people, their jobs, the story of the virus and the thirty achievements"""
     g = Person(); r = []
-    g.set("RP_OPEACE", 1)
+    g.peace()
     g.set("QU_ACHB", 0); g.set("QU_ACHN", 0)        # this is the test the tally is for
     r.append((len(ACH) == QU_NACH, f"the tally has {len(ACH)} achievements in it, and says {QU_NACH}"))
     r.append((g.var("QU_ST") == 0 and g.var("QU_DONE") == 0 and g.var("QU_TALKED") == 0,
@@ -1463,7 +1482,7 @@ def t_casino():
 
 
 def _casino(g, r):
-    g.set("RP_OPEACE", 1)
+    g.peace()
     r.append((g.var("CA_ON") == 0, "no house is open until you walk into one"))
     g.enter()
     r.append((g.var("CA_ON") == 1 and g.var("CA_GAME") == 0 and g.var("CA_BET") == 10,
@@ -1605,7 +1624,7 @@ def _casino(g, r):
 def t_cell():
     """the cell: what it makes, what it costs, what it does while you are away, and dividing"""
     g = Game(); r = []
-    g.set("RP_OPEACE", 1)
+    g.peace()
     r.append((all(g.var("CE_LV", i) == 0 for i in range(4)) and g.var("CE_DIV") == 0
               and g.var("CE_MADE") == 0, "a new cell is empty and makes nothing"))
 
@@ -1708,7 +1727,7 @@ class Pets(Battle):
     """a game whose pets, eggs and mutations can be read"""
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        self.set("RP_OPEACE", 1)
+        self.peace()
 
     def pet(self, i, f): return C.s64(self.em.rd(self.at["PT_PETS"] + PT_PSZ * i + PP[f], 8))
     def setpet(self, i, f, v): self.em.wr(self.at["PT_PETS"] + PT_PSZ * i + PP[f], 8, v & M64)
@@ -2400,14 +2419,14 @@ class Cave(Travel):
 
 def _cave(g, r, out):
     out.append(g)
-    g.set("RP_OPEACE", 1)                        # a peaceful game: nothing wakes in the dark
+    g.peace()                        # a peaceful game: nothing wakes in the dark
     cities = g.cities()
     place, gene = cities[0]
     g.standat(place); g.ticks(6)
     k = g.kindof(gene)
     r.append((len(cities) > 0 and k >= 0 and g.var("IT_SHOPC") == gene,
               f"{len(cities)} cities, and under the first of them the gene of {g.kname(k)}"))
-    g.em.type(b"C"); g.wait(lambda: g.var("CV_ON") == 1, chunk=400); g.csettle()
+    g.em.type(b"C"); g.opened("CV_ON"); g.csettle()
     r.append((g.var("CV_ON") == 1 and g.var("CV_GENE") == gene and g.var("CV_K") == k
               and g.var("CV_FL") == 0 and g.var("CV_AT") == 0 and g.var("CV_WENT") == 1,
               f"C climbs down, on to the landing of floor one: {g.cmsg()!r}"))
@@ -2477,7 +2496,7 @@ def _cave(g, r, out):
     g.set("RP_ATP", 0); g.set("RP_LEVEL", 5); g.set("CV_KEEPS", 0)
     nf = g.var("FG_NF")
     g.em.type(b"\r")                     # (not ckey: the fight runs inside the key, and the
-    g.wait(lambda: g.var("FG_ON") == 1, chunk=400)   # cave finishes with it only once it is over)
+    g.opened("FG_ON")   # cave finishes with it only once it is over)
     g.wait(lambda: g.var("FG_FRESH") == 0, chunk=400)
     r.append((g.var("FG_ON") == 1 and g.who(1, "LV") == 5 + CV["CV_BOSSUP"],
               f"Enter fights it, and it is of level {g.who(1, 'LV')}, four above yours"))
@@ -2519,7 +2538,7 @@ def t_cave():
 
 def _boat(g, r, out):
     out.append(g)
-    g.set("RP_OPEACE", 1)
+    g.peace()
     place, gene = g.cities()[0]
     g.standat(place); g.ticks(6)
     g.wait(lambda: g.var("CE_WHEN") > 0, chunk=400)   # (the cell only ticks out on the island)
@@ -2615,7 +2634,7 @@ class Arena(Cave):
         would be read by the arena after the fight and send the next wave in"""
         w = self.var("AR_W")
         self.em.type(b"\r")
-        self.wait(lambda: self.var("FG_ON") == 1, chunk=4000)
+        self.opened("FG_ON", 4000)
         self.wait(lambda: self.var("FG_FRESH") == 0, chunk=400)
         self.arm(win)                   # before the card is dismissed: the keeper moves first
         self.bkey("\r")
@@ -2643,10 +2662,10 @@ class Arena(Cave):
 
 def _arena(g, r, out):
     out.append(g)
-    g.set("RP_OPEACE", 1)
+    g.peace()
     place, gene = g.cities()[0]
     g.standat(place); g.ticks(6)
-    g.em.type(b"B"); g.wait(lambda: g.var("AR_ON") == 1, chunk=400); g.asettle()
+    g.em.type(b"B"); g.opened("AR_ON"); g.asettle()
     r.append((g.var("AR_ON") == 1 and g.var("AR_CITY") == gene and g.var("AR_W") == 0,
               f"B in a city opens the arena of gene {g.var('AR_CITY')}: {g.amsg()!r}"))
     # a wave, won
@@ -2716,7 +2735,7 @@ def t_arena():
 
 def _onelife(g, r, out):
     out.append(g)
-    g.set("RP_OPEACE", 1)
+    g.peace()
     # the option is in the Options tab, and off to begin with
     r.append((g.var("RP_OONE") == 0, "a game begins with more than one life"))
     g.info(); g.goto(T_OPT); g.set("RP_ROW", 13); g.settle()

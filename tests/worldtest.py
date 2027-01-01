@@ -267,8 +267,9 @@ def t_legs():
     g.hold(1); g.ticks(100); g.hold(); g.ticks(120); a, b = g.walker(0, YAW), g.var("CAMYAW"); r.append((abs((a - b + 0x2000000 & 0x3FFFFFF) - 0x2000000) < ONE * 2 and g.walker(0, V) == 0, "it stands still, and the camera is behind it"))
     d = g.var("DIST"); g.key("+"); r.append((g.var("DIST") < d, "+: nearer")); g.key("-"); g.key("-"); r.append((g.var("DIST") > d, "-: farther"))
     g.key("m"); r.append((g.var("MAPON") == 0, "M: no map")); g.set("SY_HOLD", -1); g.frames(2)
-    h = g.var("SY_HOURV"); g.key("n")       # (the hour is the clock's again for this one)
-    r.append((g.var("SY_HOURV") == (h + 3) % 24, f"N: three hours on, {h} becomes {g.var('SY_HOURV')}")); g.quit()
+    h, off = g.var("SY_HOURV"), g.var("SY_OFF"); g.key("n")       # (the hour is the clock's again for this one,
+    # and it goes on while the key is on its way: 20:59 can have become 0:00)
+    r.append((g.var("SY_OFF") - off == 3 * 3600 and (g.var("SY_HOURV") - h) % 24 in (3, 4), f"N: three hours on, {h} becomes {g.var('SY_HOURV')}")); g.quit()
     return r + [("pictures in" in g.said(), "Q ends it")]
 
 

@@ -89,6 +89,11 @@ class Game(Run):
         self.em.type(b"\t"); self.wait(lambda: self.var("RP_OPEN") == 1, chunk=400)
         self.settle(); return self
 
+    def opened(self, on, chunk=400):
+        """until that screen is up.  It sets its ..._ON a few instructions before its ..._FRESH: go past
+        those, or whoever waits for the first page finds nothing to wait for"""
+        self.wait(lambda: self.var(on) == 1, chunk=chunk); self.em.go(400); return self
+
     def settle(self):
         """until the keys have been dealt with and the page has been drawn (or the screen has shut itself)"""
         self.wait(lambda: not self.em.inp.buf, chunk=400)
@@ -495,7 +500,7 @@ class Battle(Game):
         """F: a fight with creature n, up to the card it shows first"""
         self.standby(n)
         if seed is not None: self.set("PL_SEED", seed)
-        self.em.type(b"F"); self.wait(lambda: self.var("FG_ON") == 1, chunk=400)
+        self.em.type(b"F"); self.opened("FG_ON")
         self.wait(lambda: self.var("FG_FRESH") == 0, chunk=400); return self
 
     def bkey(self, k):
@@ -817,7 +822,7 @@ def t_peace():
     g.alone(n)                          # nobody else wanders in while we try this
     g.standby(n); g.ticks(40)
     r.append((g.var("FG_ON") == 0, "in peaceful mode you can stand on one and nothing happens"))
-    g.em.type(b"F"); g.wait(lambda: g.var("FG_ON") == 1, chunk=400)
+    g.em.type(b"F"); g.opened("FG_ON")
     r.append((g.var("FG_ON") == 1, "but F still picks a fight with it"))
     g.bkey("\x1b"); g.done()
     g.set("RP_OPEACE", 0); g.standby(n); g.ticks(40)
@@ -1265,7 +1270,7 @@ class House(Game):
     """the casino, driven by its own keys"""
     def enter(self):
         self.set("HOUSEON", 1)
-        self.wait(lambda: self.var("CA_ON") == 1, chunk=400)
+        self.opened("CA_ON")
         return self.settle_h()
 
     def settle_h(self):
@@ -1307,7 +1312,7 @@ class Person(Game):
     """the person in a city, and the jobs they hand out"""
     def enter(self):
         self.set("TALKON", 1)
-        self.wait(lambda: self.var("QU_ON") == 1, chunk=400)
+        self.opened("QU_ON")
         return self.settle_q()
 
     def settle_q(self):
@@ -2415,7 +2420,7 @@ def _cave(g, r, out):
     k = g.kindof(gene)
     r.append((len(cities) > 0 and k >= 0 and g.var("IT_SHOPC") == gene,
               f"{len(cities)} cities, and under the first of them the gene of {g.kname(k)}"))
-    g.em.type(b"C"); g.wait(lambda: g.var("CV_ON") == 1, chunk=400); g.csettle()
+    g.em.type(b"C"); g.opened("CV_ON"); g.csettle()
     r.append((g.var("CV_ON") == 1 and g.var("CV_GENE") == gene and g.var("CV_K") == k
               and g.var("CV_FL") == 0 and g.var("CV_AT") == 0 and g.var("CV_WENT") == 1,
               f"C climbs down, on to the landing of floor one: {g.cmsg()!r}"))
@@ -2485,7 +2490,7 @@ def _cave(g, r, out):
     g.set("RP_ATP", 0); g.set("RP_LEVEL", 5); g.set("CV_KEEPS", 0)
     nf = g.var("FG_NF")
     g.em.type(b"\r")                     # (not ckey: the fight runs inside the key, and the
-    g.wait(lambda: g.var("FG_ON") == 1, chunk=400)   # cave finishes with it only once it is over)
+    g.opened("FG_ON")   # cave finishes with it only once it is over)
     g.wait(lambda: g.var("FG_FRESH") == 0, chunk=400)
     r.append((g.var("FG_ON") == 1 and g.who(1, "LV") == 5 + CV["CV_BOSSUP"],
               f"Enter fights it, and it is of level {g.who(1, 'LV')}, four above yours"))
@@ -2623,7 +2628,7 @@ class Arena(Cave):
         would be read by the arena after the fight and send the next wave in"""
         w = self.var("AR_W")
         self.em.type(b"\r")
-        self.wait(lambda: self.var("FG_ON") == 1, chunk=4000)
+        self.opened("FG_ON", 4000)
         self.wait(lambda: self.var("FG_FRESH") == 0, chunk=400)
         self.arm(win)                   # before the card is dismissed: the keeper moves first
         self.bkey("\r")
@@ -2654,7 +2659,7 @@ def _arena(g, r, out):
     g.peace()
     place, gene = g.cities()[0]
     g.standat(place); g.ticks(6)
-    g.em.type(b"B"); g.wait(lambda: g.var("AR_ON") == 1, chunk=400); g.asettle()
+    g.em.type(b"B"); g.opened("AR_ON"); g.asettle()
     r.append((g.var("AR_ON") == 1 and g.var("AR_CITY") == gene and g.var("AR_W") == 0,
               f"B in a city opens the arena of gene {g.var('AR_CITY')}: {g.amsg()!r}"))
     # a wave, won

@@ -12,7 +12,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), HERE]
 import CATG64 as G
 from coders_ops import OPS
 from genenotes import NOTES
-from content import dsl, lang, ops_, comp, asm, system, os_, bio, puzzles, reader
+from content import dsl, lang, ops_, comp, asm, system, os_, bio, newer, puzzles, reader
 from content.opshort import SHORT, GROUPS
 
 class Bad(Exception): pass

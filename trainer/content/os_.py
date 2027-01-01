@@ -17,10 +17,10 @@ q("os", "How can several programs run in windows if all are loaded at 0x400000?"
   "A task switch rewrites seven 2 MB page-directory entries, so 0x200000 to 0xFFFFFF point at that task's own 14 MB. It also swaps the variables of the console, graphics and loader.",
   "Task k's memory starts at 0x10000000 + (k-1) * 14 MB.", "lib/task.aa|seven 2 MB page-directory entries")
 q("os", "Is switching between the desktop's tasks preemptive or cooperative?",
-  "Cooperative: a task yields while waiting for input or printing", ["Preemptive: the timer switches at any instruction", "Neither: each has its own core", "The BIOS decides"],
-  "The programs pass the microphone themselves; nobody grabs it.",
-  "`__TERM_EVENT` yields when the inbox is empty, and `__TERM_PUTC` yields every `TK_SLICE` (2) ticks. A program in an endless loop without output would keep the CPU.",
-  "It spares the kernel from being interrupted halfway through a disk write.", "lib/task.aa|Switching is cooperative")
+  "Both: a program yields while it waits or prints, and the timer stops one that only computes", ["Only cooperative: an endless loop freezes the desktop", "Neither: each program has its own core", "The BIOS decides"],
+  "The programs pass the microphone themselves, and a bell ends the turn of one who won't.",
+  "`__TERM_EVENT` yields when the inbox is empty, and `__TERM_PUTC` yields every `TK_SLICE` (2) ticks. One that only computes is stopped by the timer after as many ticks (`__TK_PREEMPT`), but only in its own code: inside a kernel routine the timer waits for the next tick.",
+  "The kernel is never stopped halfway through a disk write.", "lib/task.aa|# that only computes is stopped by the timer")
 q("os", "How many program windows can be open at once?",
   "Seven", ["One", "Four", "Sixty-four"],
   "Eight task slots, and the desktop itself uses one.",

@@ -18,7 +18,7 @@ using the project's own code.
 ## Install
 
 1. On the phone, download
-   **[CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.0/CATG64-Trainer.apk)**.
+   **[CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.1/CATG64-Trainer.apk)**.
    The same file is in the [`APK/`](../APK) folder.
 2. Open the download. Android asks once to allow installing apps from your
    browser: allow it.
@@ -41,17 +41,17 @@ You don't need to know assembly or biology first.
 
 ## What you study
 
-854 questions in seven tracks. There are no difficulty levels.
+890 questions in seven tracks. There are no difficulty levels.
 
 | Track | Questions | About |
 |---|---:|---|
-| AA Language | 133 | `.aa` source, thinking in stacks, labels, macros |
+| AA Language | 134 | `.aa` source, thinking in stacks, labels, macros |
 | 64 Opcodes | 206 | symbols, codons, stack effects, machine code |
 | Compiler | 65 | `CATG64.py`, from tokens to a disk image to DNA |
 | Assembly | 104 | x86-64, the opcode templates, `runtime.asm` |
-| System | 39 | interrupts, paging, CPU tables, switching tasks |
-| CATG64 OS | 37 | disk, programs, windows, network, TLS |
-| Biology | 270 | codons, amino acids, mutations, genes |
+| System | 48 | interrupts, paging, CPU tables, switching tasks, more cores, drivers |
+| CATG64 OS | 51 | disk, programs, windows, network, TLS, sound, the browser |
+| Biology | 282 | codons, amino acids, mutations, genes, CRISPR, gels, family trees |
 
 Questions come in five forms: multiple choice, type the answer, put the steps in
 order, find the bug, and explain it in your own words.
@@ -97,7 +97,7 @@ questions later, and is due again the same day.
 - **Boot timeline**: 17 steps from power-on to the `catg>` prompt.
 - **Code reader**: 22 pieces of the real source with notes on the lines, from
   printing a number to the page tables and the task switch.
-- **Memory map**: 17 regions, what each is for and how big it is.
+- **Memory map**: 19 regions, what each is for and how big it is.
 - **Number lab**: any number in hex, binary, signed, as bytes in memory and as
   the codons that store it.
 
@@ -105,7 +105,7 @@ questions later, and is due again the same day.
 
 Search everything from one box, or browse the 64 opcodes (meaning, stack effect,
 x86, bytes, example, tips), the amino acids, the 192 genes on the CATG64 disk,
-the macros and an 82-term glossary.
+the macros and a 91-term glossary.
 
 ## Progress and backup
 
@@ -123,7 +123,7 @@ also on another phone. Installing a newer version over the old one keeps it.
 - The stepper runs a library routine such as `PUTN` as a single step.
 - The stepper needs a reasonably recent *Android System WebView*, which the Play
   Store updates.
-- Version 1.0 was tested on an Android 14 emulator, not yet on many real phones.
+- Version 1.1 was tested on an Android 14 emulator, not yet on many real phones.
   If something is wrong, open an issue with the phone and Android version.
 - The biology is for learning, not medical advice.
 

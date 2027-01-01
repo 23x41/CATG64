@@ -104,13 +104,13 @@ q("sys", "How do you start a brand new task with CTXSW?",
 q("sys", "What is *preemptive* multitasking?",
   "The timer takes the CPU from a program without asking", ["Programs take turns politely", "Two CPUs run at once", "The user chooses the program"],
   "The teacher's bell ends your turn, finished or not.",
-  "A timer handler calls CTXSW. `tests/hwtest.aa` does this. The GUI's tasks are *cooperative* instead: they give up the CPU when waiting for input and every few ticks while printing.",
-  "An endless loop hangs a cooperative system but not a preemptive one.", "lib/task.aa|Switching is cooperative")
+  "A timer handler calls CTXSW. `tests/hwtest.aa` does this, and so does the desktop: a program that only computes is stopped after 2 ticks, but never inside a kernel routine, because those keep their numbers in variables every task shares.",
+  "An endless loop hangs a cooperative system but not a preemptive one.", "lib/task.aa|# that only computes is stopped by the timer")
 q("sys", "What does ring 0 mean?",
   "The most privileged level: every instruction is allowed", ["The first CPU core", "The boot sector", "The slowest mode"],
   "The machine room. Ring 3 is the lobby.",
   "CATG64 runs everything in ring 0, so a program can crash the machine. The GDT already has ring-3 segments, and the system opcode book has a program that goes down to ring 3 and back.",
-  "`CLI` in ring 3 raises a general-protection fault.", R + "single CPU, everything runs in ring 0")
+  "`CLI` in ring 3 raises a general-protection fault.", R + "* everything runs in ring 0")
 q("sys", "What does the PIT do?",
   "Produces timer interrupts at a chosen rate", ["Stores the date", "Controls the disk", "Maps memory"],
   "A metronome you can set.",

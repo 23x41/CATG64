@@ -988,7 +988,7 @@ and the interrupt flag, and the shell reprograms the timer.</p>
 <tr><td class="n">-4</td><td>too big</td></tr>
 <tr><td class="n">-5</td><td>crashed (an exception)</td></tr>
 </tbody></table></div>
-<p>A program can't EXEC another one; there is one program at a time.</p>
+<p>A program can't EXEC another one while it runs. It can name the one that takes its place when it ends, with <code>RUNNEXT</code>.</p>
 
 <h3 id="pixels">Pixels</h3>
 <p>An OS image built with <code>.video W H</code> (the kernel asks for 1920 × 1080, and gets 1024 × 768 where that is all the BIOS has) runs on a 32-bit framebuffer, and the console draws its text there in an 8&times;16 font. A disk program can draw too, through <code>lib/gfx.aa</code>. Colours are <code>0x00RRGGBB</code>, everything is clipped to the screen, and on a text-only screen the size is 0&nbsp;&times;&nbsp;0 and drawing does nothing.</p>

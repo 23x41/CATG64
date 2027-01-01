@@ -63,72 +63,72 @@ load_program | Read any kind of source file.
 <h2>Every error message of the compiler</h2>
 <p>With the line that raises it. Parts in braces are filled in. Most messages start with the position, which is left out here.</p>
 <errs>
-480 | The generated block is missing from the file. Run <code>tools/regen.py</code>.
-482 | The packed runtime was changed by accident. Restore the file, or run <code>tools/regen.py</code>.
-519 | <code>\x</code> needs two hexadecimal digits.
-521 | No such escape. Allowed are n t r 0 e b x, the backslash and both quotes.
-534 | The closing quote is missing on this line.
-538 | The file ends in the middle of an escape.
-569 | Letters are stuck to a number. Put a blank between them.
-584 | A character with no meaning, often from another keyboard layout or copied from a web page.
-642 | The number is too big for this directive. Use a wider one.
-654 | A file to be read does not exist.
-670 | A constant is needed here, and it must be defined earlier.
-671 | Something other than a number stands where a number is needed. Often a one-letter name, or a comma.
-675 | Choose another name.
-677 | The same name twice. Labels, constants and macros share their names.
-711 | A macro of yours uses itself, directly or through another one.
-719 | The file ends after K or INT.
-724 | An interrupt number cannot be a label, or the constant is defined too late.
-727 | K and INT must be followed by a number or name.
-730 | There are only 256 interrupts.
-735 | Too many macros inside each other.
-743 | The correct form of the directive.
-748 | Neither next to the source nor in <code>lib/</code>.
-752 | One-letter names are opcodes. Use a longer name.
-753 | The correct form: a name and one value.
-761 | Text is only possible in <code>.byte</code>.
-764 | The directive has no values.
-768 | The same for <code>.quad</code>.
-776 | Exactly one text.
-781 | Exactly one number.
-783 | Negative, or an alignment of 0.
-788 | Something else is on the line of the <code>.macro</code>.
-793 | <code>.endm</code> was forgotten.
-795 | Use jumps outside the macro.
-796 | Define the inner macro separately.
-799 | There was no <code>.macro</code> before it.
-803 | The correct form.
-808 | The file does not exist.
-810 | <code>.incbin</code> takes only the file.
-816 | Two numbers.
-818 | Misspelled, or a dot that does not belong there.
-822 | Characters such as € cannot be used in texts.
-860 | Call the routine instead of storing its address.
-885 | A file is missing from <code>lib/</code>. The installation is incomplete.
-888 | This name is used by the compiler.
-910 | The routine exists only inside the kernel and is not in the table, or the name is misspelled.
-911 | A name that nobody defines. Very often two opcodes without a blank between them.
-927 | A mistake in the compiler, not in your program.
-936 | Like line 480.
-960 | Put the others on a disk.
-965 | Choose a shorter name without blanks.
-966 | Give one of them another name.
-970 | The program is larger than about 10 MB.
-992 | The runtime and the constants disagree.
-997 | Too big. Use fixed addresses for large buffers instead of <code>.zero</code>.
-1001 | Too big for the boot loader's counter.
-1010 | Build a hard-disk image.
-1064 | The genome was cut off.
-1068 | The genome is damaged.
-1077 | The genome was cut off inside data.
-1086 | The genome is damaged.
-1089 | The genome is damaged, or was made by a newer version.
-1097 | The genome is damaged.
-1138 | More than 68 billion codons. You will not see this one.
-1157 | The text is DNA, but not a CATG64 genome.
-1202 | The file contains none of the letters A, C, G, T.
-1249 | <code>--app</code> needs source code.
+527 | The generated block is missing from the file. Run <code>tools/regen.py</code>.
+529 | The packed runtime was changed by accident. Restore the file, or run <code>tools/regen.py</code>.
+566 | <code>\x</code> needs two hexadecimal digits.
+568 | No such escape. Allowed are n t r 0 e b x, the backslash and both quotes.
+581 | The closing quote is missing on this line.
+585 | The file ends in the middle of an escape.
+616 | Letters are stuck to a number. Put a blank between them.
+631 | A character with no meaning, often from another keyboard layout or copied from a web page.
+689 | The number is too big for this directive. Use a wider one.
+701 | A file to be read does not exist.
+717 | A constant is needed here, and it must be defined earlier.
+718 | Something other than a number stands where a number is needed. Often a one-letter name, or a comma.
+722 | Choose another name.
+724 | The same name twice. Labels, constants and macros share their names.
+758 | A macro of yours uses itself, directly or through another one.
+766 | The file ends after K or INT.
+771 | An interrupt number cannot be a label, or the constant is defined too late.
+774 | K and INT must be followed by a number or name.
+777 | There are only 256 interrupts.
+782 | Too many macros inside each other.
+790 | The correct form of the directive.
+795 | Neither next to the source nor in <code>lib/</code>.
+799 | One-letter names are opcodes. Use a longer name.
+800 | The correct form: a name and one value.
+808 | Text is only possible in <code>.byte</code>.
+811 | The directive has no values.
+815 | The same for <code>.quad</code>.
+823 | Exactly one text.
+828 | Exactly one number.
+830 | Negative, or an alignment of 0.
+835 | Something else is on the line of the <code>.macro</code>.
+840 | <code>.endm</code> was forgotten.
+842 | Use jumps outside the macro.
+843 | Define the inner macro separately.
+846 | There was no <code>.macro</code> before it.
+850 | The correct form.
+855 | The file does not exist.
+857 | <code>.incbin</code> takes only the file.
+863 | Two numbers.
+865 | Misspelled, or a dot that does not belong there.
+869 | Characters such as € cannot be used in texts.
+907 | Call the routine instead of storing its address.
+932 | A file is missing from <code>lib/</code>. The installation is incomplete.
+935 | This name is used by the compiler.
+957 | The routine exists only inside the kernel and is not in the table, or the name is misspelled.
+958 | A name that nobody defines. Very often two opcodes without a blank between them.
+974 | A mistake in the compiler, not in your program.
+983 | Like line 527.
+1007 | Put the others on a disk.
+1012 | Choose a shorter name without blanks.
+1013 | Give one of them another name.
+1017 | The program is larger than about 10 MB.
+1039 | The runtime and the constants disagree.
+1044 | Too big. Use fixed addresses for large buffers instead of <code>.zero</code>.
+1048 | Too big for the boot loader's counter.
+1057 | Build a hard-disk image.
+1111 | The genome was cut off.
+1115 | The genome is damaged.
+1124 | The genome was cut off inside data.
+1133 | The genome is damaged.
+1136 | The genome is damaged, or was made by a newer version.
+1144 | The genome is damaged.
+1185 | More than 68 billion codons. You will not see this one.
+1204 | The text is DNA, but not a CATG64 genome.
+1249 | The file contains none of the letters A, C, G, T.
+1296 | <code>--app</code> needs source code.
 </errs>
 <h2>Glossary</h2>
 <dl>

@@ -12,7 +12,7 @@ both: Android only installs an update over the app if the same key signed it.
 import os, secrets, shutil, subprocess, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "build")
-VERSION, CODE = "1.0", 1          # raise both for every release
+VERSION, CODE = "1.1", 2          # raise both for every release
 MIN_SDK, SDK = 26, 34
 
 def run(*cmd, **k):

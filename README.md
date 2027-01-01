@@ -42,9 +42,9 @@ system is in **[the manual](https://23x41.github.io/CATG64/manual/)**.
 
 **[Read the manual](https://23x41.github.io/CATG64/manual/)**: the language, all 64 opcodes with their x86-64 bytes, the machine, DNA, the playground and CATG64 OS, with screenshots and walkthroughs, also as [one PDF](https://23x41.github.io/CATG64/manual/CATG64-manual.pdf) (207 pages). Its source is in `manual/`; `python3 tools/mkmanual.py` builds the site and `python3 tools/mkpdf.py` rebuilds the PDF.
 
-**All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (86 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
+**All the manuals as PDFs are in [`MANUALS/`](MANUALS/)**: the main manual, the [coder's manual](MANUALS/CATG64-coders-manual.pdf) (88 pages), the [developer's manual](MANUALS/CATG64-Developers-Manual.pdf) (91 pages), and the three books below.
 
-**[The compiler](MANUALS/CATG64-compiler.pdf)** (PDF, 114 pages): `CATG64.py` explained from zero, with every line of the compiler shown and explained: tokenizer, assembler, libraries, code generation, the bootable image and DNA. `python3 tools/mkcompilerbook.py` rebuilds it from `tools/compilerbook/`.
+**[The compiler](MANUALS/CATG64-compiler.pdf)** (PDF, 116 pages): `CATG64.py` explained from zero, with every line of the compiler shown and explained: tokenizer, assembler, libraries, code generation, the bootable image and DNA. `python3 tools/mkcompilerbook.py` rebuilds it from `tools/compilerbook/`.
 
 **[runtime.asm](MANUALS/CATG64-runtime-asm.pdf)** (PDF, 89 pages): the boot sector and 64-bit runtime, line by line. `python3 tools/mkruntimebook.py` rebuilds it from `tools/runtimebook/`.
 
@@ -427,13 +427,13 @@ the project.
 <img src="trainer/screenshots/step.png" width="190" alt="Factorial running one opcode at a time">
 </p>
 
-**[Download CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.0/CATG64-Trainer.apk)**
+**[Download CATG64-Trainer.apk](https://github.com/23x41/CATG64/releases/download/trainer-v1.1/CATG64-Trainer.apk)**
 on the phone (Android 8.0 or newer) and open it. Android asks once to allow
 installing apps from your browser; allow it and tap Install. The same file is in
 the [`APK/`](APK) folder. The app works offline, with no account and no
 permissions.
 
-- **854 questions** in seven tracks: AA language, opcodes, compiler, assembly,
+- **890 questions** in seven tracks: AA language, opcodes, compiler, assembly,
   system, OS and biology. Every one has an explanation; many show the stack step
   by step, an example, and the line in this repository it comes from.
 - **Reviews**: what you miss comes back soon, what you know comes back after
@@ -2048,7 +2048,7 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 * everything runs in ring 0 (the GDT has user segments, and LTR,
   frame editing and the U bit in your own page tables are the path to ring 3)
 * the kernel and its built-in programs boot from a hard disk and can take up
-  to 16 MB together (about 2.8 MB is used now: a 2.1 MB kernel + 0.7 MB of
+  to 16 MB together (about 4.7 MB is used now: a 4.0 MB kernel + 0.7 MB of
   built-ins; `tests/bigboot.aa` boots a 12 MB one). Programs on the data disk
   can be up to about 12 MB.
 * disks: ATA/IDE and SATA (AHCI, `lib/ahci.aa`), not NVMe, RAID mode, USB or CD-ROMs. A SATA disk is only
@@ -2072,7 +2072,7 @@ python3 tools/regen.py && python3 CATG64.py selftest && python3 tests/fuzz.py
 * networking: one network card (Intel e1000), IPv4 only; one TCP connection
   at a time, except in the browser
 * virtual PCs need AMD-V with nested paging (no Intel), have one processor, at most
-  3 GB, no sound and no network, and there is room for two. A guest's disk is read
+  3 GB and no sound, and there is room for two. A guest's disk is read
   while everyone else waits
 * the emulator models the CPU, COM1, the PIC masks, a timer (`--timer`), a PCI
   host bridge, the VGA CRTC registers and one ATA disk. It has no keyboard IRQ

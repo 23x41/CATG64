@@ -31,7 +31,7 @@ resolved values.</li>
 <h2>The emulator</h2>
 <p><code>Emulator</code> in <code>CATG64.py</code> runs compiled programs at the <b>opcode</b> level. It decodes each template back to its opcode (<code>_decode_table</code>)
 and carries out its effect on a model of the machine: memory, RBX and RSP, RIP, the flags that matter, CR0–CR4, the IDT and handler table, interrupt frames
-built exactly as the CPU and <code>isr_common</code> build them, COM1, the PIC masks, a timer (<code>--timer</code>), a PCI host bridge, the VGA CRTC registers and one ATA disk (<code>EmuATA</code>).
+built exactly as the CPU and <code>isr_common</code> build them, COM1, the PIC masks, a timer (<code>--timer</code>), a PCI host bridge, the VGA CRTC registers, one ATA disk (<code>EmuATA</code>) and, with <code>--wav</code>, a sound card (<code>EmuAC97</code>).
 Page faults are modelled for addresses above the identity map. Code loaded at run time (disk programs) is decoded from its template bytes too.</p>
 <p>The playground subclasses it as <code>TraceEmu</code> (<code>pg.py</code>), which records each step, and <code>debug.py</code> adds a debugger that can pause between any two opcodes.
 Replays are deterministic, so "go back to step N" re-runs to step N.</p>
@@ -65,7 +65,7 @@ site and publishes it with GitHub Pages.</p>
 <code>tools/mkasmtab.py</code>. <code>selftest</code> fails if they drift apart, and <code>tests/asmtest.aa</code> checks that the OS's output is byte-identical to the host's.</p>
 
 <h2>Tests</h2>
-<p>Every pull request and every push to <code>main</code> runs the whole suite (<code>.github/workflows/tests.yml</code>), each test as its own step:</p>
+<p>Every push to <code>main</code> runs the whole suite (<code>.github/workflows/tests.yml</code>), each test as its own step. A pull request runs only the tests of what it changed: <code>python3 tools/picktests.py</code> lists them for your branch. These are some of them; the README has the full list:</p>
 <div class="tbl"><table>
 <thead><tr><th>test</th><th>checks</th></tr></thead>
 <tbody>

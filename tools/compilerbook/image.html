@@ -1,4 +1,4 @@
-kick: Chapter 9 · lines 954 to 1015
+kick: Chapter 9 · lines 1001 to 1062
 tag: bytes → disk
 title: Building the bootable image
 toc: The boot code, your program and the built-in programs in one file
@@ -15,19 +15,19 @@ dim | zeros | to a whole MB | 1.3
 <p>The first two parts are <code>runtime.asm</code>, taken from the packed block in chapter 4. The BIOS loads the boot sector, the boot sector loads the runtime, and the runtime loads your program to 16 MB, switches the processor to 64 bits and calls it.</p>
 
 <h2>build_image</h2>
-<src lines="988-1015" title="build_image"/>
+<src lines="1035-1062" title="build_image"/>
 <walk>
-988-991 | Take a fresh copy of the boot sector and runtime.
-992 | Check the length, and the two bytes <code>55 AA</code> at the end of the boot sector. Without them a BIOS does not accept the disk.
-993-994 | Compile the program and fill it up to whole sectors. Disks can only be read in units of 512 bytes.
-995 | The same for the built-in programs.
-996-999 | Do both fit between 16 MB and 32 MB? If not, the message gives the sizes and the usual cure: big empty buffers do not belong in the image. Give their addresses with <code>.const</code> instead.
-1000-1001 | How many sectors must be loaded? The boot loader keeps this number in 16 bits.
-1002-1006 | Write the five header fields: runtime sectors, program sectors, screen width, screen height, and the address of the built-in programs, or 0.
-1007 | Put the parts together.
-1008-1012 | For a floppy: it must fit, and it is filled to exactly 1,474,560 bytes.
-1013-1014 | For a hard disk: fill up to a whole megabyte.
-1015 | The image, and the addresses for the report.
+1035-1038 | Take a fresh copy of the boot sector and runtime.
+1039 | Check the length, and the two bytes <code>55 AA</code> at the end of the boot sector. Without them a BIOS does not accept the disk.
+1040-1041 | Compile the program and fill it up to whole sectors. Disks can only be read in units of 512 bytes.
+1042 | The same for the built-in programs.
+1043-1046 | Do both fit between 16 MB and 32 MB? If not, the message gives the sizes and the usual cure: big empty buffers do not belong in the image. Give their addresses with <code>.const</code> instead.
+1047-1048 | How many sectors must be loaded? The boot loader keeps this number in 16 bits.
+1049-1053 | Write the five header fields: runtime sectors, program sectors, screen width, screen height, and the address of the built-in programs, or 0.
+1054 | Put the parts together.
+1055-1059 | For a floppy: it must fit, and it is filled to exactly 1,474,560 bytes.
+1060-1061 | For a hard disk: fill up to a whole megabyte.
+1062 | The image, and the addresses for the report.
 </walk>
 <h3>The header in the boot sector</h3>
 <table class="num"><thead><tr><th>Bytes</th><th>Field</th><th>2 3 A H</th><th>the kernel</th></tr></thead>
@@ -46,18 +46,18 @@ dim | zeros | to a whole MB | 1.3
 
 <h2>build_bundle: programs inside the kernel</h2>
 <p><code>.builtin "apps/calc.aa"</code> adds a program to the image that the system can start without any disk. All of them together are the <b>bundle</b>.</p>
-<src lines="954-986" title="build_bundle and bundle_address"/>
+<src lines="1001-1033" title="build_bundle and bundle_address"/>
 <walk>
-954-960 | No built-in programs, no bundle. 63 is the limit.
-961-962 | The programs come after a header of 64 bytes and one 64-byte entry for each.
-963-967 | Check each name: 1 to 31 visible characters, and no name twice.
-968-969 | Compile it, with this same compiler, as a disk program for address 4 MB. The compiler calls itself here.
-970 | It must fit into the space for programs.
-971-974 | Start each program at a multiple of 16, then note its name, position and length.
-975-977 | The header: the mark <code>CATG64BN</code>, the number of programs, the total size.
-978-981 | One entry each: the name, then position, length and the type 1 for "program".
-982 | Header and programs in one piece.
-984-986 | The boot loader reads everything in one go, so the bundle lands right behind the kernel, at the start of the next sector.
+1001-1007 | No built-in programs, no bundle. 63 is the limit.
+1008-1009 | The programs come after a header of 64 bytes and one 64-byte entry for each.
+1010-1014 | Check each name: 1 to 31 visible characters, and no name twice.
+1015-1016 | Compile it, with this same compiler, as a disk program for address 4 MB. The compiler calls itself here.
+1017 | It must fit into the space for programs.
+1018-1021 | Start each program at a multiple of 16, then note its name, position and length.
+1022-1024 | The header: the mark <code>CATG64BN</code>, the number of programs, the total size.
+1025-1028 | One entry each: the name, then position, length and the type 1 for "program".
+1029 | Header and programs in one piece.
+1031-1033 | The boot loader reads everything in one go, so the bundle lands right behind the kernel, at the start of the next sector.
 </walk>
 <py title="a bundle with one tiny program">
 >>> import tempfile, os

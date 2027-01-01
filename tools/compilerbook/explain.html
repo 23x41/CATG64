@@ -15,40 +15,40 @@ lede: You understand something when you can explain it to someone else without n
 
 <h2>The one-page summary</h2>
 <table><thead><tr><th>Part</th><th>Lines</th><th>One sentence</th><th>Key idea</th></tr></thead>
-<tr><td>Tables</td><td class="ln">17–250</td><td>Addresses, opcodes, codons, macros</td><td>each fact is written once</td></tr>
-<tr><td>Templates</td><td class="ln">251–484</td><td>Fixed machine code for each opcode</td><td>RBX and RSP are the two stacks</td></tr>
-<tr><td>tokenize</td><td class="ln">511–585</td><td>Characters to tokens</td><td>the first character decides</td></tr>
-<tr><td>Stream</td><td class="ln">617–632</td><td>Where tokens come from</td><td>a stack of lists</td></tr>
-<tr><td>Assembler</td><td class="ln">645–818</td><td>Tokens to items</td><td>unknown names become notes</td></tr>
-<tr><td>resolve</td><td class="ln">824–835</td><td>Names to item numbers</td><td>not to addresses yet</td></tr>
-<tr><td>appify</td><td class="ln">849–868</td><td>Programs that run from a disk</td><td>call through a table</td></tr>
-<tr><td>assemble</td><td class="ln">870–913</td><td>Add libraries until nothing is missing</td><td>start again rather than repair</td></tr>
-<tr><td>layout</td><td class="ln">918–929</td><td>Items to addresses</td><td>lengths never depend on addresses</td></tr>
-<tr><td>codegen</td><td class="ln">935–952</td><td>Items to bytes</td><td>copy, then fill in</td></tr>
-<tr><td>build_image</td><td class="ln">988–1015</td><td>Boot code, program, bundle</td><td>header shared with runtime.asm</td></tr>
-<tr><td>Genome</td><td class="ln">1025–1158</td><td>Items to codons and back</td><td>ATG also means "special"</td></tr>
-<tr><td>Gene mode</td><td class="ln">1164–1236</td><td>Run any DNA</td><td>safe by construction</td></tr></table>
+<tr><td>Tables</td><td class="ln">17–297</td><td>Addresses, opcodes, codons, macros</td><td>each fact is written once</td></tr>
+<tr><td>Templates</td><td class="ln">298–531</td><td>Fixed machine code for each opcode</td><td>RBX and RSP are the two stacks</td></tr>
+<tr><td>tokenize</td><td class="ln">558–632</td><td>Characters to tokens</td><td>the first character decides</td></tr>
+<tr><td>Stream</td><td class="ln">664–679</td><td>Where tokens come from</td><td>a stack of lists</td></tr>
+<tr><td>Assembler</td><td class="ln">692–865</td><td>Tokens to items</td><td>unknown names become notes</td></tr>
+<tr><td>resolve</td><td class="ln">871–882</td><td>Names to item numbers</td><td>not to addresses yet</td></tr>
+<tr><td>appify</td><td class="ln">896–915</td><td>Programs that run from a disk</td><td>call through a table</td></tr>
+<tr><td>assemble</td><td class="ln">917–960</td><td>Add libraries until nothing is missing</td><td>start again rather than repair</td></tr>
+<tr><td>layout</td><td class="ln">965–976</td><td>Items to addresses</td><td>lengths never depend on addresses</td></tr>
+<tr><td>codegen</td><td class="ln">982–999</td><td>Items to bytes</td><td>copy, then fill in</td></tr>
+<tr><td>build_image</td><td class="ln">1035–1062</td><td>Boot code, program, bundle</td><td>header shared with runtime.asm</td></tr>
+<tr><td>Genome</td><td class="ln">1072–1205</td><td>Items to codons and back</td><td>ATG also means "special"</td></tr>
+<tr><td>Gene mode</td><td class="ln">1211–1283</td><td>Run any DNA</td><td>safe by construction</td></tr></table>
 
 <h2>What breaks if you change this?</h2>
 <p>Cover the right-hand column and predict.</p>
 <table><thead><tr><th>Change</th><th>What happens</th></tr></thead>
-<tr><td>268, swap the last two steps of DUP, so it writes to <code>[rbx-8]</code> before moving RBX</td><td>It nearly always works. Now and then an interrupt arrives in between and overwrites the new value. That is the worst kind of bug: rare.</td></tr>
-<tr><td>223, insert a name in the middle of <code>API_NAMES</code></td><td>New programs work. Every program compiled before calls the wrong routine after that point.</td></tr>
-<tr><td>524, forget <code>lstart = i</code></td><td>Programs compile as before, but the column in error messages grows and grows.</td></tr>
-<tr><td>534, remove the check for a new line</td><td>A forgotten quote swallows everything up to the next quote, perhaps many lines later. The error then appears somewhere that is perfectly correct.</td></tr>
-<tr><td>608, use <code>PREDEFINED</code> itself instead of a copy</td><td>The first attempt at assembling adds the program's constants to the shared table. The second attempt finds them "already defined" and fails.</td></tr>
-<tr><td>652, include files every time</td><td>Two files that include the same third file fail with "already defined". Two files that include each other may never finish.</td></tr>
-<tr><td>883, remove the guard</td><td>Nothing, as long as every program ends with <code>H</code>. One that does not runs into the library.</td></tr>
-<tr><td>865, do not translate the targets</td><td>Disk programs jump to wrong places, as soon as anything before the target was replaced.</td></tr>
-<tr><td>940, remove the <code>assert</code></td><td>Nothing today. But if someone adds a new kind of item to <code>layout</code> and not to <code>codegen</code>, the mistake now shows up as a crashing program instead of a clear stop.</td></tr>
-<tr><td>944, remove <code>&amp; M64</code></td><td>Python refuses to convert a negative number, so <code>-5</code> can no longer be compiled.</td></tr>
-<tr><td>1042, write START as ATG alone</td><td>When the genome is read back, the codon behind it is taken for the kind number.</td></tr>
-<tr><td>1133, do not correct targets after packing</td><td>The genome looks fine, but after reading it back its jumps lead to the wrong items.</td></tr></table>
+<tr><td>315, swap the last two steps of DUP, so it writes to <code>[rbx-8]</code> before moving RBX</td><td>It nearly always works. Now and then an interrupt arrives in between and overwrites the new value. That is the worst kind of bug: rare.</td></tr>
+<tr><td>248, insert a name in the middle of <code>API_NAMES</code></td><td>New programs work. Every program compiled before calls the wrong routine after that point.</td></tr>
+<tr><td>571, forget <code>lstart = i</code></td><td>Programs compile as before, but the column in error messages grows and grows.</td></tr>
+<tr><td>581, remove the check for a new line</td><td>A forgotten quote swallows everything up to the next quote, perhaps many lines later. The error then appears somewhere that is perfectly correct.</td></tr>
+<tr><td>655, use <code>PREDEFINED</code> itself instead of a copy</td><td>The first attempt at assembling adds the program's constants to the shared table. The second attempt finds them "already defined" and fails.</td></tr>
+<tr><td>699, include files every time</td><td>Two files that include the same third file fail with "already defined". Two files that include each other may never finish.</td></tr>
+<tr><td>930, remove the guard</td><td>Nothing, as long as every program ends with <code>H</code>. One that does not runs into the library.</td></tr>
+<tr><td>912, do not translate the targets</td><td>Disk programs jump to wrong places, as soon as anything before the target was replaced.</td></tr>
+<tr><td>987, remove the <code>assert</code></td><td>Nothing today. But if someone adds a new kind of item to <code>layout</code> and not to <code>codegen</code>, the mistake now shows up as a crashing program instead of a clear stop.</td></tr>
+<tr><td>991, remove <code>&amp; M64</code></td><td>Python refuses to convert a negative number, so <code>-5</code> can no longer be compiled.</td></tr>
+<tr><td>1089, write START as ATG alone</td><td>When the genome is read back, the codon behind it is taken for the kind number.</td></tr>
+<tr><td>1180, do not correct targets after packing</td><td>The genome looks fine, but after reading it back its jumps lead to the wrong items.</td></tr></table>
 
 <h2>Project 1: add a macro</h2>
 <p>The easiest change. Suppose you want <code>SQUARE</code>, which multiplies a number by itself. In CATG64 that is <code>DUP MUL</code>. Add one entry to <code>MACROS</code>, after line 190:</p>
 <term lang="CATG64.py" title="one line">"SQUARE": "DUP MUL",</term>
-<p>That is all. The tokenizer already reads <code>SQUARE</code> as a word, line 709 finds it in the table, and <code>expand</code> pushes its tokens. <code>RESERVED</code> includes it by itself. It can be tried without touching the file:</p>
+<p>That is all. The tokenizer already reads <code>SQUARE</code> as a word, line 756 finds it in the table, and <code>expand</code> pushes its tokens. <code>RESERVED</code> includes it by itself. It can be tried without touching the file:</p>
 <py title="trying it">
 >>> C.MACROS["SQUARE"] = "DUP MUL"
 >>> [i.name for i in C.assemble("9 SQUARE H").items]

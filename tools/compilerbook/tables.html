@@ -1,4 +1,4 @@
-kick: Chapter 3 · lines 17 to 250
+kick: Chapter 3 · lines 17 to 297
 tag: the rules
 title: The tables everything uses
 toc: Where things live in memory, the 64 opcodes, the codons, the macros, the kernel's routines
@@ -81,20 +81,20 @@ dim | GATC cells | 0xE00000 | 2
 </bits>
 
 <h2>Macros: short names for common sequences</h2>
-<src lines="185-217" title="MACROS"/>
+<src lines="185-242" title="MACROS"/>
 <walk>
-189-217 | Each entry is a name and the source text it stands for. <code>INC</code> is <code>K 1 A</code>: push 1, add. The compiler does not treat these specially. It reads the text as if you had typed it there.
+189-242 | Each entry is a name and the source text it stands for. <code>INC</code> is <code>K 1 A</code>: push 1, add. The compiler does not treat these specially. It reads the text as if you had typed it there.
 </walk>
 <p>There are two kinds. Some are made only of opcodes, such as <code>NIP</code> = <code>SWAP DROP</code>. The others call a routine from the library: <code>PUTN</code> is <code>__PUTN C</code>, "push the address of __PUTN, then call it". Names starting with two underscores belong to the library. Using one is what makes the compiler go and fetch the library, as chapter 7 explains.</p>
 
 <h2>The kernel's routines for other programs</h2>
-<src lines="219-250" title="API_NAMES, aliases, macro symbols"/>
+<src lines="244-297" title="API_NAMES, aliases, macro symbols"/>
 <walk>
-223-241 | A program loaded from disk cannot contain the address of the kernel's <code>__PUTC</code>, because the kernel may have been rebuilt since. Instead both agree on this list. The kernel writes the addresses into a table in this order.
-242 | So each name has a fixed slot: the table's address plus 8 bytes for each position. The comment above the list gives the rule that keeps this working: <b>append only</b>. Insert a name in the middle and every program already on a disk calls the wrong routine.
-243-244 | More names for macros. Stack languages traditionally write <code>2DUP</code>, so they are listed, though the tokenizer reads anything starting with a digit as a number and reports an error.
-246-249 | The symbols that were still free after the opcodes took all 52 letters. Each is shorthand for a macro: <code>+</code> is <code>INC</code>, <code>=</code> is <code>NE</code>.
-250 | Every character that means something alone. The tokenizer asks this set.
+248-288 | A program loaded from disk cannot contain the address of the kernel's <code>__PUTC</code>, because the kernel may have been rebuilt since. Instead both agree on this list. The kernel writes the addresses into a table in this order.
+289 | So each name has a fixed slot: the table's address plus 8 bytes for each position. The comment above the list gives the rule that keeps this working: <b>append only</b>. Insert a name in the middle and every program already on a disk calls the wrong routine.
+290-291 | More names for macros. Stack languages traditionally write <code>2DUP</code>, so they are listed, though the tokenizer reads anything starting with a digit as a number and reports an error.
+293-296 | The symbols that were still free after the opcodes took all 52 letters. Each is shorthand for a macro: <code>+</code> is <code>INC</code>, <code>=</code> is <code>NE</code>.
+297 | Every character that means something alone. The tokenizer asks this set.
 </walk>
 <py title="the first slots, and how many there are">
 >>> [(n, hex(C.API_SLOT[n])) for n in C.API_NAMES[:4]]

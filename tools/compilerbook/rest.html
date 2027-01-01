@@ -1,4 +1,4 @@
-kick: Chapter 11 · lines 1267 to 2551
+kick: Chapter 11 · lines 1314 to 2713
 tag: the toolbox
 title: The rest of the file
 toc: Disks, the emulator, the disassembler, the self-test, VirtualBox and the command line
@@ -17,7 +17,7 @@ cyan | clusters | 4 KB each: files and folders | 6
 <li>The <b>FAT</b> has one number for each cluster: 0 means free, 1 means last of its file, and anything else is the number of the cluster that follows.</li>
 <li>A <b>folder</b> is a file full of 64-byte entries. Each has a name, a type, a size, a time and the first cluster.</li>
 </ul>
-<src lines="1313-1332" title="finding, following and filling clusters"/>
+<src lines="1360-1379" title="finding, following and filling clusters"/>
 <p>Look at <code>chain</code>: start at the first cluster and keep asking the FAT for the next one. The second condition ends the loop even if a damaged FAT leads round in a circle. <code>write_data</code> does the opposite. It takes a free cluster for every 4 KB and hooks it on to the one before.</p>
 <fns>
 FS2 | A whole disk in memory.
@@ -45,7 +45,7 @@ make_disk | The command <code>disk</code>: collect files and folders, calculate 
 
 <h2>The emulator</h2>
 <p>The emulator runs a program without a virtual machine. It does not imitate an x86 processor. That would need thousands of instructions. It knows the 64 <b>opcodes</b> and does in Python what each template does in machine code.</p>
-<src lines="1880-1897" title="the heart of it"/>
+<src lines="2011-2028" title="the heart of it"/>
 <p>One turn of this loop is one opcode:</p>
 <ol>
 <li>Stop if the limit is reached. The default of 50 million steps catches endless loops.</li>
@@ -53,11 +53,11 @@ make_disk | The command <code>disk</code>: collect files and folders, calculate 
 <li>Look up the opcode at the current address. If nothing is known there, try to recognise one.</li>
 <li>Move the program counter to the next opcode, then call the function with the opcode's name. <code>getattr(self, "op_" + name)</code> finds <code>op_ADD</code> for ADD. There is no long list of cases anywhere.</li>
 </ol>
-<src lines="1917-1936" title="opcodes as Python"/>
+<src lines="2050-2069" title="opcodes as Python"/>
 <p>Compare <code>op_DIV</code> with its template in chapter 4: the same two special cases. Python rounds divisions down while the processor rounds towards zero, so −7 ÷ 2 would be −4 here and −3 there. That is why the function divides the positive values and puts the sign back afterwards.</p>
 <h3>Recognising machine code</h3>
 <p>The emulator gets a list of items, so it knows every opcode of the main program in advance. But the CATG64 system loads programs from its disk, and those are only bytes.</p>
-<src lines="1738-1763" title="decode and touch"/>
+<src lines="1858-1883" title="decode and touch"/>
 <p><code>decode</code> compares the bytes at an address with all 64 templates, longest first, leaving out the places where a number goes. Longest first matters, because HALT begins with the same byte as CLI. This works only because every opcode always produces the same bytes: the compiler's simplicity pays off again. <code>touch</code> forgets what was recognised when memory is overwritten, in case a new program is loaded to the same place.</p>
 <fns>
 Stop | Raised to end the run, with the reason as its text.
@@ -70,6 +70,12 @@ EmuATA.identify | The 512 bytes with which a drive describes itself.
 EmuATA.next_sector | Make the next sector ready for reading.
 EmuATA.command | Carry out read, write, identify or flush.
 EmuATA.port_in, EmuATA.port_out | What happens when the program reads or writes one of the disk's ports.
+EmuAC97 | A pretend sound card of the AC'97 kind, playback only. It is there when <code>run</code> is given <code>--wav</code>, and in the tests of the sound programs.
+EmuAC97.__init__, EmuAC97.reset | The card as a program finds it: muted, and not playing.
+EmuAC97.conf_in, EmuAC97.conf_out | Its PCI configuration, where a driver finds the numbers of its ports.
+EmuAC97.advance | Play as much as the time since the last call is worth. It collects the samples, and counts a gap when the program did not deliver the next buffer in time.
+EmuAC97.mine, EmuAC97.port_in, EmuAC97.port_out | Is this one of the card's ports? If so, read or write its registers.
+EmuAC97.wav | Write everything that was played to a WAV file.
 _decode_table | The templates sorted from longest to shortest, with the place of their number.
 Emulator | The machine: 128 MB of memory, two stacks, a few devices.
 Emulator.__init__ | Compile the items, place them in memory, and leave the same information the real boot loader leaves.
@@ -77,10 +83,11 @@ Emulator.framebuffer, Emulator.png | The picture on the graphics screen, and sav
 Emulator.chk, Emulator.rd, Emulator.wr | Check an address, read memory, write memory. Everything goes through these.
 Emulator.decode, Emulator.touch | Recognise an opcode from its bytes, and forget it when they change.
 Emulator.push, Emulator.pop | The data stack, with a warning when it runs over or empty.
+Emulator.underflow | Something was taken off an empty data stack. Count it, warn once, and remember the first 24 places, which is what the tests look at.
 Emulator.push_r, Emulator.pop_r | The return stack.
 Emulator.flags | The processor flags, of which only "interrupts on" is real.
 Emulator.emit | Send a character to the output.
-Emulator.port_in, Emulator.port_out | The devices: serial port, interrupt controller, PCI, clock, disk.
+Emulator.port_in, Emulator.port_out | The devices: serial port, interrupt controller, PCI, clock, disk, sound card.
 Emulator.cmos | The clock chip, filled from your computer's clock in UTC.
 Emulator.exception | Stop and report.
 Emulator.interrupt, Emulator.iret | Enter an interrupt handler with the same frame the runtime would build, and return from it.
@@ -113,7 +120,7 @@ cmd_selftest | All the checks. Returns 0 if everything passed and 1 otherwise, s
 <p>None of this is difficult. It runs the program <code>VBoxManage</code> with the right words, in the right order, and is careful with your files.</p>
 <fns>
 boot_kind | Is this image a floppy or a hard disk? It also checks that the file is an image at all.
-vbox | The command <code>vbox</code>: create the virtual machine if it does not exist, switch it off if it is running, set memory, network and screen size, attach the disks, and start it.
+vbox | The command <code>vbox</code>: create the virtual machine if it does not exist, switch it off if it is running, set memory, processors, network, sound card and screen size, attach the disks, and start it. Without <code>--cpus</code> the machine gets half of your computer's processors, 4 at most.
 vbox_boot_disk | Convert the image to VirtualBox's format. This is done every time, so a newly built kernel is always picked up.
 vbox_disk | Attach the disk with your files. This one is converted only <b>once</b>, so that what the system saved is kept. <code>--fresh</code> starts again from the image.
 vbox_grow | Make that disk bigger. The new one is built beside the old one and compared file by file. Only then do they change places, and the old one is kept as a backup.

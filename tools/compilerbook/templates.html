@@ -1,4 +1,4 @@
-kick: Chapter 4 · lines 251 to 483
+kick: Chapter 4 · lines 298 to 530
 tag: 64 blocks
 title: Templates: the machine code
 toc: The x86-64 instructions behind all 64 opcodes, and how the bytes get into the file
@@ -19,18 +19,18 @@ dim | older | [rbx+16] | 2
 <p>Keep them in mind while reading, because they explain the order of nearly every template.</p>
 
 <h2>The shared patterns</h2>
-<src lines="251-265" title="seven patterns with a hole in them"/>
+<src lines="298-312" title="seven patterns with a hole in them"/>
 <walk>
-259 | Two-input operations: take the top into RAX, remove it, then apply the operation directly to the next value in memory. <code>{op}</code> is the hole. <code>\n</code> separates instructions.
-260 | Comparisons. <code>xor ecx,ecx</code> makes RCX zero, and a <code>set</code> instruction then writes 1 into its lowest byte if the condition holds. The result is always exactly 0 or 1.
-261 | Shifts. The processor wants the distance in <code>CL</code>.
-262-263 | Load from memory and store to memory. The middle part decides the size.
-264-265 | Read from and write to a hardware port. The port number must be in <code>DX</code>.
+306 | Two-input operations: take the top into RAX, remove it, then apply the operation directly to the next value in memory. <code>{op}</code> is the hole. <code>\n</code> separates instructions.
+307 | Comparisons. <code>xor ecx,ecx</code> makes RCX zero, and a <code>set</code> instruction then writes 1 into its lowest byte if the condition holds. The result is always exactly 0 or 1.
+308 | Shifts. The processor wants the distance in <code>CL</code>.
+309-310 | Load from memory and store to memory. The middle part decides the size.
+311-312 | Read from and write to a hardware port. The port number must be in <code>DX</code>.
 </walk>
-<src lines="266-357" title="TEMPLATE_ASM, the assembly source of every opcode"/>
+<src lines="313-404" title="TEMPLATE_ASM, the assembly source of every opcode"/>
 <walk>
-266-356 | One entry per opcode: the name and its instructions. <code>_BIN2.format(op="add")</code> fills the hole in a pattern. The sections below take them one by one.
-357 | Where the number sits inside the two templates that contain one: at byte 2 of <code>LIT</code> and byte 1 of <code>INT</code>. Only the emulator's decoder uses this table. The code generator has the same two numbers written into it.
+313-403 | One entry per opcode: the name and its instructions. <code>_BIN2.format(op="add")</code> fills the hole in a pattern. The sections below take them one by one.
+404 | Where the number sits inside the two templates that contain one: at byte 2 of <code>LIT</code> and byte 1 of <code>INT</code>. Only the emulator's decoder uses this table. The code generator has the same two numbers written into it.
 </walk>
 
 <h2>Stack opcodes</h2>
@@ -128,11 +128,11 @@ CTXSW | Switch to another task. Both stack pointers are saved at one address and
 
 <h2>From assembly to bytes</h2>
 <p>The compiler never runs an assembler. The bytes were made earlier and are stored in the file:</p>
-<src lines="358-474" title="the generated block"/>
+<src lines="405-521" title="the generated block"/>
 <walk>
-360-425 | The same 64 names as above, with the finished bytes written in hexadecimal. This is what the compiler really uses. <code>TEMPLATE_ASM</code> is the readable original.
-426-472 | The whole of <code>runtime.asm</code>, the boot sector and runtime, assembled, compressed and written as text. Base 85 packs four bytes into five printable characters.
-473 | A fingerprint of the runtime. If a single character above is damaged, the fingerprint no longer fits.
+407-472 | The same 64 names as above, with the finished bytes written in hexadecimal. This is what the compiler really uses. <code>TEMPLATE_ASM</code> is the readable original.
+473-519 | The whole of <code>runtime.asm</code>, the boot sector and runtime, assembled, compressed and written as text. Base 85 packs four bytes into five printable characters.
+520 | A fingerprint of the runtime. If a single character above is damaged, the fingerprint no longer fits.
 </walk>
 <flow cap="When a template or the runtime changes, tools/regen.py does this and rewrites the block.">
 cyan | TEMPLATE_ASM | + runtime.asm
@@ -141,14 +141,14 @@ pink | TEMPLATE_HEX | + RUNTIME_B85
 green | selftest | are they equal?
 </flow>
 <note kind="key"><p>Because the bytes are in the file, anybody can compile CATG64 programs with Python alone. nasm is only needed by someone who changes a template or the runtime. <code>python3 CATG64.py selftest</code> assembles everything again and compares, so the readable version and the real one cannot drift apart unnoticed.</p></note>
-<src lines="475-484" title="unpacking"/>
+<src lines="522-531" title="unpacking"/>
 <walk>
-476 | Hexadecimal text to real bytes, once, when the file is loaded.
-477 | The length of every template. Layout (chapter 8) depends on this table: it must know how far each opcode moves the address.
-479-480 | Called only when an image is built. Without a runtime there is nothing to boot with.
-481 | Undo the packing in reverse order: base 85 to bytes, then decompress.
-482 | Compare the fingerprint, and refuse to continue if it differs. A damaged boot sector would be very hard to diagnose later.
-483 | 9,216 bytes: the boot sector of 512 and the runtime of 8,704.
+523 | Hexadecimal text to real bytes, once, when the file is loaded.
+524 | The length of every template. Layout (chapter 8) depends on this table: it must know how far each opcode moves the address.
+526-527 | Called only when an image is built. Without a runtime there is nothing to boot with.
+528 | Undo the packing in reverse order: base 85 to bytes, then decompress.
+529 | Compare the fingerprint, and refuse to continue if it differs. A damaged boot sector would be very hard to diagnose later.
+530 | 9,216 bytes: the boot sector of 512 and the runtime of 8,704.
 </walk>
 <py title="checking by hand">
 >>> C.TEMPLATES["ADD"].hex(" "), C.OP_SIZE["ADD"]

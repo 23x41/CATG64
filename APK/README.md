@@ -1,6 +1,6 @@
 # CATG64 Trainer for Android
 
-`CATG64-Trainer.apk` is the app for studying CATG64 on a phone: 854 questions
+`CATG64-Trainer.apk` is the app for studying CATG64 on a phone: 890 questions
 with explanations, labs, and a reference. Android 8.0 or newer, offline, no
 permissions.
 

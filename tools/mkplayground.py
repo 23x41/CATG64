@@ -65,6 +65,7 @@ def main():
             examples.append({"id": eid, "title": title, "mode": "dna", "url": f"examples/{f}",
                              "bytes": len(src), "input": ""})
 
+    shutil.copy(os.path.join(ROOT, "images", "tenways", "song.mp3"), os.path.join(OUT, "insulin-song.mp3"))   # the README links to it
     import fetchdna, genenotes                     # real genes (examples/dna, tools/fetchdna.py), under a heading
     for tier, name, title, acc, *_ in fetchdna.GENES:
         path = os.path.join(C.DNA_DIR, tier, name + ".fa")
